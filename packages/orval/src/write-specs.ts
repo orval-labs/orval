@@ -15,6 +15,7 @@ import {
   generateMutator,
   getContentMapperSchemasImportPath,
   getFileInfo,
+  type GeneratedFileTransform,
   getGeneratedFileCheck,
   getImportExtension,
   getReferencedIdentifiers,
@@ -58,6 +59,7 @@ import {
 import { execa, ExecaError } from 'execa';
 import type { OptionsReader, TypeDocOptions } from 'typedoc';
 
+import { createStdinFormatterTransform } from './formatters/external';
 import {
   createPrettierFileTransform,
   formatWithPrettier,
@@ -1439,7 +1441,7 @@ async function writeSpecsInternal(
     );
   }
 
-  // Files were already formatted on write by the prettier transform.
+  // Files were already formatted on write by the formatter transform.
   if (!preformatted) {
     await runFormatter(output.formatter, paths);
   }
@@ -1510,18 +1512,38 @@ async function writeSpecsInternal(
   );
 }
 
+/**
+ * The transform that formats each file as it is written, when the formatter
+ * can run before the files reach disk. A check formats biome and oxfmt output
+ * over stdin too, since it never writes the files those formatters would read.
+ */
+async function getFormatterTransform(
+  options: NormalizedOptions,
+): Promise<GeneratedFileTransform | undefined> {
+  if (options.hooks.afterAllFilesWrite) {
+    return;
+  }
+  const formatter = options.output.formatter;
+  if (formatter === SupportedFormatter.PRETTIER) {
+    return createPrettierFileTransform();
+  }
+  if (
+    getGeneratedFileCheck() &&
+    (formatter === SupportedFormatter.BIOME ||
+      formatter === SupportedFormatter.OXFMT)
+  ) {
+    return createStdinFormatterTransform(formatter);
+  }
+  return;
+}
+
 export async function writeSpecs(
   builder: WriteSpecBuilder,
   workspace: string,
   options: NormalizedOptions,
   projectName?: string,
 ): Promise<void> {
-  const shouldFormatBeforeWriting =
-    options.output.formatter === SupportedFormatter.PRETTIER &&
-    !options.hooks.afterAllFilesWrite;
-  const transform = shouldFormatBeforeWriting
-    ? await createPrettierFileTransform()
-    : undefined;
+  const transform = await getFormatterTransform(options);
 
   if (transform) {
     return withGeneratedFileTransform(transform, () =>
