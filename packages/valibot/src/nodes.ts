@@ -74,13 +74,14 @@ type ValueActionKind =
   | 'ltValue'
   | 'multipleOf'
   | 'minLength'
-  | 'maxLength'
-  | 'minCodePoints'
-  | 'maxCodePoints';
+  | 'maxLength';
 
 export type ValibotAction =
   | { kind: FlagActionKind }
   | { kind: ValueActionKind; value: string }
+  // `native` emits `v.minCodePoints`/`v.maxCodePoints` (valibot 1.5), else
+  // an equivalent `v.check` that every 1.x release runs.
+  | { kind: 'minCodePoints' | 'maxCodePoints'; value: string; native: boolean }
   | { kind: 'regex'; pattern: string }
   | { kind: 'describe'; text: string }
   | { kind: 'toDate' }

@@ -172,6 +172,29 @@ describe('formats', () => {
       expect(valibot).toContain("'Invalid length: Expected <=2'");
     });
 
+    it('uses the code point actions of valibot 1.5', () => {
+      const { valibot, ok } = gen(
+        { type: 'string', minLength: 2, maxLength: 3 },
+        { valibotVersion: '1.5.0' },
+      );
+      expect(valibot).toBe(
+        'v.pipe(v.string(), v.minCodePoints(2), v.maxCodePoints(3))',
+      );
+      expect(ok('\u{1F600}a')).toBe(true);
+      expect(ok('\u{1F600}\u{1F600}\u{1F600}')).toBe(true);
+      expect(ok('\u{1F600}')).toBe(false);
+      expect(ok('abcd')).toBe(false);
+    });
+
+    it('checks code points by hand before valibot 1.5', () => {
+      const { valibot } = gen(
+        { type: 'string', maxLength: 2 },
+        { valibotVersion: '1.4.0' },
+      );
+      expect(valibot).not.toContain('v.maxCodePoints');
+      expect(valibot).toContain('[...value].length <= 2');
+    });
+
     it('counts code points around the shortcuts', () => {
       const { ok } = gen({ type: 'string', minLength: 2, maxLength: 3 });
       expect(ok('ab')).toBe(true);

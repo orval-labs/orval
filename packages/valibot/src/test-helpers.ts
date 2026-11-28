@@ -18,12 +18,17 @@ export const gen = (
     exactOptional?: boolean;
     useDates?: boolean;
     unsupported?: 'warn' | 'error';
+    // The installed valibot the output is generated for.
+    valibotVersion?: string;
     // Where the schema sits, as named in what is reported about it.
     path?: string;
   },
 ) => {
   const context = createTestContextSpec({
     output: {
+      ...(options?.valibotVersion && {
+        packageJson: { resolvedVersions: { valibot: options.valibotVersion } },
+      }),
       override: {
         useDates: options?.useDates ?? false,
         valibot: { unsupported: options?.unsupported ?? 'warn' },

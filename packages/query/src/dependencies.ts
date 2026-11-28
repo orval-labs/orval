@@ -2,6 +2,7 @@ import {
   type ClientDependenciesBuilder,
   compareVersions,
   type GeneratorDependency,
+  getPackageVersion,
   type NormalizedOverrideOutput,
   OutputHttpClient,
   type PackageJson,
@@ -380,10 +381,7 @@ type AngularQueryPackageName =
 export const getAngularQueryPackageName = (
   packageJson: PackageJson | undefined,
 ): AngularQueryPackageName =>
-  (packageJson?.resolvedVersions?.[ANGULAR_QUERY_PACKAGE] ??
-    packageJson?.dependencies?.[ANGULAR_QUERY_PACKAGE] ??
-    packageJson?.devDependencies?.[ANGULAR_QUERY_PACKAGE] ??
-    packageJson?.peerDependencies?.[ANGULAR_QUERY_PACKAGE]) === undefined
+  getPackageVersion(packageJson, ANGULAR_QUERY_PACKAGE) === undefined
     ? ANGULAR_QUERY_EXPERIMENTAL_PACKAGE
     : ANGULAR_QUERY_PACKAGE;
 
@@ -535,30 +533,14 @@ export const isQueryV5 = (
     return true;
   }
 
-  const version = getPackageByQueryClient(packageJson, queryClient);
-
-  if (!version) {
-    return false;
-  }
-
-  const withoutRc = version.split('-')[0];
-
-  return compareVersions(withoutRc, '5.0.0');
+  return isQueryVersionAtLeast(packageJson, queryClient, '5.0.0');
 };
 
 const isQueryV6 = (
   packageJson: PackageJson | undefined,
   queryClient: 'react-query' | 'vue-query' | 'svelte-query' | 'solid-query',
 ) => {
-  const version = getPackageByQueryClient(packageJson, queryClient);
-
-  if (!version) {
-    return false;
-  }
-
-  const withoutRc = version.split('-')[0];
-
-  return compareVersions(withoutRc, '6.0.0');
+  return isQueryVersionAtLeast(packageJson, queryClient, '6.0.0');
 };
 
 export const isQueryV5WithDataTagError = (
@@ -575,15 +557,7 @@ export const isQueryV5WithDataTagError = (
     return true;
   }
 
-  const version = getPackageByQueryClient(packageJson, queryClient);
-
-  if (!version) {
-    return false;
-  }
-
-  const withoutRc = version.split('-')[0];
-
-  return compareVersions(withoutRc, '5.62.0');
+  return isQueryVersionAtLeast(packageJson, queryClient, '5.62.0');
 };
 
 export const isQueryV5WithRequiredContextOnSuccess = (
@@ -595,15 +569,7 @@ export const isQueryV5WithRequiredContextOnSuccess = (
     | 'angular-query'
     | 'solid-query',
 ) => {
-  const version = getPackageByQueryClient(packageJson, queryClient);
-
-  if (!version) {
-    return false;
-  }
-
-  const withoutRc = version.split('-')[0];
-
-  return compareVersions(withoutRc, '5.14.1');
+  return isQueryVersionAtLeast(packageJson, queryClient, '5.14.1');
 };
 
 /**
@@ -628,17 +594,9 @@ export const isQueryV5WithOptionalOnMutateResult = (
     | 'angular-query'
     | 'solid-query',
 ) => {
-  const version = getPackageByQueryClient(packageJson, queryClient);
-
-  if (!version) {
-    return false;
-  }
-
-  const withoutRc = version.split('-')[0];
-
   return (
-    compareVersions(withoutRc, '5.89.0') &&
-    !compareVersions(withoutRc, '5.90.2')
+    isQueryVersionAtLeast(packageJson, queryClient, '5.89.0') &&
+    !isQueryVersionAtLeast(packageJson, queryClient, '5.90.2')
   );
 };
 
@@ -651,15 +609,7 @@ export const isQueryV5WithMutationContextOnSuccess = (
     | 'angular-query'
     | 'solid-query',
 ) => {
-  const version = getPackageByQueryClient(packageJson, queryClient);
-
-  if (!version) {
-    return false;
-  }
-
-  const withoutRc = version.split('-')[0];
-
-  return compareVersions(withoutRc, '5.89.0');
+  return isQueryVersionAtLeast(packageJson, queryClient, '5.89.0');
 };
 
 export const isQueryV5WithInfiniteQueryOptionsError = (
@@ -676,15 +626,7 @@ export const isQueryV5WithInfiniteQueryOptionsError = (
     return true;
   }
 
-  const version = getPackageByQueryClient(packageJson, queryClient);
-
-  if (!version) {
-    return false;
-  }
-
-  const withoutRc = version.split('-')[0];
-
-  return compareVersions(withoutRc, '5.80.0');
+  return isQueryVersionAtLeast(packageJson, queryClient, '5.80.0');
 };
 
 /**
@@ -701,16 +643,9 @@ export const isQueryV5WithQueryMethod = (
     | 'angular-query'
     | 'solid-query',
 ) => {
-  const version = getPackageByQueryClient(packageJson, queryClient);
-
-  if (!version) {
-    return false;
-  }
-
-  const withoutRc = version.split('-')[0];
-
-  return compareVersions(
-    withoutRc,
+  return isQueryVersionAtLeast(
+    packageJson,
+    queryClient,
     queryClient === 'svelte-query' ? '6.1.39' : '5.102.0',
   );
 };
@@ -718,16 +653,8 @@ export const isQueryV5WithQueryMethod = (
 export const isSolidQueryWithUsePrefix = (
   packageJson: PackageJson | undefined,
 ) => {
-  const version = getPackageByQueryClient(packageJson, 'solid-query');
-
-  if (!version) {
-    return false;
-  }
-
-  const withoutRc = version.split('-')[0];
-
   // https://github.com/TanStack/query/blob/v5.71.5/packages/solid-query/src/index.ts
-  return compareVersions(withoutRc, '5.71.5');
+  return isQueryVersionAtLeast(packageJson, 'solid-query', '5.71.5');
 };
 
 /**
@@ -746,71 +673,38 @@ export const isSolidQueryWithUsePrefix = (
 export const isSolidQueryWithRenamedOptionsTypes = (
   packageJson: PackageJson | undefined,
 ) => {
-  const version = getPackageByQueryClient(packageJson, 'solid-query');
-
-  if (!version) {
-    return false;
-  }
-
-  const withoutRc = version.split('-')[0];
-
-  return compareVersions(withoutRc, '5.100.6');
+  return isQueryVersionAtLeast(packageJson, 'solid-query', '5.100.6');
 };
+
+const QUERY_PACKAGES = {
+  'react-query': '@tanstack/react-query',
+  'vue-query': '@tanstack/vue-query',
+  'svelte-query': '@tanstack/svelte-query',
+  'solid-query': '@tanstack/solid-query',
+} as const;
+
+type QueryClient = keyof typeof QUERY_PACKAGES | 'angular-query';
 
 export const getPackageByQueryClient = (
   packageJson: PackageJson | undefined,
-  queryClient:
-    | 'react-query'
-    | 'vue-query'
-    | 'svelte-query'
-    | 'angular-query'
-    | 'solid-query',
+  queryClient: QueryClient,
+) =>
+  getPackageVersion(
+    packageJson,
+    queryClient === 'angular-query'
+      ? getAngularQueryPackageName(packageJson)
+      : QUERY_PACKAGES[queryClient],
+  );
+
+// Whether the declared or installed version of the query client, without its
+// prerelease suffix, is at least `minimum`; `false` when it names none.
+const isQueryVersionAtLeast = (
+  packageJson: PackageJson | undefined,
+  queryClient: QueryClient,
+  minimum: string,
 ) => {
-  switch (queryClient) {
-    case 'react-query': {
-      const pkgName = '@tanstack/react-query';
-      return (
-        packageJson?.resolvedVersions?.[pkgName] ??
-        packageJson?.dependencies?.[pkgName] ??
-        packageJson?.devDependencies?.[pkgName] ??
-        packageJson?.peerDependencies?.[pkgName]
-      );
-    }
-    case 'svelte-query': {
-      const pkgName = '@tanstack/svelte-query';
-      return (
-        packageJson?.resolvedVersions?.[pkgName] ??
-        packageJson?.dependencies?.[pkgName] ??
-        packageJson?.devDependencies?.[pkgName] ??
-        packageJson?.peerDependencies?.[pkgName]
-      );
-    }
-    case 'vue-query': {
-      const pkgName = '@tanstack/vue-query';
-      return (
-        packageJson?.resolvedVersions?.[pkgName] ??
-        packageJson?.dependencies?.[pkgName] ??
-        packageJson?.devDependencies?.[pkgName] ??
-        packageJson?.peerDependencies?.[pkgName]
-      );
-    }
-    case 'angular-query': {
-      const pkgName = getAngularQueryPackageName(packageJson);
-      return (
-        packageJson?.resolvedVersions?.[pkgName] ??
-        packageJson?.dependencies?.[pkgName] ??
-        packageJson?.devDependencies?.[pkgName] ??
-        packageJson?.peerDependencies?.[pkgName]
-      );
-    }
-    case 'solid-query': {
-      const pkgName = '@tanstack/solid-query';
-      return (
-        packageJson?.resolvedVersions?.[pkgName] ??
-        packageJson?.dependencies?.[pkgName] ??
-        packageJson?.devDependencies?.[pkgName] ??
-        packageJson?.peerDependencies?.[pkgName]
-      );
-    }
-  }
+  const version = getPackageByQueryClient(packageJson, queryClient)?.split(
+    '-',
+  )[0];
+  return !!version && compareVersions(version, minimum);
 };

@@ -1,5 +1,7 @@
 import {
   assertSafeNumericConstraint,
+  type ContextSpec,
+  hasPackageVersionAtLeast,
   isOctetStreamContentType,
   jsStringLiteralEscape,
   type OpenApiNonBooleanSchemaObject,
@@ -48,32 +50,39 @@ export const numberActions = (
   });
 };
 
+// `v.minCodePoints`/`v.maxCodePoints` shipped in valibot 1.5.0. They are only
+// emitted when every valibot the project can run has them, the installed
+// version or the lower bound of the declared range; an undetectable version
+// keeps the `v.check` that runs on every 1.x release.
+export const supportsValibotCodePoints = (context: ContextSpec) =>
+  hasPackageVersionAtLeast(context.output.packageJson, 'valibot', '1.5.0') ===
+  true;
+
 export const sizeActions = (
   kind: 'string' | 'array',
   schema: OpenApiNonBooleanSchemaObject,
+  nativeCodePoints = false,
 ): ValibotAction[] => {
-  const [min, max] =
-    kind === 'array'
-      ? [schema.minItems, schema.maxItems]
-      : [schema.minLength, schema.maxLength];
-  // JSON Schema counts code points, `v.minLength` counts UTF-16 units.
-  const [minKind, maxKind] =
-    kind === 'array'
-      ? (['minLength', 'maxLength'] as const)
-      : (['minCodePoints', 'maxCodePoints'] as const);
+  const min = kind === 'array' ? schema.minItems : schema.minLength;
+  const max = kind === 'array' ? schema.maxItems : schema.maxLength;
   const actions: ValibotAction[] = [];
   if (min !== undefined) {
-    actions.push({
-      // A minimum of 0 or 1 reads the same in code units and code points.
-      kind: kind === 'string' && Number(min) <= 1 ? 'minLength' : minKind,
-      value: `${assertSafeNumericConstraint(min, 'minLength/minItems')}`,
-    });
+    const value = `${assertSafeNumericConstraint(min, 'minLength/minItems')}`;
+    // JSON Schema counts code points, `v.minLength` counts UTF-16 units. A
+    // minimum of 0 or 1 reads the same in both.
+    actions.push(
+      kind === 'array' || Number(min) <= 1
+        ? { kind: 'minLength', value }
+        : { kind: 'minCodePoints', value, native: nativeCodePoints },
+    );
   }
   if (max !== undefined) {
-    actions.push({
-      kind: maxKind,
-      value: `${assertSafeNumericConstraint(max, 'maxLength/maxItems')}`,
-    });
+    const value = `${assertSafeNumericConstraint(max, 'maxLength/maxItems')}`;
+    actions.push(
+      kind === 'array'
+        ? { kind: 'maxLength', value }
+        : { kind: 'maxCodePoints', value, native: nativeCodePoints },
+    );
   }
   return actions;
 };
