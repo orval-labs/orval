@@ -33,6 +33,7 @@ import {
   patternActions,
   sizeActions,
   stringBase,
+  supportsValibotCodePoints,
 } from './constraints';
 import { noticeOnce, useUnsupportedModeOf, warnOnce } from './logger';
 import {
@@ -322,7 +323,9 @@ const generateActions = (
     ...(kind === 'array' && hasReadonlyModel(schema, override)
       ? [{ kind: 'readonly' } as const]
       : []),
-    ...(kind === 'string' || kind === 'array' ? sizeActions(kind, schema) : []),
+    ...(kind === 'string' || kind === 'array'
+      ? sizeActions(kind, schema, supportsValibotCodePoints(context))
+      : []),
     ...(kind === 'string' && isString(schema.pattern)
       ? patternActions(schema.pattern, path)
       : []),

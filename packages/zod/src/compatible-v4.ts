@@ -1,5 +1,6 @@
 import {
   compareVersions,
+  hasPackageVersionAtLeast,
   type PackageJson,
   type ZodVariantOption,
   type ZodVersionOption,
@@ -26,46 +27,10 @@ export const isZodVersionV4 = (packageJson: PackageJson) => {
   return compareVersions(withoutRc, '4.0.0');
 };
 
-// A declared range whose every match is at least its own version: an exact
-// version or `^`/`~`/`>=`/`=` followed by one, optionally capped by an upper
-// bound (`>=4.3.0 <5`). An npm alias (`npm:zod@^4.2.0`) is unwrapped first.
-// Anything else (`4.x`, `<5`, `>4.1.0`, `||`, hyphen ranges, `workspace:*`,
-// dist-tags) has no lower bound that can be read off it.
-const LOWER_BOUNDED_RANGE =
-  /^(?:\^|~|>=|=)?\s*v?(\d+\.\d+\.\d+(?:-[\w.]+)?)(?:\s+<=?\s*v?\d[\w.]*)?$/;
-
-const getRangeLowerBound = (range: string) =>
-  LOWER_BOUNDED_RANGE.exec(
-    range.trim().replace(/^npm:(?:@[^/]+\/)?[^@]+@/, ''),
-  )?.[1];
-
-// Whether the Zod the project can run is at least `minimum`: the installed
-// version when known, else the lower bound of the declared range. `undefined`
-// when neither can be read. The prerelease suffix is kept, so a canary build
-// of the minimum stays below it.
 const hasZodVersionAtLeast = (
   packageJson: PackageJson | undefined,
   minimum: string,
-): boolean | undefined => {
-  if (!packageJson) {
-    return undefined;
-  }
-
-  const installed = packageJson.resolvedVersions?.zod;
-  const version = installed
-    ? installed
-    : getRangeLowerBound(getZodPackageVersion(packageJson) ?? '');
-
-  if (!version) {
-    return undefined;
-  }
-
-  try {
-    return compareVersions(version, minimum);
-  } catch {
-    return undefined;
-  }
-};
+) => hasPackageVersionAtLeast(packageJson, 'zod', minimum);
 
 /**
  * `zod.xor` shipped in Zod 4.2.0 (classic and mini). Earlier Zod 4 releases

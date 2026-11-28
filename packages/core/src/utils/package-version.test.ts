@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vite-plus/test';
+
+import { hasPackageVersionAtLeast } from './package-version';
+
+describe('hasPackageVersionAtLeast', () => {
+  it('compares the installed version first', () => {
+    expect(
+      hasPackageVersionAtLeast(
+        {
+          dependencies: { valibot: '^1.0.0' },
+          resolvedVersions: { valibot: '1.5.0' },
+        },
+        'valibot',
+        '1.5.0',
+      ),
+    ).toBe(true);
+    expect(
+      hasPackageVersionAtLeast(
+        { resolvedVersions: { valibot: '1.4.0' } },
+        'valibot',
+        '1.5.0',
+      ),
+    ).toBe(false);
+  });
+
+  it('reads the lower bound of a declared range', () => {
+    const check = (range: string) =>
+      hasPackageVersionAtLeast(
+        { devDependencies: { valibot: range } },
+        'valibot',
+        '1.5.0',
+      );
+    expect(check('^1.5.0')).toBe(true);
+    expect(check('>=1.6.0 <2')).toBe(true);
+    expect(check('npm:valibot@~1.5.1')).toBe(true);
+    expect(check('^1.4.0')).toBe(false);
+    expect(check('1.5.0-rc.1')).toBe(false);
+  });
+
+  it('is undefined when the version cannot be read', () => {
+    expect(hasPackageVersionAtLeast(undefined, 'valibot', '1.5.0')).toBe(
+      undefined,
+    );
+    expect(hasPackageVersionAtLeast({}, 'valibot', '1.5.0')).toBe(undefined);
+    expect(
+      hasPackageVersionAtLeast(
+        { dependencies: { valibot: 'workspace:*' } },
+        'valibot',
+        '1.5.0',
+      ),
+    ).toBe(undefined);
+  });
+});

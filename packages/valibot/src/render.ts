@@ -44,6 +44,8 @@ const renderAction = (
     }
     case 'minCodePoints':
     case 'maxCodePoints': {
+      // Without an inline message, so `v.setSpecificMessage` can set one.
+      if (action.native) return `v.${action.kind}(${action.value})`;
       // Code points are between half and all of the UTF-16 units, so the string is
       // only split when its length is within twice the bound.
       const isMin = action.kind === 'minCodePoints';
