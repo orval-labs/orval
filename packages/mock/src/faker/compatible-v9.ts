@@ -1,16 +1,11 @@
-import { compareVersions, type PackageJson } from '@orval/core';
-
-const getFakerPackageVersion = (packageJson: PackageJson) => {
-  return (
-    packageJson.resolvedVersions?.['@faker-js/faker'] ??
-    packageJson.dependencies?.['@faker-js/faker'] ??
-    packageJson.devDependencies?.['@faker-js/faker'] ??
-    packageJson.peerDependencies?.['@faker-js/faker']
-  );
-};
+import {
+  compareVersions,
+  getPackageVersion,
+  type PackageJson,
+} from '@orval/core';
 
 export const isFakerVersionV9 = (packageJson: PackageJson) => {
-  const version = getFakerPackageVersion(packageJson);
+  const version = getPackageVersion(packageJson, '@faker-js/faker');
 
   if (!version) {
     return false;

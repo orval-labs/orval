@@ -1,14 +1,9 @@
 import type { EffectVersionOption, PackageJson } from '../types';
 import { compareVersions } from './compare-version';
+import { getPackageVersion } from './package-version';
 
-const getEffectPackageVersion = (packageJson: PackageJson) => {
-  return (
-    packageJson.resolvedVersions?.effect ??
-    packageJson.dependencies?.effect ??
-    packageJson.devDependencies?.effect ??
-    packageJson.peerDependencies?.effect
-  );
-};
+const getEffectPackageVersion = (packageJson: PackageJson) =>
+  getPackageVersion(packageJson, 'effect');
 
 export const isEffectVersionV4 = (packageJson: PackageJson) => {
   const version = getEffectPackageVersion(packageJson);

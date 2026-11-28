@@ -1,19 +1,14 @@
 import {
   compareVersions,
+  getPackageVersion,
   hasPackageVersionAtLeast,
   type PackageJson,
   type ZodVariantOption,
   type ZodVersionOption,
 } from '@orval/core';
 
-const getZodPackageVersion = (packageJson: PackageJson) => {
-  return (
-    packageJson.resolvedVersions?.zod ??
-    packageJson.dependencies?.zod ??
-    packageJson.devDependencies?.zod ??
-    packageJson.peerDependencies?.zod
-  );
-};
+const getZodPackageVersion = (packageJson: PackageJson) =>
+  getPackageVersion(packageJson, 'zod');
 
 export const isZodVersionV4 = (packageJson: PackageJson) => {
   const version = getZodPackageVersion(packageJson);

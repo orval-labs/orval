@@ -1,10 +1,25 @@
 import type { PackageJson } from '../types';
 import { compareVersions } from './compare-version';
 
-const getDeclaredVersion = (packageJson: PackageJson, name: string) =>
-  packageJson.dependencies?.[name] ??
-  packageJson.devDependencies?.[name] ??
-  packageJson.peerDependencies?.[name];
+const getDeclaredVersion = (
+  packageJson: PackageJson | undefined,
+  name: string,
+) =>
+  packageJson?.dependencies?.[name] ??
+  packageJson?.devDependencies?.[name] ??
+  packageJson?.peerDependencies?.[name];
+
+/**
+ * The version of `name` the project uses: the installed version
+ * (`resolvedVersions`) when known, else the range it declares in
+ * `dependencies`, `devDependencies` or `peerDependencies`.
+ */
+export const getPackageVersion = (
+  packageJson: PackageJson | undefined,
+  name: string,
+): string | undefined =>
+  packageJson?.resolvedVersions?.[name] ??
+  getDeclaredVersion(packageJson, name);
 
 // A declared range whose every match is at least its own version: an exact
 // version or `^`/`~`/`>=`/`=` followed by one, optionally capped by an upper
