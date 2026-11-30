@@ -86,7 +86,8 @@ Add your business logic to the generated handlers:
 > handler bodies, and top-level helpers. Use `skip` to freeze a file, or `full`
 > for the legacy behavior that rebuilds the wrapper and keeps only the body.
 > You can also override `handlerGenerationStrategy` per operation or tag via
-> `override.operations.<operationId>.hono.handlerGenerationStrategy`.
+> `override.operations.<operationId>.hono.handlerGenerationStrategy` or
+> `override.tags.<tag>.hono.handlerGenerationStrategy`.
 
 ```ts title="src/handlers/listPets.ts"
 export const listPetsHandlers = factory.createHandlers(

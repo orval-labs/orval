@@ -128,6 +128,26 @@ export const listPetsHandlers = factory.createHandlers(
     expect(result).toContain('return ctx.json({ ok: true });');
   });
 
+  it('full: preserves a destructured parameter binding without rewriting it to c', async () => {
+    const destructuredHandler = `import { createFactory } from 'hono/factory';
+import type { ListPetsContext } from './endpoints.context';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  authenticate(),
+  async ({ req }: ListPetsContext) => new Response(req.url),
+);
+`;
+    const file = await writeHandler(destructuredHandler);
+    const result = await generateHandlerFile(args(file, 'full'));
+
+    expect(result).not.toContain('authenticate(),');
+    expect(result).toContain(
+      'async ({ req }: ListPetsContext) => new Response(req.url),',
+    );
+  });
+
   it('full: preserves an unparseable file instead of regenerating with empty bodies', async () => {
     // Body extraction returns `undefined` (not an empty map) when the file
     // can't be parsed. Full mode must fall back to leaving the file untouched
@@ -443,9 +463,9 @@ export const getHotEndpointHandlers = factory.createHandlers(
     expect(sharedOut).not.toContain('GetHotEndpointResponse');
   });
 
-  it('returns a shared multi-handler file byte-for-byte when every verb resolves to skip', async () => {
+  it('returns a shared multi-handler file byte-for-byte when every verb resolves to skip and all exports exist', async () => {
     const file = path.join(dir, 'endpoints.handlers.ts');
-    const existing = `// custom file header\nexport const listPetsHandlers = factory.createHandlers(async (c) => c.json([]));\n`;
+    const existing = `// custom file header\nexport const listPetsHandlers = factory.createHandlers(async (c) => c.json([]));\nexport const createPetsHandlers = factory.createHandlers(async (c) => c.json({}));\n`;
     await writeFile(file, existing, 'utf8');
 
     const result = await generateHandlerFile({
@@ -459,6 +479,34 @@ export const getHotEndpointHandlers = factory.createHandlers(
     });
 
     expect(result).toBe(existing);
+  });
+
+  it('appends a newly added skip operation to an existing shared file when output-level strategy is smart', async () => {
+    const file = path.join(dir, 'endpoints.handlers.ts');
+    const existing = `import { createFactory } from 'hono/factory';
+import type { ListPetsContext } from './endpoints.context';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  async (c: ListPetsContext) => c.json([]),
+);
+`;
+    await writeFile(file, existing, 'utf8');
+
+    const result = await generateHandlerFile({
+      verbs: [verb('listPets'), verb('createPets')],
+      path: file,
+      header: '/* eslint-disable */\n',
+      zodModule: path.join(dir, 'endpoints.zod'),
+      contextModule: path.join(dir, 'endpoints.context'),
+      strategy: 'smart',
+      strategyFor: () => 'skip',
+    });
+
+    expect(result).toContain('export const listPetsHandlers =');
+    expect(result).toContain('export const createPetsHandlers =');
+    expect(result).toContain('CreatePetsContext');
   });
 
   it('keeps shared helpers when every verb in a shared file uses a per-operation full override under smart default', async () => {

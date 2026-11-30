@@ -59,7 +59,9 @@ function successResponseJsonSchema(
 import {
   type DesiredImports,
   type DesiredValidator,
+  type ExtractedHandlerBody,
   extractHandlerEntries,
+  hasAllDeclaredHandlers,
   reconcileHandlerFile,
 } from './handler-merge';
 import { getRoute } from './route';
@@ -304,13 +306,15 @@ const renderCreateHandlersCall = ({
   contextTypeName,
   validators,
   body,
+  rawHandler,
   zValidatorName = 'zValidator',
   callee = 'factory.createHandlers',
   paramName = 'c',
 }: {
   contextTypeName: string;
   validators: DesiredValidator[];
-  body: string;
+  body?: string;
+  rawHandler?: string;
   zValidatorName?: string;
   callee?: string;
   paramName?: string;
@@ -319,7 +323,11 @@ const renderCreateHandlersCall = ({
     .map((v) => `${zValidatorName}('${v.target}', ${v.schema}),\n`)
     .join('');
 
-  return `${callee}(\n${currentValidator}async (${paramName}: ${contextTypeName}) => {${body}},\n)`;
+  const trailingHandler =
+    rawHandler ??
+    `async (${paramName}: ${contextTypeName}) => {${body ?? DEFAULT_HANDLER_BODY}}`;
+
+  return `${callee}(\n${currentValidator}${trailingHandler},\n)`;
 };
 
 const getHonoHandlers = (
@@ -334,6 +342,7 @@ const getHonoHandlers = (
      */
     bodyOverride?: string;
     paramNameOverride?: string;
+    rawHandlerOverride?: string;
   }[]
 ): [
   /** The combined TypeScript handler code snippets. */
@@ -351,13 +360,14 @@ const getHonoHandlers = (
     validator,
     bodyOverride,
     paramNameOverride,
+    rawHandlerOverride,
   } of opts) {
     const validators = getDesiredValidators(verbOption, validator);
-    const body = bodyOverride ?? DEFAULT_HANDLER_BODY;
     const call = renderCreateHandlersCall({
       contextTypeName,
       validators,
-      body,
+      body: bodyOverride ?? DEFAULT_HANDLER_BODY,
+      rawHandler: rawHandlerOverride,
       paramName: paramNameOverride,
     });
 
@@ -499,9 +509,7 @@ const generateFreshHandlerFile = ({
   zodModule: string;
   contextModule: string;
   validator: boolean | 'hono';
-  entryFor?: (
-    operationName: string,
-  ) => { body: string; paramName: string } | undefined;
+  entryFor?: (operationName: string) => ExtractedHandlerBody | undefined;
   tsconfig?: Tsconfig;
 }): string => {
   const [handlerCode, hasZValidator] = getHonoHandlers(
@@ -514,6 +522,7 @@ const generateFreshHandlerFile = ({
         validator,
         bodyOverride: entry?.body,
         paramNameOverride: entry?.paramName,
+        rawHandlerOverride: entry?.rawHandler,
       };
     }),
   );
@@ -612,7 +621,15 @@ export const generateHandlerFile = async ({
       ? verbList.every((verbOption) => getStrategy(verbOption) === 'skip')
       : strategy === 'skip';
 
-  if (allSkip) {
+  if (
+    allSkip &&
+    (strategy === 'skip' ||
+      verbList.length <= 1 ||
+      hasAllDeclaredHandlers(
+        source,
+        verbList.map((verbOption) => `${verbOption.operationName}Handlers`),
+      ))
+  ) {
     return source;
   }
 
@@ -669,16 +686,12 @@ export const generateHandlerFile = async ({
         contextTypeName,
         renderFullCall:
           verbStrategy === 'full'
-            ? (
-                body: string,
-                zValidatorName: string,
-                callee: string,
-                paramName: string,
-              ) =>
+            ? ({ body, paramName, rawHandler, zValidatorName, callee }) =>
                 renderCreateHandlersCall({
                   contextTypeName,
                   validators,
                   body,
+                  rawHandler,
                   zValidatorName,
                   callee,
                   paramName,

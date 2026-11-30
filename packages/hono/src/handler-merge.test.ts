@@ -1610,8 +1610,16 @@ async function loadPets() {
           strategy: 'full',
           contextTypeName: 'ListPetsContext',
           validators: [{ target: 'response', schema: 'ListPetsResponse' }],
-          renderFullCall: (body, zValidatorName, callee, paramName) =>
-            `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync (${paramName}: ListPetsContext) => {${body}},\n)`,
+          renderFullCall: ({
+            body,
+            paramName,
+            rawHandler,
+            zValidatorName,
+            callee,
+          }) =>
+            rawHandler
+              ? `${callee}(\n${zValidatorName}('response', ListPetsResponse),\n${rawHandler},\n)`
+              : `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync (${paramName}: ListPetsContext) => {${body}},\n)`,
           stub: '',
         },
         {
@@ -1708,5 +1716,281 @@ export const createPetsHandlers = makeCustomHandlers(CreatePetsBody);
     expect(result).toContain("zv('param', DeletePetParams),");
     expect(result).toContain('DeletePetParams');
     expect(result).toContain('CreatePetsBody');
+  });
+
+  it('preserves named callbacks and destructured parameters under mixed full without mistaking inline middleware for the endpoint', async () => {
+    const source = `import { createFactory } from 'hono/factory';
+import type { ListPetsContext, CreatePetsContext } from '../endpoints.context';
+
+const factory = createFactory();
+
+const handlePets = async (c: ListPetsContext) => c.json([]);
+
+export const listPetsHandlers = factory.createHandlers(
+  async (ctx, next) => {
+    await next();
+  },
+  handlePets,
+);
+
+export const createPetsHandlers = factory.createHandlers(
+  authenticate(),
+  async ({ req }: CreatePetsContext) => {
+    return new Response(req.url);
+  },
+);
+`;
+
+    const result = await reconcileHandlerFile(source, {
+      imports: {
+        factory: factoryImport,
+        validator: { names: ['zValidator'], module: '../endpoints.validator' },
+        context: {
+          names: ['ListPetsContext', 'CreatePetsContext'],
+          module: '../endpoints.context',
+        },
+        zod: {
+          names: ['ListPetsResponse', 'CreatePetsBody'],
+          module: '../endpoints.zod',
+        },
+      },
+      handlers: [
+        {
+          handlerName: 'listPetsHandlers',
+          strategy: 'full',
+          contextTypeName: 'ListPetsContext',
+          validators: [{ target: 'response', schema: 'ListPetsResponse' }],
+          renderFullCall: ({
+            body,
+            paramName,
+            rawHandler,
+            zValidatorName,
+            callee,
+          }) =>
+            rawHandler
+              ? `${callee}(\n${zValidatorName}('response', ListPetsResponse),\n${rawHandler},\n)`
+              : `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync (${paramName}: ListPetsContext) => {${body}},\n)`,
+          stub: '',
+        },
+        {
+          handlerName: 'createPetsHandlers',
+          strategy: 'full',
+          contextTypeName: 'CreatePetsContext',
+          validators: [{ target: 'json', schema: 'CreatePetsBody' }],
+          renderFullCall: ({
+            body,
+            paramName,
+            rawHandler,
+            zValidatorName,
+            callee,
+          }) =>
+            rawHandler
+              ? `${callee}(\n${zValidatorName}('json', CreatePetsBody),\n${rawHandler},\n)`
+              : `${callee}(\n${zValidatorName}('json', CreatePetsBody),\nasync (${paramName}: CreatePetsContext) => {${body}},\n)`,
+          stub: '',
+        },
+      ],
+    });
+
+    expect(result).not.toContain('await next();');
+    expect(result).toContain(
+      "zValidator('response', ListPetsResponse),\nhandlePets,",
+    );
+    expect(result).not.toContain('authenticate(),');
+    expect(result).toContain(
+      "zValidator('json', CreatePetsBody),\nasync ({ req }: CreatePetsContext) => {",
+    );
+    expect(result).toContain('return new Response(req.url);');
+  });
+
+  it('initializes a local factory when appending into a re-export-only file and prefers the active receiver when multiple factories exist', async () => {
+    const reexportSource = `export { createPetsHandlers } from './custom';\n`;
+    const reexportResult = await reconcileHandlerFile(reexportSource, {
+      imports: {
+        factory: factoryImport,
+        context: {
+          names: ['ListPetsContext', 'CreatePetsContext'],
+          module: '../endpoints.context',
+        },
+      },
+      handlers: [
+        {
+          handlerName: 'createPetsHandlers',
+          strategy: 'skip',
+          validators: [],
+          stub: '',
+        },
+        {
+          handlerName: 'listPetsHandlers',
+          strategy: 'smart',
+          validators: [],
+          renderStub: (_zValidatorName, callee) =>
+            `\nexport const listPetsHandlers = ${callee}(\nasync (c: ListPetsContext) => {\n\n  },\n);`,
+          stub: '',
+        },
+      ],
+    });
+
+    expect(reexportResult).toContain(
+      "import { createFactory } from 'hono/factory';",
+    );
+    expect(reexportResult).toContain('const factory = createFactory();');
+    expect(reexportResult).toContain(
+      'export const listPetsHandlers = factory.createHandlers(',
+    );
+
+    const multiFactorySource = `import { createFactory } from 'hono/factory';
+import type { ListPetsContext } from '../endpoints.context';
+
+const unusedFactory = createFactory();
+const apiFactory = createFactory();
+
+export const listPetsHandlers = apiFactory.createHandlers(
+  async (c: ListPetsContext) => {
+    return c.json([]);
+  },
+);
+`;
+    const multiFactoryResult = await reconcileHandlerFile(multiFactorySource, {
+      imports: {
+        factory: factoryImport,
+        context: {
+          names: ['ListPetsContext', 'DeletePetContext'],
+          module: '../endpoints.context',
+        },
+      },
+      handlers: [
+        {
+          handlerName: 'listPetsHandlers',
+          strategy: 'smart',
+          validators: [],
+          stub: '',
+        },
+        {
+          handlerName: 'deletePetHandlers',
+          strategy: 'smart',
+          validators: [],
+          renderStub: (_zValidatorName, callee) =>
+            `\nexport const deletePetHandlers = ${callee}(\nasync (c: DeletePetContext) => {\n\n  },\n);`,
+          stub: '',
+        },
+      ],
+    });
+
+    expect(multiFactoryResult).toContain(
+      'export const deletePetHandlers = apiFactory.createHandlers(',
+    );
+    expect(multiFactoryResult).not.toContain('unusedFactory.createHandlers');
+  });
+
+  it('migrates a smart sibling schema even when a skipped sibling leaves an unused schema in the shared zod import', async () => {
+    const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from '../endpoints.validator';
+import type { ListPetsContext, CreatePetContext } from '../endpoints.context';
+import { listPetsResponse, CreatePetResponse } from '../endpoints.zod';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  zValidator('response', listPetsResponse),
+  async (c: ListPetsContext) => {
+    return c.json([]);
+  },
+);
+
+export const createPetHandlers = factory.createHandlers(
+  async (c: CreatePetContext) => {
+    return c.json({ id: 1 });
+  },
+);
+`;
+
+    const result = await reconcileHandlerFile(source, {
+      imports: {
+        factory: factoryImport,
+        validator: { names: ['zValidator'], module: '../endpoints.validator' },
+        context: {
+          names: ['ListPetsContext', 'CreatePetContext'],
+          module: '../endpoints.context',
+        },
+        zod: { names: ['ListPetsResponse'], module: '../endpoints.zod' },
+      },
+      handlers: [
+        {
+          handlerName: 'listPetsHandlers',
+          strategy: 'smart',
+          validators: [{ target: 'response', schema: 'ListPetsResponse' }],
+          stub: '',
+        },
+        {
+          handlerName: 'createPetHandlers',
+          strategy: 'skip',
+          validators: [{ target: 'response', schema: 'CreatePetResponse' }],
+          stub: '',
+        },
+      ],
+    });
+
+    expect(result).toContain("zValidator('response', ListPetsResponse)");
+    expect(result).not.toContain('listPetsResponse');
+    expect(result).toContain('ListPetsResponse');
+    expect(result).toContain('CreatePetResponse');
+  });
+
+  it('augments a namespace validator import with a named zValidator import when needed', async () => {
+    const source = `import { createFactory } from 'hono/factory';
+import * as validators from '../endpoints.validator';
+import type { ListPetsContext, CreatePetContext } from '../endpoints.context';
+import { CreatePetBody } from '../endpoints.zod';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  async (c: ListPetsContext) => {
+    return c.json([]);
+  },
+);
+
+export const createPetHandlers = factory.createHandlers(
+  validators.zValidator('json', CreatePetBody),
+  async (c: CreatePetContext) => {
+    return c.json({ id: 1 });
+  },
+);
+`;
+
+    const result = await reconcileHandlerFile(source, {
+      imports: {
+        factory: factoryImport,
+        validator: { names: ['zValidator'], module: '../endpoints.validator' },
+        context: {
+          names: ['ListPetsContext', 'CreatePetContext'],
+          module: '../endpoints.context',
+        },
+        zod: { names: ['ListPetsResponse'], module: '../endpoints.zod' },
+      },
+      handlers: [
+        {
+          handlerName: 'listPetsHandlers',
+          strategy: 'smart',
+          validators: [{ target: 'response', schema: 'ListPetsResponse' }],
+          stub: '',
+        },
+        {
+          handlerName: 'createPetHandlers',
+          strategy: 'skip',
+          validators: [{ target: 'json', schema: 'CreatePetBody' }],
+          stub: '',
+        },
+      ],
+    });
+
+    expect(result).toContain(
+      "import * as validators from '../endpoints.validator';",
+    );
+    expect(result).toContain(
+      "import { zValidator } from '../endpoints.validator';",
+    );
+    expect(result).toContain("zValidator('response', ListPetsResponse),");
   });
 });
