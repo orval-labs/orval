@@ -1671,6 +1671,66 @@ describe('generateOptions', () => {
     expect(result).not.toContain(',{{');
     expect(result).not.toContain('{\n      data,{{');
   });
+
+  describe('axios request Content-Type', () => {
+    const generate = (
+      contentType: string,
+      headers?: GetterQueryParam,
+      requestOptions: object | boolean = true,
+    ) =>
+      generateOptions({
+        route: '/pets/1',
+        body: { ...minimalBody, contentType },
+        headers,
+        response: {
+          imports: [],
+          definition: { success: 'Pet', errors: 'unknown' },
+          isBlob: false,
+          types: { success: [], errors: [] },
+          contentTypes: ['application/json'],
+          schemas: [],
+          originalSchema: {},
+        },
+        verb: Verbs.PATCH,
+        requestOptions,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        isExactOptionalPropertyTypes: false,
+        hasSignal: false,
+      });
+
+    it('keeps the static headers of override.requestOptions', () => {
+      expect(
+        generate('application/merge-patch+json', undefined, {
+          headers: { 'X-App': 'web' },
+        }),
+      ).toContain(
+        "headers: {'Content-Type': 'application/merge-patch+json', ...{ 'X-App': 'web', }, ...options?.headers},",
+      );
+    });
+
+    it('sends a media type that axios cannot infer from the data', () => {
+      expect(generate('application/merge-patch+json')).toContain(
+        "headers: {'Content-Type': 'application/merge-patch+json', ...options?.headers},",
+      );
+    });
+
+    it('lets header parameters and options override it', () => {
+      expect(
+        generate('application/merge-patch+json', minimalQueryParam),
+      ).toContain(
+        "headers: {'Content-Type': 'application/merge-patch+json', ...headers, ...options?.headers},",
+      );
+    });
+
+    it.each([
+      'application/json',
+      'multipart/form-data',
+      'application/x-www-form-urlencoded',
+    ])('leaves %s to axios', (contentType) => {
+      expect(generate(contentType)).not.toContain('Content-Type');
+    });
+  });
 });
 
 describe('Angular header parameters', () => {

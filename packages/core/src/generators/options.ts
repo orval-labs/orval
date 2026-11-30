@@ -11,6 +11,7 @@ import {
 import {
   getIsBodyVerb,
   isFormDataContentType,
+  isFormUrlEncodedContentType,
   isObject,
   jsStringLiteralEscape,
   logger,
@@ -603,6 +604,8 @@ interface GenerateAxiosOptions {
   >;
   queryParams?: GeneratorSchema;
   headers?: GeneratorSchema;
+  /** Request body media type to send as `Content-Type`. */
+  contentType?: string;
   requestOptions?: object | boolean;
   hasSignal: boolean;
   hasSignalParam?: boolean;
@@ -674,6 +677,7 @@ export function generateAxiosOptions({
   objectQueryParamStrategies,
   queryParams,
   headers,
+  contentType,
   requestOptions,
   hasSignal,
   hasSignalParam = false,
@@ -697,9 +701,14 @@ export function generateAxiosOptions({
   const signalVar = hasSignalParam ? 'querySignal' : 'signal';
   const signalProp = hasSignalParam ? `signal: ${signalVar}` : 'signal';
 
+  const contentTypeHeader = contentType
+    ? `'Content-Type': '${jsStringLiteralEscape(contentType)}'`
+    : '';
+
   if (
     !queryParams &&
     !headers &&
+    !contentType &&
     !response.isBlob &&
     response.definition.success !== 'string'
   ) {
@@ -743,10 +752,12 @@ export function generateAxiosOptions({
       }
     }
 
-    if (headers) {
-      value += isAngular
-        ? `\n        headers: ${getAngularHeadersExpression('headers ?? {}')},`
-        : '\n        headers,';
+    if (headers && isAngular) {
+      value += `\n        headers: ${getAngularHeadersExpression('headers ?? {}')},`;
+    } else if (contentType) {
+      value += `\n        headers: {${contentTypeHeader}${headers ? ', ...headers' : ''}},`;
+    } else if (headers) {
+      value += '\n        headers,';
     }
 
     if (hasSignal) {
@@ -808,10 +819,16 @@ export function generateAxiosOptions({
       }
     }
 
-    if (headers) {
-      value += isAngular
-        ? `\n        headers: {...${getAngularHeadersExpression('headers ?? {}')}, ...options?.headers},`
-        : '\n        headers: {...headers, ...options?.headers},';
+    if (headers && isAngular) {
+      value += `\n        headers: {...${getAngularHeadersExpression('headers ?? {}')}, ...options?.headers},`;
+    } else if (headers || contentType) {
+      // This `headers` key replaces the one of a static `requestOptions`, so
+      // spread it here.
+      const staticHeaders =
+        isObject(requestOptions) && isObject(requestOptions.headers)
+          ? `...${stringify(requestOptions.headers)}, `
+          : '';
+      value += `\n        headers: {${contentTypeHeader ? `${contentTypeHeader}, ` : ''}${staticHeaders}${headers ? '...headers, ' : ''}...options?.headers},`;
     }
   }
 
@@ -885,6 +902,19 @@ export function generateOptions({
     ? generateBodyOptions(body, isFormData, isFormUrlEncoded)
     : undefined;
 
+  // Axios infers `Content-Type` from the data for JSON, `FormData` and
+  // `URLSearchParams` bodies only. Any other declared media type, such as
+  // `application/merge-patch+json`, must be sent explicitly.
+  const contentType =
+    !isAngular &&
+    bodyIdentifier &&
+    body.contentType &&
+    body.contentType.toLowerCase() !== 'application/json' &&
+    !isFormDataContentType(body.contentType) &&
+    !isFormUrlEncodedContentType(body.contentType)
+      ? body.contentType
+      : undefined;
+
   const axiosOptions = generateAxiosOptions({
     response,
     angularObserve,
@@ -894,6 +924,7 @@ export function generateOptions({
     objectQueryParamStrategies,
     queryParams: queryParams?.schema,
     headers: headers?.schema,
+    contentType,
     requestOptions,
     isExactOptionalPropertyTypes,
     hasSignal,
