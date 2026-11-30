@@ -245,6 +245,117 @@ export const listPetsHandlers = factory.createHandlers(
     expect(result).toContain("zValidator('response', UploadPhotoResponse)");
   });
 
+  it('emits { optional: true } for optional JSON request bodies with Orval zValidator', async () => {
+    const file = path.join(dir, 'syncMigration.ts');
+    const optionalBodyVerb = createTestGeneratorVerbOptions({
+      operationName: 'syncMigration',
+      typeName: 'syncMigration',
+      pathRoute: '/sync',
+      tags: ['default'],
+      body: {
+        definition: 'SyncMigrationBody',
+        contentType: 'application/json',
+        isOptional: true,
+      },
+    });
+
+    const withOrvalValidator = await generateHandlerFile({
+      verbs: [optionalBodyVerb],
+      path: file,
+      header: '/* eslint-disable */\n',
+      validatorModule: path.join(dir, 'endpoints.validator'),
+      zodModule: path.join(dir, 'endpoints.zod'),
+      contextModule: path.join(dir, 'endpoints.context'),
+      strategy: 'smart',
+    });
+
+    expect(withOrvalValidator).toContain(
+      "zValidator('json', SyncMigrationBody, { optional: true })",
+    );
+
+    const withHonoValidator = await generateHandlerFile({
+      verbs: [optionalBodyVerb],
+      path: file,
+      header: '/* eslint-disable */\n',
+      validatorModule: '@hono/zod-validator',
+      zodModule: path.join(dir, 'endpoints.zod'),
+      contextModule: path.join(dir, 'endpoints.context'),
+      strategy: 'smart',
+    });
+
+    expect(withHonoValidator).toContain(
+      "zValidator('json', SyncMigrationBody)",
+    );
+    expect(withHonoValidator).not.toContain('{ optional: true }');
+
+    // In Hono validator mode, smart reconciliation must not rewrite existing
+    // 4-arg `@hono/zod-validator` options to add Orval's `optional` flag.
+    const existingHonoFile = path.join(dir, 'syncMigrationHono.ts');
+    const existingHonoSource = `import { createFactory } from 'hono/factory';
+import { zValidator } from '@hono/zod-validator';
+import type { SyncMigrationContext } from './endpoints.context';
+import { SyncMigrationBody } from './endpoints.zod';
+
+const factory = createFactory();
+
+export const syncMigrationHandlers = factory.createHandlers(
+  zValidator('json', SyncMigrationBody, myHook, honoOpts),
+  async (c: SyncMigrationContext) => c.json({}),
+);
+`;
+    await writeFile(existingHonoFile, existingHonoSource, 'utf8');
+    const reconciledHono = await generateHandlerFile({
+      verbs: [optionalBodyVerb],
+      path: existingHonoFile,
+      header: '/* eslint-disable */\n',
+      validatorModule: '@hono/zod-validator',
+      zodModule: path.join(dir, 'endpoints.zod'),
+      contextModule: path.join(dir, 'endpoints.context'),
+      strategy: 'smart',
+    });
+    expect(reconciledHono).toBe(existingHonoSource);
+  });
+
+  it('does not emit { optional: true } for required JSON bodies or optional form bodies', async () => {
+    const file = path.join(dir, 'createPet.ts');
+    const requiredJsonVerb = createTestGeneratorVerbOptions({
+      operationName: 'createPet',
+      typeName: 'createPet',
+      pathRoute: '/pets',
+      tags: ['default'],
+      body: {
+        definition: 'CreatePetBody',
+        contentType: 'application/json',
+        isOptional: false,
+      },
+    });
+    const optionalFormVerb = createTestGeneratorVerbOptions({
+      operationName: 'uploadPhoto',
+      typeName: 'uploadPhoto',
+      pathRoute: '/photo',
+      tags: ['default'],
+      body: {
+        definition: 'UploadPhotoBody',
+        contentType: 'multipart/form-data',
+        isOptional: true,
+      },
+    });
+
+    const result = await generateHandlerFile({
+      verbs: [requiredJsonVerb, optionalFormVerb],
+      path: file,
+      header: '/* eslint-disable */\n',
+      validatorModule: path.join(dir, 'endpoints.validator'),
+      zodModule: path.join(dir, 'endpoints.zod'),
+      contextModule: path.join(dir, 'endpoints.context'),
+      strategy: 'smart',
+    });
+
+    expect(result).toContain("zValidator('json', CreatePetBody),");
+    expect(result).toContain("zValidator('form', UploadPhotoBody),");
+    expect(result).not.toContain('{ optional: true }');
+  });
+
   it('applies per-operation strategies in handlers mode (one file per operation)', async () => {
     const handlersDir = path.join(dir, 'handlers');
     const jsonResponse = {
@@ -826,5 +937,130 @@ describe('formatType', () => {
     expect(content).toContain(
       "import * as zod from 'zod';\nimport dayjs from 'dayjs';\n\n",
     );
+  });
+});
+
+describe('getContext and context file generation', () => {
+  it('emits header and optional JSON body types in Context', () => {
+    const context = getContext(
+      createTestGeneratorVerbOptions({
+        operationName: 'syncCustomer',
+        typeName: 'syncCustomer',
+        pathRoute: '/customers/{customerId}/sync',
+        headers: {
+          schema: { name: 'SyncCustomerHeaders', model: '', imports: [] },
+          deps: [],
+          isOptional: false,
+        },
+        body: {
+          definition: 'SyncCustomerBody',
+          contentType: 'application/json',
+          isOptional: true,
+        },
+      }),
+    );
+
+    expect(context).toContain(
+      'in: { header: SyncCustomerHeaders,json?: SyncCustomerBody, }',
+    );
+    expect(context).toContain(
+      'out: { header: SyncCustomerHeaders,json: SyncCustomerBody | undefined, }',
+    );
+  });
+
+  it('keeps JSON body required in Context when override.hono.validator is hono', async () => {
+    const contextSpec = createTestContextSpec({
+      spec: {
+        paths: {
+          '/sync': {
+            post: {
+              operationId: 'syncCustomer',
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+        },
+      },
+      output: {
+        target: '/project/src/endpoints.ts',
+        mode: OutputMode.SPLIT,
+        client: OutputClient.HONO,
+        override: {
+          hono: {
+            validator: 'hono',
+          },
+        },
+      },
+    });
+
+    const files = await generateExtraFiles(
+      {
+        syncCustomer: createTestGeneratorVerbOptions({
+          operationName: 'syncCustomer',
+          typeName: 'syncCustomer',
+          route: '/sync',
+          pathRoute: '/sync',
+          body: {
+            definition: 'SyncCustomerBody',
+            contentType: 'application/json',
+            isOptional: true,
+          },
+        }),
+      },
+      contextSpec.output,
+      contextSpec,
+    );
+
+    const contextFile =
+      files.find((file) => file.path.endsWith('endpoints.context.ts'))
+        ?.content ?? '';
+
+    expect(contextFile).toContain('in: { json: SyncCustomerBody, }');
+    expect(contextFile).toContain('out: { json: SyncCustomerBody, }');
+  });
+
+  it('imports the header schema type in the generated context file', async () => {
+    const contextSpec = createTestContextSpec({
+      spec: {
+        paths: {
+          '/sync': {
+            post: {
+              operationId: 'syncCustomer',
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+        },
+      },
+      output: {
+        target: '/project/src/endpoints.ts',
+        mode: OutputMode.SPLIT,
+        client: OutputClient.HONO,
+        headers: true,
+      },
+    });
+
+    const files = await generateExtraFiles(
+      {
+        syncCustomer: createTestGeneratorVerbOptions({
+          operationName: 'syncCustomer',
+          typeName: 'syncCustomer',
+          route: '/sync',
+          pathRoute: '/sync',
+          headers: {
+            schema: { name: 'SyncCustomerHeaders', model: '', imports: [] },
+            deps: [],
+            isOptional: false,
+          },
+        }),
+      },
+      contextSpec.output,
+      contextSpec,
+    );
+
+    const contextFile =
+      files.find((file) => file.path.endsWith('endpoints.context.ts'))
+        ?.content ?? '';
+
+    expect(contextFile).toContain('SyncCustomerHeaders');
+    expect(contextFile).toContain("from './endpoints.schemas'");
   });
 });

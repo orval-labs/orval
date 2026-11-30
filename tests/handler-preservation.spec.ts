@@ -350,7 +350,9 @@ describe('hono handler preservation (end-to-end, clean disabled)', () => {
     expect(after).toContain("zValidator('response', ListPetsResponse)");
     expect(after).toContain('authenticate(),');
     expect(after).toContain('rateLimit(),');
-    expect(after).toContain("zValidator('json', CreatePetBody)");
+    expect(after).toContain(
+      "zValidator('json', CreatePetBody, { optional: true })",
+    );
     expect(after).toContain('CreatePetBody');
     expect(after).not.toContain("zValidator('response', CreatePetResponse)");
     expect(after).not.toContain('CreatePetResponse');

@@ -7,6 +7,8 @@ import {
   type ImportDeclaration,
   type ModuleExportName,
   type Node,
+  type ObjectExpression,
+  type ObjectProperty,
   parseSync,
   type Program,
 } from 'oxc-parser';
@@ -39,6 +41,8 @@ export interface DesiredValidator {
   target: ValidatorTarget;
   /** PascalCase zod schema identifier, e.g. `VerifyAccountResponse`. */
   schema: string;
+  /** Whether an optional JSON body should accept empty payloads as `undefined`. */
+  optional?: boolean;
 }
 
 export interface FullCallRenderOptions {
@@ -731,7 +735,15 @@ const startsLine = (source: string, position: number): boolean =>
 
 export const reconcileHandlerFile = async (
   source: string,
-  desired: { imports: DesiredImports; handlers: DesiredHandler[] },
+  desired: {
+    imports: DesiredImports;
+    handlers: DesiredHandler[];
+    /**
+     * Whether the configured validator accepts Orval's `{ optional }` option
+     * for JSON request bodies (`false` for `@hono/zod-validator`).
+     */
+    supportsOptionalJsonValidator?: boolean;
+  },
 ): Promise<string> => {
   const parsed = parse(source);
   if (!parsed) return source;
@@ -881,6 +893,7 @@ export const reconcileHandlerFile = async (
       'zValidator')
     : 'zValidator';
 
+  const objectBindings = collectTopLevelObjectBindings(program);
   const requiredSchemas = new Set<string>();
   const requiredContexts = new Set<string>();
   const removedRanges: [number, number][] = [];
@@ -941,12 +954,15 @@ export const reconcileHandlerFile = async (
 
     reconcileValidators(
       source,
+      code,
       parsed.call,
       desiredHandler.validators,
       edits,
       zValidatorName,
       requiredSchemas,
       removedRanges,
+      objectBindings,
+      desired.supportsOptionalJsonValidator ?? true,
     );
   }
 
@@ -1241,16 +1257,405 @@ export const reconcileHandlerFile = async (
   return applyEdits(source, edits);
 };
 
+const propertyKeyName = (node: Node): string | undefined => {
+  if (node.type === 'Identifier') return node.name;
+  return stringValue(node);
+};
+
+const unwrapTransparent = (node: Node | undefined): Node | undefined => {
+  let current = node;
+  while (current) {
+    if (
+      current.type === 'ParenthesizedExpression' ||
+      current.type === 'TSAsExpression' ||
+      current.type === 'TSSatisfiesExpression' ||
+      current.type === 'TSNonNullExpression' ||
+      current.type === 'TSTypeAssertion'
+    ) {
+      current = (current as AnyNode).expression as Node | undefined;
+      continue;
+    }
+    return current;
+  }
+  return undefined;
+};
+
+const staticComputedKeyName = (node: Node): string | undefined =>
+  stringValue(unwrapTransparent(node));
+
+const isOptionalProperty = (
+  property: ObjectExpression['properties'][number],
+): property is ObjectProperty => {
+  if (property.type !== 'Property') return false;
+  const keyName = property.computed
+    ? staticComputedKeyName(property.key)
+    : propertyKeyName(property.key);
+  return keyName === 'optional';
+};
+
+const isDynamicProperty = (
+  property: ObjectExpression['properties'][number],
+): boolean =>
+  property.type === 'SpreadElement' ||
+  (property.computed && staticComputedKeyName(property.key) === undefined);
+
+const removePropertyEdits = (
+  source: string,
+  code: string,
+  objectExpression: ObjectExpression,
+  propIndex: number,
+  firstKeptIndex: number,
+): Edit[] => {
+  const property = objectExpression.properties[propIndex];
+  if (propIndex > firstKeptIndex) {
+    const prevProp = objectExpression.properties[propIndex - 1];
+    const commaIdx = code.lastIndexOf(',', property.start);
+    if (commaIdx >= prevProp.end) {
+      if (source.slice(commaIdx + 1, property.start).trim() !== '') {
+        return [
+          { start: commaIdx, end: commaIdx + 1, text: '' },
+          { start: property.start, end: property.end, text: '' },
+        ];
+      }
+      return [{ start: commaIdx, end: property.end, text: '' }];
+    }
+    return [{ start: prevProp.end, end: property.end, text: '' }];
+  }
+
+  const nextProp = objectExpression.properties[propIndex + 1];
+  const commaIdx = code.indexOf(',', property.end);
+  if (commaIdx !== -1 && commaIdx < nextProp.start) {
+    let end = commaIdx + 1;
+    while (
+      end < nextProp.start &&
+      (source[end] === ' ' || source[end] === '\t')
+    ) {
+      end += 1;
+    }
+    return [{ start: property.start, end, text: '' }];
+  }
+  return [{ start: property.start, end: nextProp.start, text: '' }];
+};
+
+const collectTopLevelObjectBindings = (program: Program): Set<string> => {
+  const bindings = new Set<string>();
+  for (const statement of program.body) {
+    const declaration =
+      statement.type === 'ExportNamedDeclaration'
+        ? statement.declaration
+        : statement;
+    if (declaration?.type !== 'VariableDeclaration') continue;
+    for (const declarator of declaration.declarations) {
+      if (declarator.id.type !== 'Identifier' || !declarator.init) continue;
+      if (unwrapTransparent(declarator.init)?.type === 'ObjectExpression') {
+        bindings.add(declarator.id.name);
+      }
+    }
+  }
+  return bindings;
+};
+
+const needsSpreadParens = (node: Node): boolean => {
+  if (node.type === 'ParenthesizedExpression') return false;
+  const unwrapped = unwrapTransparent(node);
+  return !(
+    unwrapped?.type === 'Identifier' ||
+    unwrapped?.type === 'MemberExpression' ||
+    unwrapped?.type === 'CallExpression'
+  );
+};
+
+const removeTrailingArgEdits = (
+  source: string,
+  code: string,
+  prevArg: Node,
+  firstRemovedArg: Node,
+  lastRemovedArg: Node,
+): Edit[] => {
+  const commaIdx = code.lastIndexOf(',', firstRemovedArg.start);
+  if (
+    commaIdx >= prevArg.end &&
+    source.slice(commaIdx + 1, firstRemovedArg.start).trim() !== ''
+  ) {
+    return [
+      { start: commaIdx, end: commaIdx + 1, text: '' },
+      { start: firstRemovedArg.start, end: lastRemovedArg.end, text: '' },
+    ];
+  }
+  return [{ start: prevArg.end, end: lastRemovedArg.end, text: '' }];
+};
+
+const reconcileValidatorOptional = (
+  source: string,
+  code: string,
+  validator: CallExpression,
+  wantOptional: boolean,
+  edits: Edit[],
+  removedRanges: [number, number][],
+  objectBindings: ReadonlySet<string>,
+) => {
+  const args = validator.arguments;
+  if (args.length < 2) return;
+
+  const unwrapped2 = unwrapTransparent(args[2]);
+  const unwrapped3 = unwrapTransparent(args[3]);
+  const isNamedOptionsArg2 =
+    args.length === 3 &&
+    unwrapped2?.type === 'Identifier' &&
+    objectBindings.has(unwrapped2.name);
+  const optIndex =
+    unwrapped2?.type === 'ObjectExpression'
+      ? 2
+      : unwrapped3?.type === 'ObjectExpression'
+        ? 3
+        : -1;
+  const optArg =
+    optIndex === -1
+      ? undefined
+      : ((optIndex === 2 ? unwrapped2 : unwrapped3) as ObjectExpression);
+
+  const pushReplace = (edit: Edit) => {
+    edits.push(edit);
+    if (edit.end > edit.start) {
+      removedRanges.push([edit.start, edit.end]);
+    }
+  };
+
+  const setEffectiveOptional = (
+    objectExpression: ObjectExpression,
+    value: boolean,
+  ) => {
+    const lastDynamicIndex =
+      objectExpression.properties.findLastIndex(isDynamicProperty);
+    const optionalIndices: number[] = [];
+    for (const [index, property] of objectExpression.properties.entries()) {
+      if (isOptionalProperty(property)) {
+        optionalIndices.push(index);
+      }
+    }
+
+    const lastOptionalIndex = optionalIndices.at(-1);
+    const keepIndex =
+      lastOptionalIndex !== undefined && lastOptionalIndex > lastDynamicIndex
+        ? lastOptionalIndex
+        : -1;
+    const indicesToRemove = optionalIndices.filter(
+      (index) => index !== keepIndex,
+    );
+
+    const firstKeptIndex = objectExpression.properties.findIndex(
+      (property, index) => index === keepIndex || !isOptionalProperty(property),
+    );
+    for (const propIndex of indicesToRemove) {
+      for (const edit of removePropertyEdits(
+        source,
+        code,
+        objectExpression,
+        propIndex,
+        firstKeptIndex,
+      )) {
+        pushReplace(edit);
+      }
+    }
+
+    if (keepIndex !== -1) {
+      const kept = objectExpression.properties[keepIndex] as ObjectProperty;
+      if (
+        kept.kind === 'init' &&
+        !kept.method &&
+        !kept.shorthand &&
+        kept.value.type === 'Literal' &&
+        kept.value.value === value
+      ) {
+        return;
+      }
+      pushReplace(
+        kept.shorthand || kept.kind !== 'init' || kept.method
+          ? {
+              start: kept.start,
+              end: kept.end,
+              text: `optional: ${value}`,
+            }
+          : {
+              start: kept.value.start,
+              end: kept.value.end,
+              text: String(value),
+            },
+      );
+      return;
+    }
+
+    const lastProp = objectExpression.properties.at(-1);
+    if (!lastProp) {
+      const inner = source.slice(
+        objectExpression.start + 1,
+        objectExpression.end - 1,
+      );
+      if (inner.trim() === '') {
+        pushReplace({
+          start: objectExpression.start,
+          end: objectExpression.end,
+          text: `{ optional: ${value} }`,
+        });
+      } else {
+        const leadingSpace = /\s$/.test(inner) ? '' : ' ';
+        edits.push({
+          start: objectExpression.end - 1,
+          end: objectExpression.end - 1,
+          text: `${leadingSpace}optional: ${value} `,
+        });
+      }
+    } else {
+      edits.push({
+        start: lastProp.end,
+        end: lastProp.end,
+        text: `, optional: ${value}`,
+      });
+    }
+  };
+
+  const wrapNonLiteralOptionsArg = (arg: Node, value: boolean) => {
+    const unwrapped = unwrapTransparent(arg);
+    const isNullish =
+      (unwrapped?.type === 'Identifier' && unwrapped.name === 'undefined') ||
+      (unwrapped?.type === 'Literal' && unwrapped.value === null);
+    if (isNullish) {
+      pushReplace({
+        start: arg.start,
+        end: arg.end,
+        text: `{ optional: ${value} }`,
+      });
+      return;
+    }
+
+    const wrapParens = needsSpreadParens(arg);
+    edits.push(
+      {
+        start: arg.start,
+        end: arg.start,
+        text: wrapParens ? '{ ...(' : '{ ...',
+      },
+      {
+        start: arg.end,
+        end: arg.end,
+        text: wrapParens ? `), optional: ${value} }` : `, optional: ${value} }`,
+      },
+    );
+  };
+
+  if (wantOptional) {
+    if (optArg) {
+      setEffectiveOptional(optArg, true);
+      return;
+    }
+
+    if (isNamedOptionsArg2) {
+      wrapNonLiteralOptionsArg(args[2], true);
+      return;
+    }
+
+    if (args.length >= 4) {
+      wrapNonLiteralOptionsArg(args[3], true);
+      return;
+    }
+
+    if (args.length === 2 || args.length === 3) {
+      const lastArg = args.at(-1);
+      if (lastArg) {
+        edits.push({
+          start: lastArg.end,
+          end: lastArg.end,
+          text: ', { optional: true }',
+        });
+      }
+    }
+    return;
+  }
+
+  if (!optArg) {
+    if (isNamedOptionsArg2) {
+      wrapNonLiteralOptionsArg(args[2], false);
+    } else if (args.length >= 4) {
+      const isUndefinedArg3 =
+        unwrapped3?.type === 'Identifier' && unwrapped3.name === 'undefined';
+      if (!isUndefinedArg3) {
+        wrapNonLiteralOptionsArg(args[3], false);
+      }
+    }
+    return;
+  }
+
+  const optionalIndices: number[] = [];
+  for (const [index, property] of optArg.properties.entries()) {
+    if (isOptionalProperty(property)) {
+      optionalIndices.push(index);
+    }
+  }
+
+  const hasDynamic = optArg.properties.some(isDynamicProperty);
+  if (hasDynamic) {
+    setEffectiveOptional(optArg, false);
+    return;
+  }
+
+  if (optionalIndices.length === 0) return;
+
+  if (optionalIndices.length === optArg.properties.length) {
+    const isUndefinedPlaceholder =
+      optIndex === 3 &&
+      unwrapped2?.type === 'Identifier' &&
+      unwrapped2.name === 'undefined';
+    const prevArg = isUndefinedPlaceholder ? args[1] : args[optIndex - 1];
+    const firstRemoved = isUndefinedPlaceholder ? args[2] : args[optIndex];
+    for (const edit of removeTrailingArgEdits(
+      source,
+      code,
+      prevArg,
+      firstRemoved,
+      args[optIndex],
+    )) {
+      pushReplace(edit);
+    }
+    return;
+  }
+
+  const firstKeptIndex = optArg.properties.findIndex(
+    (property) => !isOptionalProperty(property),
+  );
+  for (const propIndex of optionalIndices) {
+    for (const edit of removePropertyEdits(
+      source,
+      code,
+      optArg,
+      propIndex,
+      firstKeptIndex,
+    )) {
+      pushReplace(edit);
+    }
+  }
+};
+
+const renderValidatorCall = (
+  zValidatorName: string,
+  validator: DesiredValidator,
+): string =>
+  validator.optional
+    ? `${zValidatorName}('${validator.target}', ${validator.schema}, { optional: true })`
+    : `${zValidatorName}('${validator.target}', ${validator.schema})`;
+
 const reconcileValidators = (
   source: string,
+  code: string,
   call: CallExpression,
   desiredValidators: DesiredValidator[],
   edits: Edit[],
   zValidatorName: string,
   requiredSchemas: Set<string>,
   removedRanges: [number, number][],
+  objectBindings: ReadonlySet<string>,
+  supportsOptionalJsonValidator: boolean,
 ) => {
-  const existing: { target: string; arg: Node }[] = [];
+  const existing: { target: string; arg: Node; call: CallExpression }[] = [];
 
   for (const arg of call.arguments) {
     const validator = asCall(arg);
@@ -1260,7 +1665,7 @@ const reconcileValidators = (
     ) {
       const target = stringValue(validator.arguments[0]);
       if (target !== undefined && VALIDATOR_TARGETS.has(target)) {
-        existing.push({ target, arg });
+        existing.push({ target, arg, call: validator });
       }
     }
   }
@@ -1274,10 +1679,21 @@ const reconcileValidators = (
   // camelCase→PascalCase — are handled by the file-wide rename pass driven by the
   // zod-import rewrite, so every reference is migrated, not just the arg here.)
   for (const item of existing) {
-    if (!desiredByTarget.has(item.target as ValidatorTarget)) {
+    const desired = desiredByTarget.get(item.target as ValidatorTarget);
+    if (!desired) {
       const edit = removeArgumentEdit(source, item.arg);
       edits.push(edit);
       removedRanges.push([edit.start, edit.end]);
+    } else if (item.target === 'json' && supportsOptionalJsonValidator) {
+      reconcileValidatorOptional(
+        source,
+        code,
+        item.call,
+        Boolean(desired.optional),
+        edits,
+        removedRanges,
+        objectBindings,
+      );
     }
   }
 
@@ -1289,7 +1705,7 @@ const reconcileValidators = (
     const text = missing
       .map((validator) => {
         requiredSchemas.add(validator.schema);
-        return `  ${zValidatorName}('${validator.target}', ${validator.schema}),\n`;
+        return `  ${renderValidatorCall(zValidatorName, validator)},\n`;
       })
       .join('');
     edits.push({ start: insertPos, end: insertPos, text });
@@ -1329,7 +1745,9 @@ const removeArgumentEdit = (source: string, arg: Node): Edit => {
 
 const applyEdits = (source: string, edits: Edit[]): string => {
   let result = source;
-  for (const edit of edits.toSorted((a, b) => b.start - a.start)) {
+  for (const edit of edits.toSorted(
+    (a, b) => b.start - a.start || b.end - a.end,
+  )) {
     result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
   }
   return result;

@@ -284,9 +284,13 @@ const getDesiredValidators = (
     });
   }
   if (verbOption.body.definition) {
+    const isForm = isFormBody(verbOption.body);
     validators.push({
-      target: isFormBody(verbOption.body) ? 'form' : 'json',
+      target: isForm ? 'form' : 'json',
       schema: `${pascalTypeName}Body`,
+      ...(!isForm &&
+        verbOption.body.isOptional &&
+        validator !== 'hono' && { optional: true }),
     });
   }
   if (
@@ -322,7 +326,11 @@ const renderCreateHandlersCall = ({
   functionName?: string;
 }) => {
   const currentValidator = validators
-    .map((v) => `${zValidatorName}('${v.target}', ${v.schema}),\n`)
+    .map((v) =>
+      v.optional
+        ? `${zValidatorName}('${v.target}', ${v.schema}, { optional: true }),\n`
+        : `${zValidatorName}('${v.target}', ${v.schema}),\n`,
+    )
     .join('');
 
   const trailingHandler =
@@ -672,6 +680,7 @@ export const generateHandlerFile = async ({
   );
 
   return reconcileHandlerFile(source, {
+    supportsOptionalJsonValidator: validator !== 'hono',
     imports: buildDesiredImports({
       verbList,
       activeVerbs,
@@ -864,6 +873,13 @@ const generateHandlerFiles = async (
 };
 
 export const getContext = (verbOption: GeneratorVerbOptions) => {
+  return buildContext(verbOption);
+};
+
+const buildContext = (
+  verbOption: GeneratorVerbOptions,
+  validator?: boolean | 'hono' | NormalizedMutator,
+) => {
   let paramType = '';
   if (verbOption.params.length > 0) {
     const params = getParamsInPath(verbOption.pathRoute).map((name) => {
@@ -883,13 +899,26 @@ export const getContext = (verbOption: GeneratorVerbOptions) => {
       .join(',\n    ')},\n },`;
   }
 
+  const headerType = verbOption.headers
+    ? `header: ${verbOption.headers.schema.name},`
+    : '';
   const queryType = verbOption.queryParams
     ? `query: ${verbOption.queryParams.schema.name},`
     : '';
-  const bodyType = verbOption.body.definition
-    ? `${isFormBody(verbOption.body) ? 'form' : 'json'}: ${verbOption.body.definition},`
+  const isForm = isFormBody(verbOption.body);
+  const bodyKey = isForm ? 'form' : 'json';
+  const isOptionalJsonBody =
+    !!verbOption.body.definition &&
+    !isForm &&
+    verbOption.body.isOptional &&
+    validator !== 'hono';
+  const bodyInType = verbOption.body.definition
+    ? `${bodyKey}${isOptionalJsonBody ? '?' : ''}: ${verbOption.body.definition},`
     : '';
-  const hasIn = !!paramType || !!queryType || !!bodyType;
+  const bodyOutType = verbOption.body.definition
+    ? `${bodyKey}: ${verbOption.body.definition}${isOptionalJsonBody ? ' | undefined' : ''},`
+    : '';
+  const hasIn = !!headerType || !!paramType || !!queryType || !!bodyInType;
 
   // `getRoute` only rewrites `{param}` placeholders and sanitizes the captured
   // parameter names; the literal path text passes through unescaped. It is
@@ -901,7 +930,7 @@ export const getContext = (verbOption: GeneratorVerbOptions) => {
     getRoute(verbOption.pathRoute),
   )}'${
     hasIn
-      ? `, { in: { ${paramType}${queryType}${bodyType} }, out: { ${paramType}${queryType}${bodyType} } }`
+      ? `, { in: { ${headerType}${paramType}${queryType}${bodyInType} }, out: { ${headerType}${paramType}${queryType}${bodyOutType} } }`
       : ''
   }>`;
 };
@@ -932,16 +961,18 @@ const generateContextFile = ({
   schemaModule,
   tsconfig,
   useReadonlyArrays,
+  validator,
 }: {
   path: string;
   verbs: GeneratorVerbOptions[];
   schemaModule: string;
   tsconfig?: Tsconfig;
   useReadonlyArrays?: boolean;
+  validator?: boolean | 'hono' | NormalizedMutator;
 }) => {
   let content = `import type { Context, Env } from 'hono';\n\n`;
 
-  const contexts = verbs.map((verb) => getContext(verb));
+  const contexts = verbs.map((verb) => buildContext(verb, validator));
 
   const imps = new Set(
     verbs
@@ -949,6 +980,12 @@ const generateContextFile = ({
         const imports: GeneratorImport[] = [];
         if (verb.params.length > 0) {
           imports.push(...verb.params.flatMap((param) => param.imports));
+        }
+
+        if (verb.headers) {
+          imports.push({
+            name: verb.headers.schema.name,
+          });
         }
 
         if (verb.queryParams) {
@@ -1010,6 +1047,7 @@ const generateContextFiles = (
         schemaModule: schemaModule,
         tsconfig: output.tsconfig,
         useReadonlyArrays: output.override.useReadonlyArrays,
+        validator: output.override.hono.validator,
       });
       return { content: `${header}${code}`, path };
     });
@@ -1022,6 +1060,7 @@ const generateContextFiles = (
     schemaModule: schemaModule,
     tsconfig: output.tsconfig,
     useReadonlyArrays: output.override.useReadonlyArrays,
+    validator: output.override.hono.validator,
   });
 
   return [
