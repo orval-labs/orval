@@ -1092,7 +1092,7 @@ Generate `index.ts` files for schemas.
 
 ## operationManifest
 
-**Type:** `Boolean | { path?: String; types?: Boolean; responsesByStatus?: Boolean }`
+**Type:** `Boolean | { path?: String; types?: Boolean; responsesByStatus?: Boolean; requestHeaders?: Boolean }`
 **Default:** `false`
 
 Writes one file that describes every generated operation, for test helpers and tooling that need to know an API's operations without parsing the generated code: route matchers, cache seeding, typed mock factories.
@@ -1157,6 +1157,8 @@ export type OperationTypes = {
 - `OperationTypes` references the types orval already generates. `response` is the payload type, not the client's return type, which a mutator or `includeHttpResponseReturnType` can wrap. The whole map, request types included, is left out for the `zod`, `effect` and `valibot` clients and for Zod, Valibot and Effect schemas.
 
 Set `operationManifest: { responsesByStatus: true }` to look up generated response payloads by status, for example `OperationTypes['showPetById']['responsesByStatus'][200]`. Exact codes use numeric keys, while ranges such as `'4XX'` and the `'default'` response use string keys. A status with multiple payload types gets their union. If any media type kept by `override.contentType` has no schema, the status gets `unknown`. This option requires `OperationTypes` to be enabled.
+
+Set `operationManifest: { requestHeaders: true }` to expose the declared request header types in `OperationTypes['showPetById']['headers']`, including required and optional fields. This requires `OperationTypes` to be enabled. The client function signatures stay the same. Use the type to check headers that an adapter or mutator supplies through the existing request options. Operations without declared header parameters still use `never`.
 
 The manifest isn't re-exported from the workspace `index.ts`.
 
@@ -3298,6 +3300,40 @@ file that does not exist yet is always generated fresh.
   splicing back only each handler body. **Destructive:** custom imports,
   middleware, and top-level helpers are dropped. Use only if you keep handlers
   minimal and want maximal sync with the spec.
+
+You can also override `handlerGenerationStrategy` per operation or tag via
+`override.operations.<operationId>.hono.handlerGenerationStrategy` or
+`override.tags.<tag>.hono.handlerGenerationStrategy` (precedence: operation >
+tag > output). In multi-handler files (`single`, `split`, `tags`, `tags-split`
+without `override.hono.handlers`), an existing `'skip'` operation is left
+untouched while sibling operations continue to reconcile under `'smart'` (new
+operations are still appended unless every operation in the file resolves to
+`'skip'`), and a `'full'` operation rebuilds only its own
+`factory.createHandlers(...)` call while keeping shared file imports and helpers
+intact (unless the output-level strategy is `'full'` and every operation in the
+file resolves to `'full'`).
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      override: {
+        hono: {
+          handlers: 'src/handlers',
+          handlerGenerationStrategy: 'smart',
+        },
+        operations: {
+          listPets: {
+            hono: {
+              handlerGenerationStrategy: 'skip',
+            },
+          },
+        },
+      },
+    },
+  },
+});
+```
 
 <Callout type="warn">
   If `output.clean` is enabled and the handlers directory lives under the output

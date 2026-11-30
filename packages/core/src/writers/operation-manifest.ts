@@ -1,6 +1,9 @@
 import path from 'node:path';
 
-import { generateDependencyImports, getSchemaLibrary } from '../generators';
+import {
+  generateDependencyImports,
+  supportsOperationManifestTypes,
+} from '../generators';
 import {
   camelPathParamName,
   getArrayFormatParameters,
@@ -288,7 +291,8 @@ const renderResponsesByStatus = (
 export function getOperationManifestTypes(
   verbOptions: GeneratorVerbOptions,
 ): OperationManifestTypes {
-  const { params, queryParams, headers, body, response } = verbOptions;
+  const { params, queryParams, body, response } = verbOptions;
+  const headers = verbOptions.headers ?? verbOptions.manifestHeaders;
   const typeImport = (name: string): GeneratorImport => ({ name });
   const imports = [
     ...params.flatMap((param) => param.imports),
@@ -389,13 +393,6 @@ ${lines.join('\n')}
 `;
 };
 
-/** Clients whose verb options describe zod schemas rather than TypeScript types. */
-const UNTYPED_CLIENTS = new Set<string>([
-  OutputClient.ZOD,
-  OutputClient.EFFECT,
-  OutputClient.VALIBOT,
-]);
-
 /**
  * Builds the manifest file's content.
  *
@@ -425,10 +422,7 @@ export function buildOperationManifest(
     workspace: '',
     output,
   };
-  const withTypes =
-    output.operationManifest?.types !== false &&
-    getSchemaLibrary(output) === undefined &&
-    !(isString(output.client) && UNTYPED_CLIENTS.has(output.client));
+  const withTypes = supportsOperationManifestTypes(output);
   const targetDir =
     withTypes && output.operationManifest?.responsesByStatus
       ? getFileInfo(output.target).dirname

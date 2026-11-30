@@ -107,4 +107,254 @@ describe('hono handler preservation (end-to-end, clean disabled)', () => {
     expect(result).toContain("zValidator('json'");
     expect(result).toContain("zValidator('response'");
   });
+
+  it('supports per-operation handlerGenerationStrategy in handlers mode (one file per operation)', async () => {
+    const multiSpec = {
+      openapi: '3.1.0',
+      info: { title: 'Test', version: '1.0.0' },
+      paths: {
+        '/pets': {
+          get: {
+            operationId: 'listPets',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { type: 'array', items: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          },
+          post: {
+            operationId: 'createPet',
+            requestBody: {
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: { name: { type: 'string' } },
+                    required: ['name'],
+                  },
+                },
+              },
+            },
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: {
+                      type: 'object',
+                      properties: { id: { type: 'number' } },
+                      required: ['id'],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        '/pets/reset': {
+          post: {
+            operationId: 'resetPets',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: {
+                      type: 'object',
+                      properties: { ok: { type: 'boolean' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const multiConfig = {
+      input: { target: multiSpec },
+      output: {
+        target: 'src/endpoints.ts',
+        mode: 'split',
+        client: 'hono',
+        override: {
+          hono: {
+            handlers: 'src/handlers',
+            handlerGenerationStrategy: 'smart',
+          },
+          operations: {
+            createPet: {
+              hono: { handlerGenerationStrategy: 'skip' },
+            },
+            resetPets: {
+              hono: { handlerGenerationStrategy: 'full' },
+            },
+          },
+        },
+      },
+    } as unknown as Parameters<typeof generate>[0];
+
+    await generate(multiConfig, dir);
+
+    const listPath = path.join(dir, 'src/handlers/listPets.ts');
+    const createPath = path.join(dir, 'src/handlers/createPet.ts');
+    const resetPath = path.join(dir, 'src/handlers/resetPets.ts');
+
+    const editedList = (await readFile(listPath, 'utf8'))
+      .replace(/zValidator\('response'[^\n]*\n/, '')
+      .replace(
+        'export const listPetsHandlers = factory.createHandlers(',
+        'export const listPetsHandlers = factory.createHandlers(\n  authenticate(),',
+      )
+      .replace(/=>\s*\{/, '=> {\n    return c.json([]); // LIST_BODY');
+    await writeFile(listPath, editedList, 'utf8');
+
+    const editedCreate = (await readFile(createPath, 'utf8'))
+      .replace(/zValidator\('response'[^\n]*\n/, '')
+      .replace(/,?\s*CreatePetResponse\s*,?/, '\n')
+      .replace(/=>\s*\{/, '=> {\n    return c.json({ id: 1 }); // CREATE_BODY');
+    await writeFile(createPath, editedCreate, 'utf8');
+
+    const editedReset = (await readFile(resetPath, 'utf8'))
+      .replace(
+        'export const resetPetsHandlers = factory.createHandlers(',
+        'export const resetPetsHandlers = factory.createHandlers(\n  authenticate(),',
+      )
+      .replace(
+        /=>\s*\{/,
+        '=> {\n    return c.json({ ok: true }); // RESET_BODY',
+      );
+    await writeFile(resetPath, editedReset, 'utf8');
+
+    await generate(multiConfig, dir);
+
+    const listAfter = await readFile(listPath, 'utf8');
+    const createAfter = await readFile(createPath, 'utf8');
+    const resetAfter = await readFile(resetPath, 'utf8');
+
+    expect(listAfter).toContain("zValidator('response', ListPetsResponse)");
+    expect(listAfter).toContain('authenticate(),');
+    expect(listAfter).toContain('LIST_BODY');
+
+    expect(createAfter).toBe(editedCreate);
+
+    expect(resetAfter).not.toContain('authenticate(),');
+    expect(resetAfter).toContain("zValidator('response', ResetPetsResponse)");
+    expect(resetAfter).toContain('RESET_BODY');
+  });
+
+  it('supports per-operation and per-tag handlerGenerationStrategy in a shared multi-handler file', async () => {
+    const taggedSpec = {
+      openapi: '3.1.0',
+      info: { title: 'Test', version: '1.0.0' },
+      paths: {
+        '/pets': {
+          get: {
+            operationId: 'listPets',
+            tags: ['pets'],
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { type: 'array', items: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          },
+          post: {
+            operationId: 'createPet',
+            tags: ['pets'],
+            requestBody: {
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: { name: { type: 'string' } },
+                    required: ['name'],
+                  },
+                },
+              },
+            },
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: {
+                      type: 'object',
+                      properties: { id: { type: 'number' } },
+                      required: ['id'],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const tagConfig = {
+      input: { target: taggedSpec },
+      output: {
+        target: 'src/endpoints.ts',
+        mode: 'tags-split',
+        client: 'hono',
+        override: {
+          hono: {
+            handlerGenerationStrategy: 'smart',
+          },
+          tags: {
+            pets: {
+              hono: { handlerGenerationStrategy: 'skip' },
+            },
+          },
+          operations: {
+            listPets: {
+              hono: { handlerGenerationStrategy: 'smart' },
+            },
+          },
+        },
+      },
+    } as unknown as Parameters<typeof generate>[0];
+
+    await generate(tagConfig, dir);
+
+    const sharedHandlerPath = path.join(dir, 'src/pets/pets.handlers.ts');
+    const fresh = await readFile(sharedHandlerPath, 'utf8');
+    const edited = fresh
+      .replace(/zValidator\('response', ListPetsResponse\),?\n/, '')
+      .replace(/zValidator\('response', CreatePetResponse\),?\n/, '')
+      .replace(/CreatePetResponse,?\n?/, '')
+      .replace(
+        'export const listPetsHandlers = factory.createHandlers(',
+        'export const listPetsHandlers = factory.createHandlers(\n  authenticate(),',
+      )
+      .replace(
+        'export const createPetHandlers = factory.createHandlers(',
+        'export const createPetHandlers = factory.createHandlers(\n  rateLimit(),',
+      );
+    await writeFile(sharedHandlerPath, edited, 'utf8');
+
+    await generate(tagConfig, dir);
+
+    const after = await readFile(sharedHandlerPath, 'utf8');
+    expect(after).toContain("zValidator('response', ListPetsResponse)");
+    expect(after).toContain('authenticate(),');
+    expect(after).toContain('rateLimit(),');
+    expect(after).toContain(
+      "zValidator('json', CreatePetBody, { optional: true })",
+    );
+    expect(after).toContain('CreatePetBody');
+    expect(after).not.toContain("zValidator('response', CreatePetResponse)");
+    expect(after).not.toContain('CreatePetResponse');
+  });
 });

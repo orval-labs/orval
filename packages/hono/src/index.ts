@@ -59,7 +59,9 @@ function successResponseJsonSchema(
 import {
   type DesiredImports,
   type DesiredValidator,
-  extractHandlerBodies,
+  type ExtractedHandlerBody,
+  extractHandlerEntries,
+  hasAllDeclaredHandlers,
   reconcileHandlerFile,
 } from './handler-merge';
 import { getRoute } from './route';
@@ -304,6 +306,42 @@ const getDesiredValidators = (
   return validators;
 };
 
+const renderCreateHandlersCall = ({
+  contextTypeName,
+  validators,
+  body,
+  rawHandler,
+  zValidatorName = 'zValidator',
+  callee = 'factory.createHandlers',
+  paramName = 'c',
+  functionName,
+}: {
+  contextTypeName: string;
+  validators: DesiredValidator[];
+  body?: string;
+  rawHandler?: string;
+  zValidatorName?: string;
+  callee?: string;
+  paramName?: string;
+  functionName?: string;
+}) => {
+  const currentValidator = validators
+    .map((v) =>
+      v.optional
+        ? `${zValidatorName}('${v.target}', ${v.schema}, { optional: true }),\n`
+        : `${zValidatorName}('${v.target}', ${v.schema}),\n`,
+    )
+    .join('');
+
+  const trailingHandler =
+    rawHandler ??
+    (functionName
+      ? `async function ${functionName}(${paramName}: ${contextTypeName}) {${body ?? DEFAULT_HANDLER_BODY}}`
+      : `async (${paramName}: ${contextTypeName}) => {${body ?? DEFAULT_HANDLER_BODY}}`);
+
+  return `${callee}(\n${currentValidator}${trailingHandler},\n)`;
+};
+
 const getHonoHandlers = (
   ...opts: {
     handlerName: string;
@@ -315,6 +353,9 @@ const getHonoHandlers = (
      * the `full` strategy to preserve user logic across regeneration.
      */
     bodyOverride?: string;
+    paramNameOverride?: string;
+    functionNameOverride?: string;
+    rawHandlerOverride?: string;
   }[]
 ): [
   /** The combined TypeScript handler code snippets. */
@@ -331,23 +372,23 @@ const getHonoHandlers = (
     verbOption,
     validator,
     bodyOverride,
+    paramNameOverride,
+    functionNameOverride,
+    rawHandlerOverride,
   } of opts) {
-    const currentValidator = getDesiredValidators(verbOption, validator)
-      .map((v) =>
-        v.optional
-          ? `zValidator('${v.target}', ${v.schema}, { optional: true }),\n`
-          : `zValidator('${v.target}', ${v.schema}),\n`,
-      )
-      .join('');
+    const validators = getDesiredValidators(verbOption, validator);
+    const call = renderCreateHandlersCall({
+      contextTypeName,
+      validators,
+      body: bodyOverride ?? DEFAULT_HANDLER_BODY,
+      rawHandler: rawHandlerOverride,
+      paramName: paramNameOverride,
+      functionName: functionNameOverride,
+    });
 
-    const body = bodyOverride ?? DEFAULT_HANDLER_BODY;
+    code += `\nexport const ${handlerName} = ${call};`;
 
-    code += `
-export const ${handlerName} = factory.createHandlers(
-${currentValidator}async (c: ${contextTypeName}) => {${body}},
-);`;
-
-    hasZValidator ||= currentValidator !== '';
+    hasZValidator ||= validators.length > 0;
   }
 
   return [code, hasZValidator];
@@ -419,6 +460,7 @@ const getVerbOptionGroupByTag = (
 /** Computes the orval-owned imports a handler file should contain. */
 const buildDesiredImports = ({
   verbList,
+  activeVerbs = verbList,
   path,
   validatorModule,
   zodModule,
@@ -427,6 +469,7 @@ const buildDesiredImports = ({
   tsconfig,
 }: {
   verbList: GeneratorVerbOptions[];
+  activeVerbs?: GeneratorVerbOptions[];
   path: string;
   validatorModule?: string;
   zodModule: string;
@@ -437,7 +480,7 @@ const buildDesiredImports = ({
   const contextNames = verbList.map(
     (verb) => `${pascal(verb.typeName)}Context`,
   );
-  const zodNames = verbList.flatMap((verb) =>
+  const zodNames = activeVerbs.flatMap((verb) =>
     getDesiredValidators(verb, validator).map((v) => v.schema),
   );
   const hasValidators = zodNames.length > 0;
@@ -445,9 +488,9 @@ const buildDesiredImports = ({
   return {
     factory: { names: ['createFactory'], module: 'hono/factory' },
     validator:
-      hasValidators && validatorModule != undefined
+      validatorModule != undefined
         ? {
-            names: ['zValidator'],
+            names: hasValidators ? ['zValidator'] : [],
             module: generateModuleSpecifier(path, validatorModule, tsconfig),
           }
         : undefined,
@@ -455,12 +498,10 @@ const buildDesiredImports = ({
       names: contextNames,
       module: generateModuleSpecifier(path, contextModule, tsconfig),
     },
-    zod: hasValidators
-      ? {
-          names: zodNames,
-          module: generateModuleSpecifier(path, zodModule, tsconfig),
-        }
-      : undefined,
+    zod: {
+      names: zodNames,
+      module: generateModuleSpecifier(path, zodModule, tsconfig),
+    },
   };
 };
 
@@ -473,7 +514,7 @@ const generateFreshHandlerFile = ({
   zodModule,
   contextModule,
   validator,
-  bodyFor,
+  entryFor,
   tsconfig,
 }: {
   verbList: GeneratorVerbOptions[];
@@ -483,17 +524,23 @@ const generateFreshHandlerFile = ({
   zodModule: string;
   contextModule: string;
   validator: boolean | 'hono';
-  bodyFor?: (operationName: string) => string | undefined;
+  entryFor?: (operationName: string) => ExtractedHandlerBody | undefined;
   tsconfig?: Tsconfig;
 }): string => {
   const [handlerCode, hasZValidator] = getHonoHandlers(
-    ...verbList.map((verbOption) => ({
-      handlerName: `${verbOption.operationName}Handlers`,
-      contextTypeName: `${pascal(verbOption.typeName)}Context`,
-      verbOption,
-      validator,
-      bodyOverride: bodyFor?.(verbOption.operationName),
-    })),
+    ...verbList.map((verbOption) => {
+      const entry = entryFor?.(verbOption.operationName);
+      return {
+        handlerName: `${verbOption.operationName}Handlers`,
+        contextTypeName: `${pascal(verbOption.typeName)}Context`,
+        verbOption,
+        validator,
+        bodyOverride: entry?.body,
+        paramNameOverride: entry?.paramName,
+        functionNameOverride: entry?.functionName,
+        rawHandlerOverride: entry?.rawHandler,
+      };
+    }),
   );
 
   const imports = ["import { createFactory } from 'hono/factory';"];
@@ -525,13 +572,20 @@ const generateFreshHandlerFile = ({
   return `${header}${imports.filter((imp) => imp !== '').join('\n')}\n\nconst factory = createFactory();${handlerCode}`;
 };
 
+const resolveVerbStrategy = (
+  verbOption: GeneratorVerbOptions,
+): HonoHandlerStrategy => verbOption.override.hono.handlerGenerationStrategy;
+
 /**
- * Generates or updates a handler file according to `strategy`:
+ * Generates or updates a handler file according to `strategy` (a single
+ * strategy for all verbs or a per-verb resolver):
  *
  * - a non-existent file is always freshly generated;
- * - `skip` leaves an existing file byte-for-byte unchanged;
+ * - `skip` leaves an existing file (or skipped handler in a shared file)
+ *   unchanged;
  * - `full` rebuilds the preamble + validator chain and splices back user bodies
- *   (drops custom imports/middleware/helpers — the thin-handler model);
+ *   when all verbs in the file use `full`, or rebuilds just the `full` handler
+ *   call in place when mixed with `smart`/`skip` siblings;
  * - `smart` non-destructively reconciles orval-owned imports + validators and
  *   appends handlers for new operations, preserving all user-authored code.
  */
@@ -543,6 +597,7 @@ export const generateHandlerFile = async ({
   zodModule,
   contextModule,
   strategy,
+  strategyFor,
   tsconfig,
 }: {
   verbs: GeneratorVerbOptions[];
@@ -552,6 +607,7 @@ export const generateHandlerFile = async ({
   zodModule: string;
   contextModule: string;
   strategy: HonoHandlerStrategy;
+  strategyFor?: (verb: GeneratorVerbOptions) => HonoHandlerStrategy;
   tsconfig?: Tsconfig;
 }) => {
   const validator =
@@ -575,16 +631,35 @@ export const generateHandlerFile = async ({
   }
 
   const source = await fs.promises.readFile(path, 'utf8');
+  const getStrategy = strategyFor ?? (() => strategy);
+  const allSkip =
+    verbList.length > 0
+      ? verbList.every((verbOption) => getStrategy(verbOption) === 'skip')
+      : strategy === 'skip';
 
-  if (strategy === 'skip') {
+  if (
+    allSkip &&
+    (strategy === 'skip' ||
+      verbList.length <= 1 ||
+      hasAllDeclaredHandlers(
+        source,
+        verbList.map((verbOption) => `${verbOption.operationName}Handlers`),
+      ))
+  ) {
     return source;
   }
 
-  if (strategy === 'full') {
-    const bodies = await extractHandlerBodies(source);
+  const allFull =
+    verbList.length > 0
+      ? strategy === 'full' &&
+        verbList.every((verbOption) => getStrategy(verbOption) === 'full')
+      : strategy === 'full';
+
+  if (allFull) {
+    const entries = await extractHandlerEntries(source);
     // A parse failure yields `undefined` (not an empty map): preserve the file
     // rather than regenerate with empty bodies and drop the user's logic.
-    if (!bodies) {
+    if (!entries) {
       return source;
     }
     return generateFreshHandlerFile({
@@ -595,14 +670,19 @@ export const generateHandlerFile = async ({
       zodModule,
       contextModule,
       validator,
-      bodyFor: (operationName) => bodies.get(`${operationName}Handlers`),
+      entryFor: (operationName) => entries.get(`${operationName}Handlers`),
       tsconfig,
     });
   }
 
+  const activeVerbs = verbList.filter(
+    (verbOption) => getStrategy(verbOption) !== 'skip',
+  );
+
   return reconcileHandlerFile(source, {
     imports: buildDesiredImports({
       verbList,
+      activeVerbs,
       path,
       validatorModule,
       zodModule,
@@ -610,16 +690,53 @@ export const generateHandlerFile = async ({
       validator,
       tsconfig,
     }),
-    handlers: verbList.map((verbOption) => ({
-      handlerName: `${verbOption.operationName}Handlers`,
-      validators: getDesiredValidators(verbOption, validator),
-      stub: getHonoHandlers({
-        handlerName: `${verbOption.operationName}Handlers`,
-        contextTypeName: `${pascal(verbOption.typeName)}Context`,
-        verbOption,
-        validator,
-      })[0],
-    })),
+    handlers: verbList.map((verbOption) => {
+      const verbStrategy = getStrategy(verbOption);
+      const handlerName = `${verbOption.operationName}Handlers`;
+      const contextTypeName = `${pascal(verbOption.typeName)}Context`;
+      const validators = getDesiredValidators(verbOption, validator);
+      return {
+        handlerName,
+        validators,
+        strategy: verbStrategy,
+        contextTypeName,
+        renderFullCall:
+          verbStrategy === 'full'
+            ? ({
+                body,
+                paramName,
+                functionName,
+                rawHandler,
+                zValidatorName,
+                callee,
+              }) =>
+                renderCreateHandlersCall({
+                  contextTypeName,
+                  validators,
+                  body,
+                  rawHandler,
+                  zValidatorName,
+                  callee,
+                  paramName,
+                  functionName,
+                })
+            : undefined,
+        renderStub: (zValidatorName: string, callee: string) =>
+          `\nexport const ${handlerName} = ${renderCreateHandlersCall({
+            contextTypeName,
+            validators,
+            body: DEFAULT_HANDLER_BODY,
+            zValidatorName,
+            callee,
+          })};`,
+        stub: getHonoHandlers({
+          handlerName,
+          contextTypeName,
+          verbOption,
+          validator,
+        })[0],
+      };
+    }),
   });
 };
 
@@ -633,7 +750,9 @@ const generateHandlerFiles = async (
   const { extension, dirname, filename } = getFileInfo(output.target, {
     extension: output.fileExtension,
   });
-  const strategy = output.override.hono.handlerGenerationStrategy;
+  const defaultStrategy = output.override.hono.handlerGenerationStrategy;
+  const strategyForVerb = (verbOption: GeneratorVerbOptions) =>
+    resolveVerbStrategy(verbOption);
 
   // This function _does not control_ where the .zod and .context modules land.
   // That determination is made elsewhere and this function must implement the
@@ -681,7 +800,7 @@ const generateHandlerFiles = async (
             validatorModule,
             zodModule,
             contextModule,
-            strategy,
+            strategy: strategyForVerb(verbOption),
             tsconfig: output.tsconfig,
           }),
           path,
@@ -715,7 +834,8 @@ const generateHandlerFiles = async (
               output.mode === 'tags'
                 ? nodePath.join(dirname, `${tag}.context${extension}`)
                 : nodePath.join(dirname, tag, tag + '.context' + extension),
-            strategy,
+            strategy: defaultStrategy,
+            strategyFor: strategyForVerb,
             tsconfig: output.tsconfig,
           }),
           path: handlerPath,
@@ -742,7 +862,8 @@ const generateHandlerFiles = async (
           dirname,
           `${filename}.context${extension}`,
         ),
-        strategy,
+        strategy: defaultStrategy,
+        strategyFor: strategyForVerb,
         tsconfig: output.tsconfig,
       }),
       path: handlerPath,

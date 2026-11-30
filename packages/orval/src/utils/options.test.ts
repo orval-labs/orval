@@ -922,6 +922,12 @@ describe('normalizeOptions', () => {
         (await normalize({ responsesByStatus: true })).output.operationManifest,
       ).toEqual({ types: true, responsesByStatus: true });
       expect(
+        (await normalize({ requestHeaders: true })).output.operationManifest,
+      ).toEqual({ types: true, requestHeaders: true });
+      expect(
+        (await normalize({ requestHeaders: false })).output.operationManifest,
+      ).toEqual({ types: true });
+      expect(
         (await normalize({ path: './operations.ts', types: false })).output
           .operationManifest,
       ).toEqual({
@@ -4584,6 +4590,136 @@ describe('normalizeOptions', () => {
       expect(normalized.output.override.hono.handlerGenerationStrategy).toBe(
         'skip',
       );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves per-operation and per-tag hono handlerGenerationStrategy without clobbering output-wide hono options', async () => {
+    const workspace = await createTempWorkspace();
+
+    try {
+      const normalized = await normalizeOptions(
+        {
+          input: {
+            target: {
+              openapi: '3.1.0',
+              info: { title: 'Test', version: '1.0.0' },
+              paths: {},
+            },
+          },
+          output: {
+            target: './generated.ts',
+            client: 'hono',
+            override: {
+              hono: {
+                handlers: './handlers',
+                handlerGenerationStrategy: 'smart',
+              },
+              operations: {
+                listPets: {
+                  hono: { handlerGenerationStrategy: 'skip' },
+                },
+                createPet: {
+                  hono: {},
+                },
+              },
+              tags: {
+                pets: {
+                  hono: { handlerGenerationStrategy: 'full' },
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      expect(normalized.output.override.operations.listPets?.hono).toEqual({
+        handlerGenerationStrategy: 'skip',
+      });
+      expect(
+        normalized.output.override.operations.createPet?.hono,
+      ).toBeUndefined();
+      expect(normalized.output.override.tags.pets?.hono).toEqual({
+        handlerGenerationStrategy: 'full',
+      });
+
+      const merged = mergeDeep(
+        normalized.output.override,
+        normalized.output.override.operations.listPets ?? {},
+      );
+      expect(merged.hono.handlerGenerationStrategy).toBe('skip');
+      expect(merged.hono.handlers).toBe(path.join(workspace, 'handlers'));
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('warns and strips output-only hono fields from operation and tag overrides', async () => {
+    const workspace = await createTempWorkspace();
+    logWarningSpy.mockClear();
+
+    try {
+      const normalized = await normalizeOptions(
+        {
+          input: {
+            target: {
+              openapi: '3.1.0',
+              info: { title: 'Test', version: '1.0.0' },
+              paths: {},
+            },
+          },
+          output: {
+            target: './generated.ts',
+            client: 'hono',
+            override: {
+              operations: {
+                listPets: {
+                  hono: {
+                    handlerGenerationStrategy: 'skip',
+                    handlers: './other',
+                    validator: 'hono',
+                  } as never,
+                },
+                onlyUnsupported: {
+                  hono: {
+                    compositeRoute: './routes.ts',
+                  } as never,
+                },
+              },
+              tags: {
+                pets: {
+                  hono: {
+                    validatorOutputPath: './validator.ts',
+                  } as never,
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      expect(logWarningSpy).toHaveBeenCalledWith(
+        expect.stringContaining('override.operations.listPets.hono'),
+      );
+      expect(logWarningSpy).toHaveBeenCalledWith(
+        expect.stringContaining('hono.handlers, hono.validator'),
+      );
+      expect(logWarningSpy).toHaveBeenCalledWith(
+        expect.stringContaining('override.operations.onlyUnsupported.hono'),
+      );
+      expect(logWarningSpy).toHaveBeenCalledWith(
+        expect.stringContaining('override.tags.pets.hono'),
+      );
+      expect(normalized.output.override.operations.listPets?.hono).toEqual({
+        handlerGenerationStrategy: 'skip',
+      });
+      expect(
+        normalized.output.override.operations.onlyUnsupported?.hono,
+      ).toBeUndefined();
+      expect(normalized.output.override.tags.pets?.hono).toBeUndefined();
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }

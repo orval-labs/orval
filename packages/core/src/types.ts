@@ -131,6 +131,7 @@ export interface NormalizedOperationManifestOptions {
   path?: string;
   types: boolean;
   responsesByStatus?: boolean;
+  requestHeaders?: boolean;
 }
 
 export interface NormalizedParamsSerializerOptions {
@@ -301,6 +302,7 @@ export interface NormalizedOperationOptions {
   zod?: NormalizedOperationZodOptions;
   effect?: OperationEffectOptions;
   valibot?: OperationValibotOptions;
+  hono?: OperationHonoOptions;
   operationName?: (
     operation: OpenApiOperationObject,
     route: string,
@@ -596,6 +598,8 @@ export interface OperationManifestOptions {
   types?: boolean;
   /** Add response payload types by HTTP status to `OperationTypes`. Defaults to `false`. */
   responsesByStatus?: boolean;
+  /** Include declared request header types even when `output.headers` is off. Defaults to `false`. */
+  requestHeaders?: boolean;
 }
 
 export interface InputFiltersOptions {
@@ -1801,6 +1805,12 @@ export interface HonoOptions {
   validatorOutputPath?: string;
 }
 
+/** `override.hono` keys that may also be set per operation or tag. */
+export type OperationHonoOptions = Pick<
+  HonoOptions,
+  'handlerGenerationStrategy'
+>;
+
 export interface McpServerOptions {
   path: string;
   name?: string;
@@ -2273,6 +2283,7 @@ export interface OperationOptions {
   zod?: OperationZodOptions;
   effect?: OperationEffectOptions;
   valibot?: OperationValibotOptions;
+  hono?: OperationHonoOptions;
   operationName?: (
     operation: OpenApiOperationObject,
     route: string,
@@ -2739,6 +2750,8 @@ export interface GeneratorVerbOptions {
   response: GetterResponse;
   body: GetterBody;
   headers?: GetterQueryParam;
+  /** Header model used by the manifest when the client has no positional header parameter. */
+  manifestHeaders?: GetterQueryParam;
   queryParams?: GetterQueryParam;
   params: GetterParams;
   props: GetterProps;
