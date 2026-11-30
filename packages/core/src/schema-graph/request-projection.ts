@@ -1,5 +1,5 @@
 import { getSchemaLibrary } from '../generators/runtime-validation';
-import { getRefInfo } from '../getters/ref';
+import { getRefInfo, NAMED_COMPONENT_SECTIONS } from '../getters/ref';
 import { resolveRef } from '../resolvers/ref';
 import {
   type ContextSpec,
@@ -15,8 +15,9 @@ import {
   Verbs,
 } from '../types';
 import {
-  getComponentBaseNameSet,
-  getUniqueName,
+  getComponentBaseNames,
+  getComponentModelName,
+  getSchemaNameKey,
   isInlineSchema,
   isObject,
   pascal,
@@ -115,7 +116,29 @@ export function projectReadonlyRequests(context: ContextSpec): OpenApiDocument {
   const schemas = spec.components?.schemas;
   const variants: OpenApiSchemasObject = {};
   const projectedRefs = new Map<string, string>();
-  const reserved = new Set(getComponentBaseNameSet(schemas));
+  const reservedBaseNames = new Set<string>();
+  const reservedModelNames = new Set<string>();
+  const modelNameKey = (
+    baseName: string,
+    section: (typeof NAMED_COMPONENT_SECTIONS)[number],
+  ) => {
+    const { prefix, suffix } = output.override.components[section];
+    return getSchemaNameKey(
+      getComponentModelName(baseName, prefix, suffix),
+      output.namingConvention,
+    );
+  };
+  for (const section of NAMED_COMPONENT_SECTIONS) {
+    for (const baseName of getComponentBaseNames(
+      spec.components?.[section],
+    ).values()) {
+      reservedModelNames.add(modelNameKey(baseName, section));
+      // Adding a synthetic schema must also preserve the source schemas' base names.
+      if (section === 'schemas') {
+        reservedBaseNames.add(getComponentModelName(baseName));
+      }
+    }
+  }
 
   const resolve = (ref: string): OpenApiSchemaObject | undefined => {
     const target = getLocalRefTarget(ref, context);
@@ -168,8 +191,18 @@ export function projectReadonlyRequests(context: ContextSpec): OpenApiDocument {
     const key =
       getComponentKey(originalRef) ??
       getRefInfo(originalRef, context).originalName;
-    const name = getUniqueName(pascal(key) + 'Request', reserved);
-    reserved.add(name);
+    const baseName = pascal(key) + 'Request';
+    let name = baseName;
+    for (
+      let index = 2;
+      reservedBaseNames.has(getComponentModelName(name)) ||
+      reservedModelNames.has(modelNameKey(name, 'schemas'));
+      index++
+    ) {
+      name = `${baseName}${index}`;
+    }
+    reservedBaseNames.add(getComponentModelName(name));
+    reservedModelNames.add(modelNameKey(name, 'schemas'));
     const projectedRef = toComponentRef(name);
     projectedRefs.set(originalRef, projectedRef);
     variants[name] = omitDirectional(target, 'readOnly', references);

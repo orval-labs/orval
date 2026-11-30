@@ -8,7 +8,13 @@ import type {
   NamingConvention,
   Tsconfig,
 } from '../types';
-import { conventionName, getImportExtension, isString, upath } from '../utils';
+import {
+  conventionName,
+  getImportExtension,
+  getSchemaNameKey,
+  isString,
+  upath,
+} from '../utils';
 
 /** Detects enum definitions used to select the configured schema route. */
 function isOpenApiEnumSchema(schema: GeneratorSchema['schema']): boolean {
@@ -63,11 +69,6 @@ export interface SchemaOutputPlan {
   packageImportPath(name: string): string | undefined;
   /** Reports whether a name or alias is present in the plan. */
   hasSchema(name: string): boolean;
-}
-
-/** Normalizes a schema name for grouping names that generate the same file. */
-function schemaNameKey(name: string, namingConvention: NamingConvention) {
-  return conventionName(name, namingConvention).toLowerCase();
 }
 
 /** Converts a schema name to the configured output naming convention. */
@@ -179,7 +180,7 @@ export function createSchemaOutputPlan({
 }: SchemaOutputPlanOptions): SchemaOutputPlan {
   const grouped = new Map<string, GeneratorSchema[]>();
   for (const schema of schemas) {
-    const key = schemaNameKey(schema.name, namingConvention);
+    const key = getSchemaNameKey(schema.name, namingConvention);
     const group = grouped.get(key);
     if (group) group.push(schema);
     else grouped.set(key, [schema]);

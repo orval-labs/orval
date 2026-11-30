@@ -1,4 +1,5 @@
-import { camel, pascal } from './case';
+import type { NamingConvention } from '../types';
+import { camel, conventionName, pascal } from './case';
 import { sanitize } from './string';
 
 /**
@@ -44,19 +45,28 @@ const componentBaseNamesCache = new WeakMap<object, Map<string, string>>();
 const componentBaseNameSetCache = new WeakMap<object, ReadonlySet<string>>();
 
 /**
- * The identifier a base name ends up as once the definition/ref generators
- * sanitize it (`1Address` → `N1Address`, keyword → `_keyword`). Collisions are
- * checked on this form so two keys cannot meet only after sanitization. The
- * section's prefix/suffix are constant, so they are left out: at worst a name
- * that would only collide without an affix is disambiguated anyway.
+ * The TypeScript identifier emitted for a component's base name and affixes.
  */
-function toComponentIdentifier(baseName: string): string {
-  return sanitize(baseName, {
-    underscore: true,
+export function getComponentModelName(
+  baseName: string,
+  prefix = '',
+  suffix = '',
+): string {
+  return sanitize(`${prefix}${baseName}${suffix}`, {
+    underscore: '_',
+    whitespace: '_',
     dash: true,
     es5keyword: true,
     es5IdentifierName: true,
   });
+}
+
+/** The key shared by model names that generate the same schema file. */
+export function getSchemaNameKey(
+  name: string,
+  namingConvention: NamingConvention,
+): string {
+  return conventionName(name, namingConvention).toLowerCase();
 }
 
 /**
@@ -82,7 +92,7 @@ export function getComponentBaseNames(
 
   const groups = new Map<string, string[]>();
   for (const key of Object.keys(section)) {
-    const identifier = toComponentIdentifier(pascal(key));
+    const identifier = getComponentModelName(pascal(key));
     const group = groups.get(identifier);
     if (group) {
       group.push(key);
@@ -102,11 +112,11 @@ export function getComponentBaseNames(
       const base = pascal(key);
       let index = 2;
       let uniqueName = `${base}${index}`;
-      while (reservedIdentifiers.has(toComponentIdentifier(uniqueName))) {
+      while (reservedIdentifiers.has(getComponentModelName(uniqueName))) {
         index += 1;
         uniqueName = `${base}${index}`;
       }
-      reservedIdentifiers.add(toComponentIdentifier(uniqueName));
+      reservedIdentifiers.add(getComponentModelName(uniqueName));
       names.set(key, uniqueName);
     }
   }

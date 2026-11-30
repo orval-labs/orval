@@ -30,13 +30,13 @@ import type {
 import {
   conventionName,
   getComponentBaseName,
+  getComponentModelName,
   isBoolean,
   isBrandablePrimitiveSchema,
   isInlineSchema,
   isSchemaNullable,
   isString,
   jsDoc,
-  sanitize,
   toObjectSchema,
 } from '../utils';
 import { generateFactory } from './factory';
@@ -282,15 +282,10 @@ function generateSchemaDefinitions(
   prefix = '',
   formDataContext?: FormDataContext,
 ): GeneratorSchema[] {
-  const sanitizedSchemaName = sanitize(
-    `${prefix}${getComponentBaseName(context.spec.components?.schemas, schemaName)}${suffix}`,
-    {
-      underscore: '_',
-      whitespace: '_',
-      dash: true,
-      es5keyword: true,
-      es5IdentifierName: true,
-    },
+  const sanitizedSchemaName = getComponentModelName(
+    getComponentBaseName(context.spec.components?.schemas, schemaName),
+    prefix,
+    suffix,
   );
 
   if (isBooleanJsonSchema(schema)) {

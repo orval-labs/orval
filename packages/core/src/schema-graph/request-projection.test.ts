@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
+import { generateComponentDefinition } from '../generators/component-definition';
+import { generateParameterDefinition } from '../generators/parameter-definition';
 import { generateSchemasDefinition } from '../generators/schema-definition';
 import { getBody } from '../getters/body';
 import { createTestContextSpec } from '../test-utils';
@@ -8,6 +10,7 @@ import {
   type OpenApiSchemaObject,
   OutputClient,
 } from '../types';
+import { createSchemaOutputPlan } from '../writers/schema-output-plan';
 import { projectReadonlyRequests } from './request-projection';
 
 const nodeRef = { $ref: '#/components/schemas/Node' };
@@ -67,6 +70,92 @@ describe('readonly request schema projection', () => {
       definition: 'NodeRequest2',
       implementation: 'node',
     });
+  });
+
+  it('reserves generated response, request body, and parameter names', () => {
+    const context = createTestContextSpec({
+      override: {
+        useReadonly: true,
+        components: {
+          schemas: { prefix: 'Api_', suffix: 'Dto' },
+          responses: { prefix: 'Api_@', suffix: 'RequestDto' },
+          requestBodies: { prefix: 'Api_', suffix: 'Dto' },
+          parameters: { prefix: 'API_', suffix: 'Dto' },
+        },
+      },
+      spec: {
+        components: {
+          schemas: { Node: node },
+          responses: { node: { description: 'Existing response model' } },
+          requestBodies: { 'node-request2': body },
+          parameters: {
+            'node-request3': {
+              in: 'query',
+              name: 'mode',
+              schema: { type: 'string' },
+            },
+          },
+        },
+        paths: { '/node': { post: { requestBody: body, responses: {} } } },
+      },
+    });
+    const projected = projectReadonlyRequests(context);
+    const modelContext = { ...context, spec: projected };
+    const { schemas, responses, requestBodies, parameters } =
+      context.output.override.components;
+    const models = generateSchemasDefinition(
+      projected.components?.schemas,
+      modelContext,
+      schemas.suffix,
+      undefined,
+      schemas.prefix,
+    );
+    const otherModels = [
+      ...generateComponentDefinition(
+        context.spec.components?.responses,
+        context,
+        responses.suffix,
+        responses.prefix,
+      ),
+      ...generateComponentDefinition(
+        projected.components?.requestBodies,
+        modelContext,
+        requestBodies.suffix,
+        requestBodies.prefix,
+      ),
+      ...generateParameterDefinition(
+        context.spec.components?.parameters,
+        context,
+        parameters.suffix,
+        parameters.prefix,
+      ),
+    ];
+    expect([...models, ...otherModels].map(({ name }) => name)).toEqual([
+      'Api_NodeDto',
+      'Api_NodeRequest4Dto',
+      'Api_NodeRequestDto',
+      'Api_NodeRequest2Dto',
+      'API_NodeRequest3Dto',
+    ]);
+    expect(models[1].model).toBe(
+      'export interface Api_NodeRequest4Dto {\n  readonly name: string;\n  readonly child?: Api_NodeRequest4Dto;\n}\n',
+    );
+    expect(otherModels[1].model).toBe(
+      'export type Api_NodeRequest2Dto = Api_NodeRequest4Dto;\n',
+    );
+    expect(
+      getBody({ requestBody: body, operationName: 'createNode', context }),
+    ).toMatchObject({ definition: 'Api_NodeRequest4Dto' });
+    expect(
+      createSchemaOutputPlan({
+        basePath: '/test/models',
+        schemas: [...models, ...otherModels],
+        routes: { default: '.' },
+        namingConvention: context.output.namingConvention,
+        fileExtension: '.ts',
+        indexFiles: false,
+      }).canonicalSchemas,
+    ).toHaveLength(5);
   });
 
   it('does not intersect a writable request with a closed readOnly-only base', () => {
