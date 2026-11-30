@@ -321,7 +321,7 @@ const decodeResponseBody = async (
     deserializeResponseDates,
     validateResponse,
   }: ExecuteArgs,
-  parse: typeof JSON.parse = JSON.parse,
+  parse: (body: string, reviver?: ExecuteArgs['reviver']) => unknown = JSON.parse,
 ): Promise<unknown> => {
   const parseJson = (body: string) => {
     const data: unknown = parse(body, reviver);
