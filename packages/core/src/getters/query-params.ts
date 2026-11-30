@@ -12,7 +12,9 @@ import type {
   OpenApiSchemaObject,
 } from '../types';
 import {
+  conventionName,
   findMediaType,
+  getUniqueName,
   isSchemaNullable,
   jsDoc,
   pascal,
@@ -221,7 +223,9 @@ function getQueryParamsTypes(
   queryParams: GetterParameters['query'],
   operationName: string,
   context: ContextSpec,
+  disambiguateSchemaNames: boolean,
 ): QueryParamsType[] {
+  const reservedNames = disambiguateSchemaNames ? new Set<string>() : undefined;
   return queryParams.map(({ parameter, imports: parameterImports }) => {
     const {
       name,
@@ -235,13 +239,24 @@ function getQueryParamsTypes(
       content: OpenApiParameterWithContentObject['content'];
     };
 
-    const queryName = sanitize(`${pascal(operationName)}${pascal(name)}`, {
+    let queryName = sanitize(`${pascal(operationName)}${pascal(name)}`, {
       underscore: '_',
       whitespace: '_',
       dash: true,
       es5keyword: true,
       es5IdentifierName: true,
     });
+    if (reservedNames) {
+      // Header names such as x-mode and x_mode remain distinct as object keys.
+      // Reserve their generated names separately, using the schema writer's casing.
+      const key = conventionName(
+        queryName,
+        context.output.namingConvention,
+      ).toLowerCase();
+      const uniqueKey = getUniqueName(key, reservedNames);
+      reservedNames.add(uniqueKey);
+      queryName += uniqueKey.slice(key.length);
+    }
 
     const schema =
       schemaParam ?? findMediaType(content, 'application/json')?.schema;
@@ -383,6 +398,7 @@ interface GetQueryParamsOptions {
   operationName: string;
   context: ContextSpec;
   suffix?: string;
+  disambiguateSchemaNames?: boolean;
 }
 
 export function getQueryParams({
@@ -390,11 +406,17 @@ export function getQueryParams({
   operationName,
   context,
   suffix = 'params',
+  disambiguateSchemaNames = false,
 }: GetQueryParamsOptions): GetterQueryParam | undefined {
   if (queryParams.length === 0) {
     return;
   }
-  const types = getQueryParamsTypes(queryParams, operationName, context);
+  const types = getQueryParamsTypes(
+    queryParams,
+    operationName,
+    context,
+    disambiguateSchemaNames,
+  );
   const imports = types.flatMap(({ imports }) => imports);
   const schemas = types.flatMap(({ schemas }) => schemas);
   const name = `${pascal(operationName)}${pascal(suffix)}`;

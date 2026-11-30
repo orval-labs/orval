@@ -1,11 +1,14 @@
 import {
   asyncReduce,
   buildSchemaTagMap,
+  conventionName,
   createSchemaOutputPlanForOutput,
   type ContextSpec,
   generateVerbImports,
   generateVerbsOptions,
   getOperationUrlHelperNames,
+  getParameters,
+  getQueryParams,
   type GeneratorApiBuilder,
   type GeneratorApiOperations,
   type GeneratorSchema,
@@ -28,6 +31,7 @@ import {
   OutputClient,
   OutputMode,
   resolveRef,
+  supportsOperationManifestTypes,
   getUnknownMutationInvalidatesWarnings,
 } from '@orval/core';
 
@@ -51,6 +55,58 @@ const loadMockModule = () => (mockModuleCache ??= import('@orval/mock'));
 const collectMutationInvalidates = (
   rules: ReadonlyArray<MutationInvalidatesConfig | undefined>,
 ): MutationInvalidatesConfig => rules.flatMap((list) => list ?? []);
+
+function addManifestHeaderSchemas(
+  api: GeneratorApiOperations,
+  componentSchemas: GeneratorSchema[],
+  pathParameters: ReadonlyMap<string, OpenApiPathItemObject['parameters']>,
+  context: ContextSpec,
+) {
+  const schemaKey = (name: string) =>
+    conventionName(name, context.output.namingConvention).toLowerCase();
+  const usedNames = new Set(
+    [...componentSchemas, ...api.schemas].map(({ name }) => schemaKey(name)),
+  );
+  for (const verb of api.operationVerbOptions ?? []) {
+    const { header } = getParameters({
+      parameters: [
+        ...(pathParameters.get(verb.pathRoute) ?? []),
+        ...(verb.originalOperation.parameters ?? []),
+      ],
+      context,
+    });
+    // Allocate these models after the regular schemas so an opt-in cannot
+    // take a name already used by a component or another operation parameter.
+    for (let index = 1; ; index += 1) {
+      const manifestHeaders = getQueryParams({
+        queryParams: header,
+        operationName:
+          index === 1 ? verb.typeName : `${verb.typeName}Request${index}`,
+        suffix: index === 1 ? 'headers' : `headers${index}`,
+        context,
+        disambiguateSchemaNames: true,
+      });
+      if (!manifestHeaders) break;
+      const name = schemaKey(manifestHeaders.schema.name);
+      const dependencyNames = manifestHeaders.deps.map((dep) =>
+        schemaKey(dep.name),
+      );
+      if (
+        usedNames.has(name) ||
+        dependencyNames.includes(name) ||
+        dependencyNames.some((dependencyName) => usedNames.has(dependencyName))
+      ) {
+        continue;
+      }
+      usedNames.add(name);
+      for (const dependencyName of dependencyNames)
+        usedNames.add(dependencyName);
+      verb.manifestHeaders = manifestHeaders;
+      api.schemas.push(manifestHeaders.schema, ...manifestHeaders.deps);
+      break;
+    }
+  }
+}
 
 export async function getApiBuilder({
   input,
@@ -347,6 +403,24 @@ export async function getApiBuilder({
       schemas: [],
     } as GeneratorApiOperations,
   );
+
+  if (
+    !output.headers &&
+    output.operationManifest?.requestHeaders &&
+    supportsOperationManifestTypes(output)
+  ) {
+    addManifestHeaderSchemas(
+      api,
+      componentSchemas,
+      new Map(
+        pathEntries.map(({ pathRoute, resolvedVerbs }) => [
+          pathRoute,
+          resolvedVerbs.parameters,
+        ]),
+      ),
+      context,
+    );
+  }
 
   // Built here, and not in `writeSpecs`, because the extra files below need it.
   // Use the merged schema list: it must match `WriteSpecBuilder.schemas`.

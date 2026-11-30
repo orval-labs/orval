@@ -36,6 +36,19 @@ export const getSchemaLibrary = (
     : undefined;
 };
 
+/** The manifest can reference model types when the output generates TypeScript models. */
+export const supportsOperationManifestTypes = (
+  output: Pick<
+    NormalizedOutputOptions,
+    'client' | 'operationManifest' | 'schemas'
+  >,
+): boolean =>
+  output.operationManifest?.types !== false &&
+  getSchemaLibrary(output) === undefined &&
+  output.client !== 'zod' &&
+  output.client !== 'effect' &&
+  output.client !== 'valibot';
+
 /**
  * The library of the schemas when they are Valibot or Effect ones. They have no
  * `parse` method and convert dates themselves, unlike Zod ones.
