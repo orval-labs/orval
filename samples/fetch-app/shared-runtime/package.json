@@ -1,6 +1,6 @@
 {
   "name": "fetch-app-shared-runtime",
-  "version": "8.50.0",
+  "version": "8.51.0",
   "type": "module",
   "private": true,
   "scripts": {
