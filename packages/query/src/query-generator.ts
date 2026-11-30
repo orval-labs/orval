@@ -1,6 +1,7 @@
 import {
   camel,
   type ContextSpec,
+  DATE_STRUCTURAL_SHARING_HELPER_NAME,
   generateMutator,
   generateResponseDateDeserializer,
   type GeneratorImport,
@@ -1495,14 +1496,8 @@ ${
 `;
 };
 
-/**
- * The helper is a module-level `const` in every file that uses it, so it must
- * not collide with a generated operation name. Spec-derived names go through
- * `sanitize`, which strips `$`, so the prefix keeps them apart (the same
- * convention as `$exactMatch`).
- */
-export const DATE_STRUCTURAL_SHARING_HELPER_NAME =
-  '$dateAwareStructuralSharing';
+// Declared in core so `@orval/orval` can reserve it against operation names.
+export { DATE_STRUCTURAL_SHARING_HELPER_NAME };
 
 /**
  * Emitted once per file (see `generateQueryHeader`) when a query passes it as

@@ -2470,6 +2470,15 @@ const resolveJsonBodySchema = (
 };
 
 /**
+ * The module-level `structuralSharing` helper the TanStack Query clients emit
+ * under `useDatesTransform` (#4644). Spec-derived operation names go through
+ * `sanitize`, which strips `$`; the name is also pre-reserved for operation
+ * names so a custom `operationName` override cannot produce a second binding.
+ */
+export const DATE_STRUCTURAL_SHARING_HELPER_NAME =
+  '$dateAwareStructuralSharing';
+
+/**
  * The names of an operation's date helpers. A parameter of the operation
  * function would shadow a helper of the same name where the function calls
  * it, so such a name is numbered past the parameters in `props`.
