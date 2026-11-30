@@ -28,10 +28,6 @@ import type {
 } from './models';
 
 import { useCustomInstance } from './use-custom-instance';
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 const withQueryKey = <T extends object, K>(
   query: T,
   queryKey: K,

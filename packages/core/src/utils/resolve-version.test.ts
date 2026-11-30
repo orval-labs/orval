@@ -64,8 +64,18 @@ describe('resolveInstalledVersions', () => {
     expect(result['@scalar/openapi-types']).toMatch(/^\d+\.\d+\.\d+/);
   });
 
-  it('returns empty object when no dependencies', () => {
+  it('resolves installed typescript and faker when not declared', () => {
     const result = resolveInstalledVersions({}, projectDir);
+    expect(Object.keys(result).sort()).toEqual([
+      '@faker-js/faker',
+      'typescript',
+    ]);
+    expect(result.typescript).toMatch(/^\d+\.\d+\.\d+/);
+    expect(result['@faker-js/faker']).toMatch(/^\d+\.\d+\.\d+/);
+  });
+
+  it('returns empty object when nothing resolves', () => {
+    const result = resolveInstalledVersions({}, '/nonexistent/path');
     expect(result).toEqual({});
   });
 
