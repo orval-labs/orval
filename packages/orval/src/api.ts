@@ -4,6 +4,7 @@ import {
   conventionName,
   createSchemaOutputPlanForOutput,
   type ContextSpec,
+  DATE_STRUCTURAL_SHARING_HELPER_NAME,
   generateVerbImports,
   generateVerbsOptions,
   getOperationUrlHelperNames,
@@ -133,7 +134,11 @@ export async function getApiBuilder({
     resolvedVerbs: OpenApiPathItemObject;
     verbsOptions: GeneratorVerbsOptions;
   }> = [];
-  const reservedOperationNames = new Set<string>();
+  // Module-level helpers that generated files may declare alongside the
+  // operations; an `operationName` override could otherwise return one.
+  const reservedOperationNames = new Set<string>([
+    DATE_STRUCTURAL_SHARING_HELPER_NAME,
+  ]);
   const reservedTypeNames = new Set<string>();
   // Angular in `tags`/`tags-split` mode renders one service class per tag, so
   // its method names only need per-tag uniqueness. Its module-level

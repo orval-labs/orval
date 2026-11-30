@@ -36,7 +36,11 @@ import {
   SOLID_MAYBE_ACCESSOR,
   SOLID_RESOLVE_ACCESSOR,
 } from './frameworks/solid';
-import { generateQueryHook } from './query-generator';
+import {
+  DATE_STRUCTURAL_SHARING_HELPER,
+  DATE_STRUCTURAL_SHARING_HELPER_NAME,
+  generateQueryHook,
+} from './query-generator';
 import { normalizeQueryOptions } from './utils';
 
 export {
@@ -83,6 +87,9 @@ export const generateQueryHeader: ClientHeaderBuilder = (params) => {
   const needsSolidAccessor = params.clientImplementation.includes(
     `${SOLID_RESOLVE_ACCESSOR}(`,
   );
+  const needsDateStructuralSharing = params.clientImplementation.includes(
+    `structuralSharing: ${DATE_STRUCTURAL_SHARING_HELPER_NAME},`,
+  );
   // An operation-level `requestOptions` override can reference the helper
   // even when the global default is `false` (#4388).
   const needsSecondParameter =
@@ -107,6 +114,8 @@ ${
 ${innerImpl}
 ${needsWithQueryKey ? `${WITH_QUERY_KEY_HELPER}\n\n` : ''}${
     needsSolidAccessor ? `${SOLID_ACCESSOR_HELPER}\n\n` : ''
+  }${
+    needsDateStructuralSharing ? `${DATE_STRUCTURAL_SHARING_HELPER}\n\n` : ''
   }`;
 
   return typeof innerHeader === 'string'

@@ -101,6 +101,48 @@ function filterParams(
   }
   return filteredParams;
 }
+const $dateAwareStructuralSharing = (prev: unknown, next: unknown): unknown => {
+  if (prev === next) return prev;
+  if (prev instanceof Date && next instanceof Date) {
+    return prev.getTime() === next.getTime() ? prev : next;
+  }
+  // Like TanStack's `isPlainArray`: an array carrying extra enumerable
+  // properties (e.g. one a `select` built with `Object.assign`) is not
+  // walked, since copying it by index would drop those properties.
+  const isPlainArray = (value: unknown): value is unknown[] =>
+    Array.isArray(value) && value.length === Object.keys(value).length;
+  if (isPlainArray(prev) && isPlainArray(next)) {
+    const copy = next.map((item, index) =>
+      $dateAwareStructuralSharing(prev[index], item),
+    );
+    return copy.length === prev.length &&
+      copy.every((item, index) => item === prev[index])
+      ? prev
+      : copy;
+  }
+  const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+    if (value === null || typeof value !== 'object') return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  };
+  if (isPlainObject(prev) && isPlainObject(next)) {
+    const keys = Object.keys(next);
+    const copy: Record<string, unknown> = {};
+    let equal = keys.length === Object.keys(prev).length;
+    for (const key of keys) {
+      copy[key] = $dateAwareStructuralSharing(prev[key], next[key]);
+      if (
+        copy[key] !== prev[key] ||
+        !Object.prototype.hasOwnProperty.call(prev, key)
+      ) {
+        equal = false;
+      }
+    }
+    return equal ? prev : copy;
+  }
+  return next;
+};
+
 export const listEvents = (
   params?: ListEventsParams,
   options?: SecondParameter<typeof customClient>,
@@ -167,7 +209,12 @@ export const getListEventsQueryOptions = <
     signal,
   }) => listEvents(params, http, signal);
 
-  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+  return {
+    queryKey,
+    queryFn,
+    structuralSharing: $dateAwareStructuralSharing,
+    ...queryOptions,
+  } as CreateQueryOptions<
     Awaited<ReturnType<typeof listEvents>>,
     TError,
     TData
@@ -401,6 +448,7 @@ export const getGetReminderQueryOptions = <
     queryKey,
     queryFn,
     enabled: reminderId !== null && reminderId !== undefined,
+    structuralSharing: $dateAwareStructuralSharing,
     ...queryOptions,
   } as CreateQueryOptions<
     Awaited<ReturnType<typeof getReminder>>,

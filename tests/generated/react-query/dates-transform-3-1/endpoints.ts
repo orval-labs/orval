@@ -38,6 +38,48 @@ const withQueryKey = <T extends object, K>(
   return result;
 };
 
+const $dateAwareStructuralSharing = (prev: unknown, next: unknown): unknown => {
+  if (prev === next) return prev;
+  if (prev instanceof Date && next instanceof Date) {
+    return prev.getTime() === next.getTime() ? prev : next;
+  }
+  // Like TanStack's `isPlainArray`: an array carrying extra enumerable
+  // properties (e.g. one a `select` built with `Object.assign`) is not
+  // walked, since copying it by index would drop those properties.
+  const isPlainArray = (value: unknown): value is unknown[] =>
+    Array.isArray(value) && value.length === Object.keys(value).length;
+  if (isPlainArray(prev) && isPlainArray(next)) {
+    const copy = next.map((item, index) =>
+      $dateAwareStructuralSharing(prev[index], item),
+    );
+    return copy.length === prev.length &&
+      copy.every((item, index) => item === prev[index])
+      ? prev
+      : copy;
+  }
+  const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+    if (value === null || typeof value !== 'object') return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  };
+  if (isPlainObject(prev) && isPlainObject(next)) {
+    const keys = Object.keys(next);
+    const copy: Record<string, unknown> = {};
+    let equal = keys.length === Object.keys(prev).length;
+    for (const key of keys) {
+      copy[key] = $dateAwareStructuralSharing(prev[key], next[key]);
+      if (
+        copy[key] !== prev[key] ||
+        !Object.prototype.hasOwnProperty.call(prev, key)
+      ) {
+        equal = false;
+      }
+    }
+    return equal ? prev : copy;
+  }
+  return next;
+};
+
 export const getSubscription = (
   subscriptionId: string,
   signal?: AbortSignal,
@@ -104,6 +146,7 @@ export const getGetSubscriptionQueryOptions = <
     queryKey,
     queryFn,
     enabled: subscriptionId !== null && subscriptionId !== undefined,
+    structuralSharing: $dateAwareStructuralSharing,
     ...queryOptions,
   } as UseQueryOptions<
     Awaited<ReturnType<typeof getSubscription>>,

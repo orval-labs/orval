@@ -6638,6 +6638,21 @@ describe('generateSpec - colliding operation names (#2685)', () => {
     expect(responseTypes).toEqual(['updateResponse', 'update2Response']);
   });
 
+  it('keeps an operation name override off the date structuralSharing helper (#4644)', async () => {
+    const content = await generateEndpoints(
+      {
+        openapi: '3.1.0',
+        info: { title: 'Colliding', version: '1.0.0' },
+        paths: { '/a': { put: putOperation() } },
+      } as OpenApiDocument,
+      { operationName: () => '$dateAwareStructuralSharing' },
+    );
+
+    expect(exportedNames(content, /^export const (\$\w+) = async/gm)).toEqual([
+      '$dateAwareStructuralSharing2',
+    ]);
+  });
+
   it('does not let a dropped deprecated operation rename an active one', async () => {
     const content = await generateEndpoints(
       {

@@ -1,7 +1,9 @@
 import {
   camel,
   type ContextSpec,
+  DATE_STRUCTURAL_SHARING_HELPER_NAME,
   generateMutator,
+  generateResponseDateDeserializer,
   type GeneratorImport,
   type GeneratorMutator,
   type GeneratorOptions,
@@ -14,6 +16,7 @@ import {
   type GetterQueryParam,
   type NormalizedQueryOptions,
   type GetterResponse,
+  getStandardSchemaLibrary,
   type InfiniteQueryParamLocation,
   isObject,
   jsDoc,
@@ -874,6 +877,7 @@ const generateQueryImplementation = ({
   useSetQueryData,
   useGetQueryData,
   useSkipToken,
+  useDateStructuralSharing,
   adapter,
 }: {
   queryOption: {
@@ -916,6 +920,8 @@ const generateQueryImplementation = ({
   useSetQueryData?: boolean;
   useGetQueryData?: boolean;
   useSkipToken?: boolean;
+  /** See {@link shouldUseDateStructuralSharing}. */
+  useDateStructuralSharing?: boolean;
   adapter: FrameworkAdapter;
 }) => {
   const {
@@ -1128,6 +1134,9 @@ const generateQueryImplementation = ({
     type,
     adapter,
     useSkipToken,
+    structuralSharing: useDateStructuralSharing
+      ? DATE_STRUCTURAL_SHARING_HELPER_NAME
+      : undefined,
   });
 
   const queryFnProperty = getQueryFnProperty({ useSkipToken, params, type });
@@ -1487,6 +1496,95 @@ ${
 `;
 };
 
+// Declared in core so `@orval/orval` can reserve it against operation names.
+export { DATE_STRUCTURAL_SHARING_HELPER_NAME };
+
+/**
+ * Emitted once per file (see `generateQueryHeader`) when a query passes it as
+ * its `structuralSharing` option. TanStack's default `replaceEqualDeep` only
+ * descends into plain objects and arrays, so the fresh `Date` instances the
+ * `useDatesTransform` deserializer creates on every fetch never compare equal:
+ * each refetch hands back a new `data` reference — and new references for
+ * every object above a date — even when nothing changed. This mirrors
+ * `replaceEqualDeep` and additionally keeps the previous `Date` when it holds
+ * the same instant. See #4644.
+ */
+export const DATE_STRUCTURAL_SHARING_HELPER = `const ${DATE_STRUCTURAL_SHARING_HELPER_NAME} = (prev: unknown, next: unknown): unknown => {
+  if (prev === next) return prev;
+  if (prev instanceof Date && next instanceof Date) {
+    return prev.getTime() === next.getTime() ? prev : next;
+  }
+  // Like TanStack's \`isPlainArray\`: an array carrying extra enumerable
+  // properties (e.g. one a \`select\` built with \`Object.assign\`) is not
+  // walked, since copying it by index would drop those properties.
+  const isPlainArray = (value: unknown): value is unknown[] =>
+    Array.isArray(value) && value.length === Object.keys(value).length;
+  if (isPlainArray(prev) && isPlainArray(next)) {
+    const copy = next.map((item, index) =>
+      ${DATE_STRUCTURAL_SHARING_HELPER_NAME}(prev[index], item),
+    );
+    return copy.length === prev.length &&
+      copy.every((item, index) => item === prev[index])
+      ? prev
+      : copy;
+  }
+  const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+    if (value === null || typeof value !== 'object') return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  };
+  if (isPlainObject(prev) && isPlainObject(next)) {
+    const keys = Object.keys(next);
+    const copy: Record<string, unknown> = {};
+    let equal = keys.length === Object.keys(prev).length;
+    for (const key of keys) {
+      copy[key] = ${DATE_STRUCTURAL_SHARING_HELPER_NAME}(prev[key], next[key]);
+      if (
+        copy[key] !== prev[key] ||
+        !Object.prototype.hasOwnProperty.call(prev, key)
+      ) {
+        equal = false;
+      }
+    }
+    return equal ? prev : copy;
+  }
+  return next;
+};`;
+
+/**
+ * Whether an operation's queries get the date-aware `structuralSharing`
+ * option: only when `useDatesTransform` actually converts dates in its
+ * response, and only on TanStack Query v5, where `structuralSharing` accepts a
+ * `(oldData: unknown, newData: unknown) => unknown` function. A key the user
+ * already set in `override.query.options` wins, and the caller's own options
+ * spread after it, so either can still replace or disable it.
+ *
+ * Solid Query is excluded: its `createBaseQuery` forces
+ * `structuralSharing = false` and offers `reconcile` instead, so the option
+ * would never run.
+ */
+export const shouldUseDateStructuralSharing = ({
+  operationName,
+  response,
+  override,
+  context,
+  options,
+  adapter,
+}: {
+  operationName: string;
+  response: GetterResponse;
+  override: GeneratorVerbOptions['override'];
+  context: ContextSpec;
+  options?: object | boolean;
+  adapter: FrameworkAdapter;
+}) =>
+  adapter.hasQueryV5 &&
+  adapter.outputClient !== OutputClient.SOLID_QUERY &&
+  !!override.useDatesTransform &&
+  !getStandardSchemaLibrary(context.output) &&
+  !(isObject(options) && Object.hasOwn(options, 'structuralSharing')) &&
+  !!generateResponseDateDeserializer({ operationName, response, context });
+
 export const generateQueryHook = async (
   verbOptions: GeneratorVerbOptions,
   options: GeneratorOptions,
@@ -1782,6 +1880,15 @@ ${queryKeyFns}`;
 
     let queryImplementations = '';
 
+    const useDateStructuralSharing = shouldUseDateStructuralSharing({
+      operationName,
+      response,
+      override,
+      context,
+      options: query.options,
+      adapter,
+    });
+
     for (const queryOption of queries) {
       queryImplementations += generateQueryImplementation({
         queryOption,
@@ -1820,6 +1927,7 @@ ${queryKeyFns}`;
         useGetQueryData:
           operationQueryOptions?.useGetQueryData ?? query.useGetQueryData,
         useSkipToken,
+        useDateStructuralSharing,
         adapter,
       });
     }
