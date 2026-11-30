@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { createTestContextSpec } from '../test-utils';
+import { toScript, typeCheck } from '../test-utils/typescript';
 import type {
   ContextSpec,
   GetterBody,
@@ -20,6 +21,7 @@ import {
   getQueryParamsEncoding,
   getQueryParamsFormatTypeEncoding,
 } from './date-transform';
+import { generateSchemasDefinition } from './schema-definition';
 
 const makeContext = (
   schemas: Record<string, OpenApiSchemaObject> = {},
@@ -7405,6 +7407,89 @@ describe('recursive schemas — review fixes', () => {
         '{"at":"2026-07-01","child":{"at":"2026-07-02","label":"a"}}',
       );
       expect(input.child.at).toBeInstanceOf(Date);
+    });
+
+    it('compiles and serializes recursive intersections through readonly properties', () => {
+      const child: OpenApiSchemaObject = {
+        allOf: [
+          ref('Node'),
+          {
+            type: 'object',
+            required: ['tag'],
+            properties: { tag: { type: 'string' } },
+          },
+        ],
+      };
+      const schemas = {
+        Node: {
+          type: 'object',
+          required: ['day'],
+          properties: {
+            day,
+            child,
+            'node-details': {
+              type: ['object', 'null'],
+              properties: { child },
+            },
+          },
+        },
+      } satisfies Record<string, OpenApiSchemaObject>;
+      const readonlyContext = createTestContextSpec({
+        spec: { components: { schemas } },
+        override: {
+          useDates: true,
+          useDatesTransform: true,
+          useReadonly: true,
+        },
+      });
+      const body = makeJsonBody(ref('Node') as OpenApiSchemaObject, 'Node');
+      body.imports = [{ name: 'Node' }];
+      const result = generateRequestDateSerializer({
+        operationName: 'putNode',
+        body,
+        context: readonlyContext,
+      });
+      if (!result) throw new Error('Expected a recursive request serializer');
+
+      const models = generateSchemasDefinition(schemas, readonlyContext, '');
+      const source = [
+        ...models.map(({ model }) => model),
+        result.implementation,
+      ].join('\n');
+      expect(
+        typeCheck(
+          { 'serializer.ts': source },
+          {
+            compilerOptions: {
+              strict: true,
+              noUncheckedIndexedAccess: true,
+              types: [],
+            },
+          },
+        ),
+      ).toEqual([]);
+
+      const serialize = vm.runInThisContext(
+        `(() => {\n${toScript(source)}\nreturn ${result.name};\n})()`,
+      ) as (data: unknown) => unknown;
+      const date = new Date('2026-07-01');
+      const input = Object.freeze({
+        day: date,
+        child: Object.freeze({
+          day: date,
+          tag: 'direct',
+          'node-details': null,
+        }),
+        'node-details': Object.freeze({
+          child: Object.freeze({ day: date, tag: 'nested' }),
+        }),
+      });
+      expect(serialize(input)).toEqual({
+        day: '2026-07-01',
+        child: { day: '2026-07-01', tag: 'direct', 'node-details': null },
+        'node-details': { child: { day: '2026-07-01', tag: 'nested' } },
+      });
+      expect(input['node-details'].child.day).toBe(date);
     });
 
     it('casts through a single-branch `allOf` nested in a shared one', () => {

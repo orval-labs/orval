@@ -616,16 +616,14 @@ const buildStatements = ({
     const name = useConverter(recursion, ref, typePath, context, mode);
     if (!name) return emptyResult();
     return {
-      statements: [
-        mode.converterStatement({
-          read: accessor,
-          write: writeAccessor ?? accessor,
-          name,
-          schema: schemaOrRef,
-          context,
-          cast: castConverterResult,
-        }),
-      ],
+      statements: mode.converterStatements({
+        read: accessor,
+        write: writeAccessor ?? accessor,
+        name,
+        schema: schemaOrRef,
+        context,
+        cast: castConverterResult,
+      }),
       cyclicRefs: new Set(),
       delegated: true,
       converter: name,
@@ -966,8 +964,8 @@ interface DateTransformMode {
   discovering?: boolean;
   /** The value a converter's statements work on. */
   converterAccessor: string;
-  /** Call of a converter. */
-  converterStatement: (call: {
+  /** Statements calling a converter. */
+  converterStatements: (call: {
     read: string;
     write: string;
     name: string;
@@ -975,7 +973,7 @@ interface DateTransformMode {
     context: ContextSpec;
     /** See `BuildParams.castConverterResult`. */
     cast?: boolean;
-  }) => string;
+  }) => string[];
   /** Declaration of a converter. */
   converterDeclaration: (converter: {
     name: string;
@@ -1197,10 +1195,10 @@ const responseMode: DateTransformMode = {
   converterAccessor: 'data',
   // The value is converted in place, so only a converter replacing the value
   // itself has a result to write back.
-  converterStatement: ({ read, write, name, schema, context }) =>
+  converterStatements: ({ read, write, name, schema, context }) =>
     writesToAccessorItself(schema, context)
-      ? `${write} = ${name}(${read});`
-      : `${name}(${read});`,
+      ? [`${write} = ${name}(${read});`]
+      : [`${name}(${read});`],
   converterDeclaration: ({ name, type, body }) =>
     [
       `const ${name} = (data: ${type}): ${type} => {`,
@@ -2216,8 +2214,19 @@ const requestMode: DateTransformMode = {
   dropArrayObjectConflict: true,
   converterAccessor: 'copy',
   // A converter returns a copy, which replaces the value.
-  converterStatement: ({ read, write, name, cast }) =>
-    `${write} = ${name}(${read})${cast ? ` as typeof ${write}` : ''};`,
+  converterStatements: ({ read, write, name, cast, context }) => {
+    if (cast && context.output.override.useReadonly) {
+      // The local preserves the narrowed intersection type through quoted
+      // paths and keeps the mutable assignment expression out of the query.
+      return [
+        '{',
+        `  const value = ${read};`,
+        `  ${write} = ${name}(value) as typeof value;`,
+        '}',
+      ];
+    }
+    return [`${write} = ${name}(${read})${cast ? ` as typeof ${read}` : ''};`];
+  },
   converterDeclaration: ({ name, type, schema, context, body }) =>
     [
       `const ${name} = (data: ${type}): ${type} => {`,
