@@ -13,7 +13,10 @@ import {
   isSchemaParameter,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
-import { getWritableDiscriminatorMapping } from '../schema-graph/read-only';
+import {
+  getProjectedDiscriminatorMember,
+  getWritableDiscriminatorMapping,
+} from '../schema-graph/read-only';
 import { getRef } from '../schema-graph/refs';
 import { getReadonlyRequestBodyView } from '../schema-graph/request-projection';
 import type {
@@ -1503,8 +1506,16 @@ const classifyUnionVariant = (
 ): ClassifiedVariant => {
   let variantSchema: OpenApiNonBooleanSchemaObject;
   let ref: string | undefined;
+  let inheritedTag: OpenApiNonBooleanSchemaObject | undefined;
   try {
     ({ schema: variantSchema, ref } = normalizeSchema(variant, context));
+    const projected = getProjectedDiscriminatorMember(variantSchema);
+    if (projected) {
+      const member = normalizeSchema(projected.member, context);
+      variantSchema = member.schema;
+      ref = member.ref ?? ref;
+      inheritedTag = projected.tag;
+    }
   } catch {
     // An unresolvable $ref target: not a cycle, just a broken variant.
     return { kind: 'unresolvable' };
@@ -1512,11 +1523,25 @@ const classifyUnionVariant = (
 
   if (ref && visitedRefs.has(ref)) return { kind: 'cyclic', ref };
 
+  const objectShaped = isObjectVariant(variantSchema);
+  if (objectShaped && inheritedTag) {
+    // Only peel the projection's own tag intersection. The wrapped member
+    // must qualify on its own before inheriting the tag for the property walk.
+    variantSchema = {
+      ...variantSchema,
+      properties: { ...inheritedTag.properties, ...variantSchema.properties },
+      required: [
+        ...(variantSchema.required ?? []),
+        ...(inheritedTag.required ?? []),
+      ],
+    };
+  }
+
   return {
     kind: 'walkable',
     schema: variantSchema,
     ref,
-    objectShaped: isObjectVariant(variantSchema),
+    objectShaped,
   };
 };
 

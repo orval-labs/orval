@@ -4017,9 +4017,13 @@ describe('generateResponseDateDeserializer — values that are not strings', () 
 });
 
 describe('buildRequestDateSerializeStatements', () => {
-  it.each([false, true])(
-    'chooses date formats for partially tagged request unions (ambiguous=%s)',
-    (ambiguous) => {
+  it.each([
+    { ambiguous: false, nonObject: false },
+    { ambiguous: true, nonObject: false },
+    { ambiguous: false, nonObject: true },
+  ])(
+    'chooses date formats for partially tagged request unions (ambiguous: $ambiguous, non-object variant: $nonObject)',
+    ({ ambiguous, nonObject }) => {
       const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
       const variant = (
         readOnly: boolean,
@@ -4042,10 +4046,15 @@ describe('buildRequestDateSerializeStatements', () => {
           components: {
             schemas: {
               Event: {
+                ...(nonObject && {
+                  properties: { tag: { type: 'string' as const } },
+                  required: ['tag'],
+                }),
                 oneOf: [
                   ref('Day'),
                   ref('Tagged'),
                   ...(ambiguous ? [ref('Instant')] : []),
+                  ...(nonObject ? [ref('Values')] : []),
                 ],
                 discriminator: {
                   propertyName: 'tag',
@@ -4059,6 +4068,10 @@ describe('buildRequestDateSerializeStatements', () => {
               Day: variant(true, 'date'),
               Instant: variant(true, 'date-time'),
               Tagged: variant(false, ambiguous ? 'date' : 'date-time'),
+              Values: {
+                type: 'array',
+                items: { type: 'string', format: 'date' },
+              },
             },
           },
           paths: {
@@ -4091,7 +4104,10 @@ describe('buildRequestDateSerializeStatements', () => {
       );
       for (const tag of [undefined, 'unknown']) {
         expect(serialize({ value: new Date(iso), tag })).toBe(
-          JSON.stringify({ value: ambiguous ? iso : '2026-04-03', tag }),
+          JSON.stringify({
+            value: ambiguous || nonObject ? iso : '2026-04-03',
+            tag,
+          }),
         );
       }
     },
@@ -5620,7 +5636,7 @@ const makeJsonBody = (
   }) satisfies GetterBody;
 
 describe('generateRequestDateSerializer', () => {
-  it('uses the fallback when a partially mapped request tag does not match', () => {
+  it.each([false, true])('routes partial tags (parent=%s)', (parentTag) => {
     const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
     const variant = (
       tag: OpenApiSchemaObject,
@@ -5637,6 +5653,10 @@ describe('generateRequestDateSerializer', () => {
         components: {
           schemas: {
             Event: {
+              ...(parentTag && {
+                properties: { tag: { type: 'string' as const } },
+                required: ['tag'],
+              }),
               oneOf: [
                 ref('Day'),
                 ref('Other'),

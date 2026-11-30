@@ -48,6 +48,16 @@ const partialMappings = new WeakMap<Discriminator, Discriminator['mapping']>();
 export const getWritableDiscriminatorMapping = (discriminator: Discriminator) =>
   discriminator.mapping ?? partialMappings.get(discriminator);
 
+// Serializers can inspect the original member without treating arbitrary allOf
+// intersections as safe structural alternatives.
+const projectedDiscriminatorMembers = new WeakMap<
+  OpenApiNonBooleanSchemaObject,
+  { member: OpenApiSchemaObject; tag: OpenApiNonBooleanSchemaObject }
+>();
+export const getProjectedDiscriminatorMember = (
+  schema: OpenApiNonBooleanSchemaObject,
+) => projectedDiscriminatorMembers.get(schema);
+
 interface DirectionalReferences {
   resolve: (ref: string) => OpenApiSchemaObject | undefined;
   project: (
@@ -258,9 +268,13 @@ function projectDiscriminator(
         if (hiddenMembers.has(member)) return value;
         const ref = getRef(member);
         const target = ref ? references.resolve(ref) : undefined;
-        return target !== undefined && mapped.has(target)
-          ? value
-          : { allOf: [value, parentTag] };
+        if (target !== undefined && mapped.has(target)) return value;
+        const wrapper = { allOf: [value, parentTag] };
+        projectedDiscriminatorMembers.set(wrapper, {
+          member: value,
+          tag: parentTag,
+        });
+        return wrapper;
       });
     }
   }
