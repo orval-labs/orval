@@ -129,7 +129,7 @@ const declaresProperties = (
 };
 
 /**
- * The `additionalProperties` schema when this level of the object is a map
+ * The effective extra-property schema when this level of the object is a map
  * of same-shaped values, or undefined when it is not.
  *
  * Several shapes contribute nothing (Rule 2): `additionalProperties: true`
@@ -187,13 +187,13 @@ const mapValueSchema = (
   if (schema.propertyNames && hasNarrowedPropertyNames(schema, context)) {
     return undefined;
   }
-  const { additionalProperties } = schema;
-  if (!additionalProperties || typeof additionalProperties !== 'object') {
+  const values = schema.additionalProperties ?? schema.unevaluatedProperties;
+  if (!values || typeof values !== 'object') {
     return undefined;
   }
-  if (Array.isArray(additionalProperties)) return undefined;
-  if (Object.keys(additionalProperties).length === 0) return undefined;
-  return additionalProperties as SchemaOrRef;
+  if (Array.isArray(values)) return undefined;
+  if (Object.keys(values).length === 0) return undefined;
+  return values as SchemaOrRef;
 };
 
 /**
@@ -420,7 +420,7 @@ const COMPONENT_SCHEMA_REF_REGEX = /^#\/components\/schemas\/[^/]+$/;
 const getSubschemas = (schema: OpenApiNonBooleanSchemaObject): unknown[] => [
   ...Object.values(schema.properties ?? {}),
   ...(Array.isArray(schema.items) ? schema.items : [schema.items]),
-  schema.additionalProperties,
+  schema.additionalProperties ?? schema.unevaluatedProperties,
   ...(schema.allOf ?? []),
   ...(schema.oneOf ?? []),
   ...(schema.anyOf ?? []),

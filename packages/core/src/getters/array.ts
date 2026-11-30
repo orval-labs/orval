@@ -50,7 +50,11 @@ export function getArray({
     !hasNonLiteralModelFormat(schema, context)
   ) {
     return {
-      value: toTypeLiteral(schema.const, context.output.override),
+      value: toTypeLiteral(
+        schema.const,
+        context.output.override,
+        schema.readOnly,
+      ),
       imports: [],
       schemas: [],
       dependencies: [],

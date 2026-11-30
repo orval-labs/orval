@@ -189,7 +189,7 @@ function findSchemaFormat<T>(
     ...Object.values(schema.properties ?? {}),
     ...(Array.isArray(schema.items) ? schema.items : [schema.items]),
     ...((schema.prefixItems as unknown[] | undefined) ?? []),
-    schema.additionalProperties,
+    schema.additionalProperties ?? schema.unevaluatedProperties,
     ...(schema.allOf ?? []),
     ...(schema.oneOf ?? []),
     ...(schema.anyOf ?? []),

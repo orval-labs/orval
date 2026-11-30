@@ -518,15 +518,14 @@ export function getObject({
         formDataContext: propertyFormDataContext,
       });
 
+      const propertyReadOnly =
+        /* oxlint-disable typescript/no-unnecessary-condition */
+        typeof schema === 'object' && schema !== null
+          ? (schema as OpenApiNonBooleanSchemaObject).readOnly
+          : undefined;
+      /* oxlint-enable typescript/no-unnecessary-condition */
       const isReadOnly =
-        Boolean(schemaItem.readOnly) ||
-        Boolean(
-          /* oxlint-disable typescript/no-unnecessary-condition */
-          typeof schema === 'object' &&
-          schema !== null &&
-          (schema as OpenApiNonBooleanSchemaObject).readOnly,
-          /* oxlint-enable typescript/no-unnecessary-condition */
-        );
+        Boolean(schemaItem.readOnly) || Boolean(propertyReadOnly);
       if (!index) {
         acc.value += '{';
       }
@@ -559,9 +558,10 @@ export function getObject({
         Array.isArray(constValue) &&
         hasNonLiteralModelFormat(resolvedValue.originalSchema, context);
       const hasConst = constValue !== undefined && !hasMappedArrayConst;
-      const constLiteral = hasConst
-        ? toTypeLiteral(constValue, context.output.override)
-        : undefined;
+      const constLiteral =
+        constValue !== undefined
+          ? toTypeLiteral(constValue, context.output.override, propertyReadOnly)
+          : undefined;
 
       const needsValueImport =
         hasConst && (resolvedValue.isEnum || resolvedValue.type === 'enum');
@@ -583,7 +583,8 @@ export function getObject({
         imports: aliasedImports,
       });
 
-      const propValue = needsValueImport ? alias : (constLiteral ?? alias);
+      const propValue =
+        hasConst && !needsValueImport ? (constLiteral ?? alias) : alias;
 
       const finalPropValue = isRequired
         ? propValue
@@ -615,7 +616,7 @@ export function getObject({
           context.output.override.useReadonlyArrays === false &&
           (Array.isArray(constValue) || isObject(constValue))
         ) {
-          value += ` as ${constLiteral ?? toTypeLiteral(constValue, context.output.override)}`;
+          value += ` as ${constLiteral}`;
         }
         constProperties.push(`\n${propertyDoc}  ${valueKey}: ${value},`);
       }

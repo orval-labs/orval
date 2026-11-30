@@ -1103,6 +1103,72 @@ void read;
     },
   );
 
+  it('round-trips constant arrays of date dictionaries described by unevaluatedProperties', async () => {
+    const date = '2026-01-01';
+    const entries = {
+      type: 'array',
+      items: {
+        type: 'object',
+        unevaluatedProperties: { type: 'string', format: 'date' },
+      },
+      const: [{ arrival: date }],
+    } as const;
+    const input = roundTripModel('Calendar', {
+      Calendar: {
+        type: 'object',
+        required: ['entries', 'labels'],
+        properties: {
+          entries,
+          labels: {
+            ...entries,
+            items: {
+              ...entries.items,
+              additionalProperties: { type: 'string' },
+            },
+          },
+        },
+      },
+    });
+    await generate({ useReadonly: true, useDatesTransform: true }, input);
+    expect(
+      await diagnostics(`
+import { saveModel } from './client';
+async function save() {
+  const { data } = await saveModel({
+    entries: [{ arrival: new Date() }],
+    labels: [{ arrival: '${date}' }],
+  });
+  const day: Date | undefined = data.entries[0]?.arrival;
+  const label: '${date}' = data.labels[0].arrival;
+  return [day, label];
+}
+void save;
+`),
+    ).toEqual([]);
+
+    const client = (await import(
+      /* @vite-ignore */ path.join(workspace, 'client.ts')
+    )) as { saveModel: (body: unknown) => Promise<{ data: unknown }> };
+    const labels = [{ arrival: date }];
+    const wire = { entries: [{ arrival: date }], labels };
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json(wire));
+    vi.stubGlobal('fetch', fetch);
+    expect(
+      (
+        await client.saveModel({
+          entries: [{ arrival: new Date(`${date}T12:00:00Z`) }],
+          labels,
+        })
+      ).data,
+    ).toEqual({
+      entries: [{ arrival: new Date(date) }],
+      labels,
+    });
+    expect(fetch.mock.calls[0]?.[1]?.body).toBe(JSON.stringify(wire));
+  });
+
   it('serializes deeply frozen request data without mutating it', async () => {
     await generate({ useReadonlyArrays: true });
     const client = (await import(

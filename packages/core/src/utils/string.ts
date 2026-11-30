@@ -42,16 +42,17 @@ export function toJsLiteral(value: unknown): string {
 
 type LiteralTypeOptions = Pick<
   NormalizedOverrideOutput,
-  'useReadonly' | 'useReadonlyArrays'
+  'useReadonly' | 'useReadonlyArrays' | 'suppressReadonlyModifier'
 >;
 
 /** Render a const in type position, where object and tuple modifiers are independent. */
 export function toTypeLiteral(
   value: unknown,
   options: LiteralTypeOptions,
+  schemaReadOnly = false,
 ): string {
   return Array.isArray(value) || isObject(value)
-    ? toStructuralLiteral(value, options)
+    ? toStructuralLiteral(value, options, schemaReadOnly)
     : toJsLiteral(value);
 }
 
@@ -72,9 +73,15 @@ export function toTypeLiteral(
 function toStructuralLiteral(
   value: unknown,
   options?: LiteralTypeOptions,
+  schemaReadOnly = false,
 ): string {
   if (Array.isArray(value)) {
-    return `${options?.useReadonlyArrays ? 'readonly ' : ''}[${value.map((item) => toStructuralLiteral(item, options)).join(',')}]`;
+    const readonly =
+      options?.useReadonlyArrays ||
+      (schemaReadOnly &&
+        options?.useReadonly &&
+        !options.suppressReadonlyModifier);
+    return `${readonly ? 'readonly ' : ''}[${value.map((item) => toStructuralLiteral(item, options)).join(',')}]`;
   }
 
   if (isObject(value)) {

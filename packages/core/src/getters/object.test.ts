@@ -5,6 +5,32 @@ import type { OpenApiSchemaObject } from '../types';
 import { getObject } from './object';
 
 describe('getObject', () => {
+  it('keeps only the outer const tuple readonly for an explicitly readOnly property', () => {
+    const result = getObject({
+      item: {
+        type: 'object',
+        required: ['items'],
+        properties: {
+          items: {
+            type: 'array',
+            readOnly: true,
+            items: { type: 'array', items: { type: 'string' } },
+            const: [['x']],
+          },
+        },
+      },
+      name: 'Model',
+      context: createTestContextSpec({
+        override: { useReadonly: true, useReadonlyArrays: false },
+      }),
+      nullable: '',
+    });
+    expect(result.value).toContain('readonly items: readonly [["x"]]');
+    expect(result.constObjectValue).toContain(
+      'items: [["x"]] as readonly [["x"]]',
+    );
+  });
+
   it('does not treat a boolean schema as a reference', () => {
     const context = createTestContextSpec({});
 
