@@ -66,6 +66,7 @@ import {
   type NormalizedSchemaOptions,
   normalizeAngularRuntimeValidation,
   normalizeRuntimeValidation,
+  type OperationHonoOptions,
   type OperationOptions,
   operationZodOverrideKeys,
   type OperationZodOverrideKey,
@@ -2141,6 +2142,22 @@ const supportedZodKeysLabel = `${operationZodOverrideKeys
   .slice(0, -1)
   .join(', ')}, and ${operationZodOverrideKeys.at(-1)}`;
 
+const unsupportedHonoKeys = [
+  'handlers',
+  'compositeRoute',
+  'validator',
+  'validatorOutputPath',
+] as const satisfies readonly Exclude<
+  keyof HonoOptions,
+  keyof OperationHonoOptions
+>[];
+
+type UnlistedHonoKey = Exclude<
+  keyof HonoOptions,
+  keyof OperationHonoOptions | (typeof unsupportedHonoKeys)[number]
+>;
+true satisfies UnlistedHonoKey extends never ? true : never;
+
 const tagBucketModes = new Set<OutputMode>([
   OutputMode.TAGS,
   OutputMode.TAGS_SPLIT,
@@ -2214,6 +2231,7 @@ function normalizeOperationsAndTags(
           zod,
           effect,
           valibot,
+          hono,
           ...operationRest
         },
       ]) => {
@@ -2283,6 +2301,28 @@ function normalizeOperationsAndTags(
         if (angular?.baseUrl) {
           logger.warn(
             `override.${source}.${key}.angular.baseUrl is not supported — \`baseUrl\` is an output-level concern and is configured via \`override.angular.baseUrl\`. Ignoring.`,
+          );
+        }
+
+        const unsupportedOperationHonoKeys =
+          hono &&
+          unsupportedHonoKeys.filter(
+            (unsupportedKey) =>
+              (hono as Record<string, unknown>)[unsupportedKey] !== undefined,
+          );
+
+        if (
+          unsupportedOperationHonoKeys &&
+          unsupportedOperationHonoKeys.length
+        ) {
+          const fieldLabel =
+            unsupportedOperationHonoKeys.length === 1 ? 'field' : 'fields';
+          const unsupportedFields = unsupportedOperationHonoKeys
+            .map((unsupportedKey) => `hono.${unsupportedKey}`)
+            .join(', ');
+
+          logger.warn(
+            `override.${source}.${key}.hono only supports handlerGenerationStrategy. Ignoring unsupported ${fieldLabel}: ${unsupportedFields}.`,
           );
         }
 
@@ -2423,6 +2463,13 @@ function normalizeOperationsAndTags(
                   valibot: withoutUnsupportedMode(
                     withoutReusableSchemasFlag(valibot),
                   ),
+                }
+              : {}),
+            ...(hono?.handlerGenerationStrategy !== undefined
+              ? {
+                  hono: {
+                    handlerGenerationStrategy: hono.handlerGenerationStrategy,
+                  },
                 }
               : {}),
             ...(transformer

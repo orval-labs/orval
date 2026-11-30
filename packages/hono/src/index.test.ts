@@ -109,6 +109,67 @@ describe('generateHandlerFile strategies', () => {
     expect(result).not.toContain('async function loadPets()');
   });
 
+  it('full: preserves an expression body and custom parameter name', async () => {
+    const exprHandler = `import { createFactory } from 'hono/factory';
+import type { ListPetsContext } from './endpoints.context';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  authenticate(),
+  async (ctx: ListPetsContext) => ctx.json({ ok: true }),
+);
+`;
+    const file = await writeHandler(exprHandler);
+    const result = await generateHandlerFile(args(file, 'full'));
+
+    expect(result).not.toContain('authenticate(),');
+    expect(result).toContain('async (ctx: ListPetsContext) => {');
+    expect(result).toContain('return ctx.json({ ok: true });');
+  });
+
+  it('full: preserves a destructured parameter binding without rewriting it to c', async () => {
+    const destructuredHandler = `import { createFactory } from 'hono/factory';
+import type { ListPetsContext } from './endpoints.context';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  authenticate(),
+  async ({ req }: ListPetsContext) => new Response(req.url),
+);
+`;
+    const file = await writeHandler(destructuredHandler);
+    const result = await generateHandlerFile(args(file, 'full'));
+
+    expect(result).not.toContain('authenticate(),');
+    expect(result).toContain(
+      'async ({ req }: ListPetsContext) => new Response(req.url),',
+    );
+  });
+
+  it('full: preserves a named FunctionExpression while normalizing an aliased context type', async () => {
+    const namedFnHandler = `import { createFactory } from 'hono/factory';
+import type { ListPetsContext as Ctx } from './endpoints.context';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  authenticate(),
+  async function endpoint(c: Ctx) {
+    return c.json({ name: endpoint.name });
+  },
+);
+`;
+    const file = await writeHandler(namedFnHandler);
+    const result = await generateHandlerFile(args(file, 'full'));
+
+    expect(result).not.toContain('authenticate(),');
+    expect(result).not.toContain('Ctx');
+    expect(result).toContain('async function endpoint(c: ListPetsContext) {');
+    expect(result).toContain('endpoint.name');
+  });
+
   it('full: preserves an unparseable file instead of regenerating with empty bodies', async () => {
     // Body extraction returns `undefined` (not an empty map) when the file
     // can't be parsed. Full mode must fall back to leaving the file untouched
@@ -182,6 +243,347 @@ describe('generateHandlerFile strategies', () => {
 
     expect(result).toContain("zValidator('form', UploadPhotoBody)");
     expect(result).toContain("zValidator('response', UploadPhotoResponse)");
+  });
+
+  it('applies per-operation strategies in handlers mode (one file per operation)', async () => {
+    const handlersDir = path.join(dir, 'handlers');
+    const jsonResponse = {
+      '200': {
+        description: 'OK',
+        content: {
+          'application/json': { schema: { type: 'object' as const } },
+        },
+      },
+    };
+    const context = createTestContextSpec({
+      spec: {
+        paths: {
+          '/pets': {
+            get: { operationId: 'listPets', responses: jsonResponse },
+          },
+          '/hot': {
+            get: { operationId: 'getHotEndpoint', responses: jsonResponse },
+          },
+          '/reset': {
+            post: { operationId: 'resetMe', responses: jsonResponse },
+          },
+        },
+      },
+      output: {
+        target: path.join(dir, 'endpoints.ts'),
+        mode: OutputMode.SPLIT,
+        client: OutputClient.HONO,
+        override: {
+          hono: {
+            handlers: handlersDir,
+            handlerGenerationStrategy: 'smart',
+            validator: true,
+          },
+        },
+      },
+    });
+
+    const listPetsVerb = createTestGeneratorVerbOptions({
+      operationName: 'listPets',
+      typeName: 'listPets',
+      route: '/pets',
+      pathRoute: '/pets',
+      verb: 'get',
+      response: { originalSchema: jsonResponse },
+      override: { hono: { handlerGenerationStrategy: 'smart' } },
+    } as Parameters<typeof createTestGeneratorVerbOptions>[0]);
+    const hotEndpointVerb = createTestGeneratorVerbOptions({
+      operationName: 'getHotEndpoint',
+      typeName: 'getHotEndpoint',
+      route: '/hot',
+      pathRoute: '/hot',
+      verb: 'get',
+      response: { originalSchema: jsonResponse },
+      override: { hono: { handlerGenerationStrategy: 'skip' } },
+    } as Parameters<typeof createTestGeneratorVerbOptions>[0]);
+    const resetMeVerb = createTestGeneratorVerbOptions({
+      operationName: 'resetMe',
+      typeName: 'resetMe',
+      route: '/reset',
+      pathRoute: '/reset',
+      verb: 'post',
+      response: { originalSchema: jsonResponse },
+      override: { hono: { handlerGenerationStrategy: 'full' } },
+    } as Parameters<typeof createTestGeneratorVerbOptions>[0]);
+
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(handlersDir, { recursive: true });
+
+    const existingList = `import { db } from './db';
+import { createFactory } from 'hono/factory';
+import type { ListPetsContext } from '../endpoints.context';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  authenticate(),
+  async (c: ListPetsContext) => {
+    return c.json(db.all()); // LIST_BODY
+  },
+);
+`;
+    const existingHot = `import { createFactory } from 'hono/factory';
+import type { GetHotEndpointContext } from '../endpoints.context';
+
+const factory = createFactory();
+
+export const getHotEndpointHandlers = factory.createHandlers(
+  async (c: GetHotEndpointContext) => {
+    return c.json({ fast: true }); // HOT_BODY
+  },
+);
+`;
+    const existingReset = `import { custom } from './custom';
+import { createFactory } from 'hono/factory';
+import type { ResetMeContext } from '../endpoints.context';
+
+const factory = createFactory();
+
+export const resetMeHandlers = factory.createHandlers(
+  authenticate(),
+  async (c: ResetMeContext) => {
+    return c.json(custom()); // RESET_BODY
+  },
+);
+`;
+
+    await writeFile(
+      path.join(handlersDir, 'listPets.ts'),
+      existingList,
+      'utf8',
+    );
+    await writeFile(
+      path.join(handlersDir, 'getHotEndpoint.ts'),
+      existingHot,
+      'utf8',
+    );
+    await writeFile(
+      path.join(handlersDir, 'resetMe.ts'),
+      existingReset,
+      'utf8',
+    );
+
+    const files = await generateExtraFiles(
+      {
+        listPets: listPetsVerb,
+        getHotEndpoint: hotEndpointVerb,
+        resetMe: resetMeVerb,
+      },
+      context.output,
+      context,
+    );
+
+    const listOut = files.find((f) => f.path.endsWith('listPets.ts'))?.content;
+    const hotOut = files.find((f) =>
+      f.path.endsWith('getHotEndpoint.ts'),
+    )?.content;
+    const resetOut = files.find((f) => f.path.endsWith('resetMe.ts'))?.content;
+
+    expect(listOut).toContain("import { db } from './db';");
+    expect(listOut).toContain('authenticate(),');
+    expect(listOut).toContain("zValidator('response', ListPetsResponse),");
+    expect(listOut).toContain('LIST_BODY');
+
+    expect(hotOut).toBe(existingHot);
+
+    expect(resetOut).not.toContain("import { custom } from './custom';");
+    expect(resetOut).not.toContain('authenticate(),');
+    expect(resetOut).toContain("zValidator('response', ResetMeResponse),");
+    expect(resetOut).toContain('RESET_BODY');
+  });
+
+  it('applies per-operation strategies inside a shared multi-handler file', async () => {
+    const jsonResponse = {
+      '200': {
+        description: 'OK',
+        content: {
+          'application/json': { schema: { type: 'object' as const } },
+        },
+      },
+    };
+    const context = createTestContextSpec({
+      spec: {
+        paths: {
+          '/pets': {
+            get: { operationId: 'listPets', responses: jsonResponse },
+          },
+          '/hot': {
+            get: { operationId: 'getHotEndpoint', responses: jsonResponse },
+          },
+        },
+      },
+      output: {
+        target: path.join(dir, 'endpoints.ts'),
+        mode: OutputMode.SINGLE,
+        client: OutputClient.HONO,
+        override: {
+          hono: {
+            handlerGenerationStrategy: 'smart',
+            validator: true,
+          },
+        },
+      },
+    });
+
+    const listPetsVerb = createTestGeneratorVerbOptions({
+      operationName: 'listPets',
+      typeName: 'listPets',
+      route: '/pets',
+      pathRoute: '/pets',
+      verb: 'get',
+      response: { originalSchema: jsonResponse },
+      override: { hono: { handlerGenerationStrategy: 'smart' } },
+    } as Parameters<typeof createTestGeneratorVerbOptions>[0]);
+    const hotEndpointVerb = createTestGeneratorVerbOptions({
+      operationName: 'getHotEndpoint',
+      typeName: 'getHotEndpoint',
+      route: '/hot',
+      pathRoute: '/hot',
+      verb: 'get',
+      response: { originalSchema: jsonResponse },
+      override: { hono: { handlerGenerationStrategy: 'skip' } },
+    } as Parameters<typeof createTestGeneratorVerbOptions>[0]);
+
+    const existingShared = `import { createFactory } from 'hono/factory';
+import type { ListPetsContext, GetHotEndpointContext } from './endpoints.context';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  async (c: ListPetsContext) => {
+    return c.json([]); // LIST_BODY
+  },
+);
+
+export const getHotEndpointHandlers = factory.createHandlers(
+  async (c: GetHotEndpointContext) => {
+    return c.json({ fast: true }); // HOT_BODY
+  },
+);
+`;
+    const sharedPath = path.join(dir, 'endpoints.handlers.ts');
+    await writeFile(sharedPath, existingShared, 'utf8');
+
+    const files = await generateExtraFiles(
+      {
+        listPets: listPetsVerb,
+        getHotEndpoint: hotEndpointVerb,
+      },
+      context.output,
+      context,
+    );
+
+    const sharedOut = files.find((f) => f.path === sharedPath)?.content;
+    expect(sharedOut).toContain("zValidator('response', ListPetsResponse),");
+    expect(sharedOut).toContain('LIST_BODY');
+    expect(sharedOut).toContain('HOT_BODY');
+    expect(sharedOut).not.toContain('GetHotEndpointResponse');
+  });
+
+  it('returns a shared multi-handler file byte-for-byte when every verb resolves to skip and all exports exist', async () => {
+    const file = path.join(dir, 'endpoints.handlers.ts');
+    const existing = `// custom file header\nexport const listPetsHandlers = factory.createHandlers(async (c) => c.json([]));\nexport const createPetsHandlers = factory.createHandlers(async (c) => c.json({}));\n`;
+    await writeFile(file, existing, 'utf8');
+
+    const result = await generateHandlerFile({
+      verbs: [verb('listPets'), verb('createPets')],
+      path: file,
+      header: '/* eslint-disable */\n',
+      zodModule: path.join(dir, 'endpoints.zod'),
+      contextModule: path.join(dir, 'endpoints.context'),
+      strategy: 'smart',
+      strategyFor: () => 'skip',
+    });
+
+    expect(result).toBe(existing);
+  });
+
+  it('appends a newly added skip operation to an existing shared file when output-level strategy is smart', async () => {
+    const file = path.join(dir, 'endpoints.handlers.ts');
+    const existing = `import { createFactory } from 'hono/factory';
+import type { ListPetsContext } from './endpoints.context';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  async (c: ListPetsContext) => c.json([]),
+);
+`;
+    await writeFile(file, existing, 'utf8');
+
+    const result = await generateHandlerFile({
+      verbs: [verb('listPets'), verb('createPets')],
+      path: file,
+      header: '/* eslint-disable */\n',
+      zodModule: path.join(dir, 'endpoints.zod'),
+      contextModule: path.join(dir, 'endpoints.context'),
+      strategy: 'smart',
+      strategyFor: () => 'skip',
+    });
+
+    expect(result).toContain('export const listPetsHandlers =');
+    expect(result).toContain('export const createPetsHandlers =');
+    expect(result).toContain('CreatePetsContext');
+  });
+
+  it('keeps shared helpers when every verb in a shared file uses a per-operation full override under smart default', async () => {
+    const file = path.join(dir, 'endpoints.handlers.ts');
+    const existing = `import { db } from './db';
+import { createFactory } from 'hono/factory';
+import type { ListPetsContext } from './endpoints.context';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  authenticate(),
+  async (c: ListPetsContext) => {
+    return c.json(db.list()); // BODY_MARKER
+  },
+);
+
+function sharedHelper() {
+  return db.list();
+}
+`;
+    await writeFile(file, existing, 'utf8');
+
+    const result = await generateHandlerFile({
+      verbs: [verb('listPets')],
+      path: file,
+      header: '/* eslint-disable */\n',
+      zodModule: path.join(dir, 'endpoints.zod'),
+      contextModule: path.join(dir, 'endpoints.context'),
+      strategy: 'smart',
+      strategyFor: () => 'full',
+    });
+
+    expect(result).not.toContain('authenticate(),');
+    expect(result).toContain('BODY_MARKER');
+    expect(result).toContain("import { db } from './db';");
+    expect(result).toContain('function sharedHelper()');
+  });
+
+  it('honors the output-level strategy fallback when a shared file has zero operations', async () => {
+    const file = path.join(dir, 'endpoints.handlers.ts');
+    const existing = `// custom preserved file\n`;
+    await writeFile(file, existing, 'utf8');
+
+    const result = await generateHandlerFile({
+      verbs: [],
+      path: file,
+      header: '/* eslint-disable */\n',
+      zodModule: path.join(dir, 'endpoints.zod'),
+      contextModule: path.join(dir, 'endpoints.context'),
+      strategy: 'skip',
+      strategyFor: () => 'smart',
+    });
+
+    expect(result).toBe(existing);
   });
 });
 
