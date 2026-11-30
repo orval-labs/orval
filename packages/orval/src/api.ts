@@ -84,6 +84,7 @@ function addManifestHeaderSchemas(
           index === 1 ? verb.typeName : `${verb.typeName}Request${index}`,
         suffix: index === 1 ? 'headers' : `headers${index}`,
         context,
+        disambiguateSchemaNames: true,
       });
       if (!manifestHeaders) break;
       const name = schemaKey(manifestHeaders.schema.name);
