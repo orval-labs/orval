@@ -363,6 +363,155 @@ async function read() {
     },
   );
 
+  it.each([true, false])(
+    'keeps server-assigned discriminator tags out of requests when declared on parent=%s',
+    async (declaredOnParent) => {
+      const kind = { type: 'string', readOnly: true } as const;
+      const input = roundTripModel('Pet', {
+        Pet: {
+          ...(declaredOnParent && {
+            type: 'object',
+            required: ['kind'],
+            properties: { kind },
+          }),
+          oneOf: [
+            { $ref: '#/components/schemas/Cat' },
+            { $ref: '#/components/schemas/Dog' },
+          ],
+          discriminator: {
+            propertyName: 'kind',
+            mapping: {
+              cat: '#/components/schemas/Cat',
+              dog: '#/components/schemas/Dog',
+            },
+          },
+        },
+        Cat: {
+          type: 'object',
+          required: ['kind', 'day'],
+          properties: { kind, day: { type: 'string', format: 'date' } },
+        },
+        Dog: {
+          type: 'object',
+          required: ['kind', 'birthday'],
+          properties: { kind, birthday: { type: 'string', format: 'date' } },
+        },
+      });
+      await generate(
+        { useReadonly: true, useDates: true, useDatesTransform: true },
+        input,
+      );
+      expect(
+        await diagnostics(`
+import { saveModel } from './client';
+void saveModel({ day: new Date() });
+void saveModel({ birthday: new Date() });
+// @ts-expect-error Clients cannot supply the server-assigned tag.
+void saveModel({ kind: 'cat', day: new Date() });
+async function read() {
+  const { data } = await saveModel({ day: new Date() });
+  const day: Date = data.kind === 'cat' ? data.day : data.birthday;
+}
+`),
+      ).toEqual([]);
+      const { saveModel } = (await import(
+        /* @vite-ignore */ path.join(workspace, 'client.ts')
+      )) as {
+        saveModel: (body: {
+          day: Date;
+        }) => Promise<{ data: { kind: string; day: Date } }>;
+      };
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValue(Response.json({ kind: 'cat', day: '2026-04-03' }));
+      vi.stubGlobal('fetch', fetch);
+      const result = await saveModel({ day: new Date('2026-04-03T12:00:00Z') });
+      expect(fetch.mock.calls[0]?.[1]?.body).toBe('{"day":"2026-04-03"}');
+      expect(result.data).toEqual({ kind: 'cat', day: new Date('2026-04-03') });
+    },
+  );
+
+  it.each([true, false])(
+    'serializes a mixed tagged union when the date-only branch is tagged=%s',
+    async (dateOnlyIsTagged) => {
+      const input = roundTripModel('Event', {
+        Event: {
+          oneOf: [
+            { $ref: '#/components/schemas/Automatic' },
+            { $ref: '#/components/schemas/Manual' },
+          ],
+          discriminator: {
+            propertyName: 'kind',
+            mapping: {
+              automatic: '#/components/schemas/Automatic',
+              manual: '#/components/schemas/Manual',
+            },
+          },
+        },
+        Automatic: {
+          type: 'object',
+          required: ['kind', 'value'],
+          properties: {
+            kind: { type: 'string', readOnly: true },
+            value: {
+              type: 'string',
+              format: dateOnlyIsTagged ? 'date-time' : 'date',
+            },
+          },
+        },
+        Manual: {
+          type: 'object',
+          required: ['kind', 'value'],
+          properties: {
+            kind: { type: 'string' },
+            value: {
+              type: 'string',
+              format: dateOnlyIsTagged ? 'date' : 'date-time',
+            },
+          },
+        },
+      });
+      await generate(
+        { useReadonly: true, useDates: true, useDatesTransform: true },
+        input,
+      );
+      expect(
+        await diagnostics(`
+import { saveModel } from './client';
+void saveModel({ value: new Date() });
+void saveModel({ kind: 'manual', value: new Date() });
+// @ts-expect-error The server assigns the automatic branch's tag.
+void saveModel({ kind: 'automatic', value: new Date() });
+`),
+      ).toEqual([]);
+      const { saveModel } = (await import(
+        /* @vite-ignore */ path.join(workspace, 'client.ts')
+      )) as {
+        saveModel: (body: { kind?: 'manual'; value: Date }) => Promise<unknown>;
+      };
+      const day = '2026-04-03';
+      const timestamp = day + 'T12:00:00.000Z';
+      const responseBody = {
+        kind: 'automatic',
+        value: dateOnlyIsTagged ? timestamp : day,
+      };
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockImplementation(() => Promise.resolve(Response.json(responseBody)));
+      vi.stubGlobal('fetch', fetch);
+      const value = new Date(timestamp);
+      await saveModel({ kind: 'manual', value });
+      await saveModel({ value });
+      expect(fetch.mock.calls.map(([, init]) => init?.body)).toEqual([
+        JSON.stringify({
+          kind: 'manual',
+          value: dateOnlyIsTagged ? day : timestamp,
+        }),
+        JSON.stringify({ value: dateOnlyIsTagged ? timestamp : day }),
+      ]);
+    },
+  );
+
   it('regenerates the same target when toggling readonly and restores the default output', async () => {
     const override = { preserveReadonlyRequestBodies: 'preserve' } as const;
     const baseline = await generate(override);

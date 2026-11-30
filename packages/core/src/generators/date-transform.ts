@@ -13,6 +13,8 @@ import {
   isSchemaParameter,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
+import { getWritableDiscriminatorMapping } from '../schema-graph/read-only';
+import { getRef } from '../schema-graph/refs';
 import { getReadonlyRequestBodyView } from '../schema-graph/request-projection';
 import type {
   ContextSpec,
@@ -1324,7 +1326,9 @@ const buildMappedUnionStatements = ({
     | { propertyName?: unknown; mapping?: Record<string, unknown> }
     | undefined;
   const propertyName = discriminator?.propertyName;
-  const mapping = discriminator?.mapping;
+  const mapping =
+    schema.discriminator &&
+    getWritableDiscriminatorMapping(schema.discriminator);
   if (
     !variants ||
     typeof propertyName !== 'string' ||
@@ -1377,17 +1381,54 @@ const buildMappedUnionStatements = ({
     },
   );
 
-  const merged = mergeResults(caseResults);
-  if (merged.statements.length === 0) return merged;
-
-  return {
-    statements: [
+  const tagged = mergeResults(caseResults);
+  if (tagged.statements.length) {
+    tagged.statements = [
       `switch (${propertyAccessor(accessor, propertyName)}) {`,
-      ...indent(merged.statements),
+      ...indent(tagged.statements),
       '}',
-    ],
-    cyclicRefs: merged.cyclicRefs,
-  };
+    ];
+  }
+  if (discriminator?.mapping) return tagged;
+
+  // In a projected request, some variants have lost their server-assigned tag.
+  // Only the remaining writable mapping can dispatch on a tag. Its variants
+  // cannot occur in the no-tag branch because their tag is required.
+  const taggedRefs = new Set(
+    Object.values(mapping)
+      .filter((target): target is string => typeof target === 'string')
+      .map(discriminatorMappingRef),
+  );
+  const untagged = variants.filter(
+    (member) => !taggedRefs.has(getRef(member) ?? ''),
+  );
+  const params = { accessor, context, visitedRefs, depth, mode };
+  const fallback =
+    untagged.length === 1
+      ? buildStatements({
+          ...params,
+          schema: untagged[0],
+          inlineRef: true,
+          mapSuppressed: true,
+        })
+      : buildUndiscriminatedUnionStatements({
+          ...params,
+          schema: { anyOf: untagged },
+        });
+  const result = mergeResults([tagged, fallback]);
+  if (!result.statements.length) return result;
+  const hasTag = `typeof ${accessor} === 'object' && ${accessor} !== null && ${JSON.stringify(propertyName)} in ${accessor}`;
+  result.statements = tagged.statements.length
+    ? [
+        `if (${hasTag}) {`,
+        ...indent(tagged.statements),
+        ...(fallback.statements.length
+          ? ['} else {', ...indent(fallback.statements)]
+          : []),
+        '}',
+      ]
+    : [`if (!(${hasTag})) {`, ...indent(fallback.statements), '}'];
+  return result;
 };
 
 /**
@@ -1902,8 +1943,7 @@ const buildUnionStatements = (params: {
   mode: DateTransformMode;
 }): BuildResult =>
   params.schema.discriminator?.propertyName &&
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
-  params.schema.discriminator?.mapping
+  getWritableDiscriminatorMapping(params.schema.discriminator)
     ? buildMappedUnionStatements(params)
     : buildUndiscriminatedUnionStatements(params);
 

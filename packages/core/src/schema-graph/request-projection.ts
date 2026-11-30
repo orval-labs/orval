@@ -115,7 +115,8 @@ export function projectReadonlyRequests(context: ContextSpec): OpenApiDocument {
 
   const schemas = spec.components?.schemas;
   const variants: OpenApiSchemasObject = {};
-  const projectedRefs = new Map<string, string>();
+  // The same variant can also be used as a standalone request with a writable tag.
+  const projectedRefs = new Map<string | undefined, Map<string, string>>();
   const reservedBaseNames = new Set<string>();
   const reservedModelNames = new Set<string>();
   const modelNameKey = (
@@ -140,8 +141,13 @@ export function projectReadonlyRequests(context: ContextSpec): OpenApiDocument {
     }
   }
 
+  const normalizeRef = (ref: string): string =>
+    !ref.includes('#') && schemas && Object.hasOwn(schemas, ref)
+      ? toComponentRef(ref)
+      : ref;
+
   const resolve = (ref: string): OpenApiSchemaObject | undefined => {
-    const target = getLocalRefTarget(ref, context);
+    const target = getLocalRefTarget(normalizeRef(ref), context);
     return isObject(target)
       ? (target as OpenApiNonBooleanSchemaObject)
       : undefined;
@@ -174,17 +180,17 @@ export function projectReadonlyRequests(context: ContextSpec): OpenApiDocument {
     },
   };
 
-  function project(ref: string): string {
-    const originalRef =
-      !ref.includes('#') && schemas && Object.hasOwn(schemas, ref)
-        ? toComponentRef(ref)
-        : ref;
-    const cached = projectedRefs.get(originalRef);
+  function project(ref: string, omitDiscriminator?: string): string {
+    const originalRef = normalizeRef(ref);
+    const refs =
+      projectedRefs.get(omitDiscriminator) ?? new Map<string, string>();
+    const cached = refs.get(originalRef);
     if (cached) return cached;
     const target = resolve(originalRef);
     if (
       !isNonBoolean(target) ||
-      !schemaReachesDirection({ $ref: originalRef }, context, 'readOnly')
+      (omitDiscriminator === undefined &&
+        !schemaReachesDirection({ $ref: originalRef }, context, 'readOnly'))
     )
       return ref;
 
@@ -204,8 +210,14 @@ export function projectReadonlyRequests(context: ContextSpec): OpenApiDocument {
     reservedBaseNames.add(getComponentModelName(name));
     reservedModelNames.add(modelNameKey(name, 'schemas'));
     const projectedRef = toComponentRef(name);
-    projectedRefs.set(originalRef, projectedRef);
-    variants[name] = omitDirectional(target, 'readOnly', references);
+    projectedRefs.set(omitDiscriminator, refs);
+    refs.set(originalRef, projectedRef);
+    variants[name] = omitDirectional(
+      target,
+      'readOnly',
+      references,
+      omitDiscriminator,
+    );
     return projectedRef;
   }
 
@@ -289,10 +301,12 @@ export function projectReadonlyRequests(context: ContextSpec): OpenApiDocument {
   };
   const projectedContext = { ...context, spec: projectedSpec };
   const originalNames = new Map(
-    [...projectedRefs].map(([original, ref]) => [
-      getRefInfo(ref, projectedContext).name,
-      getRefInfo(original, context).name,
-    ]),
+    [...projectedRefs.values()]
+      .flatMap((refs) => [...refs])
+      .map(([original, ref]) => [
+        getRefInfo(ref, projectedContext).name,
+        getRefInfo(original, context).name,
+      ]),
   );
   const projection = {
     original: spec,

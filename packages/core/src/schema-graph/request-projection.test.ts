@@ -200,6 +200,136 @@ describe('readonly request schema projection', () => {
     );
   });
 
+  it('preserves literal tags on just the writable branches of a mixed request union', () => {
+    const tag = { type: 'string', readOnly: true } as const;
+    const context = createTestContextSpec({
+      override: { useReadonly: true },
+      spec: {
+        components: {
+          schemas: {
+            Node: {
+              type: 'object',
+              required: ['kind'],
+              properties: { kind: { type: 'string' } },
+              anyOf: [
+                { $ref: '#/components/schemas/Created' },
+                { $ref: '#/components/schemas/Updated' },
+                { $ref: '#/components/schemas/Other' },
+              ],
+              discriminator: {
+                propertyName: 'kind',
+                mapping: { created: 'Created', updated: 'Updated' },
+              },
+            },
+            Created: {
+              allOf: [{ $ref: '#/components/schemas/Tagged' }],
+              properties: { note: { type: 'string' } },
+            },
+            Tagged: { type: 'object', properties: { kind: tag } },
+            Other: {
+              type: 'object',
+              properties: { detail: { type: 'string' } },
+            },
+            Updated: {
+              type: 'object',
+              properties: { id: tag, value: { type: 'integer' } },
+            },
+          },
+        },
+        paths: { '/node': { post: { requestBody: body, responses: {} } } },
+      },
+    });
+    const projected = projectReadonlyRequests(context);
+    const schemas = projected.components?.schemas;
+    // A mixed union needs structural dispatch to serialize its untagged branch.
+    expect(schemas?.NodeRequest).toHaveProperty('discriminator', {
+      propertyName: 'kind',
+    });
+    expect(schemas?.NodeRequest).not.toHaveProperty('properties.kind');
+    expect(schemas?.NodeRequest).toMatchObject({
+      anyOf: [
+        { $ref: '#/components/schemas/CreatedRequest' },
+        { $ref: '#/components/schemas/UpdatedRequest' },
+        {
+          allOf: [
+            { $ref: '#/components/schemas/Other' },
+            { properties: { kind: { type: 'string' } }, required: ['kind'] },
+          ],
+        },
+      ],
+    });
+    const models = generateSchemasDefinition(
+      schemas,
+      { ...context, spec: projected },
+      '',
+    );
+    expect(
+      models.find(({ name }) => name === 'CreatedRequest')?.model,
+    ).not.toContain('kind:');
+    expect(
+      models.find(({ name }) => name === 'UpdatedRequest')?.model,
+    ).toContain('readonly kind:');
+    expect(models.find(({ name }) => name === 'Updated')?.model).toContain(
+      'readonly kind:',
+    );
+  });
+
+  it('omits a parent-only readOnly tag locally to its union', () => {
+    const variant = { $ref: '#/components/schemas/Entry' };
+    const context = createTestContextSpec({
+      override: { useReadonly: true },
+      spec: {
+        components: {
+          schemas: {
+            Node: {
+              properties: { kind: { type: 'string', readOnly: true } },
+              required: ['kind'],
+              oneOf: [variant],
+              discriminator: {
+                propertyName: 'kind',
+                mapping: { entry: variant.$ref },
+              },
+            },
+            Entry: {
+              type: 'object',
+              properties: {
+                kind: { type: 'string' },
+                id: { type: 'string', readOnly: true },
+                text: { type: 'string' },
+              },
+              required: ['kind', 'text'],
+            },
+          },
+        },
+        paths: {
+          '/node': { post: { requestBody: body, responses: {} } },
+          '/entry': {
+            post: {
+              requestBody: {
+                content: { 'application/json': { schema: variant } },
+              },
+              responses: {},
+            },
+          },
+        },
+      },
+    });
+    const projected = projectReadonlyRequests(context);
+    const schemas = projected.components?.schemas;
+    expect(schemas?.NodeRequest).toMatchObject({
+      oneOf: [{ $ref: '#/components/schemas/EntryRequest' }],
+    });
+    expect(schemas?.EntryRequest).toMatchObject({
+      required: ['text'],
+      properties: { text: { type: 'string' } },
+    });
+    expect(schemas?.EntryRequest).not.toHaveProperty('properties.kind');
+    expect(schemas?.EntryRequest2).toMatchObject({
+      required: ['kind', 'text'],
+      properties: { kind: { type: 'string' } },
+    });
+  });
+
   it('provides the input model for Hono handler contexts', () => {
     const context = getContext(OutputClient.HONO);
     expect(

@@ -15,9 +15,19 @@ import {
 
 type IsHidden = (schema: OpenApiSchemaObject | undefined) => boolean;
 
+type Discriminator = NonNullable<
+  OpenApiNonBooleanSchemaObject['discriminator']
+>;
+
+// A projected union can still dispatch its writable tags. The remaining
+// variants lack the tag and must be handled separately by serializers.
+const partialMappings = new WeakMap<Discriminator, Discriminator['mapping']>();
+export const getWritableDiscriminatorMapping = (discriminator: Discriminator) =>
+  discriminator.mapping ?? partialMappings.get(discriminator);
+
 interface DirectionalReferences {
   resolve: (ref: string) => OpenApiSchemaObject | undefined;
-  project: (ref: string) => string;
+  project: (ref: string, omitDiscriminator?: string) => string;
   isProjectedEmpty: (ref: string) => boolean;
   markProjectedEmpty: (schema: OpenApiNonBooleanSchemaObject) => void;
 }
@@ -88,37 +98,134 @@ const closeIfEmptied = (
       }
     : after;
 
+function projectDiscriminator(
+  schema: OpenApiNonBooleanSchemaObject,
+  result: OpenApiNonBooleanSchemaObject,
+  references: DirectionalReferences,
+  isHidden: IsHidden,
+  hidden: ReadonlySet<string>,
+): void {
+  const discriminatorKey = schema.discriminator?.propertyName;
+  if (!schema.discriminator || !isString(discriminatorKey)) return;
+  const hidesTag = (member: OpenApiSchemaObject | undefined) =>
+    isNonBoolean(member) &&
+    hiddenKeys(member, isHidden, references).includes(discriminatorKey);
+  const hiddenMembers = new Set(
+    ALTERNATIVE_KEYS.flatMap((key) => schema[key] ?? []).filter(hidesTag),
+  );
+  const mapped = new Set<OpenApiSchemaObject>();
+  if (schema.discriminator.mapping) {
+    const entries = Object.entries(schema.discriminator.mapping);
+    const writable = entries.filter(([, ref]) => {
+      if (hidden.has(discriminatorKey)) return false;
+      const target = isString(ref) ? references.resolve(ref) : undefined;
+      if (hidesTag(target)) return false;
+      if (target !== undefined) mapped.add(target);
+      return true;
+    });
+    const mapping = Object.fromEntries(
+      writable.map(([tag, target]) => [
+        tag,
+        isString(target) ? references.project(target) : target,
+      ]),
+    );
+    result.discriminator = { ...schema.discriminator, mapping };
+    if (hiddenMembers.size || writable.length < entries.length) {
+      delete result.discriminator.mapping;
+      if (writable.length > 0)
+        partialMappings.set(result.discriminator, mapping);
+    }
+  }
+
+  // A tag declared on the parent may only be writable in some branches.
+  // Mapped variants acquire their literal tag when resolving models; keep the
+  // parent's declaration on unmapped writable alternatives as an intersection.
+  const tag = result.properties?.[discriminatorKey];
+  if (hiddenMembers.size && tag !== undefined && result.properties) {
+    const parentTag: OpenApiNonBooleanSchemaObject = {
+      type: 'object',
+      properties: { [discriminatorKey]: tag },
+    };
+    if (result.required?.includes(discriminatorKey)) {
+      parentTag.required = [discriminatorKey];
+      result.required = result.required.filter(
+        (key) => key !== discriminatorKey,
+      );
+    }
+    delete result.properties[discriminatorKey];
+    for (const key of ALTERNATIVE_KEYS) {
+      const members = schema[key];
+      const projected = result[key];
+      if (!members || !projected) continue;
+      result[key] = projected.map((value, index) => {
+        const member = members[index];
+        if (hiddenMembers.has(member)) return value;
+        const ref = getRef(member);
+        const target = ref ? references.resolve(ref) : undefined;
+        return target !== undefined && mapped.has(target)
+          ? value
+          : { allOf: [value, parentTag] };
+      });
+    }
+  }
+}
+
 const strip = (
   input: OpenApiNonBooleanSchemaObject,
   inherited: ReadonlySet<string>,
   isHidden: IsHidden,
   keepProperties = false,
   references?: DirectionalReferences,
+  omitDiscriminator?: string,
 ): OpenApiNonBooleanSchemaObject => {
   const schema = toCanonicalNullable(input);
   const hidden = new Set([
     ...inherited,
     ...hiddenKeys(schema, isHidden, references),
   ]);
+  if (omitDiscriminator !== undefined) hidden.add(omitDiscriminator);
+  const discriminatorKey = schema.discriminator?.propertyName;
+  const hiddenDiscriminator =
+    isString(discriminatorKey) && hidden.has(discriminatorKey)
+      ? discriminatorKey
+      : undefined;
   // Hidden keys are also hidden from the `required` of sibling members.
   const nested = (
     member: OpenApiSchemaObject,
     shared: ReadonlySet<string> = new Set(),
+    omitKey?: string,
   ): OpenApiSchemaObject =>
     isNonBoolean(member)
       ? closeIfEmptied(
           member,
-          strip(member, shared, isHidden, keepProperties, references),
+          strip(member, shared, isHidden, keepProperties, references, omitKey),
         )
       : member;
   const result: OpenApiNonBooleanSchemaObject = { ...schema };
   const ref = getRef(schema);
-  if (references && ref) result.$ref = references.project(ref);
+  if (references && ref) {
+    let omitKey = omitDiscriminator;
+    if (omitKey !== undefined) {
+      const target = references.resolve(ref);
+      if (
+        isNonBoolean(target) &&
+        hiddenKeys(target, isHidden, references).includes(omitKey)
+      ) {
+        // This variant already omits the tag in its standalone request model.
+        omitKey = undefined;
+      }
+    }
+    result.$ref = references.project(ref, omitKey);
+  }
 
   if (isObject(schema.properties)) {
     result.properties = Object.fromEntries(
       Object.entries(schema.properties)
-        .filter(([, property]) => keepProperties || !isHidden(property))
+        .filter(
+          ([key, property]) =>
+            keepProperties ||
+            (references ? !hidden.has(key) : !isHidden(property)),
+        )
         .map(([key, property]) => [key, nested(property)]),
     );
   }
@@ -144,27 +251,40 @@ const strip = (
         ]),
       );
     }
-    if (schema.discriminator?.mapping) {
-      const mapping = Object.fromEntries(
-        Object.entries(schema.discriminator.mapping).map(([tag, target]) => [
-          tag,
-          isString(target) ? references.project(target) : target,
-        ]),
-      );
-      result.discriminator = { ...schema.discriminator, mapping };
-    }
   }
   for (const key of ALTERNATIVE_KEYS) {
     const members = schema[key];
     if (Array.isArray(members)) {
-      result[key] = members.map((member) => nested(member, hidden));
+      result[key] = members.map((member) =>
+        nested(member, hidden, hiddenDiscriminator ?? omitDiscriminator),
+      );
     }
+  }
+  if (references && schema.discriminator) {
+    projectDiscriminator(schema, result, references, isHidden, hidden);
+  }
+  if (
+    references &&
+    hasProperties(schema) &&
+    !hasProperties(result) &&
+    (schema.oneOf || schema.anyOf) &&
+    !schema.additionalProperties
+  ) {
+    // An empty properties object would add an open index signature to every variant.
+    delete result.properties;
   }
   if (Array.isArray(schema.allOf)) {
     // A member left with nothing is dropped, as it would be an open object.
     const members = schema.allOf.map((member) =>
       isNonBoolean(member)
-        ? strip(member, hidden, isHidden, keepProperties, references)
+        ? strip(
+            member,
+            hidden,
+            isHidden,
+            keepProperties,
+            references,
+            omitDiscriminator,
+          )
         : member,
     );
     const kept = members.filter((member, index) => {
@@ -194,6 +314,7 @@ export const omitDirectional = (
   schema: OpenApiNonBooleanSchemaObject,
   direction: SchemaDirection,
   references?: DirectionalReferences,
+  omitDiscriminator?: string,
 ): OpenApiNonBooleanSchemaObject => {
   const stripped = strip(
     schema,
@@ -201,6 +322,7 @@ export const omitDirectional = (
     (property) => hasDirectionalFlag(property, direction, references?.resolve),
     false,
     references,
+    omitDiscriminator,
   );
   const closed = closeIfEmptied(schema, stripped);
   if (closed !== stripped) references?.markProjectedEmpty(closed);

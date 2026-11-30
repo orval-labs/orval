@@ -2,6 +2,7 @@ import vm from 'node:vm';
 
 import { describe, expect, it, vi } from 'vite-plus/test';
 
+import { projectReadonlyRequests } from '../schema-graph/request-projection';
 import { createTestContextSpec } from '../test-utils';
 import { toScript, typeCheck } from '../test-utils/typescript';
 import type {
@@ -4016,6 +4017,84 @@ describe('generateResponseDateDeserializer — values that are not strings', () 
 });
 
 describe('buildRequestDateSerializeStatements', () => {
+  it.each([false, true])(
+    'chooses date formats for partially tagged request unions (ambiguous=%s)',
+    (ambiguous) => {
+      const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+      const variant = (
+        readOnly: boolean,
+        format: string,
+      ): OpenApiSchemaObject => ({
+        type: 'object',
+        required: ['tag', 'value'],
+        properties: {
+          tag: { type: 'string', readOnly },
+          value: { type: 'string', format },
+        },
+      });
+      const context = createTestContextSpec({
+        override: {
+          useReadonly: true,
+          useDates: true,
+          useDatesTransform: true,
+        },
+        spec: {
+          components: {
+            schemas: {
+              Event: {
+                oneOf: [
+                  ref('Day'),
+                  ref('Tagged'),
+                  ...(ambiguous ? [ref('Instant')] : []),
+                ],
+                discriminator: {
+                  propertyName: 'tag',
+                  mapping: {
+                    day: ref('Day').$ref,
+                    tagged: ref('Tagged').$ref,
+                    ...(ambiguous && { instant: ref('Instant').$ref }),
+                  },
+                },
+              },
+              Day: variant(true, 'date'),
+              Instant: variant(true, 'date-time'),
+              Tagged: variant(false, ambiguous ? 'date' : 'date-time'),
+            },
+          },
+          paths: {
+            '/': {
+              post: {
+                requestBody: {
+                  content: { 'application/json': { schema: ref('Event') } },
+                },
+                responses: {},
+              },
+            },
+          },
+        },
+      });
+      const projected = projectReadonlyRequests(context);
+      const source = buildRequestDateSerializeStatements({
+        schema: ref('EventRequest'),
+        accessor: 'copy',
+        context: { ...context, spec: projected },
+      }).join('\n');
+      const serialize = vm.runInThisContext(
+        toScript(`(copy) => { ${source}; return JSON.stringify(copy); }`),
+      ) as (value: { value: Date; tag?: string }) => string;
+      const iso = '2026-04-03T12:30:00.000Z';
+      expect(serialize({ value: new Date(iso), tag: 'tagged' })).toBe(
+        JSON.stringify({
+          value: ambiguous ? '2026-04-03' : iso,
+          tag: 'tagged',
+        }),
+      );
+      expect(serialize({ value: new Date(iso) })).toBe(
+        JSON.stringify({ value: ambiguous ? iso : '2026-04-03' }),
+      );
+    },
+  );
+
   it('formats a required date-only property as a UTC calendar day', () => {
     const schema: OpenApiSchemaObject = {
       type: 'object',
