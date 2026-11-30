@@ -93,7 +93,13 @@ export const uploadAvatarWithBlob = (
   uploadAvatarBody: Blob,
   options?: AxiosRequestConfig,
 ): Promise<AxiosResponse<Avatar>> => {
-  return axios.post(`/avatars`, uploadAvatarBody, options);
+  return axios.post(`/avatars`, uploadAvatarBody, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      ...options?.headers,
+    },
+  });
 };
 export const getUploadAvatarWithBlobUrl = () => {
   return axios

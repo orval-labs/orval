@@ -1671,6 +1671,94 @@ describe('generateOptions', () => {
     expect(result).not.toContain(',{{');
     expect(result).not.toContain('{\n      data,{{');
   });
+
+  describe('axios request Content-Type', () => {
+    const generate = (
+      contentType: string,
+      headers?: GetterQueryParam,
+      requestOptions: object | boolean = true,
+    ) =>
+      generateOptions({
+        route: '/pets/1',
+        body: { ...minimalBody, contentType },
+        headers,
+        response: {
+          imports: [],
+          definition: { success: 'Pet', errors: 'unknown' },
+          isBlob: false,
+          types: { success: [], errors: [] },
+          contentTypes: ['application/json'],
+          schemas: [],
+          originalSchema: {},
+        },
+        verb: Verbs.PATCH,
+        requestOptions,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        isExactOptionalPropertyTypes: false,
+        hasSignal: false,
+      });
+
+    it('merges the static headers of override.requestOptions into one headers key', () => {
+      const result = generate('application/merge-patch+json', undefined, {
+        headers: { 'X-App': 'web' },
+        timeout: 1000,
+      });
+
+      expect(result).toContain('timeout: 1000');
+      expect(result.match(/headers:/g)).toHaveLength(1);
+      expect(result).toContain(
+        "headers: {'Content-Type': 'application/merge-patch+json', ...{ 'X-App': 'web', }, ...options?.headers},",
+      );
+    });
+
+    it('keeps static headers that are not plain objects, such as AxiosHeaders', () => {
+      class StaticHeaders {
+        readonly [Symbol.toStringTag] = 'AxiosHeaders';
+        'X-App' = 'web';
+      }
+
+      expect(
+        generate('application/merge-patch+json', minimalQueryParam, {
+          headers: new StaticHeaders(),
+        }),
+      ).toContain(
+        "headers: {'Content-Type': 'application/merge-patch+json', ...{ 'X-App': 'web', }, ...headers, ...options?.headers},",
+      );
+    });
+
+    it('leaves the declared type out when the static headers set Content-Type in any case', () => {
+      expect(
+        generate('application/merge-patch+json', undefined, {
+          headers: { 'content-type': 'application/json' },
+        }),
+      ).toContain(
+        "headers: {...{ 'content-type': 'application/json', }, ...options?.headers},",
+      );
+    });
+
+    it('sends a media type that axios cannot infer from the data', () => {
+      expect(generate('application/merge-patch+json')).toContain(
+        "headers: {'Content-Type': 'application/merge-patch+json', ...options?.headers},",
+      );
+    });
+
+    it('lets header parameters and options override it', () => {
+      expect(
+        generate('application/merge-patch+json', minimalQueryParam),
+      ).toContain(
+        "headers: {'Content-Type': 'application/merge-patch+json', ...headers, ...options?.headers},",
+      );
+    });
+
+    it.each([
+      'application/json',
+      'multipart/form-data',
+      'application/x-www-form-urlencoded',
+    ])('leaves %s to axios', (contentType) => {
+      expect(generate(contentType)).not.toContain('Content-Type');
+    });
+  });
 });
 
 describe('Angular header parameters', () => {
