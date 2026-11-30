@@ -1,3 +1,4 @@
+import type { HonoHandlerStrategy } from '@orval/core';
 import {
   type ArrowFunctionExpression,
   type CallExpression,
@@ -47,6 +48,19 @@ export interface DesiredHandler {
   validators: DesiredValidator[];
   /** Full handler block, used only when the handler is missing and appended. */
   stub: string;
+  /** Optional stub builder that honours the file's local `zValidator` and factory bindings. */
+  renderStub?: (zValidatorName: string, callee: string) => string;
+  /** Per-handler strategy in a multi-handler file. Defaults to `'smart'`. */
+  strategy?: HonoHandlerStrategy;
+  /** Context type identifier emitted when rebuilding this handler under `'full'`. */
+  contextTypeName?: string;
+  /** Rebuilds `factory.createHandlers(...)` with `body` spliced in under `'full'`. */
+  renderFullCall?: (
+    body: string,
+    zValidatorName: string,
+    callee: string,
+    paramName: string,
+  ) => string;
 }
 
 interface OrvalImport {
@@ -132,6 +146,22 @@ const findHandlerFunction = (
       arg.type === 'ArrowFunctionExpression' ||
       arg.type === 'FunctionExpression',
   );
+
+const extractHandlerParamName = (
+  handler: ArrowFunctionExpression | FunctionNode | undefined,
+): string => {
+  const firstParam = handler?.params[0];
+  if (firstParam?.type === 'Identifier') {
+    return firstParam.name;
+  }
+  if (
+    firstParam?.type === 'AssignmentPattern' &&
+    firstParam.left.type === 'Identifier'
+  ) {
+    return firstParam.left.name;
+  }
+  return 'c';
+};
 
 type AnyNode = Node & Record<string, unknown>;
 
@@ -409,6 +439,80 @@ const findHandlers = (program: Program): ParsedHandler[] => {
   return handlers;
 };
 
+const findDeclaredTopLevelNames = (program: Program): Set<string> => {
+  const names = new Set<string>();
+  for (const statement of program.body) {
+    if (statement.type === 'ExportNamedDeclaration') {
+      if (statement.declaration) {
+        const decl = statement.declaration;
+        if (decl.type === 'VariableDeclaration') {
+          for (const declarator of decl.declarations) {
+            for (const name of namesOf(declarator.id)) names.add(name);
+          }
+        } else if (
+          (decl.type === 'FunctionDeclaration' ||
+            decl.type === 'ClassDeclaration') &&
+          decl.id
+        ) {
+          names.add(decl.id.name);
+        }
+      }
+      for (const specifier of statement.specifiers) {
+        names.add(exportName(specifier.exported));
+      }
+      continue;
+    }
+
+    if (statement.type === 'VariableDeclaration') {
+      for (const declarator of statement.declarations) {
+        for (const name of namesOf(declarator.id)) names.add(name);
+      }
+    } else if (
+      (statement.type === 'FunctionDeclaration' ||
+        statement.type === 'ClassDeclaration') &&
+      statement.id
+    ) {
+      names.add(statement.id.name);
+    }
+  }
+  return names;
+};
+
+const findFactoryCallee = (
+  source: string,
+  program: Program,
+  importDeclarations: ImportDeclaration[],
+  factoryModule: string,
+  handlers: ParsedHandler[],
+): string => {
+  const createFactoryName =
+    localNameFor(importDeclarations, 'createFactory', factoryModule) ??
+    'createFactory';
+  for (const statement of program.body) {
+    const declaration =
+      statement.type === 'ExportNamedDeclaration'
+        ? statement.declaration
+        : statement;
+    if (declaration?.type !== 'VariableDeclaration') continue;
+    for (const declarator of declaration.declarations) {
+      if (declarator.id.type !== 'Identifier' || !declarator.init) continue;
+      const call = asCall(declarator.init);
+      const callee = call ? unwrapChain(call.callee) : undefined;
+      if (callee?.type === 'Identifier' && callee.name === createFactoryName) {
+        return `${declarator.id.name}.createHandlers`;
+      }
+    }
+  }
+  const existingHandler = handlers.at(0);
+  if (existingHandler) {
+    return source.slice(
+      existingHandler.call.callee.start,
+      existingHandler.call.callee.end,
+    );
+  }
+  return 'factory.createHandlers';
+};
+
 const exportName = (name: ModuleExportName): string =>
   name.type === 'Literal' ? name.value : name.name;
 
@@ -515,7 +619,7 @@ export const reconcileHandlerFile = async (
       statement.type === 'ImportDeclaration',
   );
   const handlers = findHandlers(program);
-  const existingNames = new Set(handlers.map((handler) => handler.name));
+  const existingNames = findDeclaredTopLevelNames(program);
   const pendingInsertions: string[] = [];
 
   // Locate an orval-owned import by its module specifier (authoritative).
@@ -574,6 +678,7 @@ export const reconcileHandlerFile = async (
     augment?: (name: string) => boolean,
     collectRenames?: Map<string, string>,
     typeOnly?: boolean,
+    renameTargets?: string[],
   ) => {
     if (!existing) {
       // Never insert a name that is already bound bare elsewhere (e.g. a default
@@ -624,8 +729,9 @@ export const reconcileHandlerFile = async (
     // OTHER reference to the old binding (validator args, `z.infer<typeof X>` in
     // bodies, etc.) can be renamed too — not just the import itself.
     if (collectRenames) {
+      const targets = renameTargets ?? names;
       for (const old of importedNames(existing)) {
-        const next = names.find(
+        const next = targets.find(
           (name) => name !== old && name.toLowerCase() === old.toLowerCase(),
         );
         if (next) collectRenames.set(old, next);
@@ -652,52 +758,142 @@ export const reconcileHandlerFile = async (
     : 'zValidator';
 
   const requiredSchemas = new Set<string>();
-  const removedValidatorRanges: [number, number][] = [];
+  const requiredContexts = new Set<string>();
+  const removedRanges: [number, number][] = [];
+  const replacedCallRanges: [number, number][] = [];
+  const pendingFullReplacements: {
+    callStart: number;
+    callEnd: number;
+    calleeText: string;
+    paramName: string;
+    bodyRange?: [number, number];
+    isExpressionBody: boolean;
+    renderFullCall: NonNullable<DesiredHandler['renderFullCall']>;
+  }[] = [];
+  let hasSkippedHandlers = false;
+
   for (const desiredHandler of desired.handlers) {
+    const handlerStrategy = desiredHandler.strategy ?? 'smart';
     const parsed = handlers.find(
       (handler) => handler.name === desiredHandler.handlerName,
     );
-    if (parsed) {
-      reconcileValidators(
-        source,
-        parsed.call,
-        desiredHandler.validators,
-        edits,
-        zValidatorName,
-        requiredSchemas,
-        removedValidatorRanges,
-      );
+    if (handlerStrategy === 'skip') {
+      if (existingNames.has(desiredHandler.handlerName)) {
+        hasSkippedHandlers = true;
+      }
+      continue;
     }
+
+    if (!parsed) continue;
+
+    if (handlerStrategy === 'full' && desiredHandler.renderFullCall) {
+      const handler = findHandlerFunction(parsed.call);
+      const calleeText = source.slice(
+        parsed.call.callee.start,
+        parsed.call.callee.end,
+      );
+      const paramName = extractHandlerParamName(handler);
+      const handlerBody = handler?.body ?? undefined;
+      const isBlockBody = handlerBody?.type === 'BlockStatement';
+      const bodyRange: [number, number] | undefined = handlerBody
+        ? isBlockBody
+          ? [handlerBody.start + 1, handlerBody.end - 1]
+          : [handlerBody.start, handlerBody.end]
+        : undefined;
+
+      pendingFullReplacements.push({
+        callStart: parsed.call.start,
+        callEnd: parsed.call.end,
+        calleeText,
+        paramName,
+        bodyRange,
+        isExpressionBody: handlerBody !== undefined && !isBlockBody,
+        renderFullCall: desiredHandler.renderFullCall,
+      });
+      replacedCallRanges.push([parsed.call.start, parsed.call.end]);
+      if (handlerBody) {
+        removedRanges.push(
+          [parsed.call.start, handlerBody.start],
+          [handlerBody.end, parsed.call.end],
+        );
+      } else {
+        removedRanges.push([parsed.call.start, parsed.call.end]);
+      }
+      for (const validator of desiredHandler.validators) {
+        requiredSchemas.add(validator.schema);
+      }
+      if (desiredHandler.contextTypeName) {
+        requiredContexts.add(desiredHandler.contextTypeName);
+      }
+      continue;
+    }
+
+    reconcileValidators(
+      source,
+      parsed.call,
+      desiredHandler.validators,
+      edits,
+      zValidatorName,
+      requiredSchemas,
+      removedRanges,
+    );
   }
 
   // Schema migrations (old camelCase → new PascalCase) implied by rewriting the
   // zod import; applied file-wide below so every reference is migrated.
   const schemaRenames = new Map<string, string>();
 
-  const toAppend = desired.handlers.filter(
-    (handler) => !existingNames.has(handler.handlerName),
+  const factoryCallee = findFactoryCallee(
+    source,
+    program,
+    importDeclarations,
+    desired.imports.factory.module,
+    handlers,
   );
+  const toAppend = desired.handlers
+    .filter((handler) => !existingNames.has(handler.handlerName))
+    .map((handler) => ({
+      handler,
+      stub: handler.renderStub
+        ? handler.renderStub(zValidatorName, factoryCallee)
+        : handler.stub,
+    }));
+  const appendedSchemas = toAppend.flatMap(({ handler }) =>
+    handler.validators.map((validator) => validator.schema),
+  );
+  for (const schema of appendedSchemas) {
+    requiredSchemas.add(schema);
+  }
 
   // --- imports ---
-  // Source with import declarations blanked out, so an import's own text (e.g.
-  // `import { ListPetsResponse as Resp }`) is never counted as a usage.
-  let bodySource = source;
+  // Comments are already blanked in `code`. Blank import declarations and
+  // removed validator / replaced-wrapper spans too, so an import's own text or
+  // a deleted validator is never counted as a live usage.
+  let survivingBodySource = code;
   for (const { start, end } of importDeclarations) {
-    bodySource =
-      bodySource.slice(0, start) +
+    survivingBodySource =
+      survivingBodySource.slice(0, start) +
       ' '.repeat(end - start) +
-      bodySource.slice(end);
+      survivingBodySource.slice(end);
+  }
+  for (const [start, end] of removedRanges) {
+    survivingBodySource =
+      survivingBodySource.slice(0, start) +
+      ' '.repeat(end - start) +
+      survivingBodySource.slice(end);
   }
 
   // A name needs a bare import when it is referenced unqualified in the body
   // (not as `Ns.Name`), is a schema a reconciled validator now references
   // (inserted or renamed), or is used by an appended handler stub.
   const referencedBare = (name: string): boolean =>
-    new RegExp(String.raw`(?<!\.)\b${escapeRegExp(name)}\b`).test(bodySource);
+    new RegExp(String.raw`(?<!\.)\b${escapeRegExp(name)}\b`).test(
+      survivingBodySource,
+    );
   const inAppendedStub = (name: string): boolean =>
     toAppend.some((handler) => handler.stub.includes(name));
   const needsBareContext = (name: string): boolean =>
-    referencedBare(name) || inAppendedStub(name);
+    referencedBare(name) || requiredContexts.has(name) || inAppendedStub(name);
   const needsBareZod = (name: string): boolean =>
     referencedBare(name) || requiredSchemas.has(name) || inAppendedStub(name);
 
@@ -708,8 +904,11 @@ export const reconcileHandlerFile = async (
   const contextNames = desired.imports.context.names.filter((name) =>
     needsBareContext(name),
   );
-  const zodLower = new Set(
-    (desired.imports.zod?.names ?? []).map((name) => name.toLowerCase()),
+  const activeZodNames = [
+    ...new Set([...(desired.imports.zod?.names ?? []), ...appendedSchemas]),
+  ];
+  const activeZodLower = new Set(
+    activeZodNames.map((name) => name.toLowerCase()),
   );
 
   const factoryModule = desired.imports.factory.module;
@@ -720,10 +919,20 @@ export const reconcileHandlerFile = async (
     (name) => name === 'createFactory',
   );
 
+  const needsValidatorImport =
+    (desired.imports.validator?.names.length ?? 0) > 0 ||
+    appendedSchemas.length > 0;
+  const existingValidatorImport =
+    byModule(validatorModule) ?? plainExact(['zValidator']);
+  const keepExistingValidator =
+    !needsValidatorImport &&
+    existingValidatorImport !== undefined &&
+    referencedBare(zValidatorName);
   reconcileImport(
-    byModule(validatorModule) ?? plainExact(['zValidator']),
-    desired.imports.validator ? ['zValidator'] : [],
-    validatorModule,
+    existingValidatorImport,
+    needsValidatorImport || keepExistingValidator ? ['zValidator'] : [],
+    validatorModule ||
+      (existingValidatorImport ? moduleText(existingValidatorImport) : ''),
     (name) => name === 'zValidator',
   );
 
@@ -741,32 +950,95 @@ export const reconcileHandlerFile = async (
   );
 
   const zodModule = desired.imports.zod?.module ?? '';
-  const zodNames = desired.imports.zod?.names ?? [];
+  const existingZodImport = byModule(zodModule) ?? plainExact(activeZodNames);
+  const preservedZodNames =
+    hasSkippedHandlers &&
+    existingZodImport &&
+    isPlainNamedImport(code, existingZodImport)
+      ? importedNames(existingZodImport).filter(
+          (name) =>
+            !activeZodLower.has(name.toLowerCase()) && referencedBare(name),
+        )
+      : [];
+  const preservedZodSet = new Set(preservedZodNames);
+  const zodNames = [...activeZodNames, ...preservedZodNames];
   reconcileImport(
-    byModule(zodModule) ?? plainExact(zodNames),
+    existingZodImport,
     zodNames,
     zodModule,
-    (name) => zodLower.has(name.toLowerCase()),
+    (name) =>
+      activeZodLower.has(name.toLowerCase()) || preservedZodSet.has(name),
     needsBareZod,
     schemaRenames,
+    undefined,
+    activeZodNames,
   );
+
+  const renamable =
+    schemaRenames.size > 0
+      ? renamableIdentifiers(program, new Set(schemaRenames.keys()))
+      : [];
+
+  for (const replacement of pendingFullReplacements) {
+    let body = '\n\n  ';
+    if (replacement.bodyRange) {
+      const [bodyStart, bodyEnd] = replacement.bodyRange;
+      let rawBody = source.slice(bodyStart, bodyEnd);
+      if (renamable.length > 0) {
+        const bodyEdits: Edit[] = [];
+        const renamedInBody = new Set<number>();
+        for (const identifier of renamable) {
+          const next = schemaRenames.get(identifier.name);
+          if (
+            next &&
+            identifier.start >= bodyStart &&
+            identifier.end <= bodyEnd &&
+            !renamedInBody.has(identifier.start)
+          ) {
+            renamedInBody.add(identifier.start);
+            bodyEdits.push({
+              start: identifier.start - bodyStart,
+              end: identifier.end - bodyStart,
+              text: identifier.shorthand ? `${identifier.name}: ${next}` : next,
+            });
+          }
+        }
+        if (bodyEdits.length > 0) {
+          rawBody = applyEdits(rawBody, bodyEdits);
+        }
+      }
+      body = replacement.isExpressionBody
+        ? `\n  return ${rawBody};\n`
+        : rawBody;
+    }
+
+    edits.push({
+      start: replacement.callStart,
+      end: replacement.callEnd,
+      text: replacement.renderFullCall(
+        body,
+        zValidatorName,
+        replacement.calleeText,
+        replacement.paramName,
+      ),
+    });
+  }
 
   // Apply the schema migrations file-wide: rename every remaining reference to a
   // migrated schema (validator args, `z.infer<typeof X>` in bodies, helper code).
   // The import is rewritten above (its decl range is skipped here); ranges of
-  // removed validators are skipped too (their args are already deleted).
-  if (schemaRenames.size > 0) {
+  // removed validators and replaced `full` calls are skipped too so edits do
+  // not overlap.
+  if (renamable.length > 0) {
     const inSkippedRange = (pos: number): boolean =>
       importDeclarations.some(
         (declaration) => pos >= declaration.start && pos < declaration.end,
       ) ||
-      removedValidatorRanges.some(([start, end]) => pos >= start && pos < end);
+      removedRanges.some(([start, end]) => pos >= start && pos < end) ||
+      replacedCallRanges.some(([start, end]) => pos >= start && pos < end);
 
     const renamed = new Set<number>();
-    for (const identifier of renamableIdentifiers(
-      program,
-      new Set(schemaRenames.keys()),
-    )) {
+    for (const identifier of renamable) {
       const replacement = schemaRenames.get(identifier.name);
       // A shorthand `{ X }` yields its key and value as two identifiers over
       // the same range; rename that range once.
@@ -909,6 +1181,35 @@ const applyEdits = (source: string, edits: Edit[]): string => {
   return result;
 };
 
+export interface ExtractedHandlerBody {
+  body: string;
+  paramName: string;
+}
+
+export const extractHandlerEntries = async (
+  source: string,
+): Promise<Map<string, ExtractedHandlerBody> | undefined> => {
+  const program = parse(source)?.program;
+  if (!program) return undefined;
+
+  const entries = new Map<string, ExtractedHandlerBody>();
+  for (const { name, call } of findHandlers(program)) {
+    const handler = findHandlerFunction(call);
+    const handlerBody = handler?.body ?? undefined;
+    if (!handlerBody) continue;
+    const body =
+      handlerBody.type === 'BlockStatement'
+        ? source.slice(handlerBody.start + 1, handlerBody.end - 1)
+        : `\n  return ${source.slice(handlerBody.start, handlerBody.end)};\n`;
+    entries.set(name, {
+      body,
+      paramName: extractHandlerParamName(handler),
+    });
+  }
+
+  return entries;
+};
+
 /**
  * Extracts the inner body of each handler's `async (c) => { ... }` block, keyed
  * by handler name. Used by the `full` strategy to splice user bodies back into a
@@ -919,21 +1220,9 @@ const applyEdits = (source: string, edits: Edit[]): string => {
 export const extractHandlerBodies = async (
   source: string,
 ): Promise<Map<string, string> | undefined> => {
-  const program = parse(source)?.program;
-  if (!program) return undefined;
-
-  const bodies = new Map<string, string>();
-  for (const { name, call } of findHandlers(program)) {
-    // The handler is the LAST function argument (earlier ones may be inline
-    // middleware), so its body — not a middleware's — is what `full` splices.
-    const handler = findHandlerFunction(call);
-    if (handler?.body?.type === 'BlockStatement') {
-      bodies.set(
-        name,
-        source.slice(handler.body.start + 1, handler.body.end - 1),
-      );
-    }
-  }
-
-  return bodies;
+  const entries = await extractHandlerEntries(source);
+  if (!entries) return undefined;
+  return new Map(
+    [...entries.entries()].map(([name, entry]) => [name, entry.body]),
+  );
 };

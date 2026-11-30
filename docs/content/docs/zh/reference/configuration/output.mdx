@@ -2680,6 +2680,30 @@ export default defineConfig({
 - `skip`：对已存在的 handler 文件保持逐字节不变。新增 operation 仍然会生成新文件（在 `split` 模式下）。
 - `full`：根据 spec 重建文件头、imports 和 validator chain，只把每个 handler body 再拼接回去。**这是破坏性的。** 自定义 imports、middleware 和顶层 helpers 都会丢失。只有当你刻意保持 handlers 很轻，并希望它们和 spec 最大程度同步时才建议使用。
 
+你也可以通过 `override.operations.<operationId>.hono.handlerGenerationStrategy` 或 `override.tags.<tag>.hono.handlerGenerationStrategy` 按 operation 或 tag 覆盖该策略（优先级：operation > tag > output）。在多 handler 共享文件（未设置 `override.hono.handlers` 时的 `single`、`split`、`tags`、`tags-split`）中，已存在的 `'skip'` operation 会保持不变，而同文件中的其他 operation 仍按 `'smart'` 协调（除非文件内所有 operation 均为 `'skip'`，新增 operation 仍会被追加）；配置为 `'full'` 的 operation 仅重建自身的 `factory.createHandlers(...)` 调用，保留共享文件的其他 imports 和 helpers（仅当输出级策略为 `'full'` 且所有 operation 均为 `'full'` 时才重建整个文件）。
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      override: {
+        hono: {
+          handlers: 'src/handlers',
+          handlerGenerationStrategy: 'smart',
+        },
+        operations: {
+          listPets: {
+            hono: {
+              handlerGenerationStrategy: 'skip',
+            },
+          },
+        },
+      },
+    },
+  },
+});
+```
+
 <Callout type="warn">
   如果启用了 `output.clean`，且 handlers 目录位于 output target 目录内部，那么在生成开始前 handler 文件就会被删除，这会让 `smart` / `skip` 的保留机制失效。依赖 handler 保留时，请关闭 `clean`，或者把它限制在更小范围内。
 </Callout>

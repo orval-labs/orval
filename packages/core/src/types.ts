@@ -301,6 +301,7 @@ export interface NormalizedOperationOptions {
   zod?: NormalizedOperationZodOptions;
   effect?: OperationEffectOptions;
   valibot?: OperationValibotOptions;
+  hono?: OperationHonoOptions;
   operationName?: (
     operation: OpenApiOperationObject,
     route: string,
@@ -1801,6 +1802,12 @@ export interface HonoOptions {
   validatorOutputPath?: string;
 }
 
+/** `override.hono` keys that may also be set per operation or tag. */
+export type OperationHonoOptions = Pick<
+  HonoOptions,
+  'handlerGenerationStrategy'
+>;
+
 export interface McpServerOptions {
   path: string;
   name?: string;
@@ -2273,6 +2280,7 @@ export interface OperationOptions {
   zod?: OperationZodOptions;
   effect?: OperationEffectOptions;
   valibot?: OperationValibotOptions;
+  hono?: OperationHonoOptions;
   operationName?: (
     operation: OpenApiOperationObject,
     route: string,

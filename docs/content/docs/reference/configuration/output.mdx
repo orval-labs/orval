@@ -3299,6 +3299,40 @@ file that does not exist yet is always generated fresh.
   middleware, and top-level helpers are dropped. Use only if you keep handlers
   minimal and want maximal sync with the spec.
 
+You can also override `handlerGenerationStrategy` per operation or tag via
+`override.operations.<operationId>.hono.handlerGenerationStrategy` or
+`override.tags.<tag>.hono.handlerGenerationStrategy` (precedence: operation >
+tag > output). In multi-handler files (`single`, `split`, `tags`, `tags-split`
+without `override.hono.handlers`), an existing `'skip'` operation is left
+untouched while sibling operations continue to reconcile under `'smart'` (new
+operations are still appended unless every operation in the file resolves to
+`'skip'`), and a `'full'` operation rebuilds only its own
+`factory.createHandlers(...)` call while keeping shared file imports and helpers
+intact (unless the output-level strategy is `'full'` and every operation in the
+file resolves to `'full'`).
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      override: {
+        hono: {
+          handlers: 'src/handlers',
+          handlerGenerationStrategy: 'smart',
+        },
+        operations: {
+          listPets: {
+            hono: {
+              handlerGenerationStrategy: 'skip',
+            },
+          },
+        },
+      },
+    },
+  },
+});
+```
+
 <Callout type="warn">
   If `output.clean` is enabled and the handlers directory lives under the output
   target directory, handler files are deleted before generation runs, which
