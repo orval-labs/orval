@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -162,6 +162,293 @@ it.each([
             export type Conflict = Check<Equal<Responses[409], PetConflict>>;
             export type Range = Check<Equal<Responses['4XX'], string>>;
             export type Default = Check<Equal<Responses['default'], unknown>>;
+          `,
+        },
+        {
+          cwd: workspace,
+          compilerOptions: {
+            strict: true,
+            module: 'ESNext',
+            moduleResolution: 'Bundler',
+            target: 'ES2022',
+          },
+        },
+      ),
+    ).toEqual([]);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+it.each([
+  {
+    variant: 'with a separate models directory',
+    schemas: './models',
+    requestHeaders: true,
+    manifestTypes: true,
+    endpoint: './endpoints',
+  },
+  {
+    variant: 'in tags-split mode without a separate models directory',
+    mode: 'tags-split' as const,
+    requestHeaders: true,
+    manifestTypes: true,
+    endpoint: './pets/pets',
+  },
+  {
+    variant: 'when positional headers are enabled',
+    schemas: './models',
+    positionalHeaders: true,
+    manifestTypes: true,
+    endpoint: './endpoints',
+  },
+  {
+    variant: 'by default',
+    schemas: './models',
+    manifestTypes: true,
+    endpoint: './endpoints',
+  },
+  {
+    variant: 'with manifest types disabled',
+    schemas: './models',
+    requestHeaders: true,
+    manifestTypes: false,
+    endpoint: './endpoints',
+  },
+])('generates the expected request header types $variant', async (scenario) => {
+  const {
+    schemas,
+    mode,
+    requestHeaders,
+    positionalHeaders,
+    manifestTypes,
+    endpoint,
+  } = scenario;
+  const workspace = await mkdtemp(path.join(tmpdir(), 'orval-manifest-'));
+  try {
+    await generate(
+      {
+        input: {
+          target: {
+            openapi: '3.1.0',
+            info: { title: 'Petstore', version: '1.0.0' },
+            paths: {
+              '/pets': {
+                parameters: [
+                  { $ref: '#/components/parameters/IdempotencyKey' },
+                ],
+                post: {
+                  operationId: 'createPet',
+                  tags: ['pets'],
+                  parameters: [
+                    {
+                      in: 'header',
+                      name: 'X-Trace-Id',
+                      schema: { type: 'string' },
+                    },
+                  ],
+                  requestBody: {
+                    required: true,
+                    content: {
+                      'application/json': {
+                        schema: { $ref: '#/components/schemas/NewPet' },
+                      },
+                    },
+                  },
+                  responses: { 204: { description: 'Created' } },
+                },
+              },
+              '/pets/health': {
+                get: {
+                  operationId: 'getPetHealth',
+                  tags: ['pets'],
+                  responses: { 204: { description: 'Healthy' } },
+                },
+              },
+            },
+            components: {
+              parameters: {
+                IdempotencyKey: {
+                  in: 'header',
+                  name: 'Idempotency-Key',
+                  required: true,
+                  schema: { type: 'string' },
+                },
+              },
+              schemas: {
+                NewPet: {
+                  type: 'object',
+                  required: ['name'],
+                  properties: { name: { type: 'string' } },
+                },
+              },
+            },
+          },
+        },
+        output: {
+          client: 'fetch',
+          target: './endpoints.ts',
+          schemas,
+          mode,
+          headers: positionalHeaders,
+          operationManifest: {
+            path: './metadata/operations.ts',
+            types: manifestTypes,
+            requestHeaders,
+          },
+        },
+      },
+      workspace,
+      { throwOnError: true, logLevel: 'error' },
+    );
+
+    const hasHeaderType =
+      positionalHeaders || (manifestTypes && requestHeaders);
+    const manifest = await readFile(
+      path.join(workspace, 'metadata/operations.ts'),
+      'utf8',
+    );
+    expect(manifest.includes('export type OperationTypes')).toBe(manifestTypes);
+    if (schemas && !hasHeaderType) {
+      expect((await readdir(path.join(workspace, schemas))).sort()).toEqual([
+        'idempotencyKeyParameter.ts',
+        'index.ts',
+        'newPet.ts',
+      ]);
+    }
+
+    const manifestAssertions = manifestTypes
+      ? `
+        import type { OperationTypes } from './metadata/operations';
+        type Headers = OperationTypes['createPet']['headers'];
+        export type RequestHeaders = Check<Equal<Headers, ${hasHeaderType ? 'HeaderShape' : 'never'}>>;
+        export type NoHeaders = Check<Equal<OperationTypes['getPetHealth']['headers'], never>>;
+      `
+      : '';
+    const headerUsage =
+      manifestTypes && hasHeaderType
+        ? `
+        const headers = { 'Idempotency-Key': 'pet-123' } satisfies Headers;
+        // @ts-expect-error Idempotency-Key is required.
+        const missingKey = { 'X-Trace-Id': 'trace-123' } satisfies Headers;
+        ${
+          positionalHeaders
+            ? `createPet({ name: 'Poppy' }, headers, { signal: new AbortController().signal });`
+            : `createPet({ name: 'Poppy' });
+             createPet({ name: 'Poppy' }, { headers });`
+        }
+      `
+        : '';
+
+    expect(
+      typeCheck(
+        {
+          'assertions.ts': `
+            import { createPet } from '${endpoint}';
+            import { operations } from './metadata/operations';
+
+            type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends
+              (<T>() => T extends B ? 1 : 2) ? true : false;
+            type Check<T extends true> = T;
+            type HeaderShape = { 'Idempotency-Key': string; 'X-Trace-Id'?: string };
+            export type RuntimeManifest = Check<Equal<Extract<'headers', keyof typeof operations.createPet>, never>>;
+            export type EndpointArgs = Check<Equal<Parameters<typeof createPet>, [
+              body: { name: string }, ${positionalHeaders ? 'headers: HeaderShape, ' : ''}options?: RequestInit
+            ]>>;
+            ${manifestAssertions}
+            ${headerUsage}
+          `,
+        },
+        {
+          cwd: workspace,
+          compilerOptions: {
+            strict: true,
+            module: 'ESNext',
+            moduleResolution: 'Bundler',
+            target: 'ES2022',
+          },
+        },
+      ),
+    ).toEqual([]);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+it('keeps request header models distinct from existing models', async () => {
+  const workspace = await mkdtemp(path.join(tmpdir(), 'orval-manifest-'));
+  try {
+    await generate(
+      {
+        input: {
+          target: {
+            openapi: '3.1.0',
+            info: { title: 'Petstore', version: '1.0.0' },
+            paths: {
+              '/pets': {
+                get: {
+                  operationId: 'getPet',
+                  parameters: [
+                    {
+                      in: 'query',
+                      name: 'x-version',
+                      required: true,
+                      schema: { type: 'string', enum: ['query'] },
+                    },
+                    {
+                      in: 'header',
+                      name: 'x-version',
+                      required: true,
+                      schema: { type: 'string', enum: ['header'] },
+                    },
+                  ],
+                  responses: {
+                    200: {
+                      description: 'Pet',
+                      content: {
+                        'application/json': {
+                          schema: {
+                            $ref: '#/components/schemas/GetPetHeaders',
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            components: {
+              schemas: {
+                GetPetHeaders: {
+                  type: 'object',
+                  required: ['id'],
+                  properties: { id: { type: 'string' } },
+                },
+              },
+            },
+          },
+        },
+        output: {
+          client: 'fetch',
+          target: './endpoints.ts',
+          schemas: './models',
+          operationManifest: { requestHeaders: true },
+        },
+      },
+      workspace,
+      { throwOnError: true, logLevel: 'error' },
+    );
+
+    expect(
+      typeCheck(
+        {
+          'assertions.ts': `
+            import type { OperationTypes } from './endpoints.operations';
+
+            type GetPet = OperationTypes['getPet'];
+            export const query = { 'x-version': 'query' } satisfies GetPet['query'];
+            export const headers = { 'x-version': 'header' } satisfies GetPet['headers'];
+            export const response = { id: 'pet-123' } satisfies GetPet['response'];
           `,
         },
         {

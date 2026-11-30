@@ -922,6 +922,12 @@ describe('normalizeOptions', () => {
         (await normalize({ responsesByStatus: true })).output.operationManifest,
       ).toEqual({ types: true, responsesByStatus: true });
       expect(
+        (await normalize({ requestHeaders: true })).output.operationManifest,
+      ).toEqual({ types: true, requestHeaders: true });
+      expect(
+        (await normalize({ requestHeaders: false })).output.operationManifest,
+      ).toEqual({ types: true });
+      expect(
         (await normalize({ path: './operations.ts', types: false })).output
           .operationManifest,
       ).toEqual({

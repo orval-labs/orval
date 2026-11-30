@@ -296,6 +296,7 @@ function normalizeOperationManifestOption(
       : undefined,
     types: operationManifest.types ?? true,
     ...(operationManifest.responsesByStatus && { responsesByStatus: true }),
+    ...(operationManifest.requestHeaders && { requestHeaders: true }),
   };
 }
 
