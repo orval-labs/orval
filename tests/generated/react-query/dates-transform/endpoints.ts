@@ -54,6 +54,43 @@ const withQueryKey = <T extends object, K>(
   return result;
 };
 
+const dateAwareStructuralSharing = (prev: unknown, next: unknown): unknown => {
+  if (prev === next) return prev;
+  if (prev instanceof Date && next instanceof Date) {
+    return prev.getTime() === next.getTime() ? prev : next;
+  }
+  if (Array.isArray(prev) && Array.isArray(next)) {
+    const copy = next.map((item, index) =>
+      dateAwareStructuralSharing(prev[index], item),
+    );
+    return copy.length === prev.length &&
+      copy.every((item, index) => item === prev[index])
+      ? prev
+      : copy;
+  }
+  const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+    if (value === null || typeof value !== 'object') return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  };
+  if (isPlainObject(prev) && isPlainObject(next)) {
+    const keys = Object.keys(next);
+    const copy: Record<string, unknown> = {};
+    let equal = keys.length === Object.keys(prev).length;
+    for (const key of keys) {
+      copy[key] = dateAwareStructuralSharing(prev[key], next[key]);
+      if (
+        copy[key] !== prev[key] ||
+        !Object.prototype.hasOwnProperty.call(prev, key)
+      ) {
+        equal = false;
+      }
+    }
+    return equal ? prev : copy;
+  }
+  return next;
+};
+
 export const getOrderDetails = (orderId: string, signal?: AbortSignal) => {
   return customInstance<OrderDetails>({
     url: `/orders/${orderId}`,
@@ -130,6 +167,7 @@ export const getGetOrderDetailsQueryOptions = <
     queryKey,
     queryFn,
     enabled: orderId !== null && orderId !== undefined,
+    structuralSharing: dateAwareStructuralSharing,
     ...queryOptions,
   } as UseQueryOptions<
     Awaited<ReturnType<typeof getOrderDetails>>,
@@ -299,6 +337,7 @@ export const getGetPetProfileQueryOptions = <
     queryKey,
     queryFn,
     enabled: petId !== null && petId !== undefined,
+    structuralSharing: dateAwareStructuralSharing,
     ...queryOptions,
   } as UseQueryOptions<
     Awaited<ReturnType<typeof getPetProfile>>,
@@ -476,6 +515,7 @@ export const getGetAuditRecordQueryOptions = <
     queryKey,
     queryFn,
     enabled: auditId !== null && auditId !== undefined,
+    structuralSharing: dateAwareStructuralSharing,
     ...queryOptions,
   } as UseQueryOptions<
     Awaited<ReturnType<typeof getAuditRecord>>,
@@ -634,6 +674,7 @@ export const getListShelterPetsQueryOptions = <
     queryKey,
     queryFn,
     enabled: shelterId !== null && shelterId !== undefined,
+    structuralSharing: dateAwareStructuralSharing,
     ...queryOptions,
   } as UseQueryOptions<
     Awaited<ReturnType<typeof listShelterPets>>,
@@ -796,6 +837,7 @@ export const getGetShelterLastInspectionQueryOptions = <
     queryKey,
     queryFn,
     enabled: shelterId !== null && shelterId !== undefined,
+    structuralSharing: dateAwareStructuralSharing,
     ...queryOptions,
   } as UseQueryOptions<
     Awaited<ReturnType<typeof getShelterLastInspection>>,
@@ -1907,6 +1949,7 @@ export const getGetFolderQueryOptions = <
     queryKey,
     queryFn,
     enabled: folderId !== null && folderId !== undefined,
+    structuralSharing: dateAwareStructuralSharing,
     ...queryOptions,
   } as UseQueryOptions<Awaited<ReturnType<typeof getFolder>>, TError, TData> & {
     queryKey: DataTag<QueryKey, TData, TError>;

@@ -5229,6 +5229,16 @@ no pattern matching on strings — and operations without date fields generate
 no extra code. Setting `useDatesTransform: true` implies `useDates: true`.
 This removes the need for the axios interceptor shown under `useDates`.
 
+With a TanStack Query v5 client, the query options of an operation whose
+response is converted also get `structuralSharing: dateAwareStructuralSharing`.
+TanStack's default structural sharing only compares plain objects and arrays,
+so the new `Date` instances created on every fetch would otherwise give `data`
+a new reference after each refetch, even when nothing changed. The generated
+helper works the same as the default, except that it keeps the previous `Date`
+when it holds the same instant. It runs ahead of the caller's options, so
+passing your own `structuralSharing` to the hook, or setting it in
+[`override.query.options`](#overridequery), replaces it.
+
 For request bodies, `format: date` fields are serialized back to a calendar day. A
 `serialize<OperationName>Request` function is generated for every operation whose body
 has exactly one JSON media type declaring one, and wraps the body at the call site:
