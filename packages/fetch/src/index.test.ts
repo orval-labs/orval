@@ -1992,6 +1992,40 @@ describe('generateRequestFunction — useDatesTransform', () => {
     );
   });
 
+  it('converts dates on a readonly mutator envelope and preserves identity', async () => {
+    const verbOptions = datedVerbOptions();
+    verbOptions.mutator = MUTATOR;
+    verbOptions.override.useReadonly = true;
+    const context = makeContext();
+    context.output.override.useReadonly = true;
+    const implementation = generate(verbOptions, context);
+    expect(
+      typeCheckFiles(
+        {
+          '/endpoint.ts': `
+type Appointment = { readonly day: Date };
+declare function customFetch<T>(url: string, options: RequestInit): Promise<T>;
+${implementation}`,
+        },
+        ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
+      ),
+    ).toEqual([]);
+
+    const response = {
+      data: { day: '2026-01-02' },
+      status: 200,
+      headers: new Headers(),
+    };
+    const updateAppointment = runInNewContext(
+      `${toScript(implementation)}\nupdateAppointment;`,
+      { customFetch: async () => response, Date, Headers },
+    ) as (appointment: { day: Date }) => Promise<unknown>;
+    await expect(updateAppointment({ day: new Date(0) })).resolves.toBe(
+      response,
+    );
+    expect(response.data.day).toEqual(new Date('2026-01-02'));
+  });
+
   it('converts a normal mutator response directly without the response wrapper', () => {
     const verbOptions = datedVerbOptions({
       fetch: { includeHttpResponseReturnType: false },

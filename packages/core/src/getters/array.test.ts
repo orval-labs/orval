@@ -112,6 +112,58 @@ describe('getArray', () => {
     },
   );
 
+  it.each([
+    [{}, 'string[]'],
+    [{ useReadonly: false, useReadonlyArrays: true }, 'readonly string[]'],
+    [{ useReadonly: true, useReadonlyArrays: true }, 'readonly ["red","blue"]'],
+    [{ useReadonly: true, useReadonlyArrays: false }, '["red","blue"]'],
+  ] as const)(
+    'renders an array const with override %j',
+    (override, expected) => {
+      expect(
+        getArray({
+          schema: {
+            type: 'array',
+            items: { type: 'string' },
+            const: ['red', 'blue'],
+          },
+          context: createTestContextSpec({ override }),
+        }).value,
+      ).toBe(expected);
+    },
+  );
+
+  it.each([
+    [{}, 'readonly ["2026-01-01"]'],
+    [{ useDates: true }, 'readonly Date[]'],
+    [{ formatType: { date: { type: 'Date' } } }, 'readonly Date[]'],
+    [
+      { formatType: { date: { type: 'CalendarDay' } } },
+      'readonly CalendarDay[]',
+    ],
+  ] as const)(
+    'uses the model type for array consts with date format overrides %j',
+    (override, expected) => {
+      expect(
+        getArray({
+          schema: {
+            type: 'array',
+            items: { type: 'string', format: 'date' },
+            const: ['2026-01-01'],
+          },
+          context: createTestContextSpec({
+            output: { target: JSON.stringify(override) },
+            override: {
+              useReadonly: true,
+              useReadonlyArrays: true,
+              ...override,
+            },
+          }),
+        }).value,
+      ).toBe(expected);
+    },
+  );
+
   it('preserves existing OpenAPI readOnly handling when the option is absent', () => {
     expect(
       getArray({
@@ -120,6 +172,62 @@ describe('getArray', () => {
       }).value,
     ).toBe('readonly string[]');
   });
+
+  it.each([
+    [undefined, 'readonly {readonly [key: string]: Date}[]'],
+    [{ type: 'string' }, 'readonly [{readonly "arrival":"2026-01-01"}]'],
+  ] as const)(
+    'uses the effective dictionary schema with additionalProperties=%j',
+    (additionalProperties, expected) => {
+      expect(
+        getArray({
+          schema: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties,
+              unevaluatedProperties: { type: 'string', format: 'date' },
+            },
+            const: [{ arrival: '2026-01-01' }],
+          },
+          context: createTestContextSpec({
+            override: {
+              useReadonly: true,
+              useReadonlyArrays: true,
+              useDates: true,
+            },
+          }),
+        }).value,
+      ).toBe(expected);
+    },
+  );
+
+  it.each([
+    [false, false, 'readonly [["x"]]'],
+    [false, true, '[["x"]]'],
+    [true, false, 'readonly [readonly ["x"]]'],
+  ])(
+    'renders readOnly array consts with useReadonlyArrays=%s and suppressReadonlyModifier=%s',
+    (useReadonlyArrays, suppressReadonlyModifier, expected) => {
+      expect(
+        getArray({
+          schema: {
+            type: 'array',
+            readOnly: true,
+            items: { type: 'array', items: { type: 'string' } },
+            const: [['x']],
+          },
+          context: createTestContextSpec({
+            override: {
+              useReadonly: true,
+              useReadonlyArrays,
+              suppressReadonlyModifier,
+            },
+          }),
+        }).value,
+      ).toBe(expected);
+    },
+  );
 
   it('preserves the existing nested readOnly array output by default', () => {
     expect(

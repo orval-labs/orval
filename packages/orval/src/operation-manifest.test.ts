@@ -375,7 +375,7 @@ it.each([
   }
 });
 
-it('keeps request header models distinct when names collide', async () => {
+it.each([false, true])('header name collisions (%s)', async (useReadonly) => {
   const workspace = await mkdtemp(path.join(tmpdir(), 'orval-manifest-'));
   try {
     await generate(
@@ -413,6 +413,11 @@ it('keeps request header models distinct when names collide', async () => {
                       required: true,
                       schema: { type: 'string', enum: ['live', 'test'] },
                     },
+                    {
+                      in: 'header',
+                      name: 'x-labels',
+                      schema: { type: 'array', items: { type: 'string' } },
+                    },
                   ],
                   responses: {
                     200: {
@@ -444,6 +449,8 @@ it('keeps request header models distinct when names collide', async () => {
           client: 'fetch',
           target: './endpoints.ts',
           schemas: './models',
+          headers: false,
+          override: { useReadonly },
           operationManifest: { requestHeaders: true },
         },
       },
@@ -464,8 +471,11 @@ it('keeps request header models distinct when names collide', async () => {
             type Check<T extends true> = T;
             export type HyphenatedMode = Check<Equal<Headers['x-mode'], 'read' | 'write'>>;
             export type UnderscoredMode = Check<Equal<Headers['x_mode'], 'live' | 'test'>>;
+            export type Labels = Check<Equal<Headers['x-labels'], ${useReadonly ? 'readonly ' : ''}string[] | undefined>>;
             export const query = { 'x-version': 'query' } satisfies GetPet['query'];
-            export const headers = { 'x-version': 'header', 'x-mode': 'read', x_mode: 'live' } satisfies Headers;
+            export const headers: Headers = { 'x-version': 'header', 'x-mode': 'read', x_mode: 'live' };
+            ${useReadonly ? '// @ts-expect-error Header fields are readonly.' : ''}
+            headers['x-mode'] = 'write';
             export const response = { id: 'pet-123' } satisfies GetPet['response'];
           `,
         },

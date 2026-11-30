@@ -1,5 +1,6 @@
 import { keyword } from 'esutils';
 
+import type { NormalizedOverrideOutput } from '../types';
 import {
   isBoolean,
   isFunction,
@@ -39,6 +40,22 @@ export function toJsLiteral(value: unknown): string {
   return toStructuralLiteral(value);
 }
 
+type LiteralTypeOptions = Pick<
+  NormalizedOverrideOutput,
+  'useReadonly' | 'useReadonlyArrays' | 'suppressReadonlyModifier'
+>;
+
+/** Render a const in type position, where object and tuple modifiers are independent. */
+export function toTypeLiteral(
+  value: unknown,
+  options: LiteralTypeOptions,
+  schemaReadOnly = false,
+): string {
+  return Array.isArray(value) || isObject(value)
+    ? toStructuralLiteral(value, options, schemaReadOnly)
+    : toJsLiteral(value);
+}
+
 /**
  * `JSON.stringify` for structural values, except that `__proto__` is emitted as
  * a computed key.
@@ -50,12 +67,21 @@ export function toJsLiteral(value: unknown): string {
  * value as its prototype instead. `['__proto__']` is the only form that stays
  * an own property, and it is valid in type position as well as value position.
  *
- * Output is byte-identical to `JSON.stringify` for values without a
- * `__proto__` key, so no generated output moves.
+ * Without type modifiers, output is byte-identical to `JSON.stringify` for
+ * values without a `__proto__` key.
  */
-function toStructuralLiteral(value: unknown): string {
+function toStructuralLiteral(
+  value: unknown,
+  options?: LiteralTypeOptions,
+  schemaReadOnly = false,
+): string {
   if (Array.isArray(value)) {
-    return `[${value.map((item) => toStructuralLiteral(item)).join(',')}]`;
+    const readonly =
+      options?.useReadonlyArrays ||
+      (schemaReadOnly &&
+        options?.useReadonly &&
+        !options.suppressReadonlyModifier);
+    return `${readonly ? 'readonly ' : ''}[${value.map((item) => toStructuralLiteral(item, options)).join(',')}]`;
   }
 
   if (isObject(value)) {
@@ -66,7 +92,7 @@ function toStructuralLiteral(value: unknown): string {
         const serializedKey = JSON.stringify(key);
         const safeKey =
           key === '__proto__' ? `[${serializedKey}]` : serializedKey;
-        return `${safeKey}:${toStructuralLiteral(entryValue)}`;
+        return `${options?.useReadonly ? 'readonly ' : ''}${safeKey}:${toStructuralLiteral(entryValue, options)}`;
       });
     return `{${entries.join(',')}}`;
   }

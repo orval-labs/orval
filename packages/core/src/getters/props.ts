@@ -68,8 +68,9 @@ export function getProps({
     const name = 'pathParams';
 
     // needs a special model
+    const readonly = context.output.override.useReadonly ? 'readonly ' : '';
     const namedParametersTypeDefinition = `export type ${parameterTypeName} = {\n ${params
-      .map((property) => property.definition)
+      .map((property) => `${readonly}${property.definition}`)
       .join(',\n    ')},\n }`;
 
     const isOptional =

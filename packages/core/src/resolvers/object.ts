@@ -13,7 +13,13 @@ import type {
   ResolverValue,
   ScalarValue,
 } from '../types';
-import { isSchemaNullable, jsDoc, toJsLiteral } from '../utils';
+import {
+  isObject,
+  isSchemaNullable,
+  jsDoc,
+  toJsLiteral,
+  toTypeLiteral,
+} from '../utils';
 import { resolveValue } from './value';
 
 interface ResolveOptions {
@@ -71,6 +77,12 @@ export function createTypeAliasIfNeeded({
   }
   const doc = jsDoc(originalSchema);
   const isConstant = 'const' in originalSchema;
+  const useConstObjectType =
+    context.output.override.useReadonly && isObject(originalSchema.const);
+  const assertion =
+    useConstObjectType && context.output.override.useReadonlyArrays === false
+      ? toTypeLiteral(originalSchema.const, context.output.override)
+      : 'const';
 
   // The constant lands in value position (`export const X = <here> as const`),
   // so it has to be serialized from what it actually is. Quoting off the
@@ -78,11 +90,11 @@ export function createTypeAliasIfNeeded({
   // reachable case, via an array component's `items` — emitting the document's
   // text raw, which runs as an expression on import.
   const model = isConstant
-    ? `${doc}export const ${propName} = ${toJsLiteral(originalSchema.const)} as const;\n`
+    ? `${doc}export const ${propName} = ${toJsLiteral(originalSchema.const)} as ${assertion};\n`
     : `${doc}export type ${propName} = ${resolvedValue.value};\n`;
 
   return {
-    value: propName,
+    value: useConstObjectType ? `typeof ${propName}` : propName,
     imports: [{ name: propName, isConstant }],
     schemas: [
       ...resolvedValue.schemas,
@@ -132,6 +144,17 @@ function resolveObjectOriginal({
   if (propName && resolvedValue.isEnum && !combined && !resolvedValue.isRef) {
     const doc = jsDoc(resolvedValue.originalSchema);
     const enumMembers = getEnumMembers(resolvedValue.originalSchema);
+    const scope = context.requestEnums;
+    if (scope) {
+      const path = JSON.stringify(scope.path);
+      const members = JSON.stringify(enumMembers);
+      if (scope.projected) {
+        const source = scope.declarations.get(path);
+        if (source?.members === members) propName = source.name;
+      } else {
+        scope.declarations.set(path, { name: propName, members });
+      }
+    }
     const nullable = isSchemaNullable(resolvedValue.originalSchema);
     const { enumGenerationType } = context.output.override;
     const enumValue = getEnum(
@@ -173,7 +196,8 @@ function resolveObjectOriginal({
   return resolvedValue;
 }
 
-const resolveObjectCacheMap = new Map<string, ResolverValue>();
+const defaultCacheKey = {};
+const resolveObjectCaches = new WeakMap<object, Map<string, ResolverValue>>();
 
 export function resolveObject({
   schema,
@@ -182,11 +206,24 @@ export function resolveObject({
   context,
   formDataContext,
 }: ResolveOptions): ResolverValue {
+  // Native enum names belong to one projection. Other resolutions share the default cache.
+  const cacheKey = context.requestEnums?.declarations ?? defaultCacheKey;
+  let resolveObjectCacheMap = resolveObjectCaches.get(cacheKey);
+  if (!resolveObjectCacheMap) {
+    resolveObjectCacheMap = new Map();
+    resolveObjectCaches.set(cacheKey, resolveObjectCacheMap);
+  }
   const hashKey = JSON.stringify({
     schema,
     propName,
     combined,
+    enumPath: context.requestEnums?.path,
+    projectedEnums: context.requestEnums?.projected,
     projectName: context.projectName ?? context.output.target,
+    enumGenerationType: context.output.override.enumGenerationType,
+    namingConvention: context.output.override.namingConvention,
+    useReadonly: context.output.override.useReadonly,
+    useReadonlyArrays: context.output.override.useReadonlyArrays,
     formDataContext,
     dynamicScope: context.dynamicScope,
   });

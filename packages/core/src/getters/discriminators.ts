@@ -1,5 +1,6 @@
 import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
+import { getWritableDiscriminatorMapping } from '../schema-graph/read-only';
 import type {
   ContextSpec,
   OpenApiNonBooleanSchemaObject,
@@ -30,8 +31,11 @@ export function resolveDiscriminators(
       schema.oneOf = discriminator.oneOf;
     }
 
-    if (schema.discriminator?.mapping) {
-      const { mapping, propertyName } = schema.discriminator;
+    const mapping =
+      schema.discriminator &&
+      getWritableDiscriminatorMapping(schema.discriminator);
+    if (mapping && schema.discriminator) {
+      const { propertyName } = schema.discriminator;
 
       for (const [mappingKey, mappingValue] of Object.entries(mapping)) {
         let subTypeSchema;

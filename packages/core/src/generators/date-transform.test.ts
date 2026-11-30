@@ -2,7 +2,9 @@ import vm from 'node:vm';
 
 import { describe, expect, it, vi } from 'vite-plus/test';
 
+import { projectReadonlyRequests } from '../schema-graph/request-projection';
 import { createTestContextSpec } from '../test-utils';
+import { toScript, typeCheck } from '../test-utils/typescript';
 import type {
   ContextSpec,
   GetterBody,
@@ -20,6 +22,7 @@ import {
   getQueryParamsEncoding,
   getQueryParamsFormatTypeEncoding,
 } from './date-transform';
+import { generateSchemasDefinition } from './schema-definition';
 
 const makeContext = (
   schemas: Record<string, OpenApiSchemaObject> = {},
@@ -4014,6 +4017,102 @@ describe('generateResponseDateDeserializer — values that are not strings', () 
 });
 
 describe('buildRequestDateSerializeStatements', () => {
+  it.each([
+    { ambiguous: false, nonObject: false },
+    { ambiguous: true, nonObject: false },
+    { ambiguous: false, nonObject: true },
+  ])(
+    'chooses date formats for partially tagged request unions (ambiguous: $ambiguous, non-object variant: $nonObject)',
+    ({ ambiguous, nonObject }) => {
+      const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+      const variant = (
+        readOnly: boolean,
+        format: string,
+      ): OpenApiSchemaObject => ({
+        type: 'object',
+        required: ['tag', 'value'],
+        properties: {
+          tag: { type: 'string', readOnly },
+          value: { type: 'string', format },
+        },
+      });
+      const context = createTestContextSpec({
+        override: {
+          useReadonly: true,
+          useDates: true,
+          useDatesTransform: true,
+        },
+        spec: {
+          components: {
+            schemas: {
+              Event: {
+                ...(nonObject && {
+                  properties: { tag: { type: 'string' as const } },
+                  required: ['tag'],
+                }),
+                oneOf: [
+                  ref('Day'),
+                  ref('Tagged'),
+                  ...(ambiguous ? [ref('Instant')] : []),
+                  ...(nonObject ? [ref('Values')] : []),
+                ],
+                discriminator: {
+                  propertyName: 'tag',
+                  mapping: {
+                    day: ref('Day').$ref,
+                    tagged: ref('Tagged').$ref,
+                    ...(ambiguous && { instant: ref('Instant').$ref }),
+                  },
+                },
+              },
+              Day: variant(true, 'date'),
+              Instant: variant(true, 'date-time'),
+              Tagged: variant(false, ambiguous ? 'date' : 'date-time'),
+              Values: {
+                type: 'array',
+                items: { type: 'string', format: 'date' },
+              },
+            },
+          },
+          paths: {
+            '/': {
+              post: {
+                requestBody: {
+                  content: { 'application/json': { schema: ref('Event') } },
+                },
+                responses: {},
+              },
+            },
+          },
+        },
+      });
+      const projected = projectReadonlyRequests(context);
+      const source = buildRequestDateSerializeStatements({
+        schema: ref('EventRequest'),
+        accessor: 'copy',
+        context: { ...context, spec: projected },
+      }).join('\n');
+      const serialize = vm.runInThisContext(
+        toScript(`(copy) => { ${source}; return JSON.stringify(copy); }`),
+      ) as (value: { value: Date; tag?: string }) => string;
+      const iso = '2026-04-03T12:30:00.000Z';
+      expect(serialize({ value: new Date(iso), tag: 'tagged' })).toBe(
+        JSON.stringify({
+          value: ambiguous ? '2026-04-03' : iso,
+          tag: 'tagged',
+        }),
+      );
+      for (const tag of [undefined, 'unknown']) {
+        expect(serialize({ value: new Date(iso), tag })).toBe(
+          JSON.stringify({
+            value: ambiguous || nonObject ? iso : '2026-04-03',
+            tag,
+          }),
+        );
+      }
+    },
+  );
+
   it('formats a required date-only property as a UTC calendar day', () => {
     const schema: OpenApiSchemaObject = {
       type: 'object',
@@ -5537,6 +5636,125 @@ const makeJsonBody = (
   }) satisfies GetterBody;
 
 describe('generateRequestDateSerializer', () => {
+  it.each([false, true])('routes partial tags (parent=%s)', (parentTag) => {
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    const variant = (
+      tag: OpenApiSchemaObject,
+      format: string,
+    ): OpenApiSchemaObject => ({
+      type: 'object',
+      required: ['tag', 'value'],
+      properties: { tag, value: { type: 'string', format } },
+    });
+    const body = makeJsonBody(ref('Event'), 'EventRequest');
+    const context = createTestContextSpec({
+      override: { useReadonly: true, useDates: true, useDatesTransform: true },
+      spec: {
+        components: {
+          schemas: {
+            Event: {
+              ...(parentTag && {
+                properties: { tag: { type: 'string' as const } },
+                required: ['tag'],
+              }),
+              oneOf: [
+                ref('Day'),
+                ref('Other'),
+                ref('Tagged'),
+                ref('Timestamp'),
+              ],
+              discriminator: {
+                propertyName: 'tag',
+                mapping: {
+                  day: ref('Day').$ref,
+                  tagged: ref('Tagged').$ref,
+                  timestamp: ref('Timestamp').$ref,
+                },
+              },
+            },
+            Day: variant({ type: 'string', readOnly: true }, 'date'),
+            Other: variant({ type: 'string', enum: ['Other'] }, 'date'),
+            Tagged: {
+              type: 'object',
+              required: ['tag', 'taggedOn'],
+              properties: {
+                tag: { type: 'string' },
+                taggedOn: { type: 'string', format: 'date' },
+                nested: {
+                  oneOf: [ref('Day'), ref('Timestamp')],
+                  discriminator: {
+                    propertyName: 'tag',
+                    mapping: {
+                      day: ref('Day').$ref,
+                      timestamp: ref('Timestamp').$ref,
+                    },
+                  },
+                },
+              },
+            },
+            Timestamp: variant({ type: 'string' }, 'date-time'),
+          },
+        },
+        paths: {
+          '/': { post: { requestBody: body.originalSchema, responses: {} } },
+        },
+      },
+    });
+    const result = generateRequestDateSerializer({
+      operationName: 'putEvent',
+      body,
+      context,
+    });
+    if (!result) throw new Error('Expected a request serializer');
+
+    const serialize = vm.runInThisContext(
+      `(() => {\n${toScript(result.implementation)}\nreturn ${result.name};\n})()`,
+    ) as (data: unknown) => unknown;
+    const iso = '2026-04-03T12:30:00.000Z';
+    const value = new Date(iso);
+    for (const tag of ['Other', undefined]) {
+      expect(JSON.stringify(serialize(Object.freeze({ tag, value })))).toBe(
+        JSON.stringify({ tag, value: '2026-04-03' }),
+      );
+    }
+    expect(JSON.stringify(serialize({ tag: 'timestamp', value }))).toBe(
+      JSON.stringify({ tag: 'timestamp', value: iso }),
+    );
+    const tagged = {
+      tag: 'tagged',
+      taggedOn: value,
+      nested: Object.freeze({ value }),
+    };
+    expect(serialize(Object.freeze(tagged))).toEqual({
+      tag: 'tagged',
+      taggedOn: '2026-04-03',
+      nested: { value: '2026-04-03' },
+    });
+
+    const spec = projectReadonlyRequests(context);
+    const models = generateSchemasDefinition(
+      spec.components?.schemas,
+      { ...context, spec },
+      '',
+    );
+    const source = [
+      ...models.map(({ model }) => model),
+      result.implementation,
+    ].join('\n');
+    expect(
+      typeCheck(
+        { 'serializer.ts': source },
+        {
+          compilerOptions: {
+            strict: true,
+            noUncheckedIndexedAccess: true,
+            types: [],
+          },
+        },
+      ),
+    ).toEqual([]);
+  });
+
   it('wraps a body that is itself a date when asked, so it stays a JSON string', () => {
     const day = generateRequestDateSerializer({
       operationName: 'putDay',
@@ -7405,6 +7623,89 @@ describe('recursive schemas — review fixes', () => {
         '{"at":"2026-07-01","child":{"at":"2026-07-02","label":"a"}}',
       );
       expect(input.child.at).toBeInstanceOf(Date);
+    });
+
+    it('compiles and serializes recursive intersections through readonly properties', () => {
+      const child: OpenApiSchemaObject = {
+        allOf: [
+          ref('Node'),
+          {
+            type: 'object',
+            required: ['tag'],
+            properties: { tag: { type: 'string' } },
+          },
+        ],
+      };
+      const schemas = {
+        Node: {
+          type: 'object',
+          required: ['day'],
+          properties: {
+            day,
+            child,
+            'node-details': {
+              type: ['object', 'null'],
+              properties: { child },
+            },
+          },
+        },
+      } satisfies Record<string, OpenApiSchemaObject>;
+      const readonlyContext = createTestContextSpec({
+        spec: { components: { schemas } },
+        override: {
+          useDates: true,
+          useDatesTransform: true,
+          useReadonly: true,
+        },
+      });
+      const body = makeJsonBody(ref('Node') as OpenApiSchemaObject, 'Node');
+      body.imports = [{ name: 'Node' }];
+      const result = generateRequestDateSerializer({
+        operationName: 'putNode',
+        body,
+        context: readonlyContext,
+      });
+      if (!result) throw new Error('Expected a recursive request serializer');
+
+      const models = generateSchemasDefinition(schemas, readonlyContext, '');
+      const source = [
+        ...models.map(({ model }) => model),
+        result.implementation,
+      ].join('\n');
+      expect(
+        typeCheck(
+          { 'serializer.ts': source },
+          {
+            compilerOptions: {
+              strict: true,
+              noUncheckedIndexedAccess: true,
+              types: [],
+            },
+          },
+        ),
+      ).toEqual([]);
+
+      const serialize = vm.runInThisContext(
+        `(() => {\n${toScript(source)}\nreturn ${result.name};\n})()`,
+      ) as (data: unknown) => unknown;
+      const date = new Date('2026-07-01');
+      const input = Object.freeze({
+        day: date,
+        child: Object.freeze({
+          day: date,
+          tag: 'direct',
+          'node-details': null,
+        }),
+        'node-details': Object.freeze({
+          child: Object.freeze({ day: date, tag: 'nested' }),
+        }),
+      });
+      expect(serialize(input)).toEqual({
+        day: '2026-07-01',
+        child: { day: '2026-07-01', tag: 'direct', 'node-details': null },
+        'node-details': { child: { day: '2026-07-01', tag: 'nested' } },
+      });
+      expect(input['node-details'].child.day).toBe(date);
     });
 
     it('casts through a single-branch `allOf` nested in a shared one', () => {

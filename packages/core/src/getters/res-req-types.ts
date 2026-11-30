@@ -7,6 +7,7 @@ import { keyword } from 'esutils';
 import { isPrimitiveResponseSchema } from '../generators/runtime-validation';
 import { resolveObject } from '../resolvers/object';
 import { resolveExampleRefs, resolveRef } from '../resolvers/ref';
+import { getOriginalRequestSchemaName } from '../schema-graph/request-projection';
 import {
   type ContextSpec,
   FormDataArrayHandling,
@@ -366,7 +367,10 @@ export function getResReqTypes(
             if (mediaType.schema && !isInlineSchema(mediaType.schema)) {
               const { imports } = resolveSchemaRef(mediaType.schema, context);
               if (imports[0]?.name) {
-                effectivePropName = imports[0].name;
+                effectivePropName = getOriginalRequestSchemaName(
+                  imports[0].name,
+                  context.spec,
+                );
               }
             } else if ((isFormData || isFormUrlEncoded) && mediaType.schema) {
               // For form-data and url-encoded, the param name is also the
@@ -385,7 +389,9 @@ export function getResReqTypes(
                   const refName = resolveSchemaRef(ref, context).imports[0]
                     ?.name;
                   if (refName) {
-                    names.push(refName);
+                    names.push(
+                      getOriginalRequestSchemaName(refName, context.spec),
+                    );
                   }
                 }
                 if (names.length > 0) {

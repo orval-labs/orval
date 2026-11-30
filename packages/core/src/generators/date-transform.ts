@@ -13,6 +13,12 @@ import {
   isSchemaParameter,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
+import {
+  getProjectedDiscriminatorMember,
+  getWritableDiscriminatorMapping,
+} from '../schema-graph/read-only';
+import { getRef } from '../schema-graph/refs';
+import { getReadonlyRequestBodyView } from '../schema-graph/request-projection';
 import type {
   ContextSpec,
   GetterBody,
@@ -123,7 +129,7 @@ const declaresProperties = (
 };
 
 /**
- * The `additionalProperties` schema when this level of the object is a map
+ * The effective extra-property schema when this level of the object is a map
  * of same-shaped values, or undefined when it is not.
  *
  * Several shapes contribute nothing (Rule 2): `additionalProperties: true`
@@ -181,13 +187,13 @@ const mapValueSchema = (
   if (schema.propertyNames && hasNarrowedPropertyNames(schema, context)) {
     return undefined;
   }
-  const { additionalProperties } = schema;
-  if (!additionalProperties || typeof additionalProperties !== 'object') {
+  const values = schema.additionalProperties ?? schema.unevaluatedProperties;
+  if (!values || typeof values !== 'object') {
     return undefined;
   }
-  if (Array.isArray(additionalProperties)) return undefined;
-  if (Object.keys(additionalProperties).length === 0) return undefined;
-  return additionalProperties as SchemaOrRef;
+  if (Array.isArray(values)) return undefined;
+  if (Object.keys(values).length === 0) return undefined;
+  return values as SchemaOrRef;
 };
 
 /**
@@ -261,7 +267,11 @@ const propertyAccessor = (parent: string, key: string): string =>
  * must still be a `Date` — without widening anything to `any`.
  */
 const mutableCast = (accessor: string): string =>
-  `(${accessor} as { -readonly [K in keyof typeof ${accessor}]: (typeof ${accessor})[K] })`;
+  // Type queries cannot follow a bracket access with a dotted property.
+  // Infer the narrowed container type for paths with quoted keys.
+  accessor.includes('[')
+    ? `(<T,>(value: T) => value as { -readonly [K in keyof T]: T[K] })(${accessor})`
+    : `(${accessor} as { -readonly [K in keyof typeof ${accessor}]: (typeof ${accessor})[K] })`;
 
 const indent = (statements: string[]): string[] =>
   statements.map((statement) => `  ${statement}`);
@@ -410,7 +420,7 @@ const COMPONENT_SCHEMA_REF_REGEX = /^#\/components\/schemas\/[^/]+$/;
 const getSubschemas = (schema: OpenApiNonBooleanSchemaObject): unknown[] => [
   ...Object.values(schema.properties ?? {}),
   ...(Array.isArray(schema.items) ? schema.items : [schema.items]),
-  schema.additionalProperties,
+  schema.additionalProperties ?? schema.unevaluatedProperties,
   ...(schema.allOf ?? []),
   ...(schema.oneOf ?? []),
   ...(schema.anyOf ?? []),
@@ -611,16 +621,14 @@ const buildStatements = ({
     const name = useConverter(recursion, ref, typePath, context, mode);
     if (!name) return emptyResult();
     return {
-      statements: [
-        mode.converterStatement({
-          read: accessor,
-          write: writeAccessor ?? accessor,
-          name,
-          schema: schemaOrRef,
-          context,
-          cast: castConverterResult,
-        }),
-      ],
+      statements: mode.converterStatements({
+        read: accessor,
+        write: writeAccessor ?? accessor,
+        name,
+        schema: schemaOrRef,
+        context,
+        cast: castConverterResult,
+      }),
       cyclicRefs: new Set(),
       delegated: true,
       converter: name,
@@ -777,6 +785,7 @@ const buildResolvedStatements = ({
       ? mode.arrayStatements({
           items: schema.items,
           accessor,
+          writeAccessor,
           context,
           visitedRefs,
           depth,
@@ -789,6 +798,7 @@ const buildResolvedStatements = ({
       ? mode.mapStatements({
           values: mapValue,
           accessor,
+          writeAccessor,
           context: getNamedValueContext(context),
           visitedRefs,
           depth,
@@ -912,6 +922,7 @@ interface DateTransformMode {
     accessor: string,
     schema: SchemaOrRef,
     context: ContextSpec,
+    writeAccessor?: string,
   ) => string[];
   /** Traversal of an array container. */
   arrayStatements: (params: ArrayStatementsParams) => BuildResult;
@@ -958,8 +969,8 @@ interface DateTransformMode {
   discovering?: boolean;
   /** The value a converter's statements work on. */
   converterAccessor: string;
-  /** Call of a converter. */
-  converterStatement: (call: {
+  /** Statements calling a converter. */
+  converterStatements: (call: {
     read: string;
     write: string;
     name: string;
@@ -967,7 +978,7 @@ interface DateTransformMode {
     context: ContextSpec;
     /** See `BuildParams.castConverterResult`. */
     cast?: boolean;
-  }) => string;
+  }) => string[];
   /** Declaration of a converter. */
   converterDeclaration: (converter: {
     name: string;
@@ -981,6 +992,7 @@ interface DateTransformMode {
 interface ArrayStatementsParams {
   items: SchemaOrRef;
   accessor: string;
+  writeAccessor?: string;
   context: ContextSpec;
   visitedRefs: Set<string>;
   depth: number;
@@ -993,6 +1005,7 @@ interface MapStatementsParams {
   /** The `additionalProperties` value schema. */
   values: SchemaOrRef;
   accessor: string;
+  writeAccessor?: string;
   context: ContextSpec;
   visitedRefs: Set<string>;
   depth: number;
@@ -1103,7 +1116,9 @@ const buildInPlaceMapStatements = ({
       // `key` comes from `Object.keys`, so the read is asserted non-null for
       // `noUncheckedIndexedAccess`; the write stays unasserted.
       accessor: `${element}!`,
-      writeAccessor: element,
+      writeAccessor: context.output.override.useReadonly
+        ? `${mutableCast(accessor)}[${key}]`
+        : element,
       context,
       visitedRefs,
       depth: depth + 1,
@@ -1185,10 +1200,10 @@ const responseMode: DateTransformMode = {
   converterAccessor: 'data',
   // The value is converted in place, so only a converter replacing the value
   // itself has a result to write back.
-  converterStatement: ({ read, write, name, schema, context }) =>
+  converterStatements: ({ read, write, name, schema, context }) =>
     writesToAccessorItself(schema, context)
-      ? `${write} = ${name}(${read});`
-      : `${name}(${read});`,
+      ? [`${write} = ${name}(${read});`]
+      : [`${name}(${read});`],
   converterDeclaration: ({ name, type, body }) =>
     [
       `const ${name} = (data: ${type}): ${type} => {`,
@@ -1248,17 +1263,16 @@ const buildPropertiesStatements = ({
         nullable ||
         !writesToAccessorItself(property, context);
 
+      const writeAccessor = context.output.override.useReadonly
+        ? propertyAccessor(mutableCast(accessor), key)
+        : mode.propertyWriteAccessor(accessor, key, propertySchema);
       const inner = buildStatements({
         schema: property,
         accessor: target,
         context,
         visitedRefs,
         depth,
-        writeAccessor: mode.propertyWriteAccessor(
-          accessor,
-          key,
-          propertySchema,
-        ),
+        writeAccessor,
         mode,
         typePath:
           typePath && !presenceGuarded
@@ -1271,7 +1285,7 @@ const buildPropertiesStatements = ({
       const statements = [
         ...(inner.delegated
           ? []
-          : mode.objectPrelude(target, property, context)),
+          : mode.objectPrelude(target, property, context, writeAccessor)),
         ...inner.statements,
       ];
 
@@ -1315,7 +1329,9 @@ const buildMappedUnionStatements = ({
     | { propertyName?: unknown; mapping?: Record<string, unknown> }
     | undefined;
   const propertyName = discriminator?.propertyName;
-  const mapping = discriminator?.mapping;
+  const mapping =
+    schema.discriminator &&
+    getWritableDiscriminatorMapping(schema.discriminator);
   if (
     !variants ||
     typeof propertyName !== 'string' ||
@@ -1325,60 +1341,107 @@ const buildMappedUnionStatements = ({
     return emptyResult();
   }
 
-  const caseResults = Object.entries(mapping).map(
-    ([value, target]): BuildResult => {
-      let inner: BuildResult;
+  const explicitMapping = Boolean(discriminator?.mapping);
+  // Nested partial unions can occur inside the same labeled block.
+  const variantDepth = explicitMapping ? depth : depth + 1;
+  const cases = Object.entries(mapping).map(
+    ([value, target]): [string, BuildResult] => {
       try {
-        inner = buildStatements({
-          schema: {
-            $ref: discriminatorMappingRef(target as string),
-          } as OpenApiReferenceObject,
-          accessor,
-          context,
-          visitedRefs,
-          depth,
-          mode,
-          // A variant is resolved against the SAME accessor as the switch
-          // itself, not a fresh one — that accessor is guaranteed at runtime
-          // to carry the discriminator property, exactly like an `allOf`
-          // branch shares its parent's accessor. A variant that is a bare
-          // map (`additionalProperties`, no `properties` of its own) must
-          // not get a blind `Object.keys` loop over that level: it would
-          // revisit, and on the response side overwrite, the discriminator
-          // key the switch just read.
-          mapSuppressed: true,
-          inlineRef: true,
-        });
+        return [
+          value,
+          buildStatements({
+            schema: {
+              $ref: discriminatorMappingRef(target as string),
+            } as OpenApiReferenceObject,
+            accessor,
+            context,
+            visitedRefs,
+            depth: variantDepth,
+            mode,
+            // The mapping target shares the switch's accessor, which already
+            // carries the tag. A bare map must not iterate over that tag.
+            mapSuppressed: true,
+            inlineRef: true,
+          }),
+        ];
       } catch {
-        // An unresolvable mapping target must not abort generation of the
-        // whole spec; skip the case and leave that variant unconverted.
-        return emptyResult();
+        // An unresolvable mapping target contributes no conversion.
+        return [value, emptyResult()];
       }
-      if (inner.statements.length === 0) return inner;
+    },
+  );
 
+  let fallback = emptyResult();
+  if (!explicitMapping) {
+    // Projected requests can contain variants missing a server-assigned tag
+    // as well as variants whose tag has no explicit mapping.
+    const mappedRefs = new Set(
+      Object.values(mapping)
+        .filter((target): target is string => typeof target === 'string')
+        .map(discriminatorMappingRef),
+    );
+    const fallbackVariants = variants.filter(
+      (member) => !mappedRefs.has(getRef(member) ?? ''),
+    );
+    const params = {
+      accessor,
+      context,
+      visitedRefs,
+      depth: variantDepth,
+      mode,
+    };
+    fallback =
+      fallbackVariants.length === 1
+        ? buildStatements({
+            ...params,
+            schema: fallbackVariants[0],
+            inlineRef: true,
+            mapSuppressed: true,
+          })
+        : buildUndiscriminatedUnionStatements({
+            ...params,
+            schema: { anyOf: fallbackVariants },
+          });
+  }
+
+  // Match every writable key, including variants that emit no conversion.
+  // Exiting the block preserves TypeScript narrowing for the fallback.
+  const label = fallback.statements.length ? `afterUnion${depth}` : undefined;
+  const endCase = label ? `break ${label};` : 'break;';
+  const tagged = mergeResults(
+    cases.map(([value, inner]): BuildResult => {
+      if (inner.statements.length === 0 && !label) return inner;
       return {
         statements: [
           `case ${JSON.stringify(value)}: {`,
           ...indent(inner.statements),
-          '  break;',
+          `  ${endCase}`,
           '}',
         ],
         cyclicRefs: inner.cyclicRefs,
       };
-    },
+    }),
   );
+  const result = mergeResults([tagged, fallback]);
+  if (!result.statements.length) return result;
 
-  const merged = mergeResults(caseResults);
-  if (merged.statements.length === 0) return merged;
+  const dispatch = [
+    `switch (${propertyAccessor(accessor, propertyName)}) {`,
+    ...indent(tagged.statements),
+    '}',
+  ];
+  if (explicitMapping) return { ...result, statements: dispatch };
 
-  return {
-    statements: [
-      `switch (${propertyAccessor(accessor, propertyName)}) {`,
-      ...indent(merged.statements),
-      '}',
-    ],
-    cyclicRefs: merged.cyclicRefs,
-  };
+  const hasTag = `typeof ${accessor} === 'object' && ${accessor} !== null && ${JSON.stringify(propertyName)} in ${accessor}`;
+  const guardedDispatch = [`if (${hasTag}) {`, ...indent(dispatch), '}'];
+  result.statements = label
+    ? [
+        `${label}: {`,
+        ...indent([...guardedDispatch, ...fallback.statements]),
+        '}',
+      ]
+    : guardedDispatch;
+  return result;
 };
 
 /**
@@ -1443,8 +1506,16 @@ const classifyUnionVariant = (
 ): ClassifiedVariant => {
   let variantSchema: OpenApiNonBooleanSchemaObject;
   let ref: string | undefined;
+  let inheritedTag: OpenApiNonBooleanSchemaObject | undefined;
   try {
     ({ schema: variantSchema, ref } = normalizeSchema(variant, context));
+    const projected = getProjectedDiscriminatorMember(variantSchema);
+    if (projected) {
+      const member = normalizeSchema(projected.member, context);
+      variantSchema = member.schema;
+      ref = member.ref ?? ref;
+      inheritedTag = projected.tag;
+    }
   } catch {
     // An unresolvable $ref target: not a cycle, just a broken variant.
     return { kind: 'unresolvable' };
@@ -1452,11 +1523,25 @@ const classifyUnionVariant = (
 
   if (ref && visitedRefs.has(ref)) return { kind: 'cyclic', ref };
 
+  const objectShaped = isObjectVariant(variantSchema);
+  if (objectShaped && inheritedTag) {
+    // Only peel the projection's own tag intersection. The wrapped member
+    // must qualify on its own before inheriting the tag for the property walk.
+    variantSchema = {
+      ...variantSchema,
+      properties: { ...inheritedTag.properties, ...variantSchema.properties },
+      required: [
+        ...(variantSchema.required ?? []),
+        ...(inheritedTag.required ?? []),
+      ],
+    };
+  }
+
   return {
     kind: 'walkable',
     schema: variantSchema,
     ref,
-    objectShaped: isObjectVariant(variantSchema),
+    objectShaped,
   };
 };
 
@@ -1877,12 +1962,10 @@ const buildUndiscriminatedUnionStatements = ({
 };
 
 /**
- * Emits the statements for a `oneOf`/`anyOf`. With an explicit
- * `discriminator.mapping` the variant is known from the discriminator value,
- * so a `switch` dispatches precisely; without one, the variants are walked
- * structurally by property presence. A union that carries a `discriminator`
- * but no `mapping` takes the structural path too — the mapping is what the
- * `switch` needs, not the property name.
+ * Emits the statements for a `oneOf`/`anyOf`. An explicit mapping dispatches
+ * by the discriminator value. A partial mapping on a projected request uses
+ * that dispatch for its writable keys and falls back to the remaining variants.
+ * With no usable mapping, the variants are walked by property presence.
  */
 const buildUnionStatements = (params: {
   schema: OpenApiNonBooleanSchemaObject;
@@ -1893,8 +1976,7 @@ const buildUnionStatements = (params: {
   mode: DateTransformMode;
 }): BuildResult =>
   params.schema.discriminator?.propertyName &&
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
-  params.schema.discriminator?.mapping
+  getWritableDiscriminatorMapping(params.schema.discriminator)
     ? buildMappedUnionStatements(params)
     : buildUndiscriminatedUnionStatements(params);
 
@@ -2021,6 +2103,7 @@ const isArrayShaped = (
 const buildCopyingItemsStatements = ({
   items,
   accessor,
+  writeAccessor = accessor,
   context,
   visitedRefs,
   depth,
@@ -2044,7 +2127,7 @@ const buildCopyingItemsStatements = ({
   if (inner.statements.length === 0) return inner;
   if (inner.converter && !nullable) {
     return {
-      statements: [`${accessor} = ${accessor}.map(${inner.converter});`],
+      statements: [`${writeAccessor} = ${accessor}.map(${inner.converter});`],
       cyclicRefs: inner.cyclicRefs,
     };
   }
@@ -2064,7 +2147,7 @@ const buildCopyingItemsStatements = ({
 
   return {
     statements: [
-      `${accessor} = ${accessor}.map((${element}) => {`,
+      `${writeAccessor} = ${accessor}.map((${element}) => {`,
       ...indent(body),
       '});',
     ],
@@ -2095,6 +2178,7 @@ const buildCopyingItemsStatements = ({
 const buildCopyingMapStatements = ({
   values,
   accessor,
+  writeAccessor = accessor,
   context,
   visitedRefs,
   depth,
@@ -2124,12 +2208,12 @@ const buildCopyingMapStatements = ({
       ? [`${value} = { ...${value} };`]
       : []),
     ...inner.statements,
-    `${accessor}[${key}] = ${value};`,
+    `${context.output.override.useReadonly ? mutableCast(accessor) : accessor}[${key}] = ${value};`,
   ];
 
   return {
     statements: [
-      `${accessor} = { ...${accessor} };`,
+      `${writeAccessor} = { ...${accessor} };`,
       `for (const ${key} of Object.keys(${accessor})) {`,
       ...indent(body),
       '}',
@@ -2185,9 +2269,11 @@ const requestMode: DateTransformMode = {
       ? encodeLeafStatement(read, write, encode, nullGuarded)
       : serializeLeafStatement(read, write);
   },
-  objectPrelude: (accessor, schema, context) =>
+  objectPrelude: (accessor, schema, context, writeAccessor = accessor) =>
     needsObjectCopy(schema, context)
-      ? [`${accessor} = { ...${accessor} };`]
+      ? [
+          `${context.output.override.useReadonly ? writeAccessor : accessor} = { ...${accessor} };`,
+        ]
       : [],
   arrayStatements: buildCopyingItemsStatements,
   mapStatements: buildCopyingMapStatements,
@@ -2201,8 +2287,19 @@ const requestMode: DateTransformMode = {
   dropArrayObjectConflict: true,
   converterAccessor: 'copy',
   // A converter returns a copy, which replaces the value.
-  converterStatement: ({ read, write, name, cast }) =>
-    `${write} = ${name}(${read})${cast ? ` as typeof ${write}` : ''};`,
+  converterStatements: ({ read, write, name, cast, context }) => {
+    if (cast && context.output.override.useReadonly) {
+      // The local preserves the narrowed intersection type through quoted
+      // paths and keeps the mutable assignment expression out of the query.
+      return [
+        '{',
+        `  const value = ${read};`,
+        `  ${write} = ${name}(value) as typeof value;`,
+        '}',
+      ];
+    }
+    return [`${write} = ${name}(${read})${cast ? ` as typeof ${read}` : ''};`];
+  },
   converterDeclaration: ({ name, type, schema, context, body }) =>
     [
       `const ${name} = (data: ${type}): ${type} => {`,
@@ -2542,7 +2639,12 @@ export const generateRequestDateSerializer = ({
   // oxlint-disable-next-line typescript/no-unnecessary-condition
   if (!body.contentType?.toLowerCase().includes('json')) return undefined;
 
-  const schema = resolveJsonBodySchema(body, context);
+  const bodyView = getReadonlyRequestBodyView(body.originalSchema, context);
+  const requestContext = bodyView.context;
+  const schema = resolveJsonBodySchema(
+    { ...body, originalSchema: bodyView.requestBody },
+    requestContext,
+  );
   if (!schema) return undefined;
 
   // Its `toJSON` may send an instant where an unmapped `Date` sends a day.
@@ -2550,7 +2652,11 @@ export const generateRequestDateSerializer = ({
   if (
     dateFormatType &&
     !dateFormatType.encode &&
-    findModelFormatType(schema, context, (config) => config === dateFormatType)
+    findModelFormatType(
+      schema,
+      requestContext,
+      (config) => config === dateFormatType,
+    )
   ) {
     logger.warn(
       getFormatTypeError(
@@ -2562,8 +2668,8 @@ export const generateRequestDateSerializer = ({
   }
 
   const bodyContext = isInlineSchema(body.originalSchema)
-    ? getUnnamedValueContext(context)
-    : context;
+    ? getUnnamedValueContext(requestContext)
+    : requestContext;
 
   const dataType = body.definition;
 
@@ -2576,11 +2682,11 @@ export const generateRequestDateSerializer = ({
   // `NonReadonly` dropped.
   const modelType = /^NonReadonly<(.+)>$/s.exec(dataType)?.[1];
   const workingType = modelType ? ` as unknown as ${modelType}` : '';
-  const isObjectShaped = needsObjectCopy(schema, context);
+  const isObjectShaped = needsObjectCopy(schema, requestContext);
   // A root that is neither object- nor array-shaped is a value the walk
   // converted, directly or through an `allOf` branch.
   const returnValue =
-    wrapValueBody && !isObjectShaped && !isArrayShaped(schema, context)
+    wrapValueBody && !isObjectShaped && !isArrayShaped(schema, requestContext)
       ? `{ toJSON: () => copy } as unknown as ${dataType}`
       : modelType
         ? `copy as unknown as ${dataType}`
@@ -2592,7 +2698,7 @@ export const generateRequestDateSerializer = ({
       operationName,
       typeNames: body.imports.map(({ name }) => name),
       helperTypes: [dataType],
-      context,
+      context: requestContext,
     },
     (mode) =>
       buildStatements({
@@ -2611,7 +2717,12 @@ export const generateRequestDateSerializer = ({
   // The root is reassigned rather than spread when the body is an array, a
   // bare date or a recursive schema: `.map` and a converter build the new
   // value themselves, and spreading any of them would be wrong.
-  const declaration = copyDeclaration(schema, context, result, workingType);
+  const declaration = copyDeclaration(
+    schema,
+    requestContext,
+    result,
+    workingType,
+  );
 
   const name = getDateHelperNames(operationName, props).serializer;
 

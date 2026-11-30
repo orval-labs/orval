@@ -224,7 +224,9 @@ export interface NormalizedOverrideOutput {
   useNamedParameters?: boolean;
   enumGenerationType: EnumGeneration;
   suppressReadonlyModifier?: boolean;
-  /** Emit readonly array and tuple types for schemas. @default false */
+  /** Emit readonly properties and default arrays and tuples to readonly. @default false */
+  useReadonly?: boolean;
+  /** Emit readonly array and tuple types for schemas. Defaults to `useReadonly`. */
   useReadonlyArrays?: boolean;
   /**
    * Controls how readonly properties are handled for generated request-body types.
@@ -1062,7 +1064,9 @@ export interface OverrideOutput {
   useNamedParameters?: boolean;
   enumGenerationType?: EnumGeneration;
   suppressReadonlyModifier?: boolean;
-  /** Emit readonly array and tuple types for schemas. @default false */
+  /** Emit readonly properties and default arrays and tuples to readonly. @default false */
+  useReadonly?: boolean;
+  /** Emit readonly array and tuple types for schemas. Defaults to `useReadonly`. */
   useReadonlyArrays?: boolean;
   /**
    * Controls how readonly properties are handled for generated request-body types.
@@ -2355,6 +2359,12 @@ export interface ImportOpenApi {
 }
 
 export interface ContextSpec {
+  /** Position of an inline native enum in its source component, shared with its request variants. */
+  requestEnums?: {
+    declarations: Map<string, { name: string; members: string }>;
+    path: readonly (string | number)[];
+    projected: boolean;
+  };
   projectName?: string;
   target: string;
   workspace: string;
@@ -3114,6 +3124,12 @@ export const SchemaType = {
 
 export interface ScalarValue {
   value: string;
+  /** Value-position initializer for objects whose properties are all constants. */
+  constObjectValue?: string;
+  /** Required output keys when the constant initializer also contains optional properties. */
+  constObjectRequiredKeys?: string[];
+  /** Whether a mapped property makes the model type differ from the initializer. */
+  constObjectValueHasDifferentType?: boolean;
   useTypeAlias?: boolean;
   isEnum: boolean;
   hasReadonlyProps: boolean;

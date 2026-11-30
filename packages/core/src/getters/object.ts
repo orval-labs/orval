@@ -2,6 +2,7 @@ import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
 import { resolveExampleRefs, resolveValue } from '../resolvers';
 import { resolveObject } from '../resolvers/object';
+import { atRequestEnumPath } from '../schema-graph/read-only';
 import { getRequiredOnlyAnyOf } from '../schema-graph/schema-keys';
 import type { SchemaType } from '../types';
 import {
@@ -24,12 +25,14 @@ import {
   pascal,
   toJsLiteral,
   toObjectSchema,
+  toTypeLiteral,
 } from '../utils';
 import { conventionName } from '../utils/case';
 import { combineSchemas } from './combine';
 import { getAliasedImports, getImportAliasForRefOrValue } from './imports';
 import { getKey, getPropertyNameCollisionKeys } from './keys';
 import { getRefInfo } from './ref';
+import { hasNonLiteralModelFormat } from './scalar';
 
 interface PropertyNamesKeyType {
   value: string;
@@ -160,9 +163,12 @@ function getPropertyNamesRecordType(
     return undefined;
   }
 
+  const record = `Partial<Record<${keyType.value}, ${valueType}>>`;
   return {
     ...keyType,
-    value: `Partial<Record<${keyType.value}, ${valueType}>>`,
+    value: context.output.override.useReadonly
+      ? `globalThis.Readonly<${record}>`
+      : record,
   };
 }
 
@@ -285,6 +291,7 @@ export function getObject({
   const itemOneOf = schemaItem.oneOf;
   const itemAnyOf = schemaItem.anyOf;
   const itemType = schemaItem.type as string | string[] | undefined;
+  const readonly = context.output.override.useReadonly ? 'readonly ' : '';
   const requiredAlternatives = itemAnyOf && getRequiredOnlyAnyOf(schemaItem);
 
   if ((itemAllOf || itemOneOf || itemAnyOf) && !requiredAlternatives) {
@@ -460,6 +467,11 @@ export function getObject({
         context,
       ),
     };
+    const constObject = entries.every(
+      ([, property]) => !isBooleanJsonSchema(property) && 'const' in property,
+    )
+      ? { properties: [] as string[], requiredKeys: [] as string[] }
+      : undefined;
     const itemRequired = schemaItem.required;
     const requiredPropertyTypes = requiredAlternatives
       ? new Map<string, string>()
@@ -502,19 +514,18 @@ export function getObject({
       const resolvedValue = resolveObject({
         schema,
         propName,
-        context,
+        context: atRequestEnumPath(context, 'properties', key),
         formDataContext: propertyFormDataContext,
       });
 
+      const propertyReadOnly =
+        /* oxlint-disable typescript/no-unnecessary-condition */
+        typeof schema === 'object' && schema !== null
+          ? (schema as OpenApiNonBooleanSchemaObject).readOnly
+          : undefined;
+      /* oxlint-enable typescript/no-unnecessary-condition */
       const isReadOnly =
-        Boolean(schemaItem.readOnly) ||
-        Boolean(
-          /* oxlint-disable typescript/no-unnecessary-condition */
-          typeof schema === 'object' &&
-          schema !== null &&
-          (schema as OpenApiNonBooleanSchemaObject).readOnly,
-          /* oxlint-enable typescript/no-unnecessary-condition */
-        );
+        Boolean(schemaItem.readOnly) || Boolean(propertyReadOnly);
       if (!index) {
         acc.value += '{';
       }
@@ -542,8 +553,15 @@ export function getObject({
         typeof schema === 'object' && schema !== null && 'const' in schema
           ? schema.const
           : undefined;
-      const hasConst = constValue !== undefined;
-      const constLiteral = hasConst ? toJsLiteral(constValue) : undefined;
+      const hasMappedArrayConst =
+        context.output.override.useReadonly &&
+        Array.isArray(constValue) &&
+        hasNonLiteralModelFormat(resolvedValue.originalSchema, context);
+      const hasConst = constValue !== undefined && !hasMappedArrayConst;
+      const constLiteral =
+        constValue !== undefined
+          ? toTypeLiteral(constValue, context.output.override, propertyReadOnly)
+          : undefined;
 
       const needsValueImport =
         hasConst && (resolvedValue.isEnum || resolvedValue.type === 'enum');
@@ -565,7 +583,8 @@ export function getObject({
         imports: aliasedImports,
       });
 
-      const propValue = needsValueImport ? alias : (constLiteral ?? alias);
+      const propValue =
+        hasConst && !needsValueImport ? (constLiteral ?? alias) : alias;
 
       const finalPropValue = isRequired
         ? propValue
@@ -573,17 +592,35 @@ export function getObject({
           ? `${propValue} | null`
           : propValue;
 
+      const keyName =
+        propertyConvention && !collisionKeys.has(key)
+          ? conventionName(key, propertyConvention)
+          : key;
+      const renderedKey = getKey(keyName);
       const propertyKey = `${
-        isReadOnly && !context.output.override.suppressReadonlyModifier
+        (isReadOnly && !context.output.override.suppressReadonlyModifier) ||
+        context.output.override.useReadonly
           ? 'readonly '
           : ''
-      }${getKey(
-        propertyConvention
-          ? collisionKeys.has(key)
-            ? key // collision: fall back to the original (unique) schema key
-            : conventionName(key, propertyConvention)
-          : key,
-      )}`;
+      }${renderedKey}`;
+      if (constObject) {
+        if (hasMappedArrayConst) acc.constObjectValueHasDifferentType = true;
+        if (isRequired) constObject.requiredKeys.push(keyName);
+        const valueKey =
+          keyName === '__proto__' ? "['__proto__']" : renderedKey;
+        let value = needsValueImport ? alias : toJsLiteral(constValue);
+        // A const assertion normally freezes nested tuples. Give a structured
+        // property its declared type when the caller opts out of readonly arrays.
+        if (
+          !needsValueImport &&
+          context.output.override.useReadonly &&
+          context.output.override.useReadonlyArrays === false &&
+          (Array.isArray(constValue) || isObject(constValue))
+        ) {
+          value += ` as ${constLiteral}`;
+        }
+        constObject.properties.push(`\n${propertyDoc}  ${valueKey}: ${value},`);
+      }
       acc.value += `\n${propertyDoc}  ${propertyKey}${isRequired ? '' : '?'}: ${finalPropValue};`;
       requiredPropertyTypes?.set(key, `${propertyKey}: ${propValue};`);
       if (usedResolvedValue) {
@@ -614,13 +651,13 @@ export function getObject({
               acc.dependencies.push(...recordType.dependencies);
             } else {
               const keyType = getIndexSignatureKey(schemaItem);
-              acc.value += `\n  [key: ${keyType}]: unknown;\n }`;
+              acc.value += `\n  ${readonly}[key: ${keyType}]: unknown;\n }`;
             }
           } else {
             const resolvedValue = resolveValue({
               schema: additionalProps,
               name,
-              context,
+              context: atRequestEnumPath(context, 'additionalProperties'),
             });
             const recordType = getPropertyNamesRecordType(
               schemaItem,
@@ -651,7 +688,7 @@ export function getObject({
               // additionalProperties value type (and its imports) is dropped
               // here, so it is intentionally not pushed. See issues #3321 / #3255.
               const keyType = getIndexSignatureKey(schemaItem);
-              acc.value += `\n  [key: ${keyType}]: unknown;\n}`;
+              acc.value += `\n  ${readonly}[key: ${keyType}]: unknown;\n}`;
             }
           }
         } else {
@@ -669,6 +706,12 @@ export function getObject({
       );
       acc.value += ` & (${branches.join(' | ')})`;
       acc.useTypeAlias = true;
+    }
+    if (constObject) {
+      acc.constObjectValue = `{${constObject.properties.join('')}\n}`;
+      if (constObject.requiredKeys.length < entries.length) {
+        acc.constObjectRequiredKeys = constObject.requiredKeys;
+      }
     }
     acc.value += nullable;
     return acc;
@@ -700,7 +743,7 @@ export function getObject({
       }
       const keyType = getIndexSignatureKey(schemaItem);
       return {
-        value: `{ [key: ${keyType}]: unknown }` + nullable,
+        value: `{ ${readonly}[key: ${keyType}]: unknown }` + nullable,
         imports: [],
         schemas: [],
         isEnum: false,
@@ -714,7 +757,7 @@ export function getObject({
     const resolvedValue = resolveValue({
       schema: outerAdditionalProps,
       name,
-      context,
+      context: atRequestEnumPath(context, 'additionalProperties'),
     });
     const recordType = getPropertyNamesRecordType(
       schemaItem,
@@ -739,7 +782,8 @@ export function getObject({
     }
     const keyType = getIndexSignatureKey(schemaItem);
     return {
-      value: `{[key: ${keyType}]: ${resolvedValue.value}}` + nullable,
+      value:
+        `{${readonly}[key: ${keyType}]: ${resolvedValue.value}}` + nullable,
       imports: resolvedValue.imports,
       schemas: resolvedValue.schemas,
       isEnum: false,
@@ -769,7 +813,7 @@ export function getObject({
     }
 
     return {
-      value: toJsLiteral(constValue),
+      value: toTypeLiteral(constValue, context.output.override),
       imports: [],
       schemas: [],
       isEnum: false,
@@ -787,7 +831,7 @@ export function getObject({
   // `exactOptionalPropertyTypes`, so it is ignored here. See #4429.
   if (itemType === 'object' && isClosedEmptyObjectSchema(schemaItem)) {
     return {
-      value: '{ [key: string]: never }' + nullable,
+      value: `{ ${readonly}[key: string]: never }` + nullable,
       imports: [],
       schemas: [],
       isEnum: false,
@@ -817,8 +861,9 @@ export function getObject({
   }
   return {
     value:
-      (itemType === 'object' ? `{ [key: ${keyType}]: unknown }` : 'unknown') +
-      nullable,
+      (itemType === 'object'
+        ? `{ ${readonly}[key: ${keyType}]: unknown }`
+        : 'unknown') + nullable,
     imports: [],
     schemas: [],
     isEnum: false,

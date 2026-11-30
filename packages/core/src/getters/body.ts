@@ -2,6 +2,11 @@ import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
 import { generalJSTypesWithArray } from '../constants';
 import { resolveRef } from '../resolvers';
+import {
+  getOriginalRequestSchemaName,
+  getOriginalRequestSpec,
+  getReadonlyRequestBodyView,
+} from '../schema-graph/request-projection';
 import type {
   ContextSpec,
   GetterBody,
@@ -41,6 +46,7 @@ function buildBody(
   const hasReadonlyProps = filteredBodyTypes.some((x) => x.hasReadonlyProps);
   const nonReadonlyDefinition =
     hasReadonlyProps &&
+    getOriginalRequestSpec(context.spec) === context.spec &&
     definition &&
     context.output.override.preserveReadonlyRequestBodies !== 'preserve'
       ? `NonReadonly<${definition}>`
@@ -55,7 +61,7 @@ function buildBody(
     ) || filteredBodyTypes.length > 1
       ? camel(operationName) +
         context.output.override.components.requestBodies.suffix
-      : camel(definition);
+      : camel(getOriginalRequestSchemaName(definition, context.spec));
 
   const overrideName = getRequestBodyExtensionName(requestBody, context);
   if (overrideName) {
@@ -131,17 +137,28 @@ export function getBody({
   context,
   contentType,
 }: GetBodyOptions): GetterBody {
+  const bodyView = getReadonlyRequestBodyView(requestBody, context);
   const filteredBodyTypes = getResReqTypes(
-    [[context.output.override.components.requestBodies.suffix, requestBody]],
+    [
+      [
+        context.output.override.components.requestBodies.suffix,
+        bodyView.requestBody,
+      ],
+    ],
     operationName,
-    context,
+    bodyView.context,
     undefined,
     undefined,
     false,
     contentType,
   );
 
-  return buildBody(filteredBodyTypes, requestBody, operationName, context);
+  return buildBody(
+    filteredBodyTypes,
+    requestBody,
+    operationName,
+    bodyView.context,
+  );
 }
 
 /**
@@ -154,10 +171,16 @@ export function getBodiesByContentType({
   context,
   contentType,
 }: GetBodyOptions): (GetterBody & { contentTypeSuffix: string })[] {
+  const bodyView = getReadonlyRequestBodyView(requestBody, context);
   const filteredBodyTypes = getResReqTypes(
-    [[context.output.override.components.requestBodies.suffix, requestBody]],
+    [
+      [
+        context.output.override.components.requestBodies.suffix,
+        bodyView.requestBody,
+      ],
+    ],
     operationName,
-    context,
+    bodyView.context,
     undefined,
     (item) => `${item.value}::${item.contentType}`,
     false,
@@ -168,7 +191,12 @@ export function getBodiesByContentType({
   if (filteredBodyTypes.length <= 1) {
     return [
       {
-        ...buildBody(filteredBodyTypes, requestBody, operationName, context),
+        ...buildBody(
+          filteredBodyTypes,
+          requestBody,
+          operationName,
+          bodyView.context,
+        ),
         contentTypeSuffix: '',
       },
     ];
@@ -195,7 +223,12 @@ export function getBodiesByContentType({
     }
     usedSuffixes.add(suffix);
 
-    const body = buildBody([bodyType], requestBody, operationName, context);
+    const body = buildBody(
+      [bodyType],
+      requestBody,
+      operationName,
+      bodyView.context,
+    );
     return {
       ...body,
       contentTypeSuffix: suffix,

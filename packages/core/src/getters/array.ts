@@ -1,13 +1,15 @@
 import { resolveExampleRefs } from '../resolvers';
 import { resolveObject } from '../resolvers/object';
+import { atRequestEnumPath } from '../schema-graph/read-only';
 import type {
   ContextSpec,
   OpenApiSchemaObject,
   ResolverValue,
   ScalarValue,
 } from '../types';
-import { compareVersions, toObjectSchema } from '../utils';
+import { compareVersions, toObjectSchema, toTypeLiteral } from '../utils';
 import type { FormDataContext } from './object';
+import { hasNonLiteralModelFormat } from './scalar';
 
 interface GetArrayOptions {
   schema: OpenApiSchemaObject;
@@ -42,6 +44,28 @@ export function getArray({
     // oxlint-disable-next-line typescript/no-unnecessary-condition
     context.output.override.components.schemas.itemSuffix ?? '';
   const useReadonlyArrays = context.output.override.useReadonlyArrays ?? false;
+  if (
+    context.output.override.useReadonly &&
+    Array.isArray(schema.const) &&
+    !hasNonLiteralModelFormat(schema, context)
+  ) {
+    return {
+      value: toTypeLiteral(
+        schema.const,
+        context.output.override,
+        schema.readOnly,
+      ),
+      imports: [],
+      schemas: [],
+      dependencies: [],
+      isEnum: false,
+      type: 'array',
+      isRef: false,
+      hasReadonlyProps: false,
+      example: schemaExample,
+      examples: resolveExampleRefs(schemaExamples, context),
+    };
+  }
   if (schemaPrefixItems) {
     const resolvedObjects: ResolverValue[] = schemaPrefixItems.map(
       (item, index) =>
@@ -50,7 +74,7 @@ export function getArray({
           propName: name
             ? itemPrefix + name + itemSuffix + String(index)
             : undefined,
-          context,
+          context: atRequestEnumPath(context, 'prefixItems', index),
         }),
     );
     if (schemaItems) {
@@ -59,7 +83,7 @@ export function getArray({
         propName: name
           ? itemPrefix + name + itemSuffix + 'Additional'
           : undefined,
-        context,
+        context: atRequestEnumPath(context, 'items'),
       });
       resolvedObjects.push({
         ...additional,
@@ -90,7 +114,7 @@ export function getArray({
     const resolvedObject = resolveObject({
       schema: schemaItems,
       propName: name ? itemPrefix + name + itemSuffix : undefined,
-      context,
+      context: atRequestEnumPath(context, 'items'),
       formDataContext,
     });
     return {

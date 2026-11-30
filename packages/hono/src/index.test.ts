@@ -2,8 +2,14 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import type { GeneratorClient, GeneratorVerbOptions } from '@orval/core';
-import { OutputClient, OutputMode } from '@orval/core';
+import {
+  type GeneratorClient,
+  type GeneratorVerbOptions,
+  type OpenApiOperationObject,
+  OutputClient,
+  OutputMode,
+  generateVerbOptions,
+} from '@orval/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -11,6 +17,7 @@ import {
   createTestGeneratorOptions,
   createTestGeneratorVerbOptions,
 } from '../../core/src/test-utils';
+import { typeCheck } from '../../core/src/test-utils/typescript';
 import {
   generateExtraFiles,
   generateHandlerFile,
@@ -816,6 +823,118 @@ describe('resolveDefaultSchemaModule', () => {
       ),
     ).toBe('/out/model');
   });
+});
+
+describe('generated Hono context', () => {
+  it.each([false, true])(
+    'types validated path parameters, headers, and optional JSON with useReadonly=%s',
+    async (useReadonly) => {
+      const pathRoute = '/items/{scope.id}';
+      const operation: OpenApiOperationObject = {
+        operationId: 'updateItem',
+        parameters: [
+          {
+            name: 'scope.id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+          {
+            name: 'Idempotency-Key',
+            in: 'header',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['note'],
+                properties: { note: { type: 'string' } },
+              },
+            },
+          },
+        },
+        responses: { 204: { description: 'Success' } },
+      };
+      const context = createTestContextSpec({
+        spec: { paths: { [pathRoute]: { post: operation } } },
+        output: {
+          target: '/project/src/endpoints.ts',
+          mode: OutputMode.SPLIT,
+          client: OutputClient.HONO,
+          headers: true,
+        },
+        override: { useReadonly },
+      });
+      const [updateItem] = await generateVerbOptions({
+        verb: 'post',
+        route: '/items/${scopeId}',
+        pathRoute,
+        operation,
+        context,
+        output: context.output,
+      });
+      const files = await generateExtraFiles(
+        { updateItem },
+        context.output,
+        context,
+      );
+
+      expect(
+        typeCheck(
+          {
+            'endpoints.context.ts': files.find((file) =>
+              file.path.endsWith('endpoints.context.ts'),
+            )?.content,
+            'endpoints.schemas.ts': [
+              updateItem.headers?.schema.model,
+              ...updateItem.body.schemas.map(({ model }) => model),
+            ].join('\n'),
+            'handler.ts': `
+import { createFactory } from 'hono/factory';
+import type { UpdateItemContext } from './endpoints.context';
+
+export const updateItemHandlers = createFactory().createHandlers((c: UpdateItemContext) => {
+  const params = c.req.valid('param');
+  const scopeId: string = params['scope.id'];
+  ${useReadonly ? '// @ts-expect-error Path parameters are readonly.' : ''}
+  params['scope.id'] = 'updated';
+
+  const headers = c.req.valid('header');
+  const key: string = headers['Idempotency-Key'];
+  ${useReadonly ? '// @ts-expect-error Header properties are readonly.' : ''}
+  headers['Idempotency-Key'] = 'updated';
+
+  const body = c.req.valid('json');
+  // @ts-expect-error An optional request body must be narrowed first.
+  void body.note;
+  if (body !== undefined) {
+    ${useReadonly ? '// @ts-expect-error Request body properties are readonly.' : ''}
+    body.note = 'updated';
+  }
+  return c.json({ scopeId, key, note: body?.note });
+});
+`,
+          },
+          {
+            tempParent: path.resolve(import.meta.dirname, '..'),
+            compilerOptions: {
+              strict: true,
+              skipLibCheck: true,
+              types: [],
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              target: 'ES2022',
+            },
+          },
+        ),
+      ).toEqual([]);
+    },
+  );
 });
 
 describe('single-quote escaping in generated route literals', () => {

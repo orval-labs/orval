@@ -8,4 +8,4 @@
 export const MarkerValue = {
   kind: 'marker',
 } as const;
-export type Marker = typeof MarkerValue;
+export type Marker = globalThis.Partial<typeof MarkerValue>;

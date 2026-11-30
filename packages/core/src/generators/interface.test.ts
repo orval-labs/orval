@@ -68,7 +68,7 @@ describe('generateInterface', () => {
     },
   });
 
-  it('should return const object with typeof', () => {
+  it('uses typeof for a const object when every property is required', () => {
     const schema: OpenApiSchemaObject = {
       type: 'object',
       properties: {
@@ -85,7 +85,7 @@ describe('generateInterface', () => {
           const: false,
         },
       },
-      required: ['message', 'code'],
+      required: ['message', 'code', 'isError'],
     };
 
     const got = generateInterface({
@@ -109,6 +109,33 @@ export type TestSchema = typeof TestSchemaValue;
       },
     ];
     expect(withoutKinds(got)).toEqual(want);
+    const readonly = generateInterface({
+      name: 'TestSchema',
+      schema,
+      context: withContext({ override: { useReadonly: true } }),
+    });
+    expect(readonly).toEqual(got);
+  });
+
+  it('preserves punctuation in constant keys, nested values and comments', () => {
+    const schema: OpenApiSchemaObject = {
+      type: 'object',
+      properties: {
+        'labels?:': {
+          description: 'Labels; keep punctuation.',
+          const: { items: ['fixed?:;'] },
+        },
+      },
+    };
+    const [result] = generateInterface({
+      name: 'Labels',
+      schema,
+      context: withContext({
+        override: { useReadonly: true, useReadonlyArrays: true },
+      }),
+    });
+    expect(result.model).toContain('Labels; keep punctuation.');
+    expect(result.model).toContain(`'labels?:': {"items":["fixed?:;"]},`);
   });
 
   // With enumGenerationType: const - mimic default enum output

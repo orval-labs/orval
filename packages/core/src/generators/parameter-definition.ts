@@ -6,7 +6,7 @@ import type {
   OpenApiComponentsObject,
   OpenApiParameterObject,
 } from '../types';
-import { getComponentBaseName, jsDoc, sanitize } from '../utils';
+import { getComponentBaseName, getComponentModelName, jsDoc } from '../utils';
 
 export function generateParameterDefinition(
   parameters: OpenApiComponentsObject['parameters'] = {},
@@ -20,15 +20,10 @@ export function generateParameterDefinition(
 
   const generatorSchemas: GeneratorSchema[] = [];
   for (const [parameterName, parameter] of Object.entries(parameters)) {
-    const modelName = sanitize(
-      `${prefix}${getComponentBaseName(parameters, parameterName)}${suffix}`,
-      {
-        underscore: '_',
-        whitespace: '_',
-        dash: true,
-        es5keyword: true,
-        es5IdentifierName: true,
-      },
+    const modelName = getComponentModelName(
+      getComponentBaseName(parameters, parameterName),
+      prefix,
+      suffix,
     );
     const {
       schema,

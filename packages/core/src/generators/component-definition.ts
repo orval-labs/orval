@@ -4,7 +4,7 @@ import type {
   GeneratorSchema,
   OpenApiComponentsObject,
 } from '../types';
-import { getComponentBaseName, jsDoc, sanitize } from '../utils';
+import { getComponentBaseName, getComponentModelName, jsDoc } from '../utils';
 
 export function generateComponentDefinition(
   responses:
@@ -47,13 +47,7 @@ export function generateComponentDefinition(
 
     const type = allResponseTypes.map(({ value }) => value).join(' | ');
 
-    const modelName = sanitize(`${prefix}${baseName}${suffix}`, {
-      underscore: '_',
-      whitespace: '_',
-      dash: true,
-      es5keyword: true,
-      es5IdentifierName: true,
-    });
+    const modelName = getComponentModelName(baseName, prefix, suffix);
     // oxlint-disable-next-line typescript/no-unsafe-argument
     const doc = jsDoc(response);
     const model = `${doc}export type ${modelName} = ${type || 'unknown'};\n`;

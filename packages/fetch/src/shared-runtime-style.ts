@@ -279,16 +279,23 @@ const getResponseTypes = (
   );
   const map = `{ ${members.join('; ')} }`;
   const headersType = override.fetch.serializeResponseHeaders
-    ? 'Record<string, string>'
+    ? override.useReadonly
+      ? 'globalThis.Readonly<Record<string, string>>'
+      : 'Record<string, string>'
     : undefined;
+  const responseOf = (keys?: string[]) => {
+    const args = keys
+      ? `${map}, ${headersType ?? 'Headers'}, ${keys.map(statusKeyLiteral).join(' | ')}`
+      : `${map}${headersType ? `, ${headersType}` : ''}`;
+    const type = `ResponseOf<${args}>`;
+    return override.useReadonly ? `globalThis.Readonly<${type}>` : type;
+  };
 
   const successKeys = [
     ...new Set(response.types.success.map(({ key }) => key)),
   ];
   if (override.fetch.forceSuccessResponse && successKeys.length > 0) {
     const resultType = `${typeName}ResponseSuccess`;
-    const responseOf = (keys: string[]) =>
-      `ResponseOf<${map}, ${headersType ?? 'Headers'}, ${keys.map(statusKeyLiteral).join(' | ')}>`;
     // The query clients type a mutator's error with it (`ErrorType<…>`).
     const errorKeys = [...new Set(response.types.errors.map(({ key }) => key))];
     const errorDeclaration =
@@ -303,7 +310,7 @@ const getResponseTypes = (
 
   const resultType = `${typeName}Response`;
   return {
-    declarations: `export type ${resultType} = ResponseOf<${map}${headersType ? `, ${headersType}` : ''}>;\n`,
+    declarations: `export type ${resultType} = ${responseOf()};\n`,
     resultType,
   };
 };

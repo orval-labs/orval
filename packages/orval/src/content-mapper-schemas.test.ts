@@ -138,11 +138,11 @@ describe('output.contentMapper.schemas', () => {
   // Where the spec lies, relative to the workspace.
   let specFile: string;
 
-  const writeSpec = async (file: string) => {
+  const writeSpec = async (file: string, spec = SPEC) => {
     specFile = file;
     await mkdir(path.dirname(path.join(workspace, file)), { recursive: true });
     // JSON is YAML, so the spec keeps the extension the content mapper serves.
-    await writeFile(path.join(workspace, file), JSON.stringify(SPEC));
+    await writeFile(path.join(workspace, file), JSON.stringify(spec));
   };
 
   beforeEach(async () => {
@@ -201,13 +201,19 @@ describe('output.contentMapper.schemas', () => {
   const diagnostics = async (
     files: Record<string, string>,
     output: OutputOptions = {},
+    consumer?: string,
   ) => {
     await writeFile(
       path.join(workspace, specFile.replace(/\.yaml$/, '.d.yaml.ts')),
       await generateContentMapperOutput(workspace, await normalize(output)),
     );
     return typeCheck(
-      Object.fromEntries(Object.keys(files).map((name) => [name, undefined])),
+      {
+        ...Object.fromEntries(
+          Object.keys(files).map((name) => [name, undefined]),
+        ),
+        ...(consumer && { 'consumer.ts': consumer }),
+      },
       {
         cwd: workspace,
         compilerOptions: {
@@ -279,6 +285,42 @@ describe('output.contentMapper.schemas', () => {
       expect(await diagnostics(files, output)).toEqual([]);
     },
   );
+
+  it('exposes readonly request variants from the mapped spec', async () => {
+    await writeSpec(SPEC_FILE, {
+      ...SPEC,
+      components: {
+        schemas: {
+          ...SPEC.components?.schemas,
+          NewPet: {
+            type: 'object',
+            required: ['name', 'id'],
+            properties: {
+              name: { type: 'string' },
+              id: { type: 'integer', readOnly: true },
+            },
+          },
+        },
+      },
+    });
+    const output: OutputOptions = {
+      client: 'fetch',
+      override: { useReadonly: true },
+    };
+    const files = await generate(output);
+    expectModelsFromSpec(files);
+    const consumer = `import type { NewPet, NewPetRequest } from './${SPEC_FILE}';
+import { createPet } from './api/endpoints';
+const pet: NewPetRequest = { name: 'Fido' };
+void createPet(pet);
+// @ts-expect-error The server assigns the ID.
+void createPet({ name: 'Fido', id: 1 });
+// @ts-expect-error The writable request field is readonly in TypeScript.
+pet.name = 'Rex';
+declare const saved: NewPet;
+const id: number = saved.id;`;
+    expect(await diagnostics(files, output, consumer)).toEqual([]);
+  });
 
   it('needs the content mapper to resolve the models', async () => {
     const files = await generate({ client: 'fetch' });
