@@ -777,8 +777,16 @@ export function generateAxiosOptions({
     }
   }
 
+  // The non-Angular client writes its own `headers` key when it has header
+  // parameters or a Content-Type. That key then holds the static headers.
+  const mergesHeaders =
+    isRequestOptions && !isAngular && (!!headers || !!contentType);
+  const { headers: staticHeaders, ...staticOptions } = isObject(requestOptions)
+    ? requestOptions
+    : {};
+
   if (isObject(requestOptions)) {
-    value += `\n ${stringify(requestOptions)?.slice(1, -1)}`;
+    value += `\n ${stringify(mergesHeaders ? staticOptions : requestOptions)?.slice(1, -1)}`;
   }
 
   if (isRequestOptions) {
@@ -821,14 +829,11 @@ export function generateAxiosOptions({
 
     if (headers && isAngular) {
       value += `\n        headers: {...${getAngularHeadersExpression('headers ?? {}')}, ...options?.headers},`;
-    } else if (headers || contentType) {
-      // This `headers` key replaces the one of a static `requestOptions`, so
-      // spread it here.
-      const staticHeaders =
-        isObject(requestOptions) && isObject(requestOptions.headers)
-          ? `...${stringify(requestOptions.headers)}, `
-          : '';
-      value += `\n        headers: {${contentTypeHeader ? `${contentTypeHeader}, ` : ''}${staticHeaders}${headers ? '...headers, ' : ''}...options?.headers},`;
+    } else if (mergesHeaders) {
+      const staticHeadersSpread = isObject(staticHeaders)
+        ? `...${stringify(staticHeaders)}, `
+        : '';
+      value += `\n        headers: {${contentTypeHeader ? `${contentTypeHeader}, ` : ''}${staticHeadersSpread}${headers ? '...headers, ' : ''}...options?.headers},`;
     }
   }
 

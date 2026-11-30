@@ -1699,12 +1699,15 @@ describe('generateOptions', () => {
         hasSignal: false,
       });
 
-    it('keeps the static headers of override.requestOptions', () => {
-      expect(
-        generate('application/merge-patch+json', undefined, {
-          headers: { 'X-App': 'web' },
-        }),
-      ).toContain(
+    it('merges the static headers of override.requestOptions into one headers key', () => {
+      const result = generate('application/merge-patch+json', undefined, {
+        headers: { 'X-App': 'web' },
+        timeout: 1000,
+      });
+
+      expect(result).toContain('timeout: 1000');
+      expect(result.match(/headers:/g)).toHaveLength(1);
+      expect(result).toContain(
         "headers: {'Content-Type': 'application/merge-patch+json', ...{ 'X-App': 'web', }, ...options?.headers},",
       );
     });
