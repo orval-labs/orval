@@ -22,7 +22,7 @@ import {
   isObject,
   pascal,
 } from '../utils';
-import { omitDirectional } from './read-only';
+import { getRequestReferenceOmissions, omitDirectional } from './read-only';
 import { schemaReachesDirection } from './ref-policy';
 import {
   getComponentKey,
@@ -115,8 +115,7 @@ export function projectReadonlyRequests(context: ContextSpec): OpenApiDocument {
 
   const schemas = spec.components?.schemas;
   const variants: OpenApiSchemasObject = {};
-  // The same variant can also be used as a standalone request with a writable tag.
-  const projectedRefs = new Map<string | undefined, Map<string, string>>();
+  const projectedRefs = new Map<string, Map<string, string>>();
   const reservedBaseNames = new Set<string>();
   const reservedModelNames = new Set<string>();
   const modelNameKey = (
@@ -180,17 +179,31 @@ export function projectReadonlyRequests(context: ContextSpec): OpenApiDocument {
     },
   };
 
-  function project(ref: string, omitDiscriminator?: string): string {
+  function project(
+    ref: string,
+    inherited: ReadonlySet<string>,
+    omitDiscriminator?: string,
+  ): string {
     const originalRef = normalizeRef(ref);
-    const refs =
-      projectedRefs.get(omitDiscriminator) ?? new Map<string, string>();
+    const target = resolve(originalRef);
+    if (!isNonBoolean(target)) return ref;
+    const omissions = getRequestReferenceOmissions(
+      target,
+      resolve,
+      inherited,
+      omitDiscriminator,
+    );
+    const omissionKey = JSON.stringify([
+      omissions.keys,
+      omissions.discriminator,
+    ]);
+    const refs = projectedRefs.get(omissionKey) ?? new Map<string, string>();
     const cached = refs.get(originalRef);
     if (cached) return cached;
-    const target = resolve(originalRef);
     if (
-      !isNonBoolean(target) ||
-      (omitDiscriminator === undefined &&
-        !schemaReachesDirection({ $ref: originalRef }, context, 'readOnly'))
+      omissions.keys.length === 0 &&
+      omissions.discriminator === undefined &&
+      !schemaReachesDirection({ $ref: originalRef }, context, 'readOnly')
     )
       return ref;
 
@@ -210,13 +223,14 @@ export function projectReadonlyRequests(context: ContextSpec): OpenApiDocument {
     reservedBaseNames.add(getComponentModelName(name));
     reservedModelNames.add(modelNameKey(name, 'schemas'));
     const projectedRef = toComponentRef(name);
-    projectedRefs.set(omitDiscriminator, refs);
+    projectedRefs.set(omissionKey, refs);
     refs.set(originalRef, projectedRef);
     variants[name] = omitDirectional(
       target,
       'readOnly',
       references,
-      omitDiscriminator,
+      new Set(omissions.keys),
+      omissions.discriminator,
     );
     return projectedRef;
   }

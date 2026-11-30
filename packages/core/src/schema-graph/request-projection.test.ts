@@ -5,13 +5,17 @@ import { generateParameterDefinition } from '../generators/parameter-definition'
 import { generateSchemasDefinition } from '../generators/schema-definition';
 import { getBody } from '../getters/body';
 import { createTestContextSpec } from '../test-utils';
+import { typeCheck } from '../test-utils/typescript';
 import {
+  type OpenApiNonBooleanSchemaObject,
   type OpenApiRequestBodyObject,
   type OpenApiSchemaObject,
   OutputClient,
 } from '../types';
 import { createSchemaOutputPlan } from '../writers/schema-output-plan';
+import { getComponentSchema, getRef } from './refs';
 import { projectReadonlyRequests } from './request-projection';
+import { isNonBoolean } from './schema-type';
 
 const nodeRef = { $ref: '#/components/schemas/Node' };
 const body: OpenApiRequestBodyObject = {
@@ -349,10 +353,96 @@ describe('readonly request schema projection', () => {
     );
   });
 
+  it('specializes a referenced allOf base only for the keys an overlay omits', () => {
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    const requestBody = (name: string): OpenApiRequestBodyObject => ({
+      content: { 'application/json': { schema: ref(name) } },
+    });
+    const overlay = (...keys: string[]): OpenApiNonBooleanSchemaObject => ({
+      type: 'object',
+      properties: Object.fromEntries(
+        keys.map((key) => [key, { type: 'string', readOnly: true }]),
+      ),
+    });
+    const base: OpenApiSchemaObject = {
+      type: 'object',
+      required: ['id', 'stamp', 'name'],
+      properties: {
+        id: { type: 'string' },
+        stamp: { type: 'string' },
+        name: { type: 'string' },
+        child: ref('Base'),
+      },
+    };
+    const context = createTestContextSpec({
+      override: { useReadonly: true },
+      spec: {
+        components: {
+          schemas: {
+            Base: base,
+            Alias: ref('Base'),
+            ById: { allOf: [ref('Base'), overlay('id')] },
+            Same: { allOf: [ref('Base'), overlay('id', 'unused')] },
+            ByStamp: { allOf: [ref('Alias'), overlay('stamp')] },
+            Both: { allOf: [ref('Base'), overlay('stamp', 'id')] },
+            BothReordered: { allOf: [ref('Base'), overlay('id', 'stamp')] },
+            RefSibling: { allOf: [{ ...ref('Base'), ...overlay('id') }] },
+            Unrelated: { allOf: [ref('Base'), overlay('unused')] },
+          },
+        },
+        paths: Object.fromEntries(
+          [
+            'ById',
+            'Same',
+            'ByStamp',
+            'Both',
+            'BothReordered',
+            'RefSibling',
+            'Unrelated',
+            'Base',
+          ].map((name) => [
+            `/${name}`,
+            { post: { requestBody: requestBody(name), responses: {} } },
+          ]),
+        ),
+      },
+    });
+    const projected = projectReadonlyRequests(context);
+    const projectedContext = { ...context, spec: projected };
+    const target = (ref: string | undefined) =>
+      ref ? getComponentSchema(ref, projectedContext) : undefined;
+    const memberRef = (name: string) => {
+      const request = target(ref(`${name}Request`).$ref);
+      return isNonBoolean(request) ? getRef(request.allOf?.[0]) : undefined;
+    };
+    const checkBase = (reference: string | undefined, keys: string[]) => {
+      expect(target(reference)).toEqual({
+        type: 'object',
+        required: keys,
+        properties: {
+          ...Object.fromEntries(keys.map((key) => [key, { type: 'string' }])),
+          child: ref('Base'),
+        },
+      });
+    };
+
+    const withoutId = memberRef('ById');
+    checkBase(withoutId, ['stamp', 'name']);
+    expect(memberRef('Same')).toBe(withoutId);
+    expect(memberRef('RefSibling')).toBe(withoutId);
+    checkBase(getRef(target(memberRef('ByStamp'))), ['id', 'name']);
+    const withoutBoth = memberRef('Both');
+    checkBase(withoutBoth, ['name']);
+    expect(memberRef('BothReordered')).toBe(withoutBoth);
+    expect(memberRef('Unrelated')).toBe(ref('Base').$ref);
+    checkBase(ref('Base').$ref, ['id', 'stamp', 'name']);
+    expect(projected.paths?.['/Base']).toBe(context.spec.paths?.['/Base']);
+  });
+
   it('preserves literal tags on just the writable branches of a mixed request union', () => {
     const tag = { type: 'string', readOnly: true } as const;
     const context = createTestContextSpec({
-      override: { useReadonly: true },
+      override: { useReadonly: true, enumGenerationType: 'union' },
       spec: {
         components: {
           schemas: {
@@ -416,8 +506,17 @@ describe('readonly request schema projection', () => {
       models.find(({ name }) => name === 'CreatedRequest')?.model,
     ).not.toContain('kind:');
     expect(
-      models.find(({ name }) => name === 'UpdatedRequest')?.model,
-    ).toContain('readonly kind:');
+      typeCheck(
+        {
+          'models.ts': models.map(({ model }) => model).join('\n'),
+          'consumer.ts': `import type { UpdatedRequest } from './models';
+const valid: UpdatedRequest['kind'] = 'updated';
+// @ts-expect-error Only the writable discriminator literal is valid.
+const invalid: UpdatedRequest['kind'] = 'created';`,
+        },
+        { compilerOptions: { strict: true, skipLibCheck: true, types: [] } },
+      ),
+    ).toEqual([]);
     expect(models.find(({ name }) => name === 'Updated')?.model).toContain(
       'readonly kind:',
     );
@@ -521,6 +620,41 @@ describe('readonly request schema projection', () => {
       type: 'object',
       required: ['name'],
       properties: { name: { type: 'string' } },
+    });
+  });
+
+  it('checks multi-member allOf annotations without looping on aliases', () => {
+    const serverId = { $ref: '#/components/schemas/ServerId' };
+    const cycle = { $ref: '#/components/schemas/Cycle' };
+    const suffix = { maxLength: 32 };
+    const writable: OpenApiSchemaObject = { allOf: [cycle, suffix] };
+    const context = createTestContextSpec({
+      override: { useReadonly: true },
+      spec: {
+        components: {
+          schemas: {
+            ServerId: { type: 'string', readOnly: true },
+            Cycle: { allOf: [cycle, { type: 'string' }] },
+            Node: {
+              type: 'object',
+              required: ['id', 'label'],
+              properties: {
+                id: { allOf: [serverId, suffix] },
+                label: writable,
+              },
+            },
+          },
+        },
+        paths: { '/node': { post: { requestBody: body, responses: {} } } },
+      },
+    });
+
+    expect(
+      projectReadonlyRequests(context).components?.schemas?.NodeRequest,
+    ).toEqual({
+      type: 'object',
+      required: ['label'],
+      properties: { label: writable },
     });
   });
 });

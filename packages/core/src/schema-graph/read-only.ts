@@ -6,7 +6,7 @@ import type {
 import { isObject, isSchemaNullable, isString } from '../utils/assertion';
 import type { SchemaDirection } from './ref-policy';
 import { getLocalRefTarget, getRef } from './refs';
-import { ALTERNATIVE_KEYS } from './schema-keys';
+import { ALTERNATIVE_KEYS, COMPOSITION_KEYS } from './schema-keys';
 import {
   hasProperties,
   isNonBoolean,
@@ -49,7 +49,11 @@ export const getWritableDiscriminatorMapping = (discriminator: Discriminator) =>
 
 interface DirectionalReferences {
   resolve: (ref: string) => OpenApiSchemaObject | undefined;
-  project: (ref: string, omitDiscriminator?: string) => string;
+  project: (
+    ref: string,
+    inherited: ReadonlySet<string>,
+    omitDiscriminator?: string,
+  ) => string;
   isProjectedEmpty: (ref: string) => boolean;
   markProjectedEmpty: (schema: OpenApiNonBooleanSchemaObject) => void;
 }
@@ -57,28 +61,90 @@ interface DirectionalReferences {
 const hiddenKeys = (
   schema: OpenApiNonBooleanSchemaObject,
   isHidden: IsHidden,
-  references?: DirectionalReferences,
-  seen?: Set<string>,
+  resolve?: DirectionalReferences['resolve'],
+  seen = new Set<OpenApiNonBooleanSchemaObject>(),
 ): string[] => {
+  if (seen.has(schema)) return [];
+  seen.add(schema);
   const properties = isObject(schema.properties) ? schema.properties : {};
   const keys = Object.entries(properties)
     .filter(([, property]) => isHidden(property))
     .map(([key]) => key);
   for (const member of Array.isArray(schema.allOf) ? schema.allOf : []) {
     if (isNonBoolean(member)) {
-      keys.push(...hiddenKeys(member, isHidden, references, seen));
+      keys.push(...hiddenKeys(member, isHidden, resolve, seen));
     }
   }
-  const ref = references && getRef(schema);
-  if (references && ref && !seen?.has(ref)) {
-    seen ??= new Set<string>();
-    seen.add(ref);
-    const target = references.resolve(ref);
+  const ref = getRef(schema);
+  if (resolve && ref) {
+    const target = resolve(ref);
     if (isNonBoolean(target)) {
-      keys.push(...hiddenKeys(target, isHidden, references, seen));
+      keys.push(...hiddenKeys(target, isHidden, resolve, seen));
     }
   }
   return keys;
+};
+
+export const getRequestReferenceOmissions = (
+  target: OpenApiNonBooleanSchemaObject,
+  resolve: DirectionalReferences['resolve'],
+  inherited: ReadonlySet<string>,
+  omitDiscriminator?: string,
+): { keys: string[]; discriminator?: string } => {
+  if (inherited.size === 0 && omitDiscriminator === undefined)
+    return { keys: [] };
+  const locallyHidden = new WeakMap<
+    OpenApiNonBooleanSchemaObject,
+    Set<string>
+  >();
+  const getHidden = (schema: OpenApiNonBooleanSchemaObject) => {
+    const existing = locallyHidden.get(schema);
+    if (existing) return existing;
+    const hidden = new Set(
+      hiddenKeys(
+        schema,
+        (property) => hasDirectionalFlag(property, 'readOnly', resolve),
+        resolve,
+      ),
+    );
+    locallyHidden.set(schema, hidden);
+    return hidden;
+  };
+  const visible = (
+    schema: OpenApiSchemaObject | undefined,
+    key: string,
+    seen: Set<OpenApiNonBooleanSchemaObject>,
+  ): boolean => {
+    if (!isNonBoolean(schema) || seen.has(schema) || getHidden(schema).has(key))
+      return false;
+    seen.add(schema);
+    if (
+      (isObject(schema.properties) && Object.hasOwn(schema.properties, key)) ||
+      (Array.isArray(schema.required) && schema.required.includes(key)) ||
+      schema.discriminator?.propertyName === key
+    )
+      return true;
+    const ref = getRef(schema);
+    return (
+      (ref !== undefined && visible(resolve(ref), key, seen)) ||
+      COMPOSITION_KEYS.some(
+        (kind) =>
+          Array.isArray(schema[kind]) &&
+          schema[kind].some((member) => visible(member, key, seen)),
+      )
+    );
+  };
+  // The tag can be synthesized by discriminator mapping during model generation.
+  const discriminator =
+    omitDiscriminator !== undefined && !getHidden(target).has(omitDiscriminator)
+      ? omitDiscriminator
+      : undefined;
+  return {
+    keys: [...inherited]
+      .filter((key) => key !== discriminator && visible(target, key, new Set()))
+      .toSorted(),
+    discriminator,
+  };
 };
 
 const declaresContent = (schema: OpenApiNonBooleanSchemaObject): boolean =>
@@ -93,6 +159,7 @@ const isEmptied = (
   isNonBoolean(after) &&
   declaresContent(before) &&
   !declaresContent(after) &&
+  !getRef(after) &&
   !after.oneOf &&
   !after.anyOf &&
   !(after.additionalProperties ?? after.unevaluatedProperties);
@@ -131,7 +198,7 @@ function projectDiscriminator(
   if (!schema.discriminator || !isString(discriminatorKey)) return;
   const hidesTag = (member: OpenApiSchemaObject | undefined) =>
     isNonBoolean(member) &&
-    hiddenKeys(member, isHidden, references).includes(discriminatorKey);
+    hiddenKeys(member, isHidden, references.resolve).includes(discriminatorKey);
   const hiddenMembers = new Set(
     ALTERNATIVE_KEYS.flatMap((key) => schema[key] ?? []).filter(hidesTag),
   );
@@ -148,7 +215,7 @@ function projectDiscriminator(
     const mapping = Object.fromEntries(
       writable.map(([tag, target]) => [
         tag,
-        isString(target) ? references.project(target) : target,
+        isString(target) ? references.project(target, hidden) : target,
       ]),
     );
     result.discriminator = { ...schema.discriminator, mapping };
@@ -203,7 +270,7 @@ const strip = (
   const schema = toCanonicalNullable(input);
   const hidden = new Set([
     ...inherited,
-    ...hiddenKeys(schema, isHidden, references),
+    ...hiddenKeys(schema, isHidden, references?.resolve),
   ]);
   if (omitDiscriminator !== undefined) hidden.add(omitDiscriminator);
   const discriminatorKey = schema.discriminator?.propertyName;
@@ -226,18 +293,7 @@ const strip = (
   const result: OpenApiNonBooleanSchemaObject = { ...schema };
   const ref = getRef(schema);
   if (references && ref) {
-    let omitKey = omitDiscriminator;
-    if (omitKey !== undefined) {
-      const target = references.resolve(ref);
-      if (
-        isNonBoolean(target) &&
-        hiddenKeys(target, isHidden, references).includes(omitKey)
-      ) {
-        // This variant already omits the tag in its standalone request model.
-        omitKey = undefined;
-      }
-    }
-    result.$ref = references.project(ref, omitKey);
+    result.$ref = references.project(ref, hidden, omitDiscriminator);
   }
 
   if (isObject(schema.properties)) {
@@ -341,11 +397,12 @@ export const omitDirectional = (
   schema: OpenApiNonBooleanSchemaObject,
   direction: SchemaDirection,
   references?: DirectionalReferences,
+  inherited: ReadonlySet<string> = new Set(),
   omitDiscriminator?: string,
 ): OpenApiNonBooleanSchemaObject => {
   const stripped = strip(
     schema,
-    new Set(),
+    inherited,
     (property) => hasDirectionalFlag(property, direction, references?.resolve),
     false,
     references,
@@ -358,8 +415,8 @@ export const omitDirectional = (
 
 /**
  * A schema whose `writeOnly` properties are optional, also those that reference
- * a `writeOnly` schema, directly or through a one-member `allOf`. A component constant is shared by requests and
- * responses, and a response leaves those properties out.
+ * a `writeOnly` schema, directly or through `allOf`. A component constant is
+ * shared by requests and responses, and a response leaves those properties out.
  */
 export const relaxWriteOnly = (
   schema: OpenApiNonBooleanSchemaObject,
@@ -380,19 +437,17 @@ const hasDirectionalFlag = (
   direction: SchemaDirection,
   resolve: DirectionalReferences['resolve'] | undefined,
 ): boolean => {
-  if (!resolve) return isNonBoolean(property) && property[direction] === true;
   const pending = [property];
   const seen = new Set<string>();
   while (pending.length > 0) {
     const current = pending.pop();
     if (!isNonBoolean(current)) continue;
     if (current[direction] === true) return true;
-    // A single-member annotation wrapper may also have its own $ref in 3.1.
-    if (Array.isArray(current.allOf) && current.allOf.length === 1) {
-      pending.push(current.allOf[0]);
+    if (Array.isArray(current.allOf)) {
+      for (const member of current.allOf) pending.push(member);
     }
     const ref = getRef(current);
-    if (ref && !seen.has(ref)) {
+    if (resolve && ref && !seen.has(ref)) {
       seen.add(ref);
       pending.push(resolve(ref));
     }
