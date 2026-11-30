@@ -467,10 +467,10 @@ export function getObject({
         context,
       ),
     };
-    const constProperties: string[] | undefined = entries.every(
+    const constObject = entries.every(
       ([, property]) => !isBooleanJsonSchema(property) && 'const' in property,
     )
-      ? []
+      ? { properties: [] as string[], requiredKeys: [] as string[] }
       : undefined;
     const itemRequired = schemaItem.required;
     const requiredPropertyTypes = requiredAlternatives
@@ -603,8 +603,9 @@ export function getObject({
           ? 'readonly '
           : ''
       }${renderedKey}`;
-      if (constProperties) {
+      if (constObject) {
         if (hasMappedArrayConst) acc.constObjectValueHasDifferentType = true;
+        if (isRequired) constObject.requiredKeys.push(keyName);
         const valueKey =
           keyName === '__proto__' ? "['__proto__']" : renderedKey;
         let value = needsValueImport ? alias : toJsLiteral(constValue);
@@ -618,7 +619,7 @@ export function getObject({
         ) {
           value += ` as ${constLiteral}`;
         }
-        constProperties.push(`\n${propertyDoc}  ${valueKey}: ${value},`);
+        constObject.properties.push(`\n${propertyDoc}  ${valueKey}: ${value},`);
       }
       acc.value += `\n${propertyDoc}  ${propertyKey}${isRequired ? '' : '?'}: ${finalPropValue};`;
       requiredPropertyTypes?.set(key, `${propertyKey}: ${propValue};`);
@@ -706,8 +707,11 @@ export function getObject({
       acc.value += ` & (${branches.join(' | ')})`;
       acc.useTypeAlias = true;
     }
-    if (constProperties) {
-      acc.constObjectValue = `{${constProperties.join('')}\n}`;
+    if (constObject) {
+      acc.constObjectValue = `{${constObject.properties.join('')}\n}`;
+      if (constObject.requiredKeys.length < entries.length) {
+        acc.constObjectRequiredKeys = constObject.requiredKeys;
+      }
     }
     acc.value += nullable;
     return acc;

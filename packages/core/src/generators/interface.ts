@@ -74,7 +74,21 @@ export function generateInterface({
       scalar.constObjectValue !== undefined &&
       !scalar.constObjectValueHasDifferentType
     ) {
-      model += `export type ${name}${genericSuffix} = typeof ${name}Value;\n`;
+      const valueType = `typeof ${name}Value`;
+      let modelType = valueType;
+      const requiredKeys = scalar.constObjectRequiredKeys;
+      if (requiredKeys) {
+        modelType = context.output.override.useNullForOptional
+          ? `{ [K in keyof ${valueType}]?: (${valueType})[K] | null }`
+          : `globalThis.Partial<${valueType}>`;
+        if (requiredKeys.length > 0) {
+          const keys = requiredKeys
+            .map((key) => JSON.stringify(key))
+            .join(' | ');
+          modelType += ` & globalThis.Pick<${valueType}, ${keys}>`;
+        }
+      }
+      model += `export type ${name}${genericSuffix} = ${modelType};\n`;
     } else {
       const blankInterfaceValue =
         scalar.value === 'unknown' ? '{}' : scalar.value;

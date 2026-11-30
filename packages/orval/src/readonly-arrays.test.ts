@@ -324,6 +324,65 @@ message.metadata.nested[0].code = 'a';
     },
   );
 
+  it.each([
+    { useReadonly: false, useNullForOptional: false },
+    { useReadonly: true, useNullForOptional: false },
+    { useReadonly: true, useNullForOptional: true },
+  ])(
+    'keeps optional constant properties optional (readonly=$useReadonly, nullable=$useNullForOptional)',
+    async ({ useReadonly, useNullForOptional }) => {
+      await generate(
+        { useReadonly, useNullForOptional },
+        roundTripModel('Settings', {
+          Settings: {
+            type: 'object',
+            properties: { mode: { type: 'string', const: 'fixed' } },
+          },
+          Job: {
+            type: 'object',
+            required: ['kind'],
+            properties: {
+              kind: { type: 'string', const: 'job' },
+              priority: { type: 'number', const: 1 },
+              labels: { type: 'array', const: ['fixed'] },
+            },
+          },
+        }),
+      );
+      const { SettingsValue, JobValue } = (await import(
+        /* @vite-ignore */ path.join(workspace, 'client.ts')
+      )) as { SettingsValue: unknown; JobValue: unknown };
+      expect(SettingsValue).toEqual({ mode: 'fixed' });
+      expect(JobValue).toEqual({ kind: 'job', priority: 1, labels: ['fixed'] });
+      expect(
+        await diagnostics(`
+import { saveModel, JobValue, type Job } from './client';
+void saveModel({});
+void saveModel({ mode: 'fixed' });
+// @ts-expect-error The supplied mode must match the literal.
+void saveModel({ mode: 'other' });
+${useNullForOptional ? '' : '// @ts-expect-error Null was not enabled for optional properties.'}
+void saveModel({ mode: null });
+const fromValue: Job = JobValue;
+const job: Job = { kind: 'job' };
+const tuple: readonly ['fixed'] = ['fixed'];
+const withLabels: Job = { kind: 'job', labels: tuple };
+// @ts-expect-error The required kind cannot be omitted.
+const missingKind: Job = { priority: 1 };
+// @ts-expect-error Optional nullability does not apply to a required constant.
+const nullKind: Job = { kind: null };
+async function read() {
+  const { data } = await saveModel({ mode: 'fixed' });
+  // @ts-expect-error The response mode may be omitted.
+  const mode: 'fixed' = data.mode;
+  // @ts-expect-error Constant models preserve the initializer's readonly modifier.
+  data.mode = 'fixed';
+}
+`),
+      ).toEqual([]);
+    },
+  );
+
   it.each(['inline', 'shared'] as const)(
     'supports a component named Readonly with the %s Fetch runtime',
     async (runtimeImplementationStyle) => {

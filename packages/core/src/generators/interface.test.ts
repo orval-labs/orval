@@ -68,7 +68,7 @@ describe('generateInterface', () => {
     },
   });
 
-  it('should return const object with typeof', () => {
+  it('uses typeof for a const object when every property is required', () => {
     const schema: OpenApiSchemaObject = {
       type: 'object',
       properties: {
@@ -85,7 +85,7 @@ describe('generateInterface', () => {
           const: false,
         },
       },
-      required: ['message', 'code'],
+      required: ['message', 'code', 'isError'],
     };
 
     const got = generateInterface({
