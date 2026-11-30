@@ -232,19 +232,21 @@ const hasDirectionalFlag = (
   resolve: DirectionalReferences['resolve'] | undefined,
 ): boolean => {
   if (!resolve) return isNonBoolean(property) && property[direction] === true;
+  const pending = [property];
   const seen = new Set<string>();
-  let current = property;
-  while (isNonBoolean(current)) {
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!isNonBoolean(current)) continue;
     if (current[direction] === true) return true;
-    // OpenAPI 3.0 adds annotations to a reference through a single allOf.
+    // A single-member annotation wrapper may also have its own $ref in 3.1.
     if (Array.isArray(current.allOf) && current.allOf.length === 1) {
-      current = current.allOf[0];
-      continue;
+      pending.push(current.allOf[0]);
     }
     const ref = getRef(current);
-    if (!ref || seen.has(ref)) return false;
-    seen.add(ref);
-    current = resolve(ref);
+    if (ref && !seen.has(ref)) {
+      seen.add(ref);
+      pending.push(resolve(ref));
+    }
   }
   return false;
 };

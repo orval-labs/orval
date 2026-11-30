@@ -122,4 +122,37 @@ describe('readonly request schema projection', () => {
     const context = getContext(OutputClient.ZOD);
     expect(projectReadonlyRequests(context)).toBe(context.spec);
   });
+
+  it('omits readOnly properties reached through either a $ref or its allOf sibling', () => {
+    const serverId = { $ref: '#/components/schemas/ServerId' };
+    const alias = { $ref: '#/components/schemas/Alias' };
+    const context = createTestContextSpec({
+      override: { useReadonly: true },
+      spec: {
+        components: {
+          schemas: {
+            ServerId: { type: 'string', readOnly: true },
+            Alias: alias,
+            Node: {
+              type: 'object',
+              required: ['id', 'wrappedId', 'name'],
+              properties: {
+                id: { ...serverId, allOf: [{ type: 'string' }] },
+                wrappedId: { ...alias, allOf: [serverId] },
+                name: { type: 'string' },
+              },
+            },
+          },
+        },
+        paths: { '/node': { post: { requestBody: body, responses: {} } } },
+      },
+    });
+
+    const projected = projectReadonlyRequests(context);
+    expect(projected.components?.schemas?.NodeRequest).toEqual({
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string' } },
+    });
+  });
 });
