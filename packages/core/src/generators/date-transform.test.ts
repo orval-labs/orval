@@ -4089,9 +4089,11 @@ describe('buildRequestDateSerializeStatements', () => {
           tag: 'tagged',
         }),
       );
-      expect(serialize({ value: new Date(iso) })).toBe(
-        JSON.stringify({ value: ambiguous ? iso : '2026-04-03' }),
-      );
+      for (const tag of [undefined, 'unknown']) {
+        expect(serialize({ value: new Date(iso), tag })).toBe(
+          JSON.stringify({ value: ambiguous ? iso : '2026-04-03', tag }),
+        );
+      }
     },
   );
 
@@ -5618,6 +5620,121 @@ const makeJsonBody = (
   }) satisfies GetterBody;
 
 describe('generateRequestDateSerializer', () => {
+  it('uses the fallback when a partially mapped request tag does not match', () => {
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    const variant = (
+      tag: OpenApiSchemaObject,
+      format: string,
+    ): OpenApiSchemaObject => ({
+      type: 'object',
+      required: ['tag', 'value'],
+      properties: { tag, value: { type: 'string', format } },
+    });
+    const body = makeJsonBody(ref('Event'), 'EventRequest');
+    const context = createTestContextSpec({
+      override: { useReadonly: true, useDates: true, useDatesTransform: true },
+      spec: {
+        components: {
+          schemas: {
+            Event: {
+              oneOf: [
+                ref('Day'),
+                ref('Other'),
+                ref('Tagged'),
+                ref('Timestamp'),
+              ],
+              discriminator: {
+                propertyName: 'tag',
+                mapping: {
+                  day: ref('Day').$ref,
+                  tagged: ref('Tagged').$ref,
+                  timestamp: ref('Timestamp').$ref,
+                },
+              },
+            },
+            Day: variant({ type: 'string', readOnly: true }, 'date'),
+            Other: variant({ type: 'string', enum: ['Other'] }, 'date'),
+            Tagged: {
+              type: 'object',
+              required: ['tag', 'taggedOn'],
+              properties: {
+                tag: { type: 'string' },
+                taggedOn: { type: 'string', format: 'date' },
+                nested: {
+                  oneOf: [ref('Day'), ref('Timestamp')],
+                  discriminator: {
+                    propertyName: 'tag',
+                    mapping: {
+                      day: ref('Day').$ref,
+                      timestamp: ref('Timestamp').$ref,
+                    },
+                  },
+                },
+              },
+            },
+            Timestamp: variant({ type: 'string' }, 'date-time'),
+          },
+        },
+        paths: {
+          '/': { post: { requestBody: body.originalSchema, responses: {} } },
+        },
+      },
+    });
+    const result = generateRequestDateSerializer({
+      operationName: 'putEvent',
+      body,
+      context,
+    });
+    if (!result) throw new Error('Expected a request serializer');
+
+    const serialize = vm.runInThisContext(
+      `(() => {\n${toScript(result.implementation)}\nreturn ${result.name};\n})()`,
+    ) as (data: unknown) => unknown;
+    const iso = '2026-04-03T12:30:00.000Z';
+    const value = new Date(iso);
+    for (const tag of ['Other', undefined]) {
+      expect(JSON.stringify(serialize(Object.freeze({ tag, value })))).toBe(
+        JSON.stringify({ tag, value: '2026-04-03' }),
+      );
+    }
+    expect(JSON.stringify(serialize({ tag: 'timestamp', value }))).toBe(
+      JSON.stringify({ tag: 'timestamp', value: iso }),
+    );
+    const tagged = {
+      tag: 'tagged',
+      taggedOn: value,
+      nested: Object.freeze({ value }),
+    };
+    expect(serialize(Object.freeze(tagged))).toEqual({
+      tag: 'tagged',
+      taggedOn: '2026-04-03',
+      nested: { value: '2026-04-03' },
+    });
+
+    const spec = projectReadonlyRequests(context);
+    const models = generateSchemasDefinition(
+      spec.components?.schemas,
+      { ...context, spec },
+      '',
+    );
+    const source = [
+      ...models.map(({ model }) => model),
+      result.implementation,
+    ].join('\n');
+    expect(
+      typeCheck(
+        { 'serializer.ts': source },
+        {
+          compilerOptions: {
+            strict: true,
+            noUncheckedIndexedAccess: true,
+            types: [],
+          },
+        },
+      ),
+    ).toEqual([]);
+  });
+
   it('wraps a body that is itself a date when asked, so it stays a JSON string', () => {
     const day = generateRequestDateSerializer({
       operationName: 'putDay',

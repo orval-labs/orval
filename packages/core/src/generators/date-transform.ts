@@ -1338,96 +1338,106 @@ const buildMappedUnionStatements = ({
     return emptyResult();
   }
 
-  const caseResults = Object.entries(mapping).map(
-    ([value, target]): BuildResult => {
-      let inner: BuildResult;
+  const explicitMapping = Boolean(discriminator?.mapping);
+  // Nested partial unions can occur inside the same labeled block.
+  const variantDepth = explicitMapping ? depth : depth + 1;
+  const cases = Object.entries(mapping).map(
+    ([value, target]): [string, BuildResult] => {
       try {
-        inner = buildStatements({
-          schema: {
-            $ref: discriminatorMappingRef(target as string),
-          } as OpenApiReferenceObject,
-          accessor,
-          context,
-          visitedRefs,
-          depth,
-          mode,
-          // A variant is resolved against the SAME accessor as the switch
-          // itself, not a fresh one — that accessor is guaranteed at runtime
-          // to carry the discriminator property, exactly like an `allOf`
-          // branch shares its parent's accessor. A variant that is a bare
-          // map (`additionalProperties`, no `properties` of its own) must
-          // not get a blind `Object.keys` loop over that level: it would
-          // revisit, and on the response side overwrite, the discriminator
-          // key the switch just read.
-          mapSuppressed: true,
-          inlineRef: true,
-        });
+        return [
+          value,
+          buildStatements({
+            schema: {
+              $ref: discriminatorMappingRef(target as string),
+            } as OpenApiReferenceObject,
+            accessor,
+            context,
+            visitedRefs,
+            depth: variantDepth,
+            mode,
+            // The mapping target shares the switch's accessor, which already
+            // carries the tag. A bare map must not iterate over that tag.
+            mapSuppressed: true,
+            inlineRef: true,
+          }),
+        ];
       } catch {
-        // An unresolvable mapping target must not abort generation of the
-        // whole spec; skip the case and leave that variant unconverted.
-        return emptyResult();
+        // An unresolvable mapping target contributes no conversion.
+        return [value, emptyResult()];
       }
-      if (inner.statements.length === 0) return inner;
+    },
+  );
 
+  let fallback = emptyResult();
+  if (!explicitMapping) {
+    // Projected requests can contain variants missing a server-assigned tag
+    // as well as variants whose tag has no explicit mapping.
+    const mappedRefs = new Set(
+      Object.values(mapping)
+        .filter((target): target is string => typeof target === 'string')
+        .map(discriminatorMappingRef),
+    );
+    const fallbackVariants = variants.filter(
+      (member) => !mappedRefs.has(getRef(member) ?? ''),
+    );
+    const params = {
+      accessor,
+      context,
+      visitedRefs,
+      depth: variantDepth,
+      mode,
+    };
+    fallback =
+      fallbackVariants.length === 1
+        ? buildStatements({
+            ...params,
+            schema: fallbackVariants[0],
+            inlineRef: true,
+            mapSuppressed: true,
+          })
+        : buildUndiscriminatedUnionStatements({
+            ...params,
+            schema: { anyOf: fallbackVariants },
+          });
+  }
+
+  // Match every writable key, including variants that emit no conversion.
+  // Exiting the block preserves TypeScript narrowing for the fallback.
+  const label = fallback.statements.length ? `afterUnion${depth}` : undefined;
+  const endCase = label ? `break ${label};` : 'break;';
+  const tagged = mergeResults(
+    cases.map(([value, inner]): BuildResult => {
+      if (inner.statements.length === 0 && !label) return inner;
       return {
         statements: [
           `case ${JSON.stringify(value)}: {`,
           ...indent(inner.statements),
-          '  break;',
+          `  ${endCase}`,
           '}',
         ],
         cyclicRefs: inner.cyclicRefs,
       };
-    },
+    }),
   );
-
-  const tagged = mergeResults(caseResults);
-  if (tagged.statements.length) {
-    tagged.statements = [
-      `switch (${propertyAccessor(accessor, propertyName)}) {`,
-      ...indent(tagged.statements),
-      '}',
-    ];
-  }
-  if (discriminator?.mapping) return tagged;
-
-  // In a projected request, some variants have lost their server-assigned tag.
-  // Only the remaining writable mapping can dispatch on a tag. Its variants
-  // cannot occur in the no-tag branch because their tag is required.
-  const taggedRefs = new Set(
-    Object.values(mapping)
-      .filter((target): target is string => typeof target === 'string')
-      .map(discriminatorMappingRef),
-  );
-  const untagged = variants.filter(
-    (member) => !taggedRefs.has(getRef(member) ?? ''),
-  );
-  const params = { accessor, context, visitedRefs, depth, mode };
-  const fallback =
-    untagged.length === 1
-      ? buildStatements({
-          ...params,
-          schema: untagged[0],
-          inlineRef: true,
-          mapSuppressed: true,
-        })
-      : buildUndiscriminatedUnionStatements({
-          ...params,
-          schema: { anyOf: untagged },
-        });
   const result = mergeResults([tagged, fallback]);
   if (!result.statements.length) return result;
+
+  const dispatch = [
+    `switch (${propertyAccessor(accessor, propertyName)}) {`,
+    ...indent(tagged.statements),
+    '}',
+  ];
+  if (explicitMapping) return { ...result, statements: dispatch };
+
   const hasTag = `typeof ${accessor} === 'object' && ${accessor} !== null && ${JSON.stringify(propertyName)} in ${accessor}`;
-  result.statements = tagged.statements.length
+  const guardedDispatch = [`if (${hasTag}) {`, ...indent(dispatch), '}'];
+  result.statements = label
     ? [
-        `if (${hasTag}) {`,
-        ...indent(tagged.statements),
-        ...(fallback.statements.length
-          ? ['} else {', ...indent(fallback.statements)]
-          : []),
+        `${label}: {`,
+        ...indent([...guardedDispatch, ...fallback.statements]),
         '}',
       ]
-    : [`if (!(${hasTag})) {`, ...indent(fallback.statements), '}'];
+    : guardedDispatch;
   return result;
 };
 
@@ -1927,12 +1937,10 @@ const buildUndiscriminatedUnionStatements = ({
 };
 
 /**
- * Emits the statements for a `oneOf`/`anyOf`. With an explicit
- * `discriminator.mapping` the variant is known from the discriminator value,
- * so a `switch` dispatches precisely; without one, the variants are walked
- * structurally by property presence. A union that carries a `discriminator`
- * but no `mapping` takes the structural path too — the mapping is what the
- * `switch` needs, not the property name.
+ * Emits the statements for a `oneOf`/`anyOf`. An explicit mapping dispatches
+ * by the discriminator value. A partial mapping on a projected request uses
+ * that dispatch for its writable keys and falls back to the remaining variants.
+ * With no usable mapping, the variants are walked by property presence.
  */
 const buildUnionStatements = (params: {
   schema: OpenApiNonBooleanSchemaObject;
