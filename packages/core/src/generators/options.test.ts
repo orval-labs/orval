@@ -1712,6 +1712,31 @@ describe('generateOptions', () => {
       );
     });
 
+    it('keeps static headers that are not plain objects, such as AxiosHeaders', () => {
+      class StaticHeaders {
+        readonly [Symbol.toStringTag] = 'AxiosHeaders';
+        'X-App' = 'web';
+      }
+
+      expect(
+        generate('application/merge-patch+json', minimalQueryParam, {
+          headers: new StaticHeaders(),
+        }),
+      ).toContain(
+        "headers: {'Content-Type': 'application/merge-patch+json', ...{ 'X-App': 'web', }, ...headers, ...options?.headers},",
+      );
+    });
+
+    it('leaves the declared type out when the static headers set Content-Type in any case', () => {
+      expect(
+        generate('application/merge-patch+json', undefined, {
+          headers: { 'content-type': 'application/json' },
+        }),
+      ).toContain(
+        "headers: {...{ 'content-type': 'application/json', }, ...options?.headers},",
+      );
+    });
+
     it('sends a media type that axios cannot infer from the data', () => {
       expect(generate('application/merge-patch+json')).toContain(
         "headers: {'Content-Type': 'application/merge-patch+json', ...options?.headers},",

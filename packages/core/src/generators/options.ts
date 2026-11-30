@@ -830,10 +830,26 @@ export function generateAxiosOptions({
     if (headers && isAngular) {
       value += `\n        headers: {...${getAngularHeadersExpression('headers ?? {}')}, ...options?.headers},`;
     } else if (mergesHeaders) {
-      const staticHeadersSpread = isObject(staticHeaders)
+      // Not `isObject`: an `AxiosHeaders` instance has its own toStringTag.
+      const staticHeaderNames =
+        typeof staticHeaders === 'object' && staticHeaders !== null
+          ? Object.keys(staticHeaders)
+          : undefined;
+      const staticHeadersSpread = staticHeaderNames
         ? `...${stringify(staticHeaders)}, `
         : '';
-      value += `\n        headers: {${contentTypeHeader ? `${contentTypeHeader}, ` : ''}${staticHeadersSpread}${headers ? '...headers, ' : ''}...options?.headers},`;
+      // A static Content-Type wins over the declared one. Axios merges header
+      // names in any case in key order, so a declared `Content-Type` key ahead
+      // of a static `content-type` would let the static value replace a
+      // runtime override.
+      const hasStaticContentType = staticHeaderNames?.some(
+        (name) => name.toLowerCase() === 'content-type',
+      );
+      const contentTypeSpread =
+        contentTypeHeader && !hasStaticContentType
+          ? `${contentTypeHeader}, `
+          : '';
+      value += `\n        headers: {${contentTypeSpread}${staticHeadersSpread}${headers ? '...headers, ' : ''}...options?.headers},`;
     }
   }
 
