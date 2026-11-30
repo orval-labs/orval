@@ -282,9 +282,13 @@ const getDesiredValidators = (
     });
   }
   if (verbOption.body.definition) {
+    const isForm = isFormBody(verbOption.body);
     validators.push({
-      target: isFormBody(verbOption.body) ? 'form' : 'json',
+      target: isForm ? 'form' : 'json',
       schema: `${pascalTypeName}Body`,
+      ...(!isForm &&
+        verbOption.body.isOptional &&
+        validator !== 'hono' && { optional: true }),
     });
   }
   if (
@@ -329,7 +333,11 @@ const getHonoHandlers = (
     bodyOverride,
   } of opts) {
     const currentValidator = getDesiredValidators(verbOption, validator)
-      .map((v) => `zValidator('${v.target}', ${v.schema}),\n`)
+      .map((v) =>
+        v.optional
+          ? `zValidator('${v.target}', ${v.schema}, { optional: true }),\n`
+          : `zValidator('${v.target}', ${v.schema}),\n`,
+      )
       .join('');
 
     const body = bodyOverride ?? DEFAULT_HANDLER_BODY;
@@ -762,13 +770,23 @@ export const getContext = (verbOption: GeneratorVerbOptions) => {
       .join(',\n    ')},\n },`;
   }
 
+  const headerType = verbOption.headers
+    ? `header: ${verbOption.headers.schema.name},`
+    : '';
   const queryType = verbOption.queryParams
     ? `query: ${verbOption.queryParams.schema.name},`
     : '';
-  const bodyType = verbOption.body.definition
-    ? `${isFormBody(verbOption.body) ? 'form' : 'json'}: ${verbOption.body.definition},`
+  const isForm = isFormBody(verbOption.body);
+  const bodyKey = isForm ? 'form' : 'json';
+  const isOptionalJsonBody =
+    !!verbOption.body.definition && !isForm && verbOption.body.isOptional;
+  const bodyInType = verbOption.body.definition
+    ? `${bodyKey}${isOptionalJsonBody ? '?' : ''}: ${verbOption.body.definition},`
     : '';
-  const hasIn = !!paramType || !!queryType || !!bodyType;
+  const bodyOutType = verbOption.body.definition
+    ? `${bodyKey}: ${verbOption.body.definition}${isOptionalJsonBody ? ' | undefined' : ''},`
+    : '';
+  const hasIn = !!headerType || !!paramType || !!queryType || !!bodyInType;
 
   // `getRoute` only rewrites `{param}` placeholders and sanitizes the captured
   // parameter names; the literal path text passes through unescaped. It is
@@ -780,7 +798,7 @@ export const getContext = (verbOption: GeneratorVerbOptions) => {
     getRoute(verbOption.pathRoute),
   )}'${
     hasIn
-      ? `, { in: { ${paramType}${queryType}${bodyType} }, out: { ${paramType}${queryType}${bodyType} } }`
+      ? `, { in: { ${headerType}${paramType}${queryType}${bodyInType} }, out: { ${headerType}${paramType}${queryType}${bodyOutType} } }`
       : ''
   }>`;
 };
@@ -828,6 +846,12 @@ const generateContextFile = ({
         const imports: GeneratorImport[] = [];
         if (verb.params.length > 0) {
           imports.push(...verb.params.flatMap((param) => param.imports));
+        }
+
+        if (verb.headers) {
+          imports.push({
+            name: verb.headers.schema.name,
+          });
         }
 
         if (verb.queryParams) {
