@@ -1363,6 +1363,20 @@ describe('shared runtime options', () => {
       expect(result).toEqual({ n: 1, status: 200 });
     });
 
+    it('revives a JSON error body before exposing it as error info', async () => {
+      await expect(
+        call(
+          {
+            reviver: (key: string, value: unknown) =>
+              key === 'n' ? Number(value) : value,
+            throwOnError: true,
+          },
+          '{"n":"1"}',
+          400,
+        ),
+      ).rejects.toMatchObject({ status: 400, info: { n: 1 } });
+    });
+
     it('leaves the dates of a text body alone', async () => {
       const result = await call(
         {
@@ -2062,6 +2076,27 @@ export const customFetch = async <T>(
 });
 
 describe('shared runtime type-check (#4344)', () => {
+  it('compiles with the JSON.parse context overload (#4632)', () => {
+    expect(
+      typeCheckFiles(
+        {
+          '/proj/runtime.ts': RUNTIME_TEMPLATE,
+          // Mirror the newer lib.es2026.json overload on compilers that
+          // do not include it in lib.esnext yet.
+          '/proj/json-context.d.ts': `
+interface JSON {
+  parse(
+    text: string,
+    reviver: (this: unknown, key: string, value: unknown, context: { source?: string }) => unknown,
+  ): unknown;
+}
+`,
+        },
+        ['lib.esnext.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
+      ),
+    ).toEqual([]);
+  });
+
   // A runtime without the DOM lib, such as Bun, declares `RequestInit` and
   // friends but not the `BodyInit`/`HeadersInit` globals.
   const FETCH_GLOBALS = `
