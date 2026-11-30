@@ -27,6 +27,7 @@ import {
   isFormDataContentType,
   getResponseStatusCondition,
   getSchemaOutputTypeRef,
+  getErrorResponseSchemas,
   getSchemaValueRef,
   getStatusCodeType,
   getSchemaLibrary,
@@ -553,6 +554,16 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     validatesSuccessBody({ override, response }) &&
     !mutator;
 
+  // Error bodies parsed by `runtimeValidation.errorResponses`, keyed by status.
+  const errorResponseSchemas = getValidatedErrorResponses(
+    { response, mutator, override },
+    context,
+    isValidateResponse,
+  );
+  const validatedErrorSchema = new Map(
+    errorResponseSchemas.map(({ status, name }) => [String(status), name]),
+  );
+
   const allResponses = [...response.types.success, ...response.types.errors];
   if (allResponses.length === 0) {
     allResponses.push({
@@ -596,7 +607,11 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
         (r.contentType === '' || isContentTypeJson(r.contentType))
           ? (responseArraySchema?.outputTypeRef ??
             getSchemaOutputTypeRef(responseType))
-          : rawDataType;
+          : !isSuccessEntry &&
+              validatedErrorSchema.get(r.key) === rawDataType &&
+              (r.contentType === '' || isContentTypeJson(r.contentType))
+            ? getSchemaOutputTypeRef(rawDataType)
+            : rawDataType;
 
       return {
         name,
@@ -772,6 +787,23 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       override.fetch.runtimeValidation,
     ),
   });
+  // Any other error status falls through unvalidated.
+  const errorValidationBranches = errorResponseSchemas.map(
+    ({ status, name }) =>
+      `body && res.status === ${status} ? ${emitResponseValidation({
+        schemaRef: getSchemaValueRef(name),
+        operationName,
+        strategy: override.fetch.runtimeValidation.strategy,
+        context: 'fetch-assign',
+        inputExpression: 'parsedBody',
+        standardSchema: resolveStandardSchema(
+          context.output,
+          override.fetch.runtimeValidation,
+        ),
+      })} : `,
+  );
+  const hasErrorValidation = errorValidationBranches.length > 0;
+  const errorValidationExpression = `${errorValidationBranches.join('')}parsedBody`;
   // A custom mutator issues the request itself, so it cannot benefit from the
   // generated `Schema.parse()` call. Handing it the zod schema lets it validate
   // the response on its own, but only when the user opted in and the schemas
@@ -967,7 +999,11 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     isValidateResponse
       ? parsesJsonBody(parseTimeContentTypes)
         ? `${parsedBodyBinding} parsedBody = body ? (contentType.includes('json') ? JSON.parse(body${reviver}) : body) : ${hasMixedSuccessContentTypes ? emptyMixedBodyExpression : '{}'}${convertParsedBody('parsedBody', { checkContentType: true })}
-  const data = res.ok && contentType.includes('json') ? ${responseValidationExpression} : parsedBody`
+  const data = ${
+    hasErrorValidation
+      ? `contentType.includes('json') ? (res.ok ? ${responseValidationExpression} : ${errorValidationExpression}) : parsedBody`
+      : `res.ok && contentType.includes('json') ? ${responseValidationExpression} : parsedBody`
+  }`
         : `const parsedBody = body !== null ? body : ''
   const data = parsedBody`
       : hasMixedSuccessContentTypes
@@ -1099,6 +1135,32 @@ export interface FetchResponseValidationImports {
 }
 
 /**
+ * Error responses parsed under `runtimeValidation.errorResponses`. One gate for
+ * the parse, the types and the imports, so they never disagree. Skipped where
+ * the generated parse does not run on error bodies or cannot pass.
+ */
+const getValidatedErrorResponses = (
+  {
+    response,
+    mutator,
+    override,
+  }: Pick<GeneratorVerbOptions, 'response' | 'mutator' | 'override'>,
+  context: GeneratorOptions['context'],
+  isValidateResponse: boolean,
+) =>
+  isValidateResponse &&
+  override.fetch.runtimeValidation.errorResponses &&
+  !mutator &&
+  !override.fetch.forceSuccessResponse &&
+  override.fetch.includeHttpResponseReturnType &&
+  !getIsDatesTransformEnabled(override, context) &&
+  !response.isBlob &&
+  getMixedBinaryJsonCondition({ override, response }) === undefined &&
+  parsesJsonBody(getParseTimeContentTypes({ override, response }))
+    ? getErrorResponseSchemas(response.types.errors, response.imports)
+    : [];
+
+/**
  * Resolves how a verb's response imports have to change for what
  * {@link generateRequestFunction} emits for that verb, or `undefined` when it
  * emits no Zod reference at all and the imports stay type-only.
@@ -1158,15 +1220,33 @@ export const getFetchResponseValidationImports = (
       )?.elementName;
   if (schemaImportName === undefined) return undefined;
 
+  const errorSchemaNames = new Set(
+    getValidatedErrorResponses(
+      { response, mutator, override },
+      context,
+      true,
+    ).map(({ name }) => name),
+  );
+  const includeOutputType =
+    !mutator && validatesSuccessBody({ override, response });
+
   return {
     imports: rewriteImportsForResponseValidation(
       response.imports,
       schemaImportName,
-      {
-        includeOutputType:
-          !mutator && validatesSuccessBody({ override, response }),
-      },
-    ),
+      { includeOutputType },
+    )
+      .map((imp) =>
+        errorSchemaNames.has(imp.name) ? { ...imp, values: true } : imp,
+      )
+      .concat(
+        [...errorSchemaNames]
+          .filter((name) => !(includeOutputType && name === schemaImportName))
+          .map((name) => ({
+            name: getSchemaOutputTypeRef(name),
+            zodBaseName: name,
+          })),
+      ),
     composesZod:
       !isNamedSchema ||
       (passesZodSchemaToMutator(mutator, context) &&

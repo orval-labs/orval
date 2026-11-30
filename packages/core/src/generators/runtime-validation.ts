@@ -312,6 +312,9 @@ export const normalizeRuntimeValidation = (
     ...(value.standardSchema === undefined
       ? {}
       : { standardSchema: value.standardSchema }),
+    ...(value.errorResponses === undefined
+      ? {}
+      : { errorResponses: value.errorResponses }),
   };
 };
 
@@ -410,6 +413,40 @@ export const hasSchemaImport = (
   typeName: string | undefined,
 ): boolean =>
   typeName !== undefined && imports.some((imp) => imp.name === typeName);
+
+/** An error response whose body is validated against its declared schema. */
+export interface ErrorResponseSchema {
+  status: number;
+  /** Schema type name, e.g. `Problem`. */
+  name: string;
+}
+
+/**
+ * Error responses `runtimeValidation.errorResponses` can validate: an exact
+ * status whose JSON bodies use one named schema. Ranges and `default` are left out.
+ */
+export const getErrorResponseSchemas = (
+  errors: readonly { key: string; value: string; contentType: string }[],
+  imports: readonly { name: string }[],
+): ErrorResponseSchema[] => {
+  const byStatus = new Map<number, Set<string>>();
+  for (const { key, value, contentType } of errors) {
+    if (!/^[45]\d\d$/.test(key)) continue;
+    // A response without content has no schema to parse with.
+    if (!/json/i.test(contentType)) continue;
+    const status = Number(key);
+    const names = byStatus.get(status) ?? new Set<string>();
+    names.add(value);
+    byStatus.set(status, names);
+  }
+  // Different schemas under one status cannot be told apart by status alone.
+  return [...byStatus]
+    .filter(
+      ([, names]) =>
+        names.size === 1 && hasSchemaImport(imports, [...names][0]),
+    )
+    .map(([status, names]) => ({ status, name: [...names][0] }));
+};
 
 /**
  * Maps a response type name to the identifier its Zod schema value is bound to

@@ -3716,16 +3716,35 @@ touches only the schema-declared `format: date`/`date-time` fields.
 
 ### runtimeValidation
 
-**Type:** `boolean | { strategy?: 'throw' | 'both'; standardSchema?: boolean }`
+**Type:** `boolean | { strategy?: 'throw' | 'both'; standardSchema?: boolean; errorResponses?: boolean }`
 **Default:** `false`
 
-Enable runtime validation for fetch client responses, through Zod by default. Requires `schemas: { type: 'zod' }`, `{ type: 'valibot' }` or `{ type: 'effect' }`. Valibot and Effect schemas always validate through [`standardSchema`](#standardschema): failures throw a `StandardSchemaError` with an `issues` array instead of a `ZodError`, and the Zod calls, errors and `zod.output` types below do not apply to them. When enabled, 2xx JSON responses are validated against the success schema according to the configured strategy (`Schema.parse()` for the default `throw`) before being returned. A non-2xx body is returned as parsed, without validation, so a declared error response such as a `404` with a `Problem` body resolves as its typed branch.
+Enable runtime validation for fetch client responses, through Zod by default. Requires `schemas: { type: 'zod' }`, `{ type: 'valibot' }` or `{ type: 'effect' }`. Valibot and Effect schemas always validate through [`standardSchema`](#standardschema): failures throw a `StandardSchemaError` with an `issues` array instead of a `ZodError`, and the Zod calls, errors and `zod.output` types below do not apply to them. When enabled, 2xx JSON responses are validated against the success schema according to the configured strategy (`Schema.parse()` for the default `throw`) before being returned. A non-2xx body is returned as parsed, without validation, so a declared error response such as a `404` with a `Problem` body resolves as its typed branch. [`errorResponses`](#errorresponses) validates those bodies too.
 
 This covers every client whose request function is the fetch one: `client: 'fetch'`, and `react-query`, `vue-query`, `svelte-query`, `solid-query`, `swr` and `pinia-colada` under `httpClient: 'fetch'`. Skipped for `void`/`unknown` responses, non-JSON responses and ndjson streams. Inline scalar JSON responses are validated through a generated schema.
 
 The boolean form is preserved for backward compatibility: `true` ≡ `{ strategy: 'throw' }`. With `{ strategy: 'both' }` an invalid response is first logged through `console.error('[orval] <operation> response validation failed', error)` with the raw `ZodError`, then re-thrown (rejecting the returned promise) — giving production visibility into contract drift while still failing fast.
 
 A validated response is typed with the schema's `zod.output` alias (e.g. `PetsOutput`) instead of the input-typed schema name, since that is what the parse returns at runtime — relevant when the schema transforms values through `coerce`, `useDates`, defaults or `.transform()`. Operations using a custom mutator keep the schema (input) type: the mutator issues the request itself, so the generated parse never runs there. A success response declared only with non-JSON content types is returned as the raw text, so it keeps the schema (input) type too, even when an error response is JSON.
+
+#### errorResponses
+
+**Type:** `boolean`
+**Default:** `false`
+
+Also validates error bodies. A non-2xx JSON body is parsed with the schema declared for its exact status code, so a `404` with a `Problem` body goes through `Problem.parse()` and is typed as `ProblemOutput`. A status the spec does not declare, a range such as `4XX`, `default`, an empty body, and a status whose JSON media types use different schemas are returned as parsed, without validation.
+
+A body that fails validation rejects the call with the validation error, like an invalid success body does.
+
+It applies only where the success body is validated too, with `includeHttpResponseReturnType` (the default), and only in the default `runtimeImplementationStyle: 'inline'`. It is skipped for operations with a custom mutator or a mixed binary and JSON success response, with `forceSuccessResponse` (an error status throws before parsing, which also rules out `pinia-colada`), and with `useDatesTransform` (dates are converted only in success bodies).
+
+```ts
+override: {
+  fetch: {
+    runtimeValidation: { errorResponses: true },
+  },
+}
+```
 
 #### standardSchema
 

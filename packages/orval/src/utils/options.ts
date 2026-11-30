@@ -833,6 +833,14 @@ function validateRuntimeValidation(output: NormalizedOutputOptions): void {
   }
 
   if (!key || !override[key].runtimeValidation?.enabled) return;
+  if (
+    override[key].runtimeValidation.errorResponses &&
+    (key !== 'fetch' || override.fetch.runtimeImplementationStyle === 'shared')
+  ) {
+    logger.warn(
+      `\`override.${key}.runtimeValidation.errorResponses\` is only supported by the fetch client's default \`runtimeImplementationStyle: 'inline'\`. Error bodies are returned unvalidated.`,
+    );
+  }
   if (getSchemaLibrary(output)) return;
 
   logger.warn(
