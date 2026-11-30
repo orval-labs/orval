@@ -621,7 +621,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
 
   const responseHeadersType = override.fetch.serializeResponseHeaders
     ? override.useReadonly
-      ? 'Readonly<Record<string, string>>'
+      ? 'globalThis.Readonly<Record<string, string>>'
       : 'Record<string, string>'
     : 'Headers';
   const responseTypeImplementation = override.fetch

@@ -280,7 +280,7 @@ const getResponseTypes = (
   const map = `{ ${members.join('; ')} }`;
   const headersType = override.fetch.serializeResponseHeaders
     ? override.useReadonly
-      ? 'Readonly<Record<string, string>>'
+      ? 'globalThis.Readonly<Record<string, string>>'
       : 'Record<string, string>'
     : undefined;
   const responseOf = (keys?: string[]) => {
@@ -288,7 +288,7 @@ const getResponseTypes = (
       ? `${map}, ${headersType ?? 'Headers'}, ${keys.map(statusKeyLiteral).join(' | ')}`
       : `${map}${headersType ? `, ${headersType}` : ''}`;
     const type = `ResponseOf<${args}>`;
-    return override.useReadonly ? `Readonly<${type}>` : type;
+    return override.useReadonly ? `globalThis.Readonly<${type}>` : type;
   };
 
   const successKeys = [

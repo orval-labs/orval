@@ -163,7 +163,9 @@ function getPropertyNamesRecordType(
   const record = `Partial<Record<${keyType.value}, ${valueType}>>`;
   return {
     ...keyType,
-    value: context.output.override.useReadonly ? `Readonly<${record}>` : record,
+    value: context.output.override.useReadonly
+      ? `globalThis.Readonly<${record}>`
+      : record,
   };
 }
 

@@ -4,6 +4,7 @@ import path from 'node:path';
 import type {
   OpenApiDocument,
   OpenApiSchemaObject,
+  OpenApiSchemasObject,
   OutputOptions,
 } from '@orval/core';
 import {
@@ -176,6 +177,29 @@ ${readonly ? '// @ts-expect-error The generated anyOf object alias is readonly.'
 draftDetails.note = 'other';
 `;
 
+function roundTripModel(
+  name: string,
+  schemas: OpenApiSchemasObject,
+): OpenApiDocument {
+  const content = {
+    'application/json': { schema: { $ref: `#/components/schemas/${name}` } },
+  };
+  return {
+    openapi: '3.1.0',
+    info: { title: 'Readonly models', version: '1' },
+    components: { schemas },
+    paths: {
+      '/model': {
+        post: {
+          operationId: 'saveModel',
+          requestBody: { required: true, content },
+          responses: { 200: { description: 'Saved', content } },
+        },
+      },
+    },
+  };
+}
+
 describe('readonly schema types in generated clients', () => {
   let workspace: string;
 
@@ -231,6 +255,47 @@ describe('readonly schema types in generated clients', () => {
       },
     );
   }
+
+  it.each(['inline', 'shared'] as const)(
+    'supports a component named Readonly with the %s Fetch runtime',
+    async (runtimeImplementationStyle) => {
+      await generate(
+        {
+          useReadonly: true,
+          fetch: { runtimeImplementationStyle, serializeResponseHeaders: true },
+        },
+        roundTripModel('Readonly', {
+          Readonly: {
+            type: 'object',
+            required: ['labels'],
+            properties: {
+              labels: {
+                type: 'object',
+                propertyNames: { enum: ['primary', 'other'] },
+                additionalProperties: { type: 'string' },
+              },
+            },
+          },
+        }),
+      );
+      expect(
+        await diagnostics(`
+import { saveModel, type Readonly } from './client';
+declare const model: Readonly;
+async function read() {
+  const result = await saveModel(model);
+  const label: string | undefined = result.data.labels.primary;
+  // @ts-expect-error The dictionary's named entries are readonly.
+  result.data.labels.primary = label ?? '';
+  // @ts-expect-error Response fields stay readonly.
+  result.data = model;
+  // @ts-expect-error Serialized headers are readonly.
+  result.headers['x-test'] = 'value';
+}
+`),
+      ).toEqual([]);
+    },
+  );
 
   it('regenerates the same target when toggling readonly and restores the default output', async () => {
     const override = { preserveReadonlyRequestBodies: 'preserve' } as const;
