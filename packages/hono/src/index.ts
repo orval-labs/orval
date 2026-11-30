@@ -680,6 +680,7 @@ export const generateHandlerFile = async ({
   );
 
   return reconcileHandlerFile(source, {
+    supportsOptionalJsonValidator: validator !== 'hono',
     imports: buildDesiredImports({
       verbList,
       activeVerbs,

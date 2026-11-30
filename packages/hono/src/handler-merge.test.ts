@@ -1779,6 +1779,182 @@ export const syncHandlers = factory.createHandlers(
     expect(commentBeforeArgRequired).toContain(
       "zValidator('json', SyncBody /* keep body note */ ),",
     );
+
+    const commentedEmptyObjSource = `import { createFactory } from 'hono/factory';
+import { zValidator } from '../endpoints.validator';
+import type { SyncContext } from '../endpoints.context';
+import { SyncBody } from '../endpoints.zod';
+
+const factory = createFactory();
+
+export const syncHandlers = factory.createHandlers(
+  zValidator('json', SyncBody, { /* keep body note */ }),
+  async (c: SyncContext) => c.json({}),
+);
+`;
+    const commentedEmptyObjOptional = await reconcileHandlerFile(
+      commentedEmptyObjSource,
+      {
+        imports: baseImports,
+        handlers: [
+          {
+            handlerName: 'syncHandlers',
+            validators: [
+              { target: 'json', schema: 'SyncBody', optional: true },
+            ],
+            stub: '',
+          },
+        ],
+      },
+    );
+    expect(commentedEmptyObjOptional).toContain(
+      "zValidator('json', SyncBody, { /* keep body note */ optional: true }),",
+    );
+
+    const computedOptionalSource = `import { createFactory } from 'hono/factory';
+import { zValidator } from '../endpoints.validator';
+import type { SyncContext } from '../endpoints.context';
+import { SyncBody } from '../endpoints.zod';
+
+const factory = createFactory();
+
+export const syncHandlers = factory.createHandlers(
+  zValidator('json', SyncBody, { ['optional']: true }),
+  async (c: SyncContext) => c.json({}),
+);
+`;
+    const computedOptionalRequired = await reconcileHandlerFile(
+      computedOptionalSource,
+      {
+        imports: baseImports,
+        handlers: [
+          {
+            handlerName: 'syncHandlers',
+            validators: [{ target: 'json', schema: 'SyncBody' }],
+            stub: '',
+          },
+        ],
+      },
+    );
+    expect(computedOptionalRequired).toContain("zValidator('json', SyncBody),");
+
+    const dynamicKeySource = `import { createFactory } from 'hono/factory';
+import { zValidator } from '../endpoints.validator';
+import type { SyncContext } from '../endpoints.context';
+import { SyncBody } from '../endpoints.zod';
+
+const factory = createFactory();
+
+export const syncHandlers = factory.createHandlers(
+  zValidator('json', SyncBody, { optional: true, [key]: value }),
+  async (c: SyncContext) => c.json({}),
+);
+`;
+    const dynamicKeyOptional = await reconcileHandlerFile(dynamicKeySource, {
+      imports: baseImports,
+      handlers: [
+        {
+          handlerName: 'syncHandlers',
+          validators: [{ target: 'json', schema: 'SyncBody', optional: true }],
+          stub: '',
+        },
+      ],
+    });
+    expect(dynamicKeyOptional).toContain(
+      "zValidator('json', SyncBody, { [key]: value, optional: true }),",
+    );
+
+    const dynamicKeyRequired = await reconcileHandlerFile(dynamicKeySource, {
+      imports: baseImports,
+      handlers: [
+        {
+          handlerName: 'syncHandlers',
+          validators: [{ target: 'json', schema: 'SyncBody' }],
+          stub: '',
+        },
+      ],
+    });
+    expect(dynamicKeyRequired).toContain(
+      "zValidator('json', SyncBody, { [key]: value, optional: false }),",
+    );
+
+    const nonLiteralRenameSource = `import { createFactory } from 'hono/factory';
+import { zValidator } from '../endpoints.validator';
+import type { SyncContext } from '../endpoints.context';
+import { syncBody } from '../endpoints.zod';
+
+const factory = createFactory();
+
+export const syncHandlers = factory.createHandlers(
+  zValidator('json', syncBody, hook, makeOptions(syncBody)),
+  async (c: SyncContext) => c.json({}),
+);
+`;
+    const nonLiteralRenameResult = await reconcileHandlerFile(
+      nonLiteralRenameSource,
+      {
+        imports: baseImports,
+        handlers: [
+          {
+            handlerName: 'syncHandlers',
+            validators: [
+              { target: 'json', schema: 'SyncBody', optional: true },
+            ],
+            stub: '',
+          },
+        ],
+      },
+    );
+    expect(nonLiteralRenameResult).toContain(
+      "zValidator('json', SyncBody, hook, { ...makeOptions(SyncBody), optional: true }),",
+    );
+
+    const startBoundRenameSource = `import { createFactory } from 'hono/factory';
+import { zValidator } from '../endpoints.validator';
+import type { SyncContext } from '../endpoints.context';
+import { syncBody } from '../endpoints.zod';
+
+const factory = createFactory();
+
+export const syncHandlers = factory.createHandlers(
+  zValidator('json', syncBody, hook, syncBody.options),
+  async (c: SyncContext) => c.json({}),
+);
+`;
+    const startBoundRenameResult = await reconcileHandlerFile(
+      startBoundRenameSource,
+      {
+        imports: baseImports,
+        handlers: [
+          {
+            handlerName: 'syncHandlers',
+            validators: [
+              { target: 'json', schema: 'SyncBody', optional: true },
+            ],
+            stub: '',
+          },
+        ],
+      },
+    );
+    expect(startBoundRenameResult).toContain(
+      "zValidator('json', SyncBody, hook, { ...SyncBody.options, optional: true }),",
+    );
+
+    const honoValidatorSkipped = await reconcileHandlerFile(
+      namedFourArgSource,
+      {
+        supportsOptionalJsonValidator: false,
+        imports: baseImports,
+        handlers: [
+          {
+            handlerName: 'syncHandlers',
+            validators: [{ target: 'json', schema: 'SyncBody' }],
+            stub: '',
+          },
+        ],
+      },
+    );
+    expect(honoValidatorSkipped).toBe(namedFourArgSource);
   });
 });
 

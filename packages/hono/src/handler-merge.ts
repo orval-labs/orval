@@ -735,7 +735,15 @@ const startsLine = (source: string, position: number): boolean =>
 
 export const reconcileHandlerFile = async (
   source: string,
-  desired: { imports: DesiredImports; handlers: DesiredHandler[] },
+  desired: {
+    imports: DesiredImports;
+    handlers: DesiredHandler[];
+    /**
+     * Whether the configured validator accepts Orval's `{ optional }` option
+     * for JSON request bodies (`false` for `@hono/zod-validator`).
+     */
+    supportsOptionalJsonValidator?: boolean;
+  },
 ): Promise<string> => {
   const parsed = parse(source);
   if (!parsed) return source;
@@ -954,6 +962,7 @@ export const reconcileHandlerFile = async (
       requiredSchemas,
       removedRanges,
       objectBindings,
+      desired.supportsOptionalJsonValidator ?? true,
     );
   }
 
@@ -1271,12 +1280,24 @@ const unwrapTransparent = (node: Node | undefined): Node | undefined => {
   return undefined;
 };
 
+const staticComputedKeyName = (node: Node): string | undefined =>
+  stringValue(unwrapTransparent(node));
+
 const isOptionalProperty = (
   property: ObjectExpression['properties'][number],
-): property is ObjectProperty =>
-  property.type === 'Property' &&
-  !property.computed &&
-  propertyKeyName(property.key) === 'optional';
+): property is ObjectProperty => {
+  if (property.type !== 'Property') return false;
+  const keyName = property.computed
+    ? staticComputedKeyName(property.key)
+    : propertyKeyName(property.key);
+  return keyName === 'optional';
+};
+
+const isDynamicProperty = (
+  property: ObjectExpression['properties'][number],
+): boolean =>
+  property.type === 'SpreadElement' ||
+  (property.computed && staticComputedKeyName(property.key) === undefined);
 
 const removePropertyEdits = (
   source: string,
@@ -1334,17 +1355,14 @@ const collectTopLevelObjectBindings = (program: Program): Set<string> => {
   return bindings;
 };
 
-const spreadExpressionText = (source: string, node: Node): string => {
-  const text = source.slice(node.start, node.end);
+const needsSpreadParens = (node: Node): boolean => {
+  if (node.type === 'ParenthesizedExpression') return false;
   const unwrapped = unwrapTransparent(node);
-  if (
+  return !(
     unwrapped?.type === 'Identifier' ||
     unwrapped?.type === 'MemberExpression' ||
     unwrapped?.type === 'CallExpression'
-  ) {
-    return text;
-  }
-  return `(${text})`;
+  );
 };
 
 const removeTrailingArgEdits = (
@@ -1407,9 +1425,8 @@ const reconcileValidatorOptional = (
     objectExpression: ObjectExpression,
     value: boolean,
   ) => {
-    const lastSpreadIndex = objectExpression.properties.findLastIndex(
-      (property) => property.type === 'SpreadElement',
-    );
+    const lastDynamicIndex =
+      objectExpression.properties.findLastIndex(isDynamicProperty);
     const optionalIndices: number[] = [];
     for (const [index, property] of objectExpression.properties.entries()) {
       if (isOptionalProperty(property)) {
@@ -1419,7 +1436,7 @@ const reconcileValidatorOptional = (
 
     const lastOptionalIndex = optionalIndices.at(-1);
     const keepIndex =
-      lastOptionalIndex !== undefined && lastOptionalIndex > lastSpreadIndex
+      lastOptionalIndex !== undefined && lastOptionalIndex > lastDynamicIndex
         ? lastOptionalIndex
         : -1;
     const indicesToRemove = optionalIndices.filter(
@@ -1443,11 +1460,17 @@ const reconcileValidatorOptional = (
 
     if (keepIndex !== -1) {
       const kept = objectExpression.properties[keepIndex] as ObjectProperty;
-      if (kept.value.type === 'Literal' && kept.value.value === value) {
+      if (
+        kept.kind === 'init' &&
+        !kept.method &&
+        !kept.shorthand &&
+        kept.value.type === 'Literal' &&
+        kept.value.value === value
+      ) {
         return;
       }
       pushReplace(
-        kept.shorthand
+        kept.shorthand || kept.kind !== 'init' || kept.method
           ? {
               start: kept.start,
               end: kept.end,
@@ -1464,11 +1487,24 @@ const reconcileValidatorOptional = (
 
     const lastProp = objectExpression.properties.at(-1);
     if (!lastProp) {
-      pushReplace({
-        start: objectExpression.start,
-        end: objectExpression.end,
-        text: `{ optional: ${value} }`,
-      });
+      const inner = source.slice(
+        objectExpression.start + 1,
+        objectExpression.end - 1,
+      );
+      if (inner.trim() === '') {
+        pushReplace({
+          start: objectExpression.start,
+          end: objectExpression.end,
+          text: `{ optional: ${value} }`,
+        });
+      } else {
+        const leadingSpace = /\s$/.test(inner) ? '' : ' ';
+        edits.push({
+          start: objectExpression.end - 1,
+          end: objectExpression.end - 1,
+          text: `${leadingSpace}optional: ${value} `,
+        });
+      }
     } else {
       edits.push({
         start: lastProp.end,
@@ -1483,13 +1519,28 @@ const reconcileValidatorOptional = (
     const isNullish =
       (unwrapped?.type === 'Identifier' && unwrapped.name === 'undefined') ||
       (unwrapped?.type === 'Literal' && unwrapped.value === null);
-    pushReplace({
-      start: arg.start,
-      end: arg.end,
-      text: isNullish
-        ? `{ optional: ${value} }`
-        : `{ ...${spreadExpressionText(source, arg)}, optional: ${value} }`,
-    });
+    if (isNullish) {
+      pushReplace({
+        start: arg.start,
+        end: arg.end,
+        text: `{ optional: ${value} }`,
+      });
+      return;
+    }
+
+    const wrapParens = needsSpreadParens(arg);
+    edits.push(
+      {
+        start: arg.start,
+        end: arg.start,
+        text: wrapParens ? '{ ...(' : '{ ...',
+      },
+      {
+        start: arg.end,
+        end: arg.end,
+        text: wrapParens ? `), optional: ${value} }` : `, optional: ${value} }`,
+      },
+    );
   };
 
   if (wantOptional) {
@@ -1541,10 +1592,8 @@ const reconcileValidatorOptional = (
     }
   }
 
-  const hasSpread = optArg.properties.some(
-    (property) => property.type === 'SpreadElement',
-  );
-  if (hasSpread) {
+  const hasDynamic = optArg.properties.some(isDynamicProperty);
+  if (hasDynamic) {
     setEffectiveOptional(optArg, false);
     return;
   }
@@ -1604,6 +1653,7 @@ const reconcileValidators = (
   requiredSchemas: Set<string>,
   removedRanges: [number, number][],
   objectBindings: ReadonlySet<string>,
+  supportsOptionalJsonValidator: boolean,
 ) => {
   const existing: { target: string; arg: Node; call: CallExpression }[] = [];
 
@@ -1634,7 +1684,7 @@ const reconcileValidators = (
       const edit = removeArgumentEdit(source, item.arg);
       edits.push(edit);
       removedRanges.push([edit.start, edit.end]);
-    } else if (item.target === 'json') {
+    } else if (item.target === 'json' && supportsOptionalJsonValidator) {
       reconcileValidatorOptional(
         source,
         code,
@@ -1695,7 +1745,9 @@ const removeArgumentEdit = (source: string, arg: Node): Edit => {
 
 const applyEdits = (source: string, edits: Edit[]): string => {
   let result = source;
-  for (const edit of edits.toSorted((a, b) => b.start - a.start)) {
+  for (const edit of edits.toSorted(
+    (a, b) => b.start - a.start || b.end - a.end,
+  )) {
     result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
   }
   return result;

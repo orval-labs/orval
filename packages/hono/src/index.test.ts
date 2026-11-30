@@ -287,6 +287,33 @@ export const listPetsHandlers = factory.createHandlers(
       "zValidator('json', SyncMigrationBody)",
     );
     expect(withHonoValidator).not.toContain('{ optional: true }');
+
+    // In Hono validator mode, smart reconciliation must not rewrite existing
+    // 4-arg `@hono/zod-validator` options to add Orval's `optional` flag.
+    const existingHonoFile = path.join(dir, 'syncMigrationHono.ts');
+    const existingHonoSource = `import { createFactory } from 'hono/factory';
+import { zValidator } from '@hono/zod-validator';
+import type { SyncMigrationContext } from './endpoints.context';
+import { SyncMigrationBody } from './endpoints.zod';
+
+const factory = createFactory();
+
+export const syncMigrationHandlers = factory.createHandlers(
+  zValidator('json', SyncMigrationBody, myHook, honoOpts),
+  async (c: SyncMigrationContext) => c.json({}),
+);
+`;
+    await writeFile(existingHonoFile, existingHonoSource, 'utf8');
+    const reconciledHono = await generateHandlerFile({
+      verbs: [optionalBodyVerb],
+      path: existingHonoFile,
+      header: '/* eslint-disable */\n',
+      validatorModule: '@hono/zod-validator',
+      zodModule: path.join(dir, 'endpoints.zod'),
+      contextModule: path.join(dir, 'endpoints.context'),
+      strategy: 'smart',
+    });
+    expect(reconciledHono).toBe(existingHonoSource);
   });
 
   it('does not emit { optional: true } for required JSON bodies or optional form bodies', async () => {
