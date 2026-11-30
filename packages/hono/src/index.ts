@@ -879,9 +879,11 @@ export const getContext = (verbOption: GeneratorVerbOptions) => {
 const buildContext = (
   verbOption: GeneratorVerbOptions,
   validator?: boolean | 'hono' | NormalizedMutator,
+  useReadonly = false,
 ) => {
   let paramType = '';
   if (verbOption.params.length > 0) {
+    const readonly = useReadonly ? 'readonly ' : '';
     const params = getParamsInPath(verbOption.pathRoute).map((name) => {
       const param = verbOption.params.find(
         (p) => p.name === camelPathParamName(name),
@@ -891,7 +893,7 @@ const buildContext = (
       // The key must be the same name the emitted route uses (`:name`), which
       // is the sanitized spec name — that is the key Hono's runtime exposes.
       return {
-        definition: `${getKey(sanitizePathParamName(name))}${required ? '' : '?'}:${definition}`,
+        definition: `${readonly}${getKey(sanitizePathParamName(name))}${required ? '' : '?'}:${definition}`,
       };
     });
     paramType = `param: {\n ${params
@@ -960,6 +962,7 @@ const generateContextFile = ({
   verbs,
   schemaModule,
   tsconfig,
+  useReadonly,
   useReadonlyArrays,
   validator,
 }: {
@@ -967,12 +970,15 @@ const generateContextFile = ({
   verbs: GeneratorVerbOptions[];
   schemaModule: string;
   tsconfig?: Tsconfig;
+  useReadonly?: boolean;
   useReadonlyArrays?: boolean;
   validator?: boolean | 'hono' | NormalizedMutator;
 }) => {
   let content = `import type { Context, Env } from 'hono';\n\n`;
 
-  const contexts = verbs.map((verb) => buildContext(verb, validator));
+  const contexts = verbs.map((verb) =>
+    buildContext(verb, validator, useReadonly),
+  );
 
   const imps = new Set(
     verbs
@@ -1046,6 +1052,7 @@ const generateContextFiles = (
         path,
         schemaModule: schemaModule,
         tsconfig: output.tsconfig,
+        useReadonly: output.override.useReadonly,
         useReadonlyArrays: output.override.useReadonlyArrays,
         validator: output.override.hono.validator,
       });
@@ -1059,6 +1066,7 @@ const generateContextFiles = (
     path,
     schemaModule: schemaModule,
     tsconfig: output.tsconfig,
+    useReadonly: output.override.useReadonly,
     useReadonlyArrays: output.override.useReadonlyArrays,
     validator: output.override.hono.validator,
   });

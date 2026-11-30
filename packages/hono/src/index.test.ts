@@ -2,8 +2,14 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import type { GeneratorClient, GeneratorVerbOptions } from '@orval/core';
-import { OutputClient, OutputMode } from '@orval/core';
+import {
+  type GeneratorClient,
+  type GeneratorVerbOptions,
+  type OpenApiOperationObject,
+  OutputClient,
+  OutputMode,
+  generateVerbOptions,
+} from '@orval/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -11,6 +17,7 @@ import {
   createTestGeneratorOptions,
   createTestGeneratorVerbOptions,
 } from '../../core/src/test-utils';
+import { typeCheck } from '../../core/src/test-utils/typescript';
 import {
   generateExtraFiles,
   generateHandlerFile,
@@ -816,6 +823,78 @@ describe('resolveDefaultSchemaModule', () => {
       ),
     ).toBe('/out/model');
   });
+});
+
+describe('generated Hono context', () => {
+  it.each([false, true])(
+    'types validated path parameters with useReadonly=%s',
+    async (useReadonly) => {
+      const pathRoute = '/items/{scope.id}';
+      const operation: OpenApiOperationObject = {
+        operationId: 'getItem',
+        parameters: [
+          {
+            name: 'scope.id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        responses: { 204: { description: 'Success' } },
+      };
+      const context = createTestContextSpec({
+        spec: { paths: { [pathRoute]: { get: operation } } },
+        output: { target: 'endpoints.ts', client: OutputClient.HONO },
+        override: { useReadonly },
+      });
+      const [getItem] = await generateVerbOptions({
+        verb: 'get',
+        route: '/items/${scopeId}',
+        pathRoute,
+        operation,
+        context,
+        output: context.output,
+      });
+      const files = await generateExtraFiles(
+        { getItem },
+        context.output,
+        context,
+      );
+
+      expect(
+        typeCheck(
+          {
+            'endpoints.context.ts': files.find((file) =>
+              file.path.endsWith('endpoints.context.ts'),
+            )?.content,
+            'handler.ts': `
+import { createFactory } from 'hono/factory';
+import type { GetItemContext } from './endpoints.context';
+
+export const getItemHandlers = createFactory().createHandlers((c: GetItemContext) => {
+  const params = c.req.valid('param');
+  const scopeId: string = params['scope.id'];
+  ${useReadonly ? '// @ts-expect-error Path parameters are readonly.' : ''}
+  params['scope.id'] = 'updated';
+  return c.json({ scopeId });
+});
+`,
+          },
+          {
+            tempParent: path.resolve(import.meta.dirname, '..'),
+            compilerOptions: {
+              strict: true,
+              skipLibCheck: true,
+              types: [],
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              target: 'ES2022',
+            },
+          },
+        ),
+      ).toEqual([]);
+    },
+  );
 });
 
 describe('single-quote escaping in generated route literals', () => {
