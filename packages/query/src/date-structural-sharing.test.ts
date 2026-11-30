@@ -174,6 +174,18 @@ describe('shouldUseDateStructuralSharing (#4644)', () => {
     ).toBe(false);
   });
 
+  it('skips Solid Query, which forces structuralSharing off', () => {
+    expect(
+      shouldUseDateStructuralSharing({
+        ...base,
+        adapter: createFrameworkAdapter({
+          outputClient: 'solid-query',
+          queryVersion: 5,
+        }),
+      }),
+    ).toBe(false);
+  });
+
   it('defers to a structuralSharing set in override.query.options', () => {
     expect(
       shouldUseDateStructuralSharing({
@@ -306,5 +318,14 @@ describe('date-aware structuralSharing helper runtime (#4644)', () => {
     expect(result.pages[0]).toBe(prev.pages[0]);
     expect(result.pages[1]).toBe(prev.pages[1]);
     expect(result.pages[2]).toBe(next.pages[2]);
+  });
+
+  it('returns an array with extra properties as is, like replaceEqualDeep', () => {
+    const prev = Object.assign([1], { total: 1 });
+    const next = Object.assign([1], { total: 2 });
+    const result = share(prev, next) as typeof next;
+
+    expect(result).toBe(next);
+    expect(result.total).toBe(2);
   });
 });

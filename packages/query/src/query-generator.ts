@@ -1495,7 +1495,14 @@ ${
 `;
 };
 
-export const DATE_STRUCTURAL_SHARING_HELPER_NAME = 'dateAwareStructuralSharing';
+/**
+ * The helper is a module-level `const` in every file that uses it, so it must
+ * not collide with a generated operation name. Spec-derived names go through
+ * `sanitize`, which strips `$`, so the prefix keeps them apart (the same
+ * convention as `$exactMatch`).
+ */
+export const DATE_STRUCTURAL_SHARING_HELPER_NAME =
+  '$dateAwareStructuralSharing';
 
 /**
  * Emitted once per file (see `generateQueryHeader`) when a query passes it as
@@ -1512,7 +1519,12 @@ export const DATE_STRUCTURAL_SHARING_HELPER = `const ${DATE_STRUCTURAL_SHARING_H
   if (prev instanceof Date && next instanceof Date) {
     return prev.getTime() === next.getTime() ? prev : next;
   }
-  if (Array.isArray(prev) && Array.isArray(next)) {
+  // Like TanStack's \`isPlainArray\`: an array carrying extra enumerable
+  // properties (e.g. one a \`select\` built with \`Object.assign\`) is not
+  // walked, since copying it by index would drop those properties.
+  const isPlainArray = (value: unknown): value is unknown[] =>
+    Array.isArray(value) && value.length === Object.keys(value).length;
+  if (isPlainArray(prev) && isPlainArray(next)) {
     const copy = next.map((item, index) =>
       ${DATE_STRUCTURAL_SHARING_HELPER_NAME}(prev[index], item),
     );
@@ -1551,6 +1563,10 @@ export const DATE_STRUCTURAL_SHARING_HELPER = `const ${DATE_STRUCTURAL_SHARING_H
  * `(oldData: unknown, newData: unknown) => unknown` function. A key the user
  * already set in `override.query.options` wins, and the caller's own options
  * spread after it, so either can still replace or disable it.
+ *
+ * Solid Query is excluded: its `createBaseQuery` forces
+ * `structuralSharing = false` and offers `reconcile` instead, so the option
+ * would never run.
  */
 export const shouldUseDateStructuralSharing = ({
   operationName,
@@ -1568,6 +1584,7 @@ export const shouldUseDateStructuralSharing = ({
   adapter: FrameworkAdapter;
 }) =>
   adapter.hasQueryV5 &&
+  adapter.outputClient !== OutputClient.SOLID_QUERY &&
   !!override.useDatesTransform &&
   !getStandardSchemaLibrary(context.output) &&
   !(isObject(options) && Object.hasOwn(options, 'structuralSharing')) &&
