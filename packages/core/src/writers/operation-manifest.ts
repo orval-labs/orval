@@ -290,6 +290,7 @@ const renderResponsesByStatus = (
  */
 export function getOperationManifestTypes(
   verbOptions: GeneratorVerbOptions,
+  useReadonly = false,
 ): OperationManifestTypes {
   const { params, queryParams, body, response } = verbOptions;
   const headers = verbOptions.headers ?? verbOptions.manifestHeaders;
@@ -308,7 +309,7 @@ export function getOperationManifestTypes(
   return {
     pathParams:
       params.length > 0
-        ? `{ ${params.map((param) => param.definition).join('; ')} }`
+        ? `{ ${params.map((param) => (useReadonly ? 'readonly ' : '') + param.definition).join('; ')} }`
         : 'never',
     query: queryParams?.schema.name ?? 'never',
     body: body.definition.trim() || 'never',
@@ -441,7 +442,10 @@ export function buildOperationManifest(
     );
     if (!withTypes) continue;
 
-    const operationTypes = getOperationManifestTypes(verbOptions);
+    const operationTypes = getOperationManifestTypes(
+      verbOptions,
+      output.override.useReadonly,
+    );
     if (targetDir !== undefined) {
       operationTypes.responsesByStatus = renderResponsesByStatus(
         verbOptions,

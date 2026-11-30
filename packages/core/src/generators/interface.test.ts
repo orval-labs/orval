@@ -109,6 +109,12 @@ export type TestSchema = typeof TestSchemaValue;
       },
     ];
     expect(withoutKinds(got)).toEqual(want);
+    const readonly = generateInterface({
+      name: 'TestSchema',
+      schema,
+      context: withContext({ override: { useReadonly: true } }),
+    });
+    expect(readonly).toEqual(got);
   });
 
   // With enumGenerationType: const - mimic default enum output

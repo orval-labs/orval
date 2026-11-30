@@ -105,7 +105,7 @@ const scanReachable = (schema: unknown, context: ContextSpec): SchemaFacts => {
     facts.hasDirection.readOnly ||= found.hasDirection.readOnly;
     facts.hasDirection.writeOnly ||= found.hasDirection.writeOnly;
     for (const ref of found.refs) {
-      if (getRootComponentKey(ref) !== undefined || seen.has(ref)) continue;
+      if (getComponentKey(ref) !== undefined || seen.has(ref)) continue;
       seen.add(ref);
       visit(getLocalRefTarget(ref, context));
     }
@@ -169,6 +169,19 @@ export const reachesDirection = (
     byDirection.get(direction) ?? computeReaching(context, direction);
   byDirection.set(direction, reaching);
   return reaching.has(key);
+};
+
+// Inline roots have no component key, but can also reach the component graph.
+export const schemaReachesDirection = (
+  schema: unknown,
+  context: ContextSpec,
+  direction: SchemaDirection,
+): boolean => {
+  const facts = scanReachable(schema, context);
+  return (
+    facts.hasDirection[direction] ||
+    facts.refs.some((ref) => reachesDirection(ref, context, direction))
+  );
 };
 
 // What a `$ref` points at: a component, or any other local target, which

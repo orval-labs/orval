@@ -220,6 +220,12 @@ describe('getOperationManifestEntry', () => {
 });
 
 describe('getOperationManifestTypes', () => {
+  it('emits a readonly path parameter object for manifests and fixtures on opt-in', () => {
+    expect(getOperationManifestTypes(verbOptions(), true).pathParams).toBe(
+      '{ readonly petId: string }',
+    );
+  });
+
   it('references the generated types', () => {
     const { imports, ...types } = getOperationManifestTypes(verbOptions());
 

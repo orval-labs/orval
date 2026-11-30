@@ -160,9 +160,10 @@ function getPropertyNamesRecordType(
     return undefined;
   }
 
+  const record = `Partial<Record<${keyType.value}, ${valueType}>>`;
   return {
     ...keyType,
-    value: `Partial<Record<${keyType.value}, ${valueType}>>`,
+    value: context.output.override.useReadonly ? `Readonly<${record}>` : record,
   };
 }
 
@@ -285,6 +286,7 @@ export function getObject({
   const itemOneOf = schemaItem.oneOf;
   const itemAnyOf = schemaItem.anyOf;
   const itemType = schemaItem.type as string | string[] | undefined;
+  const readonly = context.output.override.useReadonly ? 'readonly ' : '';
   const requiredAlternatives = itemAnyOf && getRequiredOnlyAnyOf(schemaItem);
 
   if ((itemAllOf || itemOneOf || itemAnyOf) && !requiredAlternatives) {
@@ -574,7 +576,8 @@ export function getObject({
           : propValue;
 
       const propertyKey = `${
-        isReadOnly && !context.output.override.suppressReadonlyModifier
+        (isReadOnly && !context.output.override.suppressReadonlyModifier) ||
+        context.output.override.useReadonly
           ? 'readonly '
           : ''
       }${getKey(
@@ -614,7 +617,7 @@ export function getObject({
               acc.dependencies.push(...recordType.dependencies);
             } else {
               const keyType = getIndexSignatureKey(schemaItem);
-              acc.value += `\n  [key: ${keyType}]: unknown;\n }`;
+              acc.value += `\n  ${readonly}[key: ${keyType}]: unknown;\n }`;
             }
           } else {
             const resolvedValue = resolveValue({
@@ -651,7 +654,7 @@ export function getObject({
               // additionalProperties value type (and its imports) is dropped
               // here, so it is intentionally not pushed. See issues #3321 / #3255.
               const keyType = getIndexSignatureKey(schemaItem);
-              acc.value += `\n  [key: ${keyType}]: unknown;\n}`;
+              acc.value += `\n  ${readonly}[key: ${keyType}]: unknown;\n}`;
             }
           }
         } else {
@@ -700,7 +703,7 @@ export function getObject({
       }
       const keyType = getIndexSignatureKey(schemaItem);
       return {
-        value: `{ [key: ${keyType}]: unknown }` + nullable,
+        value: `{ ${readonly}[key: ${keyType}]: unknown }` + nullable,
         imports: [],
         schemas: [],
         isEnum: false,
@@ -739,7 +742,8 @@ export function getObject({
     }
     const keyType = getIndexSignatureKey(schemaItem);
     return {
-      value: `{[key: ${keyType}]: ${resolvedValue.value}}` + nullable,
+      value:
+        `{${readonly}[key: ${keyType}]: ${resolvedValue.value}}` + nullable,
       imports: resolvedValue.imports,
       schemas: resolvedValue.schemas,
       isEnum: false,
@@ -787,7 +791,7 @@ export function getObject({
   // `exactOptionalPropertyTypes`, so it is ignored here. See #4429.
   if (itemType === 'object' && isClosedEmptyObjectSchema(schemaItem)) {
     return {
-      value: '{ [key: string]: never }' + nullable,
+      value: `{ ${readonly}[key: string]: never }` + nullable,
       imports: [],
       schemas: [],
       isEnum: false,
@@ -817,8 +821,9 @@ export function getObject({
   }
   return {
     value:
-      (itemType === 'object' ? `{ [key: ${keyType}]: unknown }` : 'unknown') +
-      nullable,
+      (itemType === 'object'
+        ? `{ ${readonly}[key: ${keyType}]: unknown }`
+        : 'unknown') + nullable,
     imports: [],
     schemas: [],
     isEnum: false,

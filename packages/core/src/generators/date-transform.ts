@@ -13,6 +13,7 @@ import {
   isSchemaParameter,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
+import { getReadonlyRequestBodyView } from '../schema-graph/request-projection';
 import type {
   ContextSpec,
   GetterBody,
@@ -261,7 +262,11 @@ const propertyAccessor = (parent: string, key: string): string =>
  * must still be a `Date` — without widening anything to `any`.
  */
 const mutableCast = (accessor: string): string =>
-  `(${accessor} as { -readonly [K in keyof typeof ${accessor}]: (typeof ${accessor})[K] })`;
+  // Type queries cannot follow a bracket access with a dotted property.
+  // Infer the narrowed container type for paths with quoted keys.
+  accessor.includes('[')
+    ? `(<T,>(value: T) => value as { -readonly [K in keyof T]: T[K] })(${accessor})`
+    : `(${accessor} as { -readonly [K in keyof typeof ${accessor}]: (typeof ${accessor})[K] })`;
 
 const indent = (statements: string[]): string[] =>
   statements.map((statement) => `  ${statement}`);
@@ -777,6 +782,7 @@ const buildResolvedStatements = ({
       ? mode.arrayStatements({
           items: schema.items,
           accessor,
+          writeAccessor,
           context,
           visitedRefs,
           depth,
@@ -789,6 +795,7 @@ const buildResolvedStatements = ({
       ? mode.mapStatements({
           values: mapValue,
           accessor,
+          writeAccessor,
           context: getNamedValueContext(context),
           visitedRefs,
           depth,
@@ -912,6 +919,7 @@ interface DateTransformMode {
     accessor: string,
     schema: SchemaOrRef,
     context: ContextSpec,
+    writeAccessor?: string,
   ) => string[];
   /** Traversal of an array container. */
   arrayStatements: (params: ArrayStatementsParams) => BuildResult;
@@ -981,6 +989,7 @@ interface DateTransformMode {
 interface ArrayStatementsParams {
   items: SchemaOrRef;
   accessor: string;
+  writeAccessor?: string;
   context: ContextSpec;
   visitedRefs: Set<string>;
   depth: number;
@@ -993,6 +1002,7 @@ interface MapStatementsParams {
   /** The `additionalProperties` value schema. */
   values: SchemaOrRef;
   accessor: string;
+  writeAccessor?: string;
   context: ContextSpec;
   visitedRefs: Set<string>;
   depth: number;
@@ -1103,7 +1113,9 @@ const buildInPlaceMapStatements = ({
       // `key` comes from `Object.keys`, so the read is asserted non-null for
       // `noUncheckedIndexedAccess`; the write stays unasserted.
       accessor: `${element}!`,
-      writeAccessor: element,
+      writeAccessor: context.output.override.useReadonly
+        ? `${mutableCast(accessor)}[${key}]`
+        : element,
       context,
       visitedRefs,
       depth: depth + 1,
@@ -1248,17 +1260,16 @@ const buildPropertiesStatements = ({
         nullable ||
         !writesToAccessorItself(property, context);
 
+      const writeAccessor = context.output.override.useReadonly
+        ? propertyAccessor(mutableCast(accessor), key)
+        : mode.propertyWriteAccessor(accessor, key, propertySchema);
       const inner = buildStatements({
         schema: property,
         accessor: target,
         context,
         visitedRefs,
         depth,
-        writeAccessor: mode.propertyWriteAccessor(
-          accessor,
-          key,
-          propertySchema,
-        ),
+        writeAccessor,
         mode,
         typePath:
           typePath && !presenceGuarded
@@ -1271,7 +1282,7 @@ const buildPropertiesStatements = ({
       const statements = [
         ...(inner.delegated
           ? []
-          : mode.objectPrelude(target, property, context)),
+          : mode.objectPrelude(target, property, context, writeAccessor)),
         ...inner.statements,
       ];
 
@@ -2021,6 +2032,7 @@ const isArrayShaped = (
 const buildCopyingItemsStatements = ({
   items,
   accessor,
+  writeAccessor = accessor,
   context,
   visitedRefs,
   depth,
@@ -2044,7 +2056,7 @@ const buildCopyingItemsStatements = ({
   if (inner.statements.length === 0) return inner;
   if (inner.converter && !nullable) {
     return {
-      statements: [`${accessor} = ${accessor}.map(${inner.converter});`],
+      statements: [`${writeAccessor} = ${accessor}.map(${inner.converter});`],
       cyclicRefs: inner.cyclicRefs,
     };
   }
@@ -2064,7 +2076,7 @@ const buildCopyingItemsStatements = ({
 
   return {
     statements: [
-      `${accessor} = ${accessor}.map((${element}) => {`,
+      `${writeAccessor} = ${accessor}.map((${element}) => {`,
       ...indent(body),
       '});',
     ],
@@ -2095,6 +2107,7 @@ const buildCopyingItemsStatements = ({
 const buildCopyingMapStatements = ({
   values,
   accessor,
+  writeAccessor = accessor,
   context,
   visitedRefs,
   depth,
@@ -2124,12 +2137,12 @@ const buildCopyingMapStatements = ({
       ? [`${value} = { ...${value} };`]
       : []),
     ...inner.statements,
-    `${accessor}[${key}] = ${value};`,
+    `${context.output.override.useReadonly ? mutableCast(accessor) : accessor}[${key}] = ${value};`,
   ];
 
   return {
     statements: [
-      `${accessor} = { ...${accessor} };`,
+      `${writeAccessor} = { ...${accessor} };`,
       `for (const ${key} of Object.keys(${accessor})) {`,
       ...indent(body),
       '}',
@@ -2185,9 +2198,11 @@ const requestMode: DateTransformMode = {
       ? encodeLeafStatement(read, write, encode, nullGuarded)
       : serializeLeafStatement(read, write);
   },
-  objectPrelude: (accessor, schema, context) =>
+  objectPrelude: (accessor, schema, context, writeAccessor = accessor) =>
     needsObjectCopy(schema, context)
-      ? [`${accessor} = { ...${accessor} };`]
+      ? [
+          `${context.output.override.useReadonly ? writeAccessor : accessor} = { ...${accessor} };`,
+        ]
       : [],
   arrayStatements: buildCopyingItemsStatements,
   mapStatements: buildCopyingMapStatements,
@@ -2542,7 +2557,12 @@ export const generateRequestDateSerializer = ({
   // oxlint-disable-next-line typescript/no-unnecessary-condition
   if (!body.contentType?.toLowerCase().includes('json')) return undefined;
 
-  const schema = resolveJsonBodySchema(body, context);
+  const bodyView = getReadonlyRequestBodyView(body.originalSchema, context);
+  const requestContext = bodyView.context;
+  const schema = resolveJsonBodySchema(
+    { ...body, originalSchema: bodyView.requestBody },
+    requestContext,
+  );
   if (!schema) return undefined;
 
   // Its `toJSON` may send an instant where an unmapped `Date` sends a day.
@@ -2550,7 +2570,11 @@ export const generateRequestDateSerializer = ({
   if (
     dateFormatType &&
     !dateFormatType.encode &&
-    findModelFormatType(schema, context, (config) => config === dateFormatType)
+    findModelFormatType(
+      schema,
+      requestContext,
+      (config) => config === dateFormatType,
+    )
   ) {
     logger.warn(
       getFormatTypeError(
@@ -2562,8 +2586,8 @@ export const generateRequestDateSerializer = ({
   }
 
   const bodyContext = isInlineSchema(body.originalSchema)
-    ? getUnnamedValueContext(context)
-    : context;
+    ? getUnnamedValueContext(requestContext)
+    : requestContext;
 
   const dataType = body.definition;
 
@@ -2576,11 +2600,11 @@ export const generateRequestDateSerializer = ({
   // `NonReadonly` dropped.
   const modelType = /^NonReadonly<(.+)>$/s.exec(dataType)?.[1];
   const workingType = modelType ? ` as unknown as ${modelType}` : '';
-  const isObjectShaped = needsObjectCopy(schema, context);
+  const isObjectShaped = needsObjectCopy(schema, requestContext);
   // A root that is neither object- nor array-shaped is a value the walk
   // converted, directly or through an `allOf` branch.
   const returnValue =
-    wrapValueBody && !isObjectShaped && !isArrayShaped(schema, context)
+    wrapValueBody && !isObjectShaped && !isArrayShaped(schema, requestContext)
       ? `{ toJSON: () => copy } as unknown as ${dataType}`
       : modelType
         ? `copy as unknown as ${dataType}`
@@ -2592,7 +2616,7 @@ export const generateRequestDateSerializer = ({
       operationName,
       typeNames: body.imports.map(({ name }) => name),
       helperTypes: [dataType],
-      context,
+      context: requestContext,
     },
     (mode) =>
       buildStatements({
@@ -2611,7 +2635,12 @@ export const generateRequestDateSerializer = ({
   // The root is reassigned rather than spread when the body is an array, a
   // bare date or a recursive schema: `.map` and a converter build the new
   // value themselves, and spreading any of them would be wrong.
-  const declaration = copyDeclaration(schema, context, result, workingType);
+  const declaration = copyDeclaration(
+    schema,
+    requestContext,
+    result,
+    workingType,
+  );
 
   const name = getDateHelperNames(operationName, props).serializer;
 

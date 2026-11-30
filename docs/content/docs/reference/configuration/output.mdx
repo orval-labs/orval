@@ -4381,15 +4381,29 @@ Create intermediate type aliases for `anyOf`/`oneOf`/`allOf`.
 **Type:** `Boolean`
 **Default:** `false`
 
-Suppress `readonly` modifier on properties.
+Suppress the TypeScript `readonly` modifier inferred from OpenAPI `readOnly` properties. If you enable `useReadonly`, all model properties still receive the modifier.
 
-### useReadonlyArrays
+### useReadonly
 
 **Type:** `Boolean`
 **Default:** `false`
 
-Generate readonly array and tuple types for schemas in request and response models.
-Mutable arrays are assignable to these types. This controls collection types
+Generate TypeScript models with readonly properties and index signatures, including nested models, parameter objects and Fetch response envelopes. Arrays and tuples also become readonly unless you explicitly set `useReadonlyArrays: false`.
+
+This controls what TypeScript allows callers to assign. Runtime validators and native objects such as `Date` and `Headers` keep their existing behavior. OpenAPI `readOnly` continues to control response-only fields in request bodies.
+
+```ts
+override: {
+  useReadonly: true,
+}
+```
+
+### useReadonlyArrays
+
+**Type:** `Boolean`
+**Default:** The value of `useReadonly` (defaults to `false`)
+
+Generate readonly array and tuple types for schemas in request and response models. Mutable arrays are assignable to these types. This controls collection types
 independently of OpenAPI `readOnly` properties, `suppressReadonlyModifier`, and
 `preserveReadonlyRequestBodies`. It affects TypeScript types only and does not
 freeze values at runtime.
@@ -4405,15 +4419,12 @@ override: {
 **Type:** `'strip' | 'preserve'`
 **Default:** `'strip'`
 
-Controls how Orval treats `readonly` properties when a schema is reused as a
-request body.
+Controls how Orval treats OpenAPI `readOnly` properties when a schema is reused as a request body.
 
-- `strip` (recommended): removes readonly modifiers from generated request-body
-  types via `NonReadonly<T>`. This is the safest default for most OpenAPI
-  specifications because `readOnly` properties are response-oriented.
-- `preserve`: keeps readonly modifiers on generated request-body types. Use this
-  only when your request DTOs are intentionally immutable and you want that
-  immutability reflected in the generated TypeScript types.
+- `strip` (recommended) omits response-only properties from request-body types.
+- `preserve` keeps those properties in request-body types.
+
+With `useReadonly`, properties present in the resulting request type are still readonly in TypeScript.
 
 ```ts title="orval.config.ts"
 export default defineConfig({

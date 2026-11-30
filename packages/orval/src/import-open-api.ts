@@ -5,9 +5,9 @@ import {
   generateComponentDefinition,
   generateParameterDefinition,
   generateSchemasDefinition,
+  projectReadonlyRequests,
   type ImportOpenApi,
   type InputOptions,
-  type NormalizedOutputOptions,
   type OpenApiComponentsObject,
   type OpenApiDocument,
   type WriteSpecBuilder,
@@ -73,26 +73,19 @@ export async function importOpenApi({
 }: ImportOpenApi): Promise<WriteSpecBuilder> {
   // The transformer has already been applied (pre-validation) in `resolveSpec`.
   const filteredSpec = filterSpecComponents(spec, input);
-
-  const schemas = getApiSchemas({
-    input,
-    output,
+  const context: ContextSpec = {
+    projectName,
     target,
     workspace,
     spec: filteredSpec,
-  });
-
+    output,
+  };
+  const schemas = getApiSchemas(context, input.filters);
   const api = await getApiBuilder({
     input,
     output,
     componentSchemas: schemas,
-    context: {
-      projectName,
-      target,
-      workspace,
-      spec: filteredSpec,
-      output,
-    } satisfies ContextSpec,
+    context,
   });
 
   return {
@@ -106,33 +99,17 @@ export async function importOpenApi({
   };
 }
 
-interface GetApiSchemasOptions {
-  input: InputOptions;
-  output: NormalizedOutputOptions;
-  workspace: string;
-  target: string;
-  spec: OpenApiDocument;
-}
-
-function getApiSchemas({
-  input,
-  output,
-  target,
-  workspace,
-  spec,
-}: GetApiSchemasOptions) {
-  const context: ContextSpec = {
-    target,
-    workspace,
-    spec,
-    output,
-  };
+function getApiSchemas(context: ContextSpec, filters: InputOptions['filters']) {
+  const { spec, output } = context;
+  const modelSpec = projectReadonlyRequests(context);
+  const modelContext =
+    modelSpec === spec ? context : { ...context, spec: modelSpec };
 
   const schemaDefinition = generateSchemasDefinition(
-    spec.components?.schemas,
-    context,
+    modelSpec.components?.schemas,
+    modelContext,
     output.override.components.schemas.suffix,
-    input.filters,
+    filters,
     output.override.components.schemas.prefix,
   );
 
@@ -152,8 +129,8 @@ function getApiSchemas({
   );
 
   const bodyDefinition = generateComponentDefinition(
-    spec.components?.requestBodies,
-    context,
+    modelSpec.components?.requestBodies,
+    modelContext,
     output.override.components.requestBodies.suffix,
     output.override.components.requestBodies.prefix,
   );

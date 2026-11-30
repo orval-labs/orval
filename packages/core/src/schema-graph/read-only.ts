@@ -3,7 +3,7 @@ import type {
   OpenApiNonBooleanSchemaObject,
   OpenApiSchemaObject,
 } from '../types';
-import { isObject, isSchemaNullable } from '../utils/assertion';
+import { isObject, isSchemaNullable, isString } from '../utils/assertion';
 import type { SchemaDirection } from './ref-policy';
 import { getLocalRefTarget, getRef } from './refs';
 import { ALTERNATIVE_KEYS } from './schema-keys';
@@ -15,22 +15,39 @@ import {
 
 type IsHidden = (schema: OpenApiSchemaObject | undefined) => boolean;
 
-const byFlag =
-  (direction: SchemaDirection): IsHidden =>
-  (schema) =>
-    isNonBoolean(schema) && schema[direction] === true;
+interface DirectionalReferences {
+  resolve: (ref: string) => OpenApiSchemaObject | undefined;
+  project: (ref: string) => string;
+  isProjectedEmpty: (ref: string) => boolean;
+  markProjectedEmpty: (schema: OpenApiNonBooleanSchemaObject) => void;
+}
 
 const hiddenKeys = (
   schema: OpenApiNonBooleanSchemaObject,
   isHidden: IsHidden,
-): string[] => [
-  ...Object.entries(isObject(schema.properties) ? schema.properties : {})
+  references?: DirectionalReferences,
+  seen?: Set<string>,
+): string[] => {
+  const properties = isObject(schema.properties) ? schema.properties : {};
+  const keys = Object.entries(properties)
     .filter(([, property]) => isHidden(property))
-    .map(([key]) => key),
-  ...(Array.isArray(schema.allOf) ? schema.allOf : []).flatMap((member) =>
-    isNonBoolean(member) ? hiddenKeys(member, isHidden) : [],
-  ),
-];
+    .map(([key]) => key);
+  for (const member of Array.isArray(schema.allOf) ? schema.allOf : []) {
+    if (isNonBoolean(member)) {
+      keys.push(...hiddenKeys(member, isHidden, references, seen));
+    }
+  }
+  const ref = references && getRef(schema);
+  if (references && ref && !seen?.has(ref)) {
+    seen ??= new Set<string>();
+    seen.add(ref);
+    const target = references.resolve(ref);
+    if (isNonBoolean(target)) {
+      keys.push(...hiddenKeys(target, isHidden, references, seen));
+    }
+  }
+  return keys;
+};
 
 const declaresContent = (schema: OpenApiNonBooleanSchemaObject): boolean =>
   hasProperties(schema) ||
@@ -76,18 +93,27 @@ const strip = (
   inherited: ReadonlySet<string>,
   isHidden: IsHidden,
   keepProperties = false,
+  references?: DirectionalReferences,
 ): OpenApiNonBooleanSchemaObject => {
   const schema = toCanonicalNullable(input);
-  const hidden = new Set([...inherited, ...hiddenKeys(schema, isHidden)]);
+  const hidden = new Set([
+    ...inherited,
+    ...hiddenKeys(schema, isHidden, references),
+  ]);
   // Hidden keys are also hidden from the `required` of sibling members.
   const nested = (
     member: OpenApiSchemaObject,
     shared: ReadonlySet<string> = new Set(),
   ): OpenApiSchemaObject =>
     isNonBoolean(member)
-      ? closeIfEmptied(member, strip(member, shared, isHidden, keepProperties))
+      ? closeIfEmptied(
+          member,
+          strip(member, shared, isHidden, keepProperties, references),
+        )
       : member;
   const result: OpenApiNonBooleanSchemaObject = { ...schema };
+  const ref = getRef(schema);
+  if (references && ref) result.$ref = references.project(ref);
 
   if (isObject(schema.properties)) {
     result.properties = Object.fromEntries(
@@ -103,6 +129,31 @@ const strip = (
   if (schema.additionalProperties) {
     result.additionalProperties = nested(schema.additionalProperties);
   }
+  if (references) {
+    if (schema.unevaluatedProperties) {
+      result.unevaluatedProperties = nested(schema.unevaluatedProperties);
+    }
+    if (Array.isArray(schema.prefixItems)) {
+      result.prefixItems = schema.prefixItems.map((member) => nested(member));
+    }
+    if (isObject(schema.$defs)) {
+      result.$defs = Object.fromEntries(
+        Object.entries(schema.$defs).map(([key, member]) => [
+          key,
+          nested(member),
+        ]),
+      );
+    }
+    if (schema.discriminator?.mapping) {
+      const mapping = Object.fromEntries(
+        Object.entries(schema.discriminator.mapping).map(([tag, target]) => [
+          tag,
+          isString(target) ? references.project(target) : target,
+        ]),
+      );
+      result.discriminator = { ...schema.discriminator, mapping };
+    }
+  }
   for (const key of ALTERNATIVE_KEYS) {
     const members = schema[key];
     if (Array.isArray(members)) {
@@ -113,12 +164,21 @@ const strip = (
     // A member left with nothing is dropped, as it would be an open object.
     const members = schema.allOf.map((member) =>
       isNonBoolean(member)
-        ? strip(member, hidden, isHidden, keepProperties)
+        ? strip(member, hidden, isHidden, keepProperties, references)
         : member,
     );
-    const kept = members.filter(
-      (member, index) => !isEmptied(schema.allOf?.[index], member),
-    );
+    const kept = members.filter((member, index) => {
+      if (isEmptied(schema.allOf?.[index], member)) return false;
+      const ref = getRef(member);
+      return !(
+        references &&
+        ref &&
+        (members.length > 1 || hasProperties(schema)) &&
+        isNonBoolean(member) &&
+        !declaresContent(member) &&
+        references.isProjectedEmpty(ref)
+      );
+    });
     if (kept.length > 0) result.allOf = kept;
     else delete result.allOf;
   }
@@ -133,8 +193,19 @@ const strip = (
 export const omitDirectional = (
   schema: OpenApiNonBooleanSchemaObject,
   direction: SchemaDirection,
-): OpenApiNonBooleanSchemaObject =>
-  closeIfEmptied(schema, strip(schema, new Set(), byFlag(direction)));
+  references?: DirectionalReferences,
+): OpenApiNonBooleanSchemaObject => {
+  const stripped = strip(
+    schema,
+    new Set(),
+    (property) => hasDirectionalFlag(property, direction, references?.resolve),
+    false,
+    references,
+  );
+  const closed = closeIfEmptied(schema, stripped);
+  if (closed !== stripped) references?.markProjectedEmpty(closed);
+  return closed;
+};
 
 /**
  * A schema whose `writeOnly` properties are optional, also those that reference
@@ -145,23 +216,35 @@ export const relaxWriteOnly = (
   schema: OpenApiNonBooleanSchemaObject,
   context: ContextSpec,
 ): OpenApiNonBooleanSchemaObject => {
-  const isWriteOnly: IsHidden = (property) => {
-    const seen = new Set<string>();
-    let current: unknown = property;
-    while (isObject(current)) {
-      if (current.writeOnly === true) return true;
-      // `allOf: [{ $ref }]` is how OpenAPI 3.0 adds a description to a
-      // reference, so a single member is followed like the reference itself.
-      if (Array.isArray(current.allOf) && current.allOf.length === 1) {
-        current = current.allOf[0];
-        continue;
-      }
-      const ref = getRef(current);
-      if (ref === undefined || seen.has(ref)) return false;
-      seen.add(ref);
-      current = getLocalRefTarget(ref, context);
-    }
-    return false;
-  };
+  const isWriteOnly: IsHidden = (property) =>
+    hasDirectionalFlag(property, 'writeOnly', (ref) => {
+      const target = getLocalRefTarget(ref, context);
+      return isObject(target)
+        ? (target as OpenApiNonBooleanSchemaObject)
+        : undefined;
+    });
   return strip(schema, new Set(), isWriteOnly, true);
+};
+
+const hasDirectionalFlag = (
+  property: OpenApiSchemaObject | undefined,
+  direction: SchemaDirection,
+  resolve: DirectionalReferences['resolve'] | undefined,
+): boolean => {
+  if (!resolve) return isNonBoolean(property) && property[direction] === true;
+  const seen = new Set<string>();
+  let current = property;
+  while (isNonBoolean(current)) {
+    if (current[direction] === true) return true;
+    // OpenAPI 3.0 adds annotations to a reference through a single allOf.
+    if (Array.isArray(current.allOf) && current.allOf.length === 1) {
+      current = current.allOf[0];
+      continue;
+    }
+    const ref = getRef(current);
+    if (!ref || seen.has(ref)) return false;
+    seen.add(ref);
+    current = resolve(ref);
+  }
+  return false;
 };

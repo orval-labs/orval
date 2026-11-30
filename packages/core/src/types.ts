@@ -224,7 +224,9 @@ export interface NormalizedOverrideOutput {
   useNamedParameters?: boolean;
   enumGenerationType: EnumGeneration;
   suppressReadonlyModifier?: boolean;
-  /** Emit readonly array and tuple types for schemas. @default false */
+  /** Emit readonly properties and default arrays and tuples to readonly. @default false */
+  useReadonly?: boolean;
+  /** Emit readonly array and tuple types for schemas. Defaults to `useReadonly`. */
   useReadonlyArrays?: boolean;
   /**
    * Controls how readonly properties are handled for generated request-body types.
@@ -1062,7 +1064,9 @@ export interface OverrideOutput {
   useNamedParameters?: boolean;
   enumGenerationType?: EnumGeneration;
   suppressReadonlyModifier?: boolean;
-  /** Emit readonly array and tuple types for schemas. @default false */
+  /** Emit readonly properties and default arrays and tuples to readonly. @default false */
+  useReadonly?: boolean;
+  /** Emit readonly array and tuple types for schemas. Defaults to `useReadonly`. */
   useReadonlyArrays?: boolean;
   /**
    * Controls how readonly properties are handled for generated request-body types.

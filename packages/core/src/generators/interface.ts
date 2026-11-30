@@ -75,7 +75,9 @@ export function generateInterface({
         (item) => !isBooleanJsonSchema(item) && 'const' in item,
       )
     ) {
+      // The initializer already gets literal, readonly properties from `as const`.
       const mappedScalarValue = scalar.value
+        .replaceAll(/^  readonly /gm, '  ')
         .replaceAll(';', ',')
         .replaceAll('?:', ':');
 

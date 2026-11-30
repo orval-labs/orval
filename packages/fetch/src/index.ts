@@ -573,6 +573,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     .filter((r) => r.key !== 'default')
     .map((r) => getStatusCodeType(r.key, responseKeys));
   const uniqueNonDefaultStatuses = [...new Set(nonDefaultStatuses)];
+  const readonly = override.useReadonly ? 'readonly ' : '';
   const responseDataTypes = allResponses
     .map((r) =>
       allResponses.filter((r2) => r2.key === r.key).length > 1
@@ -601,8 +602,8 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
         name,
         success: isSuccessEntry,
         value: `export type ${name} = {
-  ${isContentTypeNdJson(r.contentType) ? `stream: TypedResponse<${dataType}>` : `data: ${dataType}`}
-  status: ${
+  ${readonly}${isContentTypeNdJson(r.contentType) ? `stream: TypedResponse<${dataType}>` : `data: ${dataType}`}
+  ${readonly}status: ${
     r.key === 'default'
       ? uniqueNonDefaultStatuses.length > 0
         ? `Exclude<HTTPStatusCodes, ${uniqueNonDefaultStatuses.join(' | ')}>`
@@ -619,7 +620,9 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const hasError = responseDataTypes.some((r) => !r.success);
 
   const responseHeadersType = override.fetch.serializeResponseHeaders
-    ? 'Record<string, string>'
+    ? override.useReadonly
+      ? 'Readonly<Record<string, string>>'
+      : 'Record<string, string>'
     : 'Headers';
   const responseTypeImplementation = override.fetch
     .includeHttpResponseReturnType
@@ -631,7 +634,7 @@ ${
         .filter((r) => r.success)
         .map((r) => r.name)
         .join(' | ')}) & {
-  headers: ${responseHeadersType};
+  ${readonly}headers: ${responseHeadersType};
 }`
     : ''
 };
@@ -641,7 +644,7 @@ ${
         .filter((r) => !r.success)
         .map((r) => r.name)
         .join(' | ')}) & {
-  headers: ${responseHeadersType};
+  ${readonly}headers: ${responseHeadersType};
 }`
     : ''
 };
@@ -995,9 +998,12 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     const head = isHook
       ? `.then((value) => {\n    const res = value as ${fetchResponseType};`
       : '.then((res) => {';
+    const dataTarget = override.useReadonly
+      ? '(res as { data: typeof res.data }).data'
+      : 'res.data';
     return `${head}
     if (${successStatusCondition}) {
-      res.data = ${dateDeserializer.name}(res.data as ${response.definition.success});
+      ${dataTarget} = ${dateDeserializer.name}(res.data as ${response.definition.success});
     }
     return res;
   })`;

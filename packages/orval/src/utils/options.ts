@@ -1742,7 +1742,11 @@ export async function normalizeOptions(
         enumGenerationType:
           outputOptions.override?.enumGenerationType ??
           (outputOptions.contentMapper?.schemas ? 'union' : 'const'),
-        useReadonlyArrays: outputOptions.override?.useReadonlyArrays ?? false,
+        useReadonly: outputOptions.override?.useReadonly ?? false,
+        useReadonlyArrays:
+          outputOptions.override?.useReadonlyArrays ??
+          outputOptions.override?.useReadonly ??
+          false,
         suppressReadonlyModifier:
           outputOptions.override?.suppressReadonlyModifier ?? false,
         preserveReadonlyRequestBodies:

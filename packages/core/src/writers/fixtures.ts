@@ -96,7 +96,10 @@ export function getFixtureRoutes(
       );
       continue;
     }
-    const types = getOperationManifestTypes(verbOptions);
+    const types = getOperationManifestTypes(
+      verbOptions,
+      output.override.useReadonly,
+    );
     routes.set(route, {
       route,
       operation: entry.operationName,

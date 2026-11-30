@@ -36,6 +36,7 @@ export {
   renderModelTypeChecks,
 } from './model-type-checks';
 export { omitDirectional, relaxWriteOnly } from './read-only';
+export { projectReadonlyRequests } from './request-projection';
 export { createWarnOnceReporter, unsupportedError } from './reporter';
 export {
   carriesSiblings,

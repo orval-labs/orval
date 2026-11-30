@@ -15,6 +15,10 @@ import {
   resolveRef,
   resolveValue,
 } from '../resolvers';
+import {
+  getOriginalRequestSpec,
+  getRequestSchemaVariants,
+} from '../schema-graph/request-projection';
 import type {
   ContextSpec,
   GeneratorSchema,
@@ -52,14 +56,30 @@ export function generateSchemasDefinition(
     return [];
   }
 
-  const transformedSchemas = resolveDiscriminators(schemas, context);
+  const originalSpec = getOriginalRequestSpec(context.spec);
+  // Request variants already point to other projected components. All other
+  // JSON Pointers, including ones into an operation, still describe the source.
+  const modelContext =
+    originalSpec === context.spec
+      ? context
+      : {
+          ...context,
+          spec: {
+            ...originalSpec,
+            components: { ...originalSpec.components, schemas },
+          },
+        };
+  const transformedSchemas = resolveDiscriminators(schemas, modelContext);
 
   let generateSchemas = Object.entries(transformedSchemas);
   if (filters?.schemas) {
     const schemasFilters = filters.schemas;
     const mode = filters.mode ?? 'include';
+    const requestVariants = getRequestSchemaVariants(context.spec);
 
     generateSchemas = generateSchemas.filter(([schemaName]) => {
+      if (requestVariants && Object.hasOwn(requestVariants, schemaName))
+        return true;
       const isMatch = schemasFilters.some((filter) =>
         isString(filter) ? filter === schemaName : filter.test(schemaName),
       );
@@ -73,12 +93,20 @@ export function generateSchemasDefinition(
   // binary parts would otherwise fall back to the context-free `Blob` that
   // inline bodies avoid (#4177). Scanned once for the whole run.
   const formDataContexts = getFormDataComponentContexts(context);
+  if (originalSpec !== context.spec) {
+    for (const [name, form] of getFormDataComponentContexts({
+      ...context,
+      spec: originalSpec,
+    })) {
+      if (!formDataContexts.has(name)) formDataContexts.set(name, form);
+    }
+  }
 
   const models = generateSchemas.flatMap(([schemaName, schema]) =>
     generateSchemaDefinitions(
       schemaName,
       schema,
-      context,
+      modelContext,
       suffix,
       prefix,
       formDataContexts.get(schemaName),
@@ -101,7 +129,7 @@ export function generateSchemasDefinition(
         const factoryData = generateFactory(
           schema.schema,
           schema.name,
-          context,
+          modelContext,
         );
         if (factoryData) {
           if (context.output.factoryMethods.mode === 'single') {

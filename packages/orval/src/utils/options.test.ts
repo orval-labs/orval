@@ -5051,9 +5051,22 @@ describe('normalizeOptions', () => {
     }
   });
 
-  it.each([undefined, false, true])(
-    'normalizes useReadonlyArrays=%s',
-    async (useReadonlyArrays) => {
+  it.each([
+    [undefined, undefined, false, false],
+    [undefined, true, false, true],
+    [false, undefined, false, false],
+    [false, true, false, true],
+    [true, undefined, true, true],
+    [true, true, true, true],
+    [true, false, true, false],
+  ] as const)(
+    'normalizes useReadonly=%s and useReadonlyArrays=%s',
+    async (
+      useReadonly,
+      useReadonlyArrays,
+      expectedProperties,
+      expectedArrays,
+    ) => {
       const workspace = await createTempWorkspace();
       try {
         const normalized = await normalizeOptions(
@@ -5065,12 +5078,16 @@ describe('normalizeOptions', () => {
                 paths: {},
               },
             },
-            output: { target: 'gen.ts', override: { useReadonlyArrays } },
+            output: {
+              target: 'gen.ts',
+              override: { useReadonly, useReadonlyArrays },
+            },
           },
           workspace,
         );
+        expect(normalized.output.override.useReadonly).toBe(expectedProperties);
         expect(normalized.output.override.useReadonlyArrays).toBe(
-          useReadonlyArrays ?? false,
+          expectedArrays,
         );
       } finally {
         await rm(workspace, { recursive: true, force: true });

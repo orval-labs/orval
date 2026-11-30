@@ -187,6 +187,8 @@ export function resolveObject({
     propName,
     combined,
     projectName: context.projectName ?? context.output.target,
+    useReadonly: context.output.override.useReadonly,
+    useReadonlyArrays: context.output.override.useReadonlyArrays,
     formDataContext,
     dynamicScope: context.dynamicScope,
   });

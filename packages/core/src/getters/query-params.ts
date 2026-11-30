@@ -281,7 +281,7 @@ function getQueryParamsTypes(
       schemaParam === undefined,
     );
 
-    const key = getKey(name);
+    const key = `${context.output.override.useReadonly ? 'readonly ' : ''}${getKey(name)}`;
     // Bridge assertion: cast schema to jsDoc's expected parameter shape
     // to avoid AnyOtherAttribute spreading error type
     const schemaForDoc = schema as {

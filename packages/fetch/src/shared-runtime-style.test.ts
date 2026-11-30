@@ -905,6 +905,102 @@ describe('generateSharedRequestFunction', () => {
   });
 });
 
+describe.each(['inline', 'shared'] as const)(
+  '%s readonly Fetch envelopes',
+  (style) => {
+    it.each([false, true])(
+      'checks readonly fields with serialized headers %s',
+      (serializeResponseHeaders) => {
+        const options =
+          style === 'inline' ? makeOptions(makeContext()) : makeSharedOptions();
+        const models = `type Pet = { name: string }; type Problem = { detail: string };`;
+        const generate = (stream: boolean) => {
+          const operation = stream ? 'streamPets' : 'listPets';
+          const contentType = stream
+            ? 'application/x-ndjson'
+            : 'application/json';
+          const verbOptions = makeVerbOptions({
+            operationName: operation,
+            operationId: operation,
+            typeName: operation,
+            response: {
+              definition: { success: 'Pet', errors: stream ? '' : 'Problem' },
+              types: {
+                success: [
+                  successType({ key: '200', value: 'Pet', contentType }),
+                ],
+                errors: stream
+                  ? []
+                  : [successType({ key: '404', value: 'Problem' })],
+              },
+              contentTypes: [contentType],
+            },
+          });
+          verbOptions.override.useReadonly = true;
+          verbOptions.override.fetch.serializeResponseHeaders =
+            serializeResponseHeaders;
+          if (style === 'inline') {
+            return `${models}\nimport type { TypedResponse } from '../runtime';\n${generateRequestFunction(verbOptions, options)}`;
+          }
+          const client = generateSharedClient(verbOptions, options);
+          const imports = client.imports
+            .map(
+              ({ name, values, importPath }) =>
+                `import ${values ? '' : 'type '}{ ${name} } from '${importPath}';`,
+            )
+            .join('\n');
+          return `${models}\n${imports}\n${client.implementation}`;
+        };
+
+        expect(
+          typeCheckFiles(
+            {
+              '/proj/src/runtime.ts': RUNTIME_TEMPLATE,
+              '/proj/src/api/pets.ts': generate(false),
+              '/proj/src/api/stream.ts': generate(true),
+              '/proj/src/api/check.ts': `
+import { listPets } from './pets';
+import { streamPets } from './stream';
+async function check() {
+  const response = await listPets();
+  if (response.status === 200) {
+    const name: string = response.data.name;
+    // @ts-expect-error The data property is readonly.
+    response.data = { name };
+  } else {
+    const detail: string = response.data.detail;
+    // @ts-expect-error Error responses are readonly too.
+    response.data = { detail };
+  }
+  // @ts-expect-error The status property is readonly.
+  response.status = 200;
+  const streamed = await streamPets();
+  const pet: { name: string } = await streamed.stream.json();
+  // @ts-expect-error The stream property is readonly.
+  streamed.stream = streamed.stream;
+  // @ts-expect-error The headers property is readonly.
+  response.headers = response.headers;
+  ${
+    serializeResponseHeaders
+      ? `
+  // @ts-expect-error Serialized header values are readonly.
+  response.headers['content-type'] = 'application/json';`
+      : `
+  response.headers.set('content-type', 'application/json');`
+  }
+  return pet;
+}
+void check;
+`,
+            },
+            ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
+          ),
+        ).toEqual([]);
+      },
+    );
+  },
+);
+
 describe('shared runtime options', () => {
   const response: GeneratorVerbOptions['response'] = {
     definition: { success: 'Pet', errors: 'Problem' },
