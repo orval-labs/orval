@@ -966,23 +966,56 @@ describe('getContext and context file generation', () => {
     expect(context).toContain(
       'out: { header: SyncCustomerHeaders,json: SyncCustomerBody | undefined, }',
     );
+  });
 
-    const honoValidatorContext = getContext(
-      createTestGeneratorVerbOptions({
-        operationName: 'syncCustomer',
-        typeName: 'syncCustomer',
-        pathRoute: '/customers/{customerId}/sync',
-        body: {
-          definition: 'SyncCustomerBody',
-          contentType: 'application/json',
-          isOptional: true,
+  it('keeps JSON body required in Context when override.hono.validator is hono', async () => {
+    const contextSpec = createTestContextSpec({
+      spec: {
+        paths: {
+          '/sync': {
+            post: {
+              operationId: 'syncCustomer',
+              responses: { '200': { description: 'ok' } },
+            },
+          },
         },
-      }),
-      'hono',
+      },
+      output: {
+        target: '/project/src/endpoints.ts',
+        mode: OutputMode.SPLIT,
+        client: OutputClient.HONO,
+        override: {
+          hono: {
+            validator: 'hono',
+          },
+        },
+      },
+    });
+
+    const files = await generateExtraFiles(
+      {
+        syncCustomer: createTestGeneratorVerbOptions({
+          operationName: 'syncCustomer',
+          typeName: 'syncCustomer',
+          route: '/sync',
+          pathRoute: '/sync',
+          body: {
+            definition: 'SyncCustomerBody',
+            contentType: 'application/json',
+            isOptional: true,
+          },
+        }),
+      },
+      contextSpec.output,
+      contextSpec,
     );
 
-    expect(honoValidatorContext).toContain('in: { json: SyncCustomerBody, }');
-    expect(honoValidatorContext).toContain('out: { json: SyncCustomerBody, }');
+    const contextFile =
+      files.find((file) => file.path.endsWith('endpoints.context.ts'))
+        ?.content ?? '';
+
+    expect(contextFile).toContain('in: { json: SyncCustomerBody, }');
+    expect(contextFile).toContain('out: { json: SyncCustomerBody, }');
   });
 
   it('imports the header schema type in the generated context file', async () => {

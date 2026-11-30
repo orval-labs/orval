@@ -872,7 +872,11 @@ const generateHandlerFiles = async (
   ];
 };
 
-export const getContext = (
+export const getContext = (verbOption: GeneratorVerbOptions) => {
+  return buildContext(verbOption);
+};
+
+const buildContext = (
   verbOption: GeneratorVerbOptions,
   validator?: boolean | 'hono' | NormalizedMutator,
 ) => {
@@ -968,7 +972,7 @@ const generateContextFile = ({
 }) => {
   let content = `import type { Context, Env } from 'hono';\n\n`;
 
-  const contexts = verbs.map((verb) => getContext(verb, validator));
+  const contexts = verbs.map((verb) => buildContext(verb, validator));
 
   const imps = new Set(
     verbs
