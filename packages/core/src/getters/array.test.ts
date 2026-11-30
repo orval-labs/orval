@@ -133,6 +133,37 @@ describe('getArray', () => {
     },
   );
 
+  it.each([
+    [{}, 'readonly ["2026-01-01"]'],
+    [{ useDates: true }, 'readonly Date[]'],
+    [{ formatType: { date: { type: 'Date' } } }, 'readonly Date[]'],
+    [
+      { formatType: { date: { type: 'CalendarDay' } } },
+      'readonly CalendarDay[]',
+    ],
+  ] as const)(
+    'uses the model type for array consts with date format overrides %j',
+    (override, expected) => {
+      expect(
+        getArray({
+          schema: {
+            type: 'array',
+            items: { type: 'string', format: 'date' },
+            const: ['2026-01-01'],
+          },
+          context: createTestContextSpec({
+            output: { target: JSON.stringify(override) },
+            override: {
+              useReadonly: true,
+              useReadonlyArrays: true,
+              ...override,
+            },
+          }),
+        }).value,
+      ).toBe(expected);
+    },
+  );
+
   it('preserves existing OpenAPI readOnly handling when the option is absent', () => {
     expect(
       getArray({

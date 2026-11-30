@@ -3126,6 +3126,8 @@ export interface ScalarValue {
   value: string;
   /** Value-position initializer for objects whose properties are all constants. */
   constObjectValue?: string;
+  /** Whether a mapped property makes the model type differ from the initializer. */
+  constObjectValueHasDifferentType?: boolean;
   useTypeAlias?: boolean;
   isEnum: boolean;
   hasReadonlyProps: boolean;

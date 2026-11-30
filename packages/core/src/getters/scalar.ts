@@ -146,29 +146,45 @@ export function findCustomFormatType(
 ):
   | { format: string | undefined; config: NormalizedFormatTypeConfig }
   | undefined {
-  if (
-    !context.output.override.formatType ||
-    schemaOrRef === undefined ||
-    isBooleanJsonSchema(schemaOrRef)
-  ) {
+  if (!context.output.override.formatType) return undefined;
+  return findSchemaFormat(
+    schemaOrRef,
+    context,
+    (schema) => {
+      const config = getCustomFormatType(schema, context.output.override);
+      return config && matches(config)
+        ? { format: schema.format, config }
+        : undefined;
+    },
+    seenRefs,
+  );
+}
+
+function findSchemaFormat<T>(
+  schemaOrRef: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  context: ContextSpec,
+  match: (schema: OpenApiNonBooleanSchemaObject) => T | undefined,
+  seenRefs = new Set<string>(),
+): T | undefined {
+  if (schemaOrRef === undefined || isBooleanJsonSchema(schemaOrRef)) {
     return undefined;
   }
   if ('$ref' in schemaOrRef && typeof schemaOrRef.$ref === 'string') {
     if (seenRefs.has(schemaOrRef.$ref)) return undefined;
     seenRefs.add(schemaOrRef.$ref);
-    return findCustomFormatType(
+    return findSchemaFormat(
       resolveRef<OpenApiSchemaObject>(
         schemaOrRef as OpenApiReferenceObject,
         context,
       ).schema,
       context,
-      matches,
+      match,
       seenRefs,
     );
   }
   const schema = schemaOrRef as OpenApiNonBooleanSchemaObject;
-  const config = getCustomFormatType(schema, context.output.override);
-  if (config && matches(config)) return { format: schema.format, config };
+  const found = match(schema);
+  if (found !== undefined) return found;
   const children: unknown[] = [
     ...Object.values(schema.properties ?? {}),
     ...(Array.isArray(schema.items) ? schema.items : [schema.items]),
@@ -180,13 +196,13 @@ export function findCustomFormatType(
   ];
   for (const child of children) {
     if (child === null || typeof child !== 'object') continue;
-    const found = findCustomFormatType(
+    const childMatch = findSchemaFormat(
       child as OpenApiSchemaObject | OpenApiReferenceObject,
       context,
-      matches,
+      match,
       seenRefs,
     );
-    if (found) return found;
+    if (childMatch !== undefined) return childMatch;
   }
   return undefined;
 }
@@ -250,6 +266,30 @@ export const findModelFormatType = (
   hasZodSchemaTypes(context)
     ? undefined
     : findCustomFormatType(schemaOrRef, context, matches);
+
+/** A formatted member whose model type cannot be represented by its wire literal. */
+export const hasNonLiteralModelFormat = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  context: ContextSpec,
+): boolean => {
+  const { override } = context.output;
+  if (
+    (!override.useDates && !override.formatType) ||
+    getStandardSchemaLibrary(context.output)
+  ) {
+    return false;
+  }
+  return (
+    findSchemaFormat(schema, context, (member) =>
+      ((member.type === 'string' ||
+        (Array.isArray(member.type) && member.type.includes('string'))) &&
+        isDateFormatType(member.format, override)) ||
+      getModelFormatType(member, context) !== undefined
+        ? true
+        : undefined,
+    ) === true
+  );
+};
 
 /**
  * The `formatType` imports, picked from each entry by `pick`, that generated

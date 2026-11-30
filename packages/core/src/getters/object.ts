@@ -32,6 +32,7 @@ import { combineSchemas } from './combine';
 import { getAliasedImports, getImportAliasForRefOrValue } from './imports';
 import { getKey, getPropertyNameCollisionKeys } from './keys';
 import { getRefInfo } from './ref';
+import { hasNonLiteralModelFormat } from './scalar';
 
 interface PropertyNamesKeyType {
   value: string;
@@ -553,7 +554,11 @@ export function getObject({
         typeof schema === 'object' && schema !== null && 'const' in schema
           ? schema.const
           : undefined;
-      const hasConst = constValue !== undefined;
+      const hasMappedArrayConst =
+        context.output.override.useReadonly &&
+        Array.isArray(constValue) &&
+        hasNonLiteralModelFormat(resolvedValue.originalSchema, context);
+      const hasConst = constValue !== undefined && !hasMappedArrayConst;
       const constLiteral = hasConst
         ? toTypeLiteral(constValue, context.output.override)
         : undefined;
@@ -598,6 +603,7 @@ export function getObject({
           : ''
       }${renderedKey}`;
       if (constProperties) {
+        if (hasMappedArrayConst) acc.constObjectValueHasDifferentType = true;
         const valueKey =
           keyName === '__proto__' ? "['__proto__']" : renderedKey;
         let value = needsValueImport ? alias : toJsLiteral(constValue);
@@ -609,7 +615,7 @@ export function getObject({
           context.output.override.useReadonlyArrays === false &&
           (Array.isArray(constValue) || isObject(constValue))
         ) {
-          value += ` as ${constLiteral}`;
+          value += ` as ${constLiteral ?? toTypeLiteral(constValue, context.output.override)}`;
         }
         constProperties.push(`\n${propertyDoc}  ${valueKey}: ${value},`);
       }

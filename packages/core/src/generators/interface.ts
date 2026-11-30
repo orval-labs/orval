@@ -68,7 +68,13 @@ export function generateInterface({
     !isBooleanJsonSchema(schema)
   ) {
     if (scalar.constObjectValue !== undefined) {
-      model += `export const ${name}Value = ${scalar.constObjectValue} as const;\nexport type ${name}${genericSuffix} = typeof ${name}Value;\n`;
+      model += `export const ${name}Value = ${scalar.constObjectValue} as const;\n`;
+    }
+    if (
+      scalar.constObjectValue !== undefined &&
+      !scalar.constObjectValueHasDifferentType
+    ) {
+      model += `export type ${name}${genericSuffix} = typeof ${name}Value;\n`;
     } else {
       const blankInterfaceValue =
         scalar.value === 'unknown' ? '{}' : scalar.value;

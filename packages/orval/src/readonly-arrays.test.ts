@@ -983,6 +983,116 @@ void save;
     expect(arrival.toISOString()).toBe('2026-03-05T21:37:00.000Z');
   });
 
+  it.each([true, false])(
+    'types constant date arrays and preserves the wire export with useReadonlyArrays=%s',
+    async (useReadonlyArrays) => {
+      const date = '2026-01-01';
+      const dates = {
+        type: 'array',
+        items: { $ref: '#/components/schemas/Day' },
+        const: [date],
+      } as const;
+      const dateSpec: OpenApiDocument = {
+        openapi: '3.1.0',
+        info: { title: 'Constant date arrays', version: '1' },
+        paths: {
+          '/dates': {
+            get: {
+              operationId: 'getDates',
+              responses: {
+                200: {
+                  description: 'Dates',
+                  content: { 'application/json': { schema: dates } },
+                },
+              },
+            },
+          },
+          '/schedule': {
+            get: {
+              operationId: 'getSchedule',
+              responses: {
+                200: {
+                  description: 'Schedule',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Schedule' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Day: { type: 'string', format: 'date' },
+            Schedule: {
+              type: 'object',
+              required: ['dates', 'labels'],
+              properties: {
+                dates,
+                labels: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  const: ['holiday'],
+                },
+              },
+            },
+          },
+        },
+      };
+      await generate(
+        { useReadonly: true, useReadonlyArrays, useDatesTransform: true },
+        dateSpec,
+      );
+      const readonly = useReadonlyArrays ? 'readonly ' : '';
+      expect(
+        await diagnostics(`
+import { getDates, getSchedule, ScheduleValue } from './client';
+const wireDates: ${readonly}['${date}'] = ScheduleValue.dates;
+async function read() {
+  const { data: dates } = await getDates();
+  const { data: schedule } = await getSchedule();
+  const rootDate: Date | undefined = dates[0];
+  const propertyDate: Date | undefined = schedule.dates[0];
+  const labels: ${readonly}['holiday'] = schedule.labels;
+  ${useReadonlyArrays ? '// @ts-expect-error Readonly arrays must not expose mutable methods.' : ''}
+  dates.push(new Date());
+  return [rootDate, propertyDate, labels, wireDates];
+}
+void read;
+`),
+      ).toEqual([]);
+
+      const client = (await import(
+        /* @vite-ignore */ path.join(workspace, 'client.ts')
+      )) as {
+        getDates: () => Promise<{ data: readonly Date[] }>;
+        getSchedule: () => Promise<{
+          data: { dates: readonly Date[]; labels: readonly ['holiday'] };
+        }>;
+        ScheduleValue: {
+          dates: readonly string[];
+          labels: readonly ['holiday'];
+        };
+      };
+      const wireSchedule = { dates: [date], labels: ['holiday'] };
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValueOnce(Response.json([date]))
+          .mockResolvedValueOnce(Response.json(wireSchedule)),
+      );
+      expect(client.ScheduleValue).toEqual(wireSchedule);
+      expect((await client.getDates()).data).toEqual([new Date(date)]);
+      expect((await client.getSchedule()).data).toEqual({
+        dates: [new Date(date)],
+        labels: ['holiday'],
+      });
+    },
+  );
+
   it('serializes deeply frozen request data without mutating it', async () => {
     await generate({ useReadonlyArrays: true });
     const client = (await import(

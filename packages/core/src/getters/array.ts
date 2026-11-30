@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import { compareVersions, toObjectSchema, toTypeLiteral } from '../utils';
 import type { FormDataContext } from './object';
+import { hasNonLiteralModelFormat } from './scalar';
 
 interface GetArrayOptions {
   schema: OpenApiSchemaObject;
@@ -43,7 +44,11 @@ export function getArray({
     // oxlint-disable-next-line typescript/no-unnecessary-condition
     context.output.override.components.schemas.itemSuffix ?? '';
   const useReadonlyArrays = context.output.override.useReadonlyArrays ?? false;
-  if (context.output.override.useReadonly && Array.isArray(schema.const)) {
+  if (
+    context.output.override.useReadonly &&
+    Array.isArray(schema.const) &&
+    !hasNonLiteralModelFormat(schema, context)
+  ) {
     return {
       value: toTypeLiteral(schema.const, context.output.override),
       imports: [],
