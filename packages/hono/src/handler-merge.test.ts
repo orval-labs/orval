@@ -1993,4 +1993,93 @@ export const createPetHandlers = factory.createHandlers(
     );
     expect(result).toContain("zValidator('response', ListPetsResponse),");
   });
+
+  it('preserves named FunctionExpression handlers under full and avoids imported factory bindings when allocating a new factory', async () => {
+    const namedFnSource = `import { createFactory } from 'hono/factory';
+import type { ListPetsContext } from '../endpoints.context';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  authenticate(),
+  async function endpoint(c: ListPetsContext) {
+    return c.json({ name: endpoint.name });
+  },
+);
+`;
+
+    const namedFnResult = await reconcileHandlerFile(namedFnSource, {
+      imports: {
+        factory: factoryImport,
+        validator: { names: ['zValidator'], module: '../endpoints.validator' },
+        context: { names: ['ListPetsContext'], module: '../endpoints.context' },
+        zod: { names: ['ListPetsResponse'], module: '../endpoints.zod' },
+      },
+      handlers: [
+        {
+          handlerName: 'listPetsHandlers',
+          strategy: 'full',
+          contextTypeName: 'ListPetsContext',
+          validators: [{ target: 'response', schema: 'ListPetsResponse' }],
+          renderFullCall: ({
+            body,
+            paramName,
+            rawHandler,
+            zValidatorName,
+            callee,
+          }) =>
+            rawHandler
+              ? `${callee}(\n${zValidatorName}('response', ListPetsResponse),\n${rawHandler},\n)`
+              : `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync (${paramName}: ListPetsContext) => {${body}},\n)`,
+          stub: '',
+        },
+      ],
+    });
+
+    expect(namedFnResult).not.toContain('authenticate(),');
+    expect(namedFnResult).toContain(
+      'async function endpoint(c: ListPetsContext) {',
+    );
+    expect(namedFnResult).toContain('endpoint.name');
+
+    const importedFactorySource = `import { factory, buildHandlers } from './custom';
+
+export const createPetsHandlers = buildHandlers(factory);
+`;
+    const importedFactoryResult = await reconcileHandlerFile(
+      importedFactorySource,
+      {
+        imports: {
+          factory: factoryImport,
+          context: {
+            names: ['ListPetsContext', 'CreatePetsContext'],
+            module: '../endpoints.context',
+          },
+        },
+        handlers: [
+          {
+            handlerName: 'createPetsHandlers',
+            strategy: 'skip',
+            validators: [],
+            stub: '',
+          },
+          {
+            handlerName: 'listPetsHandlers',
+            strategy: 'smart',
+            validators: [],
+            renderStub: (_zValidatorName, callee) =>
+              `\nexport const listPetsHandlers = ${callee}(\nasync (c: ListPetsContext) => {\n\n  },\n);`,
+            stub: '',
+          },
+        ],
+      },
+    );
+
+    expect(importedFactoryResult).toContain(
+      'const orvalFactory = createFactory();',
+    );
+    expect(importedFactoryResult).toContain(
+      'export const listPetsHandlers = orvalFactory.createHandlers(',
+    );
+  });
 });

@@ -193,10 +193,13 @@ const classifyTerminalHandler = (
     lastArg.type === 'ArrowFunctionExpression' ||
     lastArg.type === 'FunctionExpression'
   ) {
+    const isNamedFunctionExpression =
+      lastArg.type === 'FunctionExpression' && lastArg.id !== null;
     const firstParam = lastArg.params.at(0);
     const isPlainParams =
-      lastArg.params.length === 0 ||
-      (lastArg.params.length === 1 && firstParam?.type === 'Identifier');
+      !isNamedFunctionExpression &&
+      (lastArg.params.length === 0 ||
+        (lastArg.params.length === 1 && firstParam?.type === 'Identifier'));
 
     if (isPlainParams && lastArg.body) {
       const paramName =
@@ -606,7 +609,13 @@ const resolveFactoryBinding = (
     }
   }
 
-  const factoryVar = pickFreeIdentifier('factory', existingNames);
+  const reservedNames = new Set(existingNames);
+  for (const declaration of importDeclarations) {
+    for (const specifier of declaration.specifiers) {
+      reservedNames.add(specifier.local.name);
+    }
+  }
+  const factoryVar = pickFreeIdentifier('factory', reservedNames);
   return {
     callee: `${factoryVar}.createHandlers`,
     declaration: `const ${factoryVar} = ${createFactoryName}();`,
