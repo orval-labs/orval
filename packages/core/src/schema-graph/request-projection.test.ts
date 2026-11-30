@@ -13,6 +13,7 @@ import {
   OutputClient,
 } from '../types';
 import { createSchemaOutputPlan } from '../writers/schema-output-plan';
+import { getSourceAllOfIndex } from './read-only';
 import { getComponentSchema, getRef } from './refs';
 import { projectReadonlyRequests } from './request-projection';
 import { isNonBoolean } from './schema-type';
@@ -352,6 +353,82 @@ describe('readonly request schema projection', () => {
       'export type UpdateRequest = {\n  readonly name: string;\n};\n',
     );
   });
+
+  it.each(['oneOf', 'anyOf'] as const)(
+    'keeps writable %s siblings when an allOf reference is emptied',
+    (keyword) => {
+      const base = { $ref: '#/components/schemas/Base' };
+      const alternatives = {
+        description: 'Select a name or a code.',
+        [keyword]: [
+          { $ref: '#/components/schemas/Name' },
+          { $ref: '#/components/schemas/Code' },
+        ],
+      };
+      const writable: OpenApiNonBooleanSchemaObject = {
+        type: 'object',
+        required: ['scope'],
+        properties: { scope: { type: 'string' } },
+      };
+      const context = createTestContextSpec({
+        override: { useReadonly: true },
+        spec: {
+          components: {
+            schemas: {
+              Base: {
+                type: 'object',
+                required: ['id'],
+                properties: { id: { type: 'string' } },
+              },
+              Name: {
+                type: 'object',
+                required: ['name'],
+                properties: { name: { type: 'string' } },
+              },
+              Code: {
+                type: 'object',
+                required: ['code'],
+                properties: { code: { type: 'number' } },
+              },
+              Node: {
+                allOf: [
+                  { ...base, description: 'Server fields.' },
+                  { ...base, ...alternatives },
+                  { ...base, ...writable },
+                  {
+                    type: 'object',
+                    required: ['id'],
+                    properties: { id: { type: 'string', readOnly: true } },
+                  },
+                ],
+              },
+            },
+          },
+          paths: { '/node': { post: { requestBody: body, responses: {} } } },
+        },
+      });
+      const projected = projectReadonlyRequests(context);
+      const schemas = projected.components?.schemas;
+      const request = schemas?.NodeRequest;
+      expect(request).toEqual({ allOf: [alternatives, writable] });
+      if (!isNonBoolean(request) || !request.allOf)
+        throw new Error('Expected request allOf');
+      expect(getSourceAllOfIndex(request.allOf[0], 0)).toBe(1);
+
+      const models = generateSchemasDefinition(
+        schemas,
+        { ...context, spec: projected },
+        '',
+      );
+      const requestModel = models.find(({ name }) => name === 'NodeRequest');
+      expect(requestModel?.model).toContain('Name | Code');
+      expect(requestModel?.model).toContain('readonly scope: string;');
+      expect(requestModel?.imports.map(({ name }) => name)).toEqual([
+        'Name',
+        'Code',
+      ]);
+    },
+  );
 
   it('specializes a referenced allOf base only for the keys an overlay omits', () => {
     const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });

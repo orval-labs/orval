@@ -8,6 +8,7 @@ import type { SchemaDirection } from './ref-policy';
 import { getLocalRefTarget, getRef } from './refs';
 import { ALTERNATIVE_KEYS, COMPOSITION_KEYS } from './schema-keys';
 import {
+  getCompositionKeys,
   hasProperties,
   isNonBoolean,
   toCanonicalNullable,
@@ -150,6 +151,12 @@ export const getRequestReferenceOmissions = (
 const declaresContent = (schema: OpenApiNonBooleanSchemaObject): boolean =>
   hasProperties(schema) ||
   (Array.isArray(schema.allOf) && schema.allOf.length > 0);
+
+const hasWritableSiblings = (schema: OpenApiNonBooleanSchemaObject): boolean =>
+  hasProperties(schema) ||
+  getCompositionKeys(schema).length > 0 ||
+  (Array.isArray(schema.required) && schema.required.length > 0) ||
+  !!(schema.additionalProperties ?? schema.unevaluatedProperties);
 
 const isEmptied = (
   before: OpenApiSchemaObject | undefined,
@@ -368,14 +375,18 @@ const strip = (
     const kept = members.filter((member, index) => {
       if (isEmptied(schema.allOf?.[index], member)) return false;
       const ref = getRef(member);
-      return !(
+      if (
         references &&
         ref &&
-        (members.length > 1 || hasProperties(schema)) &&
         isNonBoolean(member) &&
-        !declaresContent(member) &&
         references.isProjectedEmpty(ref)
-      );
+      ) {
+        if (!hasWritableSiblings(member))
+          return members.length === 1 && !hasProperties(schema);
+        // Resolve the surviving siblings as an inline schema.
+        delete member.$ref;
+      }
+      return true;
     });
     if (references && kept.length > 0 && kept.length < members.length) {
       for (const [index, member] of members.entries()) {
