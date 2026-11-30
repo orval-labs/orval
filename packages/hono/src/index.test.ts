@@ -148,6 +148,28 @@ export const listPetsHandlers = factory.createHandlers(
     );
   });
 
+  it('full: preserves a named FunctionExpression while normalizing an aliased context type', async () => {
+    const namedFnHandler = `import { createFactory } from 'hono/factory';
+import type { ListPetsContext as Ctx } from './endpoints.context';
+
+const factory = createFactory();
+
+export const listPetsHandlers = factory.createHandlers(
+  authenticate(),
+  async function endpoint(c: Ctx) {
+    return c.json({ name: endpoint.name });
+  },
+);
+`;
+    const file = await writeHandler(namedFnHandler);
+    const result = await generateHandlerFile(args(file, 'full'));
+
+    expect(result).not.toContain('authenticate(),');
+    expect(result).not.toContain('Ctx');
+    expect(result).toContain('async function endpoint(c: ListPetsContext) {');
+    expect(result).toContain('endpoint.name');
+  });
+
   it('full: preserves an unparseable file instead of regenerating with empty bodies', async () => {
     // Body extraction returns `undefined` (not an empty map) when the file
     // can't be parsed. Full mode must fall back to leaving the file untouched

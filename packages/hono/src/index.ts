@@ -310,6 +310,7 @@ const renderCreateHandlersCall = ({
   zValidatorName = 'zValidator',
   callee = 'factory.createHandlers',
   paramName = 'c',
+  functionName,
 }: {
   contextTypeName: string;
   validators: DesiredValidator[];
@@ -318,6 +319,7 @@ const renderCreateHandlersCall = ({
   zValidatorName?: string;
   callee?: string;
   paramName?: string;
+  functionName?: string;
 }) => {
   const currentValidator = validators
     .map((v) => `${zValidatorName}('${v.target}', ${v.schema}),\n`)
@@ -325,7 +327,9 @@ const renderCreateHandlersCall = ({
 
   const trailingHandler =
     rawHandler ??
-    `async (${paramName}: ${contextTypeName}) => {${body ?? DEFAULT_HANDLER_BODY}}`;
+    (functionName
+      ? `async function ${functionName}(${paramName}: ${contextTypeName}) {${body ?? DEFAULT_HANDLER_BODY}}`
+      : `async (${paramName}: ${contextTypeName}) => {${body ?? DEFAULT_HANDLER_BODY}}`);
 
   return `${callee}(\n${currentValidator}${trailingHandler},\n)`;
 };
@@ -342,6 +346,7 @@ const getHonoHandlers = (
      */
     bodyOverride?: string;
     paramNameOverride?: string;
+    functionNameOverride?: string;
     rawHandlerOverride?: string;
   }[]
 ): [
@@ -360,6 +365,7 @@ const getHonoHandlers = (
     validator,
     bodyOverride,
     paramNameOverride,
+    functionNameOverride,
     rawHandlerOverride,
   } of opts) {
     const validators = getDesiredValidators(verbOption, validator);
@@ -369,6 +375,7 @@ const getHonoHandlers = (
       body: bodyOverride ?? DEFAULT_HANDLER_BODY,
       rawHandler: rawHandlerOverride,
       paramName: paramNameOverride,
+      functionName: functionNameOverride,
     });
 
     code += `\nexport const ${handlerName} = ${call};`;
@@ -522,6 +529,7 @@ const generateFreshHandlerFile = ({
         validator,
         bodyOverride: entry?.body,
         paramNameOverride: entry?.paramName,
+        functionNameOverride: entry?.functionName,
         rawHandlerOverride: entry?.rawHandler,
       };
     }),
@@ -686,7 +694,14 @@ export const generateHandlerFile = async ({
         contextTypeName,
         renderFullCall:
           verbStrategy === 'full'
-            ? ({ body, paramName, rawHandler, zValidatorName, callee }) =>
+            ? ({
+                body,
+                paramName,
+                functionName,
+                rawHandler,
+                zValidatorName,
+                callee,
+              }) =>
                 renderCreateHandlersCall({
                   contextTypeName,
                   validators,
@@ -695,6 +710,7 @@ export const generateHandlerFile = async ({
                   zValidatorName,
                   callee,
                   paramName,
+                  functionName,
                 })
             : undefined,
         renderStub: (zValidatorName: string, callee: string) =>

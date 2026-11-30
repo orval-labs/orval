@@ -44,6 +44,7 @@ export interface DesiredValidator {
 export interface FullCallRenderOptions {
   body?: string;
   paramName?: string;
+  functionName?: string;
   rawHandler?: string;
   zValidatorName: string;
   callee: string;
@@ -154,6 +155,7 @@ type TerminalHandler =
   | {
       kind: 'plain-fn';
       paramName: string;
+      functionName?: string;
       bodyRange: [number, number];
       isExpressionBody: boolean;
       preserveRange: [number, number];
@@ -193,21 +195,23 @@ const classifyTerminalHandler = (
     lastArg.type === 'ArrowFunctionExpression' ||
     lastArg.type === 'FunctionExpression'
   ) {
-    const isNamedFunctionExpression =
-      lastArg.type === 'FunctionExpression' && lastArg.id !== null;
     const firstParam = lastArg.params.at(0);
     const isPlainParams =
-      !isNamedFunctionExpression &&
-      (lastArg.params.length === 0 ||
-        (lastArg.params.length === 1 && firstParam?.type === 'Identifier'));
+      lastArg.params.length === 0 ||
+      (lastArg.params.length === 1 && firstParam?.type === 'Identifier');
 
     if (isPlainParams && lastArg.body) {
       const paramName =
         firstParam?.type === 'Identifier' ? firstParam.name : 'c';
+      const functionName =
+        lastArg.type === 'FunctionExpression' && lastArg.id
+          ? lastArg.id.name
+          : undefined;
       const isBlockBody = lastArg.body.type === 'BlockStatement';
       return {
         kind: 'plain-fn',
         paramName,
+        functionName,
         bodyRange: isBlockBody
           ? [lastArg.body.start + 1, lastArg.body.end - 1]
           : [lastArg.body.start, lastArg.body.end],
@@ -1150,6 +1154,7 @@ export const reconcileHandlerFile = async (
                   replacement.terminal.bodyRange[1],
                 ),
             paramName: replacement.terminal.paramName,
+            functionName: replacement.terminal.functionName,
             zValidatorName,
             callee: replacement.calleeText,
           })
@@ -1333,6 +1338,7 @@ const applyEdits = (source: string, edits: Edit[]): string => {
 export interface ExtractedHandlerBody {
   body?: string;
   paramName?: string;
+  functionName?: string;
   rawHandler?: string;
 }
 
@@ -1351,6 +1357,7 @@ export const extractHandlerEntries = async (
       entries.set(name, {
         body: terminal.isExpressionBody ? `\n  return ${raw};\n` : raw,
         paramName: terminal.paramName,
+        functionName: terminal.functionName,
       });
     } else if (terminal.isInlineFunction) {
       entries.set(name, {

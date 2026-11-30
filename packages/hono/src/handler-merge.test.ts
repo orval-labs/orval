@@ -1613,13 +1613,16 @@ async function loadPets() {
           renderFullCall: ({
             body,
             paramName,
+            functionName,
             rawHandler,
             zValidatorName,
             callee,
           }) =>
             rawHandler
               ? `${callee}(\n${zValidatorName}('response', ListPetsResponse),\n${rawHandler},\n)`
-              : `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync (${paramName}: ListPetsContext) => {${body}},\n)`,
+              : functionName
+                ? `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync function ${functionName}(${paramName}: ListPetsContext) {${body}},\n)`
+                : `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync (${paramName}: ListPetsContext) => {${body}},\n)`,
           stub: '',
         },
         {
@@ -1763,13 +1766,16 @@ export const createPetsHandlers = factory.createHandlers(
           renderFullCall: ({
             body,
             paramName,
+            functionName,
             rawHandler,
             zValidatorName,
             callee,
           }) =>
             rawHandler
               ? `${callee}(\n${zValidatorName}('response', ListPetsResponse),\n${rawHandler},\n)`
-              : `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync (${paramName}: ListPetsContext) => {${body}},\n)`,
+              : functionName
+                ? `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync function ${functionName}(${paramName}: ListPetsContext) {${body}},\n)`
+                : `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync (${paramName}: ListPetsContext) => {${body}},\n)`,
           stub: '',
         },
         {
@@ -2024,13 +2030,16 @@ export const listPetsHandlers = factory.createHandlers(
           renderFullCall: ({
             body,
             paramName,
+            functionName,
             rawHandler,
             zValidatorName,
             callee,
           }) =>
             rawHandler
               ? `${callee}(\n${zValidatorName}('response', ListPetsResponse),\n${rawHandler},\n)`
-              : `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync (${paramName}: ListPetsContext) => {${body}},\n)`,
+              : functionName
+                ? `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync function ${functionName}(${paramName}: ListPetsContext) {${body}},\n)`
+                : `${callee}(\n${zValidatorName}('response', ListPetsResponse),\nasync (${paramName}: ListPetsContext) => {${body}},\n)`,
           stub: '',
         },
       ],
