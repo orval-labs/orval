@@ -655,6 +655,7 @@ export const reconcileHandlerFile = async (
       'zValidator')
     : 'zValidator';
 
+  const objectBindings = collectTopLevelObjectBindings(program);
   const requiredSchemas = new Set<string>();
   const removedValidatorRanges: [number, number][] = [];
   for (const desiredHandler of desired.handlers) {
@@ -671,6 +672,7 @@ export const reconcileHandlerFile = async (
         zValidatorName,
         requiredSchemas,
         removedValidatorRanges,
+        objectBindings,
       );
     }
   }
@@ -888,6 +890,57 @@ const removePropertyEdits = (
   return [{ start: property.start, end: nextProp.start, text: '' }];
 };
 
+const collectTopLevelObjectBindings = (program: Program): Set<string> => {
+  const bindings = new Set<string>();
+  for (const statement of program.body) {
+    const declaration =
+      statement.type === 'ExportNamedDeclaration'
+        ? statement.declaration
+        : statement;
+    if (declaration?.type !== 'VariableDeclaration') continue;
+    for (const declarator of declaration.declarations) {
+      if (declarator.id.type !== 'Identifier' || !declarator.init) continue;
+      if (unwrapTransparent(declarator.init)?.type === 'ObjectExpression') {
+        bindings.add(declarator.id.name);
+      }
+    }
+  }
+  return bindings;
+};
+
+const spreadExpressionText = (source: string, node: Node): string => {
+  const text = source.slice(node.start, node.end);
+  const unwrapped = unwrapTransparent(node);
+  if (
+    unwrapped?.type === 'Identifier' ||
+    unwrapped?.type === 'MemberExpression' ||
+    unwrapped?.type === 'CallExpression'
+  ) {
+    return text;
+  }
+  return `(${text})`;
+};
+
+const removeTrailingArgEdits = (
+  source: string,
+  code: string,
+  prevArg: Node,
+  firstRemovedArg: Node,
+  lastRemovedArg: Node,
+): Edit[] => {
+  const commaIdx = code.lastIndexOf(',', firstRemovedArg.start);
+  if (
+    commaIdx >= prevArg.end &&
+    source.slice(commaIdx + 1, firstRemovedArg.start).trim() !== ''
+  ) {
+    return [
+      { start: commaIdx, end: commaIdx + 1, text: '' },
+      { start: firstRemovedArg.start, end: lastRemovedArg.end, text: '' },
+    ];
+  }
+  return [{ start: prevArg.end, end: lastRemovedArg.end, text: '' }];
+};
+
 const reconcileValidatorOptional = (
   source: string,
   code: string,
@@ -895,12 +948,17 @@ const reconcileValidatorOptional = (
   wantOptional: boolean,
   edits: Edit[],
   removedRanges: [number, number][],
+  objectBindings: ReadonlySet<string>,
 ) => {
   const args = validator.arguments;
   if (args.length < 2) return;
 
   const unwrapped2 = unwrapTransparent(args[2]);
   const unwrapped3 = unwrapTransparent(args[3]);
+  const isNamedOptionsArg2 =
+    args.length === 3 &&
+    unwrapped2?.type === 'Identifier' &&
+    objectBindings.has(unwrapped2.name);
   const optIndex =
     unwrapped2?.type === 'ObjectExpression'
       ? 2
@@ -994,9 +1052,33 @@ const reconcileValidatorOptional = (
     }
   };
 
+  const wrapNonLiteralOptionsArg = (arg: Node, value: boolean) => {
+    const unwrapped = unwrapTransparent(arg);
+    const isNullish =
+      (unwrapped?.type === 'Identifier' && unwrapped.name === 'undefined') ||
+      (unwrapped?.type === 'Literal' && unwrapped.value === null);
+    pushReplace({
+      start: arg.start,
+      end: arg.end,
+      text: isNullish
+        ? `{ optional: ${value} }`
+        : `{ ...${spreadExpressionText(source, arg)}, optional: ${value} }`,
+    });
+  };
+
   if (wantOptional) {
     if (optArg) {
       setEffectiveOptional(optArg, true);
+      return;
+    }
+
+    if (isNamedOptionsArg2) {
+      wrapNonLiteralOptionsArg(args[2], true);
+      return;
+    }
+
+    if (args.length >= 4) {
+      wrapNonLiteralOptionsArg(args[3], true);
       return;
     }
 
@@ -1013,14 +1095,25 @@ const reconcileValidatorOptional = (
     return;
   }
 
-  if (!optArg) return;
+  if (!optArg) {
+    if (isNamedOptionsArg2) {
+      wrapNonLiteralOptionsArg(args[2], false);
+    } else if (args.length >= 4) {
+      const isUndefinedArg3 =
+        unwrapped3?.type === 'Identifier' && unwrapped3.name === 'undefined';
+      if (!isUndefinedArg3) {
+        wrapNonLiteralOptionsArg(args[3], false);
+      }
+    }
+    return;
+  }
+
   const optionalIndices: number[] = [];
   for (const [index, property] of optArg.properties.entries()) {
     if (isOptionalProperty(property)) {
       optionalIndices.push(index);
     }
   }
-  if (optionalIndices.length === 0) return;
 
   const hasSpread = optArg.properties.some(
     (property) => property.type === 'SpreadElement',
@@ -1030,15 +1123,24 @@ const reconcileValidatorOptional = (
     return;
   }
 
+  if (optionalIndices.length === 0) return;
+
   if (optionalIndices.length === optArg.properties.length) {
-    const unwrappedPrev = unwrapTransparent(args[2]);
-    const prevArg =
+    const isUndefinedPlaceholder =
       optIndex === 3 &&
-      unwrappedPrev?.type === 'Identifier' &&
-      unwrappedPrev.name === 'undefined'
-        ? args[1]
-        : args[optIndex - 1];
-    pushReplace({ start: prevArg.end, end: args[optIndex].end, text: '' });
+      unwrapped2?.type === 'Identifier' &&
+      unwrapped2.name === 'undefined';
+    const prevArg = isUndefinedPlaceholder ? args[1] : args[optIndex - 1];
+    const firstRemoved = isUndefinedPlaceholder ? args[2] : args[optIndex];
+    for (const edit of removeTrailingArgEdits(
+      source,
+      code,
+      prevArg,
+      firstRemoved,
+      args[optIndex],
+    )) {
+      pushReplace(edit);
+    }
     return;
   }
 
@@ -1075,6 +1177,7 @@ const reconcileValidators = (
   zValidatorName: string,
   requiredSchemas: Set<string>,
   removedRanges: [number, number][],
+  objectBindings: ReadonlySet<string>,
 ) => {
   const existing: { target: string; arg: Node; call: CallExpression }[] = [];
 
@@ -1113,6 +1216,7 @@ const reconcileValidators = (
         Boolean(desired.optional),
         edits,
         removedRanges,
+        objectBindings,
       );
     }
   }

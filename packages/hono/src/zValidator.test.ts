@@ -200,6 +200,14 @@ describe('zValidator optional JSON requestBody', () => {
       'Malformed JSON in request body',
     );
 
+    const bomOnlyBody = await app.request('/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: new Uint8Array([0xef, 0xbb, 0xbf]),
+    });
+    expect(bomOnlyBody.status).toBe(400);
+    expect(await bomOnlyBody.text()).toBe('Malformed JSON in request body');
+
     const malformedMultiPlusJson = await app.request('/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/foo+bar+json' },

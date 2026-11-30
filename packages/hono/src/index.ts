@@ -750,7 +750,10 @@ const generateHandlerFiles = async (
   ];
 };
 
-export const getContext = (verbOption: GeneratorVerbOptions) => {
+export const getContext = (
+  verbOption: GeneratorVerbOptions,
+  validator?: boolean | 'hono' | NormalizedMutator,
+) => {
   let paramType = '';
   if (verbOption.params.length > 0) {
     const params = getParamsInPath(verbOption.pathRoute).map((name) => {
@@ -779,7 +782,10 @@ export const getContext = (verbOption: GeneratorVerbOptions) => {
   const isForm = isFormBody(verbOption.body);
   const bodyKey = isForm ? 'form' : 'json';
   const isOptionalJsonBody =
-    !!verbOption.body.definition && !isForm && verbOption.body.isOptional;
+    !!verbOption.body.definition &&
+    !isForm &&
+    verbOption.body.isOptional &&
+    validator !== 'hono';
   const bodyInType = verbOption.body.definition
     ? `${bodyKey}${isOptionalJsonBody ? '?' : ''}: ${verbOption.body.definition},`
     : '';
@@ -829,16 +835,18 @@ const generateContextFile = ({
   schemaModule,
   tsconfig,
   useReadonlyArrays,
+  validator,
 }: {
   path: string;
   verbs: GeneratorVerbOptions[];
   schemaModule: string;
   tsconfig?: Tsconfig;
   useReadonlyArrays?: boolean;
+  validator?: boolean | 'hono' | NormalizedMutator;
 }) => {
   let content = `import type { Context, Env } from 'hono';\n\n`;
 
-  const contexts = verbs.map((verb) => getContext(verb));
+  const contexts = verbs.map((verb) => getContext(verb, validator));
 
   const imps = new Set(
     verbs
@@ -913,6 +921,7 @@ const generateContextFiles = (
         schemaModule: schemaModule,
         tsconfig: output.tsconfig,
         useReadonlyArrays: output.override.useReadonlyArrays,
+        validator: output.override.hono.validator,
       });
       return { content: `${header}${code}`, path };
     });
@@ -925,6 +934,7 @@ const generateContextFiles = (
     schemaModule: schemaModule,
     tsconfig: output.tsconfig,
     useReadonlyArrays: output.override.useReadonlyArrays,
+    validator: output.override.hono.validator,
   });
 
   return [

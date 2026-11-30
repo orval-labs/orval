@@ -537,6 +537,23 @@ describe('getContext and context file generation', () => {
     expect(context).toContain(
       'out: { header: SyncCustomerHeaders,json: SyncCustomerBody | undefined, }',
     );
+
+    const honoValidatorContext = getContext(
+      createTestGeneratorVerbOptions({
+        operationName: 'syncCustomer',
+        typeName: 'syncCustomer',
+        pathRoute: '/customers/{customerId}/sync',
+        body: {
+          definition: 'SyncCustomerBody',
+          contentType: 'application/json',
+          isOptional: true,
+        },
+      }),
+      'hono',
+    );
+
+    expect(honoValidatorContext).toContain('in: { json: SyncCustomerBody, }');
+    expect(honoValidatorContext).toContain('out: { json: SyncCustomerBody, }');
   });
 
   it('imports the header schema type in the generated context file', async () => {

@@ -244,14 +244,14 @@ export function zValidator<
 
   if (target === 'json' && options?.optional) {
     return async (c, next) => {
-      let text: string
+      let buffer: ArrayBuffer
       try {
-        text = await c.req.text()
+        buffer = await c.req.arrayBuffer()
       } catch {
         const message = 'Malformed JSON in request body'
         throw new HTTPException(400, { message })
       }
-      if (text === '') {
+      if (buffer.byteLength === 0) {
         if (hook) {
           const hookResponse = resolveHookResponse(
             await hook(
@@ -275,7 +275,7 @@ export function zValidator<
       let value: unknown = {}
       if (isJsonContentType(contentType)) {
         try {
-          value = JSON.parse(text)
+          value = JSON.parse(new TextDecoder().decode(buffer))
         } catch {
           const message = 'Malformed JSON in request body'
           throw new HTTPException(400, { message })
