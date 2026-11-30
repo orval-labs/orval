@@ -112,6 +112,27 @@ describe('getArray', () => {
     },
   );
 
+  it.each([
+    [{}, 'string[]'],
+    [{ useReadonly: false, useReadonlyArrays: true }, 'readonly string[]'],
+    [{ useReadonly: true, useReadonlyArrays: true }, 'readonly ["red","blue"]'],
+    [{ useReadonly: true, useReadonlyArrays: false }, '["red","blue"]'],
+  ] as const)(
+    'renders an array const with override %j',
+    (override, expected) => {
+      expect(
+        getArray({
+          schema: {
+            type: 'array',
+            items: { type: 'string' },
+            const: ['red', 'blue'],
+          },
+          context: createTestContextSpec({ override }),
+        }).value,
+      ).toBe(expected);
+    },
+  );
+
   it('preserves existing OpenAPI readOnly handling when the option is absent', () => {
     expect(
       getArray({

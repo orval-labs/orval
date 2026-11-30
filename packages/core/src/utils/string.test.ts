@@ -8,6 +8,7 @@ import {
   jsStringLiteralEscape,
   stringify,
   toJsLiteral,
+  toTypeLiteral,
 } from './string';
 
 describe('dedupeUnionType', () => {
@@ -436,6 +437,15 @@ describe('toJsLiteral', () => {
     expect(toJsLiteral(null)).toBe('null');
     expect(toJsLiteral({ a: 1 })).toBe('{"a":1}');
     expect(toJsLiteral(['a', 'b'])).toBe('["a","b"]');
+  });
+});
+
+describe('toTypeLiteral', () => {
+  it('can make nested tuples readonly while keeping their object members writable', () => {
+    const value = { ['__proto__']: [{ 'display-name': ['fixed'] }] };
+    expect(toTypeLiteral(value, { useReadonlyArrays: true })).toBe(
+      '{["__proto__"]:readonly [{"display-name":readonly ["fixed"]}]}',
+    );
   });
 });
 

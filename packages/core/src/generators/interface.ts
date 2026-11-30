@@ -67,21 +67,8 @@ export function generateInterface({
     !shouldUseTypeAlias &&
     !isBooleanJsonSchema(schema)
   ) {
-    const properties = schema.properties;
-    if (
-      properties &&
-      Object.values(properties).length > 0 &&
-      Object.values(properties).every(
-        (item) => !isBooleanJsonSchema(item) && 'const' in item,
-      )
-    ) {
-      // The initializer already gets literal, readonly properties from `as const`.
-      const mappedScalarValue = scalar.value
-        .replaceAll(/^  readonly /gm, '  ')
-        .replaceAll(';', ',')
-        .replaceAll('?:', ':');
-
-      model += `export const ${name}Value = ${mappedScalarValue} as const;\nexport type ${name}${genericSuffix} = typeof ${name}Value;\n`;
+    if (scalar.constObjectValue !== undefined) {
+      model += `export const ${name}Value = ${scalar.constObjectValue} as const;\nexport type ${name}${genericSuffix} = typeof ${name}Value;\n`;
     } else {
       const blankInterfaceValue =
         scalar.value === 'unknown' ? '{}' : scalar.value;

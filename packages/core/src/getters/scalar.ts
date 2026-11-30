@@ -19,6 +19,7 @@ import {
   isObject,
   sanitize,
   toJsLiteral,
+  toTypeLiteral,
 } from '../utils';
 import {
   isEmptySchemaObject,
@@ -493,7 +494,7 @@ export function getScalar({
       // replace the union with a raw number, or getTypeConstEnum crashes on
       // `value.endsWith(...)` (#3758).
       if (schemaConst !== undefined) {
-        value = `${toJsLiteral(schemaConst)}${nullable}`;
+        value = `${toTypeLiteral(schemaConst, context.output.override)}${nullable}`;
       }
 
       return {
@@ -525,7 +526,7 @@ export function getScalar({
       // Same string-coercion as integer/number so const never becomes a
       // non-string type-value for downstream enum helpers (#3758).
       if (schemaConst !== undefined) {
-        value = `${toJsLiteral(schemaConst)}${nullable}`;
+        value = `${toTypeLiteral(schemaConst, context.output.override)}${nullable}`;
       }
 
       return {
@@ -630,7 +631,7 @@ export function getScalar({
         // A non-string `const` under `type: string` is another mismatch; the
         // helper renders whichever literal the value actually is. Previously
         // this reached the string escaper with a non-string and threw.
-        value = `${toJsLiteral(schemaConst)}${nullable}`;
+        value = `${toTypeLiteral(schemaConst, context.output.override)}${nullable}`;
       }
 
       return {

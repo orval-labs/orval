@@ -3118,6 +3118,8 @@ export const SchemaType = {
 
 export interface ScalarValue {
   value: string;
+  /** Value-position initializer for objects whose properties are all constants. */
+  constObjectValue?: string;
   useTypeAlias?: boolean;
   isEnum: boolean;
   hasReadonlyProps: boolean;

@@ -117,6 +117,27 @@ export type TestSchema = typeof TestSchemaValue;
     expect(readonly).toEqual(got);
   });
 
+  it('preserves punctuation in constant keys, nested values and comments', () => {
+    const schema: OpenApiSchemaObject = {
+      type: 'object',
+      properties: {
+        'labels?:': {
+          description: 'Labels; keep punctuation.',
+          const: { items: ['fixed?:;'] },
+        },
+      },
+    };
+    const [result] = generateInterface({
+      name: 'Labels',
+      schema,
+      context: withContext({
+        override: { useReadonly: true, useReadonlyArrays: true },
+      }),
+    });
+    expect(result.model).toContain('Labels; keep punctuation.');
+    expect(result.model).toContain(`'labels?:': {"items":["fixed?:;"]},`);
+  });
+
   // With enumGenerationType: const - mimic default enum output
   it('should inline const literal when enum + const are both present', () => {
     const schema: OpenApiSchemaObject = {

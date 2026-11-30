@@ -256,6 +256,72 @@ describe('readonly schema types in generated clients', () => {
     );
   }
 
+  it.each([true, false])(
+    'preserves structured const types with useReadonlyArrays=%s',
+    async (useReadonlyArrays) => {
+      await generate(
+        { useReadonly: true, useReadonlyArrays },
+        roundTripModel('Message', {
+          Message: {
+            type: 'object',
+            required: ['colors', 'metadata'],
+            properties: {
+              root: { $ref: '#/components/schemas/RootLiteral' },
+              pair: { $ref: '#/components/schemas/Pair' },
+              items: {
+                type: 'array',
+                items: { type: 'object', const: { label: 'only' } },
+              },
+              defaults: { $ref: '#/components/schemas/Defaults' },
+              colors: { type: 'array', const: ['red', 'blue'] },
+              metadata: {
+                type: 'object',
+                const: { 'display-name': 'fixed', nested: [{ code: 'a' }] },
+              },
+            },
+          },
+          RootLiteral: { type: 'object', const: { labels: ['fixed'] } },
+          Pair: { type: 'array', const: ['left', 'right'] },
+          Defaults: {
+            type: 'object',
+            required: ['values'],
+            properties: { values: { type: 'array', const: ['first'] } },
+          },
+        }),
+      );
+      expect(
+        await diagnostics(`
+import { saveModel, type Message, type RootLiteral, type Defaults } from './client';
+declare const message: Message;
+declare const root: RootLiteral, defaults: Defaults;
+const fixed: 'fixed' = root.labels[0];
+const first: 'first' = defaults.values[0];
+${useReadonlyArrays ? '// @ts-expect-error Root literal tuples are readonly.' : ''}
+root.labels.pop();
+${useReadonlyArrays ? '// @ts-expect-error Literal tuples on all-const models are readonly.' : ''}
+defaults.values.pop();
+const red: 'red' = message.colors[0];
+const right: 'right' = message.pair![1];
+const label: 'only' = message.items![0]!.label;
+// @ts-expect-error Object literals used as array items remain readonly.
+message.items![0]!.label = 'only';
+${useReadonlyArrays ? '// @ts-expect-error A standalone array const is a readonly tuple.' : ''}
+message.pair!.pop();
+const code: 'a' = message.metadata.nested[0].code;
+void saveModel({ colors: ['red', 'blue']${useReadonlyArrays ? ' as const' : ''}, metadata: message.metadata });
+${useReadonlyArrays ? '// @ts-expect-error The literal tuple is readonly.' : ''}
+message.colors.pop();
+${useReadonlyArrays ? '// @ts-expect-error The nested literal tuple is readonly.' : ''}
+message.metadata.nested.pop();
+// @ts-expect-error The quoted literal property is readonly even with mutable tuples.
+message.metadata['display-name'] = 'fixed';
+// @ts-expect-error Object properties inside a literal tuple are readonly.
+message.metadata.nested[0].code = 'a';
+`),
+      ).toEqual([]);
+    },
+  );
+
   it.each(['inline', 'shared'] as const)(
     'supports a component named Readonly with the %s Fetch runtime',
     async (runtimeImplementationStyle) => {

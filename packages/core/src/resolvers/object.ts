@@ -13,7 +13,13 @@ import type {
   ResolverValue,
   ScalarValue,
 } from '../types';
-import { isSchemaNullable, jsDoc, toJsLiteral } from '../utils';
+import {
+  isObject,
+  isSchemaNullable,
+  jsDoc,
+  toJsLiteral,
+  toTypeLiteral,
+} from '../utils';
 import { resolveValue } from './value';
 
 interface ResolveOptions {
@@ -71,6 +77,12 @@ export function createTypeAliasIfNeeded({
   }
   const doc = jsDoc(originalSchema);
   const isConstant = 'const' in originalSchema;
+  const useConstObjectType =
+    context.output.override.useReadonly && isObject(originalSchema.const);
+  const assertion =
+    useConstObjectType && context.output.override.useReadonlyArrays === false
+      ? toTypeLiteral(originalSchema.const, context.output.override)
+      : 'const';
 
   // The constant lands in value position (`export const X = <here> as const`),
   // so it has to be serialized from what it actually is. Quoting off the
@@ -78,11 +90,11 @@ export function createTypeAliasIfNeeded({
   // reachable case, via an array component's `items` — emitting the document's
   // text raw, which runs as an expression on import.
   const model = isConstant
-    ? `${doc}export const ${propName} = ${toJsLiteral(originalSchema.const)} as const;\n`
+    ? `${doc}export const ${propName} = ${toJsLiteral(originalSchema.const)} as ${assertion};\n`
     : `${doc}export type ${propName} = ${resolvedValue.value};\n`;
 
   return {
-    value: propName,
+    value: useConstObjectType ? `typeof ${propName}` : propName,
     imports: [{ name: propName, isConstant }],
     schemas: [
       ...resolvedValue.schemas,

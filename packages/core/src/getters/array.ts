@@ -6,7 +6,7 @@ import type {
   ResolverValue,
   ScalarValue,
 } from '../types';
-import { compareVersions, toObjectSchema } from '../utils';
+import { compareVersions, toObjectSchema, toTypeLiteral } from '../utils';
 import type { FormDataContext } from './object';
 
 interface GetArrayOptions {
@@ -42,6 +42,20 @@ export function getArray({
     // oxlint-disable-next-line typescript/no-unnecessary-condition
     context.output.override.components.schemas.itemSuffix ?? '';
   const useReadonlyArrays = context.output.override.useReadonlyArrays ?? false;
+  if (context.output.override.useReadonly && Array.isArray(schema.const)) {
+    return {
+      value: toTypeLiteral(schema.const, context.output.override),
+      imports: [],
+      schemas: [],
+      dependencies: [],
+      isEnum: false,
+      type: 'array',
+      isRef: false,
+      hasReadonlyProps: false,
+      example: schemaExample,
+      examples: resolveExampleRefs(schemaExamples, context),
+    };
+  }
   if (schemaPrefixItems) {
     const resolvedObjects: ResolverValue[] = schemaPrefixItems.map(
       (item, index) =>

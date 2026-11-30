@@ -24,6 +24,7 @@ import {
   pascal,
   toJsLiteral,
   toObjectSchema,
+  toTypeLiteral,
 } from '../utils';
 import { conventionName } from '../utils/case';
 import { combineSchemas } from './combine';
@@ -464,6 +465,11 @@ export function getObject({
         context,
       ),
     };
+    const constProperties: string[] | undefined = entries.every(
+      ([, property]) => !isBooleanJsonSchema(property) && 'const' in property,
+    )
+      ? []
+      : undefined;
     const itemRequired = schemaItem.required;
     const requiredPropertyTypes = requiredAlternatives
       ? new Map<string, string>()
@@ -547,7 +553,9 @@ export function getObject({
           ? schema.const
           : undefined;
       const hasConst = constValue !== undefined;
-      const constLiteral = hasConst ? toJsLiteral(constValue) : undefined;
+      const constLiteral = hasConst
+        ? toTypeLiteral(constValue, context.output.override)
+        : undefined;
 
       const needsValueImport =
         hasConst && (resolvedValue.isEnum || resolvedValue.type === 'enum');
@@ -577,18 +585,33 @@ export function getObject({
           ? `${propValue} | null`
           : propValue;
 
+      const keyName =
+        propertyConvention && !collisionKeys.has(key)
+          ? conventionName(key, propertyConvention)
+          : key;
+      const renderedKey = getKey(keyName);
       const propertyKey = `${
         (isReadOnly && !context.output.override.suppressReadonlyModifier) ||
         context.output.override.useReadonly
           ? 'readonly '
           : ''
-      }${getKey(
-        propertyConvention
-          ? collisionKeys.has(key)
-            ? key // collision: fall back to the original (unique) schema key
-            : conventionName(key, propertyConvention)
-          : key,
-      )}`;
+      }${renderedKey}`;
+      if (constProperties) {
+        const valueKey =
+          keyName === '__proto__' ? "['__proto__']" : renderedKey;
+        let value = needsValueImport ? alias : toJsLiteral(constValue);
+        // A const assertion normally freezes nested tuples. Give a structured
+        // property its declared type when the caller opts out of readonly arrays.
+        if (
+          !needsValueImport &&
+          context.output.override.useReadonly &&
+          context.output.override.useReadonlyArrays === false &&
+          (Array.isArray(constValue) || isObject(constValue))
+        ) {
+          value += ` as ${constLiteral}`;
+        }
+        constProperties.push(`\n${propertyDoc}  ${valueKey}: ${value},`);
+      }
       acc.value += `\n${propertyDoc}  ${propertyKey}${isRequired ? '' : '?'}: ${finalPropValue};`;
       requiredPropertyTypes?.set(key, `${propertyKey}: ${propValue};`);
       if (usedResolvedValue) {
@@ -674,6 +697,9 @@ export function getObject({
       );
       acc.value += ` & (${branches.join(' | ')})`;
       acc.useTypeAlias = true;
+    }
+    if (constProperties) {
+      acc.constObjectValue = `{${constProperties.join('')}\n}`;
     }
     acc.value += nullable;
     return acc;
@@ -775,7 +801,7 @@ export function getObject({
     }
 
     return {
-      value: toJsLiteral(constValue),
+      value: toTypeLiteral(constValue, context.output.override),
       imports: [],
       schemas: [],
       isEnum: false,
