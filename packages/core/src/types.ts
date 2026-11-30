@@ -2359,6 +2359,12 @@ export interface ImportOpenApi {
 }
 
 export interface ContextSpec {
+  /** Position of an inline native enum in its source component, shared with its request variants. */
+  requestEnums?: {
+    declarations: Map<string, { name: string; members: string }>;
+    path: readonly (string | number)[];
+    projected: boolean;
+  };
   projectName?: string;
   target: string;
   workspace: string;

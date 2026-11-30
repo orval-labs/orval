@@ -13,6 +13,28 @@ import {
   toCanonicalNullable,
 } from './schema-type';
 
+/** Track the declaration site even when several fields share the same input schema object. */
+export function atRequestEnumPath(
+  context: ContextSpec,
+  ...segments: (string | number)[]
+): ContextSpec {
+  const scope = context.requestEnums;
+  if (!scope) return context;
+  // Traversal of a named ref computes metadata; that component emits its own declarations.
+  if (context.parents?.length) return { ...context, requestEnums: undefined };
+  return {
+    ...context,
+    requestEnums: { ...scope, path: [...scope.path, ...segments] },
+  };
+}
+
+// Dropping an empty allOf member must preserve the declaration sites of later members.
+const sourceAllOfIndexes = new WeakMap<OpenApiNonBooleanSchemaObject, number>();
+export const getSourceAllOfIndex = (
+  member: OpenApiSchemaObject,
+  index: number,
+) => (isNonBoolean(member) ? (sourceAllOfIndexes.get(member) ?? index) : index);
+
 type IsHidden = (schema: OpenApiSchemaObject | undefined) => boolean;
 
 type Discriminator = NonNullable<
@@ -299,6 +321,11 @@ const strip = (
         references.isProjectedEmpty(ref)
       );
     });
+    if (references && kept.length > 0 && kept.length < members.length) {
+      for (const [index, member] of members.entries()) {
+        if (isNonBoolean(member)) sourceAllOfIndexes.set(member, index);
+      }
+    }
     if (kept.length > 0) result.allOf = kept;
     else delete result.allOf;
   }

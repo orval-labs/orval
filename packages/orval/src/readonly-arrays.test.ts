@@ -220,12 +220,14 @@ describe('readonly schema types in generated clients', () => {
   async function generate(
     override: NonNullable<OutputOptions['override']> = {},
     input = spec,
+    schemas?: OutputOptions['schemas'],
   ) {
     const options = await normalizeOptions(
       {
         input: { target: input },
         output: {
           target: './client.ts',
+          ...(schemas && { schemas }),
           client: 'fetch',
           headers: true,
           override: { header: false, ...override },
@@ -428,6 +430,55 @@ async function read() {
       const result = await saveModel({ day: new Date('2026-04-03T12:00:00Z') });
       expect(fetch.mock.calls[0]?.[1]?.body).toBe('{"day":"2026-04-03"}');
       expect(result.data).toEqual({ kind: 'cat', day: new Date('2026-04-03') });
+    },
+  );
+
+  it.each([false, true])(
+    'reuses native enums in projected requests with separate models=%s',
+    async (separateModels) => {
+      const mode = { type: 'string' as const, enum: ['fast', 'slow'] };
+      const input = roundTripModel('Job', {
+        Job: {
+          type: 'object',
+          required: ['id', 'mode', 'backupMode', 'settings', 'levels'],
+          properties: {
+            id: { type: 'string', readOnly: true },
+            mode,
+            backupMode: mode,
+            settings: {
+              type: 'object',
+              required: ['strategy'],
+              properties: {
+                strategy: { type: 'string', enum: ['one', 'two'] },
+              },
+            },
+            levels: {
+              type: 'array',
+              items: { type: 'string', enum: ['high', 'low'] },
+            },
+          },
+        },
+      });
+      await generate(
+        { useReadonly: true, enumGenerationType: 'enum' },
+        input,
+        separateModels ? './models' : undefined,
+      );
+      expect(
+        await diagnostics(`
+import { saveModel } from './client';
+import { JobMode, type Job } from '${separateModels ? './models' : './client'}';
+declare const job: Job;
+const body = { mode: JobMode.fast, backupMode: job.backupMode, settings: job.settings, levels: job.levels };
+void saveModel(body);
+// @ts-expect-error The request still excludes the server-assigned id.
+void saveModel({ ...body, id: 'server' });
+async function read() {
+  const { data } = await saveModel(body);
+  const mode: JobMode = data.mode;
+}
+`),
+      ).toEqual([]);
     },
   );
 

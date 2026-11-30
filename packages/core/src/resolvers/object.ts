@@ -144,6 +144,17 @@ function resolveObjectOriginal({
   if (propName && resolvedValue.isEnum && !combined && !resolvedValue.isRef) {
     const doc = jsDoc(resolvedValue.originalSchema);
     const enumMembers = getEnumMembers(resolvedValue.originalSchema);
+    const scope = context.requestEnums;
+    if (scope) {
+      const path = JSON.stringify(scope.path);
+      const members = JSON.stringify(enumMembers);
+      if (scope.projected) {
+        const source = scope.declarations.get(path);
+        if (source?.members === members) propName = source.name;
+      } else {
+        scope.declarations.set(path, { name: propName, members });
+      }
+    }
     const nullable = isSchemaNullable(resolvedValue.originalSchema);
     const { enumGenerationType } = context.output.override;
     const enumValue = getEnum(
@@ -185,7 +196,8 @@ function resolveObjectOriginal({
   return resolvedValue;
 }
 
-const resolveObjectCacheMap = new Map<string, ResolverValue>();
+const defaultCacheKey = {};
+const resolveObjectCaches = new WeakMap<object, Map<string, ResolverValue>>();
 
 export function resolveObject({
   schema,
@@ -194,11 +206,22 @@ export function resolveObject({
   context,
   formDataContext,
 }: ResolveOptions): ResolverValue {
+  // Native enum names belong to one projection. Other resolutions share the default cache.
+  const cacheKey = context.requestEnums?.declarations ?? defaultCacheKey;
+  let resolveObjectCacheMap = resolveObjectCaches.get(cacheKey);
+  if (!resolveObjectCacheMap) {
+    resolveObjectCacheMap = new Map();
+    resolveObjectCaches.set(cacheKey, resolveObjectCacheMap);
+  }
   const hashKey = JSON.stringify({
     schema,
     propName,
     combined,
+    enumPath: context.requestEnums?.path,
+    projectedEnums: context.requestEnums?.projected,
     projectName: context.projectName ?? context.output.target,
+    enumGenerationType: context.output.override.enumGenerationType,
+    namingConvention: context.output.override.namingConvention,
     useReadonly: context.output.override.useReadonly,
     useReadonlyArrays: context.output.override.useReadonlyArrays,
     formDataContext,

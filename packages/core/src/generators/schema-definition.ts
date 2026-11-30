@@ -17,6 +17,7 @@ import {
 } from '../resolvers';
 import {
   getOriginalRequestSpec,
+  getOriginalRequestSchemaName,
   getRequestSchemaVariants,
 } from '../schema-graph/request-projection';
 import type {
@@ -102,6 +103,14 @@ export function generateSchemasDefinition(
     }
   }
 
+  const nativeEnums =
+    originalSpec !== context.spec &&
+    context.output.override.enumGenerationType === 'enum'
+      ? {
+          spec: context.spec,
+          declarations: new Map<string, { name: string; members: string }>(),
+        }
+      : undefined;
   const models = generateSchemas.flatMap(([schemaName, schema]) =>
     generateSchemaDefinitions(
       schemaName,
@@ -110,6 +119,7 @@ export function generateSchemasDefinition(
       suffix,
       prefix,
       formDataContexts.get(schemaName),
+      nativeEnums,
     ),
   );
 
@@ -281,12 +291,31 @@ function generateSchemaDefinitions(
   suffix: string,
   prefix = '',
   formDataContext?: FormDataContext,
+  nativeEnums?: {
+    spec: ContextSpec['spec'];
+    declarations: NonNullable<ContextSpec['requestEnums']>['declarations'];
+  },
 ): GeneratorSchema[] {
   const sanitizedSchemaName = getComponentModelName(
     getComponentBaseName(context.spec.components?.schemas, schemaName),
     prefix,
     suffix,
   );
+
+  if (nativeEnums) {
+    const sourceName = getOriginalRequestSchemaName(
+      sanitizedSchemaName,
+      nativeEnums.spec,
+    );
+    context = {
+      ...context,
+      requestEnums: {
+        declarations: nativeEnums.declarations,
+        path: [sourceName],
+        projected: sourceName !== sanitizedSchemaName,
+      },
+    };
+  }
 
   if (isBooleanJsonSchema(schema)) {
     return [

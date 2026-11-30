@@ -2,6 +2,7 @@ import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
 import { resolveExampleRefs, resolveValue } from '../resolvers';
 import { resolveObject } from '../resolvers/object';
+import { atRequestEnumPath } from '../schema-graph/read-only';
 import { getRequiredOnlyAnyOf } from '../schema-graph/schema-keys';
 import type { SchemaType } from '../types';
 import {
@@ -512,7 +513,7 @@ export function getObject({
       const resolvedValue = resolveObject({
         schema,
         propName,
-        context,
+        context: atRequestEnumPath(context, 'properties', key),
         formDataContext: propertyFormDataContext,
       });
 
@@ -648,7 +649,7 @@ export function getObject({
             const resolvedValue = resolveValue({
               schema: additionalProps,
               name,
-              context,
+              context: atRequestEnumPath(context, 'additionalProperties'),
             });
             const recordType = getPropertyNamesRecordType(
               schemaItem,
@@ -745,7 +746,7 @@ export function getObject({
     const resolvedValue = resolveValue({
       schema: outerAdditionalProps,
       name,
-      context,
+      context: atRequestEnumPath(context, 'additionalProperties'),
     });
     const recordType = getPropertyNamesRecordType(
       schemaItem,

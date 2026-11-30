@@ -158,6 +158,155 @@ describe('readonly request schema projection', () => {
     ).toHaveLength(5);
   });
 
+  it('reuses allocated enum names after schema collisions and array-item affixes', () => {
+    const mode: OpenApiSchemaObject = {
+      type: 'string',
+      enum: ['fast', 'slow'],
+    };
+    const context = createTestContextSpec({
+      override: {
+        useReadonly: true,
+        enumGenerationType: 'enum',
+        components: { schemas: { itemPrefix: 'Item', itemSuffix: 'Value' } },
+      },
+      spec: {
+        components: {
+          schemas: {
+            Node: {
+              type: 'object',
+              properties: {
+                id: { type: 'string', readOnly: true },
+                mode,
+                otherMode: mode,
+                levels: {
+                  type: 'array',
+                  items: {
+                    type: ['string', 'null'],
+                    enum: ['high', 'low', null],
+                  },
+                },
+              },
+            },
+            NodeMode: { type: 'number' },
+          },
+        },
+        paths: { '/node': { post: { requestBody: body, responses: {} } } },
+      },
+    });
+    const projected = projectReadonlyRequests(context);
+    const models = generateSchemasDefinition(
+      projected.components?.schemas,
+      { ...context, spec: projected },
+      '',
+    );
+    expect(
+      models.filter(({ kind }) => kind === 'enum').map(({ name }) => name),
+    ).toEqual(['NodeModeProperty', 'NodeOtherMode', 'ItemNodeLevelsValue']);
+    const request = models.find(({ name }) => name === 'NodeRequest');
+    expect(request?.model).toContain('readonly mode?: NodeModeProperty');
+    expect(request?.model).toContain('readonly otherMode?: NodeOtherMode');
+    expect(request?.model).toContain(
+      'readonly levels?: (ItemNodeLevelsValue | null)[]',
+    );
+    expect(request?.imports.map(({ name }) => name)).toEqual([
+      'NodeModeProperty',
+      'NodeOtherMode',
+      'ItemNodeLevelsValue',
+    ]);
+  });
+
+  it.each([false, true])(
+    'keeps the request tags valid when another union also maps the same subtype=%s',
+    (otherUnion) => {
+      const cat = { $ref: '#/components/schemas/Cat' };
+      const taggedCat = (tag: string) => ({
+        oneOf: [cat],
+        discriminator: { propertyName: 'kind', mapping: { [tag]: cat.$ref } },
+      });
+      const context = createTestContextSpec({
+        override: { useReadonly: true, enumGenerationType: 'enum' },
+        spec: {
+          components: {
+            schemas: {
+              Node: taggedCat('cat'),
+              ...(otherUnion && { OtherPet: taggedCat('kitten') }),
+              Cat: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string', readOnly: true },
+                  name: { type: 'string' },
+                },
+              },
+            },
+          },
+          paths: { '/node': { post: { requestBody: body, responses: {} } } },
+        },
+      });
+      const projected = projectReadonlyRequests(context);
+      const models = generateSchemasDefinition(
+        projected.components?.schemas,
+        { ...context, spec: projected },
+        '',
+      );
+      expect(models.find(({ name }) => name === 'CatRequest')?.model).toContain(
+        otherUnion
+          ? 'readonly kind: CatRequestKind;'
+          : 'readonly kind: CatKind;',
+      );
+      expect(
+        models.filter(({ kind }) => kind === 'enum').map(({ name }) => name),
+      ).toEqual(otherUnion ? ['CatKind', 'CatRequestKind'] : ['CatKind']);
+      if (otherUnion) {
+        expect(models.find(({ name }) => name === 'CatKind')?.model).toContain(
+          "'kitten'",
+        );
+        expect(
+          models.find(({ name }) => name === 'CatRequestKind')?.model,
+        ).not.toContain("'kitten'");
+      }
+    },
+  );
+
+  it('preserves the enum in an allOf member after an earlier member disappears', () => {
+    const context = createTestContextSpec({
+      override: {
+        useReadonly: true,
+        aliasCombinedTypes: true,
+        enumGenerationType: 'enum',
+      },
+      spec: {
+        components: {
+          schemas: {
+            Node: {
+              allOf: [
+                {
+                  type: 'object',
+                  properties: { id: { type: 'string', readOnly: true } },
+                },
+                {
+                  type: 'object',
+                  properties: {
+                    mode: { type: 'string', enum: ['fast', 'slow'] },
+                  },
+                },
+              ],
+            },
+          },
+        },
+        paths: { '/node': { post: { requestBody: body, responses: {} } } },
+      },
+    });
+    const projected = projectReadonlyRequests(context);
+    const models = generateSchemasDefinition(
+      projected.components?.schemas,
+      { ...context, spec: projected },
+      '',
+    );
+    expect(
+      models.filter(({ kind }) => kind === 'enum').map(({ name }) => name),
+    ).toEqual(['NodeAllOfTwoMode']);
+  });
+
   it('does not intersect a writable request with a closed readOnly-only base', () => {
     const requestBody: OpenApiRequestBodyObject = {
       content: {

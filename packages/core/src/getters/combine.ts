@@ -1,6 +1,10 @@
 import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
 import { resolveExampleRefs, resolveObject } from '../resolvers';
+import {
+  atRequestEnumPath,
+  getSourceAllOfIndex,
+} from '../schema-graph/read-only';
 import type { SchemaType } from '../types';
 import {
   type ContextSpec,
@@ -840,7 +844,7 @@ export function combineSchemas({
     requiredProperties:
       separator === 'allOf' ? [...(normalizedSchema.required ?? [])] : [],
   };
-  for (const subSchema of items) {
+  for (const [index, subSchema] of items.entries()) {
     // aliasCombinedTypes (v7 compat): create intermediate types like ResponseAnyOf
     // v8 default: propName stays undefined so combined types are inlined directly
     let propName: string | undefined;
@@ -859,7 +863,11 @@ export function combineSchemas({
           : subSchema,
       propName,
       combined: true,
-      context,
+      context: atRequestEnumPath(
+        context,
+        separator,
+        separator === 'allOf' ? getSourceAllOfIndex(subSchema, index) : index,
+      ),
       formDataContext,
     });
 

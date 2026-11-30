@@ -1,5 +1,6 @@
 import { resolveExampleRefs } from '../resolvers';
 import { resolveObject } from '../resolvers/object';
+import { atRequestEnumPath } from '../schema-graph/read-only';
 import type {
   ContextSpec,
   OpenApiSchemaObject,
@@ -64,7 +65,7 @@ export function getArray({
           propName: name
             ? itemPrefix + name + itemSuffix + String(index)
             : undefined,
-          context,
+          context: atRequestEnumPath(context, 'prefixItems', index),
         }),
     );
     if (schemaItems) {
@@ -73,7 +74,7 @@ export function getArray({
         propName: name
           ? itemPrefix + name + itemSuffix + 'Additional'
           : undefined,
-        context,
+        context: atRequestEnumPath(context, 'items'),
       });
       resolvedObjects.push({
         ...additional,
@@ -104,7 +105,7 @@ export function getArray({
     const resolvedObject = resolveObject({
       schema: schemaItems,
       propName: name ? itemPrefix + name + itemSuffix : undefined,
-      context,
+      context: atRequestEnumPath(context, 'items'),
       formDataContext,
     });
     return {
