@@ -357,8 +357,9 @@ async function read() {
   result.data.labels.primary = label ?? '';
   // @ts-expect-error Response fields stay readonly.
   result.data = model;
+  const header: string | undefined = result.headers['x-test'];
   // @ts-expect-error Serialized headers are readonly.
-  result.headers['x-test'] = 'value';
+  result.headers['x-test'] = header ?? '';
 }
 `),
       ).toEqual([]);
@@ -442,6 +443,9 @@ async function read() {
     'keeps server-assigned discriminator tags out of requests when declared on parent=%s',
     async (declaredOnParent) => {
       const kind = { type: 'string', readOnly: true } as const;
+      const variantKind = declaredOnParent
+        ? ({ type: 'string' } as const)
+        : kind;
       const input = roundTripModel('Pet', {
         Pet: {
           ...(declaredOnParent && {
@@ -464,12 +468,18 @@ async function read() {
         Cat: {
           type: 'object',
           required: ['kind', 'day'],
-          properties: { kind, day: { type: 'string', format: 'date' } },
+          properties: {
+            kind: variantKind,
+            day: { type: 'string', format: 'date' },
+          },
         },
         Dog: {
           type: 'object',
           required: ['kind', 'birthday'],
-          properties: { kind, birthday: { type: 'string', format: 'date' } },
+          properties: {
+            kind: variantKind,
+            birthday: { type: 'string', format: 'date' },
+          },
         },
       });
       await generate(
