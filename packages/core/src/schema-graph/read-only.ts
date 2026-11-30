@@ -95,7 +95,7 @@ const isEmptied = (
   !declaresContent(after) &&
   !after.oneOf &&
   !after.anyOf &&
-  !after.additionalProperties;
+  !(after.additionalProperties ?? after.unevaluatedProperties);
 
 // Null stays accepted when the schema, or an allOf member now dropped, allowed it.
 const wasNullable = (
@@ -290,7 +290,7 @@ const strip = (
     hasProperties(schema) &&
     !hasProperties(result) &&
     (schema.oneOf || schema.anyOf) &&
-    !schema.additionalProperties
+    !(schema.additionalProperties ?? schema.unevaluatedProperties)
   ) {
     // An empty properties object would add an open index signature to every variant.
     delete result.properties;

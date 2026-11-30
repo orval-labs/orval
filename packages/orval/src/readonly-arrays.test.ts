@@ -366,6 +366,79 @@ async function read() {
   );
 
   it.each([true, false])(
+    'keeps unevaluated properties in Fetch requests with useReadonly=%s',
+    async (useReadonly) => {
+      const dictionary = {
+        type: 'object',
+        required: ['id'],
+        properties: { id: { type: 'string', readOnly: true } },
+        unevaluatedProperties: { type: 'string' },
+      } satisfies OpenApiSchemaObject;
+      const category = {
+        type: 'object',
+        required: ['category'],
+        properties: { category: { type: 'string' } },
+      } satisfies OpenApiSchemaObject;
+      await generate(
+        { useReadonly },
+        roundTripModel('Model', {
+          Model: {
+            type: 'object',
+            required: ['direct', 'intersection', 'union', 'closed'],
+            properties: {
+              direct: dictionary,
+              intersection: { allOf: [dictionary, category] },
+              union: {
+                ...dictionary,
+                oneOf: [
+                  category,
+                  {
+                    type: 'object',
+                    required: ['kind'],
+                    properties: { kind: { type: 'string' } },
+                  },
+                ],
+              },
+              closed: { ...dictionary, additionalProperties: false },
+            },
+          },
+        }),
+      );
+      expect(
+        await diagnostics(`
+import { saveModel } from './client';
+type Body = Parameters<typeof saveModel>[0];
+const model: Body = {
+  direct: { label: 'value' },
+  intersection: { category: 'value', label: 'value' },
+  union: { category: 'value', label: 'value' },
+  closed: {},
+};
+void saveModel(model);
+${useReadonly ? '// @ts-expect-error The generated map index signature is readonly.' : ''}
+model.direct.label = 'other';
+${
+  useReadonly
+    ? `// @ts-expect-error The direct map's values are strings.
+const invalidDirect: Body['direct'] = { label: 123 };
+// @ts-expect-error An allOf member can still constrain map values.
+const invalidIntersection: Body['intersection'] = { category: 'value', label: 123 };
+// @ts-expect-error The union parent's map still constrains each branch.
+const invalidUnion: Body['union'] = { category: 'value', label: 123 };
+// @ts-expect-error Explicit additionalProperties: false takes precedence.
+const invalidClosed: Body['closed'] = { label: 'value' };`
+    : ''
+}
+async function read() {
+  const { data } = await saveModel(model);
+  const id: string = data.direct.id;
+}
+`),
+      ).toEqual([]);
+    },
+  );
+
+  it.each([true, false])(
     'keeps server-assigned discriminator tags out of requests when declared on parent=%s',
     async (declaredOnParent) => {
       const kind = { type: 'string', readOnly: true } as const;
