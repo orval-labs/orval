@@ -18,6 +18,7 @@ import {
   getDelimitedParameters,
   getFormObjectParameters,
   getFormObjectParametersDeclaration,
+  getOperationTagKey,
   getFormObjectQueryImplementation,
   getQueryParamsEncoding,
   getExplodeParameters,
@@ -1361,6 +1362,8 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
   title,
   clientImplementation,
   output,
+  verbOptions,
+  tag,
 }) => {
   const isFactoryMode = isFetchFactoryMode(output);
   if (isSharedRuntimeStyle(output)) {
@@ -1391,26 +1394,36 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
       : implementation;
   }
 
-  // Reserve names from all operations in this module, including local
-  // parameters and references to imported mutators.
   const withoutReferences = clientImplementation.replaceAll(
     FETCH_HEADERS_REFERENCE,
     '',
   );
-  const helperName = getUniqueName(
-    'getHeaders',
-    new Set(withoutReferences.match(/\bgetHeaders\d*\b/g)),
+  const reservedNames = new Set(
+    withoutReferences.match(/\b(?:getHeaders|jsonRequestOptions)\d*\b/g),
   );
+  // The writer selects mutator imports by name after the helpers are added.
+  // Reusing even an unused mutator's name would pull its import into this file.
+  for (const operation of Object.values(verbOptions)) {
+    if (tag !== undefined && getOperationTagKey(operation) !== tag) continue;
+    for (const mutator of [
+      operation.mutator,
+      operation.formData,
+      operation.formUrlEncoded,
+      operation.paramsSerializer,
+      operation.paramsFilter,
+      operation.fetchReviver,
+    ]) {
+      if (mutator) reservedNames.add(mutator.name);
+    }
+  }
+  const helperName = getUniqueName('getHeaders', reservedNames);
   const helper = GET_HEADERS_HELPER.replace(
     'const getHeaders',
     `const ${helperName}`,
   ).replace(/^ {2}/gm, '');
   const jsonRequestOptionsName =
     jsonRequestCount > 1
-      ? getUniqueName(
-          'jsonRequestOptions',
-          new Set(withoutReferences.match(/\bjsonRequestOptions\d*\b/g)),
-        )
+      ? getUniqueName('jsonRequestOptions', reservedNames)
       : undefined;
   const jsonRequestOptionsHelper = jsonRequestOptionsName
     ? `const ${jsonRequestOptionsName} = <Method extends string>(method: Method, body: unknown, headers: globalThis.Parameters<typeof ${helperName}>[number]) => ({

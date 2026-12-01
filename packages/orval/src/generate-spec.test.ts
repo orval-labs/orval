@@ -472,7 +472,7 @@ describe('generateSpec - inline Fetch JSON request options helper', () => {
     paths: {
       '/mixed': {
         post: request('createPet'),
-        put: request('jsonRequestOptions'),
+        put: request('jsonRequestOptions2'),
         get: { operationId: 'getPet', tags: ['mixed'], responses },
       },
       '/text': { post: request('saveText', 'text/plain') },
@@ -515,6 +515,12 @@ describe('generateSpec - inline Fetch JSON request options helper', () => {
 
   beforeAll(async () => {
     workspace = await createTempWorkspace();
+    const serializerPath = './serializers.ts';
+    await outputFile(
+      path.join(workspace, serializerPath),
+      `export const jsonRequestOptions = (params: Record<string, string>) => new URLSearchParams(params).toString();
+export const getHeaders = jsonRequestOptions;`,
+    );
     const options = await normalizeOptions(
       {
         input: { target: spec },
@@ -524,6 +530,15 @@ describe('generateSpec - inline Fetch JSON request options helper', () => {
           mode: 'tags-split',
           override: {
             operations: {
+              createPet: {
+                paramsSerializer: {
+                  path: serializerPath,
+                  name: 'jsonRequestOptions',
+                },
+              },
+              jsonRequestOptions2: {
+                paramsSerializer: { path: serializerPath, name: 'getHeaders' },
+              },
               saveConfigured: {
                 requestOptions: { headers: { 'X-Configured': 'static' } },
               },
@@ -555,8 +570,12 @@ describe('generateSpec - inline Fetch JSON request options helper', () => {
     ];
     expect(declarations).toHaveLength(1);
     const helperName = declarations[0][1];
-    expect(helperName).not.toBe('jsonRequestOptions');
-    expect(mixed).toContain('export const jsonRequestOptions =');
+    // Neither operation has query parameters, so both serializers stay unimported.
+    expect(mixed).not.toMatch(/^import\b.*serializers/m);
+    expect(helperName).toBe('jsonRequestOptions3');
+    expect(mixed).toContain('export const jsonRequestOptions2 =');
+    expect(mixed).toContain('const getHeaders2 =');
+    expect(single).toContain('const getHeaders =');
     expect(mixed.match(new RegExp(`\\b${helperName}\\b`, 'g'))).toHaveLength(3);
     // Vendor JSON, configured and streaming requests still serialize inline.
     expect(mixed.match(/JSON\.stringify\(/g)).toHaveLength(4);
@@ -571,7 +590,7 @@ describe('generateSpec - inline Fetch JSON request options helper', () => {
     type SendBody = (body: unknown, options?: RequestInit) => Promise<unknown>;
     const client = await dynamicImport<{
       createPet: SendBody;
-      jsonRequestOptions: SendBody;
+      jsonRequestOptions2: SendBody;
       saveText: SendBody;
       uploadPet: SendBody;
       saveVendor: SendBody;
@@ -597,7 +616,7 @@ describe('generateSpec - inline Fetch JSON request options helper', () => {
         signal,
       },
     );
-    await client.jsonRequestOptions('replacement');
+    await client.jsonRequestOptions2('replacement');
     await client.saveText('plain');
     await client.uploadPet({ name: 'upload' });
     await client.saveVendor('vendor');
