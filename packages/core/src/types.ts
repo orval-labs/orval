@@ -1912,6 +1912,11 @@ export type RuntimeValidation =
        * `parse`/`safeParse`. Failures throw a `StandardSchemaError` with `issues`.
        */
       standardSchema?: boolean;
+      /**
+       * Also validate error (non-2xx) bodies against the schema declared for
+       * their status code. A status without a schema is returned as parsed.
+       */
+      errorResponses?: boolean;
     };
 
 /**
@@ -1923,6 +1928,8 @@ export interface NormalizedRuntimeValidation {
   strategy: RuntimeValidationStrategy;
   /** Set only when configured, so default normalized values are unchanged. */
   standardSchema?: boolean;
+  /** Set only when configured, so default normalized values are unchanged. */
+  errorResponses?: boolean;
 }
 
 /**
