@@ -90,7 +90,8 @@ const statusCodeTypes = HTTP_STATUS_CODE_SHARED_TYPES.filter(
 // params keep their brackets. Plain-object form params are flattened into
 // their own keys, or written as one key of comma-joined prop,value pairs. In
 // `execute`, a download's error body is text, decoded by the declared error
-// media types (`errorResponseType`).
+// media types (`errorResponseType`). An empty error body skips
+// `validateResponse`: there is nothing to validate.
 export const RUNTIME_TEMPLATE = `${statusCodeTypes}
 
 export type HttpMethod =
@@ -336,7 +337,9 @@ const decodeResponseBody = async (
     if (!isJsonResponse?.(res)) return await res.blob();
     const body = await res.text();
     const data = body ? parseJson(body) : {};
-    return validateResponse ? validateResponse(data, res.status) : data;
+    return validateResponse && (body || res.ok)
+      ? validateResponse(data, res.status)
+      : data;
   }
 
   const body = noContent ? null : await res.text();
@@ -354,7 +357,9 @@ const decodeResponseBody = async (
         : empty;
     }
     const data = body ? parseJson(body) : empty;
-    return validateResponse ? validateResponse(data, res.status) : data;
+    return validateResponse && (body || res.ok)
+      ? validateResponse(data, res.status)
+      : data;
   }
 
   return body ? parseJson(body) : {};

@@ -152,11 +152,13 @@ describe.each(['inline', 'shared'] as const)(
 );
 
 describe.each([
-  ['zod', 'ZodError'],
-  ['valibot', 'StandardSchemaError'],
+  ['zod', 'ZodError', 'inline'],
+  ['valibot', 'StandardSchemaError', 'inline'],
+  ['zod', 'ZodError', 'shared'],
+  ['valibot', 'StandardSchemaError', 'shared'],
 ] as const)(
-  'fetch runtimeValidation.errorResponses with %s schemas',
-  (schemaType, errorName) => {
+  'fetch runtimeValidation.errorResponses with %s schemas, %s error, %s runtime',
+  (schemaType, errorName, runtimeImplementationStyle) => {
     let workspace: string;
 
     beforeEach(async () => {
@@ -173,7 +175,10 @@ describe.each([
             override: {
               header: false,
               zod: { version: 4 } as ZodOptions,
-              fetch: { runtimeValidation: { errorResponses: true } },
+              fetch: {
+                runtimeValidation: { errorResponses: true },
+                runtimeImplementationStyle,
+              },
             },
           },
         },
@@ -284,10 +289,44 @@ describe('fetch runtimeValidation.errorResponses generated code', () => {
     expect(client).toMatch(/import type \{[^}]*ProblemOutput/);
   });
 
-  it('leaves error bodies alone with forceSuccessResponse', async () => {
-    const client = await generate({ forceSuccessResponse: true });
-    expect(client).not.toContain('Problem.parse');
-    expect(client).not.toContain('ProblemOutput');
+  it('validates error bodies in the shared runtime style', async () => {
+    const client = await generate({ runtimeImplementationStyle: 'shared' });
+    expect(client).toContain('status === 404 ? Problem.parse(data)');
+    expect(client).toContain('404: ProblemOutput');
+    expect(client).toMatch(/import type \{[^}]*ProblemOutput/);
+  });
+
+  it.each(['inline', 'shared'] as const)(
+    'leaves error bodies alone with forceSuccessResponse (%s)',
+    async (runtimeImplementationStyle) => {
+      const client = await generate({
+        forceSuccessResponse: true,
+        runtimeImplementationStyle,
+      });
+      expect(client).not.toContain('Problem.parse');
+      expect(client).not.toContain('ProblemOutput');
+    },
+  );
+
+  it('shares one branch between statuses with the same schema', async () => {
+    const target = structuredClone(spec);
+    const responses = target.paths?.['/pets/{id}']?.get?.responses;
+    if (!responses) throw new Error('spec shape changed');
+    responses[410] = {
+      description: 'Gone.',
+      content: {
+        'application/problem+json': {
+          schema: { $ref: '#/components/schemas/Problem' },
+        },
+      },
+    };
+    const client = await generate(
+      { runtimeImplementationStyle: 'shared' },
+      target,
+    );
+    expect(client).toContain(
+      'status === 404 || status === 410 ? Problem.parse(data)',
+    );
   });
 
   it('skips a status whose JSON media types use different schemas', async () => {
@@ -356,8 +395,14 @@ describe('fetch runtimeValidation.errorResponses generated code', () => {
     expect(client).not.toContain('Problem.parse');
   });
 
-  it('skips error bodies without includeHttpResponseReturnType', async () => {
-    const client = await generate({ includeHttpResponseReturnType: false });
-    expect(client).not.toContain('Problem.parse');
-  });
+  it.each(['inline', 'shared'] as const)(
+    'skips error bodies without includeHttpResponseReturnType (%s)',
+    async (runtimeImplementationStyle) => {
+      const client = await generate({
+        includeHttpResponseReturnType: false,
+        runtimeImplementationStyle,
+      });
+      expect(client).not.toContain('Problem.parse');
+    },
+  );
 });
