@@ -3736,7 +3736,7 @@ Also validates error bodies. A non-2xx JSON body is parsed with the schema decla
 
 A body that fails validation rejects the call with the validation error, like an invalid success body does.
 
-It applies only where the success body is validated too, with `includeHttpResponseReturnType` (the default), and only in the default `runtimeImplementationStyle: 'inline'`. It is skipped for operations with a custom mutator or a mixed binary and JSON success response, with `forceSuccessResponse` (an error status throws before parsing, which also rules out `pinia-colada`), and with `useDatesTransform` (dates are converted only in success bodies).
+It applies to operations whose success response has a named schema, even when that success is not JSON, with `includeHttpResponseReturnType` (the default), and only in the default `runtimeImplementationStyle: 'inline'`. It is skipped for operations with a custom mutator or a mixed binary and JSON success response, with `forceSuccessResponse` (an error status throws before parsing, which also rules out `pinia-colada`), and with Zod schemas under `useDatesTransform` (dates are converted only in success bodies; Valibot and Effect convert them in the schema).
 
 ```ts
 override: {
