@@ -92,6 +92,16 @@ const getHeaders = (
   >;
 };
 
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ 'Content-Type': 'application/json' }, headers),
+  body: JSON.stringify(body),
+});
+
 export type createReadonlyFreeObjectResponse200 = {
   data: ReadonlyObject;
   status: 200;
@@ -117,12 +127,11 @@ export const createReadonlyFreeObject = async (
 ): Promise<createReadonlyFreeObjectResponse> => {
   const res = await fetch(getCreateReadonlyFreeObjectUrl(), {
     ...options,
-    method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
+    ...jsonRequestOptions(
+      'POST',
+      createReadonlyFreeObjectBody,
       options?.headers,
     ),
-    body: JSON.stringify(createReadonlyFreeObjectBody),
   });
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
@@ -160,12 +169,7 @@ export const createReadonly = async (
 ): Promise<createReadonlyResponse> => {
   const res = await fetch(getCreateReadonlyUrl(), {
     ...options,
-    method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
-    body: JSON.stringify(readonlyObject),
+    ...jsonRequestOptions('POST', readonlyObject, options?.headers),
   });
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
@@ -201,12 +205,7 @@ export const updateReadonly = async (
 ): Promise<updateReadonlyResponse> => {
   const res = await fetch(getUpdateReadonlyUrl(), {
     ...options,
-    method: 'PUT',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
-    body: JSON.stringify(updateReadonlyBody),
+    ...jsonRequestOptions('PUT', updateReadonlyBody, options?.headers),
   });
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
@@ -243,12 +242,7 @@ export const createNestedReadonly = async (
 ): Promise<createNestedReadonlyResponse> => {
   const res = await fetch(getCreateNestedReadonlyUrl(), {
     ...options,
-    method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
-    body: JSON.stringify(nestedReadonlyObject),
+    ...jsonRequestOptions('POST', nestedReadonlyObject, options?.headers),
   });
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();

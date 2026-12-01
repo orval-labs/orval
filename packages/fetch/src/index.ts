@@ -52,6 +52,8 @@ import {
   type OpenApiParameterObject,
   type OpenApiReferenceObject,
   type OpenApiSchemaObject,
+  OutputClient,
+  OutputMode,
   toObjectSchema,
   pascal,
   resolveRef,
@@ -91,6 +93,14 @@ import {
 } from './shared-runtime-style';
 
 const FETCH_HEADERS_REFERENCE = '/* orval:fetch-headers */ getHeaders(';
+const JSON_REQUEST_HEADERS = "{ 'Content-Type': 'application/json' }";
+// Carry only the operands of an eligible initializer until its module is
+// assembled. Match a standalone marker line so JSDoc text is left intact.
+const FETCH_JSON_OPTIONS_REFERENCE = '\0orval:fetch-json-options:';
+const FETCH_JSON_OPTIONS_CANDIDATE = new RegExp(
+  `\n([ \t]*)${FETCH_JSON_OPTIONS_REFERENCE}([A-Z]+):([$\\w]+)\0(?=\n)`,
+  'g',
+);
 
 export {
   generateFetchExtraFiles,
@@ -766,13 +776,15 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     isFormData,
     isFormUrlEncoded,
   );
+  const shouldStringifyBody =
+    !isFormBody &&
+    !body.isBlob &&
+    !isRawRequestBodyContentType(body.contentType);
   const fetchBodyOption =
     requestBodyParams && !isOptionalFormBody
-      ? isFormBody ||
-        body.isBlob ||
-        isRawRequestBodyContentType(body.contentType)
-        ? `body: ${requestBodyParams}`
-        : `body: JSON.stringify(${requestBodyParams})`
+      ? shouldStringifyBody
+        ? `body: JSON.stringify(${requestBodyParams})`
+        : `body: ${requestBodyParams}`
       : '';
   const schemaValueRef =
     responseArraySchema?.schemaRef ?? getSchemaValueRef(responseType);
@@ -822,15 +834,35 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
         context,
       )
     : schemaValueRef;
+  // Both operation modes assemble the header from a tag but write one request
+  // per file. Only mark an initializer that can share a helper in its module.
+  const canShareJsonRequestOptions =
+    hoistHeadersHelper &&
+    context.output.client === OutputClient.FETCH &&
+    context.output.mode !== OutputMode.TAGS_OPERATIONS &&
+    context.output.mode !== OutputMode.TAGS_OPERATIONS_SPLIT &&
+    isRequestOptions &&
+    !globalFetchOptions &&
+    headerSources.length === 1 &&
+    headerSources[0] === JSON_REQUEST_HEADERS &&
+    shouldStringifyBody &&
+    requestBodyParams &&
+    /^[$\w]+$/.test(requestBodyParams) &&
+    !requestSerializer &&
+    !includeZodSchema;
   const getFetchRequestInit = ({ withSchema = false } = {}) => {
     const fetchSchemaOption =
       withSchema && includeZodSchema ? `schema: ${mutatorSchemaRef}` : '';
 
+    const requestProperties = canShareJsonRequestOptions
+      ? `${FETCH_JSON_OPTIONS_REFERENCE}${verb.toUpperCase()}:${requestBodyParams}\0`
+      : `${fetchMethodOption}${fetchHeadersOption ? ',' : ''}
+    ${fetchHeadersOption}${fetchBodyOption ? ',' : ''}
+    ${fetchBodyOption}${fetchSchemaOption ? `,\n    ${fetchSchemaOption}` : ''}`;
+
     return `{${globalFetchOptions ? '\n' : ''}      ${globalFetchOptions}
     ${isRequestOptions || isSignalOnlyOptions ? '...options,' : ''}
-    ${fetchMethodOption}${fetchHeadersOption ? ',' : ''}
-    ${fetchHeadersOption}${fetchBodyOption ? ',' : ''}
-    ${fetchBodyOption}${fetchSchemaOption ? `,\n    ${fetchSchemaOption}` : ''}
+    ${requestProperties}
   }`;
   };
   const requestInitName = getUniqueName(
@@ -1348,7 +1380,12 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
     ? output.override.fetch.includeHttpResponseReturnType
     : needsHttpStatusCodeTypes(clientImplementation);
 
-  if (!clientImplementation.includes(FETCH_HEADERS_REFERENCE)) {
+  const jsonRequestCount =
+    clientImplementation.match(FETCH_JSON_OPTIONS_CANDIDATE)?.length ?? 0;
+  if (
+    jsonRequestCount === 0 &&
+    !clientImplementation.includes(FETCH_HEADERS_REFERENCE)
+  ) {
     return needsStatusCodeTypes
       ? { implementation, sharedTypes: HTTP_STATUS_CODE_SHARED_TYPES }
       : implementation;
@@ -1368,11 +1405,35 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
     'const getHeaders',
     `const ${helperName}`,
   ).replace(/^ {2}/gm, '');
+  const jsonRequestOptionsName =
+    jsonRequestCount > 1
+      ? getUniqueName(
+          'jsonRequestOptions',
+          new Set(withoutReferences.match(/\bjsonRequestOptions\d*\b/g)),
+        )
+      : undefined;
+  const jsonRequestOptionsHelper = jsonRequestOptionsName
+    ? `const ${jsonRequestOptionsName} = <Method extends string>(method: Method, body: unknown, headers: globalThis.Parameters<typeof ${helperName}>[number]) => ({
+  method,
+  headers: ${helperName}(${JSON_REQUEST_HEADERS}, headers),
+  body: JSON.stringify(body),
+});\n\n`
+    : '';
 
   return {
-    implementation: `${helper}\n${implementation}`,
+    implementation: `${helper}\n${jsonRequestOptionsHelper}${implementation}`,
     transformClientImplementation: (source) =>
-      source.replaceAll(FETCH_HEADERS_REFERENCE, `${helperName}(`),
+      source
+        .replaceAll(
+          FETCH_JSON_OPTIONS_CANDIDATE,
+          (_reference, indent: string, method: string, body: string) =>
+            jsonRequestOptionsName
+              ? `\n${indent}...${jsonRequestOptionsName}('${method}', ${body}, options?.headers)`
+              : `\n${indent}method: '${method}',
+${indent}headers: ${helperName}(${JSON_REQUEST_HEADERS}, options?.headers),
+${indent}body: JSON.stringify(${body})`,
+        )
+        .replaceAll(FETCH_HEADERS_REFERENCE, `${helperName}(`),
     ...(needsStatusCodeTypes
       ? { sharedTypes: HTTP_STATUS_CODE_SHARED_TYPES }
       : {}),

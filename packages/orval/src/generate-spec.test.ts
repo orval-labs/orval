@@ -373,20 +373,20 @@ const createTempWorkspace = async () => {
 };
 
 describe('generateSpec - inline Fetch headers helper', () => {
-  const jsonPost = (operationId: string) => ({
+  const textPost = (operationId: string) => ({
     operationId,
     tags: ['pets'],
     requestBody: {
       required: true,
-      content: { 'application/json': { schema: { type: 'string' as const } } },
+      content: { 'text/plain': { schema: { type: 'string' as const } } },
     },
     responses: { '204': { description: 'Saved' } },
   });
   const spec: OpenApiDocument = {
     ...PETSTORE_SPEC,
     paths: {
-      '/pets': { post: jsonPost('savePet') },
-      '/headers': { post: jsonPost('getHeaders') },
+      '/pets': { post: textPost('savePet') },
+      '/headers': { post: textPost('getHeaders') },
       '/status': {
         get: {
           operationId: 'getStatus',
@@ -452,6 +452,200 @@ describe('generateSpec - inline Fetch headers helper', () => {
       }
     },
   );
+});
+
+describe('generateSpec - inline Fetch JSON request options helper', () => {
+  const responses = { '204': { description: 'OK' } };
+  const request = (
+    operationId: string,
+    contentType = 'application/json',
+    schema: OpenApiMediaTypeObject['schema'] = { type: 'string' },
+    tag = 'mixed',
+  ) => ({
+    operationId,
+    tags: [tag],
+    requestBody: { required: true, content: { [contentType]: { schema } } },
+    responses,
+  });
+  const spec: OpenApiDocument = {
+    ...PETSTORE_SPEC,
+    paths: {
+      '/mixed': {
+        post: request('createPet'),
+        put: request('jsonRequestOptions'),
+        get: { operationId: 'getPet', tags: ['mixed'], responses },
+      },
+      '/text': { post: request('saveText', 'text/plain') },
+      '/upload': {
+        post: request('uploadPet', 'multipart/form-data', {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+        }),
+      },
+      '/vendor': { post: request('saveVendor', 'application/vnd.pet+json') },
+      '/configured': { post: request('saveConfigured') },
+      '/stream': {
+        post: {
+          ...request('streamPets'),
+          responses: {
+            '200': {
+              description: 'Pet stream',
+              content: {
+                'application/x-ndjson': { schema: { type: 'string' } },
+              },
+            },
+          },
+        },
+      },
+      '/single': {
+        post: request('saveOne', 'application/json', undefined, 'single'),
+        put: request(
+          'saveOneVendor',
+          'application/vnd.pet+json',
+          undefined,
+          'single',
+        ),
+      },
+      '/status': {
+        get: { operationId: 'getStatus', tags: ['status'], responses },
+      },
+    },
+  };
+  let workspace: string;
+
+  beforeAll(async () => {
+    workspace = await createTempWorkspace();
+    const options = await normalizeOptions(
+      {
+        input: { target: spec },
+        output: {
+          target: './endpoints.ts',
+          client: 'fetch',
+          mode: 'tags-split',
+          override: {
+            operations: {
+              saveConfigured: {
+                requestOptions: { headers: { 'X-Configured': 'static' } },
+              },
+            },
+          },
+        },
+      },
+      workspace,
+    );
+    await generateSpec(workspace, options);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  afterAll(async () => {
+    if (workspace) await rm(workspace, { recursive: true, force: true });
+  });
+
+  it('shares one private helper only in modules with multiple eligible operations', async () => {
+    const [mixed, single, status] = await Promise.all(
+      ['mixed', 'single', 'status'].map((tag) =>
+        fs.promises.readFile(path.join(workspace, tag, `${tag}.ts`), 'utf8'),
+      ),
+    );
+
+    const declarations = [
+      ...mixed.matchAll(/^(?:const|function) (jsonRequestOptions\w*)\b/gm),
+    ];
+    expect(declarations).toHaveLength(1);
+    const helperName = declarations[0][1];
+    expect(helperName).not.toBe('jsonRequestOptions');
+    expect(mixed).toContain('export const jsonRequestOptions =');
+    expect(mixed.match(new RegExp(`\\b${helperName}\\b`, 'g'))).toHaveLength(3);
+    // Vendor JSON, configured and streaming requests still serialize inline.
+    expect(mixed.match(/JSON\.stringify\(/g)).toHaveLength(4);
+
+    expect(single).not.toMatch(/\bjsonRequestOptions\w*\b/);
+    expect(single.match(/JSON\.stringify\(/g)).toHaveLength(2);
+    expect(status).not.toMatch(/\bjsonRequestOptions\w*\b|JSON\.stringify\(/);
+    expect(mixed + single + status).not.toContain('orval:fetch-json-options');
+  });
+
+  it('preserves request behavior and propagates the original serialization error', async () => {
+    type SendBody = (body: unknown, options?: RequestInit) => Promise<unknown>;
+    const client = await dynamicImport<{
+      createPet: SendBody;
+      jsonRequestOptions: SendBody;
+      saveText: SendBody;
+      uploadPet: SendBody;
+      saveVendor: SendBody;
+      saveConfigured: SendBody;
+      getPet: () => Promise<unknown>;
+      streamPets: SendBody;
+    }>('./mixed/mixed.ts', workspace, false);
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(() =>
+        Promise.resolve(new Response(null, { status: 204 })),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const toJSON = vi.fn(() => 'pet');
+    const signal = new AbortController().signal;
+    await client.createPet(
+      { toJSON },
+      {
+        method: 'DELETE',
+        body: 'ignored',
+        headers: new Headers({ 'content-type': 'application/custom' }),
+        signal,
+      },
+    );
+    await client.jsonRequestOptions('replacement');
+    await client.saveText('plain');
+    await client.uploadPet({ name: 'upload' });
+    await client.saveVendor('vendor');
+    await client.saveConfigured('configured', {
+      headers: { 'x-configured': 'caller' },
+    });
+    await client.getPet();
+    await client.streamPets('stream');
+
+    expect(toJSON).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][1]?.signal).toBe(signal);
+    const multipartBody = fetchMock.mock.calls[3][1]?.body;
+    expect(multipartBody).toBeInstanceOf(FormData);
+    expect((multipartBody as FormData).get('name')).toBe('upload');
+    expect(
+      fetchMock.mock.calls.map(([, options]) => [
+        options?.method,
+        options?.body,
+        new Headers(options?.headers).get('content-type'),
+      ]),
+    ).toEqual([
+      ['POST', '"pet"', 'application/custom'],
+      ['PUT', '"replacement"', 'application/json'],
+      ['POST', 'plain', 'text/plain'],
+      ['POST', multipartBody, null],
+      ['POST', '"vendor"', 'application/vnd.pet+json'],
+      ['POST', '"configured"', 'application/json'],
+      ['GET', undefined, null],
+      ['POST', '"stream"', 'application/json'],
+    ]);
+    expect(
+      new Headers(fetchMock.mock.calls[5][1]?.headers).get('x-configured'),
+    ).toBe('caller');
+    expect(new Headers(fetchMock.mock.calls[7][1]?.headers).get('accept')).toBe(
+      'application/x-ndjson',
+    );
+
+    fetchMock.mockClear();
+    const error = new Error('could not serialize body');
+    await expect(
+      client.createPet({
+        toJSON() {
+          throw error;
+        },
+      }),
+    ).rejects.toBe(error);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('generateSpec - Fetch binary and JSON success responses', () => {

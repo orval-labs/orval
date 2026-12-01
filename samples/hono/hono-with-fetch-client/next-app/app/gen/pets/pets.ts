@@ -92,6 +92,16 @@ const getHeaders = (
   >;
 };
 
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ 'Content-Type': 'application/json' }, headers),
+  body: JSON.stringify(body),
+});
+
 export type listPetsResponse200 = {
   data: Pets;
   status: 200;
@@ -170,12 +180,7 @@ export const createPets = async (
 ): Promise<createPetsResponse> => {
   const res = await fetch(getCreatePetsUrl(), {
     ...options,
-    method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
-    body: JSON.stringify(createPetsBodyItem),
+    ...jsonRequestOptions('POST', createPetsBodyItem, options?.headers),
   });
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
@@ -222,12 +227,7 @@ export const updatePets = async (
 ): Promise<updatePetsResponse> => {
   const res = await fetch(getUpdatePetsUrl(), {
     ...options,
-    method: 'PUT',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
-    body: JSON.stringify(pet),
+    ...jsonRequestOptions('PUT', pet, options?.headers),
   });
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
