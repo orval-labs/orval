@@ -46,12 +46,16 @@ export function resolveInstalledVersion(
   }
 }
 
+// Tools orval checks the version of that monorepos often declare only at the root.
+const UNDECLARED_TOOLS = ['typescript', '@faker-js/faker'];
+
 export function resolveInstalledVersions(
   packageJson: PackageJson,
   fromDir: string,
 ): Record<string, string> {
   const resolved: Record<string, string> = {};
   const allDeps = new Set([
+    ...UNDECLARED_TOOLS,
     ...Object.keys(packageJson.dependencies ?? {}),
     ...Object.keys(packageJson.devDependencies ?? {}),
     ...Object.keys(packageJson.peerDependencies ?? {}),
