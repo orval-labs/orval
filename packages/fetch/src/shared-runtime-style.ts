@@ -4,6 +4,7 @@ import {
   type ClientExtraFilesBuilder,
   type ClientFileBuilder,
   emitResponseValidation,
+  type ErrorResponseSchema,
   encodeRouteParameters,
   generateFormDataAndUrlEncodedFunction,
   generateRequestDateSerializer,
@@ -19,6 +20,7 @@ import {
   getDeepObjectParameters,
   getDelimitedParameters,
   getArrayResponseSchema,
+  getErrorResponseSchemas,
   getFormObjectParameters,
   getExplodeParameters,
   getOperationParameters,
@@ -168,7 +170,9 @@ export const getSharedRuntimeImports = (
  * the inline style: generated code parses it in `validateResponse`, while a
  * client-config mutator receives it as `schema:` (#4344) and keeps the input
  * type names. `imports` are the response imports rewritten so the schema is a
- * value import.
+ * value import. `errorSchemas` are the error bodies validated under
+ * `runtimeValidation.errorResponses`, whose schemas are value imports too, with
+ * their `Output` aliases.
  */
 const getResponseValidation = (
   verbOptions: GeneratorVerbOptions,
@@ -214,17 +218,42 @@ const getResponseValidation = (
   // A success response without a JSON content type is returned as the raw text,
   // so its declared type keeps the schema (input) name like a client mutator's.
   const hasOutputType = !hasClientMutator && validatesSuccessBody(verbOptions);
+  const schemaImportName = arraySchema?.elementName ?? responseType;
+
+  // Skipped where error bodies are never parsed here or cannot pass, as inline.
+  const errorSchemas =
+    override.fetch.runtimeValidation.errorResponses &&
+    !hasClientMutator &&
+    !override.fetch.forceSuccessResponse &&
+    override.fetch.includeHttpResponseReturnType &&
+    !getIsDatesTransformEnabled(override, context) &&
+    !response.isBlob &&
+    getMixedBinaryJsonCondition(verbOptions) === undefined
+      ? getErrorResponseSchemas(response.types.errors, response.imports)
+      : [];
+  const errorSchemaNames = new Set(errorSchemas.map(({ name }) => name));
 
   return {
     schemaRef: arraySchema?.schemaRef ?? getSchemaValueRef(responseType),
     outputTypeRef: hasOutputType
       ? (arraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(responseType))
       : undefined,
-    imports: rewriteImportsForResponseValidation(
-      response.imports,
-      arraySchema?.elementName ?? responseType,
-      { includeOutputType: hasOutputType },
-    ),
+    errorSchemas,
+    imports: [
+      ...rewriteImportsForResponseValidation(
+        response.imports,
+        schemaImportName,
+        { includeOutputType: hasOutputType },
+      ).map((imp) =>
+        errorSchemaNames.has(imp.name) ? { ...imp, values: true } : imp,
+      ),
+      ...[...errorSchemaNames]
+        .filter((name) => !(hasOutputType && name === schemaImportName))
+        .map((name) => ({
+          name: getSchemaOutputTypeRef(name),
+          zodBaseName: name,
+        })),
+    ],
     composesZod: arraySchema !== undefined,
   };
 };
@@ -244,7 +273,11 @@ const statusKeyLiteral = (key: string) => {
 const getResponseTypes = (
   { override, response, typeName }: GeneratorVerbOptions,
   outputTypeRef: string | undefined,
+  errorSchemas: readonly ErrorResponseSchema[] = [],
 ) => {
+  const validatedError = new Map(
+    errorSchemas.map(({ status, name }) => [String(status), name]),
+  );
   const isNdJson = response.contentTypes.some(isContentTypeNdJson);
   if (!override.fetch.includeHttpResponseReturnType) {
     return {
@@ -263,11 +296,15 @@ const getResponseTypes = (
       response.types.success.some((success) => success.key === key) &&
       value === response.definition.success &&
       (contentType === '' || isContentTypeJson(contentType));
+    const isValidatedError =
+      validatedError.get(key) === value && isContentTypeJson(contentType);
     const dataType = isContentTypeNdJson(contentType)
       ? `Stream<${value || 'unknown'}>`
       : isValidated
         ? outputTypeRef
-        : value || 'unknown';
+        : isValidatedError
+          ? getSchemaOutputTypeRef(value)
+          : value || 'unknown';
     const dataTypes = entries.get(key) ?? [];
     if (!dataTypes.includes(dataType)) dataTypes.push(dataType);
     entries.set(key, dataTypes);
@@ -473,6 +510,7 @@ export const generateSharedRequestFunction = (
   const { declarations, resultType } = getResponseTypes(
     verbOptions,
     validation?.outputTypeRef,
+    validation?.errorSchemas,
   );
   const successType = response.definition.success;
 
@@ -498,20 +536,35 @@ export const generateSharedRequestFunction = (
       : undefined;
   const validateResponse = (() => {
     if (hasClientMutator || !validation) return undefined;
-    const validated = emitResponseValidation({
-      schemaRef: validation.schemaRef,
-      operationName,
-      strategy: override.fetch.runtimeValidation.strategy,
-      context: 'fetch-assign',
-      inputExpression: 'data',
-      standardSchema: resolveStandardSchema(
-        context.output,
-        override.fetch.runtimeValidation,
-      ),
-    });
+    const parse = (schemaRef: string) =>
+      emitResponseValidation({
+        schemaRef,
+        operationName,
+        strategy: override.fetch.runtimeValidation.strategy,
+        context: 'fetch-assign',
+        inputExpression: 'data',
+        standardSchema: resolveStandardSchema(
+          context.output,
+          override.fetch.runtimeValidation,
+        ),
+      });
     // The success schema rejects a declared error body, whatever its shape,
-    // so only a 2xx one is validated, as inline does (#4609).
-    return `(data, status) => status >= 200 && status < 300 ? ${validated} : data`;
+    // so only a 2xx one is validated with it, as inline does (#4609).
+    // Statuses sharing a schema share one branch.
+    const statusesBySchema = new Map<string, number[]>();
+    for (const { status, name } of validation.errorSchemas) {
+      statusesBySchema.set(name, [
+        ...(statusesBySchema.get(name) ?? []),
+        status,
+      ]);
+    }
+    const errorBranches = [...statusesBySchema]
+      .map(
+        ([name, statuses]) =>
+          `${statuses.map((status) => `status === ${status}`).join(' || ')} ? ${parse(getSchemaValueRef(name))} : `,
+      )
+      .join('');
+    return `(data, status) => status >= 200 && status < 300 ? ${parse(validation.schemaRef)} : ${errorBranches}data`;
   })();
 
   const mutatorSchemaRef =

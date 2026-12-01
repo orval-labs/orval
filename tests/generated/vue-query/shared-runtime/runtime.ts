@@ -303,7 +303,9 @@ const decodeResponseBody = async (
     if (!isJsonResponse?.(res)) return await res.blob();
     const body = await res.text();
     const data = body ? parseJson(body) : {};
-    return validateResponse ? validateResponse(data, res.status) : data;
+    return validateResponse && (body || res.ok)
+      ? validateResponse(data, res.status)
+      : data;
   }
 
   const body = noContent ? null : await res.text();
@@ -321,7 +323,9 @@ const decodeResponseBody = async (
         : empty;
     }
     const data = body ? parseJson(body) : empty;
-    return validateResponse ? validateResponse(data, res.status) : data;
+    return validateResponse && (body || res.ok)
+      ? validateResponse(data, res.status)
+      : data;
   }
 
   return body ? parseJson(body) : {};
