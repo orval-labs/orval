@@ -1777,6 +1777,48 @@ describe('combineSchemas (allOf required handling)', () => {
   });
 });
 
+describe('combineSchemas (unionAddMissingProperties)', () => {
+  it.each(['anyOf', 'oneOf'] as const)(
+    'preserves additional properties only in the explicitly open %s member',
+    (separator) => {
+      const result = combineSchemas({
+        schema: {
+          [separator]: [
+            {
+              type: 'object',
+              required: ['kind'],
+              properties: {
+                kind: { type: 'string', const: 'open' },
+                openOnly: { type: 'string' },
+              },
+              additionalProperties: true,
+            },
+            {
+              type: 'object',
+              required: ['kind'],
+              properties: {
+                kind: { type: 'string', const: 'closed' },
+                closedOnly: { type: 'string' },
+              },
+              additionalProperties: false,
+            },
+          ],
+        },
+        name: 'MixedUnion',
+        separator,
+        context: createCombineContext({
+          output: { unionAddMissingProperties: true },
+        }),
+        nullable: '',
+      });
+
+      expect(result.value).toContain('[key: string]: unknown');
+      expect(result.value).toContain('openOnly?: never');
+      expect(result.value).not.toContain('closedOnly?: never');
+    },
+  );
+});
+
 describe('combineSchemas — GHSA-6h9g-hcv4-66p6: type-literal injection via schema names', () => {
   // Schema-derived names land in the key position of `Pick`/`Extract`, which is
   // a TS *string literal type* — always quoted, so always in need of escaping.

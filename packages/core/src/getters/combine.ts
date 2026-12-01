@@ -748,6 +748,7 @@ function combineValues({
         subSchema === undefined ||
         isBooleanJsonSchema(subSchema) ||
         subSchema.type !== 'object' ||
+        subSchema.additionalProperties === true ||
         !subSchema.properties
       ) {
         values.push(resolvedData.values[i]);
