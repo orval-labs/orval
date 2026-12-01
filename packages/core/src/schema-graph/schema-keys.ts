@@ -14,6 +14,30 @@ export const ALTERNATIVE_KEYS = ['oneOf', 'anyOf'] as const;
 export const membersOf = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : [];
 
+/** Whether minProperties can only be satisfied by one of the declared keys. */
+export function requiresDeclaredProperty(
+  schema: Record<string, unknown>,
+): boolean {
+  return (
+    schema.minProperties === 1 &&
+    schema.additionalProperties === false &&
+    schema.$ref === undefined &&
+    (schema.type === undefined ||
+      schema.type === 'object' ||
+      (Array.isArray(schema.type) && schema.type.includes('object'))) &&
+    isObject(schema.properties) &&
+    Object.keys(schema.properties).length > 0 &&
+    !(
+      isObject(schema.patternProperties) &&
+      Object.keys(schema.patternProperties).length > 0
+    ) &&
+    stringList(schema.required).length === 0 &&
+    schema.enum === undefined &&
+    schema.const === undefined &&
+    (schema.anyOf === undefined || !getRequiredOnlyAnyOf(schema))
+  );
+}
+
 /** The required keys of each alternative when the parent defines their shape. */
 export function getRequiredOnlyAnyOf(
   schema: Record<string, unknown>,

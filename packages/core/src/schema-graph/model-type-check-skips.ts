@@ -25,6 +25,7 @@ import {
   getRequiredOnlyAnyOf,
   hasOnlyAnnotations,
   membersOf,
+  requiresDeclaredProperty,
   stringList,
 } from './schema-keys';
 
@@ -766,6 +767,11 @@ const LOOSE_CONSTRUCTS: readonly LooseConstruct[] = [
     reason: 'a const typed with null is typed without null by the model',
     libraries: ['valibot', 'zod'],
     isIn: isNullableConst,
+  },
+  {
+    reason: 'minProperties requires a declared property in the model only',
+    libraries: ['valibot', 'zod'],
+    isIn: requiresDeclaredProperty,
   },
   {
     reason:

@@ -64,6 +64,56 @@ describe('getModelTypeCheckSkips', () => {
     ).toEqual({});
   });
 
+  it.each(['valibot', 'zod'] as const)(
+    'skips a closed object requiring a declared property for %s',
+    (library) => {
+      const closed = {
+        type: 'object',
+        additionalProperties: false,
+        minProperties: 1,
+        properties: { filter: { type: 'string' } },
+      } satisfies OpenApiSchemaObject;
+      const reason =
+        'minProperties requires a declared property in the model only';
+      const propertyFragment = {
+        type: 'object',
+        properties: closed.properties,
+      } satisfies OpenApiSchemaObject;
+
+      expect(
+        skipsOf(
+          {
+            Closed: closed,
+            ClosedConstants: {
+              ...closed,
+              properties: { filter: { const: 'all' }, limit: { const: 5 } },
+            },
+            AllOf: { ...closed, allOf: [propertyFragment] },
+            AnyOf: { ...closed, anyOf: [propertyFragment] },
+            Reference: ref('Closed'),
+            Items: { type: 'array', items: closed },
+            Open: { ...closed, additionalProperties: true },
+            AlreadyRequired: { ...closed, required: ['filter'] },
+            RequiredAlternative: {
+              ...closed,
+              anyOf: [{ required: ['filter'] }],
+            },
+            OtherBound: { ...closed, minProperties: 2 },
+            NotObject: { ...closed, type: 'string' },
+          },
+          library,
+        ),
+      ).toEqual({
+        Closed: reason,
+        ClosedConstants: reason,
+        AllOf: reason,
+        AnyOf: reason,
+        Reference: 'it references Closed, which is skipped',
+        Items: reason,
+      });
+    },
+  );
+
   describe('prefixItems', () => {
     const tuple: OpenApiSchemaObject = {
       type: 'array',

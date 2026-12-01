@@ -325,6 +325,7 @@ declare const schemaModelTypeChecks: SchemaModelTypeChecks;
 - 带 `items` 的 `readOnly` 数组在 model 中是 `readonly T[]`，而 Zod schema 的输出是 `T[]`。
 - 可选属性上的 `default` 只让输出中的键变为必填。
 - `properties` 旁边的 `additionalProperties` 在 model 中是 `unknown` 类型，而 schema 会校验它。
+- 对于 `additionalProperties: false` 且仅声明有限个可选属性的对象，`minProperties: 1` 使 model 要求至少提供其中一个属性。生成的校验器仍接受 `{}`。
 - 没有类型的 schema，例如 `{}` 或只有 `description` 的 schema，按 `unknown` 校验，而 model 将其类型写为 `{}`。
 - 没有类型、只带 `patternProperties`、空 `properties` 或 `additionalProperties: false` 的组件按 `unknown` 校验，而 model 将其类型写为对象。Zod 会为带 schema 或 `true` 的 `additionalProperties` 保留 record，属性或成员中的这类 schema 在 model 中同样没有类型。
 - 值为对象或数组的 `const` 不会被校验。

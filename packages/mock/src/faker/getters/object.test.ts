@@ -62,6 +62,47 @@ describe('getMockObject', () => {
       mockOptions,
     });
 
+  it.each([false, true])(
+    'keeps one property present in a closed nonempty object (exactOptional=%s)',
+    (exactOptional) => {
+      const { value } = getObjectMock(
+        {
+          name: 'Filter',
+          type: 'object',
+          additionalProperties: false,
+          minProperties: 1,
+          properties: {
+            rejected: false,
+            negated: { not: {} },
+            color: { type: 'string' },
+            tag: { type: 'string' },
+          },
+        },
+        { exactOptional },
+      );
+
+      expect(value).toBe(
+        exactOptional
+          ? '{color: faker.string.alpha(), ...(faker.datatype.boolean() ? {tag: faker.string.alpha()} : {})}'
+          : '{color: faker.string.alpha(), tag: faker.helpers.arrayElement([faker.string.alpha(), undefined])}',
+      );
+    },
+  );
+
+  it('keeps the existing mock for a required-only anyOf', () => {
+    const item = {
+      name: 'Filter',
+      type: 'object',
+      additionalProperties: false,
+      properties: { color: { type: 'string' }, tag: { type: 'string' } },
+      anyOf: [{ required: ['color'] }, { required: ['tag'] }],
+    };
+
+    expect(getObjectMock({ ...item, minProperties: 1 }).value).toBe(
+      getObjectMock(item).value,
+    );
+  });
+
   it('generates object properties for nullable object type arrays (OpenAPI 3.1)', () => {
     const result = getObject({
       item: {

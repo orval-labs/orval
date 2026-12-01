@@ -5,6 +5,31 @@ info:
 paths: {}
 components:
   schemas:
+    ClosedPropertySelection:
+      type: [object, 'null']
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        enabled:
+          type: boolean
+        externalId:
+          type: string
+          readOnly: true
+        label:
+          type: [string, 'null']
+    ClosedConstantSelection:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        enabled:
+          type: boolean
+          const: false
+        items:
+          type: array
+          items:
+            type: string
+          const: [fixed]
     CanonicalNullableOneOfBase:
       type: object
       properties:

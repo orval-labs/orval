@@ -12,6 +12,8 @@ export * from './canonicalNullableOneOfSiblingBase';
 export * from './canonicalNullableOneOfSiblingItem';
 export * from './canonicalNullableOneOfSiblingWrapper';
 export * from './canonicalNullableOneOfWrapper';
+export * from './closedConstantSelection';
+export * from './closedPropertySelection';
 export * from './inlineNullableAnyOfItem';
 export * from './inlineNullableAnyOfObjectBase';
 export * from './inlineNullableAnyOfWrapper';

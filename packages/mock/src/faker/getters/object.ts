@@ -5,12 +5,14 @@ import {
   getKey,
   getRefInfo,
   isClosedEmptyObjectSchema,
+  isEmptySchemaObject,
   isInlineSchema,
   isSchemaNullable,
   type MockOptions,
   type OpenApiReferenceObject,
   type OpenApiSchemaObject,
   PropertySortOrder,
+  requiresDeclaredProperty,
 } from '@orval/core';
 
 import type { MockDefinition, MockSchema, MockSchemaObject } from '../../types';
@@ -153,8 +155,14 @@ export function getMockObject({
 
   if (itemAllOf || itemOneOf || itemAnyOf) {
     const separator = itemAllOf ? 'allOf' : itemOneOf ? 'oneOf' : 'anyOf';
+    // Dropping the combiner from the parent property fragment must not make
+    // an already-constrained required-only anyOf opt in to minProperties.
+    const composedItem =
+      schemaItem.minProperties === 1 && !requiresDeclaredProperty(schemaItem)
+        ? { ...schemaItem, minProperties: undefined }
+        : schemaItem;
     return combineSchemasMock({
-      item: schemaItem,
+      item: composedItem,
       separator,
       mockOptions,
       operationId,
@@ -265,25 +273,48 @@ export function getMockObject({
     const imports: GeneratorImport[] = [];
     const includedProperties: string[] = [];
 
-    const entries = Object.entries(itemProperties);
+    const needsPresentProperty = requiresDeclaredProperty(schemaItem);
+    const propertyEntries: [
+      string,
+      OpenApiReferenceObject | OpenApiSchemaObject,
+    ][] = Object.entries(itemProperties);
+    const entries = propertyEntries.filter(
+      ([key, property]) =>
+        !combine?.includedProperties.includes(key) &&
+        (!needsPresentProperty ||
+          (property !== false &&
+            !(
+              property !== true &&
+              isInlineSchema(property) &&
+              isEmptySchemaObject(property.not)
+            ))),
+    );
     if (context.output.propertySortOrder === PropertySortOrder.ALPHABETICAL) {
       entries.sort((a, b) => {
         return compareNatural(a[0], b[0]);
       });
     }
+    // Keep an eligible property present. Prefer one that can be generated
+    // without re-expanding a recursive reference.
+    const presentProperty = needsPresentProperty
+      ? (entries.find(
+          ([, property]) =>
+            isInlineSchema(property) ||
+            !existingReferencedProperties.includes(
+              getReferenceName(property.$ref, context),
+            ),
+        ) ?? entries.at(0))
+      : undefined;
     const propertyScalars = entries
       .map(
         ([key, prop]: [
           string,
           OpenApiReferenceObject | OpenApiSchemaObject,
         ]) => {
-          if (combine?.includedProperties.includes(key)) {
-            return;
-          }
-
           const isRequired =
-            mockOptions?.required ??
-            (Array.isArray(itemRequired) ? itemRequired : []).includes(key);
+            key === presentProperty?.[0] ||
+            (mockOptions?.required ??
+              (Array.isArray(itemRequired) ? itemRequired : []).includes(key));
 
           // Reading `nullable` directly made this dead in the CLI pipeline --
           // `resolveSpec` deletes the keyword -- so an optional nullable
