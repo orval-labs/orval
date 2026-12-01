@@ -232,6 +232,73 @@ describe('getObject', () => {
     );
   });
 
+  describe('minProperties: 1', () => {
+    const closedSchema = {
+      type: 'object',
+      additionalProperties: false,
+      properties: { label: { type: 'string' } },
+    } satisfies OpenApiSchemaObject;
+
+    const render = (item: OpenApiSchemaObject, useNullForOptional = false) =>
+      getObject({
+        item,
+        name: 'Selection',
+        context: createTestContextSpec({ override: { useNullForOptional } }),
+        nullable: '',
+      }).value;
+
+    it.each([false, true])(
+      'requires at least one declared property with useNullForOptional set to %s',
+      (useNullForOptional) => {
+        const value = render(
+          {
+            ...closedSchema,
+            minProperties: 1,
+            properties: {
+              enabled: { type: 'boolean' },
+              label: { type: 'string' },
+            },
+          },
+          useNullForOptional,
+        );
+
+        const nullable = useNullForOptional ? ' | null' : '';
+        expect(value).toContain(
+          `& ({ enabled: boolean${nullable}; } | { label: string${nullable}; })`,
+        );
+      },
+    );
+
+    it('keeps the existing rendering for a closed object without declared properties', () => {
+      expect(
+        render({
+          type: 'object',
+          additionalProperties: false,
+          minProperties: 1,
+        }),
+      ).toBe('{ [key: string]: never }');
+    });
+
+    it.each([
+      { additionalProperties: undefined },
+      { additionalProperties: true },
+      { additionalProperties: { type: 'string' as const } },
+      { additionalProperties: undefined, unevaluatedProperties: false },
+      { patternProperties: { '^x-': { type: 'string' as const } } },
+      { required: ['label'] },
+    ])('leaves the existing type alone with %j', (constraints) => {
+      const schema = { ...closedSchema, ...constraints };
+
+      expect(render({ ...schema, minProperties: 1 })).toBe(render(schema));
+    });
+
+    it.each([0, 2])('leaves minProperties: %s unchanged', (minProperties) => {
+      expect(render({ ...closedSchema, minProperties })).toBe(
+        render(closedSchema),
+      );
+    });
+  });
+
   it('renders unevaluatedProperties as an index signature like additionalProperties', () => {
     const context = createTestContextSpec({ spec: {} });
 

@@ -3135,6 +3135,8 @@ export interface ScalarValue {
   constObjectValue?: string;
   /** Required output keys when the constant initializer also contains optional properties. */
   constObjectRequiredKeys?: string[];
+  /** The object model requires at least one of its otherwise optional keys. */
+  requiresDeclaredProperty?: boolean;
   /** Whether a mapped property makes the model type differ from the initializer. */
   constObjectValueHasDifferentType?: boolean;
   useTypeAlias?: boolean;

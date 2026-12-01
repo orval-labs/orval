@@ -117,6 +117,31 @@ export type TestSchema = typeof TestSchemaValue;
     expect(readonly).toEqual(got);
   });
 
+  it('keeps the const export when a closed object must have at least one property', () => {
+    const [result] = generateInterface({
+      name: 'Selection',
+      context: withContext({ override: { useTypeOverInterfaces: false } }),
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        minProperties: 1,
+        properties: {
+          enabled: { type: 'boolean', const: false },
+          label: { type: 'string', const: 'fixed' },
+        },
+      },
+    });
+
+    expect(result.model).toContain(`export const SelectionValue = {
+  enabled: false,
+  label: 'fixed',
+} as const;`);
+    expect(result.model).toContain('export type Selection = ');
+    expect(result.model).not.toContain(
+      'export type Selection = globalThis.Partial<typeof SelectionValue>;',
+    );
+  });
+
   it('preserves punctuation in constant keys, nested values and comments', () => {
     const schema: OpenApiSchemaObject = {
       type: 'object',

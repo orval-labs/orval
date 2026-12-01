@@ -191,6 +191,7 @@ A component that references a skipped one is skipped too, because its output typ
 - A binary string, such as `format: binary`, is validated as `File`, and the model types it as `Blob`.
 - A `default` on an optional property makes the key required in the output only. For Valibot, this includes a property that references a schema with a `default`.
 - `additionalProperties` next to `properties` is typed as `unknown` by the model, and the schema checks it.
+- For an object with `additionalProperties: false` and a finite set of optional properties, `minProperties: 1` requires one of those properties in the model. The generated validator still accepts `{}`.
 - An `enum` `allOf` member next to the `properties` of the same schema is an alternative in the model and is intersected in the schema.
 - A schema without a type, such as `{}` or one with only a `description`, is validated as `unknown`, and the model types it as `{}`.
 - A schema without a type that only describes an object, with `additionalProperties`, `patternProperties` or an empty `properties`, is validated as `unknown` at any depth, in a property or an `allOf` member too, and the model types it as an object.

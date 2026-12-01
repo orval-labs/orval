@@ -328,6 +328,7 @@ A component that references a skipped one is skipped too, because its output typ
 - A `readOnly` array with `items` is `readonly T[]` in the model, and a Zod schema outputs `T[]`.
 - A `default` on an optional property makes the key required in the output only.
 - `additionalProperties` next to `properties` is typed as `unknown` by the model, and the schema checks it.
+- For an object with `additionalProperties: false` and a finite set of optional properties, `minProperties: 1` requires one of those properties in the model. The generated validator still accepts `{}`.
 - A schema without a type, such as `{}` or one with only a `description`, is validated as `unknown`, and the model types it as `{}`.
 - A component without a type that only has `patternProperties`, an empty `properties` or `additionalProperties: false` is validated as `unknown`, and the model types it as an object. Zod keeps a record for `additionalProperties` with a schema or `true`, and a property or a member of that kind is untyped in the model too.
 - A `const` that is an object or an array is not validated.

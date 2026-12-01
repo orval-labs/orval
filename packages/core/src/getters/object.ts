@@ -3,7 +3,10 @@ import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 import { resolveExampleRefs, resolveValue } from '../resolvers';
 import { resolveObject } from '../resolvers/object';
 import { atRequestEnumPath } from '../schema-graph/read-only';
-import { getRequiredOnlyAnyOf } from '../schema-graph/schema-keys';
+import {
+  getRequiredOnlyAnyOf,
+  requiresDeclaredProperty,
+} from '../schema-graph/schema-keys';
 import type { SchemaType } from '../types';
 import {
   type ContextSpec,
@@ -473,7 +476,11 @@ export function getObject({
       ? { properties: [] as string[], requiredKeys: [] as string[] }
       : undefined;
     const itemRequired = schemaItem.required;
-    const requiredPropertyTypes = requiredAlternatives
+    const minProperties = requiresDeclaredProperty(schemaItem);
+    const alternatives =
+      requiredAlternatives ??
+      (minProperties ? entries.map(([key]) => [key]) : undefined);
+    const requiredPropertyTypes = alternatives
       ? new Map<string, string>()
       : undefined;
     for (const [index, [key, schema]] of entries.entries()) {
@@ -622,7 +629,10 @@ export function getObject({
         constObject.properties.push(`\n${propertyDoc}  ${valueKey}: ${value},`);
       }
       acc.value += `\n${propertyDoc}  ${propertyKey}${isRequired ? '' : '?'}: ${finalPropValue};`;
-      requiredPropertyTypes?.set(key, `${propertyKey}: ${propValue};`);
+      requiredPropertyTypes?.set(
+        key,
+        `${propertyKey}: ${minProperties ? finalPropValue : propValue};`,
+      );
       if (usedResolvedValue) {
         acc.schemas.push(...resolvedValue.schemas);
         acc.dependencies.push(...resolvedValue.dependencies);
@@ -696,16 +706,17 @@ export function getObject({
         }
       }
     }
-    if (requiredAlternatives && requiredPropertyTypes) {
+    if (alternatives && requiredPropertyTypes) {
       // The base shape owns the property types and their declarations. Reuse
       // the rendered keys and types to require each entire alternative, without
       // forbidding keys from another alternative that may also match.
-      const branches = requiredAlternatives.map(
+      const branches = alternatives.map(
         (keys) =>
           `{ ${keys.map((key) => requiredPropertyTypes.get(key)).join(' ')} }`,
       );
       acc.value += ` & (${branches.join(' | ')})`;
-      acc.useTypeAlias = true;
+      if (minProperties) acc.requiresDeclaredProperty = true;
+      else acc.useTypeAlias = true;
     }
     if (constObject) {
       acc.constObjectValue = `{${constObject.properties.join('')}\n}`;

@@ -62,39 +62,43 @@ export function generateInterface({
       '// eslint-disable-next-line @typescript-eslint/no-empty-interface\n';
   }
 
-  if (
+  const objectDeclaration =
     scalar.type === 'object' &&
     !shouldUseTypeAlias &&
-    !isBooleanJsonSchema(schema)
+    !isBooleanJsonSchema(schema);
+  if (objectDeclaration && scalar.constObjectValue !== undefined) {
+    model += `export const ${name}Value = ${scalar.constObjectValue} as const;\n`;
+  }
+  if (
+    objectDeclaration &&
+    scalar.constObjectValue !== undefined &&
+    !scalar.constObjectValueHasDifferentType
   ) {
-    if (scalar.constObjectValue !== undefined) {
-      model += `export const ${name}Value = ${scalar.constObjectValue} as const;\n`;
-    }
-    if (
-      scalar.constObjectValue !== undefined &&
-      !scalar.constObjectValueHasDifferentType
-    ) {
-      const valueType = `typeof ${name}Value`;
-      let modelType = valueType;
-      const requiredKeys = scalar.constObjectRequiredKeys;
-      if (requiredKeys) {
-        modelType = context.output.override.useNullForOptional
-          ? `{ [K in keyof ${valueType}]?: (${valueType})[K] | null }`
-          : `globalThis.Partial<${valueType}>`;
-        if (requiredKeys.length > 0) {
-          const keys = requiredKeys
-            .map((key) => JSON.stringify(key))
-            .join(' | ');
-          modelType += ` & globalThis.Pick<${valueType}, ${keys}>`;
-        }
+    const valueType = `typeof ${name}Value`;
+    let modelType = valueType;
+    const requiredKeys = scalar.constObjectRequiredKeys;
+    if (requiredKeys) {
+      modelType = context.output.override.useNullForOptional
+        ? `{ [K in keyof ${valueType}]?: (${valueType})[K] | null }`
+        : `globalThis.Partial<${valueType}>`;
+      if (requiredKeys.length > 0) {
+        const keys = requiredKeys.map((key) => JSON.stringify(key)).join(' | ');
+        modelType += ` & globalThis.Pick<${valueType}, ${keys}>`;
       }
-      model += `export type ${name}${genericSuffix} = ${modelType};\n`;
-    } else {
-      const blankInterfaceValue =
-        scalar.value === 'unknown' ? '{}' : scalar.value;
-
-      model += `export interface ${name}${genericSuffix} ${blankInterfaceValue}\n`;
     }
+    if (scalar.requiresDeclaredProperty) {
+      // Pick each required key from the initializer to preserve its literal and tuple types.
+      const field = context.output.override.useNullForOptional
+        ? `{ readonly [P in K]: (${valueType})[P] | null }`
+        : `globalThis.Pick<${valueType}, K>`;
+      modelType += ` & { [K in keyof ${valueType}]: ${field} }[keyof ${valueType}]`;
+    }
+    model += `export type ${name}${genericSuffix} = ${modelType};\n`;
+  } else if (objectDeclaration && !scalar.requiresDeclaredProperty) {
+    const blankInterfaceValue =
+      scalar.value === 'unknown' ? '{}' : scalar.value;
+
+    model += `export interface ${name}${genericSuffix} ${blankInterfaceValue}\n`;
   } else {
     model += `export type ${name}${genericSuffix} = ${scalar.value};\n`;
   }
