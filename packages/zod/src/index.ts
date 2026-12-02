@@ -2241,10 +2241,10 @@ export const generateZodValidationSchemaDefinition = (
               ['tuple', items],
             ];
 
-            if (
-              schema.items &&
-              (maxItems === null || maxItems > prefixItems.length)
-            ) {
+            const hasRest =
+              !!schema.items &&
+              (maxItems === null || maxItems > prefixItems.length);
+            if (hasRest) {
               // only add zod.rest() if number of tuple elements can exceed provided prefixItems:
               tupleFunctions.push([
                 'rest',
@@ -2290,15 +2290,16 @@ export const generateZodValidationSchemaDefinition = (
               functions.push(...tupleFunctions);
             }
 
-            // A tuple with no rest already stops at its prefix length.
-            const maxLength = maxItems === items.length ? null : maxItems;
-            if (minItems !== null || maxLength !== null) {
+            // The tuple variants already enforce bounds within the prefix.
+            const minLength = (minItems ?? 0) > items.length ? minItems : null;
+            const maxLength = hasRest ? maxItems : null;
+            if (minLength !== null || maxLength !== null) {
               const lengthRefinement: BoundRefinement = {
                 callable: (values: readonly unknown[]) =>
-                  (minItems === null || values.length >= minItems) &&
+                  (minLength === null || values.length >= minLength) &&
                   (maxLength === null || values.length <= maxLength),
                 options: 'Tuple length is outside the allowed bounds',
-                bindings: { minItems, maxLength },
+                bindings: { minLength, maxLength },
               };
               functions.push(['refine', lengthRefinement]);
             }
@@ -3432,6 +3433,7 @@ export const parseZodValidationSchemaDefinition = (
   }
 
   let consts = '';
+  // Shorter tuple alternatives reuse validators from the same prefix.
   const appendedConsts = new Set<string>();
   const usedRefs = new Set<string>();
   const imports = mergeRefinementImports(collectRefinementImports(input));
