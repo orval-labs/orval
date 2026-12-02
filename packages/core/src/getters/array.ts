@@ -88,10 +88,9 @@ export function getArray({
       resolvedObjects.push({
         ...additional,
         value: `...${
-          useReadonlyArrays &&
-          (additional.value.includes('|') ||
-            additional.value.includes('&') ||
-            additional.value.startsWith('readonly '))
+          additional.value.includes('|') ||
+          additional.value.includes('&') ||
+          (useReadonlyArrays && additional.value.startsWith('readonly '))
             ? `(${additional.value})`
             : additional.value
         }[]`,
