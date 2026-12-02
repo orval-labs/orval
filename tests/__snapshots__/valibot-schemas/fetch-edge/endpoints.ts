@@ -145,6 +145,16 @@ const getHeaders = (
   >;
 };
 
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ 'Content-Type': 'application/json' }, headers),
+  body: JSON.stringify(body),
+});
+
 export type getPatternResponse200 = {
   data: RegExpOutput;
   status: 200;
@@ -366,12 +376,7 @@ export const postLogin = async (
 ): Promise<postLoginResponse> => {
   const res = await fetch(getPostLoginUrl(), {
     ...options,
-    method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
-    body: JSON.stringify(loginBody),
+    ...jsonRequestOptions('POST', loginBody, options?.headers),
   });
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
@@ -545,12 +550,7 @@ export const postRows = async (
 ): Promise<postRowsResponse> => {
   const res = await fetch(getPostRowsUrl(), {
     ...options,
-    method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
-    body: JSON.stringify(postRowsBodyItem),
+    ...jsonRequestOptions('POST', postRowsBodyItem, options?.headers),
   });
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
