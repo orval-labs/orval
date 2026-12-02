@@ -2191,6 +2191,10 @@ export const generateZodValidationSchemaDefinition = (
             : [];
 
           if (prefixItems.length > 0) {
+            const minItems =
+              safeNumericConstraint(min, 'minimum/minLength/minItems') ?? null;
+            const maxItems =
+              safeNumericConstraint(max, 'maximum/maxLength/maxItems') ?? null;
             functions.push([
               'tuple',
               prefixItems.map((item, idx) =>
@@ -2218,7 +2222,7 @@ export const generateZodValidationSchemaDefinition = (
 
             if (
               schema.items &&
-              (max ?? Number.POSITIVE_INFINITY) > prefixItems.length
+              (maxItems === null || maxItems > prefixItems.length)
             ) {
               // only add zod.rest() if number of tuple elements can exceed provided prefixItems:
               functions.push([
@@ -2239,6 +2243,19 @@ export const generateZodValidationSchemaDefinition = (
                   },
                 ),
               ]);
+            }
+
+            // A tuple with no rest already stops at its prefix length.
+            const maxLength = maxItems === prefixItems.length ? null : maxItems;
+            if (minItems !== null || maxLength !== null) {
+              const lengthRefinement: BoundRefinement = {
+                callable: (values: readonly unknown[]) =>
+                  (minItems === null || values.length >= minItems) &&
+                  (maxLength === null || values.length <= maxLength),
+                options: 'Tuple length is outside the allowed bounds',
+                bindings: { minItems, maxLength },
+              };
+              functions.push(['refine', lengthRefinement]);
             }
           }
         }
@@ -4726,11 +4743,17 @@ const parseBodyAndResponse = ({
   const hasPrefixItems =
     Array.isArray(resolvedJsonSchema.prefixItems) &&
     resolvedJsonSchema.prefixItems.length > 0;
-  if (resolvedJsonSchema.items && !hasPrefixItems) {
+  // Composition currently renders its members without the sibling tuple.
+  const hasComposition =
+    resolvedJsonSchema.allOf ||
+    resolvedJsonSchema.oneOf ||
+    resolvedJsonSchema.anyOf;
+  if (resolvedJsonSchema.items && (!hasPrefixItems || hasComposition)) {
     // Only the items and the bounds are rendered from the array itself.
     reportIgnoredKeywords(resolvedJsonSchema, context, name);
     // The root array renders only its items and bounds.
     const rootDropped = [
+      ...(hasPrefixItems ? ['prefixItems'] : []),
       'enum',
       'const',
       'allOf',

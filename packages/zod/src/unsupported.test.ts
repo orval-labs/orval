@@ -1,6 +1,9 @@
+import { runInNewContext } from 'node:vm';
+
 import type { OpenApiDocument, OpenApiSchemaObject } from '@orval/core';
 import { OutputClient } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
+import * as zod from 'zod';
 
 import {
   createTestContextSpec,
@@ -1043,13 +1046,13 @@ describe('override.zod.unsupported edge cases', () => {
     );
   });
 
-  it('renders a tuple at the root of a request body and response', async () => {
-    const schema: OpenApiSchemaObject = {
+  describe('tuples at the root of a request body and response', () => {
+    const tuple: OpenApiSchemaObject = {
       type: 'array',
       prefixItems: [{ type: 'string' }],
       items: { type: 'integer' },
     };
-    const run = () =>
+    const generate = (schema: OpenApiSchemaObject) =>
       generateZod(
         createTestGeneratorVerbOptions({
           pathRoute: '/pets',
@@ -1099,10 +1102,32 @@ describe('override.zod.unsupported edge cases', () => {
         }),
         OutputClient.ZOD,
       );
-    const { implementation } = await run();
-    expect(
-      implementation.match(/zod\.tuple\(\[\s*zod\.string\(\)\s*\]\)\.rest\(/g),
-    ).toHaveLength(2);
+    it('validates the prefix, rest and length bounds for both schemas', async () => {
+      const { implementation } = await generate({
+        ...tuple,
+        minItems: 2,
+        maxItems: 3,
+      });
+      const schemas = runInNewContext(
+        `${implementation.replaceAll('export const ', 'const ')};\n[ListPetsBody, ListPetsResponse]`,
+        { zod },
+      ) as zod.ZodType[];
+
+      for (const schema of schemas) {
+        expect(schema.safeParse(['prefix', 1]).success).toBe(true);
+        expect(schema.safeParse(['prefix', 1, 2]).success).toBe(true);
+        expect(schema.safeParse(['prefix']).success).toBe(false);
+        expect(schema.safeParse(['prefix', 1, 2, 3]).success).toBe(false);
+        expect(schema.safeParse([1, 2]).success).toBe(false);
+        expect(schema.safeParse(['prefix', 'rest']).success).toBe(false);
+      }
+    });
+
+    it('reports a root tuple combined with allOf in error mode', async () => {
+      await expect(
+        generate({ ...tuple, allOf: [{ type: 'array' }] }),
+      ).rejects.toThrow('`allOf`');
+    });
   });
 });
 
