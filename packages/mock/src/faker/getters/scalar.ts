@@ -458,7 +458,18 @@ export function getMockScalar({
       }
 
       if (!item.items || typeof item.items !== 'object') {
-        return { value: '[]', imports: [], name: item.name };
+        const minItems =
+          item.items === false
+            ? 0
+            : (safeNumericConstraint(item.minItems, 'minItems') ?? 0);
+        return {
+          value:
+            minItems > 0
+              ? `Array.from({ length: ${minItems} }, (_, i) => i)`
+              : '[]',
+          imports: [],
+          name: item.name,
+        };
       }
 
       const itemsSchema = item.items as MockSchema;
