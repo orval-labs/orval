@@ -1150,6 +1150,19 @@ describe('override.zod.unsupported edge cases', () => {
       }
     });
 
+    it('keeps an empty tuple default inline for TypeScript', async () => {
+      const { implementation } = await generate({
+        ...tuple,
+        minItems: 0,
+        default: [],
+      });
+
+      expect(implementation.match(/\.default\(\[\]\)/g)).toHaveLength(2);
+      for (const schema of validators(implementation)) {
+        expect(schema.parse(undefined)).toEqual([]);
+      }
+    });
+
     it('keeps numeric bounds separate from tuple length bounds', async () => {
       const { implementation } = await generate({
         ...tuple,

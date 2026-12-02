@@ -2116,17 +2116,12 @@ export const generateZodValidationSchemaDefinition = (
         defaultValue = undefined;
       }
 
-      // A tuple (prefixItems) default must stay inline: hoisting it into a
-      // named const widens the array to `number[]` (mutable, unbounded) which
-      // is not assignable to the fixed-length `[number, number]` tuple that
-      // `zod.tuple()` expects (#3984). Inline, TypeScript contextually types
-      // the array literal as a tuple. `resolveZodType` maps prefixItems
-      // arrays to 'tuple', so match both.
+      // Keep tuple defaults inline so TypeScript can infer the tuple shape
+      // from the Zod schema, including when the default is an empty tuple.
       const isTupleWithDefault =
         Array.isArray(schema.default) &&
         (type === 'array' || type === 'tuple') &&
-        'prefixItems' in schema &&
-        schema.default.length > 0;
+        'prefixItems' in schema;
 
       if (isTupleWithDefault) {
         defaultVarName = defaultValue;
