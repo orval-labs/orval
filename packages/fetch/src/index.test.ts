@@ -572,6 +572,42 @@ describe('generateRequestFunction — form-style object query parameters', () =>
     ).toBe(`/pets?filter=${encodeURIComponent('tags,a,b,range,{"from":1}')}`);
   });
 
+  it('typechecks flattened object query params with primitive array values', () => {
+    const filterParameter: TestParameter = {
+      name: 'filter',
+      in: 'query',
+      style: 'form',
+      explode: true,
+      schema: {
+        type: 'object',
+        additionalProperties: { type: 'array', items: { type: 'string' } },
+      },
+    };
+    const verbOptions = makeVerbOptions({
+      queryParams: {
+        ...STUB_QUERY_PARAMS,
+        objectQueryParams: [{ key: 'filter', strategy: 'flatten' }],
+      },
+      props: [QUERY_PARAMS_PROP],
+    });
+    const implementation = generateImplementation(
+      verbOptions,
+      makeOptions(makeContext([filterParameter])),
+    );
+    const source = `
+      type ListPetsParams = { filter?: Record<string, string[]> };
+      type Pet = { id: string };
+      ${implementation}
+    `;
+
+    expect(
+      typeCheckFiles({ '/client.ts': source }, [
+        'lib.es2022.d.ts',
+        'lib.dom.d.ts',
+      ]),
+    ).toEqual([]);
+  });
+
   it('warns when a flattened property collides with another query param', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     try {
