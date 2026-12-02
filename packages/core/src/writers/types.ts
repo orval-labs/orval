@@ -27,6 +27,7 @@ type NonReadonly<T> = ${
     useReadonlyArrays
       ? `T extends string | number | boolean | bigint | symbol | null | undefined ? T
 : T extends (...args: never[]) => unknown ? T
+: T extends Blob ? T
 : T extends readonly unknown[] ? { [P in keyof T]: NonReadonly<T[P]> }
 : T extends object ? `
       : ''

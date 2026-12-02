@@ -38,4 +38,31 @@ export const toFormData = (upload: NonReadonly<Upload>) => {
       ).toEqual([]);
     },
   );
+  it('keeps the Blob items of a NonReadonly body with readonly arrays', () => {
+    const source = `${getOrvalGeneratedTypes(true)}
+export interface Upload {
+  readonly id?: number;
+  files: readonly Blob[];
+}
+
+export const toFormData = (upload: NonReadonly<Upload>) => {
+  const formData = new FormData();
+  upload.files.forEach((file) => formData.append('files', file));
+  return formData;
+};
+`;
+    expect(
+      typeCheck(
+        { 'index.ts': source },
+        {
+          compilerOptions: {
+            strict: true,
+            target: 'es2022',
+            lib: ['es2022', 'dom'],
+            skipLibCheck: true,
+          },
+        },
+      ),
+    ).toEqual([]);
+  });
 });
