@@ -2074,7 +2074,10 @@ describe('top-level array response override (#4573)', () => {
     items: { $ref: '#/components/schemas/Pet' },
   };
 
-  const createContext = (mock: Record<string, unknown> = {}) =>
+  const createContext = (
+    mock: Record<string, unknown> = {},
+    petsSchema = petArraySchema,
+  ) =>
     createTestContextSpec({
       target: 'test',
       spec: {
@@ -2085,7 +2088,7 @@ describe('top-level array response override (#4573)', () => {
               required: ['id'],
               properties: { id: { type: 'integer' } },
             },
-            Pets: petArraySchema,
+            Pets: petsSchema,
           },
         },
       },
@@ -2194,6 +2197,42 @@ describe('top-level array response override (#4573)', () => {
 
     expect(result.implementation.function).toContain(
       'export const getListPetsResponseMock = (overrideResponse?: string[]): string[] => (overrideResponse ??',
+    );
+  });
+
+  it.each([undefined, true])(
+    'honors minItems for an array response with items: %s',
+    (items) => {
+      const context = createContext();
+      const result = generateMSW(
+        createVerbOptions({
+          value: 'unknown[]',
+          originalSchema: { type: 'array', items, minItems: 2, maxItems: 4 },
+          imports: [],
+        }),
+        createOptions(context),
+      );
+
+      expect(result.implementation.function).toContain(
+        'overrideResponse ?? Array.from({ length: 2 }, (_, i) => i)',
+      );
+    },
+  );
+
+  it('honors minItems when the response $refs an array without items', () => {
+    const context = createContext({}, { type: 'array', minItems: 2 });
+    const result = generateMSW(
+      createVerbOptions({
+        value: 'Pets',
+        originalSchema: { $ref: '#/components/schemas/Pets' },
+        imports: [{ name: 'Pets', values: false }],
+        isRef: true,
+      }),
+      createOptions(context),
+    );
+
+    expect(result.implementation.function).toContain(
+      'overrideResponse ?? Array.from({ length: 2 }, (_, i) => i)',
     );
   });
 

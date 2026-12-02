@@ -288,9 +288,15 @@ export function getResponsesMockDefinition({
       context.output.override.useReadonlyArrays && definition
         ? definition.replace(/^readonly /, '')
         : definition;
+    const hasBoundedUnknownArray =
+      scalarDefinition === 'unknown[]' &&
+      schemaObject?.type === 'array' &&
+      (schemaObject.items === undefined || schemaObject.items === true) &&
+      (schemaObject.minItems ?? 0) > 0;
     if (
       !scalarDefinition ||
-      generalJSTypesWithArray.includes(scalarDefinition)
+      (!hasBoundedUnknownArray &&
+        generalJSTypesWithArray.includes(scalarDefinition))
     ) {
       const value = getMockScalarJsTypes(
         scalarDefinition,
