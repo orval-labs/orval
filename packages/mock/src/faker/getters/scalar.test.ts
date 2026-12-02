@@ -504,6 +504,32 @@ describe('getMockScalar (nested arrays handling)', () => {
     );
   });
 
+  it.each([
+    [{ maxItems: 1 }, '{ min: 1, max: 1 }'],
+    [{ minItems: 3 }, '{ min: 3, max: 3 }'],
+    [{ minItems: 1, maxItems: 2 }, '{ min: 1, max: 2 }'],
+    [{ maxItems: 10 }, '{ min: 1, max: 3 }'],
+  ])('bounds the subset of an enum array by %o', (bounds, count) => {
+    const result = getScalar({
+      item: {
+        type: 'array' as const,
+        name: 'roles',
+        items: { type: 'string', enum: ['admin', 'user', 'guest'] },
+        ...bounds,
+      },
+      imports: [],
+      operationId: 'test',
+      tags: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+      context: scalarContext(),
+    });
+
+    expect(result.value).toBe(
+      `faker.helpers.arrayElements(['admin','user','guest'] as const, ${count})`,
+    );
+  });
+
   it('does not wrap non-object items of a combined array in braces', () => {
     const result = getScalar({
       item: {
