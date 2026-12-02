@@ -4723,17 +4723,12 @@ const parseBodyAndResponse = ({
       )
     : dereference(schema, context, name);
 
-  // keep the same behaviour for array
-  if (resolvedJsonSchema.items) {
+  const hasPrefixItems =
+    Array.isArray(resolvedJsonSchema.prefixItems) &&
+    resolvedJsonSchema.prefixItems.length > 0;
+  if (resolvedJsonSchema.items && !hasPrefixItems) {
     // Only the items and the bounds are rendered from the array itself.
     reportIgnoredKeywords(resolvedJsonSchema, context, name);
-    if (resolvedJsonSchema.prefixItems !== undefined) {
-      reportUnsupported(
-        context,
-        'A tuple at the root of a body or response is validated as a plain array.',
-        name,
-      );
-    }
     // The root array renders only its items and bounds.
     const rootDropped = [
       'enum',

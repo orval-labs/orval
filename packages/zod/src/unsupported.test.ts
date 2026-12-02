@@ -1,4 +1,5 @@
 import type { OpenApiDocument, OpenApiSchemaObject } from '@orval/core';
+import { OutputClient } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -8,7 +9,7 @@ import {
 } from '../../core/src/test-utils';
 import {
   dereference,
-  generateZodSections,
+  generateZod,
   generateZodValidationSchemaDefinition,
   parseParameters,
   parseZodValidationSchemaDefinition,
@@ -1042,12 +1043,17 @@ describe('override.zod.unsupported edge cases', () => {
     );
   });
 
-  it('fails on a tuple at the root of a response', async () => {
+  it('renders a tuple at the root of a request body and response', async () => {
+    const schema: OpenApiSchemaObject = {
+      type: 'array',
+      prefixItems: [{ type: 'string' }],
+      items: { type: 'integer' },
+    };
     const run = () =>
-      generateZodSections(
+      generateZod(
         createTestGeneratorVerbOptions({
           pathRoute: '/pets',
-          verb: 'get',
+          verb: 'post',
           operationName: 'listPets',
           typeName: 'listPets',
           override: {
@@ -1068,18 +1074,18 @@ describe('override.zod.unsupported edge cases', () => {
             spec: {
               paths: {
                 '/pets': {
-                  get: {
+                  post: {
                     operationId: 'listPets',
+                    requestBody: {
+                      required: true,
+                      content: { 'application/json': { schema } },
+                    },
                     responses: {
                       '200': {
                         description: 'OK',
                         content: {
                           'application/json': {
-                            schema: {
-                              type: 'array',
-                              prefixItems: [{ type: 'string' }],
-                              items: { type: 'integer' },
-                            },
+                            schema,
                           },
                         },
                       },
@@ -1091,8 +1097,12 @@ describe('override.zod.unsupported edge cases', () => {
           },
           override: { zod: { unsupported: 'error' } },
         }),
+        OutputClient.ZOD,
       );
-    await expect(run()).rejects.toThrow('A tuple at the root');
+    const { implementation } = await run();
+    expect(
+      implementation.match(/zod\.tuple\(\[\s*zod\.string\(\)\s*\]\)\.rest\(/g),
+    ).toHaveLength(2);
   });
 });
 
