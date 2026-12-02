@@ -1459,8 +1459,11 @@ export const generateZodValidationSchemaDefinition = (
   const matches = schema.pattern ?? undefined;
   // Enum-based schemas are emitted as `zod.enum(...)` or literal unions, so
   // chaining scalar constraints onto the parent schema would generate invalid
-  // Zod output. Arrays are handled separately via their item schema.
-  const hasNonArrayEnum = !!schema.enum && type !== 'array';
+  // Zod output. Arrays and tuples render their own item schemas.
+  const hasNonArrayEnum = !!schema.enum && type !== 'array' && type !== 'tuple';
+  if (schema.enum && type === 'tuple') {
+    reportUnsupported(context, '`enum` on a tuple is not validated.', path);
+  }
 
   const enumNarrowsAllOf =
     hasNonArrayEnum && enumNarrowsComposition(schema, context);
@@ -2192,40 +2195,39 @@ export const generateZodValidationSchemaDefinition = (
 
           if (prefixItems.length > 0) {
             const minItems =
-              safeNumericConstraint(min, 'minimum/minLength/minItems') ?? null;
+              safeNumericConstraint(schema.minItems, 'minItems') ?? null;
             const maxItems =
-              safeNumericConstraint(max, 'maximum/maxLength/maxItems') ?? null;
-            functions.push([
-              'tuple',
-              prefixItems.map((item, idx) =>
-                generateZodValidationSchemaDefinition(
-                  dereference(
-                    item,
-                    context,
-                    joinPath(path, `prefixItems[${idx}]`),
-                  ),
+              safeNumericConstraint(schema.maxItems, 'maxItems') ?? null;
+            const items = prefixItems
+              .slice(0, Math.max(0, maxItems ?? prefixItems.length))
+              .map((item, idx) => {
+                const itemPath = joinPath(path, `prefixItems[${idx}]`);
+                return generateZodValidationSchemaDefinition(
+                  dereference(item, context, itemPath),
                   context,
                   camel(`${name}-${idx}-item`),
                   strict,
                   isZodV4,
                   {
                     required: true,
-                    path: joinPath(path, `prefixItems[${idx}]`),
+                    path: itemPath,
                     constNameRegistry,
                     useReusableSchemas,
                     schemaExtension: rules?.schemaExtension,
                     urlEncoded,
                   },
-                ),
-              ),
-            ]);
+                );
+              });
+            const tupleFunctions: ZodValidationSchemaDefinition['functions'] = [
+              ['tuple', items],
+            ];
 
             if (
               schema.items &&
               (maxItems === null || maxItems > prefixItems.length)
             ) {
               // only add zod.rest() if number of tuple elements can exceed provided prefixItems:
-              functions.push([
+              tupleFunctions.push([
                 'rest',
                 generateZodValidationSchemaDefinition(
                   schema.items as OpenApiSchemaObject | undefined,
@@ -2245,8 +2247,32 @@ export const generateZodValidationSchemaDefinition = (
               ]);
             }
 
+            // Each shorter tuple ends before the rest schema applies.
+            const shortest = Math.max(
+              0,
+              Math.ceil(
+                minItems ??
+                  (items.length < prefixItems.length ? 0 : items.length),
+              ),
+            );
+            if (shortest < items.length) {
+              const shorterTuples = Array.from<
+                unknown,
+                ZodValidationSchemaDefinition
+              >({ length: items.length - shortest }, (_, index) => ({
+                functions: [['tuple', items.slice(0, shortest + index)]],
+                consts: [],
+              }));
+              functions.push([
+                'anyOf',
+                [...shorterTuples, { functions: tupleFunctions, consts: [] }],
+              ]);
+            } else {
+              functions.push(...tupleFunctions);
+            }
+
             // A tuple with no rest already stops at its prefix length.
-            const maxLength = maxItems === prefixItems.length ? null : maxItems;
+            const maxLength = maxItems === items.length ? null : maxItems;
             if (minItems !== null || maxLength !== null) {
               const lengthRefinement: BoundRefinement = {
                 callable: (values: readonly unknown[]) =>
@@ -2747,10 +2773,7 @@ export const generateZodValidationSchemaDefinition = (
     }
   }
 
-  // Array item enums are handled by the nested item schema. Guard parent-array
-  // enum emission to avoid generating invalid trailing `.enum(...)` chains.
-
-  if (schema.enum && type !== 'array') {
+  if (hasNonArrayEnum) {
     // A rendered composition is a full schema, so chaining `.enum(...)` onto it
     // would call a property, not a method. Intersect it with the enum instead.
     const composition = skipSwitchStatement ? functions.splice(0) : undefined;
@@ -3390,13 +3413,15 @@ export const parseZodValidationSchemaDefinition = (
   }
 
   let consts = '';
+  const appendedConsts = new Set<string>();
   const usedRefs = new Set<string>();
   const imports = mergeRefinementImports(collectRefinementImports(input));
 
   const appendConstsChunk = (chunk: string) => {
-    if (!chunk) {
+    if (!chunk || appendedConsts.has(chunk)) {
       return;
     }
+    appendedConsts.add(chunk);
 
     if (
       consts.length > 0 &&

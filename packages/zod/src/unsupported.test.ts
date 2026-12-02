@@ -1052,7 +1052,10 @@ describe('override.zod.unsupported edge cases', () => {
       prefixItems: [{ type: 'string' }],
       items: { type: 'integer' },
     };
-    const generate = (schema: OpenApiSchemaObject) =>
+    const generate = (
+      schema: OpenApiSchemaObject,
+      unsupported: 'warn' | 'error' = 'error',
+    ) =>
       generateZod(
         createTestGeneratorVerbOptions({
           pathRoute: '/pets',
@@ -1098,28 +1101,83 @@ describe('override.zod.unsupported edge cases', () => {
               },
             },
           },
-          override: { zod: { unsupported: 'error' } },
+          override: { zod: { unsupported } },
         }),
         OutputClient.ZOD,
       );
+    const validators = (implementation: string) =>
+      runInNewContext(
+        `${implementation.replaceAll('export const ', 'const ')};\n[ListPetsBody, ListPetsResponse]`,
+        { zod },
+      ) as zod.ZodType[];
+
     it('validates the prefix, rest and length bounds for both schemas', async () => {
       const { implementation } = await generate({
         ...tuple,
         minItems: 2,
         maxItems: 3,
       });
-      const schemas = runInNewContext(
-        `${implementation.replaceAll('export const ', 'const ')};\n[ListPetsBody, ListPetsResponse]`,
-        { zod },
-      ) as zod.ZodType[];
 
-      for (const schema of schemas) {
+      for (const schema of validators(implementation)) {
         expect(schema.safeParse(['prefix', 1]).success).toBe(true);
         expect(schema.safeParse(['prefix', 1, 2]).success).toBe(true);
         expect(schema.safeParse(['prefix']).success).toBe(false);
         expect(schema.safeParse(['prefix', 1, 2, 3]).success).toBe(false);
         expect(schema.safeParse([1, 2]).success).toBe(false);
         expect(schema.safeParse(['prefix', 'rest']).success).toBe(false);
+      }
+    });
+
+    it('validates short tuples when maxItems is below the prefix length', async () => {
+      const { implementation } = await generate({
+        ...tuple,
+        prefixItems: [
+          { type: 'string', minLength: 2 },
+          { type: 'boolean' },
+          { type: 'number' },
+        ],
+        minItems: 1,
+        maxItems: 2,
+      });
+
+      for (const schema of validators(implementation)) {
+        expect(schema.safeParse(['prefix']).success).toBe(true);
+        expect(schema.safeParse(['prefix', true]).success).toBe(true);
+        expect(schema.safeParse([]).success).toBe(false);
+        expect(schema.safeParse(['x']).success).toBe(false);
+        expect(schema.safeParse(['prefix', 1]).success).toBe(false);
+        expect(schema.safeParse(['prefix', true, 1]).success).toBe(false);
+      }
+    });
+
+    it('keeps numeric bounds separate from tuple length bounds', async () => {
+      const { implementation } = await generate({
+        ...tuple,
+        type: ['number', 'array'],
+        minimum: 10,
+        maximum: 20,
+        minItems: 2,
+        maxItems: 3,
+      });
+
+      for (const schema of validators(implementation)) {
+        expect(schema.safeParse(10).success).toBe(true);
+        expect(schema.safeParse(9).success).toBe(false);
+        expect(schema.safeParse(21).success).toBe(false);
+        expect(schema.safeParse(['prefix', 1]).success).toBe(true);
+        expect(schema.safeParse(['prefix']).success).toBe(false);
+        expect(schema.safeParse(['prefix', 1, 2, 3]).success).toBe(false);
+      }
+    });
+
+    it('reports a tuple enum in error mode and emits a tuple otherwise', async () => {
+      const schema: OpenApiSchemaObject = { ...tuple, enum: [['prefix', 1]] };
+      await expect(generate(schema)).rejects.toThrow('`enum`');
+
+      const { implementation } = await generate(schema, 'warn');
+      for (const validator of validators(implementation)) {
+        expect(validator.safeParse(['prefix', 1]).success).toBe(true);
+        expect(validator.safeParse([1, 2]).success).toBe(false);
       }
     });
 
