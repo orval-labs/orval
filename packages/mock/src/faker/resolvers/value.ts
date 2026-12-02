@@ -25,7 +25,7 @@ import {
 import type { MockDefinition, MockSchema, MockSchemaObject } from '../../types';
 import { overrideVarName } from '../getters';
 import { collectAllOfRequiredWithDeclared } from '../getters/all-of-required';
-import { getMockScalar } from '../getters/scalar';
+import { type ArrayBounds, getMockScalar } from '../getters/scalar';
 import { appendImportsDelta, mergeReturnedMockImports } from '../imports';
 
 function isRegex(key: string) {
@@ -250,6 +250,7 @@ interface ResolveMockValueOptions {
   splitMockImplementations: string[];
   allowOverride?: boolean;
   isArrayItems?: boolean;
+  arrayBounds?: ArrayBounds;
 }
 
 export function resolveMockValue({
@@ -265,6 +266,7 @@ export function resolveMockValue({
   splitMockImplementations,
   allowOverride,
   isArrayItems,
+  arrayBounds,
 }: ResolveMockValueOptions): MockDefinition & { type?: string } {
   if (!isInlineSchema(schema)) {
     const schemaReference = schema as MockSchema & {
@@ -507,6 +509,7 @@ export function resolveMockValue({
       splitMockImplementations,
       allowOverride,
       isArrayItems,
+      arrayBounds,
     });
     if (
       scalar.value &&
@@ -610,6 +613,7 @@ export function resolveMockValue({
     splitMockImplementations,
     allowOverride,
     isArrayItems,
+    arrayBounds,
   });
   mergeReturnedMockImports(imports, importsBefore, scalar.imports);
   return {

@@ -62,6 +62,13 @@ interface GetMockScalarOptions {
   // Set only by the array case for its `items`: an enum there mocks the whole
   // array, so it picks a subset instead of a single value.
   isArrayItems?: boolean;
+  // The `minItems`/`maxItems` of that array, which bound the subset
+  arrayBounds?: ArrayBounds;
+}
+
+export interface ArrayBounds {
+  min?: number;
+  max?: number;
 }
 
 /**
@@ -100,11 +107,13 @@ export function getMockScalar({
   splitMockImplementations,
   allowOverride = false,
   isArrayItems,
+  arrayBounds,
 }: GetMockScalarOptions): MockDefinition {
   const safeMockOptions: MockOptions = mockOptions ?? {};
   const enumOptions = {
     exactOptional: safeMockOptions.exactOptional,
     isArrayItems,
+    arrayBounds,
   };
   const nonNullableOption = safeMockOptions.nonNullable;
   // Add the property to the existing properties to validate on object recursion
@@ -483,6 +492,10 @@ export function getMockScalar({
           path: item.path ? `${item.path}.[]` : '#.[]',
         },
         isArrayItems: true,
+        arrayBounds: {
+          min: safeNumericConstraint(item.minItems, 'minItems'),
+          max: safeNumericConstraint(item.maxItems, 'maxItems'),
+        },
         mockOptions,
         operationId,
         tags,
@@ -797,12 +810,14 @@ function getEnum(
     type,
     exactOptional,
     isArrayItems,
+    arrayBounds,
   }: {
     // Only gates the `Object.values(...)` reference shortcut below. It must not
     // decide how a member is quoted — see `formatEnumMember`.
     type?: 'string' | 'number' | 'boolean';
     exactOptional?: boolean;
     isArrayItems?: boolean;
+    arrayBounds?: ArrayBounds;
   } = {},
 ) {
   if (!item.enum) return '';
@@ -896,7 +911,13 @@ function getEnum(
     });
   }
 
-  return isArrayItems
-    ? `faker.helpers.arrayElements(${enumValue})`
-    : `faker.helpers.arrayElement(${enumValue})`;
+  if (!isArrayItems) return `faker.helpers.arrayElement(${enumValue})`;
+  if (arrayBounds?.min === undefined && arrayBounds?.max === undefined) {
+    return `faker.helpers.arrayElements(${enumValue})`;
+  }
+  // Without a count, `arrayElements` picks from one to all of the values
+  const size = item.enum.filter((e) => e !== null).length;
+  const max = Math.min(arrayBounds.max ?? size, size);
+  const min = Math.min(arrayBounds.min ?? 1, max);
+  return `faker.helpers.arrayElements(${enumValue}, { min: ${min}, max: ${max} })`;
 }
