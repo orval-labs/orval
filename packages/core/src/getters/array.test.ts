@@ -305,6 +305,19 @@ describe('getArray', () => {
     ).toBe('readonly [string, ...(readonly number[])[]]');
   });
 
+  it('parenthesizes a union rest element of a tuple', () => {
+    expect(
+      getArray({
+        schema: {
+          type: 'array',
+          prefixItems: [{ type: 'string' }],
+          items: { oneOf: [{ type: 'string' }, { type: 'number' }] },
+        },
+        context,
+      }).value,
+    ).toBe('[string, ...(string | number)[]]');
+  });
+
   it('emits readonly unknown arrays for untyped OpenAPI 3.1 arrays', () => {
     const testContext = createTestContextSpec({
       override: { useReadonlyArrays: true },
