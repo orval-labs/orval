@@ -316,7 +316,7 @@ export const getFormObjectQueryImplementation = () =>
       Object.entries(value).forEach(([subKey, subValue]) => {
         const items = (Array.isArray(subValue) ? subValue : [subValue])
           .filter((v) => v !== undefined)
-          .map((v) => v === null ? 'null' : v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v));
+          .map((v: unknown) => v === null ? 'null' : v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v));
         if (formObjectParameters.get(key) === 'flatten') {
           items.forEach((item) => normalizedParams.append(subKey, item));
         } else if (items.length > 0) {
