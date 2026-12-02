@@ -1181,6 +1181,35 @@ describe('override.zod.unsupported edge cases', () => {
       }
     });
 
+    it('reports a scalar const on a tuple in error mode', async () => {
+      await expect(
+        generate({ ...tuple, type: ['array', 'null'], const: null }),
+      ).rejects.toThrow('`const`');
+    });
+
+    it('omits readOnly properties from request tuple items', async () => {
+      const item: OpenApiSchemaObject = {
+        type: 'object',
+        required: ['id', 'name'],
+        properties: {
+          id: { type: 'integer', readOnly: true },
+          name: { type: 'string' },
+        },
+      };
+      const { implementation } = await generate({
+        ...tuple,
+        prefixItems: [item],
+        items: item,
+      });
+      const [body, response] = validators(implementation);
+
+      expect(
+        body.safeParse([{ name: 'first' }, { name: 'rest' }]).success,
+      ).toBe(true);
+      expect(response.safeParse([{ name: 'first' }]).success).toBe(false);
+      expect(response.safeParse([{ id: 1, name: 'first' }]).success).toBe(true);
+    });
+
     it('reports a root tuple combined with allOf in error mode', async () => {
       await expect(
         generate({ ...tuple, allOf: [{ type: 'array' }] }),

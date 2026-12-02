@@ -371,13 +371,22 @@ const removeReadOnlyProperties = (
       properties: filteredProperties,
     };
   }
-  if (schema.items && isObject(schema.items) && 'properties' in schema.items) {
-    return {
-      ...(schema as Record<string, unknown>),
-      items: removeReadOnlyProperties(schema.items as OpenApiSchemaObject),
-    };
-  }
-  return schema;
+  const items =
+    isObject(schema.items) && 'properties' in schema.items
+      ? removeReadOnlyProperties(schema.items as OpenApiSchemaObject)
+      : undefined;
+  const prefixItems = Array.isArray(schema.prefixItems)
+    ? schema.prefixItems.map((item: OpenApiSchemaObject) =>
+        typeof item === 'boolean' ? item : removeReadOnlyProperties(item),
+      )
+    : undefined;
+  return items || prefixItems
+    ? {
+        ...schema,
+        ...(items && { items }),
+        ...(prefixItems && { prefixItems }),
+      }
+    : schema;
 };
 
 interface DateTimeOptions {
@@ -1461,8 +1470,18 @@ export const generateZodValidationSchemaDefinition = (
   // chaining scalar constraints onto the parent schema would generate invalid
   // Zod output. Arrays and tuples render their own item schemas.
   const hasNonArrayEnum = !!schema.enum && type !== 'array' && type !== 'tuple';
-  if (schema.enum && type === 'tuple') {
-    reportUnsupported(context, '`enum` on a tuple is not validated.', path);
+  if (type === 'tuple') {
+    if (schema.enum) {
+      reportUnsupported(context, '`enum` on a tuple is not validated.', path);
+    }
+    // reportIgnoredKeywords already handles object and array constants.
+    if (
+      schema.const !== undefined &&
+      !isObject(schema.const) &&
+      !Array.isArray(schema.const)
+    ) {
+      reportUnsupported(context, '`const` on a tuple is not validated.', path);
+    }
   }
 
   const enumNarrowsAllOf =
