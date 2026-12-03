@@ -956,3 +956,71 @@ describe('generateQuery — useOperationIdAsQueryKey', () => {
     expect(implementation).not.toContain('pathParams ?');
   });
 });
+
+describe('generateQuery — streaming responses', () => {
+  const options = createTestGeneratorOptions({
+    route: '/events',
+    pathRoute: '/events',
+    context: {
+      output: {
+        client: OutputClient.REACT_QUERY,
+        httpClient: OutputHttpClient.FETCH,
+      },
+    },
+  });
+
+  const makeStreamingVerbOptions = (
+    verb: GeneratorVerbOptions['verb'],
+    query?: GeneratorVerbOptions['override']['query'],
+  ): GeneratorVerbOptions =>
+    createTestGeneratorVerbOptions({
+      verb,
+      route: '/events',
+      pathRoute: '/events',
+      override: query ? { query } : undefined,
+      operationId: 'streamEvents',
+      operationName: 'streamEvents',
+      typeName: 'streamEvents',
+      response: {
+        definition: { success: 'string', errors: '' },
+        contentTypes: ['text/event-stream'],
+        types: {
+          success: [
+            successType({ value: 'string', isRef: false, type: 'string' }),
+          ],
+        },
+      },
+    });
+
+  it.each(['get', 'post'] as const)(
+    'emits no hook for a %s stream',
+    async (verb) => {
+      const { implementation } = await generateQuery(
+        makeStreamingVerbOptions(verb),
+        options,
+        'react-query',
+      );
+
+      expect(implementation).toContain('/events');
+      expect(implementation).not.toContain('useStreamEvents');
+    },
+  );
+
+  it.each([
+    ['useSuspenseQuery', { useSuspenseQuery: true }],
+    ['useInfinite', { useInfinite: true }],
+    ['useSuspenseInfiniteQuery', { useSuspenseInfiniteQuery: true }],
+  ] as const)(
+    'emits no hook for a GET stream with %s enabled',
+    async (_name, query) => {
+      const { implementation } = await generateQuery(
+        makeStreamingVerbOptions('get', query),
+        options,
+        'react-query',
+      );
+
+      expect(implementation).toContain('/events');
+      expect(implementation).not.toContain('useStreamEvents');
+    },
+  );
+});

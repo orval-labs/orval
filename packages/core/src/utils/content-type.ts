@@ -40,6 +40,19 @@ export function isTextContentType(contentType: string): boolean {
 }
 
 /**
+ * Whether a response media type is a stream that cannot back a Query/SWR hook:
+ * Server-Sent Events or newline-delimited JSON.
+ */
+export function isStreamingContentType(contentType: string): boolean {
+  const baseType = contentType.split(';')[0].trim().toLowerCase();
+  return (
+    baseType === 'text/event-stream' ||
+    baseType === 'application/x-ndjson' ||
+    baseType === 'application/ndjson'
+  );
+}
+
+/**
  * Whether a media type is `application/octet-stream`, in any letter case. A
  * schema's `contentMediaType` carries it for the upgraded `format: binary`.
  */

@@ -5,6 +5,7 @@ import {
   findMediaType,
   getFormDataFieldFileType,
   isBinaryContentType,
+  isStreamingContentType,
 } from './content-type';
 
 describe('isBinaryContentType', () => {
@@ -34,6 +35,19 @@ describe('isBinaryContentType', () => {
       expect(isBinaryContentType(contentType)).toBe(true);
     },
   );
+});
+
+describe('isStreamingContentType', () => {
+  it('accepts event streams and newline-delimited JSON', () => {
+    expect(isStreamingContentType('text/event-stream')).toBe(true);
+    expect(isStreamingContentType('application/x-ndjson')).toBe(true);
+    expect(isStreamingContentType('Application/NDJSON')).toBe(true);
+  });
+
+  it('rejects snapshot responses', () => {
+    expect(isStreamingContentType('application/json')).toBe(false);
+    expect(isStreamingContentType('application/octet-stream')).toBe(false);
+  });
 });
 
 describe('findMediaType', () => {

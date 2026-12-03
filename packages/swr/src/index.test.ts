@@ -231,3 +231,57 @@ describe('generateSwr — shared runtime', () => {
     expect(files.map(({ path }) => path)).toEqual(['/proj/src/runtime.ts']);
   });
 });
+
+describe('generateSwr — streaming responses', () => {
+  const options = createTestGeneratorOptions({
+    route: '/events',
+    pathRoute: '/events',
+    context: {
+      output: {
+        client: OutputClient.SWR,
+        httpClient: OutputHttpClient.FETCH,
+      },
+    },
+  });
+
+  it.each(['text/event-stream', 'application/x-ndjson'])(
+    'emits no hook for %s',
+    async (contentType) => {
+      const { implementation } = await generateSwr(
+        createTestGeneratorVerbOptions({
+          verb: 'get',
+          route: '/events',
+          pathRoute: '/events',
+          operationId: 'streamEvents',
+          operationName: 'streamEvents',
+          typeName: 'streamEvents',
+          response: {
+            definition: { success: 'string', errors: '' },
+            contentTypes: [contentType],
+            types: {
+              success: [
+                {
+                  key: '200',
+                  value: 'string',
+                  contentType,
+                  hasReadonlyProps: false,
+                  imports: [],
+                  isEnum: false,
+                  isRef: false,
+                  schemas: [],
+                  type: 'string',
+                  dependencies: [],
+                },
+              ],
+            },
+          },
+        }),
+        options,
+        'swr',
+      );
+
+      expect(implementation).toContain('/events');
+      expect(implementation).not.toContain('useStreamEvents');
+    },
+  );
+});
