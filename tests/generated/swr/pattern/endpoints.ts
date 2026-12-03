@@ -56,7 +56,7 @@ export type GetVversionExampleQueryResult = NonNullable<
 /**
  * @summary Example
  */
-export const useGetVversionExample = <TError = Promise<unknown>>(
+export const useGetVversionExample = <TError = unknown>(
   version: number = 1,
   options?: {
     swr?: SWRConfiguration<

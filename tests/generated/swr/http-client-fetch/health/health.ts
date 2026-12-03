@@ -118,7 +118,7 @@ export type HealthCheckQueryResult = NonNullable<
 /**
  * @summary health check
  */
-export const useHealthCheck = <TError = Promise<Error>>(options?: {
+export const useHealthCheck = <TError = Error>(options?: {
   swr?: SWRConfiguration<Awaited<ReturnType<typeof healthCheck>>, TError> & {
     swrKey?: Key;
     enabled?: boolean;

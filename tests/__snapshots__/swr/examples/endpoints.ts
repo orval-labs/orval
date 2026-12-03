@@ -43,7 +43,7 @@ export type GetUsersQueryResult = NonNullable<
   Awaited<ReturnType<typeof getUsers>>
 >;
 
-export const useGetUsers = <TError = Promise<unknown>>(
+export const useGetUsers = <TError = unknown>(
   version: number = 1,
   options?: {
     swr?: SWRConfiguration<Awaited<ReturnType<typeof getUsers>>, TError> & {
@@ -113,7 +113,7 @@ export type GetUsers2QueryResult = NonNullable<
   Awaited<ReturnType<typeof getUsers2>>
 >;
 
-export const useGetUsers2 = <TError = Promise<unknown>>(
+export const useGetUsers2 = <TError = unknown>(
   version: number = 1,
   options?: {
     swr?: SWRConfiguration<Awaited<ReturnType<typeof getUsers2>>, TError> & {

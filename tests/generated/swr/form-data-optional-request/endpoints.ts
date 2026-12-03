@@ -185,7 +185,7 @@ export type CreatePetsMutationResult = NonNullable<
 /**
  * @summary Create a pet
  */
-export const useCreatePets = <TError = Promise<Error>>(
+export const useCreatePets = <TError = Error>(
   version: number = 1,
   options?: {
     swr?: SWRMutationConfiguration<

@@ -142,7 +142,7 @@ export type GetOrderDetailsQueryResult = NonNullable<
   Awaited<ReturnType<typeof getOrderDetails>>
 >;
 
-export const useGetOrderDetails = <TError = Promise<unknown>>(
+export const useGetOrderDetails = <TError = unknown>(
   orderId: string,
   options?: {
     swr?: SWRConfiguration<
@@ -239,7 +239,7 @@ export type GetPetProfileQueryResult = NonNullable<
   Awaited<ReturnType<typeof getPetProfile>>
 >;
 
-export const useGetPetProfile = <TError = Promise<unknown>>(
+export const useGetPetProfile = <TError = unknown>(
   petId: string,
   options?: {
     swr?: SWRConfiguration<
@@ -360,7 +360,7 @@ export type GetAuditRecordQueryResult = NonNullable<
   Awaited<ReturnType<typeof getAuditRecord>>
 >;
 
-export const useGetAuditRecord = <TError = Promise<unknown>>(
+export const useGetAuditRecord = <TError = unknown>(
   auditId: string,
   options?: {
     swr?: SWRConfiguration<
@@ -457,7 +457,7 @@ export type ListShelterPetsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listShelterPets>>
 >;
 
-export const useListShelterPets = <TError = Promise<unknown>>(
+export const useListShelterPets = <TError = unknown>(
   shelterId: string,
   options?: {
     swr?: SWRConfiguration<
@@ -545,7 +545,7 @@ export type GetShelterLastInspectionQueryResult = NonNullable<
   Awaited<ReturnType<typeof getShelterLastInspection>>
 >;
 
-export const useGetShelterLastInspection = <TError = Promise<unknown>>(
+export const useGetShelterLastInspection = <TError = unknown>(
   shelterId: string,
   options?: {
     swr?: SWRConfiguration<
@@ -616,7 +616,7 @@ export type ListOrderNumbersQueryResult = NonNullable<
   Awaited<ReturnType<typeof listOrderNumbers>>
 >;
 
-export const useListOrderNumbers = <TError = Promise<unknown>>(options?: {
+export const useListOrderNumbers = <TError = unknown>(options?: {
   swr?: SWRConfiguration<
     Awaited<ReturnType<typeof listOrderNumbers>>,
     TError
@@ -744,7 +744,7 @@ export type UpdateAppointmentMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateAppointment>>
 >;
 
-export const useUpdateAppointment = <TError = Promise<unknown>>(options?: {
+export const useUpdateAppointment = <TError = unknown>(options?: {
   swr?: SWRMutationConfiguration<
     Awaited<ReturnType<typeof updateAppointment>>,
     TError,
@@ -857,9 +857,7 @@ export type UpdateAppointmentDuplicateDateMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateAppointmentDuplicateDate>>
 >;
 
-export const useUpdateAppointmentDuplicateDate = <
-  TError = Promise<unknown>,
->(options?: {
+export const useUpdateAppointmentDuplicateDate = <TError = unknown>(options?: {
   swr?: SWRMutationConfiguration<
     Awaited<ReturnType<typeof updateAppointmentDuplicateDate>>,
     TError,
@@ -984,7 +982,7 @@ export type UpdateAppointmentReminderMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateAppointmentReminder>>
 >;
 
-export const useUpdateAppointmentReminder = <TError = Promise<unknown>>(
+export const useUpdateAppointmentReminder = <TError = unknown>(
   appointmentId: string,
   options?: {
     swr?: SWRMutationConfiguration<
@@ -1126,7 +1124,7 @@ export type UpdateShelterIntakeMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateShelterIntake>>
 >;
 
-export const useUpdateShelterIntake = <TError = Promise<unknown>>(
+export const useUpdateShelterIntake = <TError = unknown>(
   shelterId: string,
   options?: {
     swr?: SWRMutationConfiguration<
@@ -1277,7 +1275,7 @@ export type UpdateShelterRecordsMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateShelterRecords>>
 >;
 
-export const useUpdateShelterRecords = <TError = Promise<unknown>>(
+export const useUpdateShelterRecords = <TError = unknown>(
   shelterId: string,
   options?: {
     swr?: SWRMutationConfiguration<
@@ -1396,7 +1394,7 @@ export type UpdateAppointmentWindowMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateAppointmentWindow>>
 >;
 
-export const useUpdateAppointmentWindow = <TError = Promise<unknown>>(
+export const useUpdateAppointmentWindow = <TError = unknown>(
   appointmentId: string,
   options?: {
     swr?: SWRMutationConfiguration<
@@ -1524,7 +1522,7 @@ export type GetFolderQueryResult = NonNullable<
   Awaited<ReturnType<typeof getFolder>>
 >;
 
-export const useGetFolder = <TError = Promise<unknown>>(
+export const useGetFolder = <TError = unknown>(
   folderId: string,
   options?: {
     swr?: SWRConfiguration<Awaited<ReturnType<typeof getFolder>>, TError> & {
@@ -1702,7 +1700,7 @@ export type UpdateFolderMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateFolder>>
 >;
 
-export const useUpdateFolder = <TError = Promise<unknown>>(
+export const useUpdateFolder = <TError = unknown>(
   folderId: string,
   options?: {
     swr?: SWRMutationConfiguration<

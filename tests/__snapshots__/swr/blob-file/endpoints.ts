@@ -54,7 +54,7 @@ export type GetBinaryBlobQueryResult = NonNullable<
 /**
  * @summary Binary Blob response
  */
-export const useGetBinaryBlob = <TError = Promise<unknown>>(
+export const useGetBinaryBlob = <TError = unknown>(
   version: number = 1,
   options?: {
     swr?: SWRConfiguration<

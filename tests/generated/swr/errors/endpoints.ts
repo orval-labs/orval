@@ -114,7 +114,7 @@ export type CreateItemsQueryResult = NonNullable<
 /**
  * @summary Get an Error Item
  */
-export const useCreateItems = <TError = Promise<Item>>(options?: {
+export const useCreateItems = <TError = Item>(options?: {
   swr?: SWRConfiguration<Awaited<ReturnType<typeof createItems>>, TError> & {
     swrKey?: Key;
     enabled?: boolean;

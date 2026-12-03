@@ -6,7 +6,7 @@ import {
   createTestGeneratorOptions,
   createTestGeneratorVerbOptions,
 } from '../../core/src/test-utils';
-import { generateSwrRequestFunction } from './client';
+import { generateSwrRequestFunction, getSwrErrorType } from './client';
 
 describe('query parameter type extraction', () => {
   it('extracts type name from query param GetterProp', () => {
@@ -218,6 +218,23 @@ describe('swr mutator body type', () => {
 
     expect(implementation).toContain(
       `petId: PetStatus,\n    pet: BodyType<PetStatus>,\n`,
+    );
+  });
+});
+
+describe('getSwrErrorType', () => {
+  const response = {
+    definition: { success: 'Pets', errors: 'Error' },
+  } as Parameters<typeof getSwrErrorType>[0];
+
+  it('uses the error type itself with the fetch client', () => {
+    // SWR's `error` is what the fetcher throws, never a promise.
+    expect(getSwrErrorType(response, OutputHttpClient.FETCH)).toBe('Error');
+  });
+
+  it('wraps the error type in AxiosError with axios', () => {
+    expect(getSwrErrorType(response, OutputHttpClient.AXIOS)).toBe(
+      'AxiosError<Error>',
     );
   });
 });

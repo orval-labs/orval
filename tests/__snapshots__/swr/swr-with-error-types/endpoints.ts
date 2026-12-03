@@ -157,12 +157,12 @@ export const getListPetsKey = (params: ListPetsParams) =>
 export type ListPetsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listPets>>
 >;
-export type ListPetsQueryError = Promise<Error>;
+export type ListPetsQueryError = Error;
 
 /**
  * @summary List all pets
  */
-export const useListPets = <TError = Promise<Error>>(
+export const useListPets = <TError = Error>(
   params: ListPetsParams,
   options?: {
     swr?: SWRConfiguration<Awaited<ReturnType<typeof listPets>>, TError> & {
@@ -268,12 +268,12 @@ export const getCreatePetsMutationKey = (params: CreatePetsParams) =>
 export type CreatePetsMutationResult = NonNullable<
   Awaited<ReturnType<typeof createPets>>
 >;
-export type CreatePetsMutationError = Promise<Error>;
+export type CreatePetsMutationError = Error;
 
 /**
  * @summary Create a pet
  */
-export const useCreatePets = <TError = Promise<Error>>(
+export const useCreatePets = <TError = Error>(
   params: CreatePetsParams,
   options?: {
     swr?: SWRMutationConfiguration<
@@ -351,12 +351,12 @@ export const getShowPetByIdKey = (petId: string) => [`/pets/${petId}`] as const;
 export type ShowPetByIdQueryResult = NonNullable<
   Awaited<ReturnType<typeof showPetById>>
 >;
-export type ShowPetByIdQueryError = Promise<Error>;
+export type ShowPetByIdQueryError = Error;
 
 /**
  * @summary Info for a specific pet
  */
-export const useShowPetById = <TError = Promise<Error>>(
+export const useShowPetById = <TError = Error>(
   petId: string,
   options?: {
     swr?: SWRConfiguration<Awaited<ReturnType<typeof showPetById>>, TError> & {
@@ -449,12 +449,12 @@ export const getDeletePetByIdMutationKey = (petId: string) =>
 export type DeletePetByIdMutationResult = NonNullable<
   Awaited<ReturnType<typeof deletePetById>>
 >;
-export type DeletePetByIdMutationError = Promise<Error>;
+export type DeletePetByIdMutationError = Error;
 
 /**
  * @summary Deletes a specific pet
  */
-export const useDeletePetById = <TError = Promise<Error>>(
+export const useDeletePetById = <TError = Error>(
   petId: string,
   options?: {
     swr?: SWRMutationConfiguration<
@@ -538,12 +538,12 @@ export const getHealthCheckKey = () => [`/health`] as const;
 export type HealthCheckQueryResult = NonNullable<
   Awaited<ReturnType<typeof healthCheck>>
 >;
-export type HealthCheckQueryError = Promise<Error>;
+export type HealthCheckQueryError = Error;
 
 /**
  * @summary health check
  */
-export const useHealthCheck = <TError = Promise<Error>>(options?: {
+export const useHealthCheck = <TError = Error>(options?: {
   swr?: SWRConfiguration<Awaited<ReturnType<typeof healthCheck>>, TError> & {
     swrKey?: Key;
     enabled?: boolean;
@@ -622,12 +622,12 @@ export const getShowPetWithOwnerKey = (petId: string) =>
 export type ShowPetWithOwnerQueryResult = NonNullable<
   Awaited<ReturnType<typeof showPetWithOwner>>
 >;
-export type ShowPetWithOwnerQueryError = Promise<Error>;
+export type ShowPetWithOwnerQueryError = Error;
 
 /**
  * @summary combinate nullable and $ref
  */
-export const useShowPetWithOwner = <TError = Promise<Error>>(
+export const useShowPetWithOwner = <TError = Error>(
   petId: string,
   options?: {
     swr?: SWRConfiguration<

@@ -100,7 +100,7 @@ export type CreatePetMutationResult = NonNullable<
   Awaited<ReturnType<typeof createPet>>
 >;
 
-export const useCreatePet = <TError = Promise<unknown>>(options?: {
+export const useCreatePet = <TError = unknown>(options?: {
   swr?: SWRMutationConfiguration<
     Awaited<ReturnType<typeof createPet>>,
     TError,
@@ -157,7 +157,7 @@ export type GetEchoQueryResult = NonNullable<
   Awaited<ReturnType<typeof getEcho>>
 >;
 
-export const useGetEcho = <TError = Promise<unknown>>(options?: {
+export const useGetEcho = <TError = unknown>(options?: {
   swr?: SWRConfiguration<Awaited<ReturnType<typeof getEcho>>, TError> & {
     swrKey?: Key;
     enabled?: boolean;

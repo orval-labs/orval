@@ -98,7 +98,7 @@ export type CreatePetsMutationResult = NonNullable<
   Awaited<ReturnType<typeof createPets>>
 >;
 
-export const useCreatePets = <TError = Promise<unknown>>(options?: {
+export const useCreatePets = <TError = unknown>(options?: {
   swr?: SWRMutationConfiguration<
     Awaited<ReturnType<typeof createPets>>,
     TError,
@@ -170,7 +170,7 @@ export type UpdatePetsMutationResult = NonNullable<
   Awaited<ReturnType<typeof updatePets>>
 >;
 
-export const useUpdatePets = <TError = Promise<unknown>>(options?: {
+export const useUpdatePets = <TError = unknown>(options?: {
   swr?: SWRMutationConfiguration<
     Awaited<ReturnType<typeof updatePets>>,
     TError,
@@ -244,7 +244,7 @@ export type CreateCookiesMutationResult = NonNullable<
   Awaited<ReturnType<typeof createCookies>>
 >;
 
-export const useCreateCookies = <TError = Promise<unknown>>(options?: {
+export const useCreateCookies = <TError = unknown>(options?: {
   swr?: SWRMutationConfiguration<
     Awaited<ReturnType<typeof createCookies>>,
     TError,
@@ -318,7 +318,7 @@ export type UpdateCookiesMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateCookies>>
 >;
 
-export const useUpdateCookies = <TError = Promise<unknown>>(options?: {
+export const useUpdateCookies = <TError = unknown>(options?: {
   swr?: SWRMutationConfiguration<
     Awaited<ReturnType<typeof updateCookies>>,
     TError,

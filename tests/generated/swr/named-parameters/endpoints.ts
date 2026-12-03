@@ -175,7 +175,7 @@ export type ListPetsQueryResult = NonNullable<
 /**
  * @summary List all pets
  */
-export const useListPets = <TError = Promise<Error>>(
+export const useListPets = <TError = Error>(
   { version = 1 }: ListPetsPathParameters = {},
   params: ListPetsParams,
   options?: {
@@ -297,7 +297,7 @@ export type CreatePetsMutationResult = NonNullable<
 /**
  * @summary Create a pet
  */
-export const useCreatePets = <TError = Promise<Error>>(
+export const useCreatePets = <TError = Error>(
   { version = 1 }: CreatePetsPathParameters = {},
   params: CreatePetsParams,
   options?: {
@@ -387,7 +387,7 @@ export type ShowPetByIdQueryResult = NonNullable<
 /**
  * @summary Info for a specific pet
  */
-export const useShowPetById = <TError = Promise<Error>>(
+export const useShowPetById = <TError = Error>(
   { version = 1, petId }: ShowPetByIdPathParameters,
   options?: {
     swr?: SWRConfiguration<Awaited<ReturnType<typeof showPetById>>, TError> & {
@@ -494,7 +494,7 @@ export type DeletePetByIdMutationResult = NonNullable<
 /**
  * @summary Deletes a specific pet
  */
-export const useDeletePetById = <TError = Promise<Error>>(
+export const useDeletePetById = <TError = Error>(
   { version = 1, petId }: DeletePetByIdPathParameters,
   options?: {
     swr?: SWRMutationConfiguration<
@@ -591,7 +591,7 @@ export type HealthCheckQueryResult = NonNullable<
 /**
  * @summary health check
  */
-export const useHealthCheck = <TError = Promise<Error>>(
+export const useHealthCheck = <TError = Error>(
   { version = 1 }: HealthCheckPathParameters = {},
   options?: {
     swr?: SWRConfiguration<Awaited<ReturnType<typeof healthCheck>>, TError> & {
@@ -685,7 +685,7 @@ export type ShowPetWithOwnerQueryResult = NonNullable<
 /**
  * @summary combinate nullable and $ref
  */
-export const useShowPetWithOwner = <TError = Promise<Error>>(
+export const useShowPetWithOwner = <TError = Error>(
   { version = 1, petId }: ShowPetWithOwnerPathParameters,
   options?: {
     swr?: SWRConfiguration<
