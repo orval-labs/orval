@@ -1,15 +1,36 @@
+import fs from 'node:fs';
 import path from 'node:path';
 
-import { Parser, type Program } from 'acorn';
-import { build, type BuildOptions } from 'esbuild';
+import type { Program as AcornProgram } from 'acorn';
+import type { BuildOptions } from 'esbuild';
+import {
+  type ArrowFunctionExpression,
+  type Expression,
+  type Function as FunctionNode,
+  type ParamPattern,
+  parseSync,
+  type Program,
+  Visitor,
+} from 'oxc-parser';
 
 import type { GeneratorMutatorParsingInfo } from '../types';
 import { type MutatorSource, readMutatorSource } from './mutator-source';
 
+const DIRECT_PARSE_EXTENSIONS = new Set([
+  '.ts',
+  '.tsx',
+  '.mts',
+  '.cts',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+]);
+
 /**
  * `generateMutator` runs once per operation, and every operation usually shares
- * the same mutator, so without this each one re-bundled the same file (#4222).
- * Holding promises lets concurrent callers share one in-flight bundle.
+ * the same mutator, so without this each one re-inspected the same file (#4222).
+ * Holding promises lets concurrent callers share one in-flight inspection.
  */
 const mutatorInfoCache = new Map<
   string,
@@ -37,41 +58,79 @@ export async function getMutatorInfo(
   // out of the bundle, so the entry file is its only input. A custom `external`
   // can inline other files the key below does not track, so it is not cached.
   if (external !== undefined) {
-    const code = await bundleFile(root, filePath, alias, external);
-    return parseFile(code, namedExport);
+    return bundleAndParseFile(root, filePath, namedExport, alias, external);
   }
 
   // Keyed on the entry file's contents, so watch mode picks up any edit, even
   // one that leaves its mtime and size unchanged.
   const resolvedPath = path.resolve(root, filePath);
+  const mutatorSource = source ?? (await tryReadMutatorSource(resolvedPath));
+  const verifiedOnDisk = source === undefined && mutatorSource !== undefined;
   const key = JSON.stringify([
     root,
     resolvedPath,
     namedExport,
     alias ?? null,
-    source?.hash ?? (await hashFile(resolvedPath)),
+    mutatorSource?.hash ?? null,
   ]);
 
   let info = mutatorInfoCache.get(key);
   if (!info) {
-    info = bundleFile(root, filePath, alias).then((code) =>
-      parseFile(code, namedExport),
+    info = inspectDefaultMutator(
+      root,
+      filePath,
+      resolvedPath,
+      namedExport,
+      alias,
+      mutatorSource,
+      verifiedOnDisk,
     );
     mutatorInfoCache.set(key, info);
-    // Evict a failed bundle so the next call retries instead of replaying it.
+    // Evict a failed inspection so the next call retries instead of replaying it.
     info.catch(() => mutatorInfoCache.delete(key));
   }
 
   return info;
 }
 
-/** `null` for a missing file, which lets esbuild report the error. */
-async function hashFile(filePath: string): Promise<string | null> {
+/** `undefined` for a missing file or bare specifier, letting esbuild resolve or report it. */
+async function tryReadMutatorSource(
+  filePath: string,
+): Promise<MutatorSource | undefined> {
   try {
-    return (await readMutatorSource(filePath)).hash;
+    return await readMutatorSource(filePath);
   } catch {
-    return null;
+    return undefined;
   }
+}
+
+async function inspectDefaultMutator(
+  root: string,
+  filePath: string,
+  resolvedPath: string,
+  namedExport: string,
+  alias: Record<string, string> | undefined,
+  source: MutatorSource | undefined,
+  verifiedOnDisk: boolean,
+): Promise<GeneratorMutatorParsingInfo | undefined> {
+  if (
+    alias === undefined &&
+    source !== undefined &&
+    path.isAbsolute(root) &&
+    DIRECT_PARSE_EXTENSIONS.has(path.extname(resolvedPath).toLowerCase()) &&
+    (verifiedOnDisk || fs.existsSync(resolvedPath))
+  ) {
+    const direct = tryParseDirectSource(
+      resolvedPath,
+      source.content,
+      namedExport,
+    );
+    if (direct.handled) {
+      return direct.info;
+    }
+  }
+
+  return bundleAndParseFile(root, filePath, namedExport, alias);
 }
 
 /**
@@ -90,18 +149,20 @@ async function hashFile(filePath: string): Promise<string | null> {
  * to `es5`. And rewriting default or rest parameters into the function body
  * changes the very arity this parse exists to measure.
  *
- * `parseFile` reads the result with `ecmaVersion: 'latest'`, so a modern bundle
- * is the safe input here, not a risky one.
- *
  * @see https://github.com/orval-labs/orval/issues/4093
  * @see https://github.com/orval-labs/orval/issues/1185
  */
-async function bundleFile(
+async function bundleAndParseFile(
   root: string,
   fileName: string,
+  namedExport: string,
   alias?: Record<string, string>,
   external?: string[],
-): Promise<string> {
+): Promise<GeneratorMutatorParsingInfo | undefined> {
+  const [{ build }, { Parser }] = await Promise.all([
+    import('esbuild'),
+    import('acorn'),
+  ]);
   const result = await build({
     absWorkingDir: root,
     entryPoints: [fileName],
@@ -121,19 +182,333 @@ async function bundleFile(
   } satisfies BuildOptions);
   const { text } = result.outputFiles[0];
 
-  return text;
+  return parseBundledFile(Parser, text, namedExport);
 }
 
-function parseFile(
+type DirectParseResult =
+  | { handled: true; info: GeneratorMutatorParsingInfo | undefined }
+  | { handled: false };
+
+function hasDecorators(program: Program): boolean {
+  let found = false;
+  new Visitor({
+    Decorator() {
+      found = true;
+    },
+  }).visit(program);
+  return found;
+}
+
+function tryParseDirectSource(
+  filePath: string,
+  content: string,
+  name: string,
+): DirectParseResult {
+  let parsed;
+  try {
+    parsed = parseSync(filePath, content, {
+      sourceType: 'unambiguous',
+      preserveParens: false,
+      showSemanticErrors: true,
+    });
+  } catch {
+    return { handled: false };
+  }
+
+  const { program, module, errors } = parsed;
+  if (
+    errors.length > 0 ||
+    module.staticExports.length === 0 ||
+    (content.includes('@') && hasDecorators(program))
+  ) {
+    return { handled: false };
+  }
+
+  for (const statement of program.body) {
+    if (
+      statement.type === 'ExportAllDeclaration' ||
+      statement.type === 'TSExportAssignment' ||
+      statement.type === 'TSImportEqualsDeclaration' ||
+      (statement.type === 'ImportDeclaration' && statement.phase !== null)
+    ) {
+      return { handled: false };
+    }
+
+    if (statement.type === 'ExportNamedDeclaration') {
+      if (statement.declaration?.type === 'TSImportEqualsDeclaration') {
+        return { handled: false };
+      }
+      if (
+        statement.specifiers.some(
+          (specifier) =>
+            specifier.exported.type === 'Literal' ||
+            specifier.local.type === 'Literal',
+        )
+      ) {
+        return { handled: false };
+      }
+    }
+  }
+
+  return { handled: true, info: extractExportInfo(program, name) };
+}
+
+function extractExportInfo(
+  ast: Program,
+  name: string,
+): GeneratorMutatorParsingInfo | undefined {
+  for (const statement of ast.body) {
+    if (name === 'default' && statement.type === 'ExportDefaultDeclaration') {
+      const { declaration } = statement;
+      if (declaration.type === 'FunctionDeclaration') {
+        return inspectFunctionLike(declaration);
+      }
+      if (
+        declaration.type === 'TSDeclareFunction' ||
+        declaration.type === 'ClassDeclaration' ||
+        declaration.type === 'TSInterfaceDeclaration'
+      ) {
+        continue;
+      }
+      return inspectExpression(ast, declaration);
+    }
+
+    if (
+      statement.type !== 'ExportNamedDeclaration' ||
+      statement.exportKind === 'type'
+    ) {
+      continue;
+    }
+
+    if (statement.declaration) {
+      if (
+        statement.declaration.type === 'FunctionDeclaration' &&
+        statement.declaration.id?.name === name
+      ) {
+        return parseFunction(ast, name);
+      }
+      if (
+        statement.declaration.type === 'VariableDeclaration' &&
+        !statement.declaration.declare &&
+        statement.declaration.declarations.some(
+          (d) => d.id.type === 'Identifier' && d.id.name === name,
+        )
+      ) {
+        return parseFunction(ast, name);
+      }
+      continue;
+    }
+
+    const specifier = statement.specifiers.find(
+      (s) =>
+        s.exportKind !== 'type' &&
+        s.exported.type === 'Identifier' &&
+        s.exported.name === name &&
+        s.local.type === 'Identifier',
+    );
+    if (!specifier || specifier.local.type !== 'Identifier') {
+      continue;
+    }
+
+    if (statement.source) {
+      return standardMutatorInfo();
+    }
+
+    const localName = specifier.local.name;
+    const mutatorInfo = parseFunction(ast, localName);
+    if (mutatorInfo) {
+      return mutatorInfo;
+    }
+    if (isImportedBinding(ast, localName)) {
+      return standardMutatorInfo();
+    }
+  }
+}
+
+function isImportedBinding(ast: Program, name: string): boolean {
+  return ast.body.some((node) => {
+    if (node.type !== 'ImportDeclaration' || node.importKind === 'type') {
+      return false;
+    }
+
+    return node.specifiers.some((specifier) => {
+      if (
+        specifier.type === 'ImportSpecifier' &&
+        specifier.importKind === 'type'
+      ) {
+        return false;
+      }
+
+      return specifier.local.name === name;
+    });
+  });
+}
+
+// Default for mutator exports where arity cannot be inspected:
+// factory-pattern CallExpression initializers (e.g. `axios.create({...})`)
+// and external re-exports. In both cases, the AST cannot reveal the returned
+// callable's arity, so we assume the orval standard contract:
+// a single-arg mutator invoked as `customInstance({ url, method, data, ... })`.
+// See https://github.com/orval-labs/orval/issues/3402 and
+// https://github.com/orval-labs/orval/issues/2342.
+function standardMutatorInfo(): GeneratorMutatorParsingInfo {
+  return { numberOfParams: 1 };
+}
+
+function unwrapExpression(expression: Expression): Expression {
+  let current = expression;
+  while (
+    current.type === 'TSAsExpression' ||
+    current.type === 'TSSatisfiesExpression' ||
+    current.type === 'TSTypeAssertion' ||
+    current.type === 'TSNonNullExpression' ||
+    current.type === 'TSInstantiationExpression' ||
+    current.type === 'ParenthesizedExpression'
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+function countParams(params: ParamPattern[]): number {
+  const first = params.at(0);
+  if (first?.type === 'Identifier' && first.name === 'this') {
+    return params.length - 1;
+  }
+  return params.length;
+}
+
+function inspectFunctionLike(
+  fn: FunctionNode | ArrowFunctionExpression,
+): GeneratorMutatorParsingInfo {
+  const numberOfParams = countParams(fn.params);
+
+  if (
+    fn.type === 'ArrowFunctionExpression' &&
+    fn.body.type !== 'BlockStatement'
+  ) {
+    const body = unwrapExpression(fn.body);
+    if (body.type === 'ArrowFunctionExpression') {
+      return {
+        numberOfParams,
+        returnNumberOfParams: countParams(body.params),
+      };
+    }
+    return { numberOfParams };
+  }
+
+  const statements = fn.body?.type === 'BlockStatement' ? fn.body.body : [];
+  const returnStatement = statements.find(
+    (statement) => statement.type === 'ReturnStatement',
+  );
+  if (!returnStatement?.argument) {
+    return { numberOfParams };
+  }
+
+  const returned = unwrapExpression(returnStatement.argument);
+  if (
+    returned.type === 'ArrowFunctionExpression' ||
+    returned.type === 'FunctionExpression'
+  ) {
+    return {
+      numberOfParams,
+      returnNumberOfParams: countParams(returned.params),
+    };
+  }
+
+  if (returned.type === 'CallExpression') {
+    const firstArg = returned.arguments.at(0);
+    if (firstArg && firstArg.type !== 'SpreadElement') {
+      const unwrappedArg = unwrapExpression(firstArg);
+      if (unwrappedArg.type === 'ArrowFunctionExpression') {
+        return {
+          numberOfParams,
+          returnNumberOfParams: countParams(unwrappedArg.params),
+        };
+      }
+    }
+  }
+
+  return { numberOfParams };
+}
+
+function inspectExpression(
+  ast: Program,
+  expression: Expression,
+  visited = new Set<string>(),
+): GeneratorMutatorParsingInfo | undefined {
+  const unwrapped = unwrapExpression(expression);
+
+  if (unwrapped.type === 'Identifier') {
+    return parseFunction(ast, unwrapped.name, visited);
+  }
+
+  // Init is a factory CallExpression — see standardMutatorInfo() above.
+  if (unwrapped.type === 'CallExpression') {
+    return standardMutatorInfo();
+  }
+
+  if (
+    unwrapped.type === 'ArrowFunctionExpression' ||
+    unwrapped.type === 'FunctionExpression'
+  ) {
+    return inspectFunctionLike(unwrapped);
+  }
+
+  return undefined;
+}
+
+function parseFunction(
+  ast: Program,
+  funcName: string,
+  visited = new Set<string>(),
+): GeneratorMutatorParsingInfo | undefined {
+  if (visited.has(funcName)) {
+    return undefined;
+  }
+  visited.add(funcName);
+
+  for (const childNode of ast.body) {
+    const decl =
+      childNode.type === 'ExportNamedDeclaration' &&
+      childNode.exportKind !== 'type'
+        ? childNode.declaration
+        : childNode.type === 'ExportDefaultDeclaration'
+          ? childNode.declaration
+          : childNode;
+
+    if (!decl) {
+      continue;
+    }
+
+    if (decl.type === 'FunctionDeclaration' && decl.id?.name === funcName) {
+      return inspectFunctionLike(decl);
+    }
+
+    if (decl.type === 'VariableDeclaration' && !decl.declare) {
+      const declarator = decl.declarations.find(
+        (d) => d.id.type === 'Identifier' && d.id.name === funcName,
+      );
+      if (declarator) {
+        return declarator.init
+          ? inspectExpression(ast, declarator.init, visited)
+          : undefined;
+      }
+    }
+  }
+
+  return undefined;
+}
+
+function parseBundledFile(
+  Parser: typeof import('acorn').Parser,
   file: string,
   name: string,
 ): GeneratorMutatorParsingInfo | undefined {
   try {
     // `file` is esbuild's bundled output, not the user's source. esbuild may
-    // emit any modern syntax (notably dynamic `import()`, which it preserves
-    // even when targeting es6 in ESM mode), so we parse with the latest
-    // ecmaVersion to avoid spurious SyntaxErrors that would mask the export
-    // we are looking for. See https://github.com/orval-labs/orval/issues/1634.
+    // emit any modern syntax (notably dynamic `import()`), so we parse with
+    // the latest ecmaVersion. See https://github.com/orval-labs/orval/issues/1634.
     const ast = Parser.parse(file, {
       ecmaVersion: 'latest',
       sourceType: 'module',
@@ -157,14 +532,14 @@ function parseFile(
     if (foundExport && foundSpecifier && 'name' in foundSpecifier.local) {
       const exportedFuncName = foundSpecifier.local.name;
 
-      const mutatorInfo = parseFunction(ast, exportedFuncName);
+      const mutatorInfo = parseBundledFunction(ast, exportedFuncName);
       if (mutatorInfo) {
         return mutatorInfo;
       }
 
       if (
         foundExport.declaration.source ||
-        isImportedBinding(ast, exportedFuncName)
+        isBundledImportedBinding(ast, exportedFuncName)
       ) {
         return standardMutatorInfo();
       }
@@ -174,7 +549,7 @@ function parseFile(
   }
 }
 
-function isImportedBinding(ast: Program, name: string): boolean {
+function isBundledImportedBinding(ast: AcornProgram, name: string): boolean {
   return ast.body.some((node) => {
     if (node.type !== 'ImportDeclaration') {
       return false;
@@ -186,19 +561,8 @@ function isImportedBinding(ast: Program, name: string): boolean {
   });
 }
 
-// Default for mutator exports where arity cannot be inspected:
-// factory-pattern CallExpression initializers (e.g. `axios.create({...})`)
-// and external re-exports. In both cases, the AST cannot reveal the returned
-// callable's arity, so we assume the orval standard contract:
-// a single-arg mutator invoked as `customInstance({ url, method, data, ... })`.
-// See https://github.com/orval-labs/orval/issues/3402 and
-// https://github.com/orval-labs/orval/issues/2342.
-function standardMutatorInfo(): GeneratorMutatorParsingInfo {
-  return { numberOfParams: 1 };
-}
-
-function parseFunction(
-  ast: Program,
+function parseBundledFunction(
+  ast: AcornProgram,
   funcName: string,
 ): GeneratorMutatorParsingInfo | undefined {
   const node = ast.body.find((childNode) => {
@@ -224,13 +588,11 @@ function parseFunction(
       (b) => b.type === 'ReturnStatement',
     );
 
-    // If the function directly returns an arrow function
     if (returnStatement?.argument && 'params' in returnStatement.argument) {
       return {
         numberOfParams: node.params.length,
         returnNumberOfParams: returnStatement.argument.params.length,
       };
-      // If the function returns a CallExpression (e.g., return useCallback(...))
     } else if (returnStatement?.argument?.type === 'CallExpression') {
       const arrowFn = returnStatement.argument.arguments.at(0);
       if (arrowFn?.type === 'ArrowFunctionExpression') {
@@ -254,10 +616,9 @@ function parseFunction(
 
   if (declaration?.init) {
     if ('name' in declaration.init) {
-      return parseFunction(ast, declaration.init.name);
+      return parseBundledFunction(ast, declaration.init.name);
     }
 
-    // Init is a factory CallExpression — see standardMutatorInfo() above.
     if (declaration.init.type === 'CallExpression') {
       return standardMutatorInfo();
     }
