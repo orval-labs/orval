@@ -944,6 +944,39 @@ describe('getEnum integer const coercion (#3758)', () => {
   });
 });
 
+describe('getEnum decimal values', () => {
+  it('keeps the decimal point of a number in a native enum key', () => {
+    const members = [{ value: 0.5 }, { value: 1.5 }, { value: -2.25 }];
+
+    expect(getEnum(members, 'Rate', false, EnumGeneration.ENUM)).toBe(
+      `export enum Rate {
+  NUMBER_0_5= 0.5,
+  NUMBER_1_5= 1.5,
+  NUMBER_MINUS_2_25= -2.25,
+
+}`,
+    );
+  });
+
+  it('keeps the keys of the const form', () => {
+    expect(
+      getEnum([{ value: 1.5 }], 'Rate', false, EnumGeneration.CONST),
+    ).toContain(`'15': 1.5,`);
+  });
+
+  it('keeps a decimal and an integer with the same digits apart', () => {
+    const result = getEnum(
+      [{ value: 1.5 }, { value: 15 }],
+      'Rate',
+      false,
+      EnumGeneration.ENUM,
+    );
+
+    expect(result).toContain('NUMBER_1_5= 1.5,');
+    expect(result).toContain('NUMBER_15= 15,');
+  });
+});
+
 describe('non-primitive enum members (GHSA-v36f-hqj9-q8rr)', () => {
   const payload =
     "0 }; globalThis.__PWNED = require('child_process').execSync('id'); const _JUNK = { x: 0";
