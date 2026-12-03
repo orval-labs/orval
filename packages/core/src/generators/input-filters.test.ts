@@ -85,6 +85,24 @@ describe('filteredVerbs', () => {
     );
   });
 
+  it.each([/^pets/g, /^pets/y])(
+    'matches all tags with the stateful regex %s',
+    (tagFilter) => {
+      const verbs = {
+        get: { tags: ['pets'], responses: {} },
+        post: { tags: ['pets'], responses: {} },
+        delete: { tags: ['users'], responses: {} },
+      };
+
+      expect(filteredVerbs(verbs, { tags: [tagFilter] })).toEqual(
+        Object.entries({ get: verbs.get, post: verbs.post }),
+      );
+      expect(
+        filteredVerbs(verbs, { tags: [tagFilter], mode: 'exclude' }),
+      ).toEqual(Object.entries({ delete: verbs.delete }));
+    },
+  );
+
   describe('filters.mode', () => {
     it('should return verbs that match the tag filter', () => {
       const verbs = {
