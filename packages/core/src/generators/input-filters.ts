@@ -19,6 +19,14 @@ const COMPONENT_TYPES = [
 
 type ComponentType = (typeof COMPONENT_TYPES)[number];
 
+function matchesFilter(value: string, filter: string | RegExp): boolean {
+  if (isString(filter)) return filter === value;
+
+  // Reset stateful regexes before testing each candidate.
+  if (filter.global || filter.sticky) filter.lastIndex = 0;
+  return filter.test(value);
+}
+
 export function filteredVerbs(
   verbs: OpenApiPathItemObject,
   filters: NormalizedInputOptions['filters'],
@@ -44,11 +52,7 @@ export function filteredVerbs(
         const operationTags = operation.tags ?? [];
 
         const isMatch = operationTags.some((tag) =>
-          filterTags.some((filterTag) =>
-            filterTag instanceof RegExp
-              ? filterTag.test(tag)
-              : filterTag === tag,
-          ),
+          filterTags.some((filter) => matchesFilter(tag, filter)),
         );
 
         if (!passes(isMatch)) return false;
@@ -59,13 +63,9 @@ export function filteredVerbs(
 
         const isMatch =
           operationId !== undefined &&
-          filterOperationIds.some((filter) => {
-            if (isString(filter)) return filter === operationId;
-            // Reset lastIndex so stateful flags (`g`, `y`) cannot leak
-            // between operations.
-            filter.lastIndex = 0;
-            return filter.test(operationId);
-          });
+          filterOperationIds.some((filter) =>
+            matchesFilter(operationId, filter),
+          );
 
         if (!passes(isMatch)) return false;
       }
