@@ -118,6 +118,7 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
         string | number | boolean | bigint | readonly string[] | undefined
       >;
   responseType?: 'void' | 'text' | 'auto' | 'blob' | 'stream';
+  noContentStatuses?: number[];
   isJsonResponse?: (res: Response) => boolean;
   encodeBody?: (body: never) => NonNullable<RequestInit['body']>;
   reviver?: (key: string, value: unknown) => unknown;
@@ -317,6 +318,7 @@ const decodeResponseBody = async (
   res: Response,
   {
     responseType,
+    noContentStatuses,
     isJsonResponse,
     reviver,
     deserializeResponseDates,
@@ -333,7 +335,7 @@ const decodeResponseBody = async (
 
   const noContent = [204, 205, 304].includes(res.status);
   if (responseType === 'blob') {
-    if (noContent) return null;
+    if (noContent) return noContentStatuses?.includes(res.status) ? undefined : null;
     if (!isJsonResponse?.(res)) return await res.blob();
     const body = await res.text();
     const data = body ? parseJson(body) : {};

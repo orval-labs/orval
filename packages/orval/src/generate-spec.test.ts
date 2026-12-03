@@ -703,6 +703,7 @@ describe('generateSpec - Fetch binary and JSON success responses', () => {
   const spec = (
     response200: keyof typeof responses200,
     include202 = true,
+    include204 = false,
   ): OpenApiDocument => {
     const { content, reference } = responses200[response200];
     const ready: OpenApiResponseObject = {
@@ -728,6 +729,9 @@ describe('generateSpec - Fetch binary and JSON success responses', () => {
                     },
                   }
                 : {}),
+              ...(include204
+                ? { '204': { description: 'No file available' } }
+                : {}),
             },
           },
         },
@@ -737,6 +741,54 @@ describe('generateSpec - Fetch binary and JSON success responses', () => {
         : {}),
     };
   };
+
+  it.each([
+    ['inline', false],
+    ['inline', true],
+    ['shared', false],
+    ['shared', true],
+  ] as const)(
+    'keeps a declared 204 response body absent in the %s runtime (JSON status: %s)',
+    async (runtimeImplementationStyle, include202) => {
+      const workspace = await createTempWorkspace();
+      try {
+        const options = await normalizeOptions(
+          {
+            input: { target: spec('binary only', include202, true) },
+            output: {
+              target: './endpoints.ts',
+              client: 'fetch',
+              override: { fetch: { runtimeImplementationStyle } },
+            },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        const { download } = await dynamicImport<{
+          download: () => Promise<{ data: unknown; status: number }>;
+        }>('./endpoints.ts', workspace, false);
+        vi.stubGlobal(
+          'fetch',
+          vi
+            .fn<typeof fetch>()
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(new Response(null, { status: 205 })),
+        );
+
+        await expect(download()).resolves.toMatchObject({
+          status: 204,
+          data: undefined,
+        });
+        await expect(download()).resolves.toMatchObject({
+          status: 205,
+          data: null,
+        });
+      } finally {
+        vi.unstubAllGlobals();
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.each(
     (
