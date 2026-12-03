@@ -1,8 +1,19 @@
-import { GetterPropType } from '@orval/core';
+import {
+  GetterPropType,
+  type OpenApiDocument,
+  OutputHttpClient,
+} from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
+  createTestContextSpec,
+  createTestGeneratorOptions,
+  createTestGeneratorVerbOptions,
+} from '../../core/src/test-utils';
+import { createFrameworkAdapter } from './frameworks';
+import {
   createGenerateInvalidateCalls,
+  generateMutationHook,
   getMutationOptionsPathParamNames,
   getMutationOptionsUrl,
   getMutatorMutationOptionsLiteral,
@@ -379,5 +390,308 @@ describe('getMutatorMutationOptionsLiteral', () => {
     expect(getMutatorMutationOptionsLiteral(false)).toBe(
       '{...mutationOptions, mutationFn}',
     );
+  });
+});
+
+describe('createGenerateInvalidateCalls — issue #4666: $ref path parameters', () => {
+  const target = [
+    { query: 'showPetById', invalidateMode: 'invalidate' as const },
+  ];
+
+  const generateFor = (spec: Record<string, unknown>) =>
+    createGenerateInvalidateCalls(
+      spec,
+      false,
+      false,
+      undefined,
+      undefined,
+    )(target);
+
+  it('uses route-prefix predicate when an operation path param is a $ref', () => {
+    const statement = generateFor({
+      paths: {
+        '/pets/{petId}': {
+          get: {
+            operationId: 'showPetById',
+            parameters: [{ $ref: '#/components/parameters/PetId' }],
+          },
+        },
+      },
+      components: {
+        parameters: {
+          PetId: {
+            name: 'petId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        },
+      },
+    });
+
+    expect(statement).toBe(
+      "    queryClient.invalidateQueries({ predicate: (query) => (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/pets/')) });",
+    );
+  });
+
+  it('uses route-prefix predicate when a path-item param is a $ref', () => {
+    const statement = generateFor({
+      paths: {
+        '/pets/{petId}': {
+          parameters: [{ $ref: '#/components/parameters/PetId' }],
+          get: {
+            operationId: 'showPetById',
+          },
+        },
+      },
+      components: {
+        parameters: {
+          PetId: {
+            name: 'petId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        },
+      },
+    });
+
+    expect(statement).toBe(
+      "    queryClient.invalidateQueries({ predicate: (query) => (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/pets/')) });",
+    );
+  });
+
+  it('keeps the zero-arg queryKey call when a $ref path param defines a default', () => {
+    const statement = generateFor({
+      paths: {
+        '/pets/{petId}': {
+          get: {
+            operationId: 'showPetById',
+            parameters: [{ $ref: '#/components/parameters/DefaultPetId' }],
+          },
+        },
+      },
+      components: {
+        parameters: {
+          DefaultPetId: {
+            name: 'petId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', default: '0' },
+          },
+        },
+      },
+    });
+
+    expect(statement).toBe(
+      '    queryClient.invalidateQueries({ queryKey: getShowPetByIdQueryKey() });',
+    );
+  });
+
+  it('lets an operation-level parameter override a path-level parameter with the same name', () => {
+    const statement = generateFor({
+      paths: {
+        '/pets/{petId}': {
+          parameters: [{ $ref: '#/components/parameters/PetId' }],
+          get: {
+            operationId: 'showPetById',
+            parameters: [
+              {
+                name: 'petId',
+                in: 'path',
+                required: true,
+                schema: { type: 'string', default: 'default-pet' },
+              },
+            ],
+          },
+        },
+      },
+      components: {
+        parameters: {
+          PetId: {
+            name: 'petId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        },
+      },
+    });
+
+    expect(statement).toBe(
+      '    queryClient.invalidateQueries({ queryKey: getShowPetByIdQueryKey() });',
+    );
+  });
+
+  it('uses route-prefix predicate when a $ref path param overrides a defaulted path-level param', () => {
+    const statement = generateFor({
+      paths: {
+        '/pets/{petId}': {
+          parameters: [
+            {
+              name: 'petId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', default: 'default-pet' },
+            },
+          ],
+          get: {
+            operationId: 'showPetById',
+            parameters: [{ $ref: '#/components/parameters/PetId' }],
+          },
+        },
+      },
+      components: {
+        parameters: {
+          PetId: {
+            name: 'petId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        },
+      },
+    });
+
+    expect(statement).toBe(
+      "    queryClient.invalidateQueries({ predicate: (query) => (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/pets/')) });",
+    );
+  });
+
+  it('resolves escaped JSON pointers and $ref pathItems without hanging on cycles', () => {
+    const escapedStatement = generateFor({
+      paths: {
+        '/pets/{petId}': {
+          $ref: '#/components/pathItems/PetById',
+        },
+      },
+      components: {
+        pathItems: {
+          PetById: {
+            get: {
+              operationId: 'showPetById',
+              parameters: [{ $ref: '#/components/parameters/pet~1id%20ref' }],
+            },
+          },
+        },
+        parameters: {
+          'pet/id ref': {
+            name: 'petId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        },
+      },
+    });
+
+    expect(escapedStatement).toBe(
+      "    queryClient.invalidateQueries({ predicate: (query) => (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/pets/')) });",
+    );
+
+    const cyclicStatement = generateFor({
+      paths: {
+        '/pets/{petId}': {
+          get: {
+            operationId: 'showPetById',
+            parameters: [{ $ref: '#/components/parameters/Loop' }],
+          },
+        },
+      },
+      components: {
+        parameters: {
+          Loop: { $ref: '#/components/parameters/Loop' },
+        },
+      },
+    });
+
+    expect(cyclicStatement).toBe(
+      '    queryClient.invalidateQueries({ queryKey: getShowPetByIdQueryKey() });',
+    );
+  });
+
+  it('keeps cross-file query-key imports aligned with the emitted invalidation filter', async () => {
+    const adapter = createFrameworkAdapter({ outputClient: 'react-query' });
+    const runHook = async (
+      route: string,
+      useOperationIdAsQueryKey: boolean,
+    ) => {
+      const spec: OpenApiDocument = {
+        openapi: '3.1.0',
+        info: { title: 'Pets', version: '1.0.0' },
+        paths: {
+          [route]: {
+            get: {
+              operationId: 'showPetById',
+              parameters: [{ $ref: '#/components/parameters/PetId' }],
+            },
+          },
+        },
+        components: {
+          parameters: {
+            PetId: {
+              name: 'petId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          },
+        },
+      };
+
+      const verbOptions = createTestGeneratorVerbOptions({
+        verb: 'put',
+        route: '/pets/${petId}',
+        pathRoute: '/pets/{petId}',
+        operationId: 'updatePet',
+        operationName: 'updatePet',
+        typeName: 'updatePet',
+        override: {
+          query: {
+            useOperationIdAsQueryKey,
+            mutationInvalidates: [
+              {
+                onMutations: ['updatePet'],
+                invalidates: [{ query: 'showPetById', file: '../pets/pets' }],
+              },
+            ],
+          },
+        },
+      });
+      const options = createTestGeneratorOptions({
+        context: createTestContextSpec({ spec }),
+      });
+
+      return generateMutationHook({
+        verbOptions,
+        options,
+        isRequestOptions: true,
+        httpClient: OutputHttpClient.FETCH,
+        doc: '',
+        adapter,
+      });
+    };
+
+    const withStaticPrefix = await runHook('/pets/{petId}', false);
+    expect(withStaticPrefix.implementation).toContain("startsWith('/pets/')");
+    expect(withStaticPrefix.imports).toEqual([]);
+
+    const withoutStaticPrefix = await runHook('/{petId}/pets', false);
+    expect(withoutStaticPrefix.implementation).toContain(
+      'getShowPetByIdQueryKey()',
+    );
+    expect(withoutStaticPrefix.imports).toEqual([
+      {
+        name: 'getShowPetByIdQueryKey',
+        importPath: '../pets/pets',
+        values: true,
+      },
+    ]);
+
+    const withOpIdKey = await runHook('/{petId}/pets', true);
+    expect(withOpIdKey.implementation).toContain(
+      "[['showPetById'], ['infinite', 'showPetById']]",
+    );
+    expect(withOpIdKey.imports).toEqual([]);
   });
 });
