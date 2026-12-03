@@ -441,6 +441,55 @@ describe('angular HttpClient generator', () => {
       expect(header).toContain('value.toISOString()');
     });
 
+    it('reads the values of an HttpParams in options.params before merging them', () => {
+      const header = generateAngularHeader(
+        createHeaderParams({
+          verbOptions: {
+            getApiProduct: createVerbOption({
+              queryParams: createQueryParams({
+                schema: { name: 'GetApiProductParams', model: '', imports: [] },
+              }),
+            }),
+          },
+        }),
+      );
+
+      // Spreading an `HttpParams` copies `map`, `encoder`, `updates` and
+      // `cloneFrom` instead of the params, which `filterParams` then drops.
+      expect(header).toContain(
+        'function paramsToObject(params: object | undefined): object {',
+      );
+      expect(header).toContain(
+        'httpParams.keys().map((key) => [key, httpParams.getAll(key) ?? []])',
+      );
+    });
+
+    it('omits paramsToObject when no operation merges options.params', () => {
+      const withoutQueryParams = generateAngularHeader(createHeaderParams());
+      const withMutator = generateAngularHeader(
+        createHeaderParams({
+          verbOptions: {
+            getApiProduct: createVerbOption({
+              queryParams: createQueryParams({
+                schema: { name: 'GetApiProductParams', model: '', imports: [] },
+              }),
+              mutator: {
+                name: 'customHttpRequest',
+                path: './custom-instance.ts',
+                default: false,
+                hasSecondArg: true,
+                hasThirdArg: false,
+                isHook: false,
+              } as GeneratorVerbOptions['mutator'],
+            }),
+          },
+        }),
+      );
+
+      expect(withoutQueryParams).not.toContain('function paramsToObject');
+      expect(withMutator).not.toContain('function paramsToObject');
+    });
+
     it('includes both explicit default-tagged and untagged operations in the default bucket', () => {
       const untaggedVerb = createVerbOption({
         operationId: 'getUntaggedProduct',
@@ -785,7 +834,7 @@ describe('angular HttpClient generator', () => {
         'const encodedParams = { ...params };\nencodedParams.after = toIso(encodedParams.after);',
       );
       expect(impl).toContain(
-        'filterParams({...encodedParams, ...options?.params}',
+        'filterParams({...encodedParams, ...paramsToObject(options?.params)}',
       );
     });
 
@@ -838,7 +887,7 @@ describe('angular HttpClient generator', () => {
       // Filtered params come from `myFilter(...)`; the built-in helper is
       // not called for this operation.
       expect(impl).toContain(
-        'const filteredParams = myFilter({...params, ...options?.params})',
+        'const filteredParams = myFilter({...params, ...paramsToObject(options?.params)})',
       );
       expect(impl).not.toContain('filterParams({...params');
     });
@@ -869,7 +918,7 @@ describe('angular HttpClient generator', () => {
       const impl = generateHttpClientImplementation(verbOption, options);
 
       expect(impl).toContain(
-        'const filteredParams = mySerializer(myFilter({...params, ...options?.params}))',
+        'const filteredParams = mySerializer(myFilter({...params, ...paramsToObject(options?.params)}))',
       );
     });
 
@@ -898,7 +947,7 @@ describe('angular HttpClient generator', () => {
       const impl = generateHttpClientImplementation(verbOption, options);
 
       expect(impl).toContain(
-        'const filteredParams = mySerializer(filterParams({...params, ...options?.params}, new Set<string>(["filters"]), true))',
+        'const filteredParams = mySerializer(filterParams({...params, ...paramsToObject(options?.params)}, new Set<string>(["filters"]), true))',
       );
     });
   });

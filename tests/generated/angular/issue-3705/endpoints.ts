@@ -216,6 +216,19 @@ function filterParams(
   return filteredParams;
 }
 
+function paramsToObject(params: object | undefined): object {
+  if (params === undefined) {
+    return {};
+  }
+  if (!('getAll' in params) || typeof params.getAll !== 'function') {
+    return params;
+  }
+  const httpParams = params as HttpParams;
+  return Object.fromEntries(
+    httpParams.keys().map((key) => [key, httpParams.getAll(key) ?? []]),
+  );
+}
+
 @Injectable({ providedIn: 'root' })
 export class Issue3705AngularQueryObjectSerializationStyleExplodeService {
   private readonly http = inject(HttpClient);
@@ -236,7 +249,7 @@ export class Issue3705AngularQueryObjectSerializationStyleExplodeService {
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
     const filteredParams = filterParams(
-      { ...params, ...options?.params },
+      { ...params, ...paramsToObject(options?.params) },
       new Set<string>([]),
       false,
       new Set<string>([]),
@@ -283,7 +296,7 @@ export class Issue3705AngularQueryObjectSerializationStyleExplodeService {
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
     const filteredParams = filterParams(
-      { ...params, ...options?.params },
+      { ...params, ...paramsToObject(options?.params) },
       new Set<string>([]),
       false,
       new Set<string>([]),
@@ -330,7 +343,7 @@ export class Issue3705AngularQueryObjectSerializationStyleExplodeService {
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
     const filteredParams = filterParams(
-      { ...params, ...options?.params },
+      { ...params, ...paramsToObject(options?.params) },
       new Set<string>([]),
       false,
       new Set<string>([]),

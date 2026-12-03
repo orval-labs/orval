@@ -131,6 +131,23 @@ export const hasGatedObjectQueryParamStrategies = (
   ).length > 0;
 
 /**
+ * Spreading an `HttpParams` copies its internal fields, not its values, so
+ * `options.params` goes through this before it is merged into the query params.
+ */
+const PARAMS_TO_OBJECT_TEMPLATE = `function paramsToObject(params: object | undefined): object {
+  if (params === undefined) {
+    return {};
+  }
+  if (!('getAll' in params) || typeof params.getAll !== 'function') {
+    return params;
+  }
+  const httpParams = params as HttpParams;
+  return Object.fromEntries(
+    httpParams.keys().map((key) => [key, httpParams.getAll(key) ?? []]),
+  );
+}`;
+
+/**
  * Builds the opening of an @Injectable Angular service class.
  * Shared between httpClient-only mode and the mutation section of httpResource mode.
  */
@@ -144,6 +161,7 @@ export const buildServiceClassOpen = ({
   baseUrlFieldInitializer,
   hasObjectParams = false,
   hasObserveOverloads = true,
+  hasRequestOptionsQueryParams = false,
   acceptHelpers,
 }: {
   title: string;
@@ -168,6 +186,11 @@ export const buildServiceClassOpen = ({
    * overloads. When none does, their option helper types would be unused (#4458).
    */
   hasObserveOverloads?: boolean;
+  /**
+   * Whether any operation merges `options.params` into its query params,
+   * which needs the `paramsToObject` helper.
+   */
+  hasRequestOptionsQueryParams?: boolean;
   /** Emitted verbatim before the class; callers add their own trailing blank line. */
   acceptHelpers?: string;
 }): string => {
@@ -187,6 +210,8 @@ ${hasQueryParams ? getAngularFilteredParamsHelperBody({ hasObjectParams }) : ''}
       ? getAngularFilteredParamsHelperBody({ hasObjectParams })
       : ''
 }
+
+${isRequestOptions && hasRequestOptionsQueryParams ? PARAMS_TO_OBJECT_TEMPLATE : ''}
 
 ${isRequestOptions && isMutator ? THIRD_PARAMETER_TEMPLATE : ''}
 
