@@ -2412,7 +2412,7 @@ describe('generateZodValidationSchemaDefinition`', () => {
     expect(parsed.zod).not.toContain('.url()');
   });
 
-  it('falls back to url validator for hostname format in v3', () => {
+  it('generates a hostname pattern for hostname format in v3', () => {
     const schema: OpenApiSchemaObject = {
       type: 'string',
       format: 'hostname',
@@ -2447,8 +2447,16 @@ describe('generateZodValidationSchemaDefinition`', () => {
       false,
     );
 
-    expect(parsed.zod).toContain('.url()');
-    expect(parsed.zod).not.toContain('.hostname()');
+    // Zod 3's `.url()` needs a scheme, so it would reject every hostname.
+    expect(parsed.zod).toBe('zod.string().regex(testHostnameV3HostnameRegExp)');
+
+    const pattern = /= (\/.+\/);/.exec(parsed.consts)?.[1] ?? '';
+    const hostname = new RegExp(pattern.slice(1, -1));
+    expect(hostname.test('example.com')).toBe(true);
+    expect(hostname.test('api.example.com')).toBe(true);
+    expect(hostname.test('localhost')).toBe(true);
+    expect(hostname.test('https://example.com')).toBe(false);
+    expect(hostname.test('-example.com')).toBe(false);
   });
 
   it.each(['ipv4', 'ipv6'])(
