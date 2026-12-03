@@ -905,7 +905,12 @@ describe('generateQuery — streaming responses', () => {
         contentTypes: ['text/event-stream'],
         types: {
           success: [
-            successType({ value: 'string', isRef: false, type: 'string' }),
+            successType({
+              value: 'string',
+              isRef: false,
+              type: 'string',
+              contentType: 'text/event-stream',
+            }),
           ],
         },
       },
@@ -942,4 +947,40 @@ describe('generateQuery — streaming responses', () => {
       expect(implementation).not.toContain('useStreamEvents');
     },
   );
+
+  it('emits hooks when only an error response is a stream', async () => {
+    const { implementation } = await generateQuery(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/events',
+        pathRoute: '/events',
+        operationId: 'streamEvents',
+        operationName: 'streamEvents',
+        typeName: 'streamEvents',
+        override: { query: { useQuery: true } },
+        response: {
+          definition: { success: 'string', errors: 'string' },
+          contentTypes: ['application/json', 'text/event-stream'],
+          types: {
+            success: [
+              successType({ value: 'string', isRef: false, type: 'string' }),
+            ],
+            errors: [
+              successType({
+                key: 'default',
+                value: 'string',
+                isRef: false,
+                type: 'string',
+                contentType: 'text/event-stream',
+              }),
+            ],
+          },
+        },
+      }),
+      options,
+      'react-query',
+    );
+
+    expect(implementation).toContain('useStreamEvents');
+  });
 });

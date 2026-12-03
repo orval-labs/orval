@@ -276,8 +276,10 @@ export const resolveQueryHookKinds = ({
   context: ContextSpec;
 }): QueryHookKinds => {
   // Streaming responses have no snapshot to cache, so no hook can own them.
-  const isStreamingResponse = response.contentTypes.some(
-    isStreamingContentType,
+  // Only success media types count: an error stream does not change the value
+  // that a hook would cache.
+  const isStreamingResponse = response.types.success.some(({ contentType }) =>
+    isStreamingContentType(contentType),
   );
   // A predicate can mark non-GET operations as read-style; it never demotes GET.
   // The predicate only supplies the default: an explicit useMutation wins.

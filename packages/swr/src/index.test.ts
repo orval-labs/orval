@@ -284,4 +284,41 @@ describe('generateSwr — streaming responses', () => {
       expect(implementation).not.toContain('useStreamEvents');
     },
   );
+
+  it('emits hooks when only an error response is a stream', async () => {
+    const { implementation } = await generateSwr(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/events',
+        pathRoute: '/events',
+        operationId: 'streamEvents',
+        operationName: 'streamEvents',
+        typeName: 'streamEvents',
+        response: {
+          definition: { success: 'string', errors: 'string' },
+          contentTypes: ['application/json', 'text/event-stream'],
+          types: {
+            success: [
+              {
+                key: '200',
+                value: 'string',
+                contentType: 'application/json',
+                hasReadonlyProps: false,
+                imports: [],
+                isEnum: false,
+                isRef: false,
+                schemas: [],
+                type: 'string',
+                dependencies: [],
+              },
+            ],
+          },
+        },
+      }),
+      options,
+      'swr',
+    );
+
+    expect(implementation).toContain('useStreamEvents');
+  });
 });
