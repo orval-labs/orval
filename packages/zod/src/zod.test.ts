@@ -5336,6 +5336,45 @@ describe('generateZodValidationSchemaDefinition`', () => {
           'zod.number().gt(testNumberExclusiveMinMaxExclusiveMin).lt(testNumberExclusiveMinMaxExclusiveMax).optional()',
         );
       });
+
+      it('keeps minimum and maximum next to exclusiveMinimum and exclusiveMaximum', () => {
+        const schema: OpenApiSchemaObject & {
+          exclusiveMinimum?: number;
+          exclusiveMaximum?: number;
+        } = {
+          type: 'number',
+          minimum: 10,
+          exclusiveMinimum: 5,
+          maximum: 50,
+          exclusiveMaximum: 100,
+        };
+
+        const result = generateZodValidationSchemaDefinition(
+          schema,
+          context,
+          'testNumberBothBounds',
+          false,
+          false,
+          { required: false },
+        );
+
+        const parsed = parseZodValidationSchemaDefinition(
+          result,
+          context,
+          false,
+          false,
+          false,
+        );
+        expect(parsed.zod).toBe(
+          'zod.number().gt(testNumberBothBoundsExclusiveMin).min(testNumberBothBoundsMin).lt(testNumberBothBoundsExclusiveMax).max(testNumberBothBoundsMax).optional()',
+        );
+        expect(parsed.consts).toContain(
+          'export const testNumberBothBoundsMin = 10;',
+        );
+        expect(parsed.consts).toContain(
+          'export const testNumberBothBoundsMax = 50;',
+        );
+      });
     });
 
     it('generates an number with max and max', () => {

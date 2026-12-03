@@ -2626,8 +2626,9 @@ export const generateZodValidationSchemaDefinition = (
     functions.some(([fn]) => fn === 'literal' || fn === 'codec');
 
   if (!hasFixedValue && isString(type) && minAndMaxTypes.has(type)) {
-    // Handle minimum constraints: exclusiveMinimum (>.gt()) takes priority over minimum (.min())
-    // Check if exclusive flag was set (boolean format in OpenAPI 3.0) or a different value (OpenAPI 3.1)
+    // Handle minimum constraints: exclusiveMinimum (>.gt()) and minimum (.min()).
+    // In OpenAPI 3.1 both can be set and both apply; `resolveSpec` turns the
+    // 3.0 boolean form into `exclusiveMinimum` alone.
     const shouldUseExclusiveMin = exclusiveMin !== undefined;
     const shouldUseExclusiveMax = exclusiveMax !== undefined;
 
@@ -2642,14 +2643,15 @@ export const generateZodValidationSchemaDefinition = (
       );
       // Generate .gt() for exclusive minimum (> instead of >=)
       functions.push(['gt', `${name}ExclusiveMin${constsCounterValue}`]);
-    } else if (min !== undefined) {
+    }
+    if (min !== undefined) {
       const safeMin = assertSafeNumericConstraint(min, 'minimum');
       // Export every bound, 1 included, so consumers can read any of them.
       consts.push(`export const ${name}Min${constsCounterValue} = ${safeMin};`);
       functions.push(['min', `${name}Min${constsCounterValue}`]);
     }
 
-    // Handle maximum constraints: exclusiveMaximum (<.lt()) takes priority over maximum (.max())
+    // Handle maximum constraints: exclusiveMaximum (<.lt()) and maximum (.max())
     // oxlint-disable-next-line typescript/no-unnecessary-condition
     if (shouldUseExclusiveMax && exclusiveMax !== undefined) {
       const safeExclusiveMax = assertSafeNumericConstraint(
@@ -2661,7 +2663,8 @@ export const generateZodValidationSchemaDefinition = (
       );
       // Generate .lt() for exclusive maximum (< instead of <=)
       functions.push(['lt', `${name}ExclusiveMax${constsCounterValue}`]);
-    } else if (max !== undefined) {
+    }
+    if (max !== undefined) {
       const safeMax = assertSafeNumericConstraint(max, 'maximum');
       consts.push(`export const ${name}Max${constsCounterValue} = ${safeMax};`);
       functions.push(['max', `${name}Max${constsCounterValue}`]);
