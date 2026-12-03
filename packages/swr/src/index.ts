@@ -15,7 +15,7 @@ import {
   GetterPropType,
   type GetterResponse,
   getSchemaNamespaceImport,
-  isStreamingContentType,
+  hasStreamingSuccessResponse,
   jsDoc,
   OutputHttpClient,
   pascal,
@@ -527,12 +527,7 @@ const generateSwrHook = (
   // A stream has no snapshot for a cache to hold, so emit only the request.
   // Only success media types count: a streaming error response still caches
   // the success value.
-  if (
-    response.types.success.some(({ contentType }) =>
-      isStreamingContentType(contentType),
-    )
-  )
-    return '';
+  if (hasStreamingSuccessResponse(response)) return '';
 
   const queryKeyProps = toObjectString(
     props.filter(
