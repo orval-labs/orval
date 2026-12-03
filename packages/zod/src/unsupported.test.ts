@@ -1,5 +1,10 @@
+import { runInNewContext } from 'node:vm';
+
 import type { OpenApiDocument, OpenApiSchemaObject } from '@orval/core';
+import { OutputClient } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
+import * as zod from 'zod';
+import * as zodV3 from 'zod/v3';
 
 import {
   createTestContextSpec,
@@ -8,7 +13,7 @@ import {
 } from '../../core/src/test-utils';
 import {
   dereference,
-  generateZodSections,
+  generateZod,
   generateZodValidationSchemaDefinition,
   parseParameters,
   parseZodValidationSchemaDefinition,
@@ -1042,12 +1047,21 @@ describe('override.zod.unsupported edge cases', () => {
     );
   });
 
-  it('fails on a tuple at the root of a response', async () => {
-    const run = () =>
-      generateZodSections(
+  describe('tuples at the root of a request body and response', () => {
+    const tuple: OpenApiSchemaObject = {
+      type: 'array',
+      prefixItems: [{ type: 'string' }],
+      items: { type: 'integer' },
+    };
+    const generate = (
+      schema: OpenApiSchemaObject,
+      unsupported: 'warn' | 'error' = 'error',
+      version: 3 | 4 | 'auto' = 'auto',
+    ) =>
+      generateZod(
         createTestGeneratorVerbOptions({
           pathRoute: '/pets',
-          verb: 'get',
+          verb: 'post',
           operationName: 'listPets',
           typeName: 'listPets',
           override: {
@@ -1068,18 +1082,18 @@ describe('override.zod.unsupported edge cases', () => {
             spec: {
               paths: {
                 '/pets': {
-                  get: {
+                  post: {
                     operationId: 'listPets',
+                    requestBody: {
+                      required: true,
+                      content: { 'application/json': { schema } },
+                    },
                     responses: {
                       '200': {
                         description: 'OK',
                         content: {
                           'application/json': {
-                            schema: {
-                              type: 'array',
-                              prefixItems: [{ type: 'string' }],
-                              items: { type: 'integer' },
-                            },
+                            schema,
                           },
                         },
                       },
@@ -1089,10 +1103,190 @@ describe('override.zod.unsupported edge cases', () => {
               },
             },
           },
-          override: { zod: { unsupported: 'error' } },
+          override: { zod: { unsupported, version } },
         }),
+        OutputClient.ZOD,
       );
-    await expect(run()).rejects.toThrow('A tuple at the root');
+    const validators = (
+      implementation: string,
+      zodRuntime: typeof zod | typeof zodV3 = zod,
+    ) =>
+      runInNewContext(
+        `${implementation.replaceAll('export const ', 'const ')};\n[ListPetsBody, ListPetsResponse]`,
+        { zod: zodRuntime },
+      ) as zod.ZodType[];
+
+    it('validates the prefix, rest and length bounds for both schemas', async () => {
+      const { implementation } = await generate({
+        ...tuple,
+        minItems: 2,
+        maxItems: 3,
+      });
+
+      for (const schema of validators(implementation)) {
+        expect(schema.safeParse(['prefix', 1]).success).toBe(true);
+        expect(schema.safeParse(['prefix', 1, 2]).success).toBe(true);
+        expect(schema.safeParse(['prefix']).success).toBe(false);
+        expect(schema.safeParse(['prefix', 1, 2, 3]).success).toBe(false);
+        expect(schema.safeParse([1, 2]).success).toBe(false);
+        expect(schema.safeParse(['prefix', 'rest']).success).toBe(false);
+      }
+    });
+
+    it.each([3, 4] as const)(
+      'preserves the Zod %i array fallback when the tuple type is omitted',
+      async (version) => {
+        const { implementation } = await generate(
+          { prefixItems: tuple.prefixItems, items: tuple.items },
+          'warn',
+          version,
+        );
+
+        expect(implementation.match(/zod\.array\(/g) ?? []).toHaveLength(2);
+        const runtime = version === 3 ? zodV3 : zod;
+        for (const schema of validators(implementation, runtime)) {
+          expect(schema.safeParse([1, 2]).success).toBe(true);
+          expect(schema.safeParse([1.5]).success).toBe(false);
+        }
+      },
+    );
+
+    it('validates short tuples when maxItems is below the prefix length', async () => {
+      const { implementation } = await generate({
+        ...tuple,
+        prefixItems: [
+          { type: 'string', minLength: 2 },
+          { type: 'boolean' },
+          { type: 'number' },
+        ],
+        minItems: 1,
+        maxItems: 2,
+      });
+
+      for (const schema of validators(implementation)) {
+        expect(schema.safeParse(['prefix']).success).toBe(true);
+        expect(schema.safeParse(['prefix', true]).success).toBe(true);
+        expect(schema.safeParse([]).success).toBe(false);
+        expect(schema.safeParse(['x']).success).toBe(false);
+        expect(schema.safeParse(['prefix', 1]).success).toBe(false);
+        expect(schema.safeParse(['prefix', true, 1]).success).toBe(false);
+      }
+    });
+
+    it('keeps an empty tuple default inline for TypeScript', async () => {
+      const { implementation } = await generate({
+        ...tuple,
+        minItems: 0,
+        default: [],
+      });
+
+      expect(implementation.match(/\.default\(\[\]\)/g)).toHaveLength(2);
+      for (const schema of validators(implementation)) {
+        expect(schema.parse(undefined)).toEqual([]);
+      }
+    });
+
+    it('keeps numeric bounds separate from tuple length bounds', async () => {
+      const { implementation } = await generate({
+        ...tuple,
+        type: ['number', 'array'],
+        minimum: 10,
+        maximum: 20,
+        minItems: 2,
+        maxItems: 3,
+      });
+
+      for (const schema of validators(implementation)) {
+        expect(schema.safeParse(10).success).toBe(true);
+        expect(schema.safeParse(9).success).toBe(false);
+        expect(schema.safeParse(21).success).toBe(false);
+        expect(schema.safeParse(['prefix', 1]).success).toBe(true);
+        expect(schema.safeParse(['prefix']).success).toBe(false);
+        expect(schema.safeParse(['prefix', 1, 2, 3]).success).toBe(false);
+      }
+    });
+
+    it('reports a tuple enum in error mode and emits a tuple otherwise', async () => {
+      const schema: OpenApiSchemaObject = { ...tuple, enum: [['prefix', 1]] };
+      await expect(generate(schema)).rejects.toThrow('`enum`');
+
+      const { implementation } = await generate(schema, 'warn');
+      for (const validator of validators(implementation)) {
+        expect(validator.safeParse(['prefix', 1]).success).toBe(true);
+        expect(validator.safeParse([1, 2]).success).toBe(false);
+      }
+    });
+
+    it('reports a scalar const on a tuple in error mode', async () => {
+      await expect(
+        generate({ ...tuple, type: ['array', 'null'], const: null }),
+      ).rejects.toThrow('`const`');
+    });
+
+    it('omits readOnly properties from request tuple items', async () => {
+      const item: OpenApiSchemaObject = {
+        type: 'object',
+        required: ['id', 'name'],
+        properties: {
+          id: { type: 'integer', readOnly: true },
+          name: { type: 'string' },
+        },
+      };
+      const { implementation } = await generate({
+        ...tuple,
+        prefixItems: [item],
+        items: item,
+      });
+      const [body, response] = validators(implementation);
+
+      expect(
+        body.safeParse([{ name: 'first' }, { name: 'rest' }]).success,
+      ).toBe(true);
+      expect(response.safeParse([{ name: 'first' }]).success).toBe(false);
+      expect(response.safeParse([{ id: 1, name: 'first' }]).success).toBe(true);
+    });
+
+    it.each([3, 4] as const)(
+      'omits readOnly properties from nested request tuple arrays in Zod %i',
+      async (version) => {
+        const arrayItem: OpenApiSchemaObject = {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['id', 'name'],
+            properties: {
+              id: { type: 'integer', readOnly: true },
+              name: { type: 'string' },
+            },
+          },
+        };
+        const { implementation } = await generate(
+          { ...tuple, minItems: 2, prefixItems: [arrayItem], items: arrayItem },
+          'warn',
+          version,
+        );
+        const [body, response] = validators(
+          implementation,
+          version === 3 ? zodV3 : zod,
+        );
+        const prefix = [{ id: 1, name: 'first' }];
+        const rest = [{ id: 2, name: 'rest' }];
+        const request = [[{ name: 'first' }], [{ name: 'rest' }]];
+
+        expect(body.safeParse(request).success).toBe(true);
+        expect(body.safeParse([prefix, [{}]]).success).toBe(false);
+        expect(response.safeParse([prefix, [{ name: 'rest' }]]).success).toBe(
+          false,
+        );
+        expect(response.safeParse([prefix, rest]).success).toBe(true);
+      },
+    );
+
+    it('reports a root tuple combined with allOf in error mode', async () => {
+      await expect(
+        generate({ ...tuple, allOf: [{ type: 'array' }] }),
+      ).rejects.toThrow('`allOf`');
+    });
   });
 });
 
