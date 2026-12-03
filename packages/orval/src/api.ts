@@ -213,6 +213,7 @@ export async function getApiBuilder({
 
     const {
       verb,
+      response,
       override,
       operationId,
       originalOperation,
@@ -229,6 +230,7 @@ export async function getApiBuilder({
       effectiveUseSuspenseInfiniteQuery,
     } = queryModule.resolveQueryHookKinds({
       verb,
+      response,
       operation: originalOperation,
       query: override.query,
       operationQueryOptions: output.override.operations[operationId]?.query,

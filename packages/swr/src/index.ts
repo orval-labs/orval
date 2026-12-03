@@ -525,7 +525,14 @@ const generateSwrHook = (
   const doc = jsDoc({ summary, deprecated });
 
   // A stream has no snapshot for a cache to hold, so emit only the request.
-  if (response.contentTypes.some(isStreamingContentType)) return '';
+  // Only success media types count: a streaming error response still caches
+  // the success value.
+  if (
+    response.types.success.some(({ contentType }) =>
+      isStreamingContentType(contentType),
+    )
+  )
+    return '';
 
   const queryKeyProps = toObjectString(
     props.filter(
