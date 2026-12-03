@@ -20,6 +20,7 @@ import {
   type InfiniteQueryParamLocation,
   isObject,
   jsDoc,
+  type OpenApiOperationObject,
   type OpenApiReferenceObject,
   type OpenApiRequestBodyObject,
   type OpenApiSchemaObject,
@@ -254,6 +255,7 @@ export interface QueryHookKinds {
 /** Shared with the `mutationInvalidates` function context so both agree on query vs mutation. */
 export const resolveQueryHookKinds = ({
   verb,
+  operation,
   query,
   operationQueryOptions,
   queryParams,
@@ -262,6 +264,7 @@ export const resolveQueryHookKinds = ({
   context,
 }: {
   verb: Verbs;
+  operation: OpenApiOperationObject;
   query: NormalizedQueryOptions;
   operationQueryOptions: NormalizedQueryOptions | undefined;
   queryParams: GetterQueryParam | undefined;
@@ -269,13 +272,16 @@ export const resolveQueryHookKinds = ({
   props: GetterProps;
   context: ContextSpec;
 }): QueryHookKinds => {
-  // Precedence: per-operation override > global > per-verb default.
+  // A predicate can mark non-GET operations as read-style; it never demotes GET.
+  const isReadStyle =
+    verb === Verbs.GET ||
+    ((operationQueryOptions?.isQuery ?? query.isQuery)?.(operation, verb) ??
+      false);
+  // Precedence: per-operation override > global > predicate/verb default.
   const effectiveUseQuery =
-    operationQueryOptions?.useQuery ?? query.useQuery ?? verb === Verbs.GET;
+    operationQueryOptions?.useQuery ?? query.useQuery ?? isReadStyle;
   const effectiveUseMutation =
-    operationQueryOptions?.useMutation ??
-    query.useMutation ??
-    verb !== Verbs.GET;
+    operationQueryOptions?.useMutation ?? query.useMutation ?? !isReadStyle;
 
   // Global suspense/infinite flags apply to GET only.
   const globalSuspenseOrInfiniteOnlyForGet = (
@@ -1611,6 +1617,7 @@ export const generateQueryHook = async (
     description,
     deprecated,
     pathRoute,
+    originalOperation,
   } = verbOptions;
   const {
     route,
@@ -1655,6 +1662,7 @@ export const generateQueryHook = async (
     isMutation,
   } = resolveQueryHookKinds({
     verb,
+    operation: originalOperation,
     query,
     operationQueryOptions,
     queryParams,

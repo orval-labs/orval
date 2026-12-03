@@ -1745,6 +1745,42 @@ Query hooks instead. When both `useQuery` and `useMutation` resolve to
 `true` for the same operation, the Mutation hook wins for `GET` and the
 Query hook wins for non-`GET`.
 
+### isQuery
+
+**Type:** `(operation: OpenAPIObject, verb: Verbs) => boolean`
+
+**Default:** unset — `GET` operations generate Queries, all other verbs
+generate Mutations.
+
+Classify operations as read-style so non-`GET` operations generate Query
+hooks and their keys/hooks without listing each one under
+`useQuery: true`. This is useful for APIs that use `POST` for search or
+query endpoints:
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      target: './src/petstore.ts',
+      client: 'react-query',
+      override: {
+        query: {
+          isQuery: (operation, verb) =>
+            verb === 'post' && operation.operationId === 'searchPets',
+        },
+      },
+    },
+    input: './petstore.yaml',
+  },
+});
+```
+
+The predicate only promotes non-`GET` operations; `GET` operations are
+always Queries. An explicit `useQuery` or `useMutation` override takes
+precedence over the predicate, and a per-operation `isQuery` override
+replaces the global predicate for that operation. See issue
+[#3868](https://github.com/orval-labs/orval/issues/3868).
+
 ### useInfinite
 
 **Type:** `Boolean`

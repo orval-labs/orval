@@ -29,6 +29,7 @@ export const normalizeQueryOptions = (
     ...(queryOptions.useInvalidate ? { useInvalidate: true } : {}),
     ...(queryOptions.useSetQueryData ? { useSetQueryData: true } : {}),
     ...(queryOptions.useGetQueryData ? { useGetQueryData: true } : {}),
+    ...(queryOptions.isQuery ? { isQuery: queryOptions.isQuery } : {}),
     // Preserve explicit `false` so the toggles aren't silent no-ops (#2376).
     ...(queryOptions.useQuery === undefined
       ? {}
