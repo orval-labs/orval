@@ -34,15 +34,40 @@ type UnionToIntersection<U> = (U extends any ? (k: U) => void : never) extends (
 type DistributeReadOnlyOverUnions<T> = T extends any ? NonReadonly<T> : never;
 
 type Writable<T> = Pick<T, WritableKeys<T>>;
-type NonReadonly<T> = [T] extends [UnionToIntersection<T>]
-  ? {
-      [P in keyof Writable<T>]: T[P] extends Blob
-        ? T[P]
-        : T[P] extends object
-          ? NonReadonly<NonNullable<T[P]>>
-          : T[P];
-    }
-  : DistributeReadOnlyOverUnions<T>;
+type NonReadonly<T> = T extends
+  | string
+  | number
+  | boolean
+  | bigint
+  | symbol
+  | null
+  | undefined
+  ? T
+  : T extends (...args: never[]) => unknown
+    ? T
+    : T extends Blob
+      ? T
+      : T extends readonly unknown[]
+        ? number extends T['length']
+          ? '0' extends keyof T
+            ? { [P in keyof T]: NonReadonly<T[P]> }
+            : T extends readonly [...unknown[], unknown]
+              ? { [P in keyof T]: NonReadonly<T[P]> }
+              : T extends unknown[]
+                ? Array<NonReadonly<T[number]>>
+                : ReadonlyArray<NonReadonly<T[number]>>
+          : { [P in keyof T]: NonReadonly<T[P]> }
+        : T extends object
+          ? [T] extends [UnionToIntersection<T>]
+            ? {
+                [P in keyof Writable<T>]: T[P] extends Blob
+                  ? T[P]
+                  : T[P] extends object
+                    ? NonReadonly<NonNullable<T[P]>>
+                    : T[P];
+              }
+            : DistributeReadOnlyOverUnions<T>
+          : T;
 
 export type HTTPStatusCode1xx = 100 | 101 | 102 | 103;
 export type HTTPStatusCode2xx = 200 | 201 | 202 | 203 | 204 | 205 | 206 | 207;
