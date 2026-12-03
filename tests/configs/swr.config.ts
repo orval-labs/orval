@@ -405,6 +405,28 @@ export default defineConfig({
       target: '../specifications/swr-infinite-pagination.yaml',
     },
   },
+  swrInfiniteMutator: {
+    output: {
+      target: '../generated/swr/swr-infinite-mutator/endpoints.ts',
+      schemas: '../generated/swr/swr-infinite-mutator/model',
+      client: 'swr',
+      httpClient: 'axios',
+      override: {
+        mutator: {
+          path: '../mutators/custom-client.ts',
+          name: 'customClient',
+        },
+        swr: {
+          useInfinite: true,
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/petstore.yaml',
+    },
+  },
   swrSuspense: {
     output: {
       target: '../generated/swr/swr-suspense/endpoints.ts',

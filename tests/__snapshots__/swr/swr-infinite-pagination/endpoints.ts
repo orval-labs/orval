@@ -79,7 +79,11 @@ export const getListPetsArrayInfiniteKeyLoader = (
     previousPageData?: Awaited<ReturnType<typeof listPetsArray>>,
   ) => {
     if (previousPageData) {
-      const responseData = previousPageData.data;
+      // Axios and the fetch client wrap the body in `data`, a mutator may return it as is
+      const responseData =
+        typeof previousPageData === 'object' && 'data' in previousPageData
+          ? (previousPageData as { data: unknown }).data
+          : previousPageData;
       if (!responseData) return null;
 
       // Direct array response (e.g., API returns Pet[]) - stop when empty
@@ -241,7 +245,11 @@ export const getListPetsWrappedInfiniteKeyLoader = (
     previousPageData?: Awaited<ReturnType<typeof listPetsWrapped>>,
   ) => {
     if (previousPageData) {
-      const responseData = previousPageData.data;
+      // Axios and the fetch client wrap the body in `data`, a mutator may return it as is
+      const responseData =
+        typeof previousPageData === 'object' && 'data' in previousPageData
+          ? (previousPageData as { data: unknown }).data
+          : previousPageData;
       if (!responseData) return null;
 
       // Direct array response (e.g., API returns Pet[]) - stop when empty
@@ -387,7 +395,11 @@ export const getGetPetSingleInfiniteKeyLoader = () => {
     previousPageData?: Awaited<ReturnType<typeof getPetSingle>>,
   ) => {
     if (previousPageData) {
-      const responseData = previousPageData.data;
+      // Axios and the fetch client wrap the body in `data`, a mutator may return it as is
+      const responseData =
+        typeof previousPageData === 'object' && 'data' in previousPageData
+          ? (previousPageData as { data: unknown }).data
+          : previousPageData;
       if (!responseData) return null;
 
       // Direct array response (e.g., API returns Pet[]) - stop when empty

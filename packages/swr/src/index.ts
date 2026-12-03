@@ -645,7 +645,8 @@ export const ${swrKeyFnName} = (${queryKeyProps}) => [\`${route}\`${
       ? `export const ${swrKeyLoaderFnName} = (${queryKeyProps}) => {
   return (page: number, previousPageData?: Awaited<ReturnType<typeof ${operationName}>>) => {
     if (previousPageData) {
-      const responseData = previousPageData.data
+      // Axios and the fetch client wrap the body in \`data\`, a mutator may return it as is
+      const responseData = typeof previousPageData === 'object' && 'data' in previousPageData ? (previousPageData as { data: unknown }).data : previousPageData
       if (!responseData) return null
 
       // Direct array response (e.g., API returns Pet[]) - stop when empty

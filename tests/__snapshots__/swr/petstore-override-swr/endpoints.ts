@@ -165,7 +165,11 @@ export const getListPetsInfiniteKeyLoader = (params: ListPetsParams) => {
     previousPageData?: Awaited<ReturnType<typeof listPets>>,
   ) => {
     if (previousPageData) {
-      const responseData = previousPageData.data;
+      // Axios and the fetch client wrap the body in `data`, a mutator may return it as is
+      const responseData =
+        typeof previousPageData === 'object' && 'data' in previousPageData
+          ? (previousPageData as { data: unknown }).data
+          : previousPageData;
       if (!responseData) return null;
 
       // Direct array response (e.g., API returns Pet[]) - stop when empty
@@ -480,7 +484,11 @@ export const getShowPetByIdInfiniteKeyLoader = (petId: string) => {
     previousPageData?: Awaited<ReturnType<typeof showPetById>>,
   ) => {
     if (previousPageData) {
-      const responseData = previousPageData.data;
+      // Axios and the fetch client wrap the body in `data`, a mutator may return it as is
+      const responseData =
+        typeof previousPageData === 'object' && 'data' in previousPageData
+          ? (previousPageData as { data: unknown }).data
+          : previousPageData;
       if (!responseData) return null;
 
       // Direct array response (e.g., API returns Pet[]) - stop when empty
@@ -786,7 +794,11 @@ export const getHealthCheckInfiniteKeyLoader = () => {
     previousPageData?: Awaited<ReturnType<typeof healthCheck>>,
   ) => {
     if (previousPageData) {
-      const responseData = previousPageData.data;
+      // Axios and the fetch client wrap the body in `data`, a mutator may return it as is
+      const responseData =
+        typeof previousPageData === 'object' && 'data' in previousPageData
+          ? (previousPageData as { data: unknown }).data
+          : previousPageData;
       if (!responseData) return null;
 
       // Direct array response (e.g., API returns Pet[]) - stop when empty
@@ -977,7 +989,11 @@ export const getShowPetWithOwnerInfiniteKeyLoader = (petId: string) => {
     previousPageData?: Awaited<ReturnType<typeof showPetWithOwner>>,
   ) => {
     if (previousPageData) {
-      const responseData = previousPageData.data;
+      // Axios and the fetch client wrap the body in `data`, a mutator may return it as is
+      const responseData =
+        typeof previousPageData === 'object' && 'data' in previousPageData
+          ? (previousPageData as { data: unknown }).data
+          : previousPageData;
       if (!responseData) return null;
 
       // Direct array response (e.g., API returns Pet[]) - stop when empty
