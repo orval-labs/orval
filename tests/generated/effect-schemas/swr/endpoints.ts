@@ -215,7 +215,7 @@ export type ListPetsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listPets>>
 >;
 
-export const useListPets = <TError = Promise<Error>>(
+export const useListPets = <TError = Error>(
   params: ListPetsParams,
   options?: {
     swr?: SWRConfiguration<Awaited<ReturnType<typeof listPets>>, TError> & {
@@ -302,7 +302,7 @@ export type CreatePetMutationResult = NonNullable<
   Awaited<ReturnType<typeof createPet>>
 >;
 
-export const useCreatePet = <TError = Promise<unknown>>(options?: {
+export const useCreatePet = <TError = unknown>(options?: {
   swr?: SWRMutationConfiguration<
     Awaited<ReturnType<typeof createPet>>,
     TError,
@@ -374,7 +374,7 @@ export type GetPetStatusQueryResult = NonNullable<
   Awaited<ReturnType<typeof getPetStatus>>
 >;
 
-export const useGetPetStatus = <TError = Promise<unknown>>(
+export const useGetPetStatus = <TError = unknown>(
   petId: string,
   options?: {
     swr?: SWRConfiguration<Awaited<ReturnType<typeof getPetStatus>>, TError> & {
@@ -452,7 +452,7 @@ export type GetHealthQueryResult = NonNullable<
   Awaited<ReturnType<typeof getHealth>>
 >;
 
-export const useGetHealth = <TError = Promise<unknown>>(options?: {
+export const useGetHealth = <TError = unknown>(options?: {
   swr?: SWRConfiguration<Awaited<ReturnType<typeof getHealth>>, TError> & {
     swrKey?: Key;
     enabled?: boolean;
@@ -525,7 +525,7 @@ export type GetLastErrorQueryResult = NonNullable<
   Awaited<ReturnType<typeof getLastError>>
 >;
 
-export const useGetLastError = <TError = Promise<unknown>>(options?: {
+export const useGetLastError = <TError = unknown>(options?: {
   swr?: SWRConfiguration<Awaited<ReturnType<typeof getLastError>>, TError> & {
     swrKey?: Key;
     enabled?: boolean;
@@ -594,7 +594,7 @@ export type GetTreeQueryResult = NonNullable<
   Awaited<ReturnType<typeof getTree>>
 >;
 
-export const useGetTree = <TError = Promise<unknown>>(options?: {
+export const useGetTree = <TError = unknown>(options?: {
   swr?: SWRConfiguration<Awaited<ReturnType<typeof getTree>>, TError> & {
     swrKey?: Key;
     enabled?: boolean;
