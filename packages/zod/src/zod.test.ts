@@ -2412,7 +2412,7 @@ describe('generateZodValidationSchemaDefinition`', () => {
     expect(parsed.zod).not.toContain('.url()');
   });
 
-  it('falls back to url validator for hostname format in v3', () => {
+  it('generates a hostname pattern for hostname format in v3', () => {
     const schema: OpenApiSchemaObject = {
       type: 'string',
       format: 'hostname',
@@ -2447,8 +2447,58 @@ describe('generateZodValidationSchemaDefinition`', () => {
       false,
     );
 
-    expect(parsed.zod).toContain('.url()');
-    expect(parsed.zod).not.toContain('.hostname()');
+    // Zod 3's `.url()` needs a scheme, so it would reject every hostname.
+    expect(parsed.zod).toMatch(/^zod\.string\(\)\.regex\(\/.+\/\)$/);
+    expect(parsed.consts).toBe('');
+
+    const pattern = /\.regex\((\/.+\/)\)/.exec(parsed.zod)?.[1] ?? '';
+    const hostname = new RegExp(pattern.slice(1, -1));
+    expect(hostname.test('example.com')).toBe(true);
+    expect(hostname.test('api.example.com')).toBe(true);
+    expect(hostname.test('localhost')).toBe(true);
+    expect(hostname.test('https://example.com')).toBe(false);
+    expect(hostname.test('-example.com')).toBe(false);
+  });
+
+  it('validates a hostname with its own pattern in v3 against both', () => {
+    const schema: OpenApiSchemaObject = {
+      type: 'string',
+      format: 'hostname',
+      pattern: '^[a-z.]+$',
+    };
+    const context = createTestContextSpec({
+      output: { override: { useDates: false } },
+    });
+
+    const result = generateZodValidationSchemaDefinition(
+      schema,
+      context,
+      'testHostnamePatternV3',
+      true,
+      false, // Zod v3
+      { required: true },
+    );
+    const parsed = parseZodValidationSchemaDefinition(
+      result,
+      context,
+      false,
+      true,
+      false,
+    );
+
+    // Both the hostname check and the schema's own pattern apply.
+    expect(parsed.zod).toMatch(
+      /^zod\.string\(\)\.regex\(\/.+\/\)\.regex\(testHostnamePatternV3RegExp\)$/,
+    );
+    expect(parsed.consts).toBe(
+      "export const testHostnamePatternV3RegExp = new RegExp('^[a-z.]+$');\n",
+    );
+
+    const hostnamePattern =
+      /\.regex\((\/.+\/)\)\.regex/.exec(parsed.zod)?.[1] ?? '';
+    const hostname = new RegExp(hostnamePattern.slice(1, -1));
+    expect(hostname.test('..')).toBe(false);
+    expect(hostname.test('api.example.com')).toBe(true);
   });
 
   it.each(['ipv4', 'ipv6'])(

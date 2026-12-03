@@ -234,6 +234,10 @@ const resolveZodType = (schema: OpenApiSchemaObject): ResolvedZodType => {
   return type ?? 'unknown';
 };
 
+// The pattern Zod 4's `.hostname()` checks against (`z.regexes.hostname`).
+const ZOD_V4_HOSTNAME_REGEXP =
+  '/^(?=.{1,253}\\.?$)[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[-0-9a-zA-Z]{0,61}[0-9a-zA-Z])?)*\\.?$/';
+
 // https://github.com/colinhacks/zod#coercion-for-primitives
 const COERCIBLE_TYPES = new Set([
   'string',
@@ -2396,7 +2400,11 @@ export const generateZodValidationSchemaDefinition = (
           if (isZodV4) {
             functions.push(['hostname', undefined]);
           } else {
-            functions.push(['url', undefined]);
+            // Zod 3 has no hostname validator, and `.url()` needs a scheme, so
+            // it rejects every hostname. Check the pattern Zod 4's `.hostname()`
+            // checks against, inline so it adds no constant that could clash
+            // with another one. A `pattern` of the schema still applies below.
+            functions.push(['regex', ZOD_V4_HOSTNAME_REGEXP]);
           }
           break;
         }
