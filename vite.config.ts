@@ -19,6 +19,7 @@ export default defineConfig({
       '**/*.yml',
       'packages/hono/src/zValidator.ts',
       'bun.lock',
+      '.macroscope/ignore.md',
     ],
   },
   lint: {
