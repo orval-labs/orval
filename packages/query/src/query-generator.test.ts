@@ -200,6 +200,7 @@ describe('resolveQueryHookKinds', () => {
   const body = {} as GetterBody;
   const response = {
     contentTypes: [],
+    types: { success: [], errors: [] },
   } as unknown as GetterResponse;
   const operation = {} as OpenApiOperationObject;
   const resolve = (

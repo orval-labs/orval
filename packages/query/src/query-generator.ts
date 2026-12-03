@@ -19,7 +19,7 @@ import {
   getStandardSchemaLibrary,
   type InfiniteQueryParamLocation,
   isObject,
-  isStreamingContentType,
+  hasStreamingSuccessResponse,
   jsDoc,
   type OpenApiOperationObject,
   type OpenApiReferenceObject,
@@ -278,9 +278,7 @@ export const resolveQueryHookKinds = ({
   // Streaming responses have no snapshot to cache, so no hook can own them.
   // Only success media types count: an error stream does not change the value
   // that a hook would cache.
-  const isStreamingResponse = response.types.success.some(({ contentType }) =>
-    isStreamingContentType(contentType),
-  );
+  const isStreamingResponse = hasStreamingSuccessResponse(response);
   // A predicate can mark non-GET operations as read-style; it never demotes GET.
   // The predicate only supplies the default: an explicit useMutation wins.
   const explicitUseMutation =
