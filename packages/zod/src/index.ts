@@ -2399,15 +2399,12 @@ export const generateZodValidationSchemaDefinition = (
         if (schema.format === 'hostname') {
           if (isZodV4) {
             functions.push(['hostname', undefined]);
-          } else if (!matches) {
+          } else {
             // Zod 3 has no hostname validator, and `.url()` needs a scheme, so
-            // it rejects every hostname. Use the pattern Zod 4's `.hostname()`
-            // checks against, under the name a `pattern` would get. A schema
-            // with a `pattern` of its own is validated by that pattern below.
-            consts.push(
-              `export const ${name}RegExp${constsCounterValue} = ${ZOD_V4_HOSTNAME_REGEXP};\n`,
-            );
-            functions.push(['regex', `${name}RegExp${constsCounterValue}`]);
+            // it rejects every hostname. Check the pattern Zod 4's `.hostname()`
+            // checks against, inline so it adds no constant that could clash
+            // with another one. A `pattern` of the schema still applies below.
+            functions.push(['regex', ZOD_V4_HOSTNAME_REGEXP]);
           }
           break;
         }

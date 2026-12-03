@@ -2448,9 +2448,10 @@ describe('generateZodValidationSchemaDefinition`', () => {
     );
 
     // Zod 3's `.url()` needs a scheme, so it would reject every hostname.
-    expect(parsed.zod).toBe('zod.string().regex(testHostnameV3RegExp)');
+    expect(parsed.zod).toMatch(/^zod\.string\(\)\.regex\(\/.+\/\)$/);
+    expect(parsed.consts).toBe('');
 
-    const pattern = /= (\/.+\/);/.exec(parsed.consts)?.[1] ?? '';
+    const pattern = /\.regex\((\/.+\/)\)/.exec(parsed.zod)?.[1] ?? '';
     const hostname = new RegExp(pattern.slice(1, -1));
     expect(hostname.test('example.com')).toBe(true);
     expect(hostname.test('api.example.com')).toBe(true);
@@ -2459,7 +2460,7 @@ describe('generateZodValidationSchemaDefinition`', () => {
     expect(hostname.test('-example.com')).toBe(false);
   });
 
-  it('validates a hostname with its own pattern in v3', () => {
+  it('validates a hostname with its own pattern in v3 against both', () => {
     const schema: OpenApiSchemaObject = {
       type: 'string',
       format: 'hostname',
@@ -2485,10 +2486,19 @@ describe('generateZodValidationSchemaDefinition`', () => {
       false,
     );
 
-    expect(parsed.zod).toBe('zod.string().regex(testHostnamePatternV3RegExp)');
+    // Both the hostname check and the schema's own pattern apply.
+    expect(parsed.zod).toMatch(
+      /^zod\.string\(\)\.regex\(\/.+\/\)\.regex\(testHostnamePatternV3RegExp\)$/,
+    );
     expect(parsed.consts).toBe(
       "export const testHostnamePatternV3RegExp = new RegExp('^[a-z.]+$');\n",
     );
+
+    const hostnamePattern =
+      /\.regex\((\/.+\/)\)\.regex/.exec(parsed.zod)?.[1] ?? '';
+    const hostname = new RegExp(hostnamePattern.slice(1, -1));
+    expect(hostname.test('..')).toBe(false);
+    expect(hostname.test('api.example.com')).toBe(true);
   });
 
   it.each(['ipv4', 'ipv6'])(
