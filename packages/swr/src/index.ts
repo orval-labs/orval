@@ -15,6 +15,7 @@ import {
   GetterPropType,
   type GetterResponse,
   getSchemaNamespaceImport,
+  isStreamingContentType,
   jsDoc,
   OutputHttpClient,
   pascal,
@@ -522,6 +523,9 @@ const generateSwrHook = (
   const isRequestOptions = override.requestOptions !== false;
   const httpClient = context.output.httpClient;
   const doc = jsDoc({ summary, deprecated });
+
+  // A stream has no snapshot for a cache to hold, so emit only the request.
+  if (response.contentTypes.some(isStreamingContentType)) return '';
 
   const queryKeyProps = toObjectString(
     props.filter(
