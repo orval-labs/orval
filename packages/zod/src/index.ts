@@ -371,10 +371,9 @@ const removeReadOnlyProperties = (
       properties: filteredProperties,
     };
   }
-  const items =
-    isObject(schema.items) && 'properties' in schema.items
-      ? removeReadOnlyProperties(schema.items as OpenApiSchemaObject)
-      : undefined;
+  const items = isObject(schema.items)
+    ? removeReadOnlyProperties(schema.items)
+    : undefined;
   const prefixItems = Array.isArray(schema.prefixItems)
     ? schema.prefixItems.map((item: OpenApiSchemaObject) =>
         typeof item === 'boolean' ? item : removeReadOnlyProperties(item),

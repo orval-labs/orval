@@ -1246,6 +1246,42 @@ describe('override.zod.unsupported edge cases', () => {
       expect(response.safeParse([{ id: 1, name: 'first' }]).success).toBe(true);
     });
 
+    it.each([3, 4] as const)(
+      'omits readOnly properties from nested request tuple arrays in Zod %i',
+      async (version) => {
+        const arrayItem: OpenApiSchemaObject = {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['id', 'name'],
+            properties: {
+              id: { type: 'integer', readOnly: true },
+              name: { type: 'string' },
+            },
+          },
+        };
+        const { implementation } = await generate(
+          { ...tuple, minItems: 2, prefixItems: [arrayItem], items: arrayItem },
+          'warn',
+          version,
+        );
+        const [body, response] = validators(
+          implementation,
+          version === 3 ? zodV3 : zod,
+        );
+        const prefix = [{ id: 1, name: 'first' }];
+        const rest = [{ id: 2, name: 'rest' }];
+        const request = [[{ name: 'first' }], [{ name: 'rest' }]];
+
+        expect(body.safeParse(request).success).toBe(true);
+        expect(body.safeParse([prefix, [{}]]).success).toBe(false);
+        expect(response.safeParse([prefix, [{ name: 'rest' }]]).success).toBe(
+          false,
+        );
+        expect(response.safeParse([prefix, rest]).success).toBe(true);
+      },
+    );
+
     it('reports a root tuple combined with allOf in error mode', async () => {
       await expect(
         generate({ ...tuple, allOf: [{ type: 'array' }] }),
