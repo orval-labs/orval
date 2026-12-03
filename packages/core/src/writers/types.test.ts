@@ -38,31 +38,194 @@ export const toFormData = (upload: NonReadonly<Upload>) => {
       ).toEqual([]);
     },
   );
-  it('keeps the Blob items of a NonReadonly body with readonly arrays', () => {
-    const source = `${getOrvalGeneratedTypes(true)}
+  it.each([false, true])(
+    'keeps array methods and item types on a NonReadonly body (useReadonlyArrays: %s)',
+    (useReadonlyArrays) => {
+      const arrayType = useReadonlyArrays ? 'readonly Blob[]' : 'Blob[]';
+      const tagArrayType = useReadonlyArrays ? 'readonly string[]' : 'string[]';
+      const itemArrayType = useReadonlyArrays ? 'readonly Item[]' : 'Item[]';
+      const source = `${getOrvalGeneratedTypes(useReadonlyArrays)}
+export interface Item {
+  readonly id: number;
+  label: string;
+}
+
 export interface Upload {
   readonly id?: number;
-  files: readonly Blob[];
+  files: ${arrayType};
+  tags: ${tagArrayType};
+  items: ${itemArrayType};
 }
 
 export const toFormData = (upload: NonReadonly<Upload>) => {
   const formData = new FormData();
   upload.files.forEach((file) => formData.append('files', file));
-  return formData;
+  upload.tags.forEach((tag) => formData.append('tags', tag));
+  const labels: string[] = upload.items.map((item) => item.label);
+  return { formData, labels };
+};
+
+export const validUpload: NonReadonly<Upload> = {
+  files: [new Blob(['a'])],
+  tags: ['photo'],
+  items: [{ label: 'cover' }],
 };
 `;
-    expect(
-      typeCheck(
-        { 'index.ts': source },
-        {
-          compilerOptions: {
-            strict: true,
-            target: 'es2022',
-            lib: ['es2022', 'dom'],
-            skipLibCheck: true,
+      expect(
+        typeCheck(
+          { 'index.ts': source },
+          {
+            compilerOptions: {
+              strict: true,
+              target: 'es2022',
+              lib: ['es2022', 'dom'],
+              skipLibCheck: true,
+            },
           },
-        },
-      ),
-    ).toEqual([]);
-  });
+        ),
+      ).toEqual([]);
+
+      const readonlyRejectedSource = `${getOrvalGeneratedTypes(useReadonlyArrays)}
+export interface Item {
+  readonly id: number;
+  label: string;
+}
+
+export interface Upload {
+  readonly id: number;
+  items: ${itemArrayType};
+}
+
+export const invalidTopLevel: NonReadonly<Upload> = {
+  // @ts-expect-error readOnly top-level property must be stripped
+  id: 1,
+  items: [{ label: 'cover' }],
+};
+
+export const invalidNestedItem: NonReadonly<Upload> = {
+  items: [
+    {
+      // @ts-expect-error readOnly property inside array item must be stripped
+      id: 2,
+      label: 'cover',
+    },
+  ],
+};
+`;
+      expect(
+        typeCheck(
+          { 'index.ts': readonlyRejectedSource },
+          {
+            compilerOptions: {
+              strict: true,
+              target: 'es2022',
+              lib: ['es2022', 'dom'],
+              skipLibCheck: true,
+            },
+          },
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it.each([false, true])(
+    'preserves recursive arrays and tuples in NonReadonly without TS2589 (useReadonlyArrays: %s)',
+    (useReadonlyArrays) => {
+      const recursiveDecl = useReadonlyArrays
+        ? 'type RecursiveArray = readonly RecursiveArray[];'
+        : 'type RecursiveArray = RecursiveArray[];';
+      const fixedTuple = useReadonlyArrays
+        ? 'readonly [string, Item]'
+        : '[string, Item]';
+      const openTuple = useReadonlyArrays
+        ? 'readonly [string, ...Item[]]'
+        : '[string, ...Item[]]';
+      const optionalOpenTuple = useReadonlyArrays
+        ? 'readonly [Item?, ...string[]]'
+        : '[Item?, ...string[]]';
+      const source = `${getOrvalGeneratedTypes(useReadonlyArrays)}
+${recursiveDecl}
+export interface Item {
+  readonly id: number;
+  label: string;
+}
+
+export interface Upload {
+  readonly id: number;
+  nested: RecursiveArray;
+  fixed: ${fixedTuple};
+  open: ${openTuple};
+  optionalOpen: ${optionalOpenTuple};
+}
+
+export const inspect = (body: NonReadonly<Upload>) => {
+  const first = body.nested[0];
+  const head: string = body.fixed[0];
+  const label: string = body.fixed[1].label;
+  const openHead: string = body.open[0];
+  const openRest: { label: string } | undefined = body.open[1];
+  const optHead: { label: string } | undefined = body.optionalOpen[0];
+  const optRest: string | undefined = body.optionalOpen[1];
+  return { first, head, label, openHead, openRest, optHead, optRest };
+};
+
+export const badOpenTuple: NonReadonly<Upload>['open'] = [
+  // @ts-expect-error open tuple keeps its leading string slot
+  { label: 'not-a-string' },
+];
+
+export const badOptionalOpenTuple: NonReadonly<Upload>['optionalOpen'] = [
+  // @ts-expect-error optional leading tuple slot stays typed as Item | undefined
+  'wrong-head',
+];
+`;
+      expect(
+        typeCheck(
+          { 'index.ts': source },
+          {
+            compilerOptions: {
+              strict: true,
+              target: 'es2022',
+              lib: ['es2022', 'dom'],
+              skipLibCheck: true,
+            },
+          },
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it.each([false, true])(
+    'keeps Blob intact inside NonReadonly unions (useReadonlyArrays: %s)',
+    (useReadonlyArrays) => {
+      const source = `${getOrvalGeneratedTypes(useReadonlyArrays)}
+export interface Meta {
+  readonly id: number;
+  url: string;
+}
+
+export const handlePayload = (payload: NonReadonly<Blob | Meta>) => {
+  if (payload instanceof Blob) {
+    const size: number = payload.size;
+    return size;
+  }
+  const url: string = payload.url;
+  return url;
+};
+`;
+      expect(
+        typeCheck(
+          { 'index.ts': source },
+          {
+            compilerOptions: {
+              strict: true,
+              target: 'es2022',
+              lib: ['es2022', 'dom'],
+              skipLibCheck: true,
+            },
+          },
+        ),
+      ).toEqual([]);
+    },
+  );
 });
