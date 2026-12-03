@@ -1,6 +1,10 @@
 import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
-import type { OpenApiSchemaObject } from '../types';
+import type {
+  GetterResponse,
+  OpenApiSchemaObject,
+  ResReqTypesValue,
+} from '../types';
 import { isStringLikeSchema } from './assertion';
 
 // Known binary application/* types — add new entries here as needed
@@ -36,6 +40,56 @@ export function isTextContentType(contentType: string): boolean {
   const lowerContentType = contentType.toLowerCase();
   return (
     lowerContentType.startsWith('text/') || lowerContentType.includes('xml')
+  );
+}
+
+/**
+ * Whether a response media type is a stream that cannot back a Query/SWR hook:
+ * Server-Sent Events or newline-delimited JSON.
+ */
+export function isStreamingContentType(contentType: string): boolean {
+  const baseType = contentType.split(';')[0].trim().toLowerCase();
+  return (
+    baseType === 'text/event-stream' ||
+    baseType === 'application/x-ndjson' ||
+    baseType === 'application/ndjson'
+  );
+}
+
+/**
+ * Whether an operation's success responses include a streaming media type.
+ * Checks every success representation, plus the declared operation responses:
+ * the response getter drops schema-less media types from `types.success`.
+ */
+export function hasStreamingSuccessResponse(
+  response: Pick<GetterResponse, 'types' | 'originalSchema'>,
+): boolean {
+  const isStreamingRepresentation = ({
+    contentType,
+    additionalRepresentations,
+  }: Pick<
+    ResReqTypesValue,
+    'contentType' | 'additionalRepresentations'
+  >): boolean =>
+    isStreamingContentType(contentType) ||
+    (additionalRepresentations ?? []).some((representation) =>
+      isStreamingContentType(representation.contentType),
+    );
+
+  if (response.types.success.some(isStreamingRepresentation)) {
+    return true;
+  }
+
+  return Object.entries(response.originalSchema ?? {}).some(
+    ([status, responseObject]) => {
+      const statusCode = Number(status);
+      if (status !== 'default' && !(statusCode >= 200 && statusCode < 300)) {
+        return false;
+      }
+      const content = (responseObject as { content?: Record<string, unknown> })
+        .content;
+      return Object.keys(content ?? {}).some(isStreamingContentType);
+    },
   );
 }
 

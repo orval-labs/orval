@@ -3,6 +3,7 @@ import type {
   GetterBody,
   GetterParams,
   GetterProps,
+  GetterResponse,
   OpenApiOperationObject,
   OutputClient,
 } from '@orval/core';
@@ -197,6 +198,10 @@ describe('getQueryKeyVerbPrefix', () => {
 
 describe('resolveQueryHookKinds', () => {
   const body = {} as GetterBody;
+  const response = {
+    contentTypes: [],
+    types: { success: [], errors: [] },
+  } as unknown as GetterResponse;
   const operation = {} as OpenApiOperationObject;
   const resolve = (
     verb: Verbs,
@@ -206,6 +211,7 @@ describe('resolveQueryHookKinds', () => {
     resolveQueryHookKinds({
       verb,
       operation: op,
+      response,
       query,
       operationQueryOptions: undefined,
       queryParams: undefined,
@@ -295,6 +301,7 @@ describe('resolveQueryHookKinds', () => {
       resolveQueryHookKinds({
         verb: Verbs.POST,
         operation,
+        response,
         query: {},
         operationQueryOptions: { isQuery: () => true },
         queryParams: undefined,
@@ -310,6 +317,7 @@ describe('resolveQueryHookKinds', () => {
       resolveQueryHookKinds({
         verb: Verbs.POST,
         operation,
+        response,
         query: { isQuery: () => true },
         operationQueryOptions: { useQuery: false },
         queryParams: undefined,
@@ -325,6 +333,7 @@ describe('resolveQueryHookKinds', () => {
       resolveQueryHookKinds({
         verb: Verbs.POST,
         operation,
+        response,
         query: { isQuery: () => true },
         operationQueryOptions: { useMutation: true },
         queryParams: undefined,
@@ -340,6 +349,7 @@ describe('resolveQueryHookKinds', () => {
       resolveQueryHookKinds({
         verb: Verbs.POST,
         operation,
+        response,
         query: { isQuery: () => true },
         operationQueryOptions: { useQuery: true, useMutation: true },
         queryParams: undefined,
