@@ -1134,6 +1134,48 @@ describe('generateSpec - collision-safe Axios URL helpers', () => {
   }
 });
 
+describe('generateSpec - repeated path parameters', () => {
+  it('generates one argument and substitutes it at every occurrence', async () => {
+    const workspace = await createTempWorkspace();
+    try {
+      const spec: OpenApiDocument = {
+        openapi: '3.1.0',
+        info: { title: 'Project audit', version: '1.0.0' },
+        paths: {
+          '/tenants/{tenantId}/projects/{projectId}/audit/{tenantId}': {
+            get: {
+              operationId: 'getProjectAudit',
+              parameters: ['tenantId', 'projectId'].map((name) => ({
+                name,
+                in: 'path',
+                required: true,
+                schema: { type: 'string' },
+              })),
+              responses: { '204': { description: 'No content' } },
+            },
+          },
+        },
+      };
+      const options = await normalizeOptions(
+        {
+          input: { target: spec },
+          output: { target: './endpoints.ts', client: 'fetch' },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const { getGetProjectAuditUrl } = await dynamicImport<{
+        getGetProjectAuditUrl: (tenantId: string, projectId: string) => string;
+      }>('./endpoints.ts', workspace, false);
+      expect(getGetProjectAuditUrl('acme', 'api')).toBe(
+        '/tenants/acme/projects/api/audit/acme',
+      );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('generateSpec - HTTP QUERY method', () => {
   it('generates clients for QUERY operations with request bodies', async () => {
     const workspace = await createTempWorkspace();
