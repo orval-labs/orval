@@ -2448,7 +2448,7 @@ describe('generateZodValidationSchemaDefinition`', () => {
     );
 
     // Zod 3's `.url()` needs a scheme, so it would reject every hostname.
-    expect(parsed.zod).toBe('zod.string().regex(testHostnameV3HostnameRegExp)');
+    expect(parsed.zod).toBe('zod.string().regex(testHostnameV3RegExp)');
 
     const pattern = /= (\/.+\/);/.exec(parsed.consts)?.[1] ?? '';
     const hostname = new RegExp(pattern.slice(1, -1));
@@ -2457,6 +2457,38 @@ describe('generateZodValidationSchemaDefinition`', () => {
     expect(hostname.test('localhost')).toBe(true);
     expect(hostname.test('https://example.com')).toBe(false);
     expect(hostname.test('-example.com')).toBe(false);
+  });
+
+  it('validates a hostname with its own pattern in v3', () => {
+    const schema: OpenApiSchemaObject = {
+      type: 'string',
+      format: 'hostname',
+      pattern: '^[a-z.]+$',
+    };
+    const context = createTestContextSpec({
+      output: { override: { useDates: false } },
+    });
+
+    const result = generateZodValidationSchemaDefinition(
+      schema,
+      context,
+      'testHostnamePatternV3',
+      true,
+      false, // Zod v3
+      { required: true },
+    );
+    const parsed = parseZodValidationSchemaDefinition(
+      result,
+      context,
+      false,
+      true,
+      false,
+    );
+
+    expect(parsed.zod).toBe('zod.string().regex(testHostnamePatternV3RegExp)');
+    expect(parsed.consts).toBe(
+      "export const testHostnamePatternV3RegExp = new RegExp('^[a-z.]+$');\n",
+    );
   });
 
   it.each(['ipv4', 'ipv6'])(
