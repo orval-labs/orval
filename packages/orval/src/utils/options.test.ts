@@ -1098,6 +1098,43 @@ describe('normalizeOptions', () => {
     }
   });
 
+  it('preserves the query hook isQuery predicate through normalization', async () => {
+    const workspace = await createTempWorkspace();
+    const isQuery = () => true;
+
+    try {
+      const normalized = await normalizeOptions(
+        {
+          input: {
+            target: {
+              openapi: '3.1.0',
+              info: { title: 'Test', version: '1.0.0' },
+              paths: {},
+            },
+          },
+          output: {
+            target: './generated.ts',
+            client: 'react-query',
+            override: {
+              query: { isQuery },
+              operations: {
+                searchPets: { query: { isQuery } },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      expect(normalized.output.override.query.isQuery).toBe(isQuery);
+      expect(
+        normalized.output.override.operations.searchPets?.query?.isQuery,
+      ).toBe(isQuery);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
   it('normalizes angular retrievalClient as the generated retrieval mode', async () => {
     const workspace = await createTempWorkspace();
 
@@ -1515,6 +1552,42 @@ describe('normalizeOptions', () => {
       expect(
         normalized.output.override.operations.listPets?.query?.docs,
       ).toBeUndefined();
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves the isQuery predicate on output and operation overrides (#4536)', async () => {
+    const workspace = await createTempWorkspace();
+    const isQuery = () => true;
+
+    try {
+      const normalized = await normalizeOptions(
+        {
+          input: {
+            target: {
+              openapi: '3.1.0',
+              info: { title: 'Test', version: '1.0.0' },
+              paths: {},
+            },
+          },
+          output: {
+            target: './generated.ts',
+            override: {
+              query: { isQuery },
+              operations: {
+                searchPets: { query: { isQuery } },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      expect(normalized.output.override.query.isQuery).toBe(isQuery);
+      expect(
+        normalized.output.override.operations.searchPets?.query?.isQuery,
+      ).toBe(isQuery);
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }

@@ -211,8 +211,15 @@ export async function getApiBuilder({
     if (!queryModule) return undefined;
     if (kindCache.has(verbOption)) return kindCache.get(verbOption);
 
-    const { verb, override, operationId, queryParams, body, props } =
-      verbOption;
+    const {
+      verb,
+      override,
+      operationId,
+      originalOperation,
+      queryParams,
+      body,
+      props,
+    } = verbOption;
     const {
       isQuery,
       isMutation,
@@ -222,6 +229,7 @@ export async function getApiBuilder({
       effectiveUseSuspenseInfiniteQuery,
     } = queryModule.resolveQueryHookKinds({
       verb,
+      operation: originalOperation,
       query: override.query,
       operationQueryOptions: output.override.operations[operationId]?.query,
       queryParams,

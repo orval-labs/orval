@@ -283,13 +283,12 @@ export const resolveQueryHookKinds = ({
   const effectiveUseMutation =
     operationQueryOptions?.useMutation ?? query.useMutation ?? !isReadStyle;
 
-  // Global suspense/infinite flags apply to GET only.
-  const globalSuspenseOrInfiniteOnlyForGet = (
-    flag: boolean | undefined,
-  ): boolean => flag === true && verb === Verbs.GET;
+  // Global suspense/infinite flags apply to read-style operations.
+  const globalReadOnlyHook = (flag: boolean | undefined): boolean =>
+    flag === true && isReadStyle;
   const effectiveUseSuspenseQuery =
     operationQueryOptions?.useSuspenseQuery ??
-    globalSuspenseOrInfiniteOnlyForGet(query.useSuspenseQuery);
+    globalReadOnlyHook(query.useSuspenseQuery);
   // Read per-operation first: `mergeDeep` would append the op array after the global one.
   const configuredInfiniteQueryParam =
     operationQueryOptions?.useInfiniteQueryParam ?? query.useInfiniteQueryParam;
@@ -308,11 +307,11 @@ export const resolveQueryHookKinds = ({
     });
   const effectiveUseInfinite =
     (operationQueryOptions?.useInfinite ??
-      globalSuspenseOrInfiniteOnlyForGet(query.useInfinite)) &&
+      globalReadOnlyHook(query.useInfinite)) &&
     infiniteHookAllowed;
   const effectiveUseSuspenseInfiniteQuery =
     (operationQueryOptions?.useSuspenseInfiniteQuery ??
-      globalSuspenseOrInfiniteOnlyForGet(query.useSuspenseInfiniteQuery)) &&
+      globalReadOnlyHook(query.useSuspenseInfiniteQuery)) &&
     infiniteHookAllowed;
 
   let isQuery: boolean =

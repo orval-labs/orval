@@ -250,6 +250,39 @@ describe('resolveQueryHookKinds', () => {
     ).toMatchObject({ isQuery: true, isMutation: false });
   });
 
+  it('applies global suspense and infinite flags to a predicate match', () => {
+    expect(
+      resolve(Verbs.POST, {
+        isQuery: () => true,
+        useSuspenseQuery: true,
+        useInfinite: true,
+        useSuspenseInfiniteQuery: true,
+      }),
+    ).toMatchObject({
+      isQuery: true,
+      isMutation: false,
+      effectiveUseSuspenseQuery: true,
+      effectiveUseInfinite: true,
+      effectiveUseSuspenseInfiniteQuery: true,
+    });
+  });
+
+  it('keeps global suspense and infinite flags off an unmarked non-GET', () => {
+    expect(
+      resolve(Verbs.POST, {
+        useSuspenseQuery: true,
+        useInfinite: true,
+        useSuspenseInfiniteQuery: true,
+      }),
+    ).toMatchObject({
+      isQuery: false,
+      isMutation: true,
+      effectiveUseSuspenseQuery: false,
+      effectiveUseInfinite: false,
+      effectiveUseSuspenseInfiniteQuery: false,
+    });
+  });
+
   it('never demotes a GET when the predicate returns false', () => {
     expect(resolve(Verbs.GET, { isQuery: () => false })).toMatchObject({
       isQuery: true,

@@ -2673,6 +2673,9 @@ function normalizeQueryOptions(
     ...(isNullish(queryOptions.docs?.route)
       ? {}
       : { docs: { route: queryOptions.docs.route } }),
+    ...(isNullish(queryOptions.isQuery)
+      ? {}
+      : { isQuery: queryOptions.isQuery }),
     ...(isNullish(queryOptions.useQuery)
       ? {}
       : { useQuery: queryOptions.useQuery }),
