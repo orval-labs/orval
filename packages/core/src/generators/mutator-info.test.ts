@@ -1,6 +1,8 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, it } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import {
   fn0Param,
@@ -334,6 +336,214 @@ describe('getMutatorInfo', () => {
       // Two declared parameters — the default argument must not be hoisted out
       // of the signature, which is what a downleveled bundle would do.
       expect(result).toEqual({ numberOfParams: 2 });
+    });
+  });
+
+  describe('TypeScript syntax and bundler fallback', () => {
+    let dir: string;
+
+    const writeFixture = (name: string, source: string) => {
+      const file = path.join(dir, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, source);
+      return file;
+    };
+
+    beforeEach(() => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orval-mutator-syntax-'));
+    });
+
+    afterEach(() => {
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('excludes TypeScript `this` parameters from arity', async () => {
+      const file = writeFixture(
+        'this-param.ts',
+        'export function customInstance(this: unknown, url: string, options?: RequestInit) { return [url, options]; }\n',
+      );
+      const result = await getMutatorInfo(file, {
+        root: dir,
+        namedExport: 'customInstance',
+      });
+      expect(result).toEqual({ numberOfParams: 2 });
+    });
+
+    it('measures the implementation arity when function overloads are present', async () => {
+      const file = writeFixture(
+        'overloads.ts',
+        [
+          'export function customInstance(url: string): Promise<unknown>;',
+          'export function customInstance(url: string, options?: RequestInit): Promise<unknown>;',
+          'export function customInstance(url: string, options?: RequestInit, extra?: boolean) {',
+          '  return Promise.resolve([url, options, extra]);',
+          '}',
+        ].join('\n'),
+      );
+      const result = await getMutatorInfo(file, {
+        root: dir,
+        namedExport: 'customInstance',
+      });
+      expect(result).toEqual({ numberOfParams: 3 });
+    });
+
+    it('unwraps `as` and `satisfies` type expressions', async () => {
+      const file = writeFixture(
+        'wrapped.ts',
+        [
+          'type Fn = (a: string, b?: number) => unknown;',
+          'export const asMutator = ((a: string, b?: number) => [a, b]) as Fn;',
+          'export const satisfiesMutator = ((a: string, b?: number, c?: boolean) => [a, b, c]) satisfies (a: string, b?: number, c?: boolean) => unknown;',
+          'export const hookMutator = () => {',
+          '  return ((a: string, b?: number) => [a, b]) as Fn;',
+          '};',
+        ].join('\n'),
+      );
+
+      expect(
+        await getMutatorInfo(file, { root: dir, namedExport: 'asMutator' }),
+      ).toEqual({ numberOfParams: 2 });
+      expect(
+        await getMutatorInfo(file, {
+          root: dir,
+          namedExport: 'satisfiesMutator',
+        }),
+      ).toEqual({ numberOfParams: 3 });
+      expect(
+        await getMutatorInfo(file, { root: dir, namedExport: 'hookMutator' }),
+      ).toEqual({ numberOfParams: 0, returnNumberOfParams: 2 });
+    });
+
+    it('parses TSX mutators containing JSX', async () => {
+      const file = writeFixture(
+        'jsx-mutator.tsx',
+        'export const customInstance = (url: string, options?: RequestInit) => { const el = <div />; return [url, options, el]; };\n',
+      );
+      const result = await getMutatorInfo(file, {
+        root: dir,
+        namedExport: 'customInstance',
+      });
+      expect(result).toEqual({ numberOfParams: 2 });
+    });
+
+    it('matches esbuild parity on re-exports, type-shadowed names, and TS edge cases', async () => {
+      const reexport = writeFixture(
+        'default-specifier.ts',
+        "import ext from '@orval-external/pkg';\nexport { ext as default };\n",
+      );
+      const shadowed = writeFixture(
+        'type-shadow.ts',
+        'export type customInstance = number;\nexport const customInstance = (a: string, b: number) => [a, b];\n',
+      );
+      const importEquals = writeFixture(
+        'import-equals.ts',
+        "export import customInstance = require('@orval-external/pkg');\n",
+      );
+      const varRedecl = writeFixture(
+        'var-redecl.ts',
+        'var f = (a: number, b: number, c: number) => [a, b, c];\nexport var f = (a: number, b: number) => [a, b];\n',
+      );
+      const cjsNumeric = writeFixture('cjs-num.cjs', 'module.exports = 42;\n');
+      const invalidExport = writeFixture(
+        'invalid-export.js',
+        'export const f = (a, b) => a;\nexport { missing };\n',
+      );
+      const quotedDefault = writeFixture(
+        'quoted-default.ts',
+        'const f = (a: number, b: number) => [a, b];\nexport { f as "default" };\n',
+      );
+      const quotedDash = writeFixture(
+        'quoted-dash.ts',
+        'const f = (a: number, b: number) => [a, b];\nexport { f as "with-dash" };\n',
+      );
+      const nestedDecorator = writeFixture(
+        'nested-decorator.ts',
+        'declare function deco(v: unknown, ctx: unknown): void;\nexport const f = (a: number, b: number) => { class C { @deco x = 1; } return [a, b, C]; };\n',
+      );
+
+      expect(await getMutatorInfo(reexport, { root: dir })).toEqual({
+        numberOfParams: 1,
+      });
+      expect(
+        await getMutatorInfo(shadowed, {
+          root: dir,
+          namedExport: 'customInstance',
+        }),
+      ).toEqual({ numberOfParams: 2 });
+      expect(
+        await getMutatorInfo(importEquals, {
+          root: dir,
+          namedExport: 'customInstance',
+        }),
+      ).toEqual({ numberOfParams: 1 });
+      expect(
+        await getMutatorInfo(varRedecl, { root: dir, namedExport: 'f' }),
+      ).toEqual({ numberOfParams: 3 });
+      expect(await getMutatorInfo(cjsNumeric, { root: dir })).toBeUndefined();
+      await expect(
+        getMutatorInfo(invalidExport, { root: dir, namedExport: 'f' }),
+      ).rejects.toThrow();
+      expect(await getMutatorInfo(quotedDefault, { root: dir })).toEqual({
+        numberOfParams: 2,
+      });
+      expect(
+        await getMutatorInfo(quotedDash, {
+          root: dir,
+          namedExport: 'with-dash',
+        }),
+      ).toBeUndefined();
+      expect(
+        await getMutatorInfo(nestedDecorator, { root: dir, namedExport: 'f' }),
+      ).toBeUndefined();
+    });
+
+    it('falls back to esbuild for alias, external, and export * re-exports', async () => {
+      writeFixture(
+        'src/helper.ts',
+        'export const customInstance = (a: string, b: number, c: boolean) => [a, b, c];\n',
+      );
+      const aliased = writeFixture(
+        'src/aliased.ts',
+        "export { customInstance } from '@helper';\n",
+      );
+      const withScss = writeFixture(
+        'src/with-scss.ts',
+        "import './styles.scss';\nexport const customInstance = (a: string, b: number) => [a, b];\n",
+      );
+      const starReexport = writeFixture(
+        'src/star.ts',
+        "export * from './helper';\n",
+      );
+      const broken = writeFixture('src/broken.ts', 'export const x = (\n');
+
+      expect(
+        await getMutatorInfo(aliased, {
+          root: dir,
+          namedExport: 'customInstance',
+          alias: { '@helper': './src/helper.ts' },
+          external: [],
+        }),
+      ).toEqual({ numberOfParams: 3 });
+
+      expect(
+        await getMutatorInfo(withScss, {
+          root: dir,
+          namedExport: 'customInstance',
+          external: ['*.scss'],
+        }),
+      ).toEqual({ numberOfParams: 2 });
+
+      expect(
+        await getMutatorInfo(starReexport, {
+          root: dir,
+          namedExport: 'customInstance',
+          external: [],
+        }),
+      ).toEqual({ numberOfParams: 3 });
+
+      await expect(
+        getMutatorInfo(broken, { root: dir, namedExport: 'x' }),
+      ).rejects.toThrow();
     });
   });
 });
