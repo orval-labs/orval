@@ -3,6 +3,7 @@ import type {
   GetterBody,
   GetterParams,
   GetterProps,
+  OpenApiOperationObject,
   OutputClient,
 } from '@orval/core';
 import { GetterPropType, OutputHttpClient, Verbs } from '@orval/core';
@@ -23,6 +24,7 @@ import {
   hasQueryParam,
   makeOptionalParam,
   resolveInfiniteQueryParam,
+  resolveQueryHookKinds,
   resolveUseSkipToken,
   widenOptionalPropsToUndefined,
   wrapPropsBodyWithMutatorBodyType,
@@ -190,6 +192,162 @@ describe('getQueryKeyVerbPrefix', () => {
         useOperationIdAsQueryKey: undefined,
       }),
     ).toBe('POST');
+  });
+});
+
+describe('resolveQueryHookKinds', () => {
+  const body = {} as GetterBody;
+  const operation = {} as OpenApiOperationObject;
+  const resolve = (
+    verb: Verbs,
+    query: Parameters<typeof resolveQueryHookKinds>[0]['query'],
+    op: OpenApiOperationObject = operation,
+  ) =>
+    resolveQueryHookKinds({
+      verb,
+      operation: op,
+      query,
+      operationQueryOptions: undefined,
+      queryParams: undefined,
+      body,
+      props: [],
+      context: createTestContextSpec(),
+    });
+
+  it('keeps GET as a Query and non-GET as a Mutation by default', () => {
+    expect(resolve(Verbs.GET, {})).toMatchObject({
+      isQuery: true,
+      isMutation: false,
+    });
+    expect(resolve(Verbs.POST, {})).toMatchObject({
+      isQuery: false,
+      isMutation: true,
+    });
+  });
+
+  it('marks a non-GET operation as a Query when the predicate matches', () => {
+    const isQuery = (_operation: OpenApiOperationObject, verb: Verbs) =>
+      verb === Verbs.POST;
+
+    expect(resolve(Verbs.POST, { isQuery })).toMatchObject({
+      isQuery: true,
+      isMutation: false,
+    });
+  });
+
+  it('passes the operation object to the predicate', () => {
+    const op = { 'x-read-only': true } as OpenApiOperationObject;
+
+    expect(
+      resolve(
+        Verbs.POST,
+        {
+          isQuery: (candidate) =>
+            (candidate as Record<string, unknown>)['x-read-only'] === true,
+        },
+        op,
+      ),
+    ).toMatchObject({ isQuery: true, isMutation: false });
+  });
+
+  it('applies global suspense and infinite flags to a predicate match', () => {
+    expect(
+      resolve(Verbs.POST, {
+        isQuery: () => true,
+        useSuspenseQuery: true,
+        useInfinite: true,
+        useSuspenseInfiniteQuery: true,
+      }),
+    ).toMatchObject({
+      isQuery: true,
+      isMutation: false,
+      effectiveUseSuspenseQuery: true,
+      effectiveUseInfinite: true,
+      effectiveUseSuspenseInfiniteQuery: true,
+    });
+  });
+
+  it('keeps global suspense and infinite flags off an unmarked non-GET', () => {
+    expect(
+      resolve(Verbs.POST, {
+        useSuspenseQuery: true,
+        useInfinite: true,
+        useSuspenseInfiniteQuery: true,
+      }),
+    ).toMatchObject({
+      isQuery: false,
+      isMutation: true,
+      effectiveUseSuspenseQuery: false,
+      effectiveUseInfinite: false,
+      effectiveUseSuspenseInfiniteQuery: false,
+    });
+  });
+
+  it('never demotes a GET when the predicate returns false', () => {
+    expect(resolve(Verbs.GET, { isQuery: () => false })).toMatchObject({
+      isQuery: true,
+      isMutation: false,
+    });
+  });
+
+  it('accepts the predicate from a per-operation override', () => {
+    expect(
+      resolveQueryHookKinds({
+        verb: Verbs.POST,
+        operation,
+        query: {},
+        operationQueryOptions: { isQuery: () => true },
+        queryParams: undefined,
+        body,
+        props: [],
+        context: createTestContextSpec(),
+      }),
+    ).toMatchObject({ isQuery: true, isMutation: false });
+  });
+
+  it('lets an explicit per-operation useQuery: false win over the predicate', () => {
+    expect(
+      resolveQueryHookKinds({
+        verb: Verbs.POST,
+        operation,
+        query: { isQuery: () => true },
+        operationQueryOptions: { useQuery: false },
+        queryParams: undefined,
+        body,
+        props: [],
+        context: createTestContextSpec(),
+      }),
+    ).toMatchObject({ isQuery: false, isMutation: false });
+  });
+
+  it('lets an explicit useMutation win over the predicate', () => {
+    expect(
+      resolveQueryHookKinds({
+        verb: Verbs.POST,
+        operation,
+        query: { isQuery: () => true },
+        operationQueryOptions: { useMutation: true },
+        queryParams: undefined,
+        body,
+        props: [],
+        context: createTestContextSpec(),
+      }),
+    ).toMatchObject({ isQuery: false, isMutation: true });
+  });
+
+  it('keeps the non-GET query tie-break when both hook kinds are explicit', () => {
+    expect(
+      resolveQueryHookKinds({
+        verb: Verbs.POST,
+        operation,
+        query: { isQuery: () => true },
+        operationQueryOptions: { useQuery: true, useMutation: true },
+        queryParams: undefined,
+        body,
+        props: [],
+        context: createTestContextSpec(),
+      }),
+    ).toMatchObject({ isQuery: true, isMutation: false });
   });
 });
 

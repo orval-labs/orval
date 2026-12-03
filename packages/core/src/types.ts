@@ -1972,7 +1972,22 @@ export interface QueryDocsOptions {
   route?: boolean;
 }
 
+/**
+ * Classifies an operation as a Query (`true`) or a Mutation (`false`),
+ * overriding the default HTTP-verb rule. Explicit `useQuery` / `useMutation`
+ * still take precedence.
+ */
+export type QueryHookPredicate = (
+  operation: OpenApiOperationObject,
+  verb: Verbs,
+) => boolean;
+
 export interface NormalizedQueryOptions {
+  /**
+   * Classify operations as Queries or Mutations, overriding the default
+   * `GET` → Query rule. Useful for read-only `POST` search endpoints.
+   */
+  isQuery?: QueryHookPredicate;
   useQuery?: boolean;
   useSuspenseQuery?: boolean;
   useMutation?: boolean;
@@ -2048,6 +2063,11 @@ export interface QueryOptions {
    * Extra JSDoc emitted on generated query and mutation hooks.
    */
   docs?: QueryDocsOptions;
+  /**
+   * Classify operations as Queries or Mutations, overriding the default
+   * `GET` → Query rule. Useful for read-only `POST` search endpoints.
+   */
+  isQuery?: QueryHookPredicate;
 
   options?: Record<string, unknown>;
   queryKey?: Mutator;

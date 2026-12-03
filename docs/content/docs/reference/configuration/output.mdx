@@ -1722,7 +1722,8 @@ be wired up as a Mutation instead.
 **Default:** unset — opt-in.
 
 Generate `useSuspenseQuery` hooks. When set globally, this only applies
-to `GET` operations; per-operation overrides
+to read-style operations (`GET`, or a non-`GET` matched by
+[`isQuery`](#isquery)); per-operation overrides
 (`override.operations.<id>.query.useSuspenseQuery`) bypass that
 restriction for individual operations.
 
@@ -1745,6 +1746,44 @@ Query hooks instead. When both `useQuery` and `useMutation` resolve to
 `true` for the same operation, the Mutation hook wins for `GET` and the
 Query hook wins for non-`GET`.
 
+### isQuery
+
+**Type:** `(operation: OpenApiOperationObject, verb: Verbs) => boolean`
+
+**Default:** unset — `GET` operations generate Queries, all other verbs
+generate Mutations.
+
+Classify operations as read-style so non-`GET` operations generate Query
+hooks and their keys/hooks without listing each one under
+`useQuery: true`. This is useful for APIs that use `POST` for search or
+query endpoints:
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      target: './src/petstore.ts',
+      client: 'react-query',
+      override: {
+        query: {
+          isQuery: (operation, verb) =>
+            verb === 'post' && operation.operationId === 'searchPets',
+        },
+      },
+    },
+    input: './petstore.yaml',
+  },
+});
+```
+
+The predicate only promotes non-`GET` operations; `GET` operations are
+always Queries. An explicit `useQuery` or `useMutation` override takes
+precedence over the predicate, and a per-operation `isQuery` override
+replaces the global predicate for that operation. A matched operation
+receives the same global `useSuspenseQuery`, `useInfinite`, and
+`useSuspenseInfiniteQuery` flags as `GET`. See issue
+[#4536](https://github.com/orval-labs/orval/issues/4536).
+
 ### useInfinite
 
 **Type:** `Boolean`
@@ -1752,7 +1791,8 @@ Query hook wins for non-`GET`.
 **Default:** unset — opt-in.
 
 Generate `useInfiniteQuery` hooks. When set globally, this only
-applies to `GET` operations; per-operation overrides
+applies to read-style operations (`GET`, or a non-`GET` matched by
+[`isQuery`](#isquery)); per-operation overrides
 (`override.operations.<id>.query.useInfinite`) bypass that
 restriction for individual operations.
 
@@ -1763,7 +1803,8 @@ restriction for individual operations.
 **Default:** unset — opt-in.
 
 Generate `useSuspenseInfiniteQuery` hooks. When set globally, this
-only applies to `GET` operations; per-operation overrides
+only applies to read-style operations (`GET`, or a non-`GET` matched
+by [`isQuery`](#isquery)); per-operation overrides
 (`override.operations.<id>.query.useSuspenseInfiniteQuery`) bypass
 that restriction for individual operations.
 
