@@ -4,6 +4,7 @@ import type { OpenApiDocument, OpenApiSchemaObject } from '@orval/core';
 import { OutputClient } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 import * as zod from 'zod';
+import * as zodV3 from 'zod/v3';
 
 import {
   createTestContextSpec,
@@ -1055,6 +1056,7 @@ describe('override.zod.unsupported edge cases', () => {
     const generate = (
       schema: OpenApiSchemaObject,
       unsupported: 'warn' | 'error' = 'error',
+      version: 3 | 4 | 'auto' = 'auto',
     ) =>
       generateZod(
         createTestGeneratorVerbOptions({
@@ -1101,14 +1103,17 @@ describe('override.zod.unsupported edge cases', () => {
               },
             },
           },
-          override: { zod: { unsupported } },
+          override: { zod: { unsupported, version } },
         }),
         OutputClient.ZOD,
       );
-    const validators = (implementation: string) =>
+    const validators = (
+      implementation: string,
+      zodRuntime: typeof zod | typeof zodV3 = zod,
+    ) =>
       runInNewContext(
         `${implementation.replaceAll('export const ', 'const ')};\n[ListPetsBody, ListPetsResponse]`,
-        { zod },
+        { zod: zodRuntime },
       ) as zod.ZodType[];
 
     it('validates the prefix, rest and length bounds for both schemas', async () => {
@@ -1127,6 +1132,24 @@ describe('override.zod.unsupported edge cases', () => {
         expect(schema.safeParse(['prefix', 'rest']).success).toBe(false);
       }
     });
+
+    it.each([3, 4] as const)(
+      'preserves the Zod %i array fallback when the tuple type is omitted',
+      async (version) => {
+        const { implementation } = await generate(
+          { prefixItems: tuple.prefixItems, items: tuple.items },
+          'warn',
+          version,
+        );
+
+        expect(implementation.match(/zod\.array\(/g) ?? []).toHaveLength(2);
+        const runtime = version === 3 ? zodV3 : zod;
+        for (const schema of validators(implementation, runtime)) {
+          expect(schema.safeParse([1, 2]).success).toBe(true);
+          expect(schema.safeParse([1.5]).success).toBe(false);
+        }
+      },
+    );
 
     it('validates short tuples when maxItems is below the prefix length', async () => {
       const { implementation } = await generate({

@@ -4784,12 +4784,17 @@ const parseBodyAndResponse = ({
   const hasPrefixItems =
     Array.isArray(resolvedJsonSchema.prefixItems) &&
     resolvedJsonSchema.prefixItems.length > 0;
+  const type = hasPrefixItems ? resolveZodType(resolvedJsonSchema) : undefined;
+  // A type union can generate a tuple for its array member.
+  const generatesTuple =
+    type === 'tuple' ||
+    (typeof type === 'object' && type.multiType.includes('array'));
   // Composition currently renders its members without the sibling tuple.
   const hasComposition =
     resolvedJsonSchema.allOf ||
     resolvedJsonSchema.oneOf ||
     resolvedJsonSchema.anyOf;
-  if (resolvedJsonSchema.items && (!hasPrefixItems || hasComposition)) {
+  if (resolvedJsonSchema.items && (!generatesTuple || hasComposition)) {
     // Only the items and the bounds are rendered from the array itself.
     reportIgnoredKeywords(resolvedJsonSchema, context, name);
     // The root array renders only its items and bounds.
