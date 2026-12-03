@@ -107,6 +107,7 @@ interface OperationRouteInfo {
 }
 
 interface SpecPathItem {
+  $ref?: string;
   parameters?: SpecParameter[];
   [method: string]: unknown;
 }
@@ -117,10 +118,60 @@ interface SpecOperation {
 }
 
 interface SpecParameter {
+  $ref?: string;
+  name?: string;
   in?: string;
   default?: unknown;
   schema?: { default?: unknown };
 }
+
+const decodePointerSegment = (segment: string): string => {
+  let decoded = segment;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    decoded = segment;
+  }
+  return decoded.replaceAll('~1', '/').replaceAll('~0', '~');
+};
+
+const resolveLocalRef = <T extends object>(
+  spec: Record<string, unknown> | undefined,
+  value: T | undefined,
+): T | undefined => {
+  let current: unknown = value;
+  const seen = new Set<string>();
+
+  while (
+    current &&
+    typeof current === 'object' &&
+    !Array.isArray(current) &&
+    '$ref' in current &&
+    typeof current.$ref === 'string' &&
+    current.$ref.startsWith('#/')
+  ) {
+    if (!spec || seen.has(current.$ref)) return undefined;
+    seen.add(current.$ref);
+    const segments = current.$ref.slice(2).split('/').map(decodePointerSegment);
+    let target: unknown = spec;
+    for (const segment of segments) {
+      if (
+        !target ||
+        typeof target !== 'object' ||
+        !Object.hasOwn(target, segment)
+      ) {
+        target = undefined;
+        break;
+      }
+      target = (target as Record<string, unknown>)[segment];
+    }
+    current = target;
+  }
+
+  return current && typeof current === 'object' && !Array.isArray(current)
+    ? (current as T)
+    : undefined;
+};
 
 /**
  * Look up an operation's route and path-parameter metadata from the OpenAPI
@@ -138,7 +189,8 @@ const findOperationInfo = (
     paths as Record<string, unknown>,
   )) {
     if (!rawPathItem || typeof rawPathItem !== 'object') continue;
-    const pathItem = rawPathItem as SpecPathItem;
+    const pathItem = resolveLocalRef(spec, rawPathItem as SpecPathItem);
+    if (!pathItem) continue;
 
     for (const method of OPERATION_METHODS) {
       const operation = pathItem[method] as SpecOperation | undefined;
@@ -151,11 +203,24 @@ const findOperationInfo = (
         return { route: routePath, method, hasRequiredPathParams: false };
       }
 
-      // Collect path parameters from both path-level and operation-level
-      const pathParams = [
+      const rawParams = [
         ...(Array.isArray(pathItem.parameters) ? pathItem.parameters : []),
         ...(Array.isArray(operation.parameters) ? operation.parameters : []),
-      ].filter((p) => p.in === 'path');
+      ];
+
+      const pathParamsByName = new Map<string, SpecParameter>();
+      const unnamedPathParams: SpecParameter[] = [];
+      for (const rawParam of rawParams) {
+        const param = resolveLocalRef(spec, rawParam);
+        if (param?.in !== 'path') continue;
+        if (param.name) {
+          pathParamsByName.set(param.name, param);
+        } else {
+          unnamedPathParams.push(param);
+        }
+      }
+
+      const pathParams = [...pathParamsByName.values(), ...unnamedPathParams];
 
       const hasRequiredPathParams = pathParams.some(
         (p) => p.schema?.default === undefined && p.default === undefined,
@@ -268,11 +333,13 @@ const hasNonEmptyParams = (
 const needsQueryKeyFnCall = (
   target: NormalizedTarget,
   spec: Record<string, unknown> | undefined,
+  useOperationIdAsQueryKey: boolean,
 ): boolean => {
   if (hasNonEmptyParams(target.params)) return true;
   const info = findOperationInfo(spec, target.query);
-  if (info?.hasRequiredPathParams) return false;
-  return true;
+  if (!info?.hasRequiredPathParams) return true;
+  if (useOperationIdAsQueryKey) return false;
+  return getStaticRoutePrefix(info.route) === undefined;
 };
 
 const generateParamArg = (param: InvalidateTargetParam): string => {
@@ -848,7 +915,15 @@ ${mutationHookBody}
 
   const imports: GeneratorImport[] = hasInvalidation
     ? uniqueInvalidates
-        .filter((i) => !!i.file && needsQueryKeyFnCall(i, context.spec))
+        .filter(
+          (i) =>
+            !!i.file &&
+            needsQueryKeyFnCall(
+              i,
+              context.spec,
+              !!query.useOperationIdAsQueryKey,
+            ),
+        )
         .map<GeneratorImport>((i) => ({
           name: camel(`get-${i.query}-query-key`),
           importPath: i.file,
