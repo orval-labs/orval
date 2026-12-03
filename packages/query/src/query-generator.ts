@@ -273,10 +273,14 @@ export const resolveQueryHookKinds = ({
   context: ContextSpec;
 }): QueryHookKinds => {
   // A predicate can mark non-GET operations as read-style; it never demotes GET.
+  // The predicate only supplies the default: an explicit useMutation wins.
+  const explicitUseMutation =
+    operationQueryOptions?.useMutation ?? query.useMutation;
   const isReadStyle =
     verb === Verbs.GET ||
-    ((operationQueryOptions?.isQuery ?? query.isQuery)?.(operation, verb) ??
-      false);
+    (!explicitUseMutation &&
+      ((operationQueryOptions?.isQuery ?? query.isQuery)?.(operation, verb) ??
+        false));
   // Precedence: per-operation override > global > predicate/verb default.
   const effectiveUseQuery =
     operationQueryOptions?.useQuery ?? query.useQuery ?? isReadStyle;

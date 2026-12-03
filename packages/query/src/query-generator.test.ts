@@ -319,6 +319,36 @@ describe('resolveQueryHookKinds', () => {
       }),
     ).toMatchObject({ isQuery: false, isMutation: false });
   });
+
+  it('lets an explicit useMutation win over the predicate', () => {
+    expect(
+      resolveQueryHookKinds({
+        verb: Verbs.POST,
+        operation,
+        query: { isQuery: () => true },
+        operationQueryOptions: { useMutation: true },
+        queryParams: undefined,
+        body,
+        props: [],
+        context: createTestContextSpec(),
+      }),
+    ).toMatchObject({ isQuery: false, isMutation: true });
+  });
+
+  it('keeps the non-GET query tie-break when both hook kinds are explicit', () => {
+    expect(
+      resolveQueryHookKinds({
+        verb: Verbs.POST,
+        operation,
+        query: { isQuery: () => true },
+        operationQueryOptions: { useQuery: true, useMutation: true },
+        queryParams: undefined,
+        body,
+        props: [],
+        context: createTestContextSpec(),
+      }),
+    ).toMatchObject({ isQuery: true, isMutation: false });
+  });
 });
 
 describe('hasQueryParam', () => {
