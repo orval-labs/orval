@@ -198,12 +198,21 @@ export function getEnumImplementation(
   const assignmentOperator =
     options.enumGenerationType === EnumGeneration.CONST ? ':' : '=';
   const membersWithoutNull = getEnumMembersWithoutNull(members);
+  // A native enum rejects a numeric name such as '15', the key 1.5 gets once
+  // its decimal point is dropped. Object keys accept it, so the const form
+  // keeps the keys it always had.
+  const keepDecimalPoint = options.enumGenerationType === EnumGeneration.ENUM;
 
   const disambiguate =
     !!options.enumNamingConvention &&
     new Set(
       membersWithoutNull.map((member) =>
-        deriveEnumKey(member.value, options.enumNamingConvention),
+        deriveEnumKey(
+          member.value,
+          options.enumNamingConvention,
+          false,
+          keepDecimalPoint,
+        ),
       ),
     ).size < membersWithoutNull.length;
 
@@ -215,7 +224,12 @@ export function getEnumImplementation(
   const derivedKeys = membersWithoutNull.map((member) =>
     member.name
       ? member.name
-      : deriveEnumKey(member.value, options.enumNamingConvention, disambiguate),
+      : deriveEnumKey(
+          member.value,
+          options.enumNamingConvention,
+          disambiguate,
+          keepDecimalPoint,
+        ),
   );
   const keyCounts = new Map<string, number>();
   for (const k of derivedKeys) {
@@ -248,6 +262,7 @@ export function getEnumImplementation(
           member.value,
           options.enumNamingConvention,
           disambiguate,
+          keepDecimalPoint,
         );
         // Strip any existing NUMBER_/STRING_ prefix before re-prefixing,
         // but preserve PLUS_/MINUS_ sign modifiers to keep keys unique.
@@ -730,11 +745,14 @@ function deriveEnumKey(
   val: string | number | boolean | null,
   enumNamingConvention?: NamingConvention,
   disambiguate = false,
+  keepDecimalPoint = false,
 ): string {
   let key = String(val);
 
   if (isNumeric(key)) {
     key = toNumberKey(key);
+  } else if (keepDecimalPoint && /^[-+]?\d+\.\d+$/.test(key)) {
+    key = toNumberKey(key.replace('.', '_'));
   }
 
   if (key.length > 1) {
