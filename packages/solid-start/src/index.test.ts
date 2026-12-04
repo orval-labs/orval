@@ -1217,12 +1217,31 @@ describe('generateSolidStart — form bodies', () => {
     );
   });
 
-  it('still encodes an object body of a non-JSON media type as JSON', async () => {
+  // A named schema can be a string, such as an XML payload, or an object
+  it.each(['application/xml', 'text/plain'])(
+    'encodes a %s body with a named schema only when it is not a string',
+    async (contentType) => {
+      const implementation = await generateCreatePet({ contentType });
+
+      expect(implementation).toContain(
+        "body: typeof createPetBody === 'string' ? createPetBody : JSON.stringify(createPetBody)",
+      );
+      expect(implementation).toContain(
+        `headers: { 'Content-Type': '${contentType}' }`,
+      );
+    },
+  );
+
+  it('encodes a string body of a JSON text media type as JSON', async () => {
     const implementation = await generateCreatePet({
-      contentType: 'application/xml',
+      contentType: 'text/json',
+      definition: 'string',
     });
 
     expect(implementation).toContain('body: JSON.stringify(createPetBody)');
+    expect(implementation).toContain(
+      "headers: { 'Content-Type': 'application/json' }",
+    );
   });
 
   const urlEncodedBody = {

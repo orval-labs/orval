@@ -484,17 +484,18 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
     ? `const requestHeaders: Record<string, string> = Object.fromEntries(Object.entries(headers ?? {}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]));\n    `
     : '';
   const headersWithoutContentType = `Object.fromEntries(Object.entries(requestHeaders).filter(([key]) => key.toLowerCase() !== 'content-type'))`;
-  // Binary bodies, text bodies and string bodies of another non-JSON media
-  // type (such as application/xml) are sent as they are, with their own type
+  // A JSON body is encoded and a binary or string body is sent as it is. A
+  // body of another media type with a named schema (which may be a string,
+  // such as an XML payload, or an object) is encoded only when it isn't a string
   const mediaType = body.contentType.split(';')[0].trim().toLowerCase();
-  const isRawBody =
-    body.isBlob ||
-    mediaType.startsWith('text/') ||
-    (!!mediaType &&
-      !mediaType.includes('json') &&
-      body.definition === 'string');
+  const bodyEncoding =
+    !body.isBlob && (!mediaType || mediaType.includes('json'))
+      ? 'json'
+      : body.isBlob || body.definition === 'string'
+        ? 'raw'
+        : 'stringOrJson';
   const defaultContentType = jsStringLiteralEscape(
-    isRawBody ? body.contentType : 'application/json',
+    bodyEncoding === 'json' ? 'application/json' : body.contentType,
   );
   const headersCode = isFormDataBody
     ? `headers: ${headers ? headersWithoutContentType : '{}'}`
@@ -508,7 +509,7 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   const bodyCode =
     isBodyVerb && body.implementation
       ? `,
-      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : isRawBody ? body.implementation : `JSON.stringify(${body.implementation})`}`
+      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : bodyEncoding === 'raw' ? body.implementation : bodyEncoding === 'stringOrJson' ? `typeof ${body.implementation} === 'string' ? ${body.implementation} : JSON.stringify(${body.implementation})` : `JSON.stringify(${body.implementation})`}`
       : '';
 
   const functionName = isGetVerb ? 'query' : 'action';
