@@ -1113,6 +1113,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : 'return data'
   }
 `;
+  // Each yielded SSE value is the decoded `data:` payload, so the event schema
+  // (`schema` or `itemSchema`) is read as the payload type, not as the
+  // `{ data, event, id, retry }` envelope.
   const sseEventTypes = [
     ...new Set(
       response.types.success

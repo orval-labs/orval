@@ -3142,9 +3142,10 @@ describe('createEventStream fatal decode errors', () => {
         cancelSpy();
       },
     });
+    // A terminal 204 ends the iterator if the fatal guard ever regresses.
     const fetchMock = vi
       .fn<typeof globalThis.fetch>()
-      .mockResolvedValue(createChunkedSseResponse(['data: {"turn":2}\n\n']));
+      .mockResolvedValue(new Response(null, { status: 204 }));
 
     const stream = createEventStream(
       new Response(body, {
@@ -3171,5 +3172,117 @@ describe('createEventStream fatal decode errors', () => {
     expect(rejected).toBe(true);
     expect(cancelSpy).toHaveBeenCalledTimes(1);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('createEventStream review round 4', () => {
+  type CreateEventStream = (
+    response: Response,
+    fetchFn: typeof globalThis.fetch,
+    url: string,
+    init: RequestInit,
+    sseOptions: {
+      retryDelay?: number;
+      maxRetryDelay?: number;
+      reconnect?: boolean;
+    },
+    reviver?: (key: string, value: unknown) => unknown,
+    isNoContentStatus?: (status: number) => boolean,
+    parseModes?: 'json' | 'text' | 'auto',
+  ) => AsyncIterable<unknown>;
+  const load = (sandbox: Record<string, unknown> = {}) =>
+    (
+      loadGeneratedModule(
+        `${SSE_STREAM_HELPER}\nexport { createEventStream };`,
+        sandbox,
+      ) as { createEventStream: CreateEventStream }
+    ).createEventStream;
+  const collect = async (stream: AsyncIterable<unknown>) => {
+    const events: unknown[] = [];
+    for await (const event of stream) events.push(event);
+    return events;
+  };
+
+  it('rejects in auto mode when the reviver throws, but keeps the text fallback for invalid JSON', async () => {
+    const createEventStream = load();
+    const fetchMock = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const throwing = createEventStream(
+      createChunkedSseResponse(['data: {"turn":1}\n\n']),
+      fetchMock,
+      '/s',
+      {},
+      { retryDelay: 0 },
+      () => {
+        throw undefined;
+      },
+      undefined,
+      'auto',
+    );
+    let rejected = false;
+    try {
+      await collect(throwing);
+    } catch (err) {
+      rejected = true;
+      expect(err).toBeUndefined();
+    }
+    expect(rejected).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const reviver = vi.fn((_key: string, value: unknown) => value);
+    const fallback = createEventStream(
+      createChunkedSseResponse(['data: not json\n\n', 'data: {"turn":2}\n\n']),
+      fetchMock,
+      '/s',
+      {},
+      { reconnect: false },
+      reviver,
+      undefined,
+      'auto',
+    );
+    expect(await collect(fallback)).toEqual(['not json', { turn: 2 }]);
+  });
+
+  it('does not reconnect when the request body is a consumed ReadableStream, even with reconnect: true', async () => {
+    const createEventStream = load();
+    const fetchMock = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const stream = createEventStream(
+      createChunkedSseResponse(['data: {"turn":1}\n\n']),
+      fetchMock,
+      '/s',
+      { method: 'POST', body: new ReadableStream<Uint8Array>() },
+      { retryDelay: 0, reconnect: true },
+    );
+    expect(await collect(stream)).toEqual([{ turn: 1 }]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('clamps reconnect delays to the 2^31 - 1 ms timer limit', async () => {
+    const delays: number[] = [];
+    const fakeSetTimeout = (cb: () => void, ms: number) => {
+      delays.push(ms);
+      cb();
+      return 0;
+    };
+    const createEventStream = load({
+      setTimeout: fakeSetTimeout,
+      clearTimeout: vi.fn(),
+    });
+    const fetchMock = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const stream = createEventStream(
+      createChunkedSseResponse(['retry: 99999999999\ndata: {"turn":1}\n\n']),
+      fetchMock,
+      '/s',
+      {},
+      { retryDelay: 0, maxRetryDelay: 1e12 },
+    );
+    expect(await collect(stream)).toEqual([{ turn: 1 }]);
+    expect(delays).toEqual([2147483647]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

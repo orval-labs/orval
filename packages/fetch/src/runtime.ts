@@ -58,6 +58,8 @@ export const GET_HEADERS_HELPER = `  const getHeaders = (...sources: (RequestIni
 // may map status keys to modes when success statuses declare different event
 // types. A dropped POST or PATCH stream is replayed only when the caller passes
 // `reconnect: true`, since resending it can repeat a non-idempotent request.
+// A `ReadableStream` request body is never replayed: the first request
+// consumes it.
 export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
     initialResponse: Response,
     fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
@@ -111,9 +113,18 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
             parseModes[\`\${statusKey.charAt(0)}XX\`] ??
             'auto');
       const method = (init.method ?? 'GET').toUpperCase();
+      // A stream body is consumed by the first request and cannot be resent.
+      const hasStreamBody =
+        typeof (init.body as { getReader?: unknown } | null | undefined)
+          ?.getReader === 'function';
       const canReconnect =
-        sseOptions?.reconnect ?? (method !== 'POST' && method !== 'PATCH');
-      const maxDelay = Math.max(0, sseOptions?.maxRetryDelay ?? 30000);
+        !hasStreamBody &&
+        (sseOptions?.reconnect ?? (method !== 'POST' && method !== 'PATCH'));
+      // Timers treat delays above 2^31 - 1 ms as 1 ms.
+      const maxDelay = Math.min(
+        2147483647,
+        Math.max(0, sseOptions?.maxRetryDelay ?? 30000),
+      );
       let baseDelay = Math.max(0, sseOptions?.retryDelay ?? 3000);
       let currentDelay = Math.min(baseDelay, maxDelay);
       let lastEventId = '';
@@ -372,10 +383,21 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
                   if (parseMode === 'text') {
                     parsed = event.data as T;
                   } else {
+                    // The reviver only runs once the text is valid JSON, so
+                    // an error after it was called is fatal even in auto mode.
+                    let reviverCalled = false;
                     try {
-                      parsed = JSON.parse(event.data, reviver) as T;
+                      parsed = JSON.parse(
+                        event.data,
+                        reviver
+                          ? function (this: unknown, key: string, value: unknown) {
+                              reviverCalled = true;
+                              return reviver.call(this, key, value);
+                            }
+                          : undefined,
+                      ) as T;
                     } catch (err) {
-                      if (parseMode === 'auto') {
+                      if (parseMode === 'auto' && !reviverCalled) {
                         parsed = event.data as T;
                       } else {
                         isFatal = true;
