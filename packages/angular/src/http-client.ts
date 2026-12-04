@@ -528,6 +528,9 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
       ? `private readonly baseUrl = inject(${getBaseUrlTokenName(output.override.angular.baseUrl.apiId)});`
       : undefined,
     hasObjectParams,
+    hasRequestOptionsQueryParams: relevantVerbs.some(
+      (v) => !!v.queryParams && !v.mutator,
+    ),
     hasObserveOverloads: relevantVerbs.some(
       (v) => v.override.angular.observeOverloads !== false,
     ),
@@ -899,7 +902,7 @@ export const generateHttpClientImplementation = (
         : getQueryParamsEncoding(queryParams, 'params');
     const filterExpr = buildAngularParamsFilterExpression({
       paramsExpression: isRequestOptions
-        ? `{...${paramsEncoding ? 'encodedParams' : 'params'}, ...options?.params}`
+        ? `{...${paramsEncoding ? 'encodedParams' : 'params'}, ...paramsToObject(options?.params)}`
         : paramsEncoding
           ? 'encodedParams'
           : 'params ?? {}',

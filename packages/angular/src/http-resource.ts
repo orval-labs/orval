@@ -1840,6 +1840,9 @@ ${buildServiceClassOpen({
     ? `private readonly baseUrl = inject(${getBaseUrlTokenName(baseUrlOption.apiId)});`
     : undefined,
   hasObjectParams: mutations.some(hasGatedObjectQueryParamStrategies),
+  hasRequestOptionsQueryParams: mutations.some(
+    (v) => !!v.queryParams && !v.mutator,
+  ),
   hasObserveOverloads: mutations.some(
     (v) => v.override.angular.observeOverloads !== false,
   ),
