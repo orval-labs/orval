@@ -75,6 +75,7 @@ import {
   getMixedBinaryJsonCondition,
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
+  getNoContentSuccessStatuses,
   getParseTimeContentTypes,
   getResponseDateDeserializer,
   isContentTypeJson,
@@ -990,8 +991,12 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? `${parsedBodyBinding} parsedBody = ${parsedBlobJson};${convertParsedBody('parsedBody', { checkContentType: false, bodyVariable: 'text' })}
       body = ${validatedBlobJson};`
       : `body = ${parsedBlobJson};`;
+  const noContentStatuses = isBlob ? getNoContentSuccessStatuses(response) : [];
+  const emptyBlobBody = noContentStatuses.length
+    ? `(${JSON.stringify(noContentStatuses)}.includes(res.status) ? undefined : null)`
+    : 'null';
   const blobResponseBody = blobJsonCondition
-    ? `let body: unknown = null;
+    ? `let body: unknown = ${emptyBlobBody};
   if (![204, 205, 304].includes(res.status)) {
     if (${blobJsonCondition}) {
       const text = await res.text();
@@ -1000,7 +1005,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       body = await res.blob();
     }
   }`
-    : 'const body = [204, 205, 304].includes(res.status) ? null : await res.blob();';
+    : `const body = [204, 205, 304].includes(res.status) ? ${emptyBlobBody} : await res.blob();`;
   const blobFetchResponseImplementation = `const res = await ${fetchFnCall}(${fetchFnOptions})
 
   ${override.fetch.forceSuccessResponse ? throwOnErrorImplementation : ''}

@@ -56,6 +56,7 @@ import {
   getMixedBinaryJsonCondition,
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
+  getNoContentSuccessStatuses,
   getParseTimeContentTypes,
   getResponseDateDeserializer,
   isContentTypeJson,
@@ -597,6 +598,8 @@ export const generateSharedRequestFunction = (
           ? 'text'
           : undefined
       : undefined;
+  const noContentStatuses =
+    responseType === 'blob' ? getNoContentSuccessStatuses(response) : [];
   const { includeHttpResponseReturnType, forceSuccessResponse } =
     override.fetch;
   const isFactoryMode = isFetchFactoryMode(context.output);
@@ -627,6 +630,9 @@ export const generateSharedRequestFunction = (
       : [
           ...(blobJsonCondition
             ? [`isJsonResponse: (res) => ${blobJsonCondition}`]
+            : []),
+          ...(noContentStatuses.length
+            ? [`noContentStatuses: ${JSON.stringify(noContentStatuses)}`]
             : []),
           ...(fetchReviver ? [`reviver: ${fetchReviver.name}`] : []),
           ...(deserializeResponseDates

@@ -30,6 +30,15 @@ export const isContentTypeNdJson = (contentType: string) => {
 export const isContentTypeJson = (contentType: string) =>
   contentType.toLowerCase().includes('json');
 
+export const getNoContentSuccessStatuses = (
+  response: GeneratorVerbOptions['response'],
+): number[] =>
+  response.types.success
+    .filter(
+      ({ key, value }) => (key === '204' || key === '205') && value === 'void',
+    )
+    .map(({ key }) => Number(key));
+
 const normalizeMediaType = (contentType: string) =>
   contentType.split(';', 1)[0].trim().toLowerCase();
 
