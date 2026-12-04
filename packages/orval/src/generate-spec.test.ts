@@ -918,6 +918,84 @@ describe('generateSpec - Fetch binary and JSON success responses', () => {
 describe.each(['inline', 'shared'] as const)(
   'generateSpec - Fetch referenced JSON and text responses (%s runtime)',
   (runtimeImplementationStyle) => {
+    it('uses the schema output for validated text-first response components', async () => {
+      const workspace = await mkdtemp(
+        path.resolve(import.meta.dirname, '../../../tests/.orval-response-'),
+      );
+      try {
+        const options = await normalizeOptions(
+          {
+            input: {
+              target: {
+                openapi: '3.1.0',
+                info: { title: 'Reports', version: '1.0.0' },
+                paths: {
+                  '/report': {
+                    get: {
+                      operationId: 'getReport',
+                      responses: {
+                        '200': { $ref: '#/components/responses/Report' },
+                      },
+                    },
+                  },
+                },
+                components: {
+                  responses: {
+                    Report: {
+                      description: 'Report',
+                      content: {
+                        'text/plain': { schema: { type: 'string' } },
+                        'application/json': {
+                          schema: {
+                            type: 'object',
+                            properties: {
+                              message: { type: 'string', default: 'Ready' },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            output: {
+              target: './endpoints.ts',
+              schemas: { path: './model', type: 'zod' },
+              client: 'fetch',
+              override: {
+                fetch: { runtimeImplementationStyle, runtimeValidation: true },
+              },
+            },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        const output = await fs.promises.readFile(
+          path.join(workspace, 'endpoints.ts'),
+          'utf8',
+        );
+        expect(output).toMatch(/(?:data|200): ReportResponseOutput\b/);
+        const { getReport } = await dynamicImport<{
+          getReport: () => Promise<{ data: unknown }>;
+        }>('./endpoints.ts', workspace, false);
+        vi.stubGlobal(
+          'fetch',
+          vi
+            .fn<typeof fetch>()
+            .mockResolvedValueOnce(Response.json({}))
+            .mockResolvedValueOnce(new Response('Ready')),
+        );
+        await expect(getReport()).resolves.toMatchObject({
+          data: { message: 'Ready' },
+        });
+        await expect(getReport()).resolves.toMatchObject({ data: 'Ready' });
+      } finally {
+        vi.unstubAllGlobals();
+        await rm(workspace, { recursive: true, force: true });
+      }
+    });
+
     it.each([
       [false, 'json'],
       [true, 'json'],
@@ -998,6 +1076,18 @@ describe.each(['inline', 'shared'] as const)(
               )
               .mockResolvedValueOnce(
                 new Response('Report unavailable', { status: 503 }),
+              )
+              .mockResolvedValueOnce(
+                new Response('', {
+                  status: 503,
+                  headers: { 'Content-Type': 'text/plain' },
+                }),
+              )
+              .mockResolvedValueOnce(
+                new Response('', {
+                  status: 503,
+                  headers: { 'Content-Type': 'application/json' },
+                }),
               ),
           );
           await expect(getReport()).resolves.toMatchObject({
@@ -1017,6 +1107,14 @@ describe.each(['inline', 'shared'] as const)(
               status: 503,
               info: 'Report unavailable',
             });
+            await expect(getReport()).rejects.toMatchObject({
+              status: 503,
+              info: '',
+            });
+            await expect(getReport()).rejects.toMatchObject({
+              status: 503,
+              info: {},
+            });
           } else {
             await expect(getReport()).resolves.toMatchObject({
               status: 503,
@@ -1025,6 +1123,14 @@ describe.each(['inline', 'shared'] as const)(
             await expect(getReport()).resolves.toMatchObject({
               status: 503,
               data: 'Report unavailable',
+            });
+            await expect(getReport()).resolves.toMatchObject({
+              status: 503,
+              data: '',
+            });
+            await expect(getReport()).resolves.toMatchObject({
+              status: 503,
+              data: {},
             });
           }
         } finally {

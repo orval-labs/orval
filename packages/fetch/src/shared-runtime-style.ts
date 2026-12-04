@@ -291,13 +291,14 @@ const getResponseTypes = (
 
   const allResponses = [...response.types.success, ...response.types.errors];
   const entries = new Map<string, string[]>();
-  for (const { key, value, contentType } of allResponses) {
+  for (const entry of allResponses) {
+    const { key, value, contentType } = entry;
     // A validated body is parsed, so it is typed as the schema's output.
     const isValidated =
       outputTypeRef !== undefined &&
       response.types.success.some((success) => success.key === key) &&
       value === response.definition.success &&
-      (contentType === '' || isContentTypeJson(contentType));
+      parsesJsonBody(getResponseContentTypes([entry]));
     const isValidatedError =
       validatedError.get(key) === value && isContentTypeJson(contentType);
     const dataType = isContentTypeNdJson(contentType)

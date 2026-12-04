@@ -615,7 +615,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
         isSuccessEntry &&
         rawDataType === responseType &&
         !isContentTypeNdJson(r.contentType) &&
-        (r.contentType === '' || isContentTypeJson(r.contentType))
+        parsesJsonBody(getResponseContentTypes([r]))
           ? (responseArraySchema?.outputTypeRef ??
             getSchemaOutputTypeRef(responseType))
           : !isSuccessEntry &&
@@ -916,12 +916,11 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? successName
       : responseTypeName;
 
-  // Error response fallback always uses {} — error data types vary (e.g. `Error`)
-  // and {} satisfies them all without a type error, matching prior behaviour.
-  // Use truthy `body` check before JSON.parse so empty string bodies fall back
-  // instead of throwing (`JSON.parse('')` is invalid).
+  // Keep a declared empty text response as a string, and the JSON fallback for
+  // an empty body without a media type.
+  const emptyMixedErrorBodyExpression = `errorContentType && !errorContentType.includes('json') ? '' : {}`;
   const errorBodyExpression = hasMixedErrorContentTypes
-    ? `errorBody ? (errorContentType.includes('json') ? JSON.parse(errorBody${reviver}) : errorBody) : {}`
+    ? `errorBody ? (errorContentType.includes('json') ? JSON.parse(errorBody${reviver}) : errorBody) : ${emptyMixedErrorBodyExpression}`
     : errorAlwaysJson
       ? `errorBody ? JSON.parse(errorBody${reviver}) : {}`
       : `errorBody !== null ? errorBody : {}`;
@@ -930,7 +929,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const emptyMixedBodyExpression = `body !== null && contentType && !contentType.includes('json') ? body : {}`;
 
   const throwOnErrorBodyExpression = hasMixedErrorContentTypes
-    ? `body ? (errorContentType.includes('json') ? JSON.parse(body${reviver}) : body) : {}`
+    ? `body ? (errorContentType.includes('json') ? JSON.parse(body${reviver}) : body) : ${emptyMixedErrorBodyExpression}`
     : errorAlwaysJson
       ? `body ? JSON.parse(body${reviver}) : {}`
       : `body !== null ? body : ''`;
