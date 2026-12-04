@@ -57,6 +57,7 @@ import {
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
   getNoContentSuccessStatuses,
+  getSseDataParseMode,
   getSseNoContentMatch,
   getParseTimeContentTypes,
   getResponseDateDeserializer,
@@ -165,7 +166,7 @@ export const getSharedRuntimeImports = (
       importPath: inferredMutator ? executePath : runtimePath,
     },
     ...(hasEnvelope ? [{ name: 'ResponseOf', importPath: runtimePath }] : []),
-    ...(hasEnvelope && hasNdJsonStream
+    ...(hasEnvelope && hasNdJsonStream && !hasEventStream
       ? [{ name: 'Stream', importPath: runtimePath }]
       : []),
     ...(hasEnvelope && hasEventStream
@@ -343,15 +344,18 @@ const getResponseTypes = (
       (contentType === '' || isContentTypeJson(contentType));
     const isValidatedError =
       validatedError.get(key) === value && isContentTypeJson(contentType);
-    const dataType = isContentTypeNdJson(contentType)
-      ? `Stream<${value || 'unknown'}>`
-      : isEventStream && isSuccessEntry && isContentTypeEventStream(contentType)
-        ? `EventStream<${value || 'unknown'}>`
-        : isValidated
-          ? outputTypeRef
-          : isValidatedError
-            ? getSchemaOutputTypeRef(value)
-            : value || 'unknown';
+    const dataType =
+      !isEventStream && isContentTypeNdJson(contentType)
+        ? `Stream<${value || 'unknown'}>`
+        : isEventStream &&
+            isSuccessEntry &&
+            isContentTypeEventStream(contentType)
+          ? `EventStream<${value || 'unknown'}>`
+          : isValidated
+            ? outputTypeRef
+            : isValidatedError
+              ? getSchemaOutputTypeRef(value)
+              : value || 'unknown';
     const dataTypes = entries.get(key) ?? [];
     if (!dataTypes.includes(dataType)) dataTypes.push(dataType);
     entries.set(key, dataTypes);
@@ -657,6 +661,8 @@ export const generateSharedRequestFunction = (
     responseType === 'sse'
       ? getSseNoContentMatch(response, context, override)
       : { statuses: [], fallback2xx: false, sseStatuses: [] };
+  const sseDataParseMode =
+    responseType === 'sse' ? getSseDataParseMode(response) : 'json';
   const noContentStatuses =
     responseType === 'sse'
       ? sseNoContentMatch.statuses
@@ -704,6 +710,9 @@ export const generateSharedRequestFunction = (
             : []),
           ...(noContentStatusCondition
             ? [`isNoContentStatus: ${noContentStatusCondition}`]
+            : []),
+          ...(sseDataParseMode !== 'json'
+            ? [`sseDataParseMode: '${sseDataParseMode}'`]
             : []),
           ...(fetchReviver ? [`reviver: ${fetchReviver.name}`] : []),
           ...(deserializeResponseDates

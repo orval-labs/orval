@@ -34,6 +34,107 @@ export const isContentTypeNdJson = (contentType: string) => {
 export const isContentTypeEventStream = (contentType: string) =>
   normalizeMediaType(contentType) === 'text/event-stream';
 
+export type SseDataParseMode = 'json' | 'text' | 'auto';
+
+/**
+ * Splits a TypeScript type on its top-level `|`, so the members of a nested
+ * union (`(string | number)[]`, `{ a: string | number }`) are not mistaken
+ * for members of the event type itself. A fully parenthesized union is
+ * unwrapped first.
+ */
+const getTopLevelUnionMembers = (type: string): string[] => {
+  const members: string[] = [];
+  let depth = 0;
+  let quote: string | undefined;
+  let current = '';
+  let hasTopLevelText = false;
+  for (let index = 0; index < type.length; index++) {
+    const char = type[index];
+    if (quote) {
+      current += char;
+      if (char === '\\') current += type[++index] ?? '';
+      else if (char === quote) quote = undefined;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') quote = char;
+    else if ('<([{'.includes(char)) depth++;
+    else if ('>)]}'.includes(char)) depth--;
+    else if (char === '|' && depth === 0) {
+      members.push(current);
+      current = '';
+      continue;
+    } else if (depth === 0 && char.trim() !== '') hasTopLevelText = true;
+    current += char;
+  }
+  members.push(current);
+  const trimmed = members.map((member) => member.trim()).filter(Boolean);
+  const [only] = trimmed;
+  return trimmed.length === 1 &&
+    !hasTopLevelText &&
+    only.startsWith('(') &&
+    only.endsWith(')')
+    ? getTopLevelUnionMembers(only.slice(1, -1))
+    : trimmed;
+};
+
+/**
+ * Determines how SSE `data:` payloads should be decoded for an operation:
+ * - `'text'`: every event is declared as a string (a `string`, a string enum
+ *   or a `$ref` to one), so the payload is never JSON-parsed and `data: 123`
+ *   stays the text `123`
+ * - `'auto'`: schema-less `unknown`/`any`, or a union that admits a string
+ *   next to JSON values; invalid JSON falls back to the raw text
+ * - `'json'`: typed JSON schema (throws on invalid JSON instead of yielding a
+ *   mistyped string)
+ */
+export const getSseDataParseMode = (
+  response: GeneratorVerbOptions['response'],
+): SseDataParseMode => {
+  type SseEntry = Pick<ResReqTypesValue, 'value' | 'type' | 'originalSchema'>;
+  const sseEntries: SseEntry[] = response.types.success.filter(
+    ({ contentType }) => isContentTypeEventStream(contentType),
+  );
+  const entries: SseEntry[] =
+    sseEntries.length > 0
+      ? sseEntries
+      : [{ value: response.definition.success, type: 'unknown' }];
+
+  const modes = entries.map(({ value, type, originalSchema }) => {
+    const members = getTopLevelUnionMembers(value || 'unknown');
+    // The resolved schema type covers what the type text cannot show: a string
+    // enum or a `$ref` to a string schema is named, not spelled `string`.
+    const enumValues: unknown =
+      typeof originalSchema === 'object' ? originalSchema.enum : undefined;
+    const isStringSchema =
+      type === 'string' ||
+      (type === 'enum' &&
+        Array.isArray(enumValues) &&
+        enumValues.every((enumValue) => typeof enumValue === 'string'));
+    if (
+      members.every(
+        (member) => member === 'string' || /^(['"`]).*\1$/s.test(member),
+      )
+    ) {
+      return 'text';
+    }
+    if (isStringSchema) {
+      // `string | null` and friends still carry only text.
+      return members.some((member) => member === 'unknown' || member === 'any')
+        ? 'auto'
+        : 'text';
+    }
+    return members.some(
+      (member) =>
+        member === 'string' || member === 'unknown' || member === 'any',
+    )
+      ? 'auto'
+      : 'json';
+  });
+
+  if (modes.every((mode) => mode === 'text')) return 'text';
+  return modes.every((mode) => mode === 'json') ? 'json' : 'auto';
+};
+
 const isBodylessNoContentEntry = ({
   key,
   value,

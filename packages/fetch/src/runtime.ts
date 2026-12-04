@@ -65,15 +65,21 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
       maxRetryDelay?: number | undefined;
     },
     reviver?: (key: string, value: unknown) => unknown,
+    isNoContentStatus?: (status: number) => boolean,
+    parseMode: 'json' | 'text' | 'auto' = 'json',
   ): AsyncIterable<T> => ({
     async *[Symbol.asyncIterator]() {
       const g = globalThis as unknown as {
         TextDecoder: new () => {
           decode(input?: Uint8Array, options?: { stream?: boolean }): string;
         };
+        TextEncoder: new () => {
+          encode(input?: string): Uint8Array;
+        };
         setTimeout: (cb: () => void, ms: number) => unknown;
         clearTimeout: (id: unknown) => void;
       };
+      const MAX_SSE_BUFFER_SIZE = 16 * 1024 * 1024;
       const signal =
         (
           init as {
@@ -88,6 +94,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
             } | null;
           }
         ).signal ?? undefined;
+      const initialStatus = initialResponse.status;
       const maxDelay = Math.max(0, sseOptions?.maxRetryDelay ?? 30000);
       let baseDelay = Math.max(0, sseOptions?.retryDelay ?? 3000);
       let currentDelay = Math.min(baseDelay, maxDelay);
@@ -146,7 +153,13 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
             if (k.toLowerCase() !== 'last-event-id') entries.push([k, v]);
           }
         }
-        if (id) entries.push(['Last-Event-ID', id]);
+        if (id) {
+          const encodedId = Array.from(
+            new g.TextEncoder().encode(id),
+            (byte) => String.fromCharCode(byte),
+          ).join('');
+          entries.push(['Last-Event-ID', encodedId]);
+        }
         return Object.fromEntries(entries) as NonNullable<RequestInit['headers']>;
       };
 
@@ -169,7 +182,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
 
         const wasInitial = isInitial;
         isInitial = false;
-        if (res.status === 204) {
+        if (res.status === 204 || isNoContentStatus?.(res.status)) {
           cancelBody(res);
           return;
         }
@@ -185,6 +198,10 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
           }
           currentDelay = Math.min(currentDelay * 2, maxDelay);
           continue;
+        }
+        if (!wasInitial && res.status !== initialStatus) {
+          cancelBody(res);
+          return;
         }
 
         const mediaType =
@@ -220,13 +237,16 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
         const reader = body.getReader();
         const decoder = new g.TextDecoder();
         let lineParts: string[] = [];
+        let lineLength = 0;
         let isFirstChunk = true;
         let skipLeadingLf = false;
         let dataLines: string[] = [];
+        let dataLength = 0;
         let eventType = '';
         let receivedEvent = false;
         let receivedRetry = false;
         let streamDone = false;
+        let fatalError: unknown;
 
         const onAbortRead = () => {
           void reader.cancel().catch(() => {});
@@ -243,6 +263,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
           if (dataLines.length === 0) return undefined;
           const data = dataLines.join('\\n');
           dataLines = [];
+          dataLength = 0;
           if (data === '') return undefined;
           return { data, event: type };
         };
@@ -257,6 +278,13 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
           let value = colonIdx === -1 ? '' : line.slice(colonIdx + 1);
           if (value.startsWith(' ')) value = value.slice(1);
           if (field === 'data') {
+            dataLength += (dataLines.length > 0 ? 1 : 0) + value.length;
+            if (dataLength > MAX_SSE_BUFFER_SIZE) {
+              fatalError = new globalThis.Error(
+                'SSE event data buffer limit exceeded',
+              );
+              throw fatalError;
+            }
             dataLines.push(value);
           } else if (field === 'event') {
             eventType = value;
@@ -298,6 +326,12 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
             for (let i = start; i < text.length; i++) {
               const code = text.charCodeAt(i);
               if (code === 13 || code === 10) {
+                if (lineLength + (i - start) > MAX_SSE_BUFFER_SIZE) {
+                  fatalError = new globalThis.Error(
+                    'SSE line buffer limit exceeded',
+                  );
+                  throw fatalError;
+                }
                 if (i > start) lineParts.push(text.slice(start, i));
                 const line =
                   lineParts.length === 0
@@ -306,6 +340,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
                       ? (lineParts[0] ?? '')
                       : lineParts.join('');
                 lineParts = [];
+                lineLength = 0;
                 if (code === 13) {
                   if (i + 1 < text.length) {
                     if (text.charCodeAt(i + 1) === 10) i++;
@@ -319,10 +354,19 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
                   receivedEvent = true;
                   currentDelay = Math.min(baseDelay, maxDelay);
                   let parsed: T;
-                  try {
-                    parsed = JSON.parse(event.data, reviver) as T;
-                  } catch {
+                  if (parseMode === 'text') {
                     parsed = event.data as T;
+                  } else {
+                    try {
+                      parsed = JSON.parse(event.data, reviver) as T;
+                    } catch (err) {
+                      if (parseMode === 'auto') {
+                        parsed = event.data as T;
+                      } else {
+                        fatalError = err;
+                        throw err;
+                      }
+                    }
                   }
                   yield parsed;
                   if (signal?.aborted) return;
@@ -330,10 +374,18 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
               }
             }
             if (start < text.length) {
+              lineLength += text.length - start;
+              if (lineLength > MAX_SSE_BUFFER_SIZE) {
+                fatalError = new globalThis.Error(
+                  'SSE line buffer limit exceeded',
+                );
+                throw fatalError;
+              }
               lineParts.push(start === 0 ? text : text.slice(start));
             }
           }
-        } catch {
+        } catch (err) {
+          if (fatalError !== undefined) throw err;
           if (signal?.aborted) return;
         } finally {
           signal?.removeEventListener('abort', onAbortRead);
@@ -432,6 +484,7 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
         string | number | boolean | bigint | readonly string[] | undefined
       >;
   responseType?: 'void' | 'text' | 'auto' | 'blob' | 'stream' | 'sse';
+  sseDataParseMode?: 'json' | 'text' | 'auto';
   noContentStatuses?: number[];
   isNoContentStatus?: (status: number) => boolean;
   isJsonResponse?: (res: Response) => boolean;
@@ -798,14 +851,25 @@ export const execute = async <R>(
   }
 
   if (args.responseType === 'sse') {
-    if (!res.ok && !args.returnData) {
+    if (!res.ok) {
       const data = await decodeSseErrorBody(res, args.reviver);
+      if (args.returnData) {
+        throw Object.assign(new globalThis.Error(), {
+          status: res.status,
+          info: data,
+        });
+      }
       return { data, status: res.status, headers } as R;
     }
-    if (
-      args.noContentStatuses?.includes(res.status) ||
-      args.isNoContentStatus?.(res.status)
-    ) {
+    const isSseNoContent =
+      args.noContentStatuses || args.isNoContentStatus
+        ? (status: number) =>
+            Boolean(
+              args.noContentStatuses?.includes(status) ||
+                args.isNoContentStatus?.(status),
+            )
+        : undefined;
+    if (isSseNoContent?.(res.status)) {
       const body = (
         res as { body?: { cancel?(): Promise<unknown> } | null }
       ).body;
@@ -823,6 +887,8 @@ export const execute = async <R>(
       init,
       args.options as SseOptions | undefined,
       args.reviver,
+      isSseNoContent,
+      args.sseDataParseMode,
     );
     return (
       args.returnData ? stream : { status: res.status, stream, headers }

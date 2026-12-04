@@ -76,6 +76,7 @@ import {
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
   getNoContentSuccessStatuses,
+  getSseDataParseMode,
   getSseNoContentMatch,
   getParseTimeContentTypes,
   getResponseDateDeserializer,
@@ -670,7 +671,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
         success: isSuccessEntry,
         value: `export type ${name} = {
   ${readonly}${
-    isContentTypeNdJson(r.contentType)
+    !isEventStream && isContentTypeNdJson(r.contentType)
       ? `stream: TypedResponse<${dataType}>`
       : isEventStream &&
           isSuccessEntry &&
@@ -815,7 +816,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   }
   const sseReservedNames = new Set(
     `${args} ${getUrlFnName} ${formData?.name} ${formUrlEncoded?.name} ${fetchReviver?.name} ${dateDeserializer?.name}`.match(
-      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseFetchOptions|_sseStream)\d*\b/g,
+      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseFetchOptions|_sseStream|createEventStream)\d*\b/g,
     ),
   );
   const sseUrlName = getUniqueName('_sseUrl', sseReservedNames);
@@ -1124,6 +1125,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const sseNoContentMatch = isEventStream
     ? getSseNoContentMatch(response, context, override)
     : { statuses: [], fallback2xx: false, sseStatuses: [] };
+  const sseDataParseMode = isEventStream
+    ? getSseDataParseMode(response)
+    : 'json';
   const sseRequestInitDecl = isOptionalFormBody
     ? ''
     : `const ${requestInitName}: globalThis.RequestInit = ${getFetchRequestInit()};\n  `;
@@ -1142,39 +1146,42 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
         errorData = errorBody;
       }
     }`;
-  const sseErrorInfoType = hasError
-    ? override.fetch.includeHttpResponseReturnType
+  const sseErrorInfoType =
+    hasError && override.fetch.includeHttpResponseReturnType
       ? `${errorName}['data']`
-      : responseTypeName
-    : 'any';
+      : 'unknown';
   const sseThrowOnError = `if (!res.ok) {
     ${sseErrorBodyDecodeBlock}
     const err: globalThis.Error & {info?: ${sseErrorInfoType}, status?: number} = new globalThis.Error();
     err.status = res.status;
-    err.info = errorData as ${sseErrorInfoType};
+    err.info = errorData${sseErrorInfoType === 'unknown' ? '' : ` as ${sseErrorInfoType}`};
     throw err;
   }\n  `;
-  const sseErrorReturn = override.fetch.includeHttpResponseReturnType
-    ? `if (!res.ok) {
+  const sseErrorReturn = `if (!res.ok) {
     ${sseErrorBodyDecodeBlock}
     return { data: errorData, status: res.status, headers: ${responseHeadersValue('res')} } as ${hasError ? fetchResponseType : `unknown as ${fetchResponseType}`};
-  }\n  `
-    : '';
-  const sseNoContentConditionParts = [
-    ...(sseNoContentMatch.statuses.length > 0
-      ? [`${JSON.stringify(sseNoContentMatch.statuses)}.includes(res.status)`]
-      : []),
-    ...(sseNoContentMatch.fallback2xx
-      ? [
-          sseNoContentMatch.sseStatuses.length > 0
-            ? `(res.status >= 200 && res.status < 300 && !${JSON.stringify(sseNoContentMatch.sseStatuses)}.includes(res.status))`
-            : '(res.status >= 200 && res.status < 300)',
-        ]
-      : []),
-  ];
-  const sseNoContentReturn =
-    sseNoContentConditionParts.length > 0
-      ? `if (${sseNoContentConditionParts.join(' || ')}) {
+  }\n  `;
+  const buildSseNoContentCondition = (statusExpr: string) =>
+    [
+      ...(sseNoContentMatch.statuses.length > 0
+        ? [
+            `${JSON.stringify(sseNoContentMatch.statuses)}.includes(${statusExpr})`,
+          ]
+        : []),
+      ...(sseNoContentMatch.fallback2xx
+        ? [
+            sseNoContentMatch.sseStatuses.length > 0
+              ? `(${statusExpr} >= 200 && ${statusExpr} < 300 && !${JSON.stringify(sseNoContentMatch.sseStatuses)}.includes(${statusExpr}))`
+              : `(${statusExpr} >= 200 && ${statusExpr} < 300)`,
+          ]
+        : []),
+    ].join(' || ');
+  const sseNoContentCondition = buildSseNoContentCondition('res.status');
+  const sseNoContentMatcher = sseNoContentCondition
+    ? `(status: number) => ${buildSseNoContentCondition('status')}`
+    : undefined;
+  const sseNoContentReturn = sseNoContentCondition
+    ? `if (${sseNoContentCondition}) {
     void (res as { body?: { cancel?(): Promise<unknown> } | null }).body?.cancel?.().catch(() => {});
     ${
       override.fetch.includeHttpResponseReturnType
@@ -1182,10 +1189,32 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
         : 'return undefined;'
     }
   }\n  `
-      : '';
+    : '';
+  const sseExtraArgs: string[] = [];
+  if (sseDataParseMode !== 'json') {
+    sseExtraArgs.push(
+      fetchReviver ? fetchReviver.name : 'undefined',
+      sseNoContentMatcher ?? 'undefined',
+      `'${sseDataParseMode}'`,
+    );
+  } else if (sseNoContentMatcher) {
+    sseExtraArgs.push(
+      fetchReviver ? fetchReviver.name : 'undefined',
+      sseNoContentMatcher,
+    );
+  } else if (fetchReviver) {
+    sseExtraArgs.push(fetchReviver.name);
+  }
+  const sseExtraArgsStr =
+    sseExtraArgs.length > 0 ? `, ${sseExtraArgs.join(', ')}` : '';
+  const sseErrorBranch =
+    override.fetch.forceSuccessResponse ||
+    !override.fetch.includeHttpResponseReturnType
+      ? sseThrowOnError
+      : sseErrorReturn;
   const sseFetchResponseImplementation = `const ${sseUrlName} = ${getUrlFnName}(${getUrlFnProperties});
   ${sseRequestInitDecl}const res = await ${fetchFnCall}(${sseUrlName}, ${requestInitName});
-  ${override.fetch.forceSuccessResponse ? sseThrowOnError : sseErrorReturn}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${fetchFnCall}, ${sseUrlName}, ${requestInitName}, ${isRequestOptions ? `{ retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName} }` : 'undefined'}${reviver});
+  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${fetchFnCall}, ${sseUrlName}, ${requestInitName}, ${isRequestOptions ? `{ retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName} }` : 'undefined'}${sseExtraArgsStr});
   ${
     override.fetch.includeHttpResponseReturnType
       ? `return { status: res.status, stream: ${sseStreamName}, headers: ${responseHeadersValue('res')} } as ${fetchResponseType};`
