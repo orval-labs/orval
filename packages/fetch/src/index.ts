@@ -12,6 +12,7 @@ import {
   generateVerbImports,
   type GeneratorDependency,
   type GeneratorImport,
+  type GetterBody,
   getArrayResponseSchema,
   getArrayFormatParameters,
   getDeepObjectParameters,
@@ -153,8 +154,15 @@ export const getFetchDependencies: ClientDependenciesBuilder = (
   override,
 ) => [getFetchZodDependency(override)];
 
-const isRawRequestBodyContentType = (contentType: string) =>
-  contentType.toLowerCase() === 'text/plain';
+// Text bodies, and string bodies of any other non-JSON media type (such as
+// application/xml), are sent as they are instead of as a JSON string literal
+const isRawRequestBody = ({ contentType, definition }: GetterBody) => {
+  const mediaType = contentType.split(';')[0].trim().toLowerCase();
+  return (
+    mediaType.startsWith('text/') ||
+    (!!mediaType && !mediaType.includes('json') && definition === 'string')
+  );
+};
 
 const getRequestOptionsType = (mutator?: GeneratorMutator) => {
   if (!mutator || !mutator.hasSecondArg) {
@@ -872,9 +880,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     isFormUrlEncoded,
   );
   const shouldStringifyBody =
-    !isFormBody &&
-    !body.isBlob &&
-    !isRawRequestBodyContentType(body.contentType);
+    !isFormBody && !body.isBlob && !isRawRequestBody(body);
   const fetchBodyOption =
     requestBodyParams && !isOptionalFormBody
       ? shouldStringifyBody
