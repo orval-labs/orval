@@ -27,6 +27,100 @@ export const isContentTypeNdJson = (contentType: string) => {
   );
 };
 
+/**
+ * Whether a response media type is a Server-Sent Events stream, in any letter
+ * case, ignoring media-type parameters (e.g. `; charset=utf-8`).
+ */
+export const isContentTypeEventStream = (contentType: string) =>
+  normalizeMediaType(contentType) === 'text/event-stream';
+
+const isBodylessNoContentEntry = ({
+  key,
+  value,
+}: Pick<ResReqTypesValue, 'key' | 'value'>) =>
+  (key === '204' || key === '205') && value === 'void';
+
+/**
+ * Whether an operation's only success content type is `text/event-stream`.
+ *
+ * Inspects declared `originalSchema` success responses when available so that:
+ * - bodyless 204/205 responses (no `content`) do not block SSE streaming, and
+ * - schema-less non-SSE alternatives (e.g. `text/plain: {}`) prevent falsely
+ *   treating a mixed-representation operation as SSE-only.
+ */
+export const isEventStreamResponse = (
+  response: GeneratorVerbOptions['response'],
+  context?: ContextSpec,
+  override?: GeneratorVerbOptions['override'],
+): boolean => {
+  const successKeys = new Set(response.types.success.map(({ key }) => key));
+  const originalEntries = Object.entries(response.originalSchema ?? {}).filter(
+    ([key]) => /^2(?:[0-9]{2}|xx)$/i.test(key) || successKeys.has(key),
+  );
+
+  if (originalEntries.length > 0) {
+    let canInspectAll = true;
+    const declaredSuccessContentTypes: string[] = [];
+
+    for (const [, declaredResponse] of originalEntries) {
+      let resolved: OpenApiResponseObject | undefined;
+      if (
+        typeof declaredResponse === 'object' &&
+        declaredResponse !== null &&
+        '$ref' in declaredResponse
+      ) {
+        if (!context) {
+          canInspectAll = false;
+          break;
+        }
+        resolved = resolveRef<OpenApiResponseObject>(
+          declaredResponse as OpenApiReferenceObject,
+          context,
+        ).schema;
+      } else {
+        resolved = declaredResponse as OpenApiResponseObject | undefined;
+      }
+
+      const contentTypes = Object.keys(resolved?.content ?? {});
+      if (contentTypes.length === 0) {
+        continue;
+      }
+      const filtered = filterByContentType(
+        contentTypes.map((contentType) => ({ contentType })),
+        override?.contentType,
+      );
+      declaredSuccessContentTypes.push(
+        ...filtered.map(({ contentType }) => contentType),
+      );
+    }
+
+    if (canInspectAll) {
+      return (
+        declaredSuccessContentTypes.length > 0 &&
+        declaredSuccessContentTypes.every((contentType) =>
+          isContentTypeEventStream(contentType),
+        )
+      );
+    }
+  }
+
+  const successContentTypes = response.types.success
+    .filter((entry) => !isBodylessNoContentEntry(entry))
+    .flatMap((entry) => [
+      entry.contentType,
+      ...(entry.additionalRepresentations ?? []).map(
+        ({ contentType }) => contentType,
+      ),
+    ]);
+  return (
+    successContentTypes.length > 0 &&
+    successContentTypes.every(
+      (contentType) =>
+        Boolean(contentType) && isContentTypeEventStream(contentType),
+    )
+  );
+};
+
 export const isContentTypeJson = (contentType: string) =>
   contentType.toLowerCase().includes('json');
 
@@ -38,6 +132,85 @@ export const getNoContentSuccessStatuses = (
       ({ key, value }) => (key === '204' || key === '205') && value === 'void',
     )
     .map(({ key }) => Number(key));
+
+export interface SseNoContentMatch {
+  statuses: number[];
+  fallback2xx: boolean;
+  sseStatuses: number[];
+}
+
+export const getSseNoContentMatch = (
+  response: GeneratorVerbOptions['response'],
+  context?: ContextSpec,
+): SseNoContentMatch => {
+  const statuses = new Set<number>();
+  const sseStatuses = new Set<number>();
+  let fallback2xx = false;
+
+  const originalEntries = Object.entries(response.originalSchema ?? {}).filter(
+    ([key]) => /^2(?:[0-9]{2}|xx)$/i.test(key),
+  );
+
+  if (originalEntries.length > 0) {
+    let canInspectAll = true;
+    for (const [key, declaredResponse] of originalEntries) {
+      let resolved: OpenApiResponseObject | undefined;
+      if (
+        typeof declaredResponse === 'object' &&
+        declaredResponse !== null &&
+        '$ref' in declaredResponse
+      ) {
+        if (!context) {
+          canInspectAll = false;
+          break;
+        }
+        resolved = resolveRef<OpenApiResponseObject>(
+          declaredResponse as OpenApiReferenceObject,
+          context,
+        ).schema;
+      } else {
+        resolved = declaredResponse as OpenApiResponseObject | undefined;
+      }
+
+      const contentTypes = Object.keys(resolved?.content ?? {});
+      if (contentTypes.length === 0) {
+        if (/^2xx$/i.test(key)) {
+          fallback2xx = true;
+        } else if (/^2\d{2}$/.test(key)) {
+          statuses.add(Number(key));
+        }
+      } else if (
+        /^2\d{2}$/.test(key) &&
+        contentTypes.every((ct) => isContentTypeEventStream(ct))
+      ) {
+        sseStatuses.add(Number(key));
+      }
+    }
+
+    if (canInspectAll) {
+      return {
+        statuses: [...statuses],
+        fallback2xx,
+        sseStatuses: [...sseStatuses],
+      };
+    }
+  }
+
+  for (const { key, value, contentType } of response.types.success) {
+    if (isContentTypeEventStream(contentType)) {
+      if (/^2\d{2}$/.test(key)) sseStatuses.add(Number(key));
+    } else if (value === 'void') {
+      if (/^2xx$/i.test(key)) fallback2xx = true;
+      else if (/^2\d{2}$/.test(key)) statuses.add(Number(key));
+    }
+  }
+
+  return {
+    statuses: [...statuses],
+    fallback2xx,
+    sseStatuses: [...sseStatuses],
+  };
+};
 
 const normalizeMediaType = (contentType: string) =>
   contentType.split(';', 1)[0].trim().toLowerCase();
@@ -245,9 +418,12 @@ export const getResponseDateDeserializer = (
   >,
   context: ContextSpec,
 ) => {
-  // ndjson is excluded explicitly: its media type contains `json`, which the
-  // core deserializer's content-type check accepts.
+  // ndjson and built-in SSE streams skip whole-body date deserialization:
+  // ndjson's media type contains `json`, and per-event SSE date transforms are
+  // tracked separately. Custom mutator SSE operations remain unchanged.
   const isNdJson = response.contentTypes.some(isContentTypeNdJson);
+  const isEventStream =
+    !mutator && isEventStreamResponse(response, context, override);
   // An inferred mutator's return type is unknown to orval — it may not even be
   // a promise — so its response cannot be converted. Skipping the deserializer
   // entirely (rather than generating it and simply never wiring it up) keeps
@@ -255,6 +431,7 @@ export const getResponseDateDeserializer = (
   // rejects. The request serializer still applies regardless.
   return getIsDatesTransformEnabled(override, context) &&
     !isNdJson &&
+    !isEventStream &&
     !mutator?.inferred
     ? generateResponseDateDeserializer({ operationName, response, context })
     : undefined;

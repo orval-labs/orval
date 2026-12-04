@@ -49,6 +49,309 @@ export const GET_HEADERS_HELPER = `  const getHeaders = (...sources: (RequestIni
   };
 `;
 
+// WHATWG Server-Sent Events parser and reconnect loop shared by the inline and
+// shared-runtime fetch clients. Structural global/body/signal types keep the
+// emitted helper compiling in non-DOM runtimes (Bun, Node, Workers) as well as
+// under strict and exactOptionalPropertyTypes settings. Bare empty `data:`
+// lines are intentionally skipped because typed/JSON SSE streams have no valid
+// payload for an empty string (unlike WHATWG EventSource's empty-string event).
+export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
+    initialResponse: Response,
+    fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
+    url: string,
+    init: RequestInit,
+    sseOptions?: {
+      retryDelay?: number | undefined;
+      maxRetryDelay?: number | undefined;
+    },
+    reviver?: (key: string, value: unknown) => unknown,
+  ): AsyncIterable<T> => ({
+    async *[Symbol.asyncIterator]() {
+      const g = globalThis as unknown as {
+        TextDecoder: new () => {
+          decode(input?: Uint8Array, options?: { stream?: boolean }): string;
+        };
+        setTimeout: (cb: () => void, ms: number) => unknown;
+        clearTimeout: (id: unknown) => void;
+      };
+      const signal =
+        (
+          init as {
+            signal?: {
+              readonly aborted: boolean;
+              addEventListener(
+                type: 'abort',
+                listener: () => void,
+                options?: { once?: boolean },
+              ): void;
+              removeEventListener(type: 'abort', listener: () => void): void;
+            } | null;
+          }
+        ).signal ?? undefined;
+      const maxDelay = Math.max(0, sseOptions?.maxRetryDelay ?? 30000);
+      let baseDelay = Math.max(0, sseOptions?.retryDelay ?? 3000);
+      let currentDelay = Math.min(baseDelay, maxDelay);
+      let lastEventId = '';
+      let lastEventIdBuffer = '';
+      let hasServerEventId = false;
+      let hasServerEventIdBuffer = false;
+      let res: Response | undefined = initialResponse;
+      let isInitial = true;
+
+      const cancelBody = (response: Response) => {
+        const body = (
+          response as { body?: { cancel?(): Promise<unknown> } | null }
+        ).body;
+        void body?.cancel?.().catch(() => {});
+      };
+
+      if (signal?.aborted) {
+        cancelBody(res);
+        return;
+      }
+
+      const waitDelay = (ms: number) =>
+        new Promise<boolean>((resolve) => {
+          if (signal?.aborted) {
+            resolve(false);
+            return;
+          }
+          const onAbort = () => {
+            g.clearTimeout(timer);
+            resolve(false);
+          };
+          const timer = g.setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve(true);
+          }, ms);
+          signal?.addEventListener('abort', onAbort, { once: true });
+        });
+
+      const mergeLastEventId = (
+        headers: RequestInit['headers'],
+        id: string,
+      ): NonNullable<RequestInit['headers']> => {
+        const entries: [string, string][] = [];
+        if (headers) {
+          const raw =
+            headers instanceof Headers
+              ? headers.entries()
+              : Symbol.iterator in headers
+                ? Array.from(
+                    headers as Iterable<Iterable<string>>,
+                    (entry) => Array.from(entry) as [string, string],
+                  )
+                : Object.entries(headers as Record<string, string>);
+          for (const [k, v] of raw) {
+            if (k.toLowerCase() !== 'last-event-id') entries.push([k, v]);
+          }
+        }
+        if (id) entries.push(['Last-Event-ID', id]);
+        return Object.fromEntries(entries) as NonNullable<RequestInit['headers']>;
+      };
+
+      while (!signal?.aborted) {
+        if (!res) {
+          const shouldContinue = await waitDelay(currentDelay);
+          if (!shouldContinue || signal?.aborted) return;
+          const reconnectInit: RequestInit =
+            lastEventId || hasServerEventId
+              ? { ...init, headers: mergeLastEventId(init.headers, lastEventId) }
+              : init;
+          try {
+            res = await fetchFn(url, reconnectInit);
+          } catch {
+            if (signal?.aborted) return;
+            currentDelay = Math.min(currentDelay * 2, maxDelay);
+            continue;
+          }
+        }
+
+        const wasInitial = isInitial;
+        isInitial = false;
+        if (res.status === 204) {
+          cancelBody(res);
+          return;
+        }
+        if (!res.ok) {
+          const status = res.status;
+          cancelBody(res);
+          res = undefined;
+          if (
+            wasInitial ||
+            (status >= 400 && status < 500 && status !== 408 && status !== 429)
+          ) {
+            return;
+          }
+          currentDelay = Math.min(currentDelay * 2, maxDelay);
+          continue;
+        }
+
+        const mediaType = (res.headers.get('content-type') ?? '')
+          .split(';', 1)[0]
+          .trim()
+          .toLowerCase();
+        if (mediaType !== 'text/event-stream') {
+          cancelBody(res);
+          return;
+        }
+
+        const body = (
+          res as {
+            body?: {
+              getReader(): {
+                read(): Promise<{ done: boolean; value?: Uint8Array }>;
+                cancel(): Promise<unknown>;
+                releaseLock(): void;
+              };
+            } | null;
+          }
+        ).body;
+        res = undefined;
+        if (!body) {
+          if (!wasInitial) currentDelay = Math.min(currentDelay * 2, maxDelay);
+          continue;
+        }
+
+        const reader = body.getReader();
+        const decoder = new g.TextDecoder();
+        let lineParts: string[] = [];
+        let isFirstChunk = true;
+        let skipLeadingLf = false;
+        let dataLines: string[] = [];
+        let eventType = '';
+        let receivedEvent = false;
+        let receivedRetry = false;
+        let streamDone = false;
+
+        const onAbortRead = () => {
+          void reader.cancel().catch(() => {});
+        };
+        signal?.addEventListener('abort', onAbortRead, { once: true });
+
+        const dispatchEvent = (): { data: string; event: string } | undefined => {
+          if (hasServerEventIdBuffer) {
+            lastEventId = lastEventIdBuffer;
+            hasServerEventId = true;
+          }
+          const type = eventType || 'message';
+          eventType = '';
+          if (dataLines.length === 0) return undefined;
+          const data = dataLines.join('\\n');
+          dataLines = [];
+          if (data === '') return undefined;
+          return { data, event: type };
+        };
+
+        const processLine = (
+          line: string,
+        ): { data: string; event: string } | undefined => {
+          if (line === '') return dispatchEvent();
+          if (line.startsWith(':')) return undefined;
+          const colonIdx = line.indexOf(':');
+          const field = colonIdx === -1 ? line : line.slice(0, colonIdx);
+          let value = colonIdx === -1 ? '' : line.slice(colonIdx + 1);
+          if (value.startsWith(' ')) value = value.slice(1);
+          if (field === 'data') {
+            dataLines.push(value);
+          } else if (field === 'event') {
+            eventType = value;
+          } else if (field === 'id') {
+            if (!value.includes('\\0')) {
+              lastEventIdBuffer = value;
+              hasServerEventIdBuffer = true;
+            }
+          } else if (field === 'retry') {
+            if (/^\\d+$/.test(value)) {
+              baseDelay = Number(value);
+              currentDelay = Math.min(baseDelay, maxDelay);
+              receivedRetry = true;
+            }
+          }
+          return undefined;
+        };
+
+        try {
+          while (!signal?.aborted) {
+            const { done, value } = await reader.read();
+            if (signal?.aborted) return;
+            if (done) {
+              streamDone = true;
+              break;
+            }
+            let text = decoder.decode(value, { stream: true });
+            if (text.length === 0) continue;
+            if (isFirstChunk) {
+              isFirstChunk = false;
+              if (text.startsWith('\\uFEFF')) text = text.slice(1);
+              if (text.length === 0) continue;
+            }
+            let start = 0;
+            if (skipLeadingLf) {
+              skipLeadingLf = false;
+              if (text.charCodeAt(0) === 10) start = 1;
+            }
+            for (let i = start; i < text.length; i++) {
+              const code = text.charCodeAt(i);
+              if (code === 13 || code === 10) {
+                if (i > start) lineParts.push(text.slice(start, i));
+                const line =
+                  lineParts.length === 0
+                    ? ''
+                    : lineParts.length === 1
+                      ? lineParts[0]
+                      : lineParts.join('');
+                lineParts = [];
+                if (code === 13) {
+                  if (i + 1 < text.length) {
+                    if (text.charCodeAt(i + 1) === 10) i++;
+                  } else {
+                    skipLeadingLf = true;
+                  }
+                }
+                start = i + 1;
+                const event = processLine(line);
+                if (event) {
+                  receivedEvent = true;
+                  currentDelay = Math.min(baseDelay, maxDelay);
+                  let parsed: T;
+                  try {
+                    parsed = JSON.parse(event.data, reviver) as T;
+                  } catch {
+                    parsed = event.data as T;
+                  }
+                  yield parsed;
+                  if (signal?.aborted) return;
+                }
+              }
+            }
+            if (start < text.length) {
+              lineParts.push(start === 0 ? text : text.slice(start));
+            }
+          }
+        } catch {
+          if (signal?.aborted) return;
+        } finally {
+          signal?.removeEventListener('abort', onAbortRead);
+          if (!streamDone) {
+            try {
+              await reader.cancel();
+            } catch {
+              // ignore cancel errors
+            }
+          }
+          reader.releaseLock();
+        }
+
+        if (signal?.aborted) return;
+        if (!wasInitial && !receivedEvent && !receivedRetry) {
+          currentDelay = Math.min(currentDelay * 2, maxDelay);
+        }
+      }
+    },
+  });
+`;
+
 // A union of more than eight codes is split into private aliases of eight,
 // which a formatter keeps on one line each instead of one line per code.
 const STATUS_CODES_PER_LINE = 8;
@@ -105,6 +408,13 @@ export type HttpMethod =
 
 export type CallOptions = RequestInit & { fetch?: typeof globalThis.fetch };
 
+export interface SseOptions {
+  retryDelay?: number;
+  maxRetryDelay?: number;
+}
+
+export type SseCallOptions = CallOptions & SseOptions;
+
 export interface ExecuteArgs<Options extends object = CallOptions> {
   url: string;
   method: HttpMethod;
@@ -117,8 +427,9 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
         string,
         string | number | boolean | bigint | readonly string[] | undefined
       >;
-  responseType?: 'void' | 'text' | 'auto' | 'blob' | 'stream';
+  responseType?: 'void' | 'text' | 'auto' | 'blob' | 'stream' | 'sse';
   noContentStatuses?: number[];
+  isNoContentStatus?: (status: number) => boolean;
   isJsonResponse?: (res: Response) => boolean;
   encodeBody?: (body: never) => NonNullable<RequestInit['body']>;
   reviver?: (key: string, value: unknown) => unknown;
@@ -154,6 +465,10 @@ export interface Stream<T> {
   readonly __orvalStream: T;
 }
 
+export interface EventStream<T> {
+  readonly __orvalEventStream: T;
+}
+
 type WildcardStatus = {
   '1XX': HTTPStatusCode1xx;
   '2XX': HTTPStatusCode2xx;
@@ -179,7 +494,9 @@ type StatusFor<R, K extends keyof R> = K extends number
 export type ResponseOf<R, H = Headers, Keys extends keyof R = keyof R> = {
   [K in Keys]: R[K] extends Stream<infer T>
     ? { stream: TypedResponse<T>; status: StatusFor<R, K>; headers: H }
-    : { data: R[K]; status: StatusFor<R, K>; headers: H };
+    : R[K] extends EventStream<infer T>
+      ? { stream: AsyncIterable<T>; status: StatusFor<R, K>; headers: H }
+      : { data: R[K]; status: StatusFor<R, K>; headers: H };
 }[Keys];
 
 export type StatusOf<Res, S extends number> = Res extends {
@@ -298,6 +615,7 @@ export const serializeQuery = (
 };
 
 ${GET_HEADERS_HELPER.replace(/^ {2}/gm, '')}
+${SSE_STREAM_HELPER.replace(/^ {2}/gm, '')}
 const encodeRequestBody = (args: ExecuteArgs): RequestInit['body'] => {
   if (args.body === undefined) return undefined;
   if (args.encodeBody) return args.encodeBody(args.body as never);
@@ -368,8 +686,13 @@ const decodeResponseBody = async (
 };
 
 export const prepareRequest = <Options extends object = CallOptions>(args: ExecuteArgs<Options>) => {
-  const callOptions: CallOptions = args.options ?? {};
-  const { fetch: fetchFn = globalThis.fetch, ...options } = callOptions;
+  const callOptions: SseCallOptions = args.options ?? {};
+  const {
+    fetch: fetchFn = globalThis.fetch,
+    retryDelay: _retryDelay,
+    maxRetryDelay: _maxRetryDelay,
+    ...options
+  } = callOptions;
   const init: RequestInit = {
     ...options,
     method: args.method,
@@ -391,6 +714,26 @@ export const prepareRequest = <Options extends object = CallOptions>(args: Execu
   return { fetchFn, init };
 };
 
+const decodeSseErrorBody = async (
+  res: Response,
+  reviver?: ExecuteArgs['reviver'],
+): Promise<unknown> => {
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!body) return {};
+  const mediaType = (res.headers.get('content-type') ?? '')
+    .split(';', 1)[0]
+    .trim()
+    .toLowerCase();
+  if (mediaType === 'application/json' || mediaType.endsWith('+json')) {
+    try {
+      return JSON.parse(body, reviver);
+    } catch {
+      return body;
+    }
+  }
+  return body;
+};
+
 export const execute = async <R>(
   args: ExecuteArgs,
   config?: ClientConfig,
@@ -410,6 +753,11 @@ export const execute = async <R>(
   const res = await fetchFn(args.url, init);
 
   if (args.throwOnError && !res.ok) {
+    const err = Object.assign(new globalThis.Error(), { status: res.status });
+    if (args.responseType === 'sse') {
+      const info = await decodeSseErrorBody(res, args.reviver);
+      throw Object.assign(err, { info });
+    }
     const {
       deserializeResponseDates: _deserializeResponseDates,
       validateResponse: _validateResponse,
@@ -418,7 +766,6 @@ export const execute = async <R>(
     } = args;
     const responseType =
       args.responseType === 'blob' ? args.errorResponseType : args.responseType;
-    const err = Object.assign(new globalThis.Error(), { status: res.status });
     const info = await decodeResponseBody(
       res,
       {
@@ -441,6 +788,38 @@ export const execute = async <R>(
   if (args.responseType === 'stream') {
     return (
       args.returnData ? res : { status: res.status, stream: res, headers }
+    ) as R;
+  }
+
+  if (args.responseType === 'sse') {
+    if (!res.ok && !args.returnData) {
+      const data = await decodeSseErrorBody(res, args.reviver);
+      return { data, status: res.status, headers } as R;
+    }
+    if (
+      args.noContentStatuses?.includes(res.status) ||
+      args.isNoContentStatus?.(res.status)
+    ) {
+      const body = (
+        res as { body?: { cancel?(): Promise<unknown> } | null }
+      ).body;
+      void body?.cancel?.().catch(() => {});
+      return (
+        args.returnData
+          ? undefined
+          : { data: undefined, status: res.status, headers }
+      ) as R;
+    }
+    const stream = createEventStream(
+      res,
+      fetchFn,
+      args.url,
+      init,
+      args.options as SseOptions | undefined,
+      args.reviver,
+    );
+    return (
+      args.returnData ? stream : { status: res.status, stream, headers }
     ) as R;
   }
 
