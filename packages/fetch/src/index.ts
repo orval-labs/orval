@@ -72,6 +72,7 @@ import {
   isFetchFactoryMode,
 } from './http-client-injection-factory';
 import {
+  getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
@@ -926,7 +927,13 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : `errorBody !== null ? errorBody : {}`;
 
   // An empty body declared as non-JSON (e.g. text/plain) is a string.
-  const emptyMixedBodyExpression = `body !== null && contentType && !contentType.includes('json') ? body : {}`;
+  const bodylessTextCondition = getBodylessTextResponseCondition(
+    response,
+    'res.status',
+  );
+  const emptyMixedBodyExpression = bodylessTextCondition
+    ? `(body !== null || ${bodylessTextCondition}) && contentType && !contentType.includes('json') ? (body ?? '') : {}`
+    : `body !== null && contentType && !contentType.includes('json') ? body : {}`;
 
   const throwOnErrorBodyExpression = hasMixedErrorContentTypes
     ? `body ? (errorContentType.includes('json') ? JSON.parse(body${reviver}) : body) : ${emptyMixedErrorBodyExpression}`

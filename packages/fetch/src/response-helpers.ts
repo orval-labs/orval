@@ -53,6 +53,29 @@ export const getResponseContentTypes = (
     ])
     .filter(Boolean);
 
+/** Keep the text fallback for bodyless statuses covered by a mixed response reference. */
+export const getBodylessTextResponseCondition = (
+  response: GeneratorVerbOptions['response'],
+  accessor: string,
+): string => {
+  const entries = [...response.types.success, ...response.types.errors];
+  const declaredKeys = entries.map(({ key }) => key);
+  return entries
+    .filter((entry) => {
+      if (!entry.additionalRepresentations?.length) return false;
+      const types = getResponseContentTypes([entry]);
+      return (
+        types.some(isContentTypeJson) &&
+        types.some((type) => !isContentTypeJson(type))
+      );
+    })
+    .map(
+      ({ key }) =>
+        `(${getResponseStatusCondition({ key, declaredKeys, accessor })})`,
+    )
+    .join(' || ');
+};
+
 /**
  * Selects JSON responses on operations that also have a binary success.
  * Only statuses with multiple representations need to inspect Content-Type.

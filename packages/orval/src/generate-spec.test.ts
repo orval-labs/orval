@@ -1026,6 +1026,9 @@ describe.each(['inline', 'shared'] as const)(
                 operationId: 'getReport',
                 responses: {
                   '200': { $ref: '#/components/responses/Report' },
+                  '204': { $ref: '#/components/responses/Report' },
+                  '205': { $ref: '#/components/responses/Report' },
+                  '304': { $ref: '#/components/responses/Unavailable' },
                   '503': { $ref: '#/components/responses/Unavailable' },
                 },
               },
@@ -1132,6 +1135,32 @@ describe.each(['inline', 'shared'] as const)(
               status: 503,
               data: {},
             });
+          }
+          for (const status of [204, 205, 304]) {
+            for (const [contentType, expected] of [
+              ['Text/Plain; charset=UTF-8', ''],
+              ['application/json', {}],
+              [undefined, {}],
+            ] as const) {
+              vi.mocked(fetch).mockResolvedValueOnce(
+                new Response(null, {
+                  status,
+                  ...(contentType
+                    ? { headers: { 'Content-Type': contentType } }
+                    : {}),
+                }),
+              );
+              if (forceSuccessResponse && status === 304) {
+                await expect(getReport()).rejects.toHaveProperty(
+                  'info',
+                  expected,
+                );
+              } else {
+                const response = await getReport();
+                expect(response.status).toBe(status);
+                expect(response.data).toEqual(expected);
+              }
+            }
           }
         } finally {
           vi.unstubAllGlobals();

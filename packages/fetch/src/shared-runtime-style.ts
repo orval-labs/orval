@@ -53,6 +53,7 @@ import {
   markFactoryOperation,
 } from './http-client-injection-factory';
 import {
+  getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
@@ -601,6 +602,10 @@ export const generateSharedRequestFunction = (
       : undefined;
   const noContentStatuses =
     responseType === 'blob' ? getNoContentSuccessStatuses(response) : [];
+  const bodylessTextCondition =
+    responseType === 'auto' || errorResponseType === 'auto'
+      ? getBodylessTextResponseCondition(response, 'status')
+      : '';
   const { includeHttpResponseReturnType, forceSuccessResponse } =
     override.fetch;
   const isFactoryMode = isFetchFactoryMode(context.output);
@@ -634,6 +639,9 @@ export const generateSharedRequestFunction = (
             : []),
           ...(noContentStatuses.length
             ? [`noContentStatuses: ${JSON.stringify(noContentStatuses)}`]
+            : []),
+          ...(bodylessTextCondition
+            ? [`isBodylessTextResponse: (status) => ${bodylessTextCondition}`]
             : []),
           ...(fetchReviver ? [`reviver: ${fetchReviver.name}`] : []),
           ...(deserializeResponseDates
