@@ -27,11 +27,12 @@ import {
   getFetchResponseValidationImports,
 } from './index';
 import {
+  formatSseDataParseMode,
   getSseDataParseMode,
   isContentTypeEventStream,
   isEventStreamResponse,
 } from './response-helpers';
-import { RUNTIME_TEMPLATE } from './runtime';
+import { RUNTIME_TEMPLATE, SSE_STREAM_HELPER } from './runtime';
 import {
   generateFetchExtraFiles,
   generateSharedClient,
@@ -70,6 +71,21 @@ const jsonErrorType = (
   dependencies: [],
   ...overrides,
 });
+
+// `oneOf: [GameStatus (string enum), GameState]`, as the resolver emits it.
+const gameStatusOrStateType = () =>
+  sseSuccessType({
+    value: 'GameStatus | GameState',
+    imports: [{ name: 'GameStatus' }, { name: 'GameState' }],
+    isRef: false,
+    type: 'object',
+    originalSchema: {
+      oneOf: [
+        { $ref: '#/components/schemas/GameStatus' },
+        { $ref: '#/components/schemas/GameState' },
+      ],
+    },
+  });
 
 const makeContext = (
   runtimeImplementationStyle: 'inline' | 'shared' = 'inline',
@@ -120,6 +136,7 @@ const makeContext = (
             },
             required: ['message'],
           },
+          GameStatus: { type: 'string', enum: ['idle', 'running'] },
         },
       },
     },
@@ -693,12 +710,72 @@ void run;`;
     expect(modeOf(sseSuccessType({ value: 'GameState | string' }))).toBe(
       'auto',
     );
+
+    // Each status decodes its own event type, so a 201 string stream never
+    // turns `data: 123` into a number.
     expect(
       modeOf(
         sseSuccessType(),
         sseSuccessType({ ...stringType, key: '201', value: 'string' }),
       ),
-    ).toBe('auto');
+    ).toEqual({ '200': 'json', '201': 'text' });
+    expect(
+      modeOf(
+        sseSuccessType(),
+        sseSuccessType({ ...stringType, key: '2xx', value: 'unknown' }),
+      ),
+    ).toEqual({ '200': 'json', '2XX': 'auto' });
+    expect(modeOf(sseSuccessType(), sseSuccessType({ key: '201' }))).toBe(
+      'json',
+    );
+    expect(formatSseDataParseMode('text')).toBe("'text'");
+    expect(formatSseDataParseMode({ '200': 'json', '2XX': 'auto' })).toBe(
+      "{ 200: 'json', '2XX': 'auto' }",
+    );
+  });
+
+  it('keeps raw text decoding for a oneOf with a $ref string enum alternative', () => {
+    const response = makeVerbOptions({
+      response: {
+        definition: { success: 'GameStatus | GameState', errors: '' },
+        contentTypes: ['text/event-stream'],
+        imports: [{ name: 'GameStatus' }, { name: 'GameState' }],
+        types: {
+          success: [gameStatusOrStateType()],
+          errors: [],
+        },
+      },
+    }).response;
+
+    expect(getSseDataParseMode(response, makeContext('inline'))).toBe('auto');
+    // Two object alternatives still decode as strict JSON.
+    expect(
+      getSseDataParseMode(
+        makeVerbOptions({
+          response: {
+            definition: { success: 'GameState | ErrorResponse', errors: '' },
+            contentTypes: ['text/event-stream'],
+            imports: [{ name: 'GameState' }, { name: 'ErrorResponse' }],
+            types: {
+              success: [
+                sseSuccessType({
+                  value: 'GameState | ErrorResponse',
+                  isRef: false,
+                  originalSchema: {
+                    oneOf: [
+                      { $ref: '#/components/schemas/GameState' },
+                      { $ref: '#/components/schemas/ErrorResponse' },
+                    ],
+                  },
+                }),
+              ],
+              errors: [],
+            },
+          },
+        }).response,
+        makeContext('inline'),
+      ),
+    ).toBe('json');
   });
 });
 
@@ -1570,7 +1647,7 @@ describe.each(['inline', 'shared'] as const)(
       });
     });
 
-    it('streams POST SSE requests with JSON body and preserves method, headers, and body on reconnect', async () => {
+    it('replays a POST SSE request only with reconnect: true, preserving method, headers, and body', async () => {
       const postVerb = makeVerbOptions({
         verb: Verbs.POST,
         operationId: 'streamChat',
@@ -1612,13 +1689,39 @@ describe.each(['inline', 'shared'] as const)(
       const mod = loadRuntimeClient(style, postVerb, fetchMock) as {
         streamChat: (
           chatRequest: { prompt: string },
-          options?: RequestInit & { retryDelay?: number },
+          options?: RequestInit & { retryDelay?: number; reconnect?: boolean },
         ) => Promise<{ stream: AsyncIterable<{ turn: number }> }>;
       };
 
-      const { stream } = await mod.streamChat(
+      // By default a dropped POST stream ends instead of resending the request.
+      const noReplayFetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+          createChunkedSseResponse(['id: msg-1\ndata: {"turn":1}\n\n']),
+        )
+        .mockResolvedValueOnce(
+          createChunkedSseResponse(['data: {"turn":2}\n\n']),
+        );
+      const noReplayMod = loadRuntimeClient(style, postVerb, noReplayFetch) as {
+        streamChat: (
+          chatRequest: { prompt: string },
+          options?: RequestInit & { retryDelay?: number },
+        ) => Promise<{ stream: AsyncIterable<{ turn: number }> }>;
+      };
+      const noReplay = await noReplayMod.streamChat(
         { prompt: 'hello' },
         { retryDelay: 0 },
+      );
+      const noReplayEvents: { turn: number }[] = [];
+      for await (const event of noReplay.stream) {
+        noReplayEvents.push(event);
+      }
+      expect(noReplayEvents).toEqual([{ turn: 1 }]);
+      expect(noReplayFetch).toHaveBeenCalledTimes(1);
+
+      const { stream } = await mod.streamChat(
+        { prompt: 'hello' },
+        { retryDelay: 0, reconnect: true },
       );
       const received: { turn: number }[] = [];
       for await (const event of stream) {
@@ -2641,6 +2744,244 @@ ${client.implementation}`;
       expect(events).toEqual(['idle', 'running']);
     });
 
+    it('dispatches an empty data field for text streams but skips it for JSON streams and comment-only frames', async () => {
+      const stringVerb = makeVerbOptions({
+        response: {
+          definition: { success: 'string', errors: '' },
+          contentTypes: ['text/event-stream'],
+          imports: [],
+          types: {
+            success: [
+              sseSuccessType({
+                value: 'string',
+                imports: [],
+                isRef: false,
+                type: 'string',
+              }),
+            ],
+            errors: [],
+          },
+        },
+      });
+      const frames = [
+        'data: a\n\ndata:\n\n: keepalive\n\ndata\n\nevent: ping\n\ndata: b\n\n',
+      ];
+      const fetchString = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(createChunkedSseResponse(frames))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      const modString = loadRuntimeClient(style, stringVerb, fetchString) as {
+        getGameState: (
+          id: string,
+          options?: RequestInit & { retryDelay?: number },
+        ) => Promise<{ stream: AsyncIterable<string> }>;
+      };
+      const stringEvents: string[] = [];
+      const stringRes = await modString.getGameState('g1', { retryDelay: 0 });
+      for await (const ev of stringRes.stream) {
+        stringEvents.push(ev);
+      }
+      expect(stringEvents).toEqual(['a', '', '', 'b']);
+
+      const fetchJson = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+          createChunkedSseResponse([
+            'data: {"turn":1}\n\ndata:\n\n: keepalive\n\ndata: {"turn":2}\n\n',
+          ]),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      const modJson = loadRuntimeClient(
+        style,
+        makeVerbOptions(),
+        fetchJson,
+      ) as {
+        getGameState: (
+          id: string,
+          options?: RequestInit & { retryDelay?: number },
+        ) => Promise<{ stream: AsyncIterable<{ turn: number }> }>;
+      };
+      const jsonEvents: { turn: number }[] = [];
+      const jsonRes = await modJson.getGameState('g1', { retryDelay: 0 });
+      for await (const ev of jsonRes.stream) {
+        jsonEvents.push(ev);
+      }
+      expect(jsonEvents).toEqual([{ turn: 1 }, { turn: 2 }]);
+    });
+
+    it('selects the data decode mode from the status the stream opened with', async () => {
+      const verbMixed = makeVerbOptions({
+        response: {
+          imports: [{ name: 'GameState' }],
+          definition: { success: 'GameState | string', errors: '' },
+          isBlob: false,
+          types: {
+            success: [
+              sseSuccessType({ key: '200', value: 'GameState' }),
+              sseSuccessType({
+                key: '201',
+                value: 'string',
+                imports: [],
+                isRef: false,
+                type: 'string',
+              }),
+            ],
+            errors: [],
+          },
+          contentTypes: ['text/event-stream'],
+        },
+      });
+      const fetchMock = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+          createChunkedSseResponse(['data: 123\n\ndata: {"turn":1}\n\n'], {
+            status: 201,
+          }),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(
+          createChunkedSseResponse(['data: {"turn":1}\n\n']),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      const mod = loadRuntimeClient(style, verbMixed, fetchMock) as {
+        getGameState: (
+          id: string,
+          options?: RequestInit & { retryDelay?: number },
+        ) => Promise<{ status: number; stream: AsyncIterable<unknown> }>;
+      };
+
+      const created = await mod.getGameState('g1', { retryDelay: 0 });
+      expect(created.status).toBe(201);
+      const createdEvents: unknown[] = [];
+      for await (const ev of created.stream) {
+        createdEvents.push(ev);
+      }
+      expect(createdEvents).toEqual(['123', '{"turn":1}']);
+
+      const ok = await mod.getGameState('g1', { retryDelay: 0 });
+      expect(ok.status).toBe(200);
+      const okEvents: unknown[] = [];
+      for await (const ev of ok.stream) {
+        okEvents.push(ev);
+      }
+      expect(okEvents).toEqual([{ turn: 1 }]);
+
+      const context = makeContext(style);
+      const files: Record<string, string> = {};
+      if (style === 'inline') {
+        const source = assembleInlineModule(verbMixed, context);
+        expect(source).toContain("{ 200: 'json', 201: 'text' }");
+        files['/proj/src/api/endpoints.ts'] = source;
+      } else {
+        const client = generateSharedClient(
+          verbMixed,
+          makeOptions(context, verbMixed),
+        );
+        expect(client.implementation).toContain(
+          "sseDataParseMode: { 200: 'json', 201: 'text' }",
+        );
+        const imports = client.imports
+          .filter((imp) => imp.importPath)
+          .map(
+            ({ name, values, importPath }) =>
+              `import ${values ? '' : 'type '}{ ${name} } from '${importPath}';`,
+          )
+          .join('\n');
+        const extraFiles = await generateFetchExtraFiles(
+          { getGameState: verbMixed },
+          context.output,
+          context,
+        );
+        for (const { path, content } of extraFiles) {
+          files[path] = content;
+        }
+        files['/proj/src/api/endpoints.ts'] = `${imports}
+export type GameState = { turn: number };
+${client.implementation}`;
+      }
+      expect(
+        typeCheckFiles(files, [
+          'lib.es2022.d.ts',
+          'lib.dom.d.ts',
+          'lib.dom.iterable.d.ts',
+        ]),
+      ).toEqual([]);
+    });
+
+    it('yields bare string events for a oneOf with a $ref string enum alternative', async () => {
+      const verbUnion = makeVerbOptions({
+        response: {
+          definition: { success: 'GameStatus | GameState', errors: '' },
+          contentTypes: ['text/event-stream'],
+          imports: [{ name: 'GameStatus' }, { name: 'GameState' }],
+          types: {
+            success: [gameStatusOrStateType()],
+            errors: [],
+          },
+        },
+      });
+      const fetchMock = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+          createChunkedSseResponse(['data: idle\n\ndata: {"turn":1}\n\n']),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      const mod = loadRuntimeClient(style, verbUnion, fetchMock) as {
+        getGameState: (
+          id: string,
+          options?: RequestInit & { retryDelay?: number },
+        ) => Promise<{ stream: AsyncIterable<unknown> }>;
+      };
+
+      const { stream } = await mod.getGameState('g1', { retryDelay: 0 });
+      const events: unknown[] = [];
+      for await (const ev of stream) {
+        events.push(ev);
+      }
+      expect(events).toEqual(['idle', { turn: 1 }]);
+    });
+
+    it('decodes a declared application/x-ndjson error body to its declared type', async () => {
+      const verbWithNdjsonError = makeVerbOptions({
+        response: {
+          imports: [{ name: 'GameState' }, { name: 'ErrorResponse' }],
+          definition: { success: 'GameState', errors: 'ErrorResponse' },
+          isBlob: false,
+          types: {
+            success: [sseSuccessType()],
+            errors: [jsonErrorType({ contentType: 'application/x-ndjson' })],
+          },
+          contentTypes: ['text/event-stream', 'application/x-ndjson'],
+        },
+      });
+      const fetchMock = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+          new Response('{"message":"bad"}\n', {
+            status: 400,
+            headers: { 'content-type': 'application/x-ndjson' },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response('', {
+            status: 400,
+            headers: { 'content-type': 'application/x-ndjson' },
+          }),
+        );
+      const mod = loadRuntimeClient(style, verbWithNdjsonError, fetchMock) as {
+        getGameState: (
+          id: string,
+        ) => Promise<{ status: number; data?: unknown }>;
+      };
+
+      const res = await mod.getGameState('g1');
+      expect(res.status).toBe(400);
+      expect(res.data).toEqual({ message: 'bad' });
+      // An empty error body decodes as `{}`, as for JSON error bodies.
+      const empty = await mod.getGameState('g1');
+      expect(empty.data).toEqual({});
+    });
+
     it.each([false, true])(
       'emits data error envelope and type-checks strictly for SSE success + application/x-ndjson error (forceSuccessResponse=%s)',
       async (forceSuccessResponse) => {
@@ -2774,5 +3115,61 @@ describe('OpenAPI 3.2 itemSchema precedence for text/event-stream', () => {
       context,
     );
     expect(types[0]?.value).toBe('GameState');
+  });
+});
+
+describe('createEventStream fatal decode errors', () => {
+  it('rejects without reconnecting when a reviver throws undefined', async () => {
+    const { createEventStream } = loadGeneratedModule(
+      `${SSE_STREAM_HELPER}\nexport { createEventStream };`,
+      {},
+    ) as {
+      createEventStream: (
+        response: Response,
+        fetchFn: typeof globalThis.fetch,
+        url: string,
+        init: RequestInit,
+        sseOptions: { retryDelay?: number },
+        reviver: (key: string, value: unknown) => unknown,
+      ) => AsyncIterable<unknown>;
+    };
+    const cancelSpy = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {"turn":1}\n\n'));
+      },
+      cancel() {
+        cancelSpy();
+      },
+    });
+    const fetchMock = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(createChunkedSseResponse(['data: {"turn":2}\n\n']));
+
+    const stream = createEventStream(
+      new Response(body, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+      fetchMock,
+      '/games/g1/state',
+      {},
+      { retryDelay: 0 },
+      () => {
+        throw undefined;
+      },
+    );
+    let rejected = false;
+    try {
+      for await (const _event of stream) {
+        // a fatal decode error never yields
+      }
+    } catch (err) {
+      rejected = true;
+      expect(err).toBeUndefined();
+    }
+    expect(rejected).toBe(true);
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

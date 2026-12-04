@@ -78,6 +78,107 @@ const getTopLevelUnionMembers = (type: string): string[] => {
 };
 
 /**
+ * Whether a JSON schema admits a bare string, looking through `$ref`s and
+ * `oneOf` / `anyOf` members. A union of named schemas is spelled with their
+ * names (`GameStatus | GameState`), so the type text alone cannot show that one
+ * member is a string enum.
+ */
+const schemaAdmitsString = (
+  schema: unknown,
+  context: ContextSpec | undefined,
+  seenRefs: Set<string> = new Set(),
+): boolean => {
+  if (typeof schema !== 'object' || schema === null) return false;
+  if ('$ref' in schema && typeof schema.$ref === 'string') {
+    if (!context || seenRefs.has(schema.$ref)) return false;
+    seenRefs.add(schema.$ref);
+    return schemaAdmitsString(
+      resolveRef<object>(schema as OpenApiReferenceObject, context).schema,
+      context,
+      seenRefs,
+    );
+  }
+  const {
+    type,
+    enum: enumValues,
+    const: constValue,
+    oneOf,
+    anyOf,
+  } = schema as {
+    type?: unknown;
+    enum?: unknown;
+    const?: unknown;
+    oneOf?: unknown;
+    anyOf?: unknown;
+  };
+  if (type === 'string' || (Array.isArray(type) && type.includes('string'))) {
+    return true;
+  }
+  if (
+    (Array.isArray(enumValues) &&
+      enumValues.some((enumValue) => typeof enumValue === 'string')) ||
+    typeof constValue === 'string'
+  ) {
+    return true;
+  }
+  return [oneOf, anyOf].some(
+    (members) =>
+      Array.isArray(members) &&
+      members.some((member) => schemaAdmitsString(member, context, seenRefs)),
+  );
+};
+
+type SseEntry = Pick<
+  ResReqTypesValue,
+  'key' | 'value' | 'type' | 'originalSchema'
+>;
+
+const getSseEntryParseMode = (
+  { value, type, originalSchema }: SseEntry,
+  context: ContextSpec | undefined,
+): SseDataParseMode => {
+  const members = getTopLevelUnionMembers(value || 'unknown');
+  // The resolved schema type covers what the type text cannot show: a string
+  // enum or a `$ref` to a string schema is named, not spelled `string`.
+  const enumValues: unknown =
+    typeof originalSchema === 'object' ? originalSchema.enum : undefined;
+  const isStringSchema =
+    type === 'string' ||
+    (type === 'enum' &&
+      Array.isArray(enumValues) &&
+      enumValues.every((enumValue) => typeof enumValue === 'string'));
+  if (
+    members.every(
+      (member) => member === 'string' || /^(['"`]).*\1$/s.test(member),
+    )
+  ) {
+    return 'text';
+  }
+  if (isStringSchema) {
+    // `string | null` and friends still carry only text.
+    return members.some((member) => member === 'unknown' || member === 'any')
+      ? 'auto'
+      : 'text';
+  }
+  if (
+    members.some(
+      (member) =>
+        member === 'string' || member === 'unknown' || member === 'any',
+    )
+  ) {
+    return 'auto';
+  }
+  // A named string alternative (`GameStatus | GameState`) is only visible in
+  // the schema.
+  return schemaAdmitsString(originalSchema, context) ? 'auto' : 'json';
+};
+
+const combineSseParseModes = (modes: SseDataParseMode[]): SseDataParseMode => {
+  if (modes.every((mode) => mode === 'text')) return 'text';
+  return modes.every((mode) => mode === 'json') ? 'json' : 'auto';
+};
+
+/**
  * Determines how SSE `data:` payloads should be decoded for an operation:
  * - `'text'`: every event is declared as a string (a `string`, a string enum
  *   or a `$ref` to one), so the payload is never JSON-parsed and `data: 123`
@@ -86,54 +187,57 @@ const getTopLevelUnionMembers = (type: string): string[] => {
  *   next to JSON values; invalid JSON falls back to the raw text
  * - `'json'`: typed JSON schema (throws on invalid JSON instead of yielding a
  *   mistyped string)
+ *
+ * When success statuses declare event types that decode differently, the
+ * result maps each status key (`'200'`, `'2XX'`) to its own mode, so the
+ * runtime picks the mode of the status the stream was opened with.
  */
 export const getSseDataParseMode = (
   response: GeneratorVerbOptions['response'],
-): SseDataParseMode => {
-  type SseEntry = Pick<ResReqTypesValue, 'value' | 'type' | 'originalSchema'>;
+  context?: ContextSpec,
+): SseDataParseMode | Record<string, SseDataParseMode> => {
   const sseEntries: SseEntry[] = response.types.success.filter(
     ({ contentType }) => isContentTypeEventStream(contentType),
   );
-  const entries: SseEntry[] =
-    sseEntries.length > 0
-      ? sseEntries
-      : [{ value: response.definition.success, type: 'unknown' }];
+  if (sseEntries.length === 0) {
+    return getSseEntryParseMode(
+      { key: '', value: response.definition.success, type: 'unknown' },
+      context,
+    );
+  }
 
-  const modes = entries.map(({ value, type, originalSchema }) => {
-    const members = getTopLevelUnionMembers(value || 'unknown');
-    // The resolved schema type covers what the type text cannot show: a string
-    // enum or a `$ref` to a string schema is named, not spelled `string`.
-    const enumValues: unknown =
-      typeof originalSchema === 'object' ? originalSchema.enum : undefined;
-    const isStringSchema =
-      type === 'string' ||
-      (type === 'enum' &&
-        Array.isArray(enumValues) &&
-        enumValues.every((enumValue) => typeof enumValue === 'string'));
-    if (
-      members.every(
-        (member) => member === 'string' || /^(['"`]).*\1$/s.test(member),
-      )
-    ) {
-      return 'text';
-    }
-    if (isStringSchema) {
-      // `string | null` and friends still carry only text.
-      return members.some((member) => member === 'unknown' || member === 'any')
-        ? 'auto'
-        : 'text';
-    }
-    return members.some(
-      (member) =>
-        member === 'string' || member === 'unknown' || member === 'any',
-    )
-      ? 'auto'
-      : 'json';
-  });
-
-  if (modes.every((mode) => mode === 'text')) return 'text';
-  return modes.every((mode) => mode === 'json') ? 'json' : 'auto';
+  const modesByStatus = new Map<string, SseDataParseMode[]>();
+  for (const entry of sseEntries) {
+    const status = entry.key.toUpperCase();
+    modesByStatus.set(status, [
+      ...(modesByStatus.get(status) ?? []),
+      getSseEntryParseMode(entry, context),
+    ]);
+  }
+  const statusModes = [...modesByStatus].map(
+    ([status, modes]) => [status, combineSseParseModes(modes)] as const,
+  );
+  const [first] = statusModes;
+  return statusModes.every(([, mode]) => mode === first[1])
+    ? first[1]
+    : Object.fromEntries(statusModes);
 };
+
+/**
+ * Serializes an SSE parse mode for generated code: a string literal, or an
+ * object literal keyed by status (`{ 200: 'json', '2XX': 'text' }`).
+ */
+export const formatSseDataParseMode = (
+  mode: SseDataParseMode | Record<string, SseDataParseMode>,
+): string =>
+  typeof mode === 'string'
+    ? `'${mode}'`
+    : `{ ${Object.entries(mode)
+        .map(
+          ([status, statusMode]) =>
+            `${/^\d+$/.test(status) ? status : `'${status}'`}: '${statusMode}'`,
+        )
+        .join(', ')} }`;
 
 const isBodylessNoContentEntry = ({
   key,

@@ -57,6 +57,7 @@ import {
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
   getNoContentSuccessStatuses,
+  formatSseDataParseMode,
   getSseDataParseMode,
   getSseNoContentMatch,
   getParseTimeContentTypes,
@@ -662,7 +663,7 @@ export const generateSharedRequestFunction = (
       ? getSseNoContentMatch(response, context, override)
       : { statuses: [], fallback2xx: false, sseStatuses: [] };
   const sseDataParseMode =
-    responseType === 'sse' ? getSseDataParseMode(response) : 'json';
+    responseType === 'sse' ? getSseDataParseMode(response, context) : 'json';
   const noContentStatuses =
     responseType === 'sse'
       ? sseNoContentMatch.statuses
@@ -712,7 +713,7 @@ export const generateSharedRequestFunction = (
             ? [`isNoContentStatus: ${noContentStatusCondition}`]
             : []),
           ...(sseDataParseMode !== 'json'
-            ? [`sseDataParseMode: '${sseDataParseMode}'`]
+            ? [`sseDataParseMode: ${formatSseDataParseMode(sseDataParseMode)}`]
             : []),
           ...(fetchReviver ? [`reviver: ${fetchReviver.name}`] : []),
           ...(deserializeResponseDates

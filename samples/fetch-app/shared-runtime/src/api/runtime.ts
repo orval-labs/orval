@@ -33,6 +33,7 @@ export type CallOptions = RequestInit & { fetch?: typeof globalThis.fetch };
 export interface SseOptions {
   retryDelay?: number;
   maxRetryDelay?: number;
+  reconnect?: boolean;
 }
 
 export type SseCallOptions = CallOptions & SseOptions;
@@ -50,7 +51,11 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
         string | number | boolean | bigint | readonly string[] | undefined
       >;
   responseType?: 'void' | 'text' | 'auto' | 'blob' | 'stream' | 'sse';
-  sseDataParseMode?: 'json' | 'text' | 'auto';
+  sseDataParseMode?:
+    | 'json'
+    | 'text'
+    | 'auto'
+    | Partial<Record<string, 'json' | 'text' | 'auto'>>;
   noContentStatuses?: number[];
   isNoContentStatus?: (status: number) => boolean;
   isJsonResponse?: (res: Response) => boolean;
@@ -284,10 +289,15 @@ const createEventStream = <T>(
   sseOptions?: {
     retryDelay?: number | undefined;
     maxRetryDelay?: number | undefined;
+    reconnect?: boolean | undefined;
   },
   reviver?: (key: string, value: unknown) => unknown,
   isNoContentStatus?: (status: number) => boolean,
-  parseMode: 'json' | 'text' | 'auto' = 'json',
+  parseModes:
+    | 'json'
+    | 'text'
+    | 'auto'
+    | Partial<Record<string, 'json' | 'text' | 'auto'>> = 'json',
 ): AsyncIterable<T> => ({
   async *[Symbol.asyncIterator]() {
     const g = globalThis as unknown as {
@@ -316,6 +326,16 @@ const createEventStream = <T>(
         }
       ).signal ?? undefined;
     const initialStatus = initialResponse.status;
+    const statusKey = String(initialStatus);
+    const parseMode =
+      typeof parseModes === 'string'
+        ? parseModes
+        : (parseModes[statusKey] ??
+          parseModes[`${statusKey.charAt(0)}XX`] ??
+          'auto');
+    const method = (init.method ?? 'GET').toUpperCase();
+    const canReconnect =
+      sseOptions?.reconnect ?? (method !== 'POST' && method !== 'PATCH');
     const maxDelay = Math.max(0, sseOptions?.maxRetryDelay ?? 30000);
     let baseDelay = Math.max(0, sseOptions?.retryDelay ?? 3000);
     let currentDelay = Math.min(baseDelay, maxDelay);
@@ -385,6 +405,7 @@ const createEventStream = <T>(
 
     while (!signal?.aborted) {
       if (!res) {
+        if (!canReconnect) return;
         const shouldContinue = await waitDelay(currentDelay);
         if (!shouldContinue || signal?.aborted) return;
         const reconnectInit: RequestInit =
@@ -466,7 +487,7 @@ const createEventStream = <T>(
       let receivedEvent = false;
       let receivedRetry = false;
       let streamDone = false;
-      let fatalError: unknown;
+      let isFatal = false;
 
       const onAbortRead = () => {
         void reader.cancel().catch(() => {});
@@ -484,7 +505,7 @@ const createEventStream = <T>(
         const data = dataLines.join('\n');
         dataLines = [];
         dataLength = 0;
-        if (data === '') return undefined;
+        if (data === '' && parseMode === 'json') return undefined;
         return { data, event: type };
       };
 
@@ -500,10 +521,8 @@ const createEventStream = <T>(
         if (field === 'data') {
           dataLength += (dataLines.length > 0 ? 1 : 0) + value.length;
           if (dataLength > MAX_SSE_BUFFER_SIZE) {
-            fatalError = new globalThis.Error(
-              'SSE event data buffer limit exceeded',
-            );
-            throw fatalError;
+            isFatal = true;
+            throw new globalThis.Error('SSE event data buffer limit exceeded');
           }
           dataLines.push(value);
         } else if (field === 'event') {
@@ -547,10 +566,8 @@ const createEventStream = <T>(
             const code = text.charCodeAt(i);
             if (code === 13 || code === 10) {
               if (lineLength + (i - start) > MAX_SSE_BUFFER_SIZE) {
-                fatalError = new globalThis.Error(
-                  'SSE line buffer limit exceeded',
-                );
-                throw fatalError;
+                isFatal = true;
+                throw new globalThis.Error('SSE line buffer limit exceeded');
               }
               if (i > start) lineParts.push(text.slice(start, i));
               const line =
@@ -583,7 +600,7 @@ const createEventStream = <T>(
                     if (parseMode === 'auto') {
                       parsed = event.data as T;
                     } else {
-                      fatalError = err;
+                      isFatal = true;
                       throw err;
                     }
                   }
@@ -596,16 +613,14 @@ const createEventStream = <T>(
           if (start < text.length) {
             lineLength += text.length - start;
             if (lineLength > MAX_SSE_BUFFER_SIZE) {
-              fatalError = new globalThis.Error(
-                'SSE line buffer limit exceeded',
-              );
-              throw fatalError;
+              isFatal = true;
+              throw new globalThis.Error('SSE line buffer limit exceeded');
             }
             lineParts.push(start === 0 ? text : text.slice(start));
           }
         }
       } catch (err) {
-        if (fatalError !== undefined) throw err;
+        if (isFatal) throw err;
         if (signal?.aborted) return;
       } finally {
         signal?.removeEventListener('abort', onAbortRead);
@@ -708,6 +723,7 @@ export const prepareRequest = <Options extends object = CallOptions>(
     fetch: fetchFn = globalThis.fetch,
     retryDelay: _retryDelay,
     maxRetryDelay: _maxRetryDelay,
+    reconnect: _reconnect,
     ...options
   } = callOptions;
   const init: RequestInit = {
@@ -740,7 +756,12 @@ const decodeSseErrorBody = async (
   const mediaType =
     res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ??
     '';
-  if (mediaType === 'application/json' || mediaType.endsWith('+json')) {
+  if (
+    mediaType === 'application/json' ||
+    mediaType.endsWith('+json') ||
+    mediaType === 'application/x-ndjson' ||
+    mediaType === 'application/nd-json'
+  ) {
     try {
       return JSON.parse(body, reviver);
     } catch {

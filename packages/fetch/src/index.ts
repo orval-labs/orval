@@ -76,6 +76,7 @@ import {
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
   getNoContentSuccessStatuses,
+  formatSseDataParseMode,
   getSseDataParseMode,
   getSseNoContentMatch,
   getParseTimeContentTypes,
@@ -749,7 +750,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : '';
   const optionsParam = isRequestOptions
     ? isEventStream
-      ? 'options?: RequestInit & { retryDelay?: number; maxRetryDelay?: number }'
+      ? 'options?: RequestInit & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean }'
       : `options?: ${getRequestOptionsType(mutator)}`
     : isSignalOnlyOptions
       ? "options?: Pick<RequestInit, 'signal'>"
@@ -816,7 +817,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   }
   const sseReservedNames = new Set(
     `${args} ${getUrlFnName} ${formData?.name} ${formUrlEncoded?.name} ${fetchReviver?.name} ${dateDeserializer?.name}`.match(
-      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseFetchOptions|_sseStream|createEventStream)\d*\b/g,
+      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseReconnect|_sseFetchOptions|_sseStream|createEventStream)\d*\b/g,
     ),
   );
   const sseUrlName = getUniqueName('_sseUrl', sseReservedNames);
@@ -825,6 +826,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     '_sseMaxRetryDelay',
     sseReservedNames,
   );
+  const sseReconnectName = getUniqueName('_sseReconnect', sseReservedNames);
   const sseFetchOptionsName = getUniqueName(
     '_sseFetchOptions',
     sseReservedNames,
@@ -967,7 +969,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const requestInitName = getUniqueName('requestInit', localReservedNames);
   const sseOptionsDeclaration =
     isEventStream && isRequestOptions
-      ? `const { retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, ...${sseFetchOptionsName} } = options ?? {};\n  `
+      ? `const { retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName}, ...${sseFetchOptionsName} } = options ?? {};\n  `
       : '';
   const mutatorOptionsType = `NonNullable<${getRequestOptionsType(mutator)}>`;
   // Parameters erases generic schema types; infer the concrete schema at the call site.
@@ -1126,14 +1128,14 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     ? getSseNoContentMatch(response, context, override)
     : { statuses: [], fallback2xx: false, sseStatuses: [] };
   const sseDataParseMode = isEventStream
-    ? getSseDataParseMode(response)
+    ? getSseDataParseMode(response, context)
     : 'json';
   const sseRequestInitDecl = isOptionalFormBody
     ? ''
     : `const ${requestInitName}: globalThis.RequestInit = ${getFetchRequestInit()};\n  `;
   const sseErrorBodyDecodeBlock = `const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
     const errorMediaType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-    const isJsonError = errorMediaType === 'application/json' || errorMediaType.endsWith('+json');
+    const isJsonError = errorMediaType === 'application/json' || errorMediaType.endsWith('+json') || errorMediaType === 'application/x-ndjson' || errorMediaType === 'application/nd-json';
     let errorData: unknown = {};
     if (errorBody) {
       if (isJsonError) {
@@ -1195,7 +1197,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     sseExtraArgs.push(
       fetchReviver ? fetchReviver.name : 'undefined',
       sseNoContentMatcher ?? 'undefined',
-      `'${sseDataParseMode}'`,
+      formatSseDataParseMode(sseDataParseMode),
     );
   } else if (sseNoContentMatcher) {
     sseExtraArgs.push(
@@ -1214,7 +1216,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : sseErrorReturn;
   const sseFetchResponseImplementation = `const ${sseUrlName} = ${getUrlFnName}(${getUrlFnProperties});
   ${sseRequestInitDecl}const res = await ${fetchFnCall}(${sseUrlName}, ${requestInitName});
-  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${fetchFnCall}, ${sseUrlName}, ${requestInitName}, ${isRequestOptions ? `{ retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName} }` : 'undefined'}${sseExtraArgsStr});
+  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${fetchFnCall}, ${sseUrlName}, ${requestInitName}, ${isRequestOptions ? `{ retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName} }` : 'undefined'}${sseExtraArgsStr});
   ${
     override.fetch.includeHttpResponseReturnType
       ? `return { status: res.status, stream: ${sseStreamName}, headers: ${responseHeadersValue('res')} } as ${fetchResponseType};`
