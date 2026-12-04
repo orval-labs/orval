@@ -422,6 +422,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
         } catch (err) {
           if (isFatal) throw err;
           if (signal?.aborted) return;
+          if (!canReconnect) throw err;
         } finally {
           signal?.removeEventListener('abort', onAbortRead);
           if (!streamDone) {

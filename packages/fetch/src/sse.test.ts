@@ -3285,4 +3285,38 @@ describe('createEventStream review round 4', () => {
     expect(delays).toEqual([2147483647]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it('rejects when a stream that cannot reconnect fails mid-read', async () => {
+    const createEventStream = load();
+    const fetchMock = vi.fn<typeof globalThis.fetch>();
+    const failure = new TypeError('network error');
+    const encoder = new TextEncoder();
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulls++ === 0) {
+          controller.enqueue(encoder.encode('data: {"turn":1}\n\n'));
+        } else {
+          controller.error(failure);
+        }
+      },
+    });
+    const stream = createEventStream(
+      new Response(body, {
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+      fetchMock,
+      '/s',
+      { method: 'POST' },
+      { retryDelay: 0 },
+    );
+    const events: unknown[] = [];
+    await expect(
+      (async () => {
+        for await (const event of stream) events.push(event);
+      })(),
+    ).rejects.toBe(failure);
+    expect(events).toEqual([{ turn: 1 }]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
