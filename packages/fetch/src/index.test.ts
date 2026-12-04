@@ -2775,3 +2775,332 @@ describe('generateRequestFunction — formatType path values', () => {
     expect(implementation).toContain('`/pets/${toIso(bornAt)}`');
   });
 });
+
+describe('generateRequestFunction — event-stream responses (#3868)', () => {
+  const eventStreamVerbOptions = (
+    overrides: Parameters<typeof makeVerbOptions>[0] = {},
+  ): GeneratorVerbOptions =>
+    makeVerbOptions({
+      response: {
+        definition: { success: 'Pet', errors: '' },
+        imports: [],
+        contentTypes: ['text/event-stream'],
+        types: {
+          success: [
+            successType({
+              key: '200',
+              value: 'Pet',
+              contentType: 'text/event-stream',
+            }),
+          ],
+          errors: [],
+        },
+        schemas: [],
+        isBlob: false,
+      },
+      ...overrides,
+    });
+
+  it('hands the Response to sse() instead of parsing a body', () => {
+    const implementation = generateImplementation(
+      eventStreamVerbOptions(),
+      makeOptions(makeContext()),
+    );
+
+    expect(implementation).toContain('return sse(res, connectSse)');
+    expect(implementation).toContain('const decodeSse =');
+    expect(implementation).not.toContain('JSON.parse(body)');
+  });
+
+  it('types the response as an async iterable of the success schema', () => {
+    const implementation = generateImplementation(
+      eventStreamVerbOptions(),
+      makeOptions(makeContext()),
+    );
+
+    expect(implementation).toContain('): Promise<AsyncIterable<Pet>> =>');
+    expect(implementation).not.toContain('listPetsResponse');
+  });
+
+  it('declares the stream on the response envelope when it is returned', () => {
+    const verbOptions = eventStreamVerbOptions();
+    verbOptions.override.fetch.includeHttpResponseReturnType = true;
+
+    const implementation = generateImplementation(
+      verbOptions,
+      makeOptions(makeContext()),
+    );
+
+    expect(implementation).toContain('stream: AsyncIterable<Pet>');
+    expect(implementation).toContain(
+      'return { status: res.status, stream: sse(res, connectSse), headers:',
+    );
+    expect(implementation).toContain('): Promise<listPetsResponse> =>');
+  });
+
+  it('asks the server for the event-stream media type', () => {
+    const implementation = generateImplementation(
+      eventStreamVerbOptions(),
+      makeOptions(makeContext()),
+    );
+
+    expect(implementation).toContain("Accept: 'text/event-stream'");
+  });
+
+  it('skips the response parse of an event stream', () => {
+    const verbOptions = eventStreamVerbOptions({
+      response: {
+        definition: { success: 'Pets', errors: '' },
+        imports: [{ name: 'Pets', schemaName: 'Pets', values: true }],
+        contentTypes: ['text/event-stream'],
+        types: {
+          success: [
+            successType({
+              key: '200',
+              value: 'Pets',
+              isRef: true,
+              contentType: 'text/event-stream',
+            }),
+          ],
+          errors: [],
+        },
+        schemas: [],
+        isBlob: false,
+      },
+      override: {
+        fetch: {
+          includeHttpResponseReturnType: false,
+          forceSuccessResponse: false,
+          runtimeValidation: { enabled: true, strategy: 'throw' },
+        },
+      },
+    });
+    const options = makeOptions(
+      makeContext([], false, {
+        path: './model',
+        type: 'zod',
+        splitByTags: false,
+      }),
+    );
+
+    expect(
+      getFetchResponseValidationImports(verbOptions, options),
+    ).toBeUndefined();
+    expect(generateImplementation(verbOptions, options)).not.toContain(
+      'Pets.parse(',
+    );
+  });
+
+  it('keeps the plain fetch path when a mutator issues the request', () => {
+    const verbOptions = eventStreamVerbOptions({
+      override: {
+        fetch: {
+          includeHttpResponseReturnType: true,
+          forceSuccessResponse: false,
+          runtimeValidation: { enabled: false, strategy: 'throw' },
+        },
+      },
+    });
+    verbOptions.mutator = {
+      name: 'customFetch',
+      path: './mutator.ts',
+      default: false,
+      hasErrorType: false,
+      errorTypeName: '',
+      hasSecondArg: true,
+      hasThirdArg: false,
+      isHook: false,
+    };
+
+    const implementation = generateImplementation(
+      verbOptions,
+      makeOptions(makeContext()),
+    );
+
+    expect(implementation).not.toContain('sse(res)');
+    expect(implementation).toContain('data: Pet');
+  });
+
+  it('yields every parsed event even when a chunk splits an event', async () => {
+    const implementation = generateImplementation(
+      eventStreamVerbOptions(),
+      makeOptions(makeContext()),
+    );
+    // A fresh stream per call: each Response owns its body.
+    const makeBody = () => {
+      const encoder = new TextEncoder();
+      return new ReadableStream<Uint8Array>({
+        start(controller) {
+          // The second event's block is split across two chunks on purpose.
+          controller.enqueue(
+            encoder.encode('event: message\ndata: {"id":1}\n\ndata: {"id":2'),
+          );
+          controller.enqueue(encoder.encode('}\n\n'));
+          controller.enqueue(
+            encoder.encode(': keep-alive\n\ndata: "plain"\n\n'),
+          );
+          controller.close();
+        },
+      });
+    };
+    let call = 0;
+    // The second call answers with a bodyless response, which ends the
+    // reconnect loop instead of letting it spin for the rest of the test.
+    const fetch = vi.fn(() =>
+      Promise.resolve(
+        call++ === 0
+          ? new Response(makeBody(), {
+              headers: { 'content-type': 'text/event-stream' },
+            })
+          : new Response(null),
+      ),
+    );
+    const outputText = toCommonJsScript(implementation);
+    const listPets = runInNewContext(`${outputText}; listPets`, {
+      exports: {},
+      fetch,
+      Headers,
+      TextDecoder,
+      setTimeout,
+      clearTimeout,
+    }) as () => Promise<AsyncIterable<unknown>>;
+
+    const events: unknown[] = [];
+    for await (const event of await listPets()) {
+      events.push(event);
+    }
+
+    expect(events).toEqual([{ id: 1 }, { id: 2 }, 'plain']);
+  });
+
+  // setTimeout is replaced by a recording stub so the reconnect pacing is
+  // observable instead of something the test has to sleep for.
+  const recordingTimers = () => {
+    const delays: number[] = [];
+    return {
+      delays,
+      setTimeout: (fn: () => void, ms?: number) => {
+        delays.push(ms ?? 0);
+        queueMicrotask(fn);
+        return delays.length;
+      },
+      clearTimeout: () => undefined,
+    };
+  };
+
+  it('reconnects after the stream ends and sends Last-Event-ID', async () => {
+    const verbOptions = eventStreamVerbOptions();
+    verbOptions.override.fetch.sse = { initialRetryMs: 1 };
+
+    const implementation = generateImplementation(
+      verbOptions,
+      makeOptions(makeContext()),
+    );
+
+    const encoder = new TextEncoder();
+    const body = (payload: string) =>
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(payload));
+          controller.close();
+        },
+      });
+    const responses = [
+      new Response(body('id: 42\ndata: "one"\n\n'), {
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+      new Response(body('data: "two"\n\n'), {
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+      // A bodyless response ends the reconnect loop.
+      new Response(null, { status: 200 }),
+    ];
+    const seenHeaders: Array<Record<string, string> | undefined> = [];
+    let call = 0;
+    const fetch = vi.fn((...args: [string, RequestInit?]) => {
+      seenHeaders.push(args[1]?.headers as Record<string, string> | undefined);
+      return Promise.resolve(responses[call++] ?? new Response(null));
+    });
+    const timers = recordingTimers();
+    const outputText = toCommonJsScript(implementation);
+    const listPets = runInNewContext(`${outputText}; listPets`, {
+      exports: {},
+      fetch,
+      Headers,
+      TextDecoder,
+      ...timers,
+    }) as () => Promise<AsyncIterable<unknown>>;
+
+    const events: unknown[] = [];
+    for await (const event of await listPets()) {
+      events.push(event);
+    }
+
+    expect(events).toEqual(['one', 'two']);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(seenHeaders[1]).toMatchObject({ 'Last-Event-ID': '42' });
+    // The first connection carried events, so it reconnects at once.
+    expect(timers.delays).toEqual([1, 1]);
+  });
+
+  it('backs off only for a connection that carried nothing', async () => {
+    const verbOptions = eventStreamVerbOptions();
+    verbOptions.override.fetch.sse = { initialRetryMs: 10, maxRetryMs: 100 };
+
+    const implementation = generateImplementation(
+      verbOptions,
+      makeOptions(makeContext()),
+    );
+
+    const encoder = new TextEncoder();
+    const body = (payload: string) =>
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(payload));
+          controller.close();
+        },
+      });
+    const responses = [
+      new Response(body(''), {
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+      new Response(body('data: "alive"\n\n'), {
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+      new Response(null, { status: 200 }),
+    ];
+    let call = 0;
+    const fetch = vi.fn(() =>
+      Promise.resolve(responses[call++] ?? new Response(null)),
+    );
+    const timers = recordingTimers();
+    const outputText = toCommonJsScript(implementation);
+    const listPets = runInNewContext(`${outputText}; listPets`, {
+      exports: {},
+      fetch,
+      Headers,
+      TextDecoder,
+      ...timers,
+    }) as () => Promise<AsyncIterable<unknown>>;
+
+    for await (const event of await listPets()) {
+      expect(event).toBe('alive');
+    }
+
+    // Double the delay for the silent connection, then reset after a live one.
+    expect(timers.delays).toEqual([20, 10]);
+  });
+
+  it('exposes the reconnect timing as generated configuration', () => {
+    const verbOptions = eventStreamVerbOptions();
+    verbOptions.override.fetch.sse = { initialRetryMs: 250, maxRetryMs: 5000 };
+
+    const implementation = generateImplementation(
+      verbOptions,
+      makeOptions(makeContext()),
+    );
+
+    expect(implementation).toContain('initialRetryMs: 250');
+    expect(implementation).toContain('maxRetryMs: 5000');
+  });
+});

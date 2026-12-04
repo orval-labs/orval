@@ -49,6 +49,162 @@ export const GET_HEADERS_HELPER = `  const getHeaders = (...sources: (RequestIni
   };
 `;
 
+/**
+ * Helpers emitted into generated clients that stream a `text/event-stream`
+ * response. `sse` decodes the wire format, parses every event's `data`
+ * payload as JSON (a non-JSON payload falls back to the raw string) and
+ * hands the events back as an async iterable.
+ */
+export const SSE_HELPER = `  type SSEEvent = { event: string; data: string; id?: string; retry?: number };
+  const decodeSse = (chunk: string): SSEEvent[] =>
+    chunk
+      .split(/\\r?\\n\\r?\\n/)
+      .filter((block) => block.trim().length > 0)
+      .map((block) => {
+        let event = 'message';
+        let id: string | undefined;
+        let retry: number | undefined;
+        const dataLines: string[] = [];
+        for (const line of block.split(/\\r?\\n/)) {
+          if (!line || line.startsWith(':')) continue;
+          const separator = line.indexOf(':');
+          const field = separator === -1 ? line : line.slice(0, separator);
+          let value = separator === -1 ? '' : line.slice(separator + 1);
+          if (value.startsWith(' ')) value = value.slice(1);
+          if (field === 'data') dataLines.push(value);
+          else if (field === 'event') event = value;
+          else if (field === 'id') id = value;
+          else if (field === 'retry') retry = Number(value);
+        }
+        return {
+          event,
+          data: dataLines.join('\\n'),
+          ...(id !== undefined ? { id } : {}),
+          ...(retry !== undefined ? { retry } : {}),
+        };
+      });
+  const sse = <T>(
+    res: Response,
+    connect?: (lastEventId: string) => Promise<Response>,
+    opts: {
+      signal?: AbortSignal | null;
+      initialRetryMs?: number;
+      maxRetryMs?: number;
+    } = {},
+  ): AsyncIterable<T> => {
+    const signal = opts.signal;
+    const maxRetryMs = Math.max(opts.maxRetryMs ?? 30000, 0);
+    const initialRetryMs = Math.min(opts.initialRetryMs ?? 1000, maxRetryMs);
+    // A retry field from the server wins over the local backoff and outlives
+    // individual connections, as it does in the EventSource algorithm.
+    let serverRetryMs: number | undefined;
+    let retryMs = initialRetryMs;
+    const decoder = new globalThis.TextDecoder();
+    const parseValue = (value: string): unknown => {
+      try {
+        return JSON.parse(value);
+      } catch {
+        return value;
+      }
+    };
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => {
+        if (signal?.aborted) {
+          resolve();
+          return;
+        }
+        let timer: ReturnType<typeof setTimeout>;
+        const stop = () => {
+          globalThis.clearTimeout(timer);
+          resolve();
+        };
+        timer = globalThis.setTimeout(() => {
+          signal?.removeEventListener('abort', stop);
+          resolve();
+        }, ms);
+        signal?.addEventListener('abort', stop, { once: true });
+      });
+    return {
+      [Symbol.asyncIterator]: async function* () {
+        let current: Response | null = res;
+        let lastEventId = '';
+        while (current && !signal?.aborted) {
+          const reader = current.body?.getReader();
+          if (!reader) return;
+          let buffer = '';
+          let eventsSeen = 0;
+          try {
+            for (;;) {
+              let chunk: ReadableStreamReadResult<Uint8Array> | undefined;
+              try {
+                chunk = await reader.read();
+              } catch {
+                // A dropped connection is a reason to reconnect, not to fail:
+                // only an abort ends the stream.
+                if (signal?.aborted) return;
+              }
+              if (!chunk) break;
+              if (chunk.value) buffer += decoder.decode(chunk.value, { stream: true });
+              if (chunk.done) {
+                buffer += decoder.decode();
+                for (const ev of decodeSse(buffer)) {
+                  eventsSeen += 1;
+                  if (ev.id !== undefined) lastEventId = ev.id;
+                  if (ev.retry !== undefined && Number.isFinite(ev.retry)) {
+                    serverRetryMs = Math.min(Math.max(ev.retry, 0), maxRetryMs);
+                  }
+                  if (ev.data !== '') yield parseValue(ev.data) as T;
+                }
+                break;
+              }
+              // Only whole blocks are decoded here: the splitter also returns
+              // the trailing partial block, and yielding it early would emit a
+              // broken payload (and emit it again once the rest arrives).
+              const boundary = /\\r?\\n\\r?\\n/g;
+              let consumed = 0;
+              while (boundary.exec(buffer) !== null) {
+                consumed = boundary.lastIndex;
+              }
+              if (consumed > 0) {
+                const events = decodeSse(buffer.slice(0, consumed));
+                buffer = buffer.slice(consumed);
+                for (const ev of events) {
+                  eventsSeen += 1;
+                  if (ev.id !== undefined) lastEventId = ev.id;
+                  if (ev.retry !== undefined && Number.isFinite(ev.retry)) {
+                    serverRetryMs = Math.min(Math.max(ev.retry, 0), maxRetryMs);
+                  }
+                  if (ev.data !== '') yield parseValue(ev.data) as T;
+                }
+              }
+            }
+          } finally {
+            reader.cancel().catch(() => undefined);
+          }
+          if (!connect || signal?.aborted) return;
+          // A connection that carried nothing is the one worth backing off from.
+          retryMs = eventsSeen > 0 ? initialRetryMs : Math.min(retryMs * 2, maxRetryMs);
+          await wait(serverRetryMs ?? retryMs);
+          if (signal?.aborted) return;
+          let next: Response;
+          try {
+            next = await connect(lastEventId);
+          } catch (error) {
+            if (signal?.aborted) return;
+            throw error;
+          }
+          if (!next.ok) {
+            throw new globalThis.Error(
+              'SSE reconnect failed with status ' + next.status,
+            );
+          }
+          current = next;
+        }
+      },
+    };
+  };
+`;
+
 // A union of more than eight codes is split into private aliases of eight,
 // which a formatter keeps on one line each instead of one line per code.
 const STATUS_CODES_PER_LINE = 8;

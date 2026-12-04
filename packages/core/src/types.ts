@@ -2215,6 +2215,16 @@ export interface NormalizedFetchOptions {
   forceSuccessResponse: boolean;
   includeHttpErrorResponse?: boolean;
   serializeResponseHeaders: boolean;
+  /**
+   * Server-Sent Events tuning. Reconnect timing is a deployment decision, so it
+   * lives here rather than being hard-coded in every generated operation.
+   */
+  sse?: {
+    /** Delay before the first reconnect. @default 1000 */
+    initialRetryMs?: number;
+    /** Upper bound for the delay between reconnects. @default 30000 */
+    maxRetryMs?: number;
+  };
   jsonReviver?: Mutator;
   runtimeValidation: NormalizedRuntimeValidation;
   useRuntimeFetcher: boolean;
@@ -2258,6 +2268,16 @@ export interface FetchOptions {
    * @default false
    */
   serializeResponseHeaders?: boolean;
+  /**
+   * Server-Sent Events tuning. Reconnect timing is a deployment decision, so it
+   * lives here rather than being hard-coded in every generated operation.
+   */
+  sse?: {
+    /** Delay before the first reconnect. @default 1000 */
+    initialRetryMs?: number;
+    /** Upper bound for the delay between reconnects. @default 30000 */
+    maxRetryMs?: number;
+  };
   jsonReviver?: Mutator;
   runtimeValidation?: RuntimeValidation;
   useRuntimeFetcher?: boolean;

@@ -78,6 +78,7 @@ import {
   getNoContentSuccessStatuses,
   getParseTimeContentTypes,
   getResponseDateDeserializer,
+  isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
   parsesJsonBody,
@@ -86,7 +87,7 @@ import {
   validatesSuccessBody,
   wrapSchemaWithDateDeserializer,
 } from './response-helpers';
-import { GET_HEADERS_HELPER } from './runtime';
+import { GET_HEADERS_HELPER, SSE_HELPER } from './runtime';
 import {
   generateFetchExtraFiles,
   generateSharedClient,
@@ -442,6 +443,13 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     ? undefined
     : getMixedBinaryJsonCondition({ override, response });
   const isBlob = response.isBlob || blobJsonCondition !== undefined;
+  // ponytail: a custom mutator receives the Response and must stream it
+  // itself, so the built-in sse() path only covers the fetch client.
+  const sseContentTypes = response.types.success
+    .map(({ contentType }) => contentType)
+    .filter((contentType) => contentType !== '');
+  const isEventStreamSuccess =
+    !mutator && sseContentTypes.some(isContentTypeEventStream);
 
   const isDatesTransformEnabled = getIsDatesTransformEnabled(override, context);
   const dateDeserializer = getResponseDateDeserializer(
@@ -555,7 +563,8 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     getSchemaLibrary(context.output) !== undefined &&
     !isPrimitiveType &&
     hasSchema &&
-    !isNdJson;
+    !isNdJson &&
+    !isEventStreamSuccess;
   // The generated parse returns the schema's zod output type, so the declared
   // response type must reference the `XOutput` alias. A custom mutator issues
   // the request itself — the generated parse never runs there — so its
@@ -629,7 +638,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
         name,
         success: isSuccessEntry,
         value: `export type ${name} = {
-  ${readonly}${isContentTypeNdJson(r.contentType) ? `stream: TypedResponse<${dataType}>` : `data: ${dataType}`}
+  ${readonly}${isContentTypeNdJson(r.contentType) ? `stream: TypedResponse<${dataType}>` : isContentTypeEventStream(r.contentType) && !mutator ? `stream: AsyncIterable<${dataType}>` : `data: ${dataType}`}
   ${readonly}status: ${
     r.key === 'default'
       ? uniqueNonDefaultStatuses.length > 0
@@ -713,7 +722,11 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
         ? (responseArraySchema?.outputTypeRef ??
           getSchemaOutputTypeRef(responseType))
         : responseTypeName;
-  const returnType = mutator?.inferred ? innerType : `Promise<${innerType}>`;
+  const returnType = mutator?.inferred
+    ? innerType
+    : isEventStreamSuccess && !override.fetch.includeHttpResponseReturnType
+      ? `Promise<AsyncIterable<${innerType}>>`
+      : `Promise<${innerType}>`;
 
   const fetchMethodOption = `method: '${verb.toUpperCase()}'`;
   const overrideHeaders =
@@ -728,6 +741,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? [`'Content-Type': '${jsStringLiteralEscape(body.contentType)}'`]
       : []),
     ...(isNdJson && response.contentTypes.length === 1
+      ? [`Accept: '${jsStringLiteralEscape(response.contentTypes[0])}'`]
+      : []),
+    ...(isEventStreamSuccess && response.contentTypes.length === 1
       ? [`Accept: '${jsStringLiteralEscape(response.contentTypes[0])}'`]
       : []),
   ];
@@ -763,11 +779,25 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     : 'getHeaders(';
   const inlineHeadersHelper =
     usesHeadersHelper && !hoistHeadersHelper ? GET_HEADERS_HELPER : '';
+  // sse() always rides along inside the verb that calls it: hoisting it to the
+  // shared helpers would need another reference marker for one rare verb.
+  const inlineSseHelper = isEventStreamSuccess ? SSE_HELPER : '';
   const fetchHeadersOption = usesHeadersHelper
     ? `headers: ${headersCall}${headerSources.join(', ')}${isRequestOptions ? ', options?.headers' : ''})`
     : headerSources.length > 0
       ? `headers: ${headerSources[0]}`
       : '';
+  // A reconnect has to resend the last id the server gave us, so the SSE request
+  // adds one conditional header the plain request never emits.
+  const sseHeadersOption = (lastEventIdVar: string) => {
+    const lastEventIdHeader = `(${lastEventIdVar} ? { 'Last-Event-ID': ${lastEventIdVar} } : {})`;
+    if (usesHeadersHelper) {
+      return `headers: ${headersCall}${[...headerSources, lastEventIdHeader].join(', ')}${isRequestOptions ? ', options?.headers' : ''})`;
+    }
+    return headerSources.length > 0
+      ? `headers: { ...${headerSources.join(', ...')}, ...${lastEventIdHeader} }`
+      : `headers: ${lastEventIdHeader}`;
+  };
   const requestBodyParams = generateBodyOptions(
     requestSerializer
       ? {
@@ -852,14 +882,20 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     /^[$\w]+$/.test(requestBodyParams) &&
     !requestSerializer &&
     !includeZodSchema;
-  const getFetchRequestInit = ({ withSchema = false } = {}) => {
+  const getFetchRequestInit = ({
+    withSchema = false,
+    lastEventIdVar = '',
+  } = {}) => {
     const fetchSchemaOption =
       withSchema && includeZodSchema ? `schema: ${mutatorSchemaRef}` : '';
+    const fetchHeaders = lastEventIdVar
+      ? sseHeadersOption(lastEventIdVar)
+      : fetchHeadersOption;
 
     const requestProperties = canShareJsonRequestOptions
       ? `${FETCH_JSON_OPTIONS_REFERENCE}${verb.toUpperCase()}:${requestBodyParams}\0`
-      : `${fetchMethodOption}${fetchHeadersOption ? ',' : ''}
-    ${fetchHeadersOption}${fetchBodyOption ? ',' : ''}
+      : `${fetchMethodOption}${fetchHeaders ? ',' : ''}
+    ${fetchHeaders}${fetchBodyOption ? ',' : ''}
     ${fetchBodyOption}${fetchSchemaOption ? `,\n    ${fetchSchemaOption}` : ''}`;
 
     return `{${globalFetchOptions ? '\n' : ''}      ${globalFetchOptions}
@@ -890,17 +926,36 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   }
   `
     : '';
-  const getFetchFnOptions = ({ withSchema = false } = {}) => {
+  const getFetchFnOptions = ({
+    withSchema = false,
+    lastEventIdVar = '',
+  } = {}) => {
     const requestInit = isOptionalFormBody
       ? withSchema && includeZodSchema
         ? `{ ...${requestInitName}, schema: ${mutatorSchemaRef} }`
         : requestInitName
-      : getFetchRequestInit({ withSchema });
+      : getFetchRequestInit({ withSchema, lastEventIdVar });
     return `${getUrlFnName}(${getUrlFnProperties}),
   ${requestInit}
 `;
   };
   const fetchFnOptions = getFetchFnOptions();
+  const sseFetchFnOptions = getFetchFnOptions({
+    lastEventIdVar: 'lastEventId',
+  });
+  // Tuning a stream's reconnect is an operation-level concern, so the knobs
+  // ride on the helper call instead of being shared by every operation.
+  const sseHelperOptions = [
+    isRequestOptions || isSignalOnlyOptions ? 'signal: options?.signal' : '',
+    ...(override.fetch.sse?.initialRetryMs !== undefined
+      ? [`initialRetryMs: ${override.fetch.sse.initialRetryMs}`]
+      : []),
+    ...(override.fetch.sse?.maxRetryMs !== undefined
+      ? [`maxRetryMs: ${override.fetch.sse.maxRetryMs}`]
+      : []),
+  ]
+    .filter(Boolean)
+    .join(', ');
   const errorResponses = getMutatorErrorResponses(
     { response, override, mutator, operationName },
     context,
@@ -1026,9 +1081,19 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : `return stream`
   }
   `
-    : isBlob
-      ? blobFetchResponseImplementation
-      : `const res = await ${fetchFnCall}(${fetchFnOptions})
+    : isEventStreamSuccess
+      ? `  const connectSse = (lastEventId: string) => ${fetchFnCall}(${sseFetchFnOptions});
+  const res = await connectSse('');
+  ${override.fetch.forceSuccessResponse ? throwOnErrorImplementation : ''}
+  ${
+    override.fetch.includeHttpResponseReturnType
+      ? `return { status: res.status, stream: sse(res, connectSse${sseHelperOptions ? `, { ${sseHelperOptions} }` : ''}), headers: ${responseHeadersValue('res')} } as ${fetchResponseType}`
+      : `return sse(res, connectSse${sseHelperOptions ? `, { ${sseHelperOptions} }` : ''})`
+  }
+  `
+      : isBlob
+        ? blobFetchResponseImplementation
+        : `const res = await ${fetchFnCall}(${fetchFnOptions})
 
   ${hasMixedSuccessContentTypes || (isValidateResponse && successAlwaysJson) ? `const contentType = (res.headers.get('content-type') ?? '').toLowerCase();` : ''}
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
@@ -1119,7 +1184,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const exportKeyword = isFactoryMode ? 'const' : 'export const';
   let fetchImplementation = `${exportKeyword} ${operationName} = ${!mutator?.inferred || asyncInferredMutator ? 'async ' : ''}(${args})${mutator?.inferred ? '' : `: ${returnType}`} => {
   ${bodyForm ? `  ${bodyForm}` : ''}
-  ${inlineHeadersHelper}${requestInitImplementation}${fetchImplementationBody}}
+  ${inlineHeadersHelper}${inlineSseHelper}${requestInitImplementation}${fetchImplementationBody}}
   `;
   if (mutator?.isHook) {
     fetchImplementation = `${exportKeyword} use${pascal(operationName)}Hook = ${mutator.inferred ? '() => {' : `(): (${args}) => ${returnType} => {`}
@@ -1235,6 +1300,14 @@ export const getFetchResponseValidationImports = (
   // stays type-only and no Output alias is needed.
   const isNdJsonResponse = response.contentTypes.some(isContentTypeNdJson);
   if (isNdJsonResponse) return undefined;
+
+  // Event-stream responses are consumed by sse() and never run the generated
+  // parse, so their schema import stays type-only and no Output alias is
+  // needed — the same reasoning as the ndjson skip above.
+  const isEventStreamResponse = response.contentTypes.some(
+    isContentTypeEventStream,
+  );
+  if (isEventStreamResponse) return undefined;
 
   // A custom mutator issues the request itself, so the generated parse never
   // runs there: the schema is referenced — and so has to be a value import —

@@ -30,6 +30,9 @@ export const isContentTypeNdJson = (contentType: string) => {
 export const isContentTypeJson = (contentType: string) =>
   contentType.toLowerCase().includes('json');
 
+export const isContentTypeEventStream = (contentType: string) =>
+  contentType.toLowerCase().includes('text/event-stream');
+
 export const getNoContentSuccessStatuses = (
   response: GeneratorVerbOptions['response'],
 ): number[] =>
@@ -248,6 +251,11 @@ export const getResponseDateDeserializer = (
   // ndjson is excluded explicitly: its media type contains `json`, which the
   // core deserializer's content-type check accepts.
   const isNdJson = response.contentTypes.some(isContentTypeNdJson);
+  // An event-stream response is consumed by sse(), which never runs the
+  // deserializer — generating it anyway would leave an unreferenced const.
+  const isEventStreamSuccess = response.types.success.some((t) =>
+    isContentTypeEventStream(t.contentType),
+  );
   // An inferred mutator's return type is unknown to orval — it may not even be
   // a promise — so its response cannot be converted. Skipping the deserializer
   // entirely (rather than generating it and simply never wiring it up) keeps
@@ -255,6 +263,7 @@ export const getResponseDateDeserializer = (
   // rejects. The request serializer still applies regardless.
   return getIsDatesTransformEnabled(override, context) &&
     !isNdJson &&
+    !isEventStreamSuccess &&
     !mutator?.inferred
     ? generateResponseDateDeserializer({ operationName, response, context })
     : undefined;
