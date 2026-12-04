@@ -1901,5 +1901,169 @@ ${client.implementation}`;
       }
       expect(events).toEqual([{ turn: 5 }]);
     });
+
+    it('discards an uncommitted id: when a connection drops before dispatch', async () => {
+      const seenHeaders: Array<string | null> = [];
+      const fetchMock = vi
+        .fn<typeof globalThis.fetch>()
+        .mockImplementationOnce(async (_url, init) => {
+          seenHeaders.push(new Headers(init?.headers).get('Last-Event-ID'));
+          return createChunkedSseResponse([
+            'id: A\ndata: {"turn":1}\n\nid: B\n',
+          ]);
+        })
+        .mockImplementationOnce(async (_url, init) => {
+          seenHeaders.push(new Headers(init?.headers).get('Last-Event-ID'));
+          return createChunkedSseResponse(['data: {"turn":2}\n\n']);
+        })
+        .mockImplementationOnce(async (_url, init) => {
+          seenHeaders.push(new Headers(init?.headers).get('Last-Event-ID'));
+          return new Response(null, { status: 204 });
+        });
+
+      const mod = loadRuntimeClient(style, makeVerbOptions(), fetchMock) as {
+        getGameState: (
+          id: string,
+          options?: RequestInit & { retryDelay?: number },
+        ) => Promise<{ stream: AsyncIterable<{ turn: number }> }>;
+      };
+      const { stream } = await mod.getGameState('g1', { retryDelay: 0 });
+      const events: { turn: number }[] = [];
+      for await (const ev of stream) {
+        events.push(ev);
+      }
+      expect(events).toEqual([{ turn: 1 }, { turn: 2 }]);
+      expect(seenHeaders).toEqual([null, 'A', 'A']);
+    });
+
+    it('prefers SSE over NDJSON when an error response declares application/x-ndjson', async () => {
+      const verbWithNdjsonError = makeVerbOptions({
+        response: {
+          imports: [{ name: 'GameState' }, { name: 'ErrorResponse' }],
+          definition: { success: 'GameState', errors: 'ErrorResponse' },
+          isBlob: false,
+          types: {
+            success: [sseSuccessType()],
+            errors: [jsonErrorType({ contentType: 'application/x-ndjson' })],
+          },
+          contentTypes: ['text/event-stream', 'application/x-ndjson'],
+        },
+      });
+      const fetchMock = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+          createChunkedSseResponse(['data: {"turn":7}\n\n']),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      const mod = loadRuntimeClient(style, verbWithNdjsonError, fetchMock) as {
+        getGameState: (
+          id: string,
+          options?: RequestInit & { retryDelay?: number },
+        ) => Promise<{
+          status: number;
+          stream: AsyncIterable<{ turn: number }>;
+        }>;
+      };
+      const res = await mod.getGameState('g1', { retryDelay: 0 });
+      expect(res.status).toBe(200);
+      const events: { turn: number }[] = [];
+      for await (const ev of res.stream) {
+        events.push(ev);
+      }
+      expect(events).toEqual([{ turn: 7 }]);
+    });
+
+    it('emits AsyncIterable<T1 | T2> in bare mode for multiple SSE success statuses', async () => {
+      const verbMultiBare = makeVerbOptions({
+        override: {
+          fetch: {
+            includeHttpResponseReturnType: false,
+            forceSuccessResponse: false,
+            runtimeValidation: { enabled: false, strategy: 'throw' },
+          },
+        },
+        response: {
+          imports: [{ name: 'GameState' }, { name: 'ErrorResponse' }],
+          definition: {
+            success: 'GameState | ErrorResponse',
+            errors: '',
+          },
+          isBlob: false,
+          types: {
+            success: [
+              sseSuccessType({ key: '200', value: 'GameState' }),
+              sseSuccessType({ key: '201', value: 'ErrorResponse' }),
+            ],
+            errors: [],
+          },
+          contentTypes: ['text/event-stream'],
+        },
+      });
+      const context = makeContext(style);
+      const files: Record<string, string> = {};
+      if (style === 'inline') {
+        const source = assembleInlineModule(verbMultiBare, context);
+        expect(source).toContain('AsyncIterable<GameState | ErrorResponse>');
+        files['/proj/src/api/endpoints.ts'] = source;
+      } else {
+        const client = generateSharedClient(
+          verbMultiBare,
+          makeOptions(context, verbMultiBare),
+        );
+        expect(client.implementation).toContain(
+          'AsyncIterable<GameState | ErrorResponse>',
+        );
+        const imports = client.imports
+          .filter((imp) => imp.importPath)
+          .map(
+            ({ name, values, importPath }) =>
+              `import ${values ? '' : 'type '}{ ${name} } from '${importPath}';`,
+          )
+          .join('\n');
+        const extraFiles = await generateFetchExtraFiles(
+          { getGameState: verbMultiBare },
+          context.output,
+          context,
+        );
+        for (const { path, content } of extraFiles) {
+          files[path] = content;
+        }
+        files['/proj/src/api/endpoints.ts'] = `${imports}
+export type GameState = { turn: number };
+export type ErrorResponse = { message: string };
+${client.implementation}`;
+      }
+      const diagnostics = typeCheckFiles(files, [
+        'lib.es2022.d.ts',
+        'lib.dom.d.ts',
+        'lib.dom.iterable.d.ts',
+      ]);
+      expect(diagnostics).toEqual([]);
+    });
   },
 );
+
+describe('OpenAPI 3.2 itemSchema precedence for text/event-stream', () => {
+  it('prefers itemSchema over schema when both are declared on text/event-stream', () => {
+    const context = makeContext('inline');
+    const types = getResReqTypes(
+      [
+        [
+          '200',
+          {
+            description: 'OK',
+            content: {
+              'text/event-stream': {
+                schema: { type: 'array', items: { type: 'string' } },
+                itemSchema: { $ref: '#/components/schemas/GameState' },
+              } as never,
+            },
+          },
+        ],
+      ],
+      'getGameState',
+      context,
+    );
+    expect(types[0]?.value).toBe('GameState');
+  });
+});

@@ -291,27 +291,40 @@ const getResponseTypes = (
   );
   const isNdJson = response.contentTypes.some(isContentTypeNdJson);
   if (!override.fetch.includeHttpResponseReturnType) {
-    const sseResultTypes = isEventStream
-      ? [
-          ...new Set(
-            response.types.success.map(({ contentType, value }) =>
-              isContentTypeEventStream(contentType)
-                ? `AsyncIterable<${value || 'unknown'}>`
-                : value || 'unknown',
-            ),
-          ),
-        ]
-      : [];
+    const sseBareResultType = (() => {
+      if (!isEventStream) return '';
+      const streamItemTypes = [
+        ...new Set(
+          response.types.success
+            .filter(({ contentType }) => isContentTypeEventStream(contentType))
+            .map(({ value }) => value || 'unknown'),
+        ),
+      ];
+      const nonStreamTypes = [
+        ...new Set(
+          response.types.success
+            .filter(({ contentType }) => !isContentTypeEventStream(contentType))
+            .map(({ value }) => value || 'unknown'),
+        ),
+      ];
+      const parts = [
+        ...(streamItemTypes.length > 0
+          ? [`AsyncIterable<${streamItemTypes.join(' | ')}>`]
+          : []),
+        ...nonStreamTypes,
+      ];
+      return parts.length > 0
+        ? parts.join(' | ')
+        : `AsyncIterable<${response.definition.success || 'unknown'}>`;
+    })();
     return {
       declarations: '',
       resultType:
         outputTypeRef ??
-        (isNdJson
-          ? 'Response'
-          : isEventStream
-            ? sseResultTypes.length > 0
-              ? sseResultTypes.join(' | ')
-              : `AsyncIterable<${response.definition.success || 'unknown'}>`
+        (isEventStream
+          ? sseBareResultType
+          : isNdJson
+            ? 'Response'
             : response.definition.success),
     };
   }
@@ -390,8 +403,8 @@ const getResponseType = (
   { response }: GeneratorVerbOptions,
   isEventStream = false,
 ): string | undefined => {
-  if (response.contentTypes.some(isContentTypeNdJson)) return 'stream';
   if (isEventStream) return 'sse';
+  if (response.contentTypes.some(isContentTypeNdJson)) return 'stream';
   if (response.isBlob) return 'blob';
   if (response.definition.success === 'void') return 'void';
 
@@ -642,7 +655,7 @@ export const generateSharedRequestFunction = (
       : undefined;
   const sseNoContentMatch =
     responseType === 'sse'
-      ? getSseNoContentMatch(response, context)
+      ? getSseNoContentMatch(response, context, override)
       : { statuses: [], fallback2xx: false, sseStatuses: [] };
   const noContentStatuses =
     responseType === 'sse'

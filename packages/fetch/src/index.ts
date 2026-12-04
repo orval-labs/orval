@@ -534,25 +534,38 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const hasMixedErrorContentTypes = errorHasJson && errorHasNonJson;
   const errorAlwaysJson =
     errorContentTypes.length === 0 || (errorHasJson && !errorHasNonJson);
-  const sseResultTypes = isEventStream
-    ? [
-        ...new Set(
-          response.types.success.map(({ contentType, value }) =>
-            isContentTypeEventStream(contentType)
-              ? `AsyncIterable<${value || 'unknown'}>`
-              : value || 'unknown',
-          ),
-        ),
-      ]
-    : [];
+  const sseBareResultType = (() => {
+    if (!isEventStream) return '';
+    const streamItemTypes = [
+      ...new Set(
+        response.types.success
+          .filter(({ contentType }) => isContentTypeEventStream(contentType))
+          .map(({ value }) => value || 'unknown'),
+      ),
+    ];
+    const nonStreamTypes = [
+      ...new Set(
+        response.types.success
+          .filter(({ contentType }) => !isContentTypeEventStream(contentType))
+          .map(({ value }) => value || 'unknown'),
+      ),
+    ];
+    const parts = [
+      ...(streamItemTypes.length > 0
+        ? [`AsyncIterable<${streamItemTypes.join(' | ')}>`]
+        : []),
+      ...nonStreamTypes,
+    ];
+    return parts.length > 0
+      ? parts.join(' | ')
+      : `AsyncIterable<${response.definition.success || 'unknown'}>`;
+  })();
   const responseTypeName = fetchResponseTypeName(
     override.fetch.includeHttpResponseReturnType,
-    isNdJson
-      ? 'Response'
-      : isEventStream
-        ? sseResultTypes.length > 0
-          ? sseResultTypes.join(' | ')
-          : `AsyncIterable<${response.definition.success || 'unknown'}>`
+    isEventStream
+      ? sseBareResultType
+      : isNdJson
+        ? 'Response'
         : response.definition.success,
     typeName,
   );
@@ -826,11 +839,20 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     : 'getHeaders(';
   const inlineHeadersHelper =
     usesHeadersHelper && !hoistHeadersHelper ? GET_HEADERS_HELPER : '';
-  const sseCall = hoistHeadersHelper
-    ? FETCH_SSE_REFERENCE
-    : 'createEventStream';
+  const localSseHelperName = getUniqueName(
+    'createEventStream',
+    sseReservedNames,
+  );
+  const sseCall = hoistHeadersHelper ? FETCH_SSE_REFERENCE : localSseHelperName;
   const inlineSseHelper =
-    isEventStream && !hoistHeadersHelper ? SSE_STREAM_HELPER : '';
+    isEventStream && !hoistHeadersHelper
+      ? localSseHelperName === 'createEventStream'
+        ? SSE_STREAM_HELPER
+        : SSE_STREAM_HELPER.replace(
+            'const createEventStream =',
+            `const ${localSseHelperName} =`,
+          )
+      : '';
   const fetchHeadersOption = usesHeadersHelper
     ? `headers: ${headersCall}${headerSources.join(', ')}${isRequestOptions ? `, ${sseOptionsVar}?.headers` : ''})`
     : headerSources.length > 0
@@ -1100,13 +1122,13 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? sseEventTypes.join(' | ')
       : response.definition.success || 'unknown';
   const sseNoContentMatch = isEventStream
-    ? getSseNoContentMatch(response, context)
+    ? getSseNoContentMatch(response, context, override)
     : { statuses: [], fallback2xx: false, sseStatuses: [] };
   const sseRequestInitDecl = isOptionalFormBody
     ? ''
     : `const ${requestInitName}: globalThis.RequestInit = ${getFetchRequestInit()};\n  `;
   const sseErrorBodyDecodeBlock = `const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
-    const errorMediaType = (res.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+    const errorMediaType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
     const isJsonError = errorMediaType === 'application/json' || errorMediaType.endsWith('+json');
     let errorData: unknown = {};
     if (errorBody) {
@@ -1170,8 +1192,10 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : `return ${sseStreamName};`
   }
 `;
-  const fetchResponseImplementation = isNdJson
-    ? `  const stream = await ${fetchFnCall}(${fetchFnOptions});
+  const fetchResponseImplementation = isEventStream
+    ? sseFetchResponseImplementation
+    : isNdJson
+      ? `  const stream = await ${fetchFnCall}(${fetchFnOptions});
   ${override.fetch.forceSuccessResponse ? throwOnErrorImplementation : ''}
   ${
     override.fetch.includeHttpResponseReturnType
@@ -1179,8 +1203,6 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : `return stream`
   }
   `
-    : isEventStream
-      ? sseFetchResponseImplementation
       : isBlob
         ? blobFetchResponseImplementation
         : `const res = await ${fetchFnCall}(${fetchFnOptions})

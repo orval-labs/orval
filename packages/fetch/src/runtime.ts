@@ -187,10 +187,12 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
           continue;
         }
 
-        const mediaType = (res.headers.get('content-type') ?? '')
-          .split(';', 1)[0]
-          .trim()
-          .toLowerCase();
+        const mediaType =
+          res.headers
+            .get('content-type')
+            ?.split(';', 1)[0]
+            ?.trim()
+            .toLowerCase() ?? '';
         if (mediaType !== 'text/event-stream') {
           cancelBody(res);
           return;
@@ -213,6 +215,8 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
           continue;
         }
 
+        lastEventIdBuffer = lastEventId;
+        hasServerEventIdBuffer = hasServerEventId;
         const reader = body.getReader();
         const decoder = new g.TextDecoder();
         let lineParts: string[] = [];
@@ -299,7 +303,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
                   lineParts.length === 0
                     ? ''
                     : lineParts.length === 1
-                      ? lineParts[0]
+                      ? (lineParts[0] ?? '')
                       : lineParts.join('');
                 lineParts = [];
                 if (code === 13) {
@@ -720,10 +724,12 @@ const decodeSseErrorBody = async (
 ): Promise<unknown> => {
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
   if (!body) return {};
-  const mediaType = (res.headers.get('content-type') ?? '')
-    .split(';', 1)[0]
-    .trim()
-    .toLowerCase();
+  const mediaType =
+    res.headers
+      .get('content-type')
+      ?.split(';', 1)[0]
+      ?.trim()
+      .toLowerCase() ?? '';
   if (mediaType === 'application/json' || mediaType.endsWith('+json')) {
     try {
       return JSON.parse(body, reviver);

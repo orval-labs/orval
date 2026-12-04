@@ -142,6 +142,7 @@ export interface SseNoContentMatch {
 export const getSseNoContentMatch = (
   response: GeneratorVerbOptions['response'],
   context?: ContextSpec,
+  override?: GeneratorVerbOptions['override'],
 ): SseNoContentMatch => {
   const statuses = new Set<number>();
   const sseStatuses = new Set<number>();
@@ -179,11 +180,18 @@ export const getSseNoContentMatch = (
         } else if (/^2\d{2}$/.test(key)) {
           statuses.add(Number(key));
         }
-      } else if (
-        /^2\d{2}$/.test(key) &&
-        contentTypes.every((ct) => isContentTypeEventStream(ct))
-      ) {
-        sseStatuses.add(Number(key));
+      } else {
+        const filtered = filterByContentType(
+          contentTypes.map((contentType) => ({ contentType })),
+          override?.contentType,
+        ).map(({ contentType }) => contentType);
+        if (
+          /^2\d{2}$/.test(key) &&
+          filtered.length > 0 &&
+          filtered.every((ct) => isContentTypeEventStream(ct))
+        ) {
+          sseStatuses.add(Number(key));
+        }
       }
     }
 

@@ -97,17 +97,23 @@ const getMediaTypeSchema = (
   mediaType: OpenApiMediaTypeObject,
   contentType: string,
 ): OpenApiSchemaObject | OpenApiReferenceObject | undefined => {
+  if (isEventStreamMediaType(contentType)) {
+    const withItemSchema = mediaType as OpenApiMediaTypeObject & {
+      itemSchema?: OpenApiSchemaObject | OpenApiReferenceObject;
+    };
+    if (
+      withItemSchema.itemSchema !== undefined &&
+      // oxlint-disable-next-line typescript/no-unnecessary-condition
+      withItemSchema.itemSchema !== null
+    ) {
+      return withItemSchema.itemSchema;
+    }
+  }
   // oxlint-disable-next-line typescript/no-unnecessary-condition
   if (mediaType.schema !== undefined && mediaType.schema !== null) {
     return mediaType.schema;
   }
-  if (!isEventStreamMediaType(contentType)) {
-    return undefined;
-  }
-  const withItemSchema = mediaType as OpenApiMediaTypeObject & {
-    itemSchema?: OpenApiSchemaObject | OpenApiReferenceObject;
-  };
-  return withItemSchema.itemSchema ?? undefined;
+  return undefined;
 };
 
 function getResReqContentTypes({
