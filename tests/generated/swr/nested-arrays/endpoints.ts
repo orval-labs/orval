@@ -60,7 +60,7 @@ export type PostApiSampleMutationResult = NonNullable<
 /**
  * @summary sample
  */
-export const usePostApiSample = <TError = Promise<unknown>>(options?: {
+export const usePostApiSample = <TError = unknown>(options?: {
   swr?: SWRMutationConfiguration<
     Awaited<ReturnType<typeof postApiSample>>,
     TError,

@@ -117,7 +117,7 @@ export type ListPetsArrayInfiniteQueryResult = NonNullable<
 /**
  * @summary List all pets as direct array
  */
-export const useListPetsArrayInfinite = <TError = Promise<unknown>>(
+export const useListPetsArrayInfinite = <TError = unknown>(
   params?: ListPetsArrayParams,
   options?: {
     swr?: SWRInfiniteConfiguration<
@@ -157,7 +157,7 @@ export type ListPetsArrayQueryResult = NonNullable<
 /**
  * @summary List all pets as direct array
  */
-export const useListPetsArray = <TError = Promise<unknown>>(
+export const useListPetsArray = <TError = unknown>(
   params?: ListPetsArrayParams,
   options?: {
     swr?: SWRConfiguration<
@@ -283,7 +283,7 @@ export type ListPetsWrappedInfiniteQueryResult = NonNullable<
 /**
  * @summary List all pets wrapped in data property
  */
-export const useListPetsWrappedInfinite = <TError = Promise<unknown>>(
+export const useListPetsWrappedInfinite = <TError = unknown>(
   params?: ListPetsWrappedParams,
   options?: {
     swr?: SWRInfiniteConfiguration<
@@ -323,7 +323,7 @@ export type ListPetsWrappedQueryResult = NonNullable<
 /**
  * @summary List all pets wrapped in data property
  */
-export const useListPetsWrapped = <TError = Promise<unknown>>(
+export const useListPetsWrapped = <TError = unknown>(
   params?: ListPetsWrappedParams,
   options?: {
     swr?: SWRConfiguration<
@@ -430,7 +430,7 @@ export type GetPetSingleInfiniteQueryResult = NonNullable<
 /**
  * @summary Get a single pet object
  */
-export const useGetPetSingleInfinite = <TError = Promise<unknown>>(options?: {
+export const useGetPetSingleInfinite = <TError = unknown>(options?: {
   swr?: SWRInfiniteConfiguration<
     Awaited<ReturnType<typeof getPetSingle>>,
     TError
@@ -464,7 +464,7 @@ export type GetPetSingleQueryResult = NonNullable<
 /**
  * @summary Get a single pet object
  */
-export const useGetPetSingle = <TError = Promise<unknown>>(options?: {
+export const useGetPetSingle = <TError = unknown>(options?: {
   swr?: SWRConfiguration<Awaited<ReturnType<typeof getPetSingle>>, TError> & {
     swrKey?: Key;
     enabled?: boolean;

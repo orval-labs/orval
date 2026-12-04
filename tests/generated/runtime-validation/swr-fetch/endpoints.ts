@@ -59,7 +59,7 @@ export type ListItemsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listItems>>
 >;
 
-export const useListItems = <TError = Promise<unknown>>(options?: {
+export const useListItems = <TError = unknown>(options?: {
   swr?: SWRConfiguration<Awaited<ReturnType<typeof listItems>>, TError> & {
     swrKey?: Key;
     enabled?: boolean;
@@ -132,7 +132,7 @@ export type ListNamedItemsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listNamedItems>>
 >;
 
-export const useListNamedItems = <TError = Promise<unknown>>(options?: {
+export const useListNamedItems = <TError = unknown>(options?: {
   swr?: SWRConfiguration<Awaited<ReturnType<typeof listNamedItems>>, TError> & {
     swrKey?: Key;
     enabled?: boolean;
@@ -196,7 +196,7 @@ export type ListStringsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listStrings>>
 >;
 
-export const useListStrings = <TError = Promise<unknown>>(options?: {
+export const useListStrings = <TError = unknown>(options?: {
   swr?: SWRConfiguration<Awaited<ReturnType<typeof listStrings>>, TError> & {
     swrKey?: Key;
     enabled?: boolean;
@@ -265,7 +265,7 @@ export type GetItemQueryResult = NonNullable<
   Awaited<ReturnType<typeof getItem>>
 >;
 
-export const useGetItem = <TError = Promise<unknown>>(options?: {
+export const useGetItem = <TError = unknown>(options?: {
   swr?: SWRConfiguration<Awaited<ReturnType<typeof getItem>>, TError> & {
     swrKey?: Key;
     enabled?: boolean;
@@ -344,7 +344,7 @@ export type ListMultiContentQueryResult = NonNullable<
   Awaited<ReturnType<typeof listMultiContent>>
 >;
 
-export const useListMultiContent = <TError = Promise<unknown>>(options?: {
+export const useListMultiContent = <TError = unknown>(options?: {
   swr?: SWRConfiguration<
     Awaited<ReturnType<typeof listMultiContent>>,
     TError

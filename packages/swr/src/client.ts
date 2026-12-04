@@ -198,11 +198,10 @@ export const getSwrErrorType = (
     return mutator.hasErrorType
       ? `ErrorType<${response.definition.errors || 'unknown'}>`
       : response.definition.errors || 'unknown';
+  } else if (httpClient === OutputHttpClient.AXIOS) {
+    return `AxiosError<${response.definition.errors || 'unknown'}>`;
   } else {
-    const errorType =
-      httpClient === OutputHttpClient.AXIOS ? 'AxiosError' : 'Promise';
-
-    return `${errorType}<${response.definition.errors || 'unknown'}>`;
+    return response.definition.errors || 'unknown';
   }
 };
 
