@@ -24,7 +24,8 @@ import {
 } from './scalar';
 
 /**
- * Return the name of every `{param}` in an OpenAPI path, in spec spelling.
+ * Return the distinct `{param}` names in an OpenAPI path, in order of first
+ * occurrence and in spec spelling.
  *
  * Uses the same tokenizer as the route generators ({@link parseRoutePath}), so
  * a placeholder is reported here if and only if it becomes an interpolation in
@@ -40,9 +41,13 @@ import {
  * @param path an OpenAPI path, not a generated route
  */
 export function getParamsInPath(path: string): string[] {
-  return parseRoutePath(path)
-    .filter((token) => token.kind === 'param')
-    .map((token) => token.name);
+  return [
+    ...new Set(
+      parseRoutePath(path)
+        .filter((token) => token.kind === 'param')
+        .map((token) => token.name),
+    ),
+  ];
 }
 
 interface GetParamsOptions {
