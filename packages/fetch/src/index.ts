@@ -154,14 +154,14 @@ export const getFetchDependencies: ClientDependenciesBuilder = (
   override,
 ) => [getFetchZodDependency(override)];
 
-// Text bodies, and string bodies of any other non-JSON media type (such as
-// application/xml), are sent as they are instead of as a JSON string literal
-const isRawRequestBody = ({ contentType, definition }: GetterBody) => {
+// A JSON body is encoded, a text/plain or string body is sent as it is, and a
+// body of another media type with a named schema (which may be a string, such
+// as an XML payload, or an object) is encoded only when it isn't a string
+const getRequestBodyEncoding = ({ contentType, definition }: GetterBody) => {
   const mediaType = contentType.split(';')[0].trim().toLowerCase();
-  return (
-    mediaType.startsWith('text/') ||
-    (!!mediaType && !mediaType.includes('json') && definition === 'string')
-  );
+  if (!mediaType || mediaType.includes('json')) return 'json';
+  if (mediaType === 'text/plain' || definition === 'string') return 'raw';
+  return 'stringOrJson';
 };
 
 const getRequestOptionsType = (mutator?: GeneratorMutator) => {
@@ -879,13 +879,15 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     isFormData,
     isFormUrlEncoded,
   );
-  const shouldStringifyBody =
-    !isFormBody && !body.isBlob && !isRawRequestBody(body);
+  const bodyEncoding =
+    isFormBody || body.isBlob ? 'raw' : getRequestBodyEncoding(body);
   const fetchBodyOption =
     requestBodyParams && !isOptionalFormBody
-      ? shouldStringifyBody
+      ? bodyEncoding === 'json'
         ? `body: JSON.stringify(${requestBodyParams})`
-        : `body: ${requestBodyParams}`
+        : bodyEncoding === 'stringOrJson'
+          ? `body: typeof ${requestBodyParams} === 'string' ? ${requestBodyParams} : JSON.stringify(${requestBodyParams})`
+          : `body: ${requestBodyParams}`
       : '';
   const schemaValueRef =
     responseArraySchema?.schemaRef ?? getSchemaValueRef(responseType);
@@ -947,7 +949,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     !globalFetchOptions &&
     headerSources.length === 1 &&
     headerSources[0] === JSON_REQUEST_HEADERS &&
-    shouldStringifyBody &&
+    bodyEncoding === 'json' &&
     requestBodyParams &&
     /^[$\w]+$/.test(requestBodyParams) &&
     !requestSerializer &&

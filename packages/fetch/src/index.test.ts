@@ -1547,7 +1547,6 @@ describe('generateRequestFunction — non-JSON request bodies', () => {
     ['text/plain;charset=utf-8', 'string'],
     ['application/xml', 'string'],
     ['application/yaml', 'string'],
-    ['text/xml', 'SubmitDataBody'],
   ])(
     'sends a %s body with a %s schema unencoded',
     (contentType, definition) => {
@@ -1562,12 +1561,22 @@ describe('generateRequestFunction — non-JSON request bodies', () => {
   it.each([
     ['application/json', 'string'],
     ['application/vnd.api+json', 'string'],
-    ['application/xml', 'SubmitDataBody'],
+    ['text/json', 'string'],
   ])(
     'still encodes a %s body with a %s schema as JSON',
     (contentType, definition) => {
       expect(generate(contentType, definition)).toContain(
         'body: JSON.stringify(submitDataBody)',
+      );
+    },
+  );
+
+  // A named schema can be a string, such as an XML payload, or an object
+  it.each(['application/xml', 'text/xml'])(
+    'encodes a %s body with a named schema only when it is not a string',
+    (contentType) => {
+      expect(generate(contentType, 'SubmitDataBody')).toContain(
+        "body: typeof submitDataBody === 'string' ? submitDataBody : JSON.stringify(submitDataBody)",
       );
     },
   );
