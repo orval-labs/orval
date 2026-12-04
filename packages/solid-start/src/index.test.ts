@@ -1180,6 +1180,70 @@ describe('generateSolidStart — form bodies', () => {
     );
   });
 
+  it.each([
+    ['application/octet-stream', 'Blob', true],
+    ['text/plain', 'string', false],
+    ['text/csv;charset=utf-8', 'string', false],
+    ['application/xml', 'string', false],
+  ])(
+    'sends a %s body as it is with its own Content-Type',
+    async (contentType, definition, isBlob) => {
+      const implementation = await generateCreatePet({
+        contentType,
+        definition,
+        isBlob,
+      });
+
+      expect(implementation).toContain('body: createPetBody');
+      expect(implementation).toContain(
+        `headers: { 'Content-Type': '${contentType}' }`,
+      );
+      expect(implementation).not.toContain('JSON.stringify');
+    },
+  );
+
+  it('defaults to the Content-Type of a raw body when header params are present', async () => {
+    const implementation = await generateCreatePet(
+      {
+        contentType: 'application/octet-stream',
+        definition: 'Blob',
+        isBlob: true,
+      },
+      { headers: headerParams },
+    );
+
+    expect(implementation).toContain(
+      "{ 'Content-Type': 'application/octet-stream', ...requestHeaders }",
+    );
+  });
+
+  // A named schema can be a string, such as an XML payload, or an object
+  it.each(['application/xml', 'text/plain'])(
+    'encodes a %s body with a named schema only when it is not a string',
+    async (contentType) => {
+      const implementation = await generateCreatePet({ contentType });
+
+      expect(implementation).toContain(
+        "body: typeof createPetBody === 'string' ? createPetBody : JSON.stringify(createPetBody)",
+      );
+      expect(implementation).toContain(
+        `headers: { 'Content-Type': '${contentType}' }`,
+      );
+    },
+  );
+
+  it('encodes a string body of a JSON text media type as JSON', async () => {
+    const implementation = await generateCreatePet({
+      contentType: 'text/json',
+      definition: 'string',
+    });
+
+    expect(implementation).toContain('body: JSON.stringify(createPetBody)');
+    expect(implementation).toContain(
+      "headers: { 'Content-Type': 'application/json' }",
+    );
+  });
+
   const urlEncodedBody = {
     contentType: 'application/x-www-form-urlencoded',
     formUrlEncoded: 'const formUrlEncoded = new URLSearchParams();\n',
