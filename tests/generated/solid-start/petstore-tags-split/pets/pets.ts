@@ -60,10 +60,10 @@ export const PetsApi = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    const body = [204, 205, 304].includes(response.status)
+    const responseBody = [204, 205, 304].includes(response.status)
       ? null
       : await response.text();
-    return (body ? JSON.parse(body) : undefined) as Pets;
+    return (responseBody ? JSON.parse(responseBody) : undefined) as Pets;
   }, 'listPets'),
   /**
    * @summary Create a pet
@@ -95,10 +95,10 @@ export const PetsApi = {
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
-      const body = [204, 205, 304].includes(response.status)
+      const responseBody = [204, 205, 304].includes(response.status)
         ? null
         : await response.text();
-      return (body ? JSON.parse(body) : undefined) as Pet;
+      return (responseBody ? JSON.parse(responseBody) : undefined) as Pet;
     },
     'createPets',
   ),
@@ -114,10 +114,10 @@ export const PetsApi = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    const body = [204, 205, 304].includes(response.status)
+    const responseBody = [204, 205, 304].includes(response.status)
       ? null
       : await response.text();
-    return (body ? JSON.parse(body) : undefined) as Pet;
+    return (responseBody ? JSON.parse(responseBody) : undefined) as Pet;
   }, 'showPetById'),
   /**
    * @summary Deletes a specific pet
@@ -131,10 +131,10 @@ export const PetsApi = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    const body = [204, 205, 304].includes(response.status)
+    const responseBody = [204, 205, 304].includes(response.status)
       ? null
       : await response.text();
-    return (body ? JSON.parse(body) : undefined) as void;
+    return (responseBody ? JSON.parse(responseBody) : undefined) as void;
   }, 'deletePetById'),
   /**
    * @summary combinate nullable and $ref
@@ -148,9 +148,9 @@ export const PetsApi = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    const body = [204, 205, 304].includes(response.status)
+    const responseBody = [204, 205, 304].includes(response.status)
       ? null
       : await response.text();
-    return (body ? JSON.parse(body) : undefined) as PetWithTag;
+    return (responseBody ? JSON.parse(responseBody) : undefined) as PetWithTag;
   }, 'showPetWithOwner'),
 };

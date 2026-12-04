@@ -36,9 +36,9 @@ export const Health = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    const body = [204, 205, 304].includes(response.status)
+    const responseBody = [204, 205, 304].includes(response.status)
       ? null
       : await response.text();
-    return (body ? body : undefined) as string;
+    return (responseBody ? responseBody : undefined) as string;
   }, 'healthCheck'),
 };

@@ -42,9 +42,9 @@ export const TypedHeaderParameters = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    const body = [204, 205, 304].includes(response.status)
+    const responseBody = [204, 205, 304].includes(response.status)
       ? null
       : await response.text();
-    return (body ? JSON.parse(body) : undefined) as void;
+    return (responseBody ? JSON.parse(responseBody) : undefined) as void;
   }, 'listItems'),
 };

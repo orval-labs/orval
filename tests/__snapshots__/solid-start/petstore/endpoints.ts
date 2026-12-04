@@ -62,10 +62,10 @@ export const SwaggerPetstore = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    const body = [204, 205, 304].includes(response.status)
+    const responseBody = [204, 205, 304].includes(response.status)
       ? null
       : await response.text();
-    return (body ? JSON.parse(body) : undefined) as Pets;
+    return (responseBody ? JSON.parse(responseBody) : undefined) as Pets;
   }, 'listPets'),
 
   /**
@@ -104,10 +104,10 @@ export const SwaggerPetstore = {
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
-      const body = [204, 205, 304].includes(response.status)
+      const responseBody = [204, 205, 304].includes(response.status)
         ? null
         : await response.text();
-      return (body ? JSON.parse(body) : undefined) as Pet;
+      return (responseBody ? JSON.parse(responseBody) : undefined) as Pet;
     },
     'createPets',
   ),
@@ -124,10 +124,10 @@ export const SwaggerPetstore = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    const body = [204, 205, 304].includes(response.status)
+    const responseBody = [204, 205, 304].includes(response.status)
       ? null
       : await response.text();
-    return (body ? JSON.parse(body) : undefined) as Pet;
+    return (responseBody ? JSON.parse(responseBody) : undefined) as Pet;
   }, 'showPetById'),
 
   /**
@@ -142,10 +142,10 @@ export const SwaggerPetstore = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    const body = [204, 205, 304].includes(response.status)
+    const responseBody = [204, 205, 304].includes(response.status)
       ? null
       : await response.text();
-    return (body ? JSON.parse(body) : undefined) as void;
+    return (responseBody ? JSON.parse(responseBody) : undefined) as void;
   }, 'deletePetById'),
 
   /**
@@ -160,10 +160,10 @@ export const SwaggerPetstore = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    const body = [204, 205, 304].includes(response.status)
+    const responseBody = [204, 205, 304].includes(response.status)
       ? null
       : await response.text();
-    return (body ? body : undefined) as string;
+    return (responseBody ? responseBody : undefined) as string;
   }, 'healthCheck'),
 
   /**
@@ -178,9 +178,9 @@ export const SwaggerPetstore = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    const body = [204, 205, 304].includes(response.status)
+    const responseBody = [204, 205, 304].includes(response.status)
       ? null
       : await response.text();
-    return (body ? JSON.parse(body) : undefined) as PetWithTag;
+    return (responseBody ? JSON.parse(responseBody) : undefined) as PetWithTag;
   }, 'showPetWithOwner'),
 };

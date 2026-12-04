@@ -1437,10 +1437,10 @@ describe('generateSolidStart — response body parsing', () => {
     });
 
     expect(implementation).toContain(
-      'const body = [204, 205, 304].includes(response.status) ? null : await response.text();',
+      'const responseBody = [204, 205, 304].includes(response.status) ? null : await response.text();',
     );
     expect(implementation).toContain(
-      'return (body ? JSON.parse(body) : undefined) as Pet[];',
+      'return (responseBody ? JSON.parse(responseBody) : undefined) as Pet[];',
     );
     expect(implementation).not.toContain('response.json()');
   });
@@ -1453,7 +1453,7 @@ describe('generateSolidStart — response body parsing', () => {
     });
 
     expect(implementation).toContain(
-      'return (body ? JSON.parse(body) : undefined) as void;',
+      'return (responseBody ? JSON.parse(responseBody) : undefined) as void;',
     );
   });
 
@@ -1467,7 +1467,7 @@ describe('generateSolidStart — response body parsing', () => {
     });
 
     expect(implementation).toContain(
-      'return (body ? body : undefined) as string;',
+      'return (responseBody ? responseBody : undefined) as string;',
     );
     expect(implementation).not.toContain('JSON.parse');
   });
@@ -1485,7 +1485,7 @@ describe('generateSolidStart — response body parsing', () => {
     });
 
     expect(implementation).toContain(
-      "return (body ? response.headers.get('content-type')?.includes('json') ? JSON.parse(body) : body : undefined) as Pet | string;",
+      "return (responseBody ? response.headers.get('content-type')?.toLowerCase().includes('json') ? JSON.parse(responseBody) : responseBody : undefined) as Pet | string;",
     );
   });
 
@@ -1509,5 +1509,49 @@ describe('generateSolidStart — response body parsing', () => {
       'return response.blob() as Promise<Blob>;',
     );
     expect(implementation).not.toContain('response.text()');
+  });
+
+  it('parses a JSON response when a binary one is also possible', async () => {
+    const implementation = await generate({
+      definition: { success: 'Pet | Blob', errors: '' },
+      contentTypes: ['application/json', 'application/octet-stream'],
+      isBlob: true,
+      types: {
+        success: [
+          { key: '200', value: 'Pet', contentType: 'application/json' },
+          {
+            key: '200',
+            value: 'Blob',
+            contentType: 'application/octet-stream',
+          },
+        ],
+      },
+    });
+
+    expect(implementation).toContain(
+      "if (!response.headers.get('content-type')?.toLowerCase().includes('json')) {",
+    );
+    expect(implementation).toContain(
+      'return (responseBody ? JSON.parse(responseBody) : undefined) as Pet | Blob;',
+    );
+  });
+
+  // `x-codegen-request-body-name: body` names the request body parameter `body`
+  it('does not redeclare a request body parameter named body', async () => {
+    const implementation = await generateImplementation(
+      makeVerbOptions({
+        verb: Verbs.POST,
+        body: {
+          definition: 'Pet',
+          implementation: 'body',
+          contentType: 'application/json',
+          isOptional: false,
+        },
+      }),
+      makeOptions(makeContext()),
+    );
+
+    expect(implementation).toContain('body: JSON.stringify(body)');
+    expect(implementation).not.toContain('const body =');
   });
 });

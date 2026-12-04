@@ -512,15 +512,24 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   const hasOtherContent = successContentTypes.some(
     (type) => !type.includes('json'),
   );
-  const parsedBody = hasOtherContent
-    ? hasJsonContent
-      ? `response.headers.get('content-type')?.includes('json') ? JSON.parse(body) : body`
-      : 'body'
-    : 'JSON.parse(body)';
+  const isJsonResponse = `response.headers.get('content-type')?.toLowerCase().includes('json')`;
+  const parsedBody =
+    hasOtherContent && !response.isBlob
+      ? hasJsonContent
+        ? `${isJsonResponse} ? JSON.parse(responseBody) : responseBody`
+        : 'responseBody'
+      : 'JSON.parse(responseBody)';
+  const readBody = `const responseBody = [204, 205, 304].includes(response.status) ? null : await response.text();
+    return (responseBody ? ${parsedBody} : undefined) as ${dataType};`;
+  // A binary response can also be declared next to a JSON one
   const returnCode = response.isBlob
-    ? `return response.blob() as Promise<${dataType}>;`
-    : `const body = [204, 205, 304].includes(response.status) ? null : await response.text();
-    return (body ? ${parsedBody} : undefined) as ${dataType};`;
+    ? hasJsonContent
+      ? `if (!${isJsonResponse}) {
+      return response.blob() as Promise<${dataType}>;
+    }
+    ${readBody}`
+      : `return response.blob() as Promise<${dataType}>;`
+    : readBody;
 
   return `  ${operationName}: ${functionName}(async (${propsImplementation}) => {${bodyForm}
     ${queryParamsCode}
