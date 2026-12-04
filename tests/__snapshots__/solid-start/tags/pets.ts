@@ -60,7 +60,10 @@ export const PetsApi = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return response.json() as Promise<Pets>;
+    const responseBody = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (responseBody ? JSON.parse(responseBody) : undefined) as Pets;
   }, 'listPets'),
   /**
    * @summary Create a pet
@@ -92,7 +95,10 @@ export const PetsApi = {
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
-      return response.json() as Promise<Pet>;
+      const responseBody = [204, 205, 304].includes(response.status)
+        ? null
+        : await response.text();
+      return (responseBody ? JSON.parse(responseBody) : undefined) as Pet;
     },
     'createPets',
   ),
@@ -108,7 +114,10 @@ export const PetsApi = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return response.json() as Promise<Pet>;
+    const responseBody = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (responseBody ? JSON.parse(responseBody) : undefined) as Pet;
   }, 'showPetById'),
   /**
    * @summary Deletes a specific pet
@@ -122,7 +131,10 @@ export const PetsApi = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return response.json() as Promise<void>;
+    const responseBody = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (responseBody ? JSON.parse(responseBody) : undefined) as void;
   }, 'deletePetById'),
   /**
    * @summary combinate nullable and $ref
@@ -136,6 +148,9 @@ export const PetsApi = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return response.json() as Promise<PetWithTag>;
+    const responseBody = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (responseBody ? JSON.parse(responseBody) : undefined) as PetWithTag;
   }, 'showPetWithOwner'),
 };

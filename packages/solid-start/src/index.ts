@@ -502,6 +502,46 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   const functionName = isGetVerb ? 'query' : 'action';
   const fetchBodyPart = isGetVerb ? '' : bodyCode;
 
+  // An empty body (such as a 204) can't be parsed as JSON, and a text body isn't JSON
+  const successContentTypes = response.types.success
+    .map(({ contentType }) => contentType.toLowerCase())
+    .filter(Boolean);
+  const hasJsonContent = successContentTypes.some((type) =>
+    type.includes('json'),
+  );
+  // With a binary response declared too, only text/* responses are read as text
+  const hasTextContent = successContentTypes.some(
+    (type) =>
+      !type.includes('json') && (!response.isBlob || type.startsWith('text/')),
+  );
+  const responseContentType = `response.headers.get('content-type')?.toLowerCase()`;
+  const isJsonResponse = `${responseContentType}.includes('json')`;
+  const parsedBody = hasTextContent
+    ? hasJsonContent
+      ? `${isJsonResponse} ? JSON.parse(responseBody) : responseBody`
+      : 'responseBody'
+    : 'JSON.parse(responseBody)';
+  const readBody = `const responseBody = [204, 205, 304].includes(response.status) ? null : await response.text();
+    return (responseBody ? ${parsedBody} : undefined) as ${dataType};`;
+  const isTextResponse = [
+    ...(hasJsonContent ? [isJsonResponse] : []),
+    ...(hasTextContent ? [`${responseContentType}.startsWith('text/')`] : []),
+  ].join(' || ');
+  // A binary response can also be declared next to a JSON or text one
+  const returnCode = response.isBlob
+    ? `if ([204, 205, 304].includes(response.status)) {
+      return undefined as ${dataType};
+    }
+    ${
+      isTextResponse
+        ? `if (!(${isTextResponse})) {
+      return response.blob() as Promise<${dataType}>;
+    }
+    ${readBody}`
+        : `return response.blob() as Promise<${dataType}>;`
+    }`
+    : readBody;
+
   return `  ${operationName}: ${functionName}(async (${propsImplementation}) => {${bodyForm}
     ${queryParamsCode}
     ${requestHeadersCode}const response = await fetch(url, {
@@ -511,7 +551,7 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
     if (!response.ok) {
       throw new Error(\`HTTP error! status: \${response.status}\`);
     }
-    return response.json() as Promise<${dataType}>;
+    ${returnCode}
   }, "${operationName}"),
 `;
 };
