@@ -1413,3 +1413,101 @@ describe('formatType form bodies', () => {
     expect(implementation).toContain('body: formData');
   });
 });
+
+describe('generateSolidStart — response body parsing', () => {
+  const generate = (
+    response: NonNullable<
+      Parameters<typeof createTestGeneratorVerbOptions>[0]
+    >['response'],
+  ) =>
+    generateImplementation(
+      makeVerbOptions({ response }),
+      makeOptions(makeContext()),
+    );
+
+  it('reads the body as text so an empty body is not parsed as JSON', async () => {
+    const implementation = await generate({
+      definition: { success: 'Pet[]', errors: '' },
+      contentTypes: ['application/json'],
+      types: {
+        success: [
+          { key: '200', value: 'Pet[]', contentType: 'application/json' },
+        ],
+      },
+    });
+
+    expect(implementation).toContain(
+      'const body = [204, 205, 304].includes(response.status) ? null : await response.text();',
+    );
+    expect(implementation).toContain(
+      'return (body ? JSON.parse(body) : undefined) as Pet[];',
+    );
+    expect(implementation).not.toContain('response.json()');
+  });
+
+  it('returns undefined for a response without content', async () => {
+    const implementation = await generate({
+      definition: { success: 'void', errors: '' },
+      contentTypes: [],
+      types: { success: [{ key: '204', value: 'void', contentType: '' }] },
+    });
+
+    expect(implementation).toContain(
+      'return (body ? JSON.parse(body) : undefined) as void;',
+    );
+  });
+
+  it('returns a text response as it is', async () => {
+    const implementation = await generate({
+      definition: { success: 'string', errors: '' },
+      contentTypes: ['text/plain'],
+      types: {
+        success: [{ key: '200', value: 'string', contentType: 'text/plain' }],
+      },
+    });
+
+    expect(implementation).toContain(
+      'return (body ? body : undefined) as string;',
+    );
+    expect(implementation).not.toContain('JSON.parse');
+  });
+
+  it('parses JSON by the response Content-Type when text is also possible', async () => {
+    const implementation = await generate({
+      definition: { success: 'Pet | string', errors: '' },
+      contentTypes: ['application/json', 'text/plain'],
+      types: {
+        success: [
+          { key: '200', value: 'Pet', contentType: 'application/json' },
+          { key: '200', value: 'string', contentType: 'text/plain' },
+        ],
+      },
+    });
+
+    expect(implementation).toContain(
+      "return (body ? response.headers.get('content-type')?.includes('json') ? JSON.parse(body) : body : undefined) as Pet | string;",
+    );
+  });
+
+  it('returns a binary response as a Blob', async () => {
+    const implementation = await generate({
+      definition: { success: 'Blob', errors: '' },
+      contentTypes: ['application/octet-stream'],
+      isBlob: true,
+      types: {
+        success: [
+          {
+            key: '200',
+            value: 'Blob',
+            contentType: 'application/octet-stream',
+          },
+        ],
+      },
+    });
+
+    expect(implementation).toContain(
+      'return response.blob() as Promise<Blob>;',
+    );
+    expect(implementation).not.toContain('response.text()');
+  });
+});

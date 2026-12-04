@@ -502,6 +502,26 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   const functionName = isGetVerb ? 'query' : 'action';
   const fetchBodyPart = isGetVerb ? '' : bodyCode;
 
+  // An empty body (such as a 204) can't be parsed as JSON, and a text body isn't JSON
+  const successContentTypes = response.types.success
+    .map(({ contentType }) => contentType.toLowerCase())
+    .filter(Boolean);
+  const hasJsonContent = successContentTypes.some((type) =>
+    type.includes('json'),
+  );
+  const hasOtherContent = successContentTypes.some(
+    (type) => !type.includes('json'),
+  );
+  const parsedBody = hasOtherContent
+    ? hasJsonContent
+      ? `response.headers.get('content-type')?.includes('json') ? JSON.parse(body) : body`
+      : 'body'
+    : 'JSON.parse(body)';
+  const returnCode = response.isBlob
+    ? `return response.blob() as Promise<${dataType}>;`
+    : `const body = [204, 205, 304].includes(response.status) ? null : await response.text();
+    return (body ? ${parsedBody} : undefined) as ${dataType};`;
+
   return `  ${operationName}: ${functionName}(async (${propsImplementation}) => {${bodyForm}
     ${queryParamsCode}
     ${requestHeadersCode}const response = await fetch(url, {
@@ -511,7 +531,7 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
     if (!response.ok) {
       throw new Error(\`HTTP error! status: \${response.status}\`);
     }
-    return response.json() as Promise<${dataType}>;
+    ${returnCode}
   }, "${operationName}"),
 `;
 };

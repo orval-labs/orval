@@ -60,7 +60,10 @@ export const SwaggerPetstore = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return response.json() as Promise<Pets>;
+    const body = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (body ? JSON.parse(body) : undefined) as Pets;
   }, 'listPets'),
 
   /**
@@ -93,7 +96,10 @@ export const SwaggerPetstore = {
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
-      return response.json() as Promise<Pet>;
+      const body = [204, 205, 304].includes(response.status)
+        ? null
+        : await response.text();
+      return (body ? JSON.parse(body) : undefined) as Pet;
     },
     'createPets',
   ),
@@ -110,7 +116,10 @@ export const SwaggerPetstore = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return response.json() as Promise<Pet>;
+    const body = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (body ? JSON.parse(body) : undefined) as Pet;
   }, 'showPetById'),
 
   /**
@@ -125,7 +134,10 @@ export const SwaggerPetstore = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return response.json() as Promise<void>;
+    const body = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (body ? JSON.parse(body) : undefined) as void;
   }, 'deletePetById'),
 
   /**
@@ -140,7 +152,10 @@ export const SwaggerPetstore = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return response.json() as Promise<string>;
+    const body = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (body ? body : undefined) as string;
   }, 'healthCheck'),
 
   /**
@@ -155,6 +170,9 @@ export const SwaggerPetstore = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return response.json() as Promise<PetWithTag>;
+    const body = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (body ? JSON.parse(body) : undefined) as PetWithTag;
   }, 'showPetWithOwner'),
 };

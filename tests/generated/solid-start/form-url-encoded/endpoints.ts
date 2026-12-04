@@ -47,7 +47,10 @@ export const SwaggerPetstore = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return response.json() as Promise<Pet>;
+    const body = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (body ? JSON.parse(body) : undefined) as Pet;
   }, 'createPets'),
 
   /**
@@ -70,7 +73,10 @@ export const SwaggerPetstore = {
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
-      return response.json() as Promise<Pet>;
+      const body = [204, 205, 304].includes(response.status)
+        ? null
+        : await response.text();
+      return (body ? JSON.parse(body) : undefined) as Pet;
     },
     'uploadPetContent',
   ),
@@ -95,7 +101,10 @@ export const SwaggerPetstore = {
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
-      return response.json() as Promise<Pet>;
+      const body = [204, 205, 304].includes(response.status)
+        ? null
+        : await response.text();
+      return (body ? JSON.parse(body) : undefined) as Pet;
     },
     'uploadPetContentRef',
   ),
