@@ -916,6 +916,127 @@ describe('generateSpec - Fetch binary and JSON success responses', () => {
 });
 
 describe.each(['inline', 'shared'] as const)(
+  'generateSpec - Fetch referenced JSON and text responses (%s runtime)',
+  (runtimeImplementationStyle) => {
+    it.each([
+      [false, 'json'],
+      [true, 'json'],
+      [false, 'text'],
+      [true, 'text'],
+    ] as const)(
+      'decodes both representations with forceSuccessResponse %s and %s first',
+      async (forceSuccessResponse, firstRepresentation) => {
+        const json = {
+          schema: {
+            type: 'object',
+            properties: { message: { type: 'string' } },
+          },
+        } satisfies OpenApiMediaTypeObject;
+        const text = {
+          schema: { type: 'string' },
+        } satisfies OpenApiMediaTypeObject;
+        const content =
+          firstRepresentation === 'json'
+            ? { 'application/json': json, 'text/plain': text }
+            : { 'text/plain': text, 'application/json': json };
+        const spec: OpenApiDocument = {
+          openapi: '3.1.0',
+          info: { title: 'Reports', version: '1.0.0' },
+          paths: {
+            '/report': {
+              get: {
+                operationId: 'getReport',
+                responses: {
+                  '200': { $ref: '#/components/responses/Report' },
+                  '503': { $ref: '#/components/responses/Unavailable' },
+                },
+              },
+            },
+          },
+          components: {
+            responses: {
+              Report: {
+                description: 'Report',
+                content,
+              },
+              Unavailable: {
+                description: 'Unavailable',
+                content,
+              },
+            },
+          },
+        };
+        const workspace = await createTempWorkspace();
+        try {
+          const options = await normalizeOptions(
+            {
+              input: { target: spec },
+              output: {
+                target: './endpoints.ts',
+                client: 'fetch',
+                override: {
+                  fetch: { runtimeImplementationStyle, forceSuccessResponse },
+                },
+              },
+            },
+            workspace,
+          );
+          await generateSpec(workspace, options);
+          const { getReport } = await dynamicImport<{
+            getReport: () => Promise<{ data: unknown; status: number }>;
+          }>('./endpoints.ts', workspace, false);
+          const report = { message: 'Sales report' };
+          const unavailable = { message: 'Report unavailable' };
+          vi.stubGlobal(
+            'fetch',
+            vi
+              .fn<typeof fetch>()
+              .mockResolvedValueOnce(Response.json(report))
+              .mockResolvedValueOnce(new Response('Sales report'))
+              .mockResolvedValueOnce(
+                Response.json(unavailable, { status: 503 }),
+              )
+              .mockResolvedValueOnce(
+                new Response('Report unavailable', { status: 503 }),
+              ),
+          );
+          await expect(getReport()).resolves.toMatchObject({
+            status: 200,
+            data: report,
+          });
+          await expect(getReport()).resolves.toMatchObject({
+            status: 200,
+            data: 'Sales report',
+          });
+          if (forceSuccessResponse) {
+            await expect(getReport()).rejects.toMatchObject({
+              status: 503,
+              info: unavailable,
+            });
+            await expect(getReport()).rejects.toMatchObject({
+              status: 503,
+              info: 'Report unavailable',
+            });
+          } else {
+            await expect(getReport()).resolves.toMatchObject({
+              status: 503,
+              data: unavailable,
+            });
+            await expect(getReport()).resolves.toMatchObject({
+              status: 503,
+              data: 'Report unavailable',
+            });
+          }
+        } finally {
+          vi.unstubAllGlobals();
+          await rm(workspace, { recursive: true, force: true });
+        }
+      },
+    );
+  },
+);
+
+describe.each(['inline', 'shared'] as const)(
   'generateSpec - Fetch forceSuccessResponse errors (%s runtime)',
   (runtimeImplementationStyle) => {
     const spec: OpenApiDocument = {

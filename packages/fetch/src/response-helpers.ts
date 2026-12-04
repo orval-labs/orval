@@ -42,6 +42,17 @@ export const getNoContentSuccessStatuses = (
 const normalizeMediaType = (contentType: string) =>
   contentType.split(';', 1)[0].trim().toLowerCase();
 
+/** A referenced response uses one type alias for all its representations. */
+export const getResponseContentTypes = (
+  entries: ResReqTypesValue[],
+): string[] =>
+  entries
+    .flatMap(({ contentType, additionalRepresentations }) => [
+      contentType,
+      ...(additionalRepresentations ?? []).map((entry) => entry.contentType),
+    ])
+    .filter(Boolean);
+
 /**
  * Selects JSON responses on operations that also have a binary success.
  * Only statuses with multiple representations need to inspect Content-Type.
@@ -104,15 +115,13 @@ export const getParseTimeContentTypes = ({
   override,
   response,
 }: Pick<GeneratorVerbOptions, 'override' | 'response'>): string[] => {
-  const successContentTypes = response.types.success
-    .map((t) => t.contentType)
-    .filter(Boolean);
-  const errorContentTypes = response.types.errors
-    .map((t) => t.contentType)
-    .filter(Boolean);
+  const successContentTypes = getResponseContentTypes(response.types.success);
   return override.fetch.forceSuccessResponse
     ? successContentTypes
-    : [...successContentTypes, ...errorContentTypes];
+    : [
+        ...successContentTypes,
+        ...getResponseContentTypes(response.types.errors),
+      ];
 };
 
 /**
@@ -133,11 +142,7 @@ export const validatesSuccessBody = (
   verbOptions: Pick<GeneratorVerbOptions, 'override' | 'response'>,
 ): boolean =>
   parsesJsonBody(getParseTimeContentTypes(verbOptions)) &&
-  parsesJsonBody(
-    verbOptions.response.types.success
-      .map((t) => t.contentType)
-      .filter(Boolean),
-  );
+  parsesJsonBody(getResponseContentTypes(verbOptions.response.types.success));
 
 /** Resolves the flag, falling back to the legacy field for older overrides. */
 export const resolveIncludeSchemaInArguments = (

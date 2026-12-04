@@ -58,6 +58,7 @@ import {
   getMutatorErrorResponses,
   getNoContentSuccessStatuses,
   getParseTimeContentTypes,
+  getResponseContentTypes,
   getResponseDateDeserializer,
   isContentTypeJson,
   isContentTypeNdJson,
@@ -360,9 +361,10 @@ const getResponseType = ({
   if (response.isBlob) return 'blob';
   if (response.definition.success === 'void') return 'void';
 
-  const contentTypes = [...response.types.success, ...response.types.errors]
-    .map((type) => type.contentType)
-    .filter(Boolean);
+  const contentTypes = getResponseContentTypes([
+    ...response.types.success,
+    ...response.types.errors,
+  ]);
   const hasJson = contentTypes.some(isContentTypeJson);
   const hasNonJson = contentTypes.some((type) => !isContentTypeJson(type));
   if (hasJson && hasNonJson) return 'auto';
@@ -583,9 +585,7 @@ export const generateSharedRequestFunction = (
   // Inline reads a download's error body as text: JSON-parsed when every
   // declared error type is JSON (or none is declared), by the Content-Type when
   // they are mixed, and raw otherwise.
-  const errorContentTypes = response.types.errors
-    .map(({ contentType }) => contentType)
-    .filter(Boolean);
+  const errorContentTypes = getResponseContentTypes(response.types.errors);
   const errorHasJson = errorContentTypes.some(isContentTypeJson);
   const errorHasNonJson = errorContentTypes.some(
     (contentType) => !isContentTypeJson(contentType),

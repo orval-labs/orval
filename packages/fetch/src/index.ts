@@ -77,6 +77,7 @@ import {
   getMutatorErrorResponses,
   getNoContentSuccessStatuses,
   getParseTimeContentTypes,
+  getResponseContentTypes,
   getResponseDateDeserializer,
   isContentTypeJson,
   isContentTypeNdJson,
@@ -491,9 +492,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   // output would change.
   const parsedBodyBinding = dateDeserializer ? 'let' : 'const';
 
-  const errorContentTypes = response.types.errors
-    .map((t) => t.contentType)
-    .filter(Boolean);
+  const errorContentTypes = getResponseContentTypes(response.types.errors);
 
   // Resolve parsing strategy at generation time based on spec-declared content types.
   // Only emit a runtime Content-Type check when responses have mixed types.
