@@ -90,6 +90,32 @@ interface GetResReqContentTypesOptions {
   generatePrimitiveSchema?: boolean;
 }
 
+const isEventStreamMediaType = (contentType: string) =>
+  contentType.split(';', 1)[0].trim().toLowerCase() === 'text/event-stream';
+
+const getMediaTypeSchema = (
+  mediaType: OpenApiMediaTypeObject,
+  contentType: string,
+): OpenApiSchemaObject | OpenApiReferenceObject | undefined => {
+  if (isEventStreamMediaType(contentType)) {
+    const withItemSchema = mediaType as OpenApiMediaTypeObject & {
+      itemSchema?: OpenApiSchemaObject | OpenApiReferenceObject;
+    };
+    if (
+      withItemSchema.itemSchema !== undefined &&
+      // oxlint-disable-next-line typescript/no-unnecessary-condition
+      withItemSchema.itemSchema !== null
+    ) {
+      return withItemSchema.itemSchema;
+    }
+  }
+  // oxlint-disable-next-line typescript/no-unnecessary-condition
+  if (mediaType.schema !== undefined && mediaType.schema !== null) {
+    return mediaType.schema;
+  }
+  return undefined;
+};
+
 function getResReqContentTypes({
   mediaType,
   propName,
@@ -98,10 +124,10 @@ function getResReqContentTypes({
   contentType,
   generatePrimitiveSchema,
 }: GetResReqContentTypesOptions) {
+  const mediaSchema = getMediaTypeSchema(mediaType, contentType);
   // `false` is a JSON Schema that admits nothing (`never`). Only a missing
   // schema means this media type has no type to emit.
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
-  if (mediaType.schema === undefined || mediaType.schema === null) {
+  if (mediaSchema === undefined) {
     return;
   }
 
@@ -116,7 +142,7 @@ function getResReqContentTypes({
       : undefined;
 
   const resolvedObject = resolveObject({
-    schema: mediaType.schema,
+    schema: mediaSchema,
     propName,
     context,
     formDataContext,
@@ -134,7 +160,7 @@ function getResReqContentTypes({
   if (
     generatePrimitiveSchema &&
     propName &&
-    isPrimitiveResponseSchema(mediaType.schema) &&
+    isPrimitiveResponseSchema(mediaSchema) &&
     resolvedObject.value !== 'Blob'
   ) {
     // Use the normal schema writers, so Zod version/variant, integer checks,
@@ -364,8 +390,9 @@ export function getResReqTypes(
 
             // When schema is a $ref, use schema name for consistent param naming
             let effectivePropName = propName;
-            if (mediaType.schema && !isInlineSchema(mediaType.schema)) {
-              const { imports } = resolveSchemaRef(mediaType.schema, context);
+            const mediaSchema = getMediaTypeSchema(mediaType, contentType);
+            if (mediaSchema && !isInlineSchema(mediaSchema)) {
+              const { imports } = resolveSchemaRef(mediaSchema, context);
               if (imports[0]?.name) {
                 effectivePropName = getOriginalRequestSchemaName(
                   imports[0].name,
@@ -420,6 +447,21 @@ export function getResReqTypes(
                   imports: [],
                   schemas: [],
                   type: 'Blob',
+                  isEnum: false,
+                  key,
+                  isRef: false,
+                  hasReadonlyProps: false,
+                  contentType,
+                };
+              }
+
+              // Preserve schema-less text/event-stream responses so clients can still stream them.
+              if (isEventStreamMediaType(contentType)) {
+                return {
+                  value: 'unknown',
+                  imports: [],
+                  schemas: [],
+                  type: 'unknown',
                   isEnum: false,
                   key,
                   isRef: false,

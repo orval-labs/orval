@@ -57,10 +57,15 @@ import {
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
   getNoContentSuccessStatuses,
+  formatSseDataParseMode,
+  getSseDataParseMode,
+  getSseNoContentMatch,
   getParseTimeContentTypes,
   getResponseDateDeserializer,
+  isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
+  isEventStreamResponse,
   parsesJsonBody,
   passesZodSchemaToMutator,
   validatesSuccessBody,
@@ -139,9 +144,11 @@ export const getSharedRuntimeImports = (
       )
     : runtimePath;
   const hasEnvelope = override.fetch.includeHttpResponseReturnType;
-  const hasStream = response.contentTypes.some(isContentTypeNdJson);
-  const inferredMutator =
-    mutator?.inferred && usesClientConfig(output, mutator);
+  const hasClientMutator = usesClientConfig(output, mutator);
+  const hasNdJsonStream = response.contentTypes.some(isContentTypeNdJson);
+  const hasEventStream =
+    !hasClientMutator && isEventStreamResponse(response, context, override);
+  const inferredMutator = mutator?.inferred && hasClientMutator;
 
   return [
     { name: 'execute', values: true, importPath: executePath },
@@ -156,12 +163,15 @@ export const getSharedRuntimeImports = (
       : []),
     { name: 'serializeQuery', values: true, importPath: runtimePath },
     {
-      name: 'CallOptions',
+      name: hasEventStream ? 'SseCallOptions' : 'CallOptions',
       importPath: inferredMutator ? executePath : runtimePath,
     },
     ...(hasEnvelope ? [{ name: 'ResponseOf', importPath: runtimePath }] : []),
-    ...(hasEnvelope && hasStream
+    ...(hasEnvelope && hasNdJsonStream && !hasEventStream
       ? [{ name: 'Stream', importPath: runtimePath }]
+      : []),
+    ...(hasEnvelope && hasEventStream
+      ? [{ name: 'EventStream', importPath: runtimePath }]
       : []),
   ];
 };
@@ -187,7 +197,8 @@ const getResponseValidation = (
     !getSchemaLibrary(context.output) ||
     (hasClientMutator && !passesZodSchemaToMutator(mutator, context)) ||
     isPrimitiveResponseType(responseType) ||
-    response.contentTypes.some(isContentTypeNdJson)
+    response.contentTypes.some(isContentTypeNdJson) ||
+    (!hasClientMutator && isEventStreamResponse(response, context, override))
   ) {
     return undefined;
   }
@@ -275,37 +286,77 @@ const getResponseTypes = (
   { override, response, typeName }: GeneratorVerbOptions,
   outputTypeRef: string | undefined,
   errorSchemas: readonly ErrorResponseSchema[] = [],
+  isEventStream = false,
 ) => {
   const validatedError = new Map(
     errorSchemas.map(({ status, name }) => [String(status), name]),
   );
   const isNdJson = response.contentTypes.some(isContentTypeNdJson);
   if (!override.fetch.includeHttpResponseReturnType) {
+    const sseBareResultType = (() => {
+      if (!isEventStream) return '';
+      const streamItemTypes = [
+        ...new Set(
+          response.types.success
+            .filter(({ contentType }) => isContentTypeEventStream(contentType))
+            .map(({ value }) => value || 'unknown'),
+        ),
+      ];
+      const nonStreamTypes = [
+        ...new Set(
+          response.types.success
+            .filter(({ contentType }) => !isContentTypeEventStream(contentType))
+            .map(({ value }) => value || 'unknown'),
+        ),
+      ];
+      const parts = [
+        ...(streamItemTypes.length > 0
+          ? [`AsyncIterable<${streamItemTypes.join(' | ')}>`]
+          : []),
+        ...nonStreamTypes,
+      ];
+      return parts.length > 0
+        ? parts.join(' | ')
+        : `AsyncIterable<${response.definition.success || 'unknown'}>`;
+    })();
     return {
       declarations: '',
       resultType:
-        outputTypeRef ?? (isNdJson ? 'Response' : response.definition.success),
+        outputTypeRef ??
+        (isEventStream
+          ? sseBareResultType
+          : isNdJson
+            ? 'Response'
+            : response.definition.success),
     };
   }
 
   const allResponses = [...response.types.success, ...response.types.errors];
   const entries = new Map<string, string[]>();
   for (const { key, value, contentType } of allResponses) {
+    const isSuccessEntry = response.types.success.some(
+      (success) => success.key === key,
+    );
     // A validated body is parsed, so it is typed as the schema's output.
     const isValidated =
       outputTypeRef !== undefined &&
-      response.types.success.some((success) => success.key === key) &&
+      isSuccessEntry &&
       value === response.definition.success &&
       (contentType === '' || isContentTypeJson(contentType));
     const isValidatedError =
       validatedError.get(key) === value && isContentTypeJson(contentType);
-    const dataType = isContentTypeNdJson(contentType)
-      ? `Stream<${value || 'unknown'}>`
-      : isValidated
-        ? outputTypeRef
-        : isValidatedError
-          ? getSchemaOutputTypeRef(value)
-          : value || 'unknown';
+    const dataType =
+      !isEventStream && isContentTypeNdJson(contentType)
+        ? `Stream<${value || 'unknown'}>`
+        : isEventStream &&
+            isSuccessEntry &&
+            isContentTypeEventStream(contentType)
+          ? `EventStream<${value || 'unknown'}>`
+          : isValidated
+            ? outputTypeRef
+            : isValidatedError
+              ? getSchemaOutputTypeRef(value)
+              : value || 'unknown';
     const dataTypes = entries.get(key) ?? [];
     if (!dataTypes.includes(dataType)) dataTypes.push(dataType);
     entries.set(key, dataTypes);
@@ -353,9 +404,11 @@ const getResponseTypes = (
   };
 };
 
-const getResponseType = ({
-  response,
-}: GeneratorVerbOptions): string | undefined => {
+const getResponseType = (
+  { response }: GeneratorVerbOptions,
+  isEventStream = false,
+): string | undefined => {
+  if (isEventStream) return 'sse';
   if (response.contentTypes.some(isContentTypeNdJson)) return 'stream';
   if (response.isBlob) return 'blob';
   if (response.definition.success === 'void') return 'void';
@@ -489,9 +542,16 @@ export const generateSharedRequestFunction = (
 };\n\n`
     : '';
 
-  const hasStream = response.contentTypes.some(isContentTypeNdJson);
-  const accept =
-    hasStream && response.contentTypes.length === 1
+  const hasClientMutator = usesClientConfig(context.output, mutator);
+  const isEventStream =
+    !hasClientMutator && isEventStreamResponse(response, context, override);
+  const isNdJson = response.contentTypes.some(isContentTypeNdJson);
+  const hasStream = isNdJson || isEventStream;
+  const accept = isEventStream
+    ? (response.types.success.find(({ contentType }) =>
+        isContentTypeEventStream(contentType),
+      )?.contentType ?? 'text/event-stream')
+    : isNdJson && response.contentTypes.length === 1
       ? response.contentTypes[0]
       : undefined;
   const blobJsonCondition = hasStream
@@ -499,19 +559,19 @@ export const generateSharedRequestFunction = (
     : getMixedBinaryJsonCondition(verbOptions);
   const responseType = blobJsonCondition
     ? 'blob'
-    : getResponseType(verbOptions);
+    : getResponseType(verbOptions, isEventStream);
 
   // The runtime leaves multipart's Content-Type, boundary included, to the
   // browser, but recognizes only the lowercase spelling.
   const runtimeContentType = isFormDataContentType(body.contentType)
     ? 'multipart/form-data'
     : body.contentType;
-  const hasClientMutator = usesClientConfig(context.output, mutator);
   const validation = getResponseValidation(verbOptions, options);
   const { declarations, resultType } = getResponseTypes(
     verbOptions,
     validation?.outputTypeRef,
     validation?.errorSchemas,
+    isEventStream,
   );
   const successType = response.definition.success;
 
@@ -598,8 +658,23 @@ export const generateSharedRequestFunction = (
           ? 'text'
           : undefined
       : undefined;
+  const sseNoContentMatch =
+    responseType === 'sse'
+      ? getSseNoContentMatch(response, context, override)
+      : { statuses: [], fallback2xx: false, sseStatuses: [] };
+  const sseDataParseMode =
+    responseType === 'sse' ? getSseDataParseMode(response, context) : 'json';
   const noContentStatuses =
-    responseType === 'blob' ? getNoContentSuccessStatuses(response) : [];
+    responseType === 'sse'
+      ? sseNoContentMatch.statuses
+      : responseType === 'blob'
+        ? getNoContentSuccessStatuses(response)
+        : [];
+  const noContentStatusCondition = sseNoContentMatch.fallback2xx
+    ? sseNoContentMatch.sseStatuses.length > 0
+      ? `(status) => status >= 200 && status < 300 && !${JSON.stringify(sseNoContentMatch.sseStatuses)}.includes(status)`
+      : '(status) => status >= 200 && status < 300'
+    : undefined;
   const { includeHttpResponseReturnType, forceSuccessResponse } =
     override.fetch;
   const isFactoryMode = isFetchFactoryMode(context.output);
@@ -633,6 +708,12 @@ export const generateSharedRequestFunction = (
             : []),
           ...(noContentStatuses.length
             ? [`noContentStatuses: ${JSON.stringify(noContentStatuses)}`]
+            : []),
+          ...(noContentStatusCondition
+            ? [`isNoContentStatus: ${noContentStatusCondition}`]
+            : []),
+          ...(sseDataParseMode !== 'json'
+            ? [`sseDataParseMode: ${formatSseDataParseMode(sseDataParseMode)}`]
             : []),
           ...(fetchReviver ? [`reviver: ${fetchReviver.name}`] : []),
           ...(deserializeResponseDates
@@ -675,7 +756,8 @@ export const generateSharedRequestFunction = (
   // An inferred mutator is specialized per operation through the adapter's
   // fetcher argument instead of `execute`'s type argument.
   const inferredMutator = hasClientMutator && !!mutator?.inferred;
-  const fetchImplementation = `${isFactoryMode ? 'const' : 'export const'} ${operationName} = ${inferredMutator && override.fetch.asyncInferredMutator ? 'async ' : ''}(${toObjectString(props, 'implementation')} options?: CallOptions) =>
+  const optionsType = isEventStream ? 'SseCallOptions' : 'CallOptions';
+  const fetchImplementation = `${isFactoryMode ? 'const' : 'export const'} ${operationName} = ${inferredMutator && override.fetch.asyncInferredMutator ? 'async ' : ''}(${toObjectString(props, 'implementation')} options?: ${optionsType}) =>
   execute${inferredMutator ? '' : `<${resultType}>`}({
     ${executeArgs.join(',\n    ')},
   }${inferredMutator ? `, ${getSharedMutatorAlias(context.output)}<${resultType}>` : ''})${mutatorDateTransform};
