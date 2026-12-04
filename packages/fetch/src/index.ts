@@ -77,18 +77,23 @@ import {
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
   getNoContentSuccessStatuses,
+  formatSseDataParseMode,
+  getSseDataParseMode,
+  getSseNoContentMatch,
   getParseTimeContentTypes,
   getResponseContentTypes,
   getResponseDateDeserializer,
+  isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
+  isEventStreamResponse,
   parsesJsonBody,
   passesZodSchemaToMutator,
   resolveIncludeSchemaInArguments,
   validatesSuccessBody,
   wrapSchemaWithDateDeserializer,
 } from './response-helpers';
-import { GET_HEADERS_HELPER } from './runtime';
+import { GET_HEADERS_HELPER, SSE_STREAM_HELPER } from './runtime';
 import {
   generateFetchExtraFiles,
   generateSharedClient,
@@ -97,6 +102,7 @@ import {
 } from './shared-runtime-style';
 
 const FETCH_HEADERS_REFERENCE = '/* orval:fetch-headers */ getHeaders(';
+const FETCH_SSE_REFERENCE = '/* orval:fetch-sse */ createEventStream';
 const JSON_REQUEST_HEADERS = "{ 'Content-Type': 'application/json' }";
 // Carry only the operands of an eligible initializer until its module is
 // assembled. Match a standalone marker line so JSDoc text is left intact.
@@ -440,10 +446,15 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const isNdJson = response.contentTypes.some((contentType) =>
     isContentTypeNdJson(contentType),
   );
-  const blobJsonCondition = isNdJson
-    ? undefined
-    : getMixedBinaryJsonCondition({ override, response });
-  const isBlob = response.isBlob || blobJsonCondition !== undefined;
+  const isEventStream =
+    !mutator && isEventStreamResponse(response, context, override);
+  const blobJsonCondition =
+    isNdJson || isEventStream
+      ? undefined
+      : getMixedBinaryJsonCondition({ override, response });
+  const isBlob = isEventStream
+    ? false
+    : response.isBlob || blobJsonCondition !== undefined;
 
   const isDatesTransformEnabled = getIsDatesTransformEnabled(override, context);
   const dateDeserializer = getResponseDateDeserializer(
@@ -525,9 +536,39 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const hasMixedErrorContentTypes = errorHasJson && errorHasNonJson;
   const errorAlwaysJson =
     errorContentTypes.length === 0 || (errorHasJson && !errorHasNonJson);
+  const sseBareResultType = (() => {
+    if (!isEventStream) return '';
+    const streamItemTypes = [
+      ...new Set(
+        response.types.success
+          .filter(({ contentType }) => isContentTypeEventStream(contentType))
+          .map(({ value }) => value || 'unknown'),
+      ),
+    ];
+    const nonStreamTypes = [
+      ...new Set(
+        response.types.success
+          .filter(({ contentType }) => !isContentTypeEventStream(contentType))
+          .map(({ value }) => value || 'unknown'),
+      ),
+    ];
+    const parts = [
+      ...(streamItemTypes.length > 0
+        ? [`AsyncIterable<${streamItemTypes.join(' | ')}>`]
+        : []),
+      ...nonStreamTypes,
+    ];
+    return parts.length > 0
+      ? parts.join(' | ')
+      : `AsyncIterable<${response.definition.success || 'unknown'}>`;
+  })();
   const responseTypeName = fetchResponseTypeName(
     override.fetch.includeHttpResponseReturnType,
-    isNdJson ? 'Response' : response.definition.success,
+    isEventStream
+      ? sseBareResultType
+      : isNdJson
+        ? 'Response'
+        : response.definition.success,
     typeName,
   );
 
@@ -555,7 +596,8 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     getSchemaLibrary(context.output) !== undefined &&
     !isPrimitiveType &&
     hasSchema &&
-    !isNdJson;
+    !isNdJson &&
+    !isEventStream;
   // The generated parse returns the schema's zod output type, so the declared
   // response type must reference the `XOutput` alias. A custom mutator issues
   // the request itself — the generated parse never runs there — so its
@@ -629,7 +671,15 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
         name,
         success: isSuccessEntry,
         value: `export type ${name} = {
-  ${readonly}${isContentTypeNdJson(r.contentType) ? `stream: TypedResponse<${dataType}>` : `data: ${dataType}`}
+  ${readonly}${
+    !isEventStream && isContentTypeNdJson(r.contentType)
+      ? `stream: TypedResponse<${dataType}>`
+      : isEventStream &&
+          isSuccessEntry &&
+          isContentTypeEventStream(r.contentType)
+        ? `stream: AsyncIterable<${dataType}>`
+        : `data: ${dataType}`
+  }
   ${readonly}status: ${
     r.key === 'default'
       ? uniqueNonDefaultStatuses.length > 0
@@ -699,7 +749,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? ', fetchFn?: typeof globalThis.fetch'
       : '';
   const optionsParam = isRequestOptions
-    ? `options?: ${getRequestOptionsType(mutator)}`
+    ? isEventStream
+      ? 'options?: RequestInit & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean }'
+      : `options?: ${getRequestOptionsType(mutator)}`
     : isSignalOnlyOptions
       ? "options?: Pick<RequestInit, 'signal'>"
       : '';
@@ -729,7 +781,15 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : []),
     ...(isNdJson && response.contentTypes.length === 1
       ? [`Accept: '${jsStringLiteralEscape(response.contentTypes[0])}'`]
-      : []),
+      : isEventStream
+        ? [
+            `Accept: '${jsStringLiteralEscape(
+              response.types.success.find(({ contentType }) =>
+                isContentTypeEventStream(contentType),
+              )?.contentType ?? 'text/event-stream',
+            )}'`,
+          ]
+        : []),
   ];
   const headerSources = [
     ...(defaultHeaders.length > 0 ? [`{ ${defaultHeaders.join(',')} }`] : []),
@@ -755,6 +815,25 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   } else {
     globalFetchOptions = '';
   }
+  const sseReservedNames = new Set(
+    `${args} ${getUrlFnName} ${formData?.name} ${formUrlEncoded?.name} ${fetchReviver?.name} ${dateDeserializer?.name}`.match(
+      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseReconnect|_sseFetchOptions|_sseStream|createEventStream)\d*\b/g,
+    ),
+  );
+  const sseUrlName = getUniqueName('_sseUrl', sseReservedNames);
+  const sseRetryDelayName = getUniqueName('_sseRetryDelay', sseReservedNames);
+  const sseMaxRetryDelayName = getUniqueName(
+    '_sseMaxRetryDelay',
+    sseReservedNames,
+  );
+  const sseReconnectName = getUniqueName('_sseReconnect', sseReservedNames);
+  const sseFetchOptionsName = getUniqueName(
+    '_sseFetchOptions',
+    sseReservedNames,
+  );
+  const sseStreamName = getUniqueName('_sseStream', sseReservedNames);
+  const sseOptionsVar =
+    isEventStream && isRequestOptions ? sseFetchOptionsName : 'options';
   const usesHeadersHelper =
     headerSources.length > 0 &&
     (isRequestOptions || headerSources.length > 1 || Boolean(headers));
@@ -763,8 +842,22 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     : 'getHeaders(';
   const inlineHeadersHelper =
     usesHeadersHelper && !hoistHeadersHelper ? GET_HEADERS_HELPER : '';
+  const localSseHelperName = getUniqueName(
+    'createEventStream',
+    sseReservedNames,
+  );
+  const sseCall = hoistHeadersHelper ? FETCH_SSE_REFERENCE : localSseHelperName;
+  const inlineSseHelper =
+    isEventStream && !hoistHeadersHelper
+      ? localSseHelperName === 'createEventStream'
+        ? SSE_STREAM_HELPER
+        : SSE_STREAM_HELPER.replace(
+            'const createEventStream =',
+            `const ${localSseHelperName} =`,
+          )
+      : '';
   const fetchHeadersOption = usesHeadersHelper
-    ? `headers: ${headersCall}${headerSources.join(', ')}${isRequestOptions ? ', options?.headers' : ''})`
+    ? `headers: ${headersCall}${headerSources.join(', ')}${isRequestOptions ? `, ${sseOptionsVar}?.headers` : ''})`
     : headerSources.length > 0
       ? `headers: ${headerSources[0]}`
       : '';
@@ -840,6 +933,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   // per file. Only mark an initializer that can share a helper in its module.
   const canShareJsonRequestOptions =
     hoistHeadersHelper &&
+    !isEventStream &&
     context.output.client === OutputClient.FETCH &&
     context.output.mode !== OutputMode.TAGS_OPERATIONS &&
     context.output.mode !== OutputMode.TAGS_OPERATIONS_SPLIT &&
@@ -863,18 +957,20 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     ${fetchBodyOption}${fetchSchemaOption ? `,\n    ${fetchSchemaOption}` : ''}`;
 
     return `{${globalFetchOptions ? '\n' : ''}      ${globalFetchOptions}
-    ${isRequestOptions || isSignalOnlyOptions ? '...options,' : ''}
+    ${isRequestOptions || isSignalOnlyOptions ? `...${sseOptionsVar},` : ''}
     ${requestProperties}
   }`;
   };
-  const requestInitName = getUniqueName(
-    'requestInit',
-    new Set(
-      `${args} ${getUrlFnName} ${mutator?.name} ${mutator?.path} ${mutatorSchemaRef} ${formData?.name} ${formUrlEncoded?.name} ${fetchReviver?.name} ${dateDeserializer?.name}`.match(
-        /\brequestInit\d*\b/g,
-      ),
+  const localReservedNames = new Set(
+    `${args} ${getUrlFnName} ${mutator?.name} ${mutator?.path} ${mutatorSchemaRef} ${formData?.name} ${formUrlEncoded?.name} ${fetchReviver?.name} ${dateDeserializer?.name}`.match(
+      /\brequestInit\d*\b/g,
     ),
   );
+  const requestInitName = getUniqueName('requestInit', localReservedNames);
+  const sseOptionsDeclaration =
+    isEventStream && isRequestOptions
+      ? `const { retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName}, ...${sseFetchOptionsName} } = options ?? {};\n  `
+      : '';
   const mutatorOptionsType = `NonNullable<${getRequestOptionsType(mutator)}>`;
   // Parameters erases generic schema types; infer the concrete schema at the call site.
   // Some mutators do not declare body in their options type.
@@ -1022,8 +1118,123 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : 'return data'
   }
 `;
-  const fetchResponseImplementation = isNdJson
-    ? `  const stream = await ${fetchFnCall}(${fetchFnOptions});
+  // Each yielded SSE value is the decoded `data:` payload, so the event schema
+  // (`schema` or `itemSchema`) is read as the payload type, not as the
+  // `{ data, event, id, retry }` envelope.
+  const sseEventTypes = [
+    ...new Set(
+      response.types.success
+        .filter(({ contentType }) => isContentTypeEventStream(contentType))
+        .map(({ value }) => value || 'unknown'),
+    ),
+  ];
+  const sseEventType =
+    sseEventTypes.length > 0
+      ? sseEventTypes.join(' | ')
+      : response.definition.success || 'unknown';
+  const sseNoContentMatch = isEventStream
+    ? getSseNoContentMatch(response, context, override)
+    : { statuses: [], fallback2xx: false, sseStatuses: [] };
+  const sseDataParseMode = isEventStream
+    ? getSseDataParseMode(response, context)
+    : 'json';
+  const sseRequestInitDecl = isOptionalFormBody
+    ? ''
+    : `const ${requestInitName}: globalThis.RequestInit = ${getFetchRequestInit()};\n  `;
+  const sseErrorBodyDecodeBlock = `const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
+    const errorMediaType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+    const isJsonError = errorMediaType === 'application/json' || errorMediaType.endsWith('+json') || errorMediaType === 'application/x-ndjson' || errorMediaType === 'application/nd-json';
+    let errorData: unknown = {};
+    if (errorBody) {
+      if (isJsonError) {
+        try {
+          errorData = JSON.parse(errorBody${reviver});
+        } catch {
+          errorData = errorBody;
+        }
+      } else {
+        errorData = errorBody;
+      }
+    }`;
+  const sseErrorInfoType =
+    hasError && override.fetch.includeHttpResponseReturnType
+      ? `${errorName}['data']`
+      : 'unknown';
+  const sseThrowOnError = `if (!res.ok) {
+    ${sseErrorBodyDecodeBlock}
+    const err: globalThis.Error & {info?: ${sseErrorInfoType}, status?: number} = new globalThis.Error();
+    err.status = res.status;
+    err.info = errorData${sseErrorInfoType === 'unknown' ? '' : ` as ${sseErrorInfoType}`};
+    throw err;
+  }\n  `;
+  const sseErrorReturn = `if (!res.ok) {
+    ${sseErrorBodyDecodeBlock}
+    return { data: errorData, status: res.status, headers: ${responseHeadersValue('res')} } as ${hasError ? fetchResponseType : `unknown as ${fetchResponseType}`};
+  }\n  `;
+  const buildSseNoContentCondition = (statusExpr: string) =>
+    [
+      ...(sseNoContentMatch.statuses.length > 0
+        ? [
+            `${JSON.stringify(sseNoContentMatch.statuses)}.includes(${statusExpr})`,
+          ]
+        : []),
+      ...(sseNoContentMatch.fallback2xx
+        ? [
+            sseNoContentMatch.sseStatuses.length > 0
+              ? `(${statusExpr} >= 200 && ${statusExpr} < 300 && !${JSON.stringify(sseNoContentMatch.sseStatuses)}.includes(${statusExpr}))`
+              : `(${statusExpr} >= 200 && ${statusExpr} < 300)`,
+          ]
+        : []),
+    ].join(' || ');
+  const sseNoContentCondition = buildSseNoContentCondition('res.status');
+  const sseNoContentMatcher = sseNoContentCondition
+    ? `(status: number) => ${buildSseNoContentCondition('status')}`
+    : undefined;
+  const sseNoContentReturn = sseNoContentCondition
+    ? `if (${sseNoContentCondition}) {
+    void (res as { body?: { cancel?(): Promise<unknown> } | null }).body?.cancel?.().catch(() => {});
+    ${
+      override.fetch.includeHttpResponseReturnType
+        ? `return { data: undefined, status: res.status, headers: ${responseHeadersValue('res')} } as ${fetchResponseType};`
+        : 'return undefined;'
+    }
+  }\n  `
+    : '';
+  const sseExtraArgs: string[] = [];
+  if (sseDataParseMode !== 'json') {
+    sseExtraArgs.push(
+      fetchReviver ? fetchReviver.name : 'undefined',
+      sseNoContentMatcher ?? 'undefined',
+      formatSseDataParseMode(sseDataParseMode),
+    );
+  } else if (sseNoContentMatcher) {
+    sseExtraArgs.push(
+      fetchReviver ? fetchReviver.name : 'undefined',
+      sseNoContentMatcher,
+    );
+  } else if (fetchReviver) {
+    sseExtraArgs.push(fetchReviver.name);
+  }
+  const sseExtraArgsStr =
+    sseExtraArgs.length > 0 ? `, ${sseExtraArgs.join(', ')}` : '';
+  const sseErrorBranch =
+    override.fetch.forceSuccessResponse ||
+    !override.fetch.includeHttpResponseReturnType
+      ? sseThrowOnError
+      : sseErrorReturn;
+  const sseFetchResponseImplementation = `const ${sseUrlName} = ${getUrlFnName}(${getUrlFnProperties});
+  ${sseRequestInitDecl}const res = await ${fetchFnCall}(${sseUrlName}, ${requestInitName});
+  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${fetchFnCall}, ${sseUrlName}, ${requestInitName}, ${isRequestOptions ? `{ retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName} }` : 'undefined'}${sseExtraArgsStr});
+  ${
+    override.fetch.includeHttpResponseReturnType
+      ? `return { status: res.status, stream: ${sseStreamName}, headers: ${responseHeadersValue('res')} } as ${fetchResponseType};`
+      : `return ${sseStreamName};`
+  }
+`;
+  const fetchResponseImplementation = isEventStream
+    ? sseFetchResponseImplementation
+    : isNdJson
+      ? `  const stream = await ${fetchFnCall}(${fetchFnOptions});
   ${override.fetch.forceSuccessResponse ? throwOnErrorImplementation : ''}
   ${
     override.fetch.includeHttpResponseReturnType
@@ -1031,9 +1242,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : `return stream`
   }
   `
-    : isBlob
-      ? blobFetchResponseImplementation
-      : `const res = await ${fetchFnCall}(${fetchFnOptions})
+      : isBlob
+        ? blobFetchResponseImplementation
+        : `const res = await ${fetchFnCall}(${fetchFnOptions})
 
   ${hasMixedSuccessContentTypes || (isValidateResponse && successAlwaysJson) ? `const contentType = (res.headers.get('content-type') ?? '').toLowerCase();` : ''}
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
@@ -1124,7 +1335,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const exportKeyword = isFactoryMode ? 'const' : 'export const';
   let fetchImplementation = `${exportKeyword} ${operationName} = ${!mutator?.inferred || asyncInferredMutator ? 'async ' : ''}(${args})${mutator?.inferred ? '' : `: ${returnType}`} => {
   ${bodyForm ? `  ${bodyForm}` : ''}
-  ${inlineHeadersHelper}${requestInitImplementation}${fetchImplementationBody}}
+  ${inlineHeadersHelper}${inlineSseHelper}${sseOptionsDeclaration}${requestInitImplementation}${fetchImplementationBody}}
   `;
   if (mutator?.isHook) {
     fetchImplementation = `${exportKeyword} use${pascal(operationName)}Hook = ${mutator.inferred ? '() => {' : `(): (${args}) => ${returnType} => {`}
@@ -1236,10 +1447,16 @@ export const getFetchResponseValidationImports = (
     return undefined;
   }
 
-  // ndjson streams skip the generated parse entirely, so their schema import
-  // stays type-only and no Output alias is needed.
+  // ndjson and built-in SSE streams skip the generated parse entirely, so their
+  // schema import stays type-only and no Output alias is needed. Custom mutator
+  // SSE operations remain unchanged.
   const isNdJsonResponse = response.contentTypes.some(isContentTypeNdJson);
-  if (isNdJsonResponse) return undefined;
+  if (
+    isNdJsonResponse ||
+    (!mutator && isEventStreamResponse(response, context, override))
+  ) {
+    return undefined;
+  }
 
   // A custom mutator issues the request itself, so the generated parse never
   // runs there: the schema is referenced — and so has to be a value import —
@@ -1395,21 +1612,23 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
 
   const jsonRequestCount =
     clientImplementation.match(FETCH_JSON_OPTIONS_CANDIDATE)?.length ?? 0;
-  if (
-    jsonRequestCount === 0 &&
-    !clientImplementation.includes(FETCH_HEADERS_REFERENCE)
-  ) {
+  const usesHeadersHelper =
+    jsonRequestCount > 0 ||
+    clientImplementation.includes(FETCH_HEADERS_REFERENCE);
+  const usesSseHelper = clientImplementation.includes(FETCH_SSE_REFERENCE);
+  if (!usesHeadersHelper && !usesSseHelper) {
     return needsStatusCodeTypes
       ? { implementation, sharedTypes: HTTP_STATUS_CODE_SHARED_TYPES }
       : implementation;
   }
 
-  const withoutReferences = clientImplementation.replaceAll(
-    FETCH_HEADERS_REFERENCE,
-    '',
-  );
+  const withoutReferences = clientImplementation
+    .replaceAll(FETCH_HEADERS_REFERENCE, '')
+    .replaceAll(FETCH_SSE_REFERENCE, '');
   const reservedNames = new Set(
-    withoutReferences.match(/\b(?:getHeaders|jsonRequestOptions)\d*\b/g),
+    withoutReferences.match(
+      /\b(?:getHeaders|jsonRequestOptions|createEventStream)\d*\b/g,
+    ),
   );
   // The writer selects mutator imports by name after the helpers are added.
   // Reusing even an unused mutator's name would pull its import into this file.
@@ -1426,37 +1645,62 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
       if (mutator) reservedNames.add(mutator.name);
     }
   }
-  const helperName = getUniqueName('getHeaders', reservedNames);
-  const helper = GET_HEADERS_HELPER.replace(
-    'const getHeaders',
-    `const ${helperName}`,
-  ).replace(/^ {2}/gm, '');
+  const helperName = usesHeadersHelper
+    ? getUniqueName('getHeaders', reservedNames)
+    : undefined;
+  const helper = helperName
+    ? `${GET_HEADERS_HELPER.replace(
+        'const getHeaders',
+        `const ${helperName}`,
+      ).replace(/^ {2}/gm, '')}\n`
+    : '';
+  const sseHelperName = usesSseHelper
+    ? getUniqueName('createEventStream', reservedNames)
+    : undefined;
+  const sseHelper = sseHelperName
+    ? `${SSE_STREAM_HELPER.replace(
+        'const createEventStream',
+        `const ${sseHelperName}`,
+      ).replace(/^ {2}/gm, '')}\n`
+    : '';
   const jsonRequestOptionsName =
-    jsonRequestCount > 1
+    jsonRequestCount > 1 && helperName
       ? getUniqueName('jsonRequestOptions', reservedNames)
       : undefined;
-  const jsonRequestOptionsHelper = jsonRequestOptionsName
-    ? `const ${jsonRequestOptionsName} = <Method extends string>(method: Method, body: unknown, headers: globalThis.Parameters<typeof ${helperName}>[number]) => ({
+  const jsonRequestOptionsHelper =
+    jsonRequestOptionsName && helperName
+      ? `const ${jsonRequestOptionsName} = <Method extends string>(method: Method, body: unknown, headers: globalThis.Parameters<typeof ${helperName}>[number]) => ({
   method,
   headers: ${helperName}(${JSON_REQUEST_HEADERS}, headers),
   body: JSON.stringify(body),
 });\n\n`
-    : '';
+      : '';
 
   return {
-    implementation: `${helper}\n${jsonRequestOptionsHelper}${implementation}`,
-    transformClientImplementation: (source) =>
-      source
-        .replaceAll(
-          FETCH_JSON_OPTIONS_CANDIDATE,
-          (_reference, indent: string, method: string, body: string) =>
-            jsonRequestOptionsName
-              ? `\n${indent}...${jsonRequestOptionsName}('${method}', ${body}, options?.headers)`
-              : `\n${indent}method: '${method}',
+    implementation: `${helper}${sseHelper}${jsonRequestOptionsHelper}${implementation}`,
+    transformClientImplementation: (source) => {
+      let transformed = source;
+      if (helperName) {
+        transformed = transformed
+          .replaceAll(
+            FETCH_JSON_OPTIONS_CANDIDATE,
+            (_reference, indent: string, method: string, body: string) =>
+              jsonRequestOptionsName
+                ? `\n${indent}...${jsonRequestOptionsName}('${method}', ${body}, options?.headers)`
+                : `\n${indent}method: '${method}',
 ${indent}headers: ${helperName}(${JSON_REQUEST_HEADERS}, options?.headers),
 ${indent}body: JSON.stringify(${body})`,
-        )
-        .replaceAll(FETCH_HEADERS_REFERENCE, `${helperName}(`),
+          )
+          .replaceAll(FETCH_HEADERS_REFERENCE, `${helperName}(`);
+      }
+      if (sseHelperName) {
+        transformed = transformed.replaceAll(
+          FETCH_SSE_REFERENCE,
+          sseHelperName,
+        );
+      }
+      return transformed;
+    },
     ...(needsStatusCodeTypes
       ? { sharedTypes: HTTP_STATUS_CODE_SHARED_TYPES }
       : {}),

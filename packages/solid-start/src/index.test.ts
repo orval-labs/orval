@@ -1180,6 +1180,70 @@ describe('generateSolidStart — form bodies', () => {
     );
   });
 
+  it.each([
+    ['application/octet-stream', 'Blob', true],
+    ['text/plain', 'string', false],
+    ['text/csv;charset=utf-8', 'string', false],
+    ['application/xml', 'string', false],
+  ])(
+    'sends a %s body as it is with its own Content-Type',
+    async (contentType, definition, isBlob) => {
+      const implementation = await generateCreatePet({
+        contentType,
+        definition,
+        isBlob,
+      });
+
+      expect(implementation).toContain('body: createPetBody');
+      expect(implementation).toContain(
+        `headers: { 'Content-Type': '${contentType}' }`,
+      );
+      expect(implementation).not.toContain('JSON.stringify');
+    },
+  );
+
+  it('defaults to the Content-Type of a raw body when header params are present', async () => {
+    const implementation = await generateCreatePet(
+      {
+        contentType: 'application/octet-stream',
+        definition: 'Blob',
+        isBlob: true,
+      },
+      { headers: headerParams },
+    );
+
+    expect(implementation).toContain(
+      "{ 'Content-Type': 'application/octet-stream', ...requestHeaders }",
+    );
+  });
+
+  // A named schema can be a string, such as an XML payload, or an object
+  it.each(['application/xml', 'text/plain'])(
+    'encodes a %s body with a named schema only when it is not a string',
+    async (contentType) => {
+      const implementation = await generateCreatePet({ contentType });
+
+      expect(implementation).toContain(
+        "body: typeof createPetBody === 'string' ? createPetBody : JSON.stringify(createPetBody)",
+      );
+      expect(implementation).toContain(
+        `headers: { 'Content-Type': '${contentType}' }`,
+      );
+    },
+  );
+
+  it('encodes a string body of a JSON text media type as JSON', async () => {
+    const implementation = await generateCreatePet({
+      contentType: 'text/json',
+      definition: 'string',
+    });
+
+    expect(implementation).toContain('body: JSON.stringify(createPetBody)');
+    expect(implementation).toContain(
+      "headers: { 'Content-Type': 'application/json' }",
+    );
+  });
+
   const urlEncodedBody = {
     contentType: 'application/x-www-form-urlencoded',
     formUrlEncoded: 'const formUrlEncoded = new URLSearchParams();\n',
@@ -1411,5 +1475,197 @@ describe('formatType form bodies', () => {
       'formData.append(`remindAt`, toIso(addRemindersBody.remindAt));',
     );
     expect(implementation).toContain('body: formData');
+  });
+});
+
+describe('generateSolidStart — response body parsing', () => {
+  const generate = (
+    response: NonNullable<
+      Parameters<typeof createTestGeneratorVerbOptions>[0]
+    >['response'],
+  ) =>
+    generateImplementation(
+      makeVerbOptions({ response }),
+      makeOptions(makeContext()),
+    );
+
+  it('reads the body as text so an empty body is not parsed as JSON', async () => {
+    const implementation = await generate({
+      definition: { success: 'Pet[]', errors: '' },
+      contentTypes: ['application/json'],
+      types: {
+        success: [
+          { key: '200', value: 'Pet[]', contentType: 'application/json' },
+        ],
+      },
+    });
+
+    expect(implementation).toContain(
+      'const responseBody = [204, 205, 304].includes(response.status) ? null : await response.text();',
+    );
+    expect(implementation).toContain(
+      'return (responseBody ? JSON.parse(responseBody) : undefined) as Pet[];',
+    );
+    expect(implementation).not.toContain('response.json()');
+  });
+
+  it('returns undefined for a response without content', async () => {
+    const implementation = await generate({
+      definition: { success: 'void', errors: '' },
+      contentTypes: [],
+      types: { success: [{ key: '204', value: 'void', contentType: '' }] },
+    });
+
+    expect(implementation).toContain(
+      'return (responseBody ? JSON.parse(responseBody) : undefined) as void;',
+    );
+  });
+
+  it('returns a text response as it is', async () => {
+    const implementation = await generate({
+      definition: { success: 'string', errors: '' },
+      contentTypes: ['text/plain'],
+      types: {
+        success: [{ key: '200', value: 'string', contentType: 'text/plain' }],
+      },
+    });
+
+    expect(implementation).toContain(
+      'return (responseBody ? responseBody : undefined) as string;',
+    );
+    expect(implementation).not.toContain('JSON.parse');
+  });
+
+  it('parses JSON by the response Content-Type when text is also possible', async () => {
+    const implementation = await generate({
+      definition: { success: 'Pet | string', errors: '' },
+      contentTypes: ['application/json', 'text/plain'],
+      types: {
+        success: [
+          { key: '200', value: 'Pet', contentType: 'application/json' },
+          { key: '200', value: 'string', contentType: 'text/plain' },
+        ],
+      },
+    });
+
+    expect(implementation).toContain(
+      "return (responseBody ? response.headers.get('content-type')?.toLowerCase().includes('json') ? JSON.parse(responseBody) : responseBody : undefined) as Pet | string;",
+    );
+  });
+
+  it('returns a binary response as a Blob', async () => {
+    const implementation = await generate({
+      definition: { success: 'Blob', errors: '' },
+      contentTypes: ['application/octet-stream'],
+      isBlob: true,
+      types: {
+        success: [
+          {
+            key: '200',
+            value: 'Blob',
+            contentType: 'application/octet-stream',
+          },
+        ],
+      },
+    });
+
+    expect(implementation).toContain(
+      'return response.blob() as Promise<Blob>;',
+    );
+    expect(implementation).not.toContain('response.text()');
+  });
+
+  it('returns undefined for an empty response when a binary one is also possible', async () => {
+    const implementation = await generate({
+      definition: { success: 'Blob | void', errors: '' },
+      contentTypes: ['application/octet-stream'],
+      isBlob: true,
+      types: {
+        success: [
+          {
+            key: '200',
+            value: 'Blob',
+            contentType: 'application/octet-stream',
+          },
+          { key: '204', value: 'void', contentType: '' },
+        ],
+      },
+    });
+
+    const noContent = implementation.indexOf(
+      'if ([204, 205, 304].includes(response.status)) {',
+    );
+    expect(noContent).toBeGreaterThan(-1);
+    expect(implementation).toContain('return undefined as Blob | void;');
+    expect(noContent).toBeLessThan(implementation.indexOf('response.blob()'));
+  });
+
+  it('parses a JSON response when a binary one is also possible', async () => {
+    const implementation = await generate({
+      definition: { success: 'Pet | Blob', errors: '' },
+      contentTypes: ['application/json', 'application/octet-stream'],
+      isBlob: true,
+      types: {
+        success: [
+          { key: '200', value: 'Pet', contentType: 'application/json' },
+          {
+            key: '200',
+            value: 'Blob',
+            contentType: 'application/octet-stream',
+          },
+        ],
+      },
+    });
+
+    expect(implementation).toContain(
+      "if (!(response.headers.get('content-type')?.toLowerCase().includes('json'))) {",
+    );
+    expect(implementation).toContain(
+      'return (responseBody ? JSON.parse(responseBody) : undefined) as Pet | Blob;',
+    );
+  });
+
+  it('reads a text response as text when a binary one is also possible', async () => {
+    const implementation = await generate({
+      definition: { success: 'string | Blob', errors: '' },
+      contentTypes: ['text/plain', 'application/octet-stream'],
+      isBlob: true,
+      types: {
+        success: [
+          { key: '200', value: 'string', contentType: 'text/plain' },
+          {
+            key: '200',
+            value: 'Blob',
+            contentType: 'application/octet-stream',
+          },
+        ],
+      },
+    });
+
+    expect(implementation).toContain(
+      "if (!(response.headers.get('content-type')?.toLowerCase().startsWith('text/'))) {",
+    );
+    expect(implementation).toContain(
+      'return (responseBody ? responseBody : undefined) as string | Blob;',
+    );
+  });
+
+  // `x-codegen-request-body-name: body` names the request body parameter `body`
+  it('does not redeclare a request body parameter named body', async () => {
+    const implementation = await generateImplementation(
+      makeVerbOptions({
+        verb: Verbs.POST,
+        body: {
+          definition: 'Pet',
+          implementation: 'body',
+          contentType: 'application/json',
+          isOptional: false,
+        },
+      }),
+      makeOptions(makeContext()),
+    );
+
+    expect(implementation).toContain('body: JSON.stringify(body)');
+    expect(implementation).not.toContain('const body =');
   });
 });

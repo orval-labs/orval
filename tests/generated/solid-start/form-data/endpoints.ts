@@ -97,6 +97,9 @@ export const SwaggerPetstore = {
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return response.json() as Promise<Pet>;
+    const responseBody = [204, 205, 304].includes(response.status)
+      ? null
+      : await response.text();
+    return (responseBody ? JSON.parse(responseBody) : undefined) as Pet;
   }, 'createPets'),
 };

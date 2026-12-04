@@ -484,23 +484,76 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
     ? `const requestHeaders: Record<string, string> = Object.fromEntries(Object.entries(headers ?? {}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]));\n    `
     : '';
   const headersWithoutContentType = `Object.fromEntries(Object.entries(requestHeaders).filter(([key]) => key.toLowerCase() !== 'content-type'))`;
+  // A JSON body is encoded and a binary or string body is sent as it is. A
+  // body of another media type with a named schema (which may be a string,
+  // such as an XML payload, or an object) is encoded only when it isn't a string
+  const mediaType = body.contentType.split(';')[0].trim().toLowerCase();
+  const bodyEncoding =
+    !body.isBlob && (!mediaType || mediaType.includes('json'))
+      ? 'json'
+      : body.isBlob || body.definition === 'string'
+        ? 'raw'
+        : 'stringOrJson';
+  const defaultContentType = jsStringLiteralEscape(
+    bodyEncoding === 'json' ? 'application/json' : body.contentType,
+  );
   const headersCode = isFormDataBody
     ? `headers: ${headers ? headersWithoutContentType : '{}'}`
     : isFormUrlEncodedBody
       ? `headers: { 'Content-Type': '${jsStringLiteralEscape(body.contentType)}'${headers ? `, ...${headersWithoutContentType}` : ''} }`
       : headers
-        ? `headers: Object.keys(requestHeaders).some((key) => key.toLowerCase() === 'content-type') ? requestHeaders : { 'Content-Type': 'application/json', ...requestHeaders }`
-        : `headers: { 'Content-Type': 'application/json' }`;
+        ? `headers: Object.keys(requestHeaders).some((key) => key.toLowerCase() === 'content-type') ? requestHeaders : { 'Content-Type': '${defaultContentType}', ...requestHeaders }`
+        : `headers: { 'Content-Type': '${defaultContentType}' }`;
 
   // Build body code
   const bodyCode =
     isBodyVerb && body.implementation
       ? `,
-      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : `JSON.stringify(${body.implementation})`}`
+      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : bodyEncoding === 'raw' ? body.implementation : bodyEncoding === 'stringOrJson' ? `typeof ${body.implementation} === 'string' ? ${body.implementation} : JSON.stringify(${body.implementation})` : `JSON.stringify(${body.implementation})`}`
       : '';
 
   const functionName = isGetVerb ? 'query' : 'action';
   const fetchBodyPart = isGetVerb ? '' : bodyCode;
+
+  // An empty body (such as a 204) can't be parsed as JSON, and a text body isn't JSON
+  const successContentTypes = response.types.success
+    .map(({ contentType }) => contentType.toLowerCase())
+    .filter(Boolean);
+  const hasJsonContent = successContentTypes.some((type) =>
+    type.includes('json'),
+  );
+  // With a binary response declared too, only text/* responses are read as text
+  const hasTextContent = successContentTypes.some(
+    (type) =>
+      !type.includes('json') && (!response.isBlob || type.startsWith('text/')),
+  );
+  const responseContentType = `response.headers.get('content-type')?.toLowerCase()`;
+  const isJsonResponse = `${responseContentType}.includes('json')`;
+  const parsedBody = hasTextContent
+    ? hasJsonContent
+      ? `${isJsonResponse} ? JSON.parse(responseBody) : responseBody`
+      : 'responseBody'
+    : 'JSON.parse(responseBody)';
+  const readBody = `const responseBody = [204, 205, 304].includes(response.status) ? null : await response.text();
+    return (responseBody ? ${parsedBody} : undefined) as ${dataType};`;
+  const isTextResponse = [
+    ...(hasJsonContent ? [isJsonResponse] : []),
+    ...(hasTextContent ? [`${responseContentType}.startsWith('text/')`] : []),
+  ].join(' || ');
+  // A binary response can also be declared next to a JSON or text one
+  const returnCode = response.isBlob
+    ? `if ([204, 205, 304].includes(response.status)) {
+      return undefined as ${dataType};
+    }
+    ${
+      isTextResponse
+        ? `if (!(${isTextResponse})) {
+      return response.blob() as Promise<${dataType}>;
+    }
+    ${readBody}`
+        : `return response.blob() as Promise<${dataType}>;`
+    }`
+    : readBody;
 
   return `  ${operationName}: ${functionName}(async (${propsImplementation}) => {${bodyForm}
     ${queryParamsCode}
@@ -511,7 +564,7 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
     if (!response.ok) {
       throw new Error(\`HTTP error! status: \${response.status}\`);
     }
-    return response.json() as Promise<${dataType}>;
+    ${returnCode}
   }, "${operationName}"),
 `;
 };

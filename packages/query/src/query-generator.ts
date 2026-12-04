@@ -1826,14 +1826,19 @@ export const generateQueryHook = async (
 
         // Use all params in query key when useOperationIdAsQueryKey=true, otherwise use only query param
         // All params sorted by required first
+        // Headers are not in the key function's signature, so they are left out of the key too
         const queryKeyParams = props
           .filter((p) =>
             override.query.useOperationIdAsQueryKey
-              ? true
+              ? p.type !== GetterPropType.HEADER
               : p.type === GetterPropType.QUERY_PARAM,
           )
           .toSorted((a) => (a.required ? -1 : 1))
-          .map((p) => `...(${p.name} ? [${p.name}] : [])`)
+          .map((p) =>
+            p.type === GetterPropType.NAMED_PATH_PARAMS
+              ? p.destructured
+              : `...(${p.name} ? [${p.name}] : [])`,
+          )
           .join(', ');
 
         const verbPrefix = getQueryKeyVerbPrefix({

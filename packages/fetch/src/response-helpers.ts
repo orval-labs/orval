@@ -27,6 +27,305 @@ export const isContentTypeNdJson = (contentType: string) => {
   );
 };
 
+/**
+ * Whether a response media type is a Server-Sent Events stream, in any letter
+ * case, ignoring media-type parameters (e.g. `; charset=utf-8`).
+ */
+export const isContentTypeEventStream = (contentType: string) =>
+  normalizeMediaType(contentType) === 'text/event-stream';
+
+export type SseDataParseMode = 'json' | 'text' | 'auto';
+
+/**
+ * Splits a TypeScript type on its top-level `|`, so the members of a nested
+ * union (`(string | number)[]`, `{ a: string | number }`) are not mistaken
+ * for members of the event type itself. A fully parenthesized union is
+ * unwrapped first.
+ */
+const getTopLevelUnionMembers = (type: string): string[] => {
+  const members: string[] = [];
+  let depth = 0;
+  let quote: string | undefined;
+  let current = '';
+  let hasTopLevelText = false;
+  for (let index = 0; index < type.length; index++) {
+    const char = type[index];
+    if (quote) {
+      current += char;
+      if (char === '\\') current += type[++index] ?? '';
+      else if (char === quote) quote = undefined;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') quote = char;
+    else if ('<([{'.includes(char)) depth++;
+    else if ('>)]}'.includes(char)) depth--;
+    else if (char === '|' && depth === 0) {
+      members.push(current);
+      current = '';
+      continue;
+    } else if (depth === 0 && char.trim() !== '') hasTopLevelText = true;
+    current += char;
+  }
+  members.push(current);
+  const trimmed = members.map((member) => member.trim()).filter(Boolean);
+  const [only] = trimmed;
+  return trimmed.length === 1 &&
+    !hasTopLevelText &&
+    only.startsWith('(') &&
+    only.endsWith(')')
+    ? getTopLevelUnionMembers(only.slice(1, -1))
+    : trimmed;
+};
+
+/**
+ * Whether a JSON schema admits a bare string, looking through `$ref`s and
+ * `oneOf` / `anyOf` members. A union of named schemas is spelled with their
+ * names (`GameStatus | GameState`), so the type text alone cannot show that one
+ * member is a string enum.
+ */
+const schemaAdmitsString = (
+  schema: unknown,
+  context: ContextSpec | undefined,
+  seenRefs: Set<string> = new Set(),
+): boolean => {
+  if (typeof schema !== 'object' || schema === null) return false;
+  if ('$ref' in schema && typeof schema.$ref === 'string') {
+    if (!context || seenRefs.has(schema.$ref)) return false;
+    seenRefs.add(schema.$ref);
+    return schemaAdmitsString(
+      resolveRef<object>(schema as OpenApiReferenceObject, context).schema,
+      context,
+      seenRefs,
+    );
+  }
+  const {
+    type,
+    enum: enumValues,
+    const: constValue,
+    oneOf,
+    anyOf,
+  } = schema as {
+    type?: unknown;
+    enum?: unknown;
+    const?: unknown;
+    oneOf?: unknown;
+    anyOf?: unknown;
+  };
+  if (type === 'string' || (Array.isArray(type) && type.includes('string'))) {
+    return true;
+  }
+  if (
+    (Array.isArray(enumValues) &&
+      enumValues.some((enumValue) => typeof enumValue === 'string')) ||
+    typeof constValue === 'string'
+  ) {
+    return true;
+  }
+  return [oneOf, anyOf].some(
+    (members) =>
+      Array.isArray(members) &&
+      members.some((member) => schemaAdmitsString(member, context, seenRefs)),
+  );
+};
+
+type SseEntry = Pick<
+  ResReqTypesValue,
+  'key' | 'value' | 'type' | 'originalSchema'
+>;
+
+const getSseEntryParseMode = (
+  { value, type, originalSchema }: SseEntry,
+  context: ContextSpec | undefined,
+): SseDataParseMode => {
+  const members = getTopLevelUnionMembers(value || 'unknown');
+  // The resolved schema type covers what the type text cannot show: a string
+  // enum or a `$ref` to a string schema is named, not spelled `string`.
+  const enumValues: unknown =
+    typeof originalSchema === 'object' ? originalSchema.enum : undefined;
+  const isStringSchema =
+    type === 'string' ||
+    (type === 'enum' &&
+      Array.isArray(enumValues) &&
+      enumValues.every((enumValue) => typeof enumValue === 'string'));
+  if (
+    members.every(
+      (member) => member === 'string' || /^(['"`]).*\1$/s.test(member),
+    )
+  ) {
+    return 'text';
+  }
+  if (isStringSchema) {
+    // `string | null` and friends still carry only text.
+    return members.some((member) => member === 'unknown' || member === 'any')
+      ? 'auto'
+      : 'text';
+  }
+  if (
+    members.some(
+      (member) =>
+        member === 'string' || member === 'unknown' || member === 'any',
+    )
+  ) {
+    return 'auto';
+  }
+  // A named string alternative (`GameStatus | GameState`) is only visible in
+  // the schema.
+  return schemaAdmitsString(originalSchema, context) ? 'auto' : 'json';
+};
+
+const combineSseParseModes = (modes: SseDataParseMode[]): SseDataParseMode => {
+  if (modes.every((mode) => mode === 'text')) return 'text';
+  return modes.every((mode) => mode === 'json') ? 'json' : 'auto';
+};
+
+/**
+ * Determines how SSE `data:` payloads should be decoded for an operation:
+ * - `'text'`: every event is declared as a string (a `string`, a string enum
+ *   or a `$ref` to one), so the payload is never JSON-parsed and `data: 123`
+ *   stays the text `123`
+ * - `'auto'`: schema-less `unknown`/`any`, or a union that admits a string
+ *   next to JSON values; invalid JSON falls back to the raw text
+ * - `'json'`: typed JSON schema (throws on invalid JSON instead of yielding a
+ *   mistyped string)
+ *
+ * When success statuses declare event types that decode differently, the
+ * result maps each status key (`'200'`, `'2XX'`) to its own mode, so the
+ * runtime picks the mode of the status the stream was opened with.
+ */
+export const getSseDataParseMode = (
+  response: GeneratorVerbOptions['response'],
+  context?: ContextSpec,
+): SseDataParseMode | Record<string, SseDataParseMode> => {
+  const sseEntries: SseEntry[] = response.types.success.filter(
+    ({ contentType }) => isContentTypeEventStream(contentType),
+  );
+  if (sseEntries.length === 0) {
+    return getSseEntryParseMode(
+      { key: '', value: response.definition.success, type: 'unknown' },
+      context,
+    );
+  }
+
+  const modesByStatus = new Map<string, SseDataParseMode[]>();
+  for (const entry of sseEntries) {
+    const status = entry.key.toUpperCase();
+    modesByStatus.set(status, [
+      ...(modesByStatus.get(status) ?? []),
+      getSseEntryParseMode(entry, context),
+    ]);
+  }
+  const statusModes = [...modesByStatus].map(
+    ([status, modes]) => [status, combineSseParseModes(modes)] as const,
+  );
+  const [first] = statusModes;
+  return statusModes.every(([, mode]) => mode === first[1])
+    ? first[1]
+    : Object.fromEntries(statusModes);
+};
+
+/**
+ * Serializes an SSE parse mode for generated code: a string literal, or an
+ * object literal keyed by status (`{ 200: 'json', '2XX': 'text' }`).
+ */
+export const formatSseDataParseMode = (
+  mode: SseDataParseMode | Record<string, SseDataParseMode>,
+): string =>
+  typeof mode === 'string'
+    ? `'${mode}'`
+    : `{ ${Object.entries(mode)
+        .map(
+          ([status, statusMode]) =>
+            `${/^\d+$/.test(status) ? status : `'${status}'`}: '${statusMode}'`,
+        )
+        .join(', ')} }`;
+
+const isBodylessNoContentEntry = ({
+  key,
+  value,
+}: Pick<ResReqTypesValue, 'key' | 'value'>) =>
+  (key === '204' || key === '205') && value === 'void';
+
+/**
+ * Whether an operation's only success content type is `text/event-stream`.
+ *
+ * Inspects declared `originalSchema` success responses when available so that:
+ * - bodyless 204/205 responses (no `content`) do not block SSE streaming, and
+ * - schema-less non-SSE alternatives (e.g. `text/plain: {}`) prevent falsely
+ *   treating a mixed-representation operation as SSE-only.
+ */
+export const isEventStreamResponse = (
+  response: GeneratorVerbOptions['response'],
+  context?: ContextSpec,
+  override?: GeneratorVerbOptions['override'],
+): boolean => {
+  const successKeys = new Set(response.types.success.map(({ key }) => key));
+  const originalEntries = Object.entries(response.originalSchema ?? {}).filter(
+    ([key]) => /^2(?:[0-9]{2}|xx)$/i.test(key) || successKeys.has(key),
+  );
+
+  if (originalEntries.length > 0) {
+    let canInspectAll = true;
+    const declaredSuccessContentTypes: string[] = [];
+
+    for (const [, declaredResponse] of originalEntries) {
+      let resolved: OpenApiResponseObject | undefined;
+      if (
+        typeof declaredResponse === 'object' &&
+        declaredResponse !== null &&
+        '$ref' in declaredResponse
+      ) {
+        if (!context) {
+          canInspectAll = false;
+          break;
+        }
+        resolved = resolveRef<OpenApiResponseObject>(
+          declaredResponse as OpenApiReferenceObject,
+          context,
+        ).schema;
+      } else {
+        resolved = declaredResponse as OpenApiResponseObject | undefined;
+      }
+
+      const contentTypes = Object.keys(resolved?.content ?? {});
+      if (contentTypes.length === 0) {
+        continue;
+      }
+      const filtered = filterByContentType(
+        contentTypes.map((contentType) => ({ contentType })),
+        override?.contentType,
+      );
+      declaredSuccessContentTypes.push(
+        ...filtered.map(({ contentType }) => contentType),
+      );
+    }
+
+    if (canInspectAll) {
+      return (
+        declaredSuccessContentTypes.length > 0 &&
+        declaredSuccessContentTypes.every((contentType) =>
+          isContentTypeEventStream(contentType),
+        )
+      );
+    }
+  }
+
+  const successContentTypes = response.types.success
+    .filter((entry) => !isBodylessNoContentEntry(entry))
+    .flatMap((entry) => [
+      entry.contentType,
+      ...(entry.additionalRepresentations ?? []).map(
+        ({ contentType }) => contentType,
+      ),
+    ]);
+  return (
+    successContentTypes.length > 0 &&
+    successContentTypes.every(
+      (contentType) =>
+        Boolean(contentType) && isContentTypeEventStream(contentType),
+    )
+  );
+};
+
 export const isContentTypeJson = (contentType: string) =>
   contentType.toLowerCase().includes('json');
 
@@ -38,6 +337,93 @@ export const getNoContentSuccessStatuses = (
       ({ key, value }) => (key === '204' || key === '205') && value === 'void',
     )
     .map(({ key }) => Number(key));
+
+export interface SseNoContentMatch {
+  statuses: number[];
+  fallback2xx: boolean;
+  sseStatuses: number[];
+}
+
+export const getSseNoContentMatch = (
+  response: GeneratorVerbOptions['response'],
+  context?: ContextSpec,
+  override?: GeneratorVerbOptions['override'],
+): SseNoContentMatch => {
+  const statuses = new Set<number>();
+  const sseStatuses = new Set<number>();
+  let fallback2xx = false;
+
+  const originalEntries = Object.entries(response.originalSchema ?? {}).filter(
+    ([key]) => /^2(?:[0-9]{2}|xx)$/i.test(key),
+  );
+
+  if (originalEntries.length > 0) {
+    let canInspectAll = true;
+    for (const [key, declaredResponse] of originalEntries) {
+      let resolved: OpenApiResponseObject | undefined;
+      if (
+        typeof declaredResponse === 'object' &&
+        declaredResponse !== null &&
+        '$ref' in declaredResponse
+      ) {
+        if (!context) {
+          canInspectAll = false;
+          break;
+        }
+        resolved = resolveRef<OpenApiResponseObject>(
+          declaredResponse as OpenApiReferenceObject,
+          context,
+        ).schema;
+      } else {
+        resolved = declaredResponse as OpenApiResponseObject | undefined;
+      }
+
+      const contentTypes = Object.keys(resolved?.content ?? {});
+      if (contentTypes.length === 0) {
+        if (/^2xx$/i.test(key)) {
+          fallback2xx = true;
+        } else if (/^2\d{2}$/.test(key)) {
+          statuses.add(Number(key));
+        }
+      } else {
+        const filtered = filterByContentType(
+          contentTypes.map((contentType) => ({ contentType })),
+          override?.contentType,
+        ).map(({ contentType }) => contentType);
+        if (
+          /^2\d{2}$/.test(key) &&
+          filtered.length > 0 &&
+          filtered.every((ct) => isContentTypeEventStream(ct))
+        ) {
+          sseStatuses.add(Number(key));
+        }
+      }
+    }
+
+    if (canInspectAll) {
+      return {
+        statuses: [...statuses],
+        fallback2xx,
+        sseStatuses: [...sseStatuses],
+      };
+    }
+  }
+
+  for (const { key, value, contentType } of response.types.success) {
+    if (isContentTypeEventStream(contentType)) {
+      if (/^2\d{2}$/.test(key)) sseStatuses.add(Number(key));
+    } else if (value === 'void') {
+      if (/^2xx$/i.test(key)) fallback2xx = true;
+      else if (/^2\d{2}$/.test(key)) statuses.add(Number(key));
+    }
+  }
+
+  return {
+    statuses: [...statuses],
+    fallback2xx,
+    sseStatuses: [...sseStatuses],
+  };
+};
 
 const normalizeMediaType = (contentType: string) =>
   contentType.split(';', 1)[0].trim().toLowerCase();
@@ -273,9 +659,12 @@ export const getResponseDateDeserializer = (
   >,
   context: ContextSpec,
 ) => {
-  // ndjson is excluded explicitly: its media type contains `json`, which the
-  // core deserializer's content-type check accepts.
+  // ndjson and built-in SSE streams skip whole-body date deserialization:
+  // ndjson's media type contains `json`, and per-event SSE date transforms are
+  // tracked separately. Custom mutator SSE operations remain unchanged.
   const isNdJson = response.contentTypes.some(isContentTypeNdJson);
+  const isEventStream =
+    !mutator && isEventStreamResponse(response, context, override);
   // An inferred mutator's return type is unknown to orval — it may not even be
   // a promise — so its response cannot be converted. Skipping the deserializer
   // entirely (rather than generating it and simply never wiring it up) keeps
@@ -283,6 +672,7 @@ export const getResponseDateDeserializer = (
   // rejects. The request serializer still applies regardless.
   return getIsDatesTransformEnabled(override, context) &&
     !isNdJson &&
+    !isEventStream &&
     !mutator?.inferred
     ? generateResponseDateDeserializer({ operationName, response, context })
     : undefined;
