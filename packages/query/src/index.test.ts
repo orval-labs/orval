@@ -1,5 +1,5 @@
 import type { GeneratorVerbOptions, ResReqTypesValue } from '@orval/core';
-import { OutputClient, OutputHttpClient } from '@orval/core';
+import { GetterPropType, OutputClient, OutputHttpClient } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -873,5 +873,86 @@ describe('generateQuery — shared runtime', () => {
     );
 
     expect(files.map(({ path }) => path)).toEqual(['/proj/src/runtime.ts']);
+  });
+});
+
+describe('generateQuery — useOperationIdAsQueryKey', () => {
+  const generate = (props: GeneratorVerbOptions['props']) =>
+    generateQuery(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/pets',
+        pathRoute: '/pets',
+        operationName: 'listPets',
+        props,
+        override: {
+          query: {
+            useQuery: true,
+            shouldExportKeys: true,
+            useOperationIdAsQueryKey: true,
+          },
+        },
+      }),
+      createTestGeneratorOptions({
+        route: '/pets',
+        pathRoute: '/pets',
+        context: {
+          output: {
+            client: OutputClient.REACT_QUERY,
+            httpClient: OutputHttpClient.FETCH,
+          },
+        },
+      }),
+      'react-query',
+    );
+
+  it('leaves header params out of the key, as they are not in its signature', async () => {
+    const { implementation } = await generate([
+      {
+        name: 'params',
+        definition: 'params?: ListPetsParams',
+        implementation: 'params?: ListPetsParams',
+        default: undefined,
+        required: false,
+        type: GetterPropType.QUERY_PARAM,
+      },
+      {
+        name: 'headers',
+        definition: 'headers: ListPetsHeaders',
+        implementation: 'headers: ListPetsHeaders',
+        default: undefined,
+        required: true,
+        type: GetterPropType.HEADER,
+      },
+    ]);
+
+    expect(implementation).toContain(
+      'export const getListPetsQueryKey = (params?: ListPetsParams,) => {',
+    );
+    expect(implementation).toContain(
+      `"listPets", ...(params ? [params] : [])\n    ] as const;`,
+    );
+    expect(implementation).not.toContain('...(headers ? [headers] : [])');
+  });
+
+  it('keys named path parameters by the fields it destructures', async () => {
+    const { implementation } = await generate([
+      {
+        name: 'pathParams',
+        definition: 'pathParams: ListPetsPathParameters',
+        implementation: '{ petId }: ListPetsPathParameters',
+        default: undefined,
+        required: true,
+        type: GetterPropType.NAMED_PATH_PARAMS,
+        destructured: '{ petId }',
+        schema: { name: 'ListPetsPathParameters', model: '', imports: [] },
+      },
+    ]);
+
+    expect(implementation).toContain(
+      'export const getListPetsQueryKey = ({ petId }: ListPetsPathParameters,) => {',
+    );
+    expect(implementation).toContain(`"listPets", { petId }\n    ] as const;`);
+    expect(implementation).not.toContain('pathParams ?');
   });
 });
