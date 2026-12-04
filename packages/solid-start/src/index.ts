@@ -529,12 +529,17 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   ].join(' || ');
   // A binary response can also be declared next to a JSON or text one
   const returnCode = response.isBlob
-    ? isTextResponse
-      ? `if (!(${isTextResponse})) {
+    ? `if ([204, 205, 304].includes(response.status)) {
+      return undefined as ${dataType};
+    }
+    ${
+      isTextResponse
+        ? `if (!(${isTextResponse})) {
       return response.blob() as Promise<${dataType}>;
     }
     ${readBody}`
-      : `return response.blob() as Promise<${dataType}>;`
+        : `return response.blob() as Promise<${dataType}>;`
+    }`
     : readBody;
 
   return `  ${operationName}: ${functionName}(async (${propsImplementation}) => {${bodyForm}

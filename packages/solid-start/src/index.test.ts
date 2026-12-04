@@ -1511,6 +1511,31 @@ describe('generateSolidStart — response body parsing', () => {
     expect(implementation).not.toContain('response.text()');
   });
 
+  it('returns undefined for an empty response when a binary one is also possible', async () => {
+    const implementation = await generate({
+      definition: { success: 'Blob | void', errors: '' },
+      contentTypes: ['application/octet-stream'],
+      isBlob: true,
+      types: {
+        success: [
+          {
+            key: '200',
+            value: 'Blob',
+            contentType: 'application/octet-stream',
+          },
+          { key: '204', value: 'void', contentType: '' },
+        ],
+      },
+    });
+
+    const noContent = implementation.indexOf(
+      'if ([204, 205, 304].includes(response.status)) {',
+    );
+    expect(noContent).toBeGreaterThan(-1);
+    expect(implementation).toContain('return undefined as Blob | void;');
+    expect(noContent).toBeLessThan(implementation.indexOf('response.blob()'));
+  });
+
   it('parses a JSON response when a binary one is also possible', async () => {
     const implementation = await generate({
       definition: { success: 'Pet | Blob', errors: '' },
