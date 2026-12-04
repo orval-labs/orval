@@ -1180,6 +1180,51 @@ describe('generateSolidStart — form bodies', () => {
     );
   });
 
+  it.each([
+    ['application/octet-stream', 'Blob', true],
+    ['text/plain', 'string', false],
+    ['text/csv;charset=utf-8', 'string', false],
+    ['application/xml', 'string', false],
+  ])(
+    'sends a %s body as it is with its own Content-Type',
+    async (contentType, definition, isBlob) => {
+      const implementation = await generateCreatePet({
+        contentType,
+        definition,
+        isBlob,
+      });
+
+      expect(implementation).toContain('body: createPetBody');
+      expect(implementation).toContain(
+        `headers: { 'Content-Type': '${contentType}' }`,
+      );
+      expect(implementation).not.toContain('JSON.stringify');
+    },
+  );
+
+  it('defaults to the Content-Type of a raw body when header params are present', async () => {
+    const implementation = await generateCreatePet(
+      {
+        contentType: 'application/octet-stream',
+        definition: 'Blob',
+        isBlob: true,
+      },
+      { headers: headerParams },
+    );
+
+    expect(implementation).toContain(
+      "{ 'Content-Type': 'application/octet-stream', ...requestHeaders }",
+    );
+  });
+
+  it('still encodes an object body of a non-JSON media type as JSON', async () => {
+    const implementation = await generateCreatePet({
+      contentType: 'application/xml',
+    });
+
+    expect(implementation).toContain('body: JSON.stringify(createPetBody)');
+  });
+
   const urlEncodedBody = {
     contentType: 'application/x-www-form-urlencoded',
     formUrlEncoded: 'const formUrlEncoded = new URLSearchParams();\n',

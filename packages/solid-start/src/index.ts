@@ -484,19 +484,31 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
     ? `const requestHeaders: Record<string, string> = Object.fromEntries(Object.entries(headers ?? {}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]));\n    `
     : '';
   const headersWithoutContentType = `Object.fromEntries(Object.entries(requestHeaders).filter(([key]) => key.toLowerCase() !== 'content-type'))`;
+  // Binary bodies, text bodies and string bodies of another non-JSON media
+  // type (such as application/xml) are sent as they are, with their own type
+  const mediaType = body.contentType.split(';')[0].trim().toLowerCase();
+  const isRawBody =
+    body.isBlob ||
+    mediaType.startsWith('text/') ||
+    (!!mediaType &&
+      !mediaType.includes('json') &&
+      body.definition === 'string');
+  const defaultContentType = jsStringLiteralEscape(
+    isRawBody ? body.contentType : 'application/json',
+  );
   const headersCode = isFormDataBody
     ? `headers: ${headers ? headersWithoutContentType : '{}'}`
     : isFormUrlEncodedBody
       ? `headers: { 'Content-Type': '${jsStringLiteralEscape(body.contentType)}'${headers ? `, ...${headersWithoutContentType}` : ''} }`
       : headers
-        ? `headers: Object.keys(requestHeaders).some((key) => key.toLowerCase() === 'content-type') ? requestHeaders : { 'Content-Type': 'application/json', ...requestHeaders }`
-        : `headers: { 'Content-Type': 'application/json' }`;
+        ? `headers: Object.keys(requestHeaders).some((key) => key.toLowerCase() === 'content-type') ? requestHeaders : { 'Content-Type': '${defaultContentType}', ...requestHeaders }`
+        : `headers: { 'Content-Type': '${defaultContentType}' }`;
 
   // Build body code
   const bodyCode =
     isBodyVerb && body.implementation
       ? `,
-      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : `JSON.stringify(${body.implementation})`}`
+      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : isRawBody ? body.implementation : `JSON.stringify(${body.implementation})`}`
       : '';
 
   const functionName = isGetVerb ? 'query' : 'action';
