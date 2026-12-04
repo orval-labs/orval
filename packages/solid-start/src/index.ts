@@ -509,22 +509,28 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   const hasJsonContent = successContentTypes.some((type) =>
     type.includes('json'),
   );
-  const hasOtherContent = successContentTypes.some(
-    (type) => !type.includes('json'),
+  // With a binary response declared too, only text/* responses are read as text
+  const hasTextContent = successContentTypes.some(
+    (type) =>
+      !type.includes('json') && (!response.isBlob || type.startsWith('text/')),
   );
-  const isJsonResponse = `response.headers.get('content-type')?.toLowerCase().includes('json')`;
-  const parsedBody =
-    hasOtherContent && !response.isBlob
-      ? hasJsonContent
-        ? `${isJsonResponse} ? JSON.parse(responseBody) : responseBody`
-        : 'responseBody'
-      : 'JSON.parse(responseBody)';
+  const responseContentType = `response.headers.get('content-type')?.toLowerCase()`;
+  const isJsonResponse = `${responseContentType}.includes('json')`;
+  const parsedBody = hasTextContent
+    ? hasJsonContent
+      ? `${isJsonResponse} ? JSON.parse(responseBody) : responseBody`
+      : 'responseBody'
+    : 'JSON.parse(responseBody)';
   const readBody = `const responseBody = [204, 205, 304].includes(response.status) ? null : await response.text();
     return (responseBody ? ${parsedBody} : undefined) as ${dataType};`;
-  // A binary response can also be declared next to a JSON one
+  const isTextResponse = [
+    ...(hasJsonContent ? [isJsonResponse] : []),
+    ...(hasTextContent ? [`${responseContentType}.startsWith('text/')`] : []),
+  ].join(' || ');
+  // A binary response can also be declared next to a JSON or text one
   const returnCode = response.isBlob
-    ? hasJsonContent
-      ? `if (!${isJsonResponse}) {
+    ? isTextResponse
+      ? `if (!(${isTextResponse})) {
       return response.blob() as Promise<${dataType}>;
     }
     ${readBody}`

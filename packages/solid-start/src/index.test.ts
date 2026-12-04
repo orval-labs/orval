@@ -1529,10 +1529,35 @@ describe('generateSolidStart — response body parsing', () => {
     });
 
     expect(implementation).toContain(
-      "if (!response.headers.get('content-type')?.toLowerCase().includes('json')) {",
+      "if (!(response.headers.get('content-type')?.toLowerCase().includes('json'))) {",
     );
     expect(implementation).toContain(
       'return (responseBody ? JSON.parse(responseBody) : undefined) as Pet | Blob;',
+    );
+  });
+
+  it('reads a text response as text when a binary one is also possible', async () => {
+    const implementation = await generate({
+      definition: { success: 'string | Blob', errors: '' },
+      contentTypes: ['text/plain', 'application/octet-stream'],
+      isBlob: true,
+      types: {
+        success: [
+          { key: '200', value: 'string', contentType: 'text/plain' },
+          {
+            key: '200',
+            value: 'Blob',
+            contentType: 'application/octet-stream',
+          },
+        ],
+      },
+    });
+
+    expect(implementation).toContain(
+      "if (!(response.headers.get('content-type')?.toLowerCase().startsWith('text/'))) {",
+    );
+    expect(implementation).toContain(
+      'return (responseBody ? responseBody : undefined) as string | Blob;',
     );
   });
 
