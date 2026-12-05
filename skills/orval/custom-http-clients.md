@@ -164,6 +164,10 @@ export default defineConfig({
     output: {
       client: 'fetch',
       target: './src/api/petstore.ts',
+      schemas: {
+        path: './src/api/model',
+        type: 'zod',
+      },
       baseUrl: {
         getBaseUrlFromSpecification: true,
         variables: {

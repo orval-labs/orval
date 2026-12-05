@@ -55,7 +55,6 @@ export default defineConfig({
         type: 'zod', // 'zod' | 'valibot' | 'effect'
       },
       override: {
-        modelTypeChecks: { models: './src/api/models' }, // Verify schemas match TS models (zod/valibot)
         fetch: {
           runtimeValidation: {
             strategy: 'throw', // 'throw' | 'both' (log then throw)
@@ -81,6 +80,7 @@ export default defineConfig({
       client: 'zod',
       target: 'src/api/schemas.ts',
       override: {
+        modelTypeChecks: { models: './src/api/models' }, // Requires client: 'zod' | 'valibot', generateReusableSchemas: true, and no output.schemas
         zod: {
           version: 4, // 4 (default) | 3 | 'auto'
           variant: 'classic', // 'classic' | 'mini' (Zod 4 mini)
@@ -136,6 +136,6 @@ export const stripNill = (object: unknown) =>
 
 ## Valibot & Effect Options
 
-- **Valibot (`client: 'valibot'` / `override.valibot`):** Generates `valibot` schemas with `strict`, `coerce`, `generate`, `generateEachHttpStatus`, `preprocess`, `dateTimeOptions`, and `timeOptions`.
-- **Effect (`client: 'effect'` / `override.effect`):** Generates Effect Schema definitions (supports Effect 3 and Effect 4 via `override.effect.version`).
+- **Valibot (`client: 'valibot'` / `override.valibot`):** Generates `valibot` schemas with `strict`, `generate`, `exactOptional`, `generateReusableSchemas`, and `unsupported` (`'warn' | 'error'`).
+- **Effect (`client: 'effect'` / `override.effect`):** Generates Effect Schema definitions with `strict`, `generate`, `generateEachHttpStatus`, `useBrandedTypes`, `exactOptional`, `generateReusableSchemas`, and `version` (`3 | 4 | 'auto'`).
 - **`schemas.mode: 'single'`:** Emits all schema models in a single file (note: passing a filename to `schemas` requires `mode: 'single'`).

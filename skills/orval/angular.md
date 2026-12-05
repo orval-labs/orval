@@ -135,7 +135,10 @@ export const customAngularClient = <Result>(
   }: {
     url: string;
     method: string;
-    params?: Record<string, string | number | boolean>;
+    params?: Record<
+      string,
+      string | number | boolean | ReadonlyArray<string | number | boolean>
+    >;
     data?: unknown;
     headers?: Record<string, string>;
     signal?: AbortSignal;
