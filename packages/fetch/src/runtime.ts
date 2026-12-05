@@ -59,7 +59,11 @@ export const GET_HEADERS_HELPER = `  const getHeaders = (...sources: (RequestIni
 // types. A dropped POST or PATCH stream is replayed only when the caller passes
 // `reconnect: true`, since resending it can repeat a non-idempotent request.
 // A `ReadableStream` request body is never replayed: the first request
-// consumes it.
+// consumes it. `transformEvent` decodes each parsed event (`useDatesTransform`
+// and `formatType`), and an error it throws ends the stream like a parse error.
+// `fetchFn` may be a custom mutator that resolves to the raw `Response`, so
+// reconnects go through it too. An error it throws marked `orvalSseFatal`
+// breaks that contract, so it ends the stream instead of being retried.
 export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
     initialResponse: Response,
     fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
@@ -77,6 +81,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
       | 'text'
       | 'auto'
       | Partial<Record<string, 'json' | 'text' | 'auto'>> = 'json',
+    transformEvent?: (data: T) => T,
   ): AsyncIterable<T> => ({
     async *[Symbol.asyncIterator]() {
       const g = globalThis as unknown as {
@@ -203,8 +208,13 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
               : init;
           try {
             res = await fetchFn(url, reconnectInit);
-          } catch {
+          } catch (err) {
             if (signal?.aborted) return;
+            if (
+              (err as { orvalSseFatal?: unknown } | null)?.orvalSseFatal === true
+            ) {
+              throw err;
+            }
             currentDelay = Math.min(currentDelay * 2, maxDelay);
             continue;
           }
@@ -405,6 +415,14 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
                       }
                     }
                   }
+                  if (transformEvent) {
+                    try {
+                      parsed = transformEvent(parsed);
+                    } catch (err) {
+                      isFatal = true;
+                      throw err;
+                    }
+                  }
                   yield parsed;
                   if (signal?.aborted) return;
                 }
@@ -443,6 +461,30 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
     },
   });
 `;
+
+/**
+ * Rejects what a custom mutator resolved to for an SSE operation unless it is a
+ * `Response`, bodyless or not. A parsed body, even one shaped like
+ * `{ status, ok, headers, data }`, has no `text()`. `instanceof` would reject a
+ * `Response` from another realm or a fetch polyfill. A body the mutator already
+ * read or locked would yield no events and reconnect without end, so it is
+ * rejected too. The error is marked fatal so a reconnect rethrows it instead
+ * of retrying.
+ */
+export const getSseResponseContractCheck = (
+  responseName: string,
+  mutatorName: string,
+) => `if (
+      typeof (${responseName} as { status?: unknown } | null)?.status !== 'number' ||
+      typeof (${responseName} as { headers?: { get?: unknown } } | null)?.headers?.get !== 'function' ||
+      typeof (${responseName} as { text?: unknown } | null)?.text !== 'function' ||
+      (${responseName} as { bodyUsed?: unknown } | null)?.bodyUsed === true ||
+      (${responseName} as { body?: { locked?: unknown } | null } | null)?.body?.locked === true
+    ) {
+      throw Object.assign(new TypeError(${JSON.stringify(
+        `${mutatorName} must resolve to the raw Response for a text/event-stream operation`,
+      )}), { orvalSseFatal: true });
+    }`;
 
 // A union of more than eight codes is split into private aliases of eight,
 // which a formatter keeps on one line each instead of one line per code.
@@ -844,17 +886,30 @@ export const execute = async <R>(
   args: ExecuteArgs,
   config?: ClientConfig,
 ): Promise<R> => {
-  const { fetchFn, init } = prepareRequest(args);
+  const prepared = prepareRequest(args);
+  const { init } = prepared;
+  const mutator = config?.mutator;
 
-  if (config?.mutator) {
+  if (mutator && args.responseType !== 'sse') {
     const mutatorInit =
       args.schema === undefined
         ? init
         : { ...init, schema: args.schema as never };
-    return config.mutator<R>(args.url, mutatorInit, {
+    return mutator<R>(args.url, mutatorInit, {
       errorResponses: args.errorResponses ?? [],
     });
   }
+
+  const fetchFn: (url: string, init?: RequestInit) => Promise<Response> =
+    mutator
+      ? async (url, requestInit) => {
+          const response = await mutator<Response>(url, requestInit ?? {}, {
+            errorResponses: args.errorResponses ?? [],
+          });
+          ${getSseResponseContractCheck('response', 'The mutator')}
+          return response;
+        }
+      : prepared.fetchFn;
 
   const res = await fetchFn(args.url, init);
 
@@ -898,6 +953,7 @@ export const execute = async <R>(
   }
 
   if (args.responseType === 'sse') {
+    const { deserializeResponseDates } = args;
     if (!res.ok) {
       const data = await decodeSseErrorBody(res, args.reviver);
       if (args.returnData) {
@@ -936,6 +992,9 @@ export const execute = async <R>(
       args.reviver,
       isSseNoContent,
       args.sseDataParseMode,
+      deserializeResponseDates
+        ? (data: unknown) => deserializeResponseDates(data, res.status)
+        : undefined,
     );
     return (
       args.returnData ? stream : { status: res.status, stream, headers }

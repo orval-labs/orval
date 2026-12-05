@@ -65,7 +65,7 @@ import {
   isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
-  isEventStreamResponse,
+  isStreamingEventStream,
   parsesJsonBody,
   passesZodSchemaToMutator,
   validatesSuccessBody,
@@ -146,8 +146,10 @@ export const getSharedRuntimeImports = (
   const hasEnvelope = override.fetch.includeHttpResponseReturnType;
   const hasClientMutator = usesClientConfig(output, mutator);
   const hasNdJsonStream = response.contentTypes.some(isContentTypeNdJson);
-  const hasEventStream =
-    !hasClientMutator && isEventStreamResponse(response, context, override);
+  const hasEventStream = isStreamingEventStream(
+    { response, mutator, override },
+    context,
+  );
   const inferredMutator = mutator?.inferred && hasClientMutator;
 
   return [
@@ -198,7 +200,9 @@ const getResponseValidation = (
     (hasClientMutator && !passesZodSchemaToMutator(mutator, context)) ||
     isPrimitiveResponseType(responseType) ||
     response.contentTypes.some(isContentTypeNdJson) ||
-    (!hasClientMutator && isEventStreamResponse(response, context, override))
+    // An SSE stream yields events, which are not validated against the schema,
+    // and a mutator streaming them receives none.
+    isStreamingEventStream(verbOptions, context)
   ) {
     return undefined;
   }
@@ -543,8 +547,9 @@ export const generateSharedRequestFunction = (
     : '';
 
   const hasClientMutator = usesClientConfig(context.output, mutator);
-  const isEventStream =
-    !hasClientMutator && isEventStreamResponse(response, context, override);
+  // A client-config mutator streams SSE by resolving to the raw `Response`,
+  // which the runtime parses as it does its own.
+  const isEventStream = isStreamingEventStream(verbOptions, context);
   const isNdJson = response.contentTypes.some(isContentTypeNdJson);
   const hasStream = isNdJson || isEventStream;
   const accept = isEventStream
@@ -590,11 +595,15 @@ export const generateSharedRequestFunction = (
     });
 
   // Like inline, dates are converted in a non-empty JSON body, before the
-  // body is validated, and validation runs whenever the response is JSON.
-  const deserializeResponseDates =
-    !hasClientMutator && dateDeserializer
-      ? `(data, status) => ${successStatusCondition('status')} ? ${dateDeserializer.name}(data as ${successType}) : data`
-      : undefined;
+  // body is validated, and validation runs whenever the response is JSON. An
+  // SSE stream converts each event; only its stream's status yields events.
+  const deserializeResponseDates = !dateDeserializer
+    ? undefined
+    : isEventStream
+      ? `(data) => ${dateDeserializer.name}(data as Parameters<typeof ${dateDeserializer.name}>[0])`
+      : !hasClientMutator
+        ? `(data, status) => ${successStatusCondition('status')} ? ${dateDeserializer.name}(data as ${successType}) : data`
+        : undefined;
   const validateResponse = (() => {
     if (hasClientMutator || !validation) return undefined;
     const parse = (schemaRef: string) =>
@@ -694,8 +703,9 @@ export const generateSharedRequestFunction = (
     ...(responseType ? [`responseType: '${responseType}'`] : []),
     ...(encodeBodyName ? [`encodeBody: ${encodeBodyName}`] : []),
     // A client-config mutator issues the request itself, so it only gets the
-    // schema and the error metadata.
-    ...(hasClientMutator
+    // schema and the error metadata. An SSE stream is parsed by the runtime
+    // whichever issues the request.
+    ...(hasClientMutator && !isEventStream
       ? [
           ...(mutatorSchemaRef ? [`schema: ${mutatorSchemaRef}`] : []),
           ...(errorResponses
@@ -731,6 +741,9 @@ export const generateSharedRequestFunction = (
           override.fetch.serializeResponseHeaders
             ? ['serializeResponseHeaders: true']
             : []),
+          ...(hasClientMutator && errorResponses
+            ? [`errorResponses: ${JSON.stringify(errorResponses)}`]
+            : []),
         ]),
     // A client-config mutator issues the request itself, so it receives no
     // `fetch` from the factory.
@@ -742,7 +755,7 @@ export const generateSharedRequestFunction = (
   // A client-config mutator returns the raw response, so its dates are
   // converted after it resolves, as inline does.
   const mutatorDateTransform =
-    hasClientMutator && dateDeserializer
+    hasClientMutator && !isEventStream && dateDeserializer
       ? includeHttpResponseReturnType
         ? `.then((res) => {
     if (${successStatusCondition('res.status')}) {

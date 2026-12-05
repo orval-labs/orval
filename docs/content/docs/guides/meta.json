@@ -32,6 +32,7 @@
     "---Advanced---",
     "enums",
     "stream-ndjson",
+    "stream-sse",
     "mcp"
   ]
 }
