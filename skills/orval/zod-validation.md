@@ -70,7 +70,7 @@ export default defineConfig({
 });
 ```
 
-`runtimeValidation` also accepts `true` (shorthand for `{ strategy: 'throw' }`), `standardSchema`, and `errorResponses` (`errorResponses` is supported only by the `fetch` client without a custom `mutator` or `forceSuccessResponse: true`; Angular and Angular Query warn and return error bodies unvalidated).
+`runtimeValidation` also accepts `true` (shorthand for `{ strategy: 'throw' }`), `standardSchema`, and `errorResponses` (`errorResponses` validates JSON error bodies on `fetch` and Fetch-backed query/SWR clients via `override.fetch.runtimeValidation`, and is skipped when a custom `mutator`, `forceSuccessResponse: true`, `includeHttpResponseReturnType: false`, `useDatesTransform`, or binary/non-JSON response handling is active; Angular and Angular Query warn and return error bodies unvalidated).
 
 ## Zod Options (`override.zod`)
 
@@ -91,7 +91,7 @@ export default defineConfig({
           generateReusableSchemas: true, // Share component schemas instead of inlining
           generateCompanionTypes: true, // Emit inferred z.input / z.output types
           generateDiscriminatedUnion: true,
-          exactOptional: false,
+          exactOptional: false, // Set true (Zod >= 4.3) when tsconfig enables exactOptionalPropertyTypes with modelTypeChecks
           strict: {
             response: true, // Zod 4 emits z.strictObject(); Zod 3 emits .strict()
             query: true,
