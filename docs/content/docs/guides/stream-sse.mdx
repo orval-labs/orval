@@ -67,7 +67,7 @@ The query clients (React Query, Vue Query, Svelte Query, Solid Query, Angular Qu
 
 ## Dates and `formatType`
 
-With [`useDatesTransform`](../reference/configuration/output#usedatestransform), each event's `data` is decoded like a JSON response body: `date-time` fields become `Date` objects, and [`formatType`](../reference/configuration/output#formattype) values go through their `decode` function.
+With [`useDatesTransform`](/docs/reference/configuration/output#usedatestransform), each event's `data` is decoded like a JSON response body: `date-time` fields become `Date` objects, and [`formatType`](/docs/reference/configuration/output#formattype) values go through their `decode` function.
 
 This needs a single event schema. A bodyless success status, such as a `204` declared next to the stream, doesn't prevent decoding. If several success statuses each declare a stream with its own event schema, events are left as parsed JSON.
 
@@ -81,7 +81,7 @@ A decode error ends the stream with that error, and the stream does not reconnec
 
 ## Custom Mutator
 
-An SSE operation still goes through your [custom mutator](./fetch-client#custom-fetch-client). The mutator must resolve to the raw `Response` **without reading its body**. Orval parses the stream itself and calls the mutator again for every reconnect, so your base URL, headers and credentials apply to each connection.
+An SSE operation still goes through your [custom mutator](/docs/guides/fetch-client#custom-fetch-client). The mutator must resolve to the raw `Response` **without reading its body**. Orval parses the stream itself and calls the mutator again for every reconnect, so your base URL, headers and credentials apply to each connection.
 
 The request the mutator receives has an `Accept: text/event-stream` header, which you can check to return the response as is:
 
@@ -104,7 +104,7 @@ export const customFetch = async <T>(
 };
 ```
 
-The same applies to a hook mutator and to the mutator of the shared runtime. If the mutator resolves to anything other than a `Response`, the call rejects with a `TypeError`. An [`inferred`](../reference/configuration/output#inferred) mutator keeps the plain request, because Orval can't know its return type.
+The same applies to a hook mutator and to the mutator of the shared runtime. If the mutator resolves to anything other than a `Response`, the call rejects with a `TypeError`. An [`inferred`](/docs/reference/configuration/output#inferred) mutator keeps the plain request, because Orval can't know its return type.
 
 <Callout type="info">
 SSE streaming is only supported with the Fetch client.

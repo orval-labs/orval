@@ -59,6 +59,7 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
   noContentStatuses?: number[];
   isNoContentStatus?: (status: number) => boolean;
   isJsonResponse?: (res: Response) => boolean;
+  isBodylessTextResponse?: (status: number) => boolean;
   encodeBody?: (body: never) => NonNullable<RequestInit['body']>;
   reviver?: (key: string, value: unknown) => unknown;
   deserializeResponseDates?: (data: unknown, status: number) => unknown;
@@ -703,6 +704,7 @@ const decodeResponseBody = async (
     responseType,
     noContentStatuses,
     isJsonResponse,
+    isBodylessTextResponse,
     reviver,
     deserializeResponseDates,
     validateResponse,
@@ -741,7 +743,9 @@ const decodeResponseBody = async (
     if (!contentType.includes('json')) {
       if (body) return body;
       // An empty body declared as non-JSON (e.g. text/plain) is a string.
-      return body !== null && contentType && responseType !== 'void'
+      return (body !== null || isBodylessTextResponse?.(res.status)) &&
+        contentType &&
+        responseType !== 'void'
         ? ''
         : empty;
     }
@@ -871,7 +875,8 @@ export const execute = async <R>(
       ...errorArgs
     } = args;
     const responseType =
-      args.responseType === 'blob' ? args.errorResponseType : args.responseType;
+      args.errorResponseType ??
+      (args.responseType === 'blob' ? undefined : args.responseType);
     const info = await decodeResponseBody(
       res,
       {

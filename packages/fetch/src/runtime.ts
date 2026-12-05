@@ -526,8 +526,9 @@ const statusCodeTypes = HTTP_STATUS_CODE_SHARED_TYPES.filter(
 // separator (URLSearchParams would write a space as '+'), and deepObject
 // params keep their brackets. Plain-object form params are flattened into
 // their own keys, or written as one key of comma-joined prop,value pairs. In
-// `execute`, a download's error body is text, decoded by the declared error
-// media types (`errorResponseType`). An empty error body skips
+// `execute`, a thrown error body is decoded by `errorResponseType` when set
+// (a download's error body is text, decoded by the declared error media
+// types), and otherwise like a success body. An empty error body skips
 // `validateResponse`: there is nothing to validate.
 export const RUNTIME_TEMPLATE = `${statusCodeTypes}
 
@@ -571,6 +572,7 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
   noContentStatuses?: number[];
   isNoContentStatus?: (status: number) => boolean;
   isJsonResponse?: (res: Response) => boolean;
+  isBodylessTextResponse?: (status: number) => boolean;
   encodeBody?: (body: never) => NonNullable<RequestInit['body']>;
   reviver?: (key: string, value: unknown) => unknown;
   deserializeResponseDates?: (data: unknown, status: number) => unknown;
@@ -778,6 +780,7 @@ const decodeResponseBody = async (
     responseType,
     noContentStatuses,
     isJsonResponse,
+    isBodylessTextResponse,
     reviver,
     deserializeResponseDates,
     validateResponse,
@@ -812,7 +815,9 @@ const decodeResponseBody = async (
     if (!contentType.includes('json')) {
       if (body) return body;
       // An empty body declared as non-JSON (e.g. text/plain) is a string.
-      return body !== null && contentType && responseType !== 'void'
+      return (body !== null || isBodylessTextResponse?.(res.status)) &&
+        contentType &&
+        responseType !== 'void'
         ? ''
         : empty;
     }
@@ -926,7 +931,8 @@ export const execute = async <R>(
       ...errorArgs
     } = args;
     const responseType =
-      args.responseType === 'blob' ? args.errorResponseType : args.responseType;
+      args.errorResponseType ??
+      (args.responseType === 'blob' ? undefined : args.responseType);
     const info = await decodeResponseBody(
       res,
       {
