@@ -16,7 +16,9 @@ import {
   getFullRoute,
   getRoute,
   GetterPropType,
+  hasStreamingSuccessResponse,
   isObject,
+  isString,
   createMutationInvalidatesFileFiller,
   createMutationInvalidatesResolver,
   getMutationInvalidatesContext,
@@ -310,11 +312,61 @@ export async function getApiBuilder({
     }),
     output,
   });
+  // A streaming operation emits no hook and so no query key function, so a
+  // local target naming it would call a function that does not exist. A target
+  // with a `file` points at another output's key and is kept.
+  const streamingTargetNames = new Set(
+    allVerbOptions
+      .filter(({ response, override }) =>
+        hasStreamingSuccessResponse(response, override.contentType),
+      )
+      .flatMap(({ operationName }) => [
+        operationName,
+        `${operationName}Infinite`,
+      ]),
+  );
+  const warnedStreamingTargets = new Set<string>();
+  const strippedRules = new WeakMap<
+    MutationInvalidatesConfig,
+    MutationInvalidatesConfig
+  >();
+  const withoutStreamingTargets = (
+    rules: MutationInvalidatesConfig,
+  ): MutationInvalidatesConfig => {
+    if (streamingTargetNames.size === 0) return rules;
+    const cached = strippedRules.get(rules);
+    if (cached) return cached;
+
+    const stripped = rules.map((rule) => {
+      const invalidates = rule.invalidates.filter((target) => {
+        if (!isString(target) && target.file) return true;
+        const query = isString(target) ? target : target.query;
+        if (!streamingTargetNames.has(query)) return true;
+        if (!warnedStreamingTargets.has(query)) {
+          warnedStreamingTargets.add(query);
+          logger.warn(
+            `mutationInvalidates target '${query}' is a streaming operation, ` +
+              'which has no query hook or query key to invalidate. Skipping it.',
+          );
+        }
+        return false;
+      });
+      return invalidates.length === rule.invalidates.length
+        ? rule
+        : { ...rule, invalidates };
+    });
+    const result = stripped.every((rule, index) => rule === rules[index])
+      ? rules
+      : stripped;
+    strippedRules.set(rules, result);
+    return result;
+  };
+
   const withResolvedInvalidates = (
     verbOption: GeneratorVerbOptions,
   ): GeneratorVerbOptions => {
     const rules = verbRules.get(verbOption);
-    const filled = rules && fillFiles(rules);
+    const filled = rules && fillFiles(withoutStreamingTargets(rules));
     if (filled === verbOption.override.query.mutationInvalidates) {
       return verbOption;
     }

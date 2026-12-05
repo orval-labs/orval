@@ -141,9 +141,11 @@ describe('function-valued mutationInvalidates', () => {
     {
       operations = {},
       tsconfig,
+      inputSpec = spec,
     }: {
       operations?: Record<string, { query: QueryOptions }>;
       tsconfig?: Tsconfig;
+      inputSpec?: OpenApiDocument;
     } = {},
   ) => {
     const warn = vi.fn();
@@ -157,7 +159,7 @@ describe('function-valued mutationInvalidates', () => {
 
     const options = await normalizeOptions(
       {
-        input: { target: spec },
+        input: { target: inputSpec },
         output: {
           target: './client.ts',
           mode: 'tags-split',
@@ -223,6 +225,50 @@ describe('function-valued mutationInvalidates', () => {
     );
     expect(things).toContain('getGetThingQueryKey(variables.id)');
     expect(things).toContain('getListThingsQueryKey()');
+  });
+
+  it('skips local targets that name a streaming operation', async () => {
+    const streamingSpec: OpenApiDocument = {
+      ...spec,
+      paths: {
+        ...spec.paths,
+        '/things/events': {
+          get: {
+            operationId: 'streamThings',
+            tags: ['things'],
+            responses: {
+              200: {
+                description: 'events',
+                content: { 'text/event-stream': {} },
+              },
+            },
+          },
+        },
+      },
+    };
+    const { things, warnings } = await generate(
+      [
+        {
+          onMutations: ['createThing'],
+          invalidates: [
+            'streamThings',
+            { query: 'streamThingsInfinite' },
+            'listThings',
+          ],
+        },
+      ],
+      { inputSpec: streamingSpec },
+    );
+
+    expect(things).not.toContain('getStreamThingsQueryKey');
+    expect(things).not.toContain('getStreamThingsInfiniteQueryKey');
+    expect(things).toContain('getListThingsQueryKey()');
+    expect(warnings).toStrictEqual([
+      expect.stringContaining("target 'streamThings' is a streaming operation"),
+      expect.stringContaining(
+        "target 'streamThingsInfinite' is a streaming operation",
+      ),
+    ]);
   });
 
   it('combines a function with an operation override like two arrays', async () => {
