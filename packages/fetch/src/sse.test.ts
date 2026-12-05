@@ -3602,6 +3602,57 @@ ${client.implementation}`,
       );
     });
 
+    it.each([
+      [
+        'read',
+        async (res: Response) => {
+          await res.text();
+          return res;
+        },
+      ],
+      [
+        'locked',
+        async (res: Response) => {
+          res.body?.getReader();
+          return res;
+        },
+      ],
+    ])(
+      'rejects a Response whose body the mutator already %s',
+      async (_state, consume) => {
+        const customFetch = vi.fn(async () =>
+          consume(createChunkedSseResponse(['data: {"turn":1}\n\n'])),
+        );
+        const mod = loadClient(
+          makeDatedVerbOptions({ mutator: customFetchMutator }),
+          { customFetch },
+          { mutator: customFetchMutator, sharedMutator: customFetch },
+        ) as { getGameState: (id: string) => Promise<unknown> };
+
+        await expect(mod.getGameState('g1')).rejects.toThrow(
+          /must resolve to the raw Response for a text\/event-stream operation/,
+        );
+        expect(customFetch).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('accepts a bodyless Response from the mutator', async () => {
+      const customFetch = vi.fn(
+        async () => new Response(null, { status: 204 }),
+      );
+      const mod = loadClient(
+        makeDatedVerbOptions({ mutator: customFetchMutator }),
+        { customFetch },
+        { mutator: customFetchMutator, sharedMutator: customFetch },
+      ) as {
+        getGameState: (id: string) => Promise<{ status: number }>;
+      };
+
+      await expect(mod.getGameState('g1')).resolves.toMatchObject({
+        status: 204,
+      });
+    });
+
     it('ends the stream instead of retrying when a reconnect breaks the mutator contract', async () => {
       const customFetch = vi
         .fn<(url: string, init?: RequestInit) => Promise<unknown>>()

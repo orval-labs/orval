@@ -466,8 +466,10 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
  * Rejects what a custom mutator resolved to for an SSE operation unless it is a
  * `Response`, bodyless or not. A parsed body, even one shaped like
  * `{ status, ok, headers, data }`, has no `text()`. `instanceof` would reject a
- * `Response` from another realm or a fetch polyfill. The error is marked
- * fatal so a reconnect rethrows it instead of retrying.
+ * `Response` from another realm or a fetch polyfill. A body the mutator already
+ * read or locked would yield no events and reconnect without end, so it is
+ * rejected too. The error is marked fatal so a reconnect rethrows it instead
+ * of retrying.
  */
 export const getSseResponseContractCheck = (
   responseName: string,
@@ -475,7 +477,9 @@ export const getSseResponseContractCheck = (
 ) => `if (
       typeof (${responseName} as { status?: unknown } | null)?.status !== 'number' ||
       typeof (${responseName} as { headers?: { get?: unknown } } | null)?.headers?.get !== 'function' ||
-      typeof (${responseName} as { text?: unknown } | null)?.text !== 'function'
+      typeof (${responseName} as { text?: unknown } | null)?.text !== 'function' ||
+      (${responseName} as { bodyUsed?: unknown } | null)?.bodyUsed === true ||
+      (${responseName} as { body?: { locked?: unknown } | null } | null)?.body?.locked === true
     ) {
       throw Object.assign(new TypeError(${JSON.stringify(
         `${mutatorName} must resolve to the raw Response for a text/event-stream operation`,

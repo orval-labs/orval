@@ -839,7 +839,11 @@ export const execute = async <R>(
               'number' ||
             typeof (response as { headers?: { get?: unknown } } | null)?.headers
               ?.get !== 'function' ||
-            typeof (response as { text?: unknown } | null)?.text !== 'function'
+            typeof (response as { text?: unknown } | null)?.text !==
+              'function' ||
+            (response as { bodyUsed?: unknown } | null)?.bodyUsed === true ||
+            (response as { body?: { locked?: unknown } | null } | null)?.body
+              ?.locked === true
           ) {
             throw Object.assign(
               new TypeError(
