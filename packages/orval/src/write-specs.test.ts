@@ -515,6 +515,206 @@ describe('writeSpecs', () => {
           await fs.promises.rm(root, { recursive: true, force: true });
         }
       });
+
+      const withFactories = (
+        builder: WriteSpecBuilder,
+        options: NormalizedOptions,
+        root: string,
+        factoryMode: 'split' | 'single-split',
+      ) =>
+        ({
+          builder: {
+            ...builder,
+            schemas: [
+              {
+                name: 'Pet',
+                model: 'export interface Pet {}\n',
+                imports: [],
+                factory: 'export const createPet = (): Pet => ({});\n',
+                factoryImports: [],
+                factoryMode,
+              },
+            ],
+          },
+          options: {
+            ...options,
+            output: {
+              ...options.output,
+              schemas: path.join(root, 'model'),
+              factoryMethods: {
+                functionNamePrefix: 'create',
+                mode: factoryMode,
+                outputDirectory: path.join(root, 'factories'),
+                includeOptionalProperty: true,
+              },
+            },
+          },
+        }) satisfies { builder: WriteSpecBuilder; options: NormalizedOptions };
+
+      const formattedPaths = () =>
+        mockedExeca.mock.calls.flatMap(([, args]) => (args ?? []) as string[]);
+
+      it('formats a factory directory that holds only generated files', async () => {
+        mockedExeca.mockResolvedValueOnce(undefined as never);
+        const setupResult = await setup();
+        const { root } = setupResult;
+        const { builder, options } = withFactories(
+          setupResult.builder,
+          setupResult.options,
+          root,
+          'split',
+        );
+
+        try {
+          await writeSpecs(builder, root, options);
+
+          expect(formattedPaths()).toContain(path.join(root, 'factories'));
+        } finally {
+          await fs.promises.rm(root, { recursive: true, force: true });
+        }
+      });
+
+      it('formats only the generated factory files next to user files', async () => {
+        mockedExeca.mockResolvedValueOnce(undefined as never);
+        const setupResult = await setup();
+        const { root } = setupResult;
+        const { builder, options } = withFactories(
+          setupResult.builder,
+          setupResult.options,
+          root,
+          'split',
+        );
+        const factoryDirectory = path.join(root, 'factories');
+        const userFile = path.join(factoryDirectory, 'helpers.ts');
+        await fs.promises.mkdir(factoryDirectory);
+        await fs.promises.writeFile(userFile, 'export const helper = 1;\n');
+
+        try {
+          await writeSpecs(builder, root, options);
+
+          expect(formattedPaths()).toContain(
+            path.join(factoryDirectory, 'pet.factory.ts'),
+          );
+          expect(formattedPaths()).not.toContain(userFile);
+          expect(formattedPaths()).not.toContain(factoryDirectory);
+        } finally {
+          await fs.promises.rm(root, { recursive: true, force: true });
+        }
+      });
+
+      it('lists factory files rather than a factory directory that holds other output', async () => {
+        mockedExeca.mockResolvedValueOnce(undefined as never);
+        const setupResult = await setup();
+        const { root } = setupResult;
+        const prepared = withFactories(
+          setupResult.builder,
+          setupResult.options,
+          root,
+          'split',
+        );
+        const options = {
+          ...prepared.options,
+          output: {
+            ...prepared.options.output,
+            factoryMethods: {
+              ...prepared.options.output.factoryMethods,
+              outputDirectory: root,
+            },
+          },
+        } satisfies NormalizedOptions;
+
+        try {
+          await writeSpecs(prepared.builder, root, options);
+
+          expect(formattedPaths()).toContain(path.join(root, 'pet.factory.ts'));
+          expect(formattedPaths()).not.toContain(root);
+        } finally {
+          await fs.promises.rm(root, { recursive: true, force: true });
+        }
+      });
+
+      it('adds no factory path when factories go to the schemas directory', async () => {
+        mockedExeca.mockResolvedValue(undefined as never);
+        const setupResult = await setup();
+        const { root } = setupResult;
+        const prepared = withFactories(
+          setupResult.builder,
+          setupResult.options,
+          root,
+          'split',
+        );
+        const schemasDirectory = path.join(root, 'model');
+        const options = {
+          ...prepared.options,
+          output: {
+            ...prepared.options.output,
+            factoryMethods: {
+              ...prepared.options.output.factoryMethods,
+              outputDirectory: schemasDirectory,
+            },
+          },
+        } satisfies NormalizedOptions;
+
+        try {
+          await writeSpecs(prepared.builder, root, options);
+
+          expect(mockedExeca).toHaveBeenCalledTimes(1);
+          expect(
+            formattedPaths().filter((arg) => arg.startsWith(schemasDirectory)),
+          ).toEqual([schemasDirectory]);
+        } finally {
+          mockedExeca.mockReset();
+          await fs.promises.rm(root, { recursive: true, force: true });
+        }
+      });
+
+      it('formats many factory files in batches', async () => {
+        mockedExeca.mockResolvedValue(undefined as never);
+        const setupResult = await setup();
+        const { root } = setupResult;
+        const prepared = withFactories(
+          setupResult.builder,
+          setupResult.options,
+          root,
+          'split',
+        );
+        const factoryDirectory = path.join(root, 'factories');
+        await fs.promises.mkdir(factoryDirectory);
+        await fs.promises.writeFile(path.join(factoryDirectory, 'own.ts'), '');
+        const builder = {
+          ...prepared.builder,
+          schemas: Array.from({ length: 120 }, (_, index) => ({
+            name: `Pet${index}`,
+            model: `export interface Pet${index} {}\n`,
+            imports: [],
+            factory: `export const createPet${index} = (): Pet${index} => ({});\n`,
+            factoryImports: [],
+            factoryMode: 'split' as const,
+          })),
+        } satisfies WriteSpecBuilder;
+
+        try {
+          await writeSpecs(builder, root, prepared.options);
+
+          const factoryCalls = mockedExeca.mock.calls
+            .map(([, args]) => (args ?? []) as string[])
+            .filter((args) =>
+              args.some((arg) => arg.startsWith(factoryDirectory)),
+            );
+          expect(factoryCalls.length).toBeGreaterThan(1);
+          for (const args of factoryCalls) {
+            expect(
+              args.filter((arg) => arg.startsWith(factoryDirectory)).length,
+            ).toBeLessThanOrEqual(50);
+          }
+          expect(
+            factoryCalls.flat().filter((arg) => arg.endsWith('.factory.ts')),
+          ).toHaveLength(120);
+        } finally {
+          mockedExeca.mockReset();
+          await fs.promises.rm(root, { recursive: true, force: true });
+        }
+      });
     },
   );
 

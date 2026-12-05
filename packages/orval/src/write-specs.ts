@@ -788,6 +788,7 @@ async function writeSpecsInternal(
   options: NormalizedOptions,
   projectName?: string,
   preformatted = false,
+  writtenFiles: ReadonlySet<string> = new Set(),
 ) {
   const { info, schemas, target } = builder;
   const { output } = options;
@@ -1442,8 +1443,26 @@ async function writeSpecsInternal(
   }
 
   // Files were already formatted on write by the formatter transform.
+  // Taken before the post-pass, which can rewrite files through the writer too.
+  const generatedFiles = new Set(writtenFiles);
   if (!preformatted) {
     await runFormatter(output.formatter, paths);
+  }
+  // A check writes nothing, so it has no factory files on disk to format.
+  if (!preformatted && output.formatter && !getGeneratedFileCheck()) {
+    const factoryPaths = await getFactoryOutputPaths(
+      output,
+      generatedFiles,
+      paths,
+    );
+    // Run in batches, apart from the main pass, so a long list of files
+    // cannot push the command line over the platform limit.
+    for (let i = 0; i < factoryPaths.length; i += FACTORY_FORMAT_BATCH) {
+      await runFormatter(
+        output.formatter,
+        factoryPaths.slice(i, i + FACTORY_FORMAT_BATCH),
+      );
+    }
   }
 
   if (output.docs) {
@@ -1551,7 +1570,85 @@ export async function writeSpecs(
     );
   }
 
-  return writeSpecsInternal(builder, workspace, options, projectName);
+  // Without a write-time transform, record what the run writes, so the
+  // formatter post-pass can reach generated files outside the usual paths.
+  if (!options.output.formatter) {
+    return writeSpecsInternal(builder, workspace, options, projectName);
+  }
+  const writtenFiles = new Set<string>();
+  const recordWrittenFile: GeneratedFileTransform = (filePath, content) => {
+    writtenFiles.add(path.resolve(filePath));
+    return Promise.resolve(content);
+  };
+  return withGeneratedFileTransform(recordWrittenFile, () =>
+    writeSpecsInternal(
+      builder,
+      workspace,
+      options,
+      projectName,
+      false,
+      writtenFiles,
+    ),
+  );
+}
+
+const FACTORY_FORMAT_BATCH = 50;
+
+// Factory files outside the other generated paths, when
+// `factoryMethods.outputDirectory` points elsewhere. Only what this run wrote
+// is formatted, since that directory may also hold the user's own code; the
+// directory itself is passed when everything in it came from this run.
+async function getFactoryOutputPaths(
+  output: NormalizedOutputOptions,
+  writtenFiles: ReadonlySet<string>,
+  generatedPaths: readonly string[],
+): Promise<string[]> {
+  if (!output.schemas || !output.factoryMethods) {
+    return [];
+  }
+  const factoryDirectory = path.resolve(output.factoryMethods.outputDirectory);
+  const covered = generatedPaths.map((generated) => path.resolve(generated));
+  if (covered.some((generated) => isInside(generated, factoryDirectory))) {
+    return [];
+  }
+  const factoryFiles = [...writtenFiles]
+    .filter(
+      (file) =>
+        isInside(factoryDirectory, file) &&
+        !covered.some((generated) => isInside(generated, file)),
+    )
+    .toSorted();
+  if (
+    factoryFiles.length === 0 ||
+    covered.some((generated) => isInside(factoryDirectory, generated))
+  ) {
+    return factoryFiles;
+  }
+  try {
+    const directory = await fs.promises.opendir(factoryDirectory, {
+      recursive: true,
+    });
+    for await (const entry of directory) {
+      if (
+        !entry.isDirectory() &&
+        !writtenFiles.has(path.join(entry.parentPath, entry.name))
+      ) {
+        return factoryFiles;
+      }
+    }
+    return [factoryDirectory];
+  } catch {
+    return factoryFiles;
+  }
+}
+
+function isInside(directory: string, file: string): boolean {
+  const relative = path.relative(directory, file);
+  return (
+    relative !== '..' &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
 }
 
 function getWriteMode(mode: OutputMode) {
