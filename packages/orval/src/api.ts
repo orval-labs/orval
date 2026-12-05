@@ -238,6 +238,7 @@ export async function getApiBuilder({
       body,
       props,
       context,
+      contentType: override.contentType,
     });
     // With a `queryKey` mutator, key functions are only emitted when exported.
     const hasKeyFns =

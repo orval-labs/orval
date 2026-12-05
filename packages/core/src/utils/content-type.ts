@@ -60,9 +60,15 @@ export function isStreamingContentType(contentType: string): boolean {
  * Whether an operation's success responses include a streaming media type.
  * Checks every success representation, plus the declared operation responses:
  * the response getter drops schema-less media types from `types.success`.
+ *
+ * The declared responses are classified as the response getter does: any
+ * `2xx` key (including `2XX`) is a success, and `default` is one only when no
+ * `2xx` response is declared. `contentTypeFilter` is the filter the getter
+ * applied, so a media type it excluded does not count here either.
  */
 export function hasStreamingSuccessResponse(
   response: Pick<GetterResponse, 'types' | 'originalSchema'>,
+  contentTypeFilter?: ContentTypeFilter,
 ): boolean {
   const isStreamingRepresentation = ({
     contentType,
@@ -80,17 +86,26 @@ export function hasStreamingSuccessResponse(
     return true;
   }
 
-  return Object.entries(response.originalSchema ?? {}).some(
-    ([status, responseObject]) => {
-      const statusCode = Number(status);
-      if (status !== 'default' && !(statusCode >= 200 && statusCode < 300)) {
-        return false;
-      }
-      const content = (responseObject as { content?: Record<string, unknown> })
-        .content;
-      return Object.keys(content ?? {}).some(isStreamingContentType);
-    },
-  );
+  const declared = Object.entries(response.originalSchema ?? {});
+  const hasSuccessStatus = declared.some(([status]) => status.startsWith('2'));
+
+  return declared.some(([status, responseObject]) => {
+    const isSuccess = hasSuccessStatus
+      ? status.startsWith('2')
+      : status === 'default';
+    if (!isSuccess) {
+      return false;
+    }
+    const content = (responseObject as { content?: Record<string, unknown> })
+      .content;
+    const mediaTypes = filterByContentType(
+      Object.keys(content ?? {}).map((contentType) => ({ contentType })),
+      contentTypeFilter,
+    );
+    return mediaTypes.some(({ contentType }) =>
+      isStreamingContentType(contentType),
+    );
+  });
 }
 
 /**

@@ -27,6 +27,7 @@ import {
   type OpenApiSchemaObject,
   OutputClient,
   type OutputClientFunc,
+  type OverrideOutputContentType,
   type OutputHttpClient,
   pascal,
   resolveRef,
@@ -264,6 +265,7 @@ export const resolveQueryHookKinds = ({
   body,
   props,
   context,
+  contentType,
 }: {
   verb: Verbs;
   operation: OpenApiOperationObject;
@@ -274,11 +276,16 @@ export const resolveQueryHookKinds = ({
   body: GetterBody;
   props: GetterProps;
   context: ContextSpec;
+  /** The operation's `override.contentType`, as the response getter applied it. */
+  contentType?: OverrideOutputContentType;
 }): QueryHookKinds => {
   // Streaming responses have no snapshot to cache, so no hook can own them.
   // Only success media types count: an error stream does not change the value
   // that a hook would cache.
-  const isStreamingResponse = hasStreamingSuccessResponse(response);
+  const isStreamingResponse = hasStreamingSuccessResponse(
+    response,
+    contentType,
+  );
   // A predicate can mark non-GET operations as read-style; it never demotes GET.
   // The predicate only supplies the default: an explicit useMutation wins.
   const explicitUseMutation =
@@ -1685,6 +1692,7 @@ export const generateQueryHook = async (
     body,
     props,
     context,
+    contentType: override.contentType,
   });
 
   const suppressedInfiniteWarning = getSuppressedInfiniteQueryWarning({

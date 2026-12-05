@@ -4,6 +4,7 @@ import {
   filterByContentType,
   findMediaType,
   getFormDataFieldFileType,
+  hasStreamingSuccessResponse,
   isBinaryContentType,
   isStreamingContentType,
 } from './content-type';
@@ -47,6 +48,55 @@ describe('isStreamingContentType', () => {
   it('rejects snapshot responses', () => {
     expect(isStreamingContentType('application/json')).toBe(false);
     expect(isStreamingContentType('application/octet-stream')).toBe(false);
+  });
+});
+
+describe('hasStreamingSuccessResponse', () => {
+  const declared = (originalSchema: Record<string, unknown>) =>
+    ({
+      types: { success: [], errors: [] },
+      originalSchema,
+    }) as unknown as Parameters<typeof hasStreamingSuccessResponse>[0];
+  const sse = { content: { 'text/event-stream': {} } };
+  const json = { content: { 'application/json': { schema: {} } } };
+
+  it('detects a schema-less stream declared under a 2XX range key', () => {
+    expect(hasStreamingSuccessResponse(declared({ '2XX': sse }))).toBe(true);
+  });
+
+  it('treats default as a success only when no 2xx response is declared', () => {
+    expect(hasStreamingSuccessResponse(declared({ default: sse }))).toBe(true);
+    expect(
+      hasStreamingSuccessResponse(declared({ '200': json, default: sse })),
+    ).toBe(false);
+  });
+
+  it('ignores error streams', () => {
+    expect(
+      hasStreamingSuccessResponse(declared({ '200': json, '400': sse })),
+    ).toBe(false);
+  });
+
+  it('honors the content-type filter the response getter applied', () => {
+    const both = {
+      content: { 'application/json': { schema: {} }, 'text/event-stream': {} },
+    };
+    expect(hasStreamingSuccessResponse(declared({ '200': both }))).toBe(true);
+    expect(
+      hasStreamingSuccessResponse(declared({ '200': both }), {
+        include: ['application/json'],
+      }),
+    ).toBe(false);
+    expect(
+      hasStreamingSuccessResponse(declared({ '200': both }), {
+        exclude: ['text/event-stream'],
+      }),
+    ).toBe(false);
+    expect(
+      hasStreamingSuccessResponse(declared({ '200': both }), {
+        include: ['text/event-stream'],
+      }),
+    ).toBe(true);
   });
 });
 
