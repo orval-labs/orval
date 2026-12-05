@@ -326,6 +326,21 @@ export const isEventStreamResponse = (
   );
 };
 
+/**
+ * Whether an operation is generated as an SSE stream. A custom mutator takes
+ * part by resolving to the raw `Response`; an inferred mutator's return type
+ * is unknown to orval, so its operation keeps the plain request.
+ */
+export const isStreamingEventStream = (
+  {
+    response,
+    mutator,
+    override,
+  }: Pick<GeneratorVerbOptions, 'response' | 'mutator' | 'override'>,
+  context?: ContextSpec,
+): boolean =>
+  !mutator?.inferred && isEventStreamResponse(response, context, override);
+
 export const isContentTypeJson = (contentType: string) =>
   contentType.toLowerCase().includes('json');
 
@@ -631,12 +646,11 @@ export const getResponseDateDeserializer = (
   >,
   context: ContextSpec,
 ) => {
-  // ndjson and built-in SSE streams skip whole-body date deserialization:
-  // ndjson's media type contains `json`, and per-event SSE date transforms are
-  // tracked separately. Custom mutator SSE operations remain unchanged.
+  // ndjson skips date deserialization: its media type contains `json`, but
+  // the body is a stream of values. An SSE stream converts each event instead
+  // of the whole body.
   const isNdJson = response.contentTypes.some(isContentTypeNdJson);
-  const isEventStream =
-    !mutator && isEventStreamResponse(response, context, override);
+  const isEventStream = isEventStreamResponse(response, context, override);
   // An inferred mutator's return type is unknown to orval — it may not even be
   // a promise — so its response cannot be converted. Skipping the deserializer
   // entirely (rather than generating it and simply never wiring it up) keeps
@@ -644,9 +658,13 @@ export const getResponseDateDeserializer = (
   // rejects. The request serializer still applies regardless.
   return getIsDatesTransformEnabled(override, context) &&
     !isNdJson &&
-    !isEventStream &&
     !mutator?.inferred
-    ? generateResponseDateDeserializer({ operationName, response, context })
+    ? generateResponseDateDeserializer({
+        operationName,
+        response,
+        context,
+        eventStream: isEventStream,
+      })
     : undefined;
 };
 

@@ -2770,30 +2770,47 @@ export const generateResponseDateDeserializer = ({
   response,
   context,
   props,
+  eventStream = false,
 }: {
   operationName: string;
   response: GetterResponse;
   context: ContextSpec;
   /** See {@link getDateHelperNames}. */
   props?: GetterProps;
+  /**
+   * Builds the deserializer for one `text/event-stream` event instead of the
+   * whole body: the schema of the single event-stream success response
+   * describes each event's `data`, so the client calls it once per event.
+   */
+  eventStream?: boolean;
 }): GeneratedDateDeserializer | undefined => {
-  if (response.isBlob) return undefined;
+  if (response.isBlob && !eventStream) return undefined;
 
   // MVP: a single success shape only — mixed 2xx types would need
   // status-aware dispatch, and the deserializer's parameter type would not
-  // match the operation's return type union.
-  if (response.types.success.length !== 1) return undefined;
+  // match the operation's return type union. A bodyless success status next
+  // to an event stream yields no events, so only the stream's entries count.
+  const successTypes = eventStream
+    ? response.types.success.filter(
+        ({ contentType }) =>
+          contentType.split(';', 1)[0].trim().toLowerCase() ===
+          'text/event-stream',
+      )
+    : response.types.success;
+  if (successTypes.length !== 1) return undefined;
 
-  const [successType] = response.types.success;
+  const [successType] = successTypes;
   if (
     !successType.originalSchema ||
-    !successType.contentType.toLowerCase().includes('json')
+    (!eventStream && !successType.contentType.toLowerCase().includes('json'))
   ) {
     return undefined;
   }
 
   const { originalSchema } = successType;
-  const dataType = response.definition.success || 'unknown';
+  const dataType = eventStream
+    ? successType.value || 'unknown'
+    : response.definition.success || 'unknown';
   const { result, declarations } = buildWithRecursion(
     responseMode,
     {

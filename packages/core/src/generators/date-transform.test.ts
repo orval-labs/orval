@@ -3828,6 +3828,74 @@ describe('generateResponseDateDeserializer', () => {
     );
   });
 
+  describe('eventStream', () => {
+    const eventStreamResponse = (
+      successTypes: Array<Partial<GetterResponse['types']['success'][number]>>,
+    ) =>
+      makeResponse({
+        definition: { success: 'Pet | void', errors: 'unknown' },
+        contentTypes: ['text/event-stream'],
+        successTypes,
+      });
+
+    it('converts one event of the single event-stream success response', () => {
+      const context = makeContext();
+      context.output.override.formatType = {
+        'date-time': { type: 'Dayjs', decode: 'dayjs' },
+      };
+      const response = eventStreamResponse([
+        {
+          contentType: 'text/event-stream; charset=utf-8',
+          originalSchema: datedSchema,
+        },
+        // A bodyless success status yields no event, so it is left out.
+        { key: '204', value: 'void', contentType: '', isRef: false },
+      ]);
+
+      expect(
+        generateResponseDateDeserializer({
+          operationName: 'watchPet',
+          response,
+          context,
+          eventStream: true,
+        })?.implementation,
+      ).toBe(
+        `const deserializeWatchPetResponse = (data: Pet): Pet => {
+  if (data == null) return data;
+  data.createdAt = typeof data.createdAt === 'string' ? dayjs(data.createdAt as unknown as string) : data.createdAt;
+  return data;
+};
+`,
+      );
+      // Without the flag the event stream is no JSON body to convert.
+      expect(
+        generateResponseDateDeserializer({
+          operationName: 'watchPet',
+          response,
+          context,
+        }),
+      ).toBeUndefined();
+    });
+
+    it('skips event streams whose statuses declare different events', () => {
+      expect(
+        generateResponseDateDeserializer({
+          operationName: 'watchPet',
+          response: eventStreamResponse([
+            { contentType: 'text/event-stream', originalSchema: datedSchema },
+            {
+              key: '206',
+              contentType: 'text/event-stream',
+              originalSchema: datedSchema,
+            },
+          ]),
+          context: makeContext(),
+          eventStream: true,
+        }),
+      ).toBeUndefined();
+    });
+  });
+
   it('numbers the name past a parameter that would shadow it', () => {
     const result = generateResponseDateDeserializer({
       operationName: 'getPet',
