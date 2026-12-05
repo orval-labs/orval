@@ -352,7 +352,10 @@ export const postXml = async (
       { 'Content-Type': 'application/xml' },
       options?.headers,
     ),
-    body: JSON.stringify(postXmlBody),
+    body:
+      typeof postXmlBody === 'string'
+        ? postXmlBody
+        : JSON.stringify(postXmlBody),
   });
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
