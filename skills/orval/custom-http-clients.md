@@ -134,6 +134,7 @@ export default defineConfig({
           path: './use-custom-fetch.ts',
           name: 'useCustomFetch',
         },
+        fetch: { includeHttpResponseReturnType: false },
       },
     },
   },
