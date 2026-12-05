@@ -1257,7 +1257,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? mutator.path.split('#')[1]
       : 'customFetcher'
     : mutator?.name;
-  const sseMutatorArgs = `url${mutator?.hasSecondArg ? `, (init ?? {}) as unknown as ${mutatorOptionsType}` : ''}${errorResponseArgument ? `, ${errorResponseArgument}` : ''}`;
+  const sseMutatorArgs = `url${mutator?.hasSecondArg ? `, (init ?? {}) as unknown as ${mutatorOptionsType}` : ', init ?? {}'}${errorResponseArgument ? `, ${errorResponseArgument}` : ''}`;
   const sseMutatorCall = mutator?.isHook
     ? `(await ${sseMutatorFetcher}(${sseMutatorArgs})) as unknown as Response`
     : `await ${sseMutatorFetcher}<Response>(${sseMutatorArgs})`;

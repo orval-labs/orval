@@ -95,7 +95,8 @@ export const customFetch = async <T>(
     headers: { ...options.headers, Authorization: `Bearer ${getToken()}` },
   });
 
-  if (new Headers(options.headers).get('accept') === 'text/event-stream') {
+  const accept = new Headers(options.headers).get('accept') ?? '';
+  if (accept.split(';', 1)[0]?.trim().toLowerCase() === 'text/event-stream') {
     return response as T; // let Orval read the stream
   }
 

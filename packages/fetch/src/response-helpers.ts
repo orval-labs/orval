@@ -677,8 +677,9 @@ export const getResponseDateDeserializer = (
   // ndjson skips date deserialization: its media type contains `json`, but
   // the body is a stream of values. An SSE stream converts each event instead
   // of the whole body.
-  const isNdJson = response.contentTypes.some(isContentTypeNdJson);
   const isEventStream = isEventStreamResponse(response, context, override);
+  const isNdJson =
+    !isEventStream && response.contentTypes.some(isContentTypeNdJson);
   // An inferred mutator's return type is unknown to orval — it may not even be
   // a promise — so its response cannot be converted. Skipping the deserializer
   // entirely (rather than generating it and simply never wiring it up) keeps

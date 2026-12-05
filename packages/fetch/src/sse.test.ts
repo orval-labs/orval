@@ -3118,6 +3118,31 @@ describe('OpenAPI 3.2 itemSchema precedence for text/event-stream', () => {
     );
     expect(types[0]?.value).toBe('GameState');
   });
+
+  it('preserves itemSchema as originalSchema on referenced component responses', () => {
+    const context = makeContext('inline');
+    context.spec.components = {
+      ...context.spec.components,
+      responses: {
+        GameStateStream: {
+          description: 'OK',
+          content: {
+            'text/event-stream': {
+              itemSchema: { $ref: '#/components/schemas/GameState' },
+            } as never,
+          },
+        },
+      },
+    };
+    const types = getResReqTypes(
+      [['200', { $ref: '#/components/responses/GameStateStream' }]],
+      'getGameState',
+      context,
+    );
+    expect(types[0]?.originalSchema).toEqual({
+      $ref: '#/components/schemas/GameState',
+    });
+  });
 });
 
 describe('createEventStream fatal decode errors', () => {
@@ -3878,5 +3903,135 @@ void run;`;
 
     await expect(collect(stream)).rejects.toBe(decodeError);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('forwards RequestInit to a hook mutator when hasSecondArg is false', async () => {
+    const unknownArityHookMutator = { ...hookMutator, hasSecondArg: false };
+    const fetchMock = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        createChunkedSseResponse([
+          'id: e1\ndata: {"turn":1,"updatedAt":"2026-01-02T03:04:05.000Z"}\n\n',
+        ]),
+      )
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const fetcher = vi.fn((url: string, init?: RequestInit) =>
+      fetchMock(url, init),
+    );
+    const useCustomFetch = vi.fn(() => fetcher);
+    const context = makeContext('inline', {
+      useDatesTransform: true,
+      mutator: unknownArityHookMutator,
+    });
+    const moduleSource = assembleInlineModule(
+      makeDatedVerbOptions({ mutator: unknownArityHookMutator }),
+      context,
+    );
+
+    const mod = loadGeneratedModule(moduleSource, {
+      fetch: fetchMock,
+      useCustomFetch,
+    }) as {
+      useGetGameStateHook: () => (
+        id: string,
+        options?: { retryDelay?: number },
+      ) => Promise<{
+        stream: AsyncIterable<{ turn: number; updatedAt?: Date }>;
+      }>;
+    };
+
+    const getGameState = mod.useGetGameStateHook();
+    const { stream } = await getGameState('g1', { retryDelay: 0 });
+    const events = await collect(stream);
+
+    expect(events).toHaveLength(1);
+    expect(isDate(events[0].updatedAt)).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('accept')).toBe(
+      'text/event-stream',
+    );
+    expect(
+      new Headers(fetcher.mock.calls[1][1]?.headers).get('last-event-id'),
+    ).toBe('e1');
+
+    const strictSource = moduleSource.replace(
+      'export type GameState = { turn: number; label?: string };',
+      `import { useCustomFetch } from './use-custom-fetch';
+export type GameState = { turn: number; updatedAt?: Date };`,
+    );
+    expect(
+      typeCheck(
+        {
+          '/proj/use-custom-fetch.ts': `export const useCustomFetch = () => {
+  const fetcher = async (url: string, init?: RequestInit) => fetch(url, init);
+  return fetcher;
+};`,
+          '/proj/endpoints.ts': strictSource,
+        },
+        {
+          compilerOptions: {
+            strict: true,
+            noUnusedLocals: true,
+            noUnusedParameters: true,
+            target: 'ES2022',
+            module: 'ESNext',
+            moduleResolution: 'Bundler',
+            lib: ['es2022', 'dom', 'dom.iterable'],
+            types: [],
+          },
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  it('decodes SSE event dates when an error response uses NDJSON', () => {
+    const context = makeContext('inline', { useDatesTransform: true });
+    const verbOptions = makeDatedVerbOptions({
+      response: {
+        definition: { success: 'GameState', errors: 'unknown' },
+        contentTypes: ['text/event-stream', 'application/x-ndjson'],
+        imports: [{ name: 'GameState' }],
+        types: {
+          success: [datedEventType()],
+          errors: [
+            {
+              key: '400',
+              value: 'unknown',
+              contentType: 'application/x-ndjson',
+              imports: [],
+              schemas: [],
+              type: 'unknown',
+              isEnum: false,
+              isRef: false,
+              hasReadonlyProps: false,
+              dependencies: [],
+              example: undefined,
+              examples: undefined,
+            },
+          ],
+        },
+      },
+    });
+
+    const inlineCode = generateRequestFunction(
+      verbOptions,
+      makeOptions(context),
+    );
+    expect(inlineCode).toContain('deserializeGetGameStateResponse');
+  });
+
+  it('keeps shared-runtime SSE streaming when an operation-only inferred mutator is ignored', () => {
+    const context = makeContext('shared', { useDatesTransform: true });
+    const verbOptions = makeDatedVerbOptions({
+      mutator: { ...customFetchMutator, inferred: true },
+    });
+
+    const client = generateSharedClient(verbOptions, makeOptions(context));
+
+    expect(client.implementation).toContain("responseType: 'sse'");
+    expect(client.implementation).toContain('deserializeGetGameStateResponse');
+    expect(client.imports).toContainEqual(
+      expect.objectContaining({ name: 'SseCallOptions' }),
+    );
   });
 });
