@@ -3,13 +3,20 @@
 Uses native SolidStart primitives (`query()` and `action()` from `@solidjs/router`) instead of TanStack Query.
 
 ```ts
-output: {
-  client: 'solid-start',
-  mode: 'tags-split',
-  target: 'src/api/petstore.ts',
-  schemas: 'src/api/model',
-  mocks: true,
-}
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      client: 'solid-start',
+      mode: 'tags-split',
+      target: 'src/api/petstore.ts',
+      schemas: 'src/api/model',
+      mock: true,
+    },
+  },
+});
 ```
 
 Generated output:
@@ -20,7 +27,9 @@ import { query, action } from '@solidjs/router';
 export const SwaggerPetstore = {
   // GET requests -> query() with automatic caching
   listPets: query(async (params: ListPetsParams) => {
-    const queryString = new URLSearchParams(params as any).toString();
+    const queryString = new URLSearchParams(
+      params as Record<string, string>,
+    ).toString();
     const url = queryString ? `/pets?${queryString}` : `/pets`;
     const response = await fetch(url, {
       method: 'GET',
@@ -42,42 +51,24 @@ export const SwaggerPetstore = {
 };
 ```
 
-## Cache Invalidation
-
-```ts
-import { revalidate } from '@solidjs/router';
-
-// Invalidate all instances of a query
-revalidate(SwaggerPetstore.listPets.key);
-
-// Invalidate specific call by arguments
-revalidate(SwaggerPetstore.showPetById.keyFor('pet-123'));
-```
-
-## Usage with Components
+## Cache Invalidation & Component Usage
 
 ```tsx
-import { createAsync } from '@solidjs/router';
+import { createAsync, revalidate, useAction } from '@solidjs/router';
 import { Suspense } from 'solid-js';
+
+// Invalidate all instances or a specific argument set
+revalidate(SwaggerPetstore.listPets.key);
+revalidate(SwaggerPetstore.showPetById.keyFor('pet-123'));
 
 function PetDetails(props: { petId: string }) {
   const pet = createAsync(() => SwaggerPetstore.showPetById(props.petId));
+  const deletePet = useAction(SwaggerPetstore.deletePetById);
   return (
     <Suspense fallback={<div>Loading...</div>}>
       <h1>{pet()?.name}</h1>
+      <button onClick={() => deletePet(props.petId)}>Delete</button>
     </Suspense>
   );
-}
-
-// Actions work with HTML forms
-<form action={SwaggerPetstore.createPets} method="post">
-  <input name="name" required />
-  <button type="submit">Create Pet</button>
-</form>;
-
-// Or programmatically
-function DeletePetButton(props: { petId: string }) {
-  const deletePet = useAction(SwaggerPetstore.deletePetById);
-  return <button onClick={() => deletePet(props.petId)}>Delete</button>;
 }
 ```

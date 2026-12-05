@@ -1,47 +1,51 @@
-# TanStack Query / SWR Clients
+# TanStack Query / Pinia Colada / SWR Clients
 
-## React Query / TanStack Query
+## React, Vue, Svelte, and Solid Query
+
+`react-query`, `vue-query`, `svelte-query`, and `solid-query` share `override.query` and accept `httpClient: 'fetch'` (default) or `'axios'`:
 
 ```ts
-output: {
-  client: 'react-query',
-  override: {
-    query: {
-      useQuery: true,
-      useMutation: true,
-      useInfinite: true,
-      useInfiniteQueryParam: 'cursor',
-      useSuspenseQuery: true,
-      useSuspenseInfiniteQuery: true,
-      usePrefetch: true,
-      useInvalidate: true,
-      signal: true,
-      shouldExportKeys: true,
-      shouldSplitQueryKey: false,       // Array vs string query keys
-      useOperationIdAsQueryKey: false,  // Use operationId instead of route path
-      options: { staleTime: 10000 },
-      mutationInvalidates: [
-        {
-          onMutations: ['createPets'],
-          invalidates: ['listPets'],
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      client: 'react-query', // or 'vue-query' | 'svelte-query' | 'solid-query'
+      httpClient: 'fetch',
+      target: './src/api/petstore.ts',
+      schemas: './src/api/model',
+      override: {
+        query: {
+          useQuery: true,
+          useMutation: true,
+          useInfinite: true,
+          useInfiniteQueryParam: 'cursor',
+          useInfiniteQueryParamLocation: 'query', // 'query' | 'body'
+          useSuspenseQuery: true,
+          useSuspenseInfiniteQuery: true,
+          usePrefetch: true,
+          useInvalidate: true,
+          useSetQueryData: true,
+          useGetQueryData: true,
+          useSkipToken: true,
+          signal: true,
+          shouldExportKeys: true,
+          shouldSplitQueryKey: false,
+          useOperationIdAsQueryKey: false,
+          options: { staleTime: 10000 },
         },
-        {
-          onMutations: ['deletePet', 'updatePet'],
-          invalidates: [
-            'listPets',
-            { query: 'showPetById', params: ['petId'] },
-          ],
-        },
-      ],
+      },
     },
   },
-}
+});
 ```
 
-Generated hooks:
+Use `isQuery` to override which HTTP methods generate queries vs mutations.
+
+Generated hook shape (`react-query`):
 
 ```ts
-// Query hook with automatic query key
 export const useShowPetById = <TData = Pet, TError = Error>(
   petId: string,
   options?: { query?: UseQueryOptions<Pet, TError, TData> },
@@ -51,110 +55,105 @@ export const useShowPetById = <TData = Pet, TError = Error>(
   return useQuery({ queryKey, queryFn, enabled: !!petId, ...options?.query });
 };
 
-// Exported query key for manual invalidation
 export const getShowPetByIdQueryKey = (petId: string) => [`/pets/${petId}`];
 ```
 
-## Vue Query
+## Pinia Colada (Vue 3)
+
+Generate `@pinia/colada` query and mutation composables for Vue 3 (`httpClient: 'fetch' | 'axios'`):
 
 ```ts
-output: {
-  client: 'vue-query',
-  // Same override.query options as React Query
-}
-```
+import { defineConfig } from 'orval';
 
-## Svelte Query
-
-```ts
-output: {
-  client: 'svelte-query',
-  // Same override.query options as React Query
-}
-```
-
-## Solid Query
-
-For standalone SolidJS apps (not SolidStart):
-
-```ts
-output: {
-  client: 'solid-query',
-  // Same override.query options as React Query
-}
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      client: 'pinia-colada',
+      httpClient: 'fetch',
+      mode: 'tags-split',
+      target: './src/api/endpoints',
+      schemas: './src/api/model',
+    },
+  },
+});
 ```
 
 ## SWR
 
 ```ts
-output: {
-  client: 'swr',
-  override: {
-    swr: {
-      useInfinite: true,
-      useSuspense: true,
-      useSWRMutationForGet: false,
-      generateErrorTypes: false,
-      swrOptions: { dedupingInterval: 10000 },
-      swrMutationOptions: { revalidate: true },
-      swrInfiniteOptions: { initialSize: 10 },
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      client: 'swr',
+      httpClient: 'fetch',
+      target: './src/api/petstore.ts',
+      override: {
+        swr: {
+          useInfinite: true,
+          useSuspense: true,
+          useSWRMutationForGet: false,
+          generateErrorTypes: false,
+          swrOptions: { dedupingInterval: 10000 },
+          swrMutationOptions: { revalidate: true },
+          swrInfiniteOptions: { initialSize: 10 },
+        },
+      },
     },
   },
-}
+});
 ```
 
 ## Query Invalidation Patterns
 
-Basic invalidation:
+Configure automatic mutation-to-query invalidation (supports string targets, parameterized targets, `{ literal }`, cross-file targets, `invalidateMode: 'invalidate' | 'reset'`, and function form):
 
 ```ts
-override: {
-  query: {
-    useInvalidate: true,
-    mutationInvalidates: [
-      {
-        onMutations: ['createPets'],
-        invalidates: ['listPets'],
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      client: 'react-query',
+      target: './src/api/petstore.ts',
+      override: {
+        query: {
+          useInvalidate: true,
+          mutationInvalidates: [
+            {
+              onMutations: ['createPets'],
+              invalidates: ['listPets'],
+            },
+            {
+              onMutations: ['deletePet', 'updatePet'],
+              invalidates: [
+                'listPets',
+                {
+                  query: 'showPetById',
+                  params: ['petId'],
+                  invalidateMode: 'reset',
+                },
+                { query: 'adminPets', file: './admin' },
+              ],
+            },
+          ],
+        },
       },
-    ],
+    },
   },
-}
+});
 ```
 
-Advanced invalidation with params and cross-file references:
-
-```ts
-mutationInvalidates: [
-  {
-    onMutations: ['deletePet', 'updatePet', 'patchPet'],
-    invalidates: [
-      'listPets',
-      { query: 'showPetById', params: ['petId'] },
-      { query: 'adminPets', file: './admin' },
-    ],
-  },
-  {
-    onMutations: ['uploadFile'],
-    invalidates: ['listPets'],
-  },
-],
-```
-
-Reset mode (reset query state instead of refetch):
-
-```ts
-invalidates: [
-  { query: 'showPetById', params: ['petId'], invalidationMode: 'reset' },
-],
-```
-
-Skip invalidation at runtime:
+Skip automatic invalidation per call site:
 
 ```ts
 const deletePet = useDeletePet({
   mutation: {
     onSuccess: () => {
-      // Custom invalidation logic
       queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() });
     },
   },

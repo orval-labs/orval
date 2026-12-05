@@ -62,7 +62,7 @@ git add <file> && git commit -m "feat/fix/chore/docs: commit message"
 
 When all that's done, it's time to file a pull request to upstream:
 
-**NOTE**: All pull requests should target the `master` branch.
+**NOTE**: Pull requests should target `master` (or `next` when working on next-release changes).
 
 ## Credits
 

@@ -1,9 +1,10 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 reviews:
   path_filters:
-    # Exclude generated test snapshots from review (noise, not human-authored)
+    # Exclude generated test snapshots and dedicated generated directories (noise, not human-authored)
     - "!**/__snapshots__/**"
+    - "!tests/generated/**"
+    - "!samples/**/src/gen/**"
   tools:
     eslint:
       enabled: false
-

@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y \
 # Vite+ unified toolchain CLI (`vp`), pinned to the repo's catalog version.
 # The project-local vp (node_modules/.bin) must win over the global one:
 # the global copy resolves `typescript` from its own tree and fails dts builds.
-RUN npm install -g vite-plus@1.0.0
+RUN npm install -g vite-plus@1.8.0
 
 USER node
 ENV BUN_INSTALL=/home/node/.bun

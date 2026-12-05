@@ -1,9 +1,12 @@
 import { defineConfig, type UserConfig } from 'vite-plus';
 import type { PackUserConfig } from 'vite-plus/pack';
 
+type TaskCacheInput = string | { pattern: string; base: 'workspace' };
+
 export const definePackage = (
   pack: PackUserConfig = {},
   test: UserConfig['test'] = {},
+  extraTestCacheInputs: TaskCacheInput[] = [],
 ) =>
   defineConfig({
     pack: {
@@ -48,7 +51,10 @@ export const definePackage = (
         },
         test: {
           command: 'vp test',
-          cache: true,
+          cache:
+            extraTestCacheInputs.length > 0
+              ? { input: [{ auto: true }, ...extraTestCacheInputs] }
+              : true,
           dependsOn: ['build:release'],
         },
         clean: {
