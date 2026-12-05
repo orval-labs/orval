@@ -1527,6 +1527,61 @@ describe('generateRequestFunction — media types declared in another case', () 
   });
 });
 
+describe('generateRequestFunction — non-JSON request bodies', () => {
+  const generate = (contentType: string, definition: string) =>
+    generateImplementation(
+      makeVerbOptions({
+        verb: Verbs.POST,
+        body: {
+          definition,
+          implementation: 'submitDataBody',
+          contentType,
+          isOptional: false,
+        },
+      }),
+      makeOptions(makeContext()),
+    );
+
+  it.each([
+    ['text/csv', 'string'],
+    ['text/plain;charset=utf-8', 'string'],
+    ['application/xml', 'string'],
+    ['application/yaml', 'string'],
+  ])(
+    'sends a %s body with a %s schema unencoded',
+    (contentType, definition) => {
+      const implementation = generate(contentType, definition);
+
+      expect(implementation).toContain(`'Content-Type': '${contentType}'`);
+      expect(implementation).toContain('body: submitDataBody');
+      expect(implementation).not.toContain('JSON.stringify(submitDataBody)');
+    },
+  );
+
+  it.each([
+    ['application/json', 'string'],
+    ['application/vnd.api+json', 'string'],
+    ['text/json', 'string'],
+  ])(
+    'still encodes a %s body with a %s schema as JSON',
+    (contentType, definition) => {
+      expect(generate(contentType, definition)).toContain(
+        'body: JSON.stringify(submitDataBody)',
+      );
+    },
+  );
+
+  // A named schema can be a string, such as an XML payload, or an object
+  it.each(['application/xml', 'text/xml'])(
+    'encodes a %s body with a named schema only when it is not a string',
+    (contentType) => {
+      expect(generate(contentType, 'SubmitDataBody')).toContain(
+        "body: typeof submitDataBody === 'string' ? submitDataBody : JSON.stringify(submitDataBody)",
+      );
+    },
+  );
+});
+
 describe('generateRequestFunction — getHeaders helper (#4034)', () => {
   const verbOptionsWithHeaders = () =>
     makeVerbOptions({

@@ -12,6 +12,7 @@ import {
   generateVerbImports,
   type GeneratorDependency,
   type GeneratorImport,
+  type GetterBody,
   getArrayResponseSchema,
   getArrayFormatParameters,
   getDeepObjectParameters,
@@ -153,8 +154,15 @@ export const getFetchDependencies: ClientDependenciesBuilder = (
   override,
 ) => [getFetchZodDependency(override)];
 
-const isRawRequestBodyContentType = (contentType: string) =>
-  contentType.toLowerCase() === 'text/plain';
+// A JSON body is encoded, a text/plain or string body is sent as it is, and a
+// body of another media type with a named schema (which may be a string, such
+// as an XML payload, or an object) is encoded only when it isn't a string
+const getRequestBodyEncoding = ({ contentType, definition }: GetterBody) => {
+  const mediaType = contentType.split(';')[0].trim().toLowerCase();
+  if (!mediaType || mediaType.includes('json')) return 'json';
+  if (mediaType === 'text/plain' || definition === 'string') return 'raw';
+  return 'stringOrJson';
+};
 
 const getRequestOptionsType = (mutator?: GeneratorMutator) => {
   if (!mutator || !mutator.hasSecondArg) {
@@ -871,15 +879,15 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     isFormData,
     isFormUrlEncoded,
   );
-  const shouldStringifyBody =
-    !isFormBody &&
-    !body.isBlob &&
-    !isRawRequestBodyContentType(body.contentType);
+  const bodyEncoding =
+    isFormBody || body.isBlob ? 'raw' : getRequestBodyEncoding(body);
   const fetchBodyOption =
     requestBodyParams && !isOptionalFormBody
-      ? shouldStringifyBody
+      ? bodyEncoding === 'json'
         ? `body: JSON.stringify(${requestBodyParams})`
-        : `body: ${requestBodyParams}`
+        : bodyEncoding === 'stringOrJson'
+          ? `body: typeof ${requestBodyParams} === 'string' ? ${requestBodyParams} : JSON.stringify(${requestBodyParams})`
+          : `body: ${requestBodyParams}`
       : '';
   const schemaValueRef =
     responseArraySchema?.schemaRef ?? getSchemaValueRef(responseType);
@@ -941,7 +949,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     !globalFetchOptions &&
     headerSources.length === 1 &&
     headerSources[0] === JSON_REQUEST_HEADERS &&
-    shouldStringifyBody &&
+    bodyEncoding === 'json' &&
     requestBodyParams &&
     /^[$\w]+$/.test(requestBodyParams) &&
     !requestSerializer &&
