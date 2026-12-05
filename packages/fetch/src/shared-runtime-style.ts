@@ -53,6 +53,7 @@ import {
   markFactoryOperation,
 } from './http-client-injection-factory';
 import {
+  getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
@@ -61,6 +62,7 @@ import {
   getSseDataParseMode,
   getSseNoContentMatch,
   getParseTimeContentTypes,
+  getResponseContentTypes,
   getResponseDateDeserializer,
   isContentTypeEventStream,
   isContentTypeJson,
@@ -333,7 +335,8 @@ const getResponseTypes = (
 
   const allResponses = [...response.types.success, ...response.types.errors];
   const entries = new Map<string, string[]>();
-  for (const { key, value, contentType } of allResponses) {
+  for (const entry of allResponses) {
+    const { key, value, contentType } = entry;
     const isSuccessEntry = response.types.success.some(
       (success) => success.key === key,
     );
@@ -342,7 +345,7 @@ const getResponseTypes = (
       outputTypeRef !== undefined &&
       isSuccessEntry &&
       value === response.definition.success &&
-      (contentType === '' || isContentTypeJson(contentType));
+      parsesJsonBody(getResponseContentTypes([entry]));
     const isValidatedError =
       validatedError.get(key) === value && isContentTypeJson(contentType);
     const dataType =
@@ -413,9 +416,10 @@ const getResponseType = (
   if (response.isBlob) return 'blob';
   if (response.definition.success === 'void') return 'void';
 
-  const contentTypes = [...response.types.success, ...response.types.errors]
-    .map((type) => type.contentType)
-    .filter(Boolean);
+  const contentTypes = getResponseContentTypes([
+    ...response.types.success,
+    ...response.types.errors,
+  ]);
   const hasJson = contentTypes.some(isContentTypeJson);
   const hasNonJson = contentTypes.some((type) => !isContentTypeJson(type));
   if (hasJson && hasNonJson) return 'auto';
@@ -643,9 +647,7 @@ export const generateSharedRequestFunction = (
   // Inline reads a download's error body as text: JSON-parsed when every
   // declared error type is JSON (or none is declared), by the Content-Type when
   // they are mixed, and raw otherwise.
-  const errorContentTypes = response.types.errors
-    .map(({ contentType }) => contentType)
-    .filter(Boolean);
+  const errorContentTypes = getResponseContentTypes(response.types.errors);
   const errorHasJson = errorContentTypes.some(isContentTypeJson);
   const errorHasNonJson = errorContentTypes.some(
     (contentType) => !isContentTypeJson(contentType),
@@ -675,6 +677,10 @@ export const generateSharedRequestFunction = (
       ? `(status) => status >= 200 && status < 300 && !${JSON.stringify(sseNoContentMatch.sseStatuses)}.includes(status)`
       : '(status) => status >= 200 && status < 300'
     : undefined;
+  const bodylessTextCondition =
+    responseType === 'auto' || errorResponseType === 'auto'
+      ? getBodylessTextResponseCondition(response, 'status')
+      : '';
   const { includeHttpResponseReturnType, forceSuccessResponse } =
     override.fetch;
   const isFactoryMode = isFetchFactoryMode(context.output);
@@ -714,6 +720,9 @@ export const generateSharedRequestFunction = (
             : []),
           ...(sseDataParseMode !== 'json'
             ? [`sseDataParseMode: ${formatSseDataParseMode(sseDataParseMode)}`]
+            : []),
+          ...(bodylessTextCondition
+            ? [`isBodylessTextResponse: (status) => ${bodylessTextCondition}`]
             : []),
           ...(fetchReviver ? [`reviver: ${fetchReviver.name}`] : []),
           ...(deserializeResponseDates

@@ -73,6 +73,7 @@ import {
   isFetchFactoryMode,
 } from './http-client-injection-factory';
 import {
+  getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
@@ -81,6 +82,7 @@ import {
   getSseDataParseMode,
   getSseNoContentMatch,
   getParseTimeContentTypes,
+  getResponseContentTypes,
   getResponseDateDeserializer,
   isContentTypeEventStream,
   isContentTypeJson,
@@ -510,9 +512,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   // output would change.
   const parsedBodyBinding = dateDeserializer ? 'let' : 'const';
 
-  const errorContentTypes = response.types.errors
-    .map((t) => t.contentType)
-    .filter(Boolean);
+  const errorContentTypes = getResponseContentTypes(response.types.errors);
 
   // Resolve parsing strategy at generation time based on spec-declared content types.
   // Only emit a runtime Content-Type check when responses have mixed types.
@@ -666,7 +666,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
         isSuccessEntry &&
         rawDataType === responseType &&
         !isContentTypeNdJson(r.contentType) &&
-        (r.contentType === '' || isContentTypeJson(r.contentType))
+        parsesJsonBody(getResponseContentTypes([r]))
           ? (responseArraySchema?.outputTypeRef ??
             getSchemaOutputTypeRef(responseType))
           : !isSuccessEntry &&
@@ -1021,21 +1021,26 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? successName
       : responseTypeName;
 
-  // Error response fallback always uses {} — error data types vary (e.g. `Error`)
-  // and {} satisfies them all without a type error, matching prior behaviour.
-  // Use truthy `body` check before JSON.parse so empty string bodies fall back
-  // instead of throwing (`JSON.parse('')` is invalid).
+  // Keep a declared empty text response as a string, and the JSON fallback for
+  // an empty body without a media type.
+  const emptyMixedErrorBodyExpression = `errorContentType && !errorContentType.includes('json') ? '' : {}`;
   const errorBodyExpression = hasMixedErrorContentTypes
-    ? `errorBody ? (errorContentType.includes('json') ? JSON.parse(errorBody${reviver}) : errorBody) : {}`
+    ? `errorBody ? (errorContentType.includes('json') ? JSON.parse(errorBody${reviver}) : errorBody) : ${emptyMixedErrorBodyExpression}`
     : errorAlwaysJson
       ? `errorBody ? JSON.parse(errorBody${reviver}) : {}`
       : `errorBody !== null ? errorBody : {}`;
 
   // An empty body declared as non-JSON (e.g. text/plain) is a string.
-  const emptyMixedBodyExpression = `body !== null && contentType && !contentType.includes('json') ? body : {}`;
+  const bodylessTextCondition = getBodylessTextResponseCondition(
+    response,
+    'res.status',
+  );
+  const emptyMixedBodyExpression = bodylessTextCondition
+    ? `(body !== null || ${bodylessTextCondition}) && contentType && !contentType.includes('json') ? (body ?? '') : {}`
+    : `body !== null && contentType && !contentType.includes('json') ? body : {}`;
 
   const throwOnErrorBodyExpression = hasMixedErrorContentTypes
-    ? `body ? (errorContentType.includes('json') ? JSON.parse(body${reviver}) : body) : {}`
+    ? `body ? (errorContentType.includes('json') ? JSON.parse(body${reviver}) : body) : ${emptyMixedErrorBodyExpression}`
     : errorAlwaysJson
       ? `body ? JSON.parse(body${reviver}) : {}`
       : `body !== null ? body : ''`;
