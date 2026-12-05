@@ -956,3 +956,173 @@ describe('generateQuery — useOperationIdAsQueryKey', () => {
     expect(implementation).not.toContain('pathParams ?');
   });
 });
+
+describe('generateQuery — streaming responses', () => {
+  const options = createTestGeneratorOptions({
+    route: '/events',
+    pathRoute: '/events',
+    context: {
+      output: {
+        client: OutputClient.REACT_QUERY,
+        httpClient: OutputHttpClient.FETCH,
+      },
+    },
+  });
+
+  const makeStreamingVerbOptions = (
+    verb: GeneratorVerbOptions['verb'],
+    query?: GeneratorVerbOptions['override']['query'],
+  ): GeneratorVerbOptions =>
+    createTestGeneratorVerbOptions({
+      verb,
+      route: '/events',
+      pathRoute: '/events',
+      override: query ? { query } : undefined,
+      operationId: 'streamEvents',
+      operationName: 'streamEvents',
+      typeName: 'streamEvents',
+      response: {
+        definition: { success: 'string', errors: '' },
+        contentTypes: ['text/event-stream'],
+        types: {
+          success: [
+            successType({
+              value: 'string',
+              isRef: false,
+              type: 'string',
+              contentType: 'text/event-stream',
+            }),
+          ],
+        },
+      },
+    });
+
+  it.each(['get', 'post'] as const)(
+    'emits no hook for a %s stream',
+    async (verb) => {
+      const { implementation } = await generateQuery(
+        makeStreamingVerbOptions(verb),
+        options,
+        'react-query',
+      );
+
+      expect(implementation).toContain('/events');
+      expect(implementation).not.toContain('useStreamEvents');
+    },
+  );
+
+  it.each([
+    ['useSuspenseQuery', { useSuspenseQuery: true }],
+    ['useInfinite', { useInfinite: true }],
+    ['useSuspenseInfiniteQuery', { useSuspenseInfiniteQuery: true }],
+  ] as const)(
+    'emits no hook for a GET stream with %s enabled',
+    async (_name, query) => {
+      const { implementation } = await generateQuery(
+        makeStreamingVerbOptions('get', query),
+        options,
+        'react-query',
+      );
+
+      expect(implementation).toContain('/events');
+      expect(implementation).not.toContain('useStreamEvents');
+    },
+  );
+
+  it('emits hooks when only an error response is a stream', async () => {
+    const { implementation } = await generateQuery(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/events',
+        pathRoute: '/events',
+        operationId: 'streamEvents',
+        operationName: 'streamEvents',
+        typeName: 'streamEvents',
+        override: { query: { useQuery: true } },
+        response: {
+          definition: { success: 'string', errors: 'string' },
+          contentTypes: ['application/json', 'text/event-stream'],
+          types: {
+            success: [
+              successType({ value: 'string', isRef: false, type: 'string' }),
+            ],
+            errors: [
+              successType({
+                key: 'default',
+                value: 'string',
+                isRef: false,
+                type: 'string',
+                contentType: 'text/event-stream',
+              }),
+            ],
+          },
+        },
+      }),
+      options,
+      'react-query',
+    );
+
+    expect(implementation).toContain('useStreamEvents');
+  });
+
+  it('emits no hook when a success media type is an additional representation', async () => {
+    const { implementation } = await generateQuery(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/events',
+        pathRoute: '/events',
+        operationId: 'streamEvents',
+        operationName: 'streamEvents',
+        typeName: 'streamEvents',
+        response: {
+          definition: { success: 'string', errors: '' },
+          contentTypes: ['application/json', 'text/event-stream'],
+          types: {
+            success: [
+              successType({
+                value: 'string',
+                isRef: false,
+                type: 'string',
+                additionalRepresentations: [
+                  { contentType: 'text/event-stream' },
+                ],
+              }),
+            ],
+          },
+        },
+      }),
+      options,
+      'react-query',
+    );
+
+    expect(implementation).not.toContain('useStreamEvents');
+  });
+
+  it('emits no hook when a schema-less success response is a stream', async () => {
+    const { implementation } = await generateQuery(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/events',
+        pathRoute: '/events',
+        operationId: 'streamEvents',
+        operationName: 'streamEvents',
+        typeName: 'streamEvents',
+        response: {
+          definition: { success: 'string', errors: '' },
+          contentTypes: ['text/event-stream'],
+          types: { success: [] },
+          originalSchema: {
+            200: {
+              description: 'events',
+              content: { 'text/event-stream': {} },
+            },
+          },
+        },
+      }),
+      options,
+      'react-query',
+    );
+
+    expect(implementation).not.toContain('useStreamEvents');
+  });
+});

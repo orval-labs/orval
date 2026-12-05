@@ -19,6 +19,7 @@ import {
   getStandardSchemaLibrary,
   type InfiniteQueryParamLocation,
   isObject,
+  hasStreamingSuccessResponse,
   jsDoc,
   type OpenApiOperationObject,
   type OpenApiReferenceObject,
@@ -26,6 +27,7 @@ import {
   type OpenApiSchemaObject,
   OutputClient,
   type OutputClientFunc,
+  type OverrideOutputContentType,
   type OutputHttpClient,
   pascal,
   resolveRef,
@@ -256,22 +258,34 @@ export interface QueryHookKinds {
 export const resolveQueryHookKinds = ({
   verb,
   operation,
+  response,
   query,
   operationQueryOptions,
   queryParams,
   body,
   props,
   context,
+  contentType,
 }: {
   verb: Verbs;
   operation: OpenApiOperationObject;
+  response: GetterResponse;
   query: NormalizedQueryOptions;
   operationQueryOptions: NormalizedQueryOptions | undefined;
   queryParams: GetterQueryParam | undefined;
   body: GetterBody;
   props: GetterProps;
   context: ContextSpec;
+  /** The operation's `override.contentType`, as the response getter applied it. */
+  contentType?: OverrideOutputContentType;
 }): QueryHookKinds => {
+  // Streaming responses have no snapshot to cache, so no hook can own them.
+  // Only success media types count: an error stream does not change the value
+  // that a hook would cache.
+  const isStreamingResponse = hasStreamingSuccessResponse(
+    response,
+    contentType,
+  );
   // A predicate can mark non-GET operations as read-style; it never demotes GET.
   // The predicate only supplies the default: an explicit useMutation wins.
   const explicitUseMutation =
@@ -283,16 +297,19 @@ export const resolveQueryHookKinds = ({
         false));
   // Precedence: per-operation override > global > predicate/verb default.
   const effectiveUseQuery =
-    operationQueryOptions?.useQuery ?? query.useQuery ?? isReadStyle;
+    !isStreamingResponse &&
+    (operationQueryOptions?.useQuery ?? query.useQuery ?? isReadStyle);
   const effectiveUseMutation =
-    operationQueryOptions?.useMutation ?? query.useMutation ?? !isReadStyle;
+    !isStreamingResponse &&
+    (operationQueryOptions?.useMutation ?? query.useMutation ?? !isReadStyle);
 
   // Global suspense/infinite flags apply to read-style operations.
   const globalReadOnlyHook = (flag: boolean | undefined): boolean =>
     flag === true && isReadStyle;
   const effectiveUseSuspenseQuery =
-    operationQueryOptions?.useSuspenseQuery ??
-    globalReadOnlyHook(query.useSuspenseQuery);
+    !isStreamingResponse &&
+    (operationQueryOptions?.useSuspenseQuery ??
+      globalReadOnlyHook(query.useSuspenseQuery));
   // Read per-operation first: `mergeDeep` would append the op array after the global one.
   const configuredInfiniteQueryParam =
     operationQueryOptions?.useInfiniteQueryParam ?? query.useInfiniteQueryParam;
@@ -310,10 +327,12 @@ export const resolveQueryHookKinds = ({
       body: infiniteQueryBody,
     });
   const effectiveUseInfinite =
+    !isStreamingResponse &&
     (operationQueryOptions?.useInfinite ??
       globalReadOnlyHook(query.useInfinite)) &&
     infiniteHookAllowed;
   const effectiveUseSuspenseInfiniteQuery =
+    !isStreamingResponse &&
     (operationQueryOptions?.useSuspenseInfiniteQuery ??
       globalReadOnlyHook(query.useSuspenseInfiniteQuery)) &&
     infiniteHookAllowed;
@@ -1666,12 +1685,14 @@ export const generateQueryHook = async (
   } = resolveQueryHookKinds({
     verb,
     operation: originalOperation,
+    response,
     query,
     operationQueryOptions,
     queryParams,
     body,
     props,
     context,
+    contentType: override.contentType,
   });
 
   const suppressedInfiniteWarning = getSuppressedInfiniteQueryWarning({
