@@ -1,6 +1,6 @@
 {
   "name": "fetch-app-valibot",
-  "version": "8.51.0",
+  "version": "8.52.0",
   "type": "module",
   "private": true,
   "scripts": {

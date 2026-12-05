@@ -630,8 +630,9 @@ export const healthCheck = (options?: CallOptions) =>
   execute<healthCheckResponseSuccess>({
     url: getHealthCheckUrl(),
     method: 'GET',
-    responseType: 'auto',
+    responseType: 'text',
     throwOnError: true,
+    errorResponseType: 'auto',
     ...(options !== undefined ? { options } : {}),
   });
 

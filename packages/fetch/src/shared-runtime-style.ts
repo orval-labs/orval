@@ -53,6 +53,7 @@ import {
   markFactoryOperation,
 } from './http-client-injection-factory';
 import {
+  getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
@@ -61,11 +62,12 @@ import {
   getSseDataParseMode,
   getSseNoContentMatch,
   getParseTimeContentTypes,
+  getResponseContentTypes,
   getResponseDateDeserializer,
   isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
-  isEventStreamResponse,
+  isStreamingEventStream,
   parsesJsonBody,
   passesZodSchemaToMutator,
   validatesSuccessBody,
@@ -146,8 +148,10 @@ export const getSharedRuntimeImports = (
   const hasEnvelope = override.fetch.includeHttpResponseReturnType;
   const hasClientMutator = usesClientConfig(output, mutator);
   const hasNdJsonStream = response.contentTypes.some(isContentTypeNdJson);
-  const hasEventStream =
-    !hasClientMutator && isEventStreamResponse(response, context, override);
+  const hasEventStream = isStreamingEventStream(
+    { response, mutator, override },
+    context,
+  );
   const inferredMutator = mutator?.inferred && hasClientMutator;
 
   return [
@@ -198,7 +202,9 @@ const getResponseValidation = (
     (hasClientMutator && !passesZodSchemaToMutator(mutator, context)) ||
     isPrimitiveResponseType(responseType) ||
     response.contentTypes.some(isContentTypeNdJson) ||
-    (!hasClientMutator && isEventStreamResponse(response, context, override))
+    // An SSE stream yields events, which are not validated against the schema,
+    // and a mutator streaming them receives none.
+    isStreamingEventStream(verbOptions, context)
   ) {
     return undefined;
   }
@@ -333,7 +339,8 @@ const getResponseTypes = (
 
   const allResponses = [...response.types.success, ...response.types.errors];
   const entries = new Map<string, string[]>();
-  for (const { key, value, contentType } of allResponses) {
+  for (const entry of allResponses) {
+    const { key, value, contentType } = entry;
     const isSuccessEntry = response.types.success.some(
       (success) => success.key === key,
     );
@@ -342,7 +349,7 @@ const getResponseTypes = (
       outputTypeRef !== undefined &&
       isSuccessEntry &&
       value === response.definition.success &&
-      (contentType === '' || isContentTypeJson(contentType));
+      parsesJsonBody(getResponseContentTypes([entry]));
     const isValidatedError =
       validatedError.get(key) === value && isContentTypeJson(contentType);
     const dataType =
@@ -407,15 +414,23 @@ const getResponseTypes = (
 const getResponseType = (
   { response }: GeneratorVerbOptions,
   isEventStream = false,
+  successOnly = false,
 ): string | undefined => {
   if (isEventStream) return 'sse';
   if (response.contentTypes.some(isContentTypeNdJson)) return 'stream';
   if (response.isBlob) return 'blob';
   if (response.definition.success === 'void') return 'void';
 
-  const contentTypes = [...response.types.success, ...response.types.errors]
-    .map((type) => type.contentType)
-    .filter(Boolean);
+  const successContentTypes = getResponseContentTypes(response.types.success);
+  // Thrown error bodies are decoded separately (`errorResponseType`), so with
+  // `forceSuccessResponse` only success representations choose the strategy.
+  const contentTypes =
+    successOnly && successContentTypes.length > 0
+      ? successContentTypes
+      : [
+          ...successContentTypes,
+          ...getResponseContentTypes(response.types.errors),
+        ];
   const hasJson = contentTypes.some(isContentTypeJson);
   const hasNonJson = contentTypes.some((type) => !isContentTypeJson(type));
   if (hasJson && hasNonJson) return 'auto';
@@ -543,8 +558,9 @@ export const generateSharedRequestFunction = (
     : '';
 
   const hasClientMutator = usesClientConfig(context.output, mutator);
-  const isEventStream =
-    !hasClientMutator && isEventStreamResponse(response, context, override);
+  // A client-config mutator streams SSE by resolving to the raw `Response`,
+  // which the runtime parses as it does its own.
+  const isEventStream = isStreamingEventStream(verbOptions, context);
   const isNdJson = response.contentTypes.some(isContentTypeNdJson);
   const hasStream = isNdJson || isEventStream;
   const accept = isEventStream
@@ -559,7 +575,11 @@ export const generateSharedRequestFunction = (
     : getMixedBinaryJsonCondition(verbOptions);
   const responseType = blobJsonCondition
     ? 'blob'
-    : getResponseType(verbOptions, isEventStream);
+    : getResponseType(
+        verbOptions,
+        isEventStream,
+        override.fetch.forceSuccessResponse,
+      );
 
   // The runtime leaves multipart's Content-Type, boundary included, to the
   // browser, but recognizes only the lowercase spelling.
@@ -590,11 +610,15 @@ export const generateSharedRequestFunction = (
     });
 
   // Like inline, dates are converted in a non-empty JSON body, before the
-  // body is validated, and validation runs whenever the response is JSON.
-  const deserializeResponseDates =
-    !hasClientMutator && dateDeserializer
-      ? `(data, status) => ${successStatusCondition('status')} ? ${dateDeserializer.name}(data as ${successType}) : data`
-      : undefined;
+  // body is validated, and validation runs whenever the response is JSON. An
+  // SSE stream converts each event; only its stream's status yields events.
+  const deserializeResponseDates = !dateDeserializer
+    ? undefined
+    : isEventStream
+      ? `(data) => ${dateDeserializer.name}(data as Parameters<typeof ${dateDeserializer.name}>[0])`
+      : !hasClientMutator
+        ? `(data, status) => ${successStatusCondition('status')} ? ${dateDeserializer.name}(data as ${successType}) : data`
+        : undefined;
   const validateResponse = (() => {
     if (hasClientMutator || !validation) return undefined;
     const parse = (schemaRef: string) =>
@@ -643,21 +667,27 @@ export const generateSharedRequestFunction = (
   // Inline reads a download's error body as text: JSON-parsed when every
   // declared error type is JSON (or none is declared), by the Content-Type when
   // they are mixed, and raw otherwise.
-  const errorContentTypes = response.types.errors
-    .map(({ contentType }) => contentType)
-    .filter(Boolean);
+  const errorContentTypes = getResponseContentTypes(response.types.errors);
   const errorHasJson = errorContentTypes.some(isContentTypeJson);
   const errorHasNonJson = errorContentTypes.some(
     (contentType) => !isContentTypeJson(contentType),
   );
-  const errorResponseType =
-    responseType === 'blob' && override.fetch.forceSuccessResponse
+  // A non-download error body keeps the strategy that covers both success and
+  // error representations; it is emitted only when it differs from the
+  // success-only strategy.
+  const combinedResponseType = getResponseType(verbOptions, isEventStream);
+  const errorResponseType = !override.fetch.forceSuccessResponse
+    ? undefined
+    : responseType === 'blob'
       ? errorHasJson && errorHasNonJson
         ? 'auto'
         : errorHasNonJson
           ? 'text'
           : undefined
-      : undefined;
+      : combinedResponseType !== responseType &&
+          (combinedResponseType === 'auto' || combinedResponseType === 'text')
+        ? combinedResponseType
+        : undefined;
   const sseNoContentMatch =
     responseType === 'sse'
       ? getSseNoContentMatch(response, context, override)
@@ -675,6 +705,10 @@ export const generateSharedRequestFunction = (
       ? `(status) => status >= 200 && status < 300 && !${JSON.stringify(sseNoContentMatch.sseStatuses)}.includes(status)`
       : '(status) => status >= 200 && status < 300'
     : undefined;
+  const bodylessTextCondition =
+    responseType === 'auto' || errorResponseType === 'auto'
+      ? getBodylessTextResponseCondition(response, 'status')
+      : '';
   const { includeHttpResponseReturnType, forceSuccessResponse } =
     override.fetch;
   const isFactoryMode = isFetchFactoryMode(context.output);
@@ -694,8 +728,9 @@ export const generateSharedRequestFunction = (
     ...(responseType ? [`responseType: '${responseType}'`] : []),
     ...(encodeBodyName ? [`encodeBody: ${encodeBodyName}`] : []),
     // A client-config mutator issues the request itself, so it only gets the
-    // schema and the error metadata.
-    ...(hasClientMutator
+    // schema and the error metadata. An SSE stream is parsed by the runtime
+    // whichever issues the request.
+    ...(hasClientMutator && !isEventStream
       ? [
           ...(mutatorSchemaRef ? [`schema: ${mutatorSchemaRef}`] : []),
           ...(errorResponses
@@ -715,6 +750,9 @@ export const generateSharedRequestFunction = (
           ...(sseDataParseMode !== 'json'
             ? [`sseDataParseMode: ${formatSseDataParseMode(sseDataParseMode)}`]
             : []),
+          ...(bodylessTextCondition
+            ? [`isBodylessTextResponse: (status) => ${bodylessTextCondition}`]
+            : []),
           ...(fetchReviver ? [`reviver: ${fetchReviver.name}`] : []),
           ...(deserializeResponseDates
             ? [`deserializeResponseDates: ${deserializeResponseDates}`]
@@ -731,6 +769,9 @@ export const generateSharedRequestFunction = (
           override.fetch.serializeResponseHeaders
             ? ['serializeResponseHeaders: true']
             : []),
+          ...(hasClientMutator && errorResponses
+            ? [`errorResponses: ${JSON.stringify(errorResponses)}`]
+            : []),
         ]),
     // A client-config mutator issues the request itself, so it receives no
     // `fetch` from the factory.
@@ -742,7 +783,7 @@ export const generateSharedRequestFunction = (
   // A client-config mutator returns the raw response, so its dates are
   // converted after it resolves, as inline does.
   const mutatorDateTransform =
-    hasClientMutator && dateDeserializer
+    hasClientMutator && !isEventStream && dateDeserializer
       ? includeHttpResponseReturnType
         ? `.then((res) => {
     if (${successStatusCondition('res.status')}) {

@@ -145,9 +145,10 @@ export const healthCheck = (options?: CallOptions) =>
   execute<healthCheckResponseSuccess>({
     url: getHealthCheckUrl(),
     method: 'GET',
-    responseType: 'auto',
+    responseType: 'text',
     reviver: fetchReviverMutator,
     throwOnError: true,
+    errorResponseType: 'auto',
     serializeResponseHeaders: true,
     ...(options !== undefined ? { options } : {}),
   });

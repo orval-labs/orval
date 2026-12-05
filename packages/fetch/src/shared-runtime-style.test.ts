@@ -1243,7 +1243,15 @@ describe('shared runtime options', () => {
           makeSharedOptions([], { zodSchemaInArguments: true }),
         );
 
-        expect(implementation).toContain("responseType: 'auto'");
+        // Thrown errors decode separately, so only the success media types
+        // choose the success strategy when forceSuccessResponse is set.
+        if (forceSuccessResponse) {
+          expect(implementation).toContain("responseType: 'text'");
+          expect(implementation).toContain("errorResponseType: 'auto'");
+        } else {
+          expect(implementation).toContain("responseType: 'auto'");
+          expect(implementation).not.toContain('errorResponseType');
+        }
         expect(implementation).toContain('execute<Pet>');
         expect(implementation).not.toContain('PetOutput');
         expect(imports).not.toEqual(

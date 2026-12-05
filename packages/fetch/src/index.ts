@@ -73,6 +73,7 @@ import {
   isFetchFactoryMode,
 } from './http-client-injection-factory';
 import {
+  getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
@@ -81,18 +82,23 @@ import {
   getSseDataParseMode,
   getSseNoContentMatch,
   getParseTimeContentTypes,
+  getResponseContentTypes,
   getResponseDateDeserializer,
   isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
-  isEventStreamResponse,
+  isStreamingEventStream,
   parsesJsonBody,
   passesZodSchemaToMutator,
   resolveIncludeSchemaInArguments,
   validatesSuccessBody,
   wrapSchemaWithDateDeserializer,
 } from './response-helpers';
-import { GET_HEADERS_HELPER, SSE_STREAM_HELPER } from './runtime';
+import {
+  GET_HEADERS_HELPER,
+  getSseResponseContractCheck,
+  SSE_STREAM_HELPER,
+} from './runtime';
 import {
   generateFetchExtraFiles,
   generateSharedClient,
@@ -452,8 +458,10 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const isNdJson = response.contentTypes.some((contentType) =>
     isContentTypeNdJson(contentType),
   );
-  const isEventStream =
-    !mutator && isEventStreamResponse(response, context, override);
+  const isEventStream = isStreamingEventStream(
+    { response, mutator, override },
+    context,
+  );
   const blobJsonCondition =
     isNdJson || isEventStream
       ? undefined
@@ -510,9 +518,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   // output would change.
   const parsedBodyBinding = dateDeserializer ? 'let' : 'const';
 
-  const errorContentTypes = response.types.errors
-    .map((t) => t.contentType)
-    .filter(Boolean);
+  const errorContentTypes = getResponseContentTypes(response.types.errors);
 
   // Resolve parsing strategy at generation time based on spec-declared content types.
   // Only emit a runtime Content-Type check when responses have mixed types.
@@ -666,7 +672,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
         isSuccessEntry &&
         rawDataType === responseType &&
         !isContentTypeNdJson(r.contentType) &&
-        (r.contentType === '' || isContentTypeJson(r.contentType))
+        parsesJsonBody(getResponseContentTypes([r]))
           ? (responseArraySchema?.outputTypeRef ??
             getSchemaOutputTypeRef(responseType))
           : !isSuccessEntry &&
@@ -758,7 +764,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : '';
   const optionsParam = isRequestOptions
     ? isEventStream
-      ? 'options?: RequestInit & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean }'
+      ? `options?: ${getRequestOptionsType(mutator)} & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean }`
       : `options?: ${getRequestOptionsType(mutator)}`
     : isSignalOnlyOptions
       ? "options?: Pick<RequestInit, 'signal'>"
@@ -824,8 +830,10 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     globalFetchOptions = '';
   }
   const sseReservedNames = new Set(
-    `${args} ${getUrlFnName} ${formData?.name} ${formUrlEncoded?.name} ${fetchReviver?.name} ${dateDeserializer?.name}`.match(
-      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseReconnect|_sseFetchOptions|_sseStream|createEventStream)\d*\b/g,
+    // The mutator, and a hook mutator's fetcher named in its path, are
+    // reserved so no SSE local shadows or calls itself in their place.
+    `${args} ${getUrlFnName} ${formData?.name} ${formUrlEncoded?.name} ${fetchReviver?.name} ${dateDeserializer?.name} ${mutator?.name} ${mutator?.path}`.match(
+      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseReconnect|_sseFetchOptions|_sseFetch|_sseResponse|_sseInit|_sseStream|createEventStream)\d*\b/g,
     ),
   );
   const sseUrlName = getUniqueName('_sseUrl', sseReservedNames);
@@ -840,6 +848,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     sseReservedNames,
   );
   const sseStreamName = getUniqueName('_sseStream', sseReservedNames);
+  const sseFetchName = getUniqueName('_sseFetch', sseReservedNames);
+  const sseResponseName = getUniqueName('_sseResponse', sseReservedNames);
+  const sseInitName = getUniqueName('_sseInit', sseReservedNames);
   const sseOptionsVar =
     isEventStream && isRequestOptions ? sseFetchOptionsName : 'options';
   const usesHeadersHelper =
@@ -1021,21 +1032,26 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? successName
       : responseTypeName;
 
-  // Error response fallback always uses {} — error data types vary (e.g. `Error`)
-  // and {} satisfies them all without a type error, matching prior behaviour.
-  // Use truthy `body` check before JSON.parse so empty string bodies fall back
-  // instead of throwing (`JSON.parse('')` is invalid).
+  // Keep a declared empty text response as a string, and the JSON fallback for
+  // an empty body without a media type.
+  const emptyMixedErrorBodyExpression = `errorContentType && !errorContentType.includes('json') ? '' : {}`;
   const errorBodyExpression = hasMixedErrorContentTypes
-    ? `errorBody ? (errorContentType.includes('json') ? JSON.parse(errorBody${reviver}) : errorBody) : {}`
+    ? `errorBody ? (errorContentType.includes('json') ? JSON.parse(errorBody${reviver}) : errorBody) : ${emptyMixedErrorBodyExpression}`
     : errorAlwaysJson
       ? `errorBody ? JSON.parse(errorBody${reviver}) : {}`
       : `errorBody !== null ? errorBody : {}`;
 
   // An empty body declared as non-JSON (e.g. text/plain) is a string.
-  const emptyMixedBodyExpression = `body !== null && contentType && !contentType.includes('json') ? body : {}`;
+  const bodylessTextCondition = getBodylessTextResponseCondition(
+    response,
+    'res.status',
+  );
+  const emptyMixedBodyExpression = bodylessTextCondition
+    ? `(body !== null || ${bodylessTextCondition}) && contentType && !contentType.includes('json') ? (body ?? '') : {}`
+    : `body !== null && contentType && !contentType.includes('json') ? body : {}`;
 
   const throwOnErrorBodyExpression = hasMixedErrorContentTypes
-    ? `body ? (errorContentType.includes('json') ? JSON.parse(body${reviver}) : body) : {}`
+    ? `body ? (errorContentType.includes('json') ? JSON.parse(body${reviver}) : body) : ${emptyMixedErrorBodyExpression}`
     : errorAlwaysJson
       ? `body ? JSON.parse(body${reviver}) : {}`
       : `body !== null ? body : ''`;
@@ -1141,9 +1157,21 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const sseDataParseMode = isEventStream
     ? getSseDataParseMode(response, context)
     : 'json';
-  const sseRequestInitDecl = isOptionalFormBody
-    ? ''
-    : `const ${requestInitName}: globalThis.RequestInit = ${getFetchRequestInit()};\n  `;
+  // A mutator's request init keeps the mutator's options type, as its plain
+  // call does. The SSE runtime and the reconnects read it as a `RequestInit`.
+  const sseUsesMutatorInit = isEventStream && !!mutator?.hasSecondArg;
+  const sseTransportInitName = sseUsesMutatorInit
+    ? sseInitName
+    : requestInitName;
+  const sseRequestInitDecl = `${
+    isOptionalFormBody
+      ? ''
+      : `const ${requestInitName}: ${sseUsesMutatorInit ? requestInitType : 'globalThis.RequestInit'} = ${getFetchRequestInit()};\n  `
+  }${
+    sseUsesMutatorInit
+      ? `const ${sseInitName} = ${requestInitName} as unknown as globalThis.RequestInit;\n  `
+      : ''
+  }`;
   const sseErrorBodyDecodeBlock = `const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
     const errorMediaType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
     const isJsonError = errorMediaType === 'application/json' || errorMediaType.endsWith('+json') || errorMediaType === 'application/x-ndjson' || errorMediaType === 'application/nd-json';
@@ -1203,21 +1231,17 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     }
   }\n  `
     : '';
-  const sseExtraArgs: string[] = [];
-  if (sseDataParseMode !== 'json') {
-    sseExtraArgs.push(
-      fetchReviver ? fetchReviver.name : 'undefined',
-      sseNoContentMatcher ?? 'undefined',
-      formatSseDataParseMode(sseDataParseMode),
-    );
-  } else if (sseNoContentMatcher) {
-    sseExtraArgs.push(
-      fetchReviver ? fetchReviver.name : 'undefined',
-      sseNoContentMatcher,
-    );
-  } else if (fetchReviver) {
-    sseExtraArgs.push(fetchReviver.name);
-  }
+  // Positional arguments after the SSE options; trailing defaults are dropped.
+  const sseExtraArgs = [
+    fetchReviver ? fetchReviver.name : 'undefined',
+    sseNoContentMatcher ?? 'undefined',
+    sseDataParseMode === 'json'
+      ? 'undefined'
+      : formatSseDataParseMode(sseDataParseMode),
+    // `useDatesTransform` / `formatType` decode each event's data.
+    isEventStream && dateDeserializer ? dateDeserializer.name : 'undefined',
+  ];
+  while (sseExtraArgs.at(-1) === 'undefined') sseExtraArgs.pop();
   const sseExtraArgsStr =
     sseExtraArgs.length > 0 ? `, ${sseExtraArgs.join(', ')}` : '';
   const sseErrorBranch =
@@ -1225,9 +1249,30 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     !override.fetch.includeHttpResponseReturnType
       ? sseThrowOnError
       : sseErrorReturn;
-  const sseFetchResponseImplementation = `const ${sseUrlName} = ${getUrlFnName}(${getUrlFnProperties});
-  ${sseRequestInitDecl}const res = await ${fetchFnCall}(${sseUrlName}, ${requestInitName});
-  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${fetchFnCall}, ${sseUrlName}, ${requestInitName}, ${isRequestOptions ? `{ retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName} }` : 'undefined'}${sseExtraArgsStr});
+  // A custom mutator streams SSE by resolving to the raw `Response` without
+  // reading its body. It issues the reconnects too, so they get the same
+  // headers, base URL and credentials as the first request.
+  const sseMutatorFetcher = mutator?.isHook
+    ? mutator.path.includes('#')
+      ? mutator.path.split('#')[1]
+      : 'customFetcher'
+    : mutator?.name;
+  const sseMutatorArgs = `url${mutator?.hasSecondArg ? `, (init ?? {}) as unknown as ${mutatorOptionsType}` : ''}${errorResponseArgument ? `, ${errorResponseArgument}` : ''}`;
+  const sseMutatorCall = mutator?.isHook
+    ? `(await ${sseMutatorFetcher}(${sseMutatorArgs})) as unknown as Response`
+    : `await ${sseMutatorFetcher}<Response>(${sseMutatorArgs})`;
+  const sseMutatorFetchDeclaration = mutator
+    ? `const ${sseFetchName} = async (url: string, init?: globalThis.RequestInit): Promise<Response> => {
+    const ${sseResponseName} = ${sseMutatorCall};
+    ${getSseResponseContractCheck(sseResponseName, sseMutatorFetcher ?? 'The mutator')}
+    return ${sseResponseName};
+  };
+  `
+    : '';
+  const sseFetchCall = mutator ? sseFetchName : fetchFnCall;
+  const sseFetchResponseImplementation = `${sseMutatorFetchDeclaration}const ${sseUrlName} = ${getUrlFnName}(${getUrlFnProperties});
+  ${sseRequestInitDecl}const res = await ${sseFetchCall}(${sseUrlName}, ${sseTransportInitName});
+  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${sseFetchCall}, ${sseUrlName}, ${sseTransportInitName}, ${isRequestOptions ? `{ retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName} }` : 'undefined'}${sseExtraArgsStr});
   ${
     override.fetch.includeHttpResponseReturnType
       ? `return { status: res.status, stream: ${sseStreamName}, headers: ${responseHeadersValue('res')} } as ${fetchResponseType};`
@@ -1314,7 +1359,14 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     isFormUrlEncoded,
   });
 
-  if (mutator?.isHook) {
+  if (mutator?.isHook && isEventStream) {
+    customFetchResponseImplementation = `
+      const ${mutator.path.includes('#') ? `{${sseMutatorFetcher}}` : 'customFetcher'} = ${mutator.name}();
+      return async (${args}): ${returnType} => {
+        ${bodyForm}
+        ${inlineSseHelper}${sseOptionsDeclaration}${requestInitImplementation}${fetchResponseImplementation}}
+  `;
+  } else if (mutator?.isHook) {
     const hasDefaultName = !mutator.path.includes('#');
     const fetchExportName = hasDefaultName
       ? 'customFetcher'
@@ -1331,9 +1383,11 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   `;
   }
 
-  const fetchImplementationBody = mutator
-    ? customFetchResponseImplementation
-    : fetchResponseImplementation;
+  // A non-hook mutator streaming SSE is called from the SSE implementation.
+  const fetchImplementationBody =
+    mutator && !(isEventStream && !mutator.isHook)
+      ? customFetchResponseImplementation
+      : fetchResponseImplementation;
 
   const exportKeyword = isFactoryMode ? 'const' : 'export const';
   let fetchImplementation = `${exportKeyword} ${operationName} = ${!mutator?.inferred || asyncInferredMutator ? 'async ' : ''}(${args})${mutator?.inferred ? '' : `: ${returnType}`} => {
@@ -1450,13 +1504,13 @@ export const getFetchResponseValidationImports = (
     return undefined;
   }
 
-  // ndjson and built-in SSE streams skip the generated parse entirely, so their
-  // schema import stays type-only and no Output alias is needed. Custom mutator
-  // SSE operations remain unchanged.
+  // ndjson and SSE streams skip the generated parse entirely, so their schema
+  // import stays type-only and no Output alias is needed. A mutator streaming
+  // SSE is given no schema either.
   const isNdJsonResponse = response.contentTypes.some(isContentTypeNdJson);
   if (
     isNdJsonResponse ||
-    (!mutator && isEventStreamResponse(response, context, override))
+    isStreamingEventStream({ response, mutator, override }, context)
   ) {
     return undefined;
   }

@@ -326,6 +326,21 @@ export const isEventStreamResponse = (
   );
 };
 
+/**
+ * Whether an operation is generated as an SSE stream. A custom mutator takes
+ * part by resolving to the raw `Response`; an inferred mutator's return type
+ * is unknown to orval, so its operation keeps the plain request.
+ */
+export const isStreamingEventStream = (
+  {
+    response,
+    mutator,
+    override,
+  }: Pick<GeneratorVerbOptions, 'response' | 'mutator' | 'override'>,
+  context?: ContextSpec,
+): boolean =>
+  !mutator?.inferred && isEventStreamResponse(response, context, override);
+
 export const isContentTypeJson = (contentType: string) =>
   contentType.toLowerCase().includes('json');
 
@@ -428,6 +443,40 @@ export const getSseNoContentMatch = (
 const normalizeMediaType = (contentType: string) =>
   contentType.split(';', 1)[0].trim().toLowerCase();
 
+/** A referenced response uses one type alias for all its representations. */
+export const getResponseContentTypes = (
+  entries: ResReqTypesValue[],
+): string[] =>
+  entries
+    .flatMap(({ contentType, additionalRepresentations }) => [
+      contentType,
+      ...(additionalRepresentations ?? []).map((entry) => entry.contentType),
+    ])
+    .filter(Boolean);
+
+/** Keep the text fallback for bodyless statuses covered by a mixed response reference. */
+export const getBodylessTextResponseCondition = (
+  response: GeneratorVerbOptions['response'],
+  accessor: string,
+): string => {
+  const entries = [...response.types.success, ...response.types.errors];
+  const declaredKeys = entries.map(({ key }) => key);
+  return entries
+    .filter((entry) => {
+      if (!entry.additionalRepresentations?.length) return false;
+      const types = getResponseContentTypes([entry]);
+      return (
+        types.some(isContentTypeJson) &&
+        types.some((type) => !isContentTypeJson(type))
+      );
+    })
+    .map(
+      ({ key }) =>
+        `(${getResponseStatusCondition({ key, declaredKeys, accessor })})`,
+    )
+    .join(' || ');
+};
+
 /**
  * Selects JSON responses on operations that also have a binary success.
  * Only statuses with multiple representations need to inspect Content-Type.
@@ -490,15 +539,13 @@ export const getParseTimeContentTypes = ({
   override,
   response,
 }: Pick<GeneratorVerbOptions, 'override' | 'response'>): string[] => {
-  const successContentTypes = response.types.success
-    .map((t) => t.contentType)
-    .filter(Boolean);
-  const errorContentTypes = response.types.errors
-    .map((t) => t.contentType)
-    .filter(Boolean);
+  const successContentTypes = getResponseContentTypes(response.types.success);
   return override.fetch.forceSuccessResponse
     ? successContentTypes
-    : [...successContentTypes, ...errorContentTypes];
+    : [
+        ...successContentTypes,
+        ...getResponseContentTypes(response.types.errors),
+      ];
 };
 
 /**
@@ -519,11 +566,7 @@ export const validatesSuccessBody = (
   verbOptions: Pick<GeneratorVerbOptions, 'override' | 'response'>,
 ): boolean =>
   parsesJsonBody(getParseTimeContentTypes(verbOptions)) &&
-  parsesJsonBody(
-    verbOptions.response.types.success
-      .map((t) => t.contentType)
-      .filter(Boolean),
-  );
+  parsesJsonBody(getResponseContentTypes(verbOptions.response.types.success));
 
 /** Resolves the flag, falling back to the legacy field for older overrides. */
 export const resolveIncludeSchemaInArguments = (
@@ -631,12 +674,11 @@ export const getResponseDateDeserializer = (
   >,
   context: ContextSpec,
 ) => {
-  // ndjson and built-in SSE streams skip whole-body date deserialization:
-  // ndjson's media type contains `json`, and per-event SSE date transforms are
-  // tracked separately. Custom mutator SSE operations remain unchanged.
+  // ndjson skips date deserialization: its media type contains `json`, but
+  // the body is a stream of values. An SSE stream converts each event instead
+  // of the whole body.
   const isNdJson = response.contentTypes.some(isContentTypeNdJson);
-  const isEventStream =
-    !mutator && isEventStreamResponse(response, context, override);
+  const isEventStream = isEventStreamResponse(response, context, override);
   // An inferred mutator's return type is unknown to orval — it may not even be
   // a promise — so its response cannot be converted. Skipping the deserializer
   // entirely (rather than generating it and simply never wiring it up) keeps
@@ -644,9 +686,13 @@ export const getResponseDateDeserializer = (
   // rejects. The request serializer still applies regardless.
   return getIsDatesTransformEnabled(override, context) &&
     !isNdJson &&
-    !isEventStream &&
     !mutator?.inferred
-    ? generateResponseDateDeserializer({ operationName, response, context })
+    ? generateResponseDateDeserializer({
+        operationName,
+        response,
+        context,
+        eventStream: isEventStream,
+      })
     : undefined;
 };
 
