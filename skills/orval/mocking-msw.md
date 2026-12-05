@@ -77,7 +77,7 @@ Content-type aware responses:
 
 ## Test Setup with Vitest
 
-Pass individual handlers to `setupServer(...)` (or spread the generated aggregate `get<Tag>Mock()` array):
+Pass individual handlers to `setupServer(...)` (or spread the generated aggregate array: `get<Title>Mock()`, e.g. `getSwaggerPetstoreMock()`, in `single`/`split` modes, or `get<Tag>Mock()` in tag-grouped modes):
 
 ```ts
 import { setupServer } from 'msw/node';
@@ -177,4 +177,4 @@ Additional v8 mock options on `output.mock` and generators:
 - **`mock.path` / `mock.inline`** — Write mocks to a custom directory or inline alongside clients.
 - **`mock.fixtures`** — Set `fixtures: true` to emit typed fixture helpers backed by the Faker index (requires a Faker generator in `mock.generators`, `mock.indexMockFiles: true`, and `mock.inline` off).
 - **`faker.schemas` / `faker.schemasPath` / `faker.schemasImportPath`** — Emit reusable per-schema faker factories.
-- **`arrayItems`** — Control fixed or ranged generated array lengths.
+- **`arrayItems`** — Boolean on a generator entry (`arrayItems: true`) that emits reusable array-item factories (use `override.mock.arrayMin` / `arrayMax` to control array lengths).

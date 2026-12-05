@@ -66,7 +66,7 @@ export default defineConfig({
 });
 ```
 
-`runtimeValidation` also accepts `true` (shorthand for `{ strategy: 'throw' }`), `standardSchema`, and `errorResponses`.
+`runtimeValidation` also accepts `true` (shorthand for `{ strategy: 'throw' }`), `standardSchema`, and `errorResponses` (`errorResponses` is supported only by the `fetch` client; Angular and Angular Query warn and return error bodies unvalidated).
 
 ## Zod Options (`override.zod`)
 
@@ -82,7 +82,7 @@ export default defineConfig({
       override: {
         modelTypeChecks: { models: './src/api/models' }, // Requires client: 'zod' | 'valibot', generateReusableSchemas: true, and no output.schemas
         zod: {
-          version: 4, // 4 (default) | 3 | 'auto'
+          version: 'auto', // 'auto' (default: detects installed Zod 3/4, falls back to 4) | 4 | 3
           variant: 'classic', // 'classic' | 'mini' (Zod 4 mini)
           generateReusableSchemas: true, // Share component schemas instead of inlining
           generateCompanionTypes: true, // Emit inferred z.input / z.output types

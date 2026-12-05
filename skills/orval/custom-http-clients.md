@@ -27,7 +27,7 @@ export default defineConfig({
 // custom-instance.ts
 import Axios, { type AxiosRequestConfig, type AxiosError } from 'axios';
 
-export const AXIOS_INSTANCE = Axios.create({ baseURL: process.env.API_URL });
+export const AXIOS_INSTANCE = Axios.create({ baseURL: '' }); // Set your bundler env var (e.g. import.meta.env.VITE_API_URL) or server base URL
 
 export const customInstance = <T>(config: AxiosRequestConfig): Promise<T> =>
   AXIOS_INSTANCE({ ...config }).then(({ data }) => data);
@@ -54,6 +54,7 @@ For React state-driven auth, keep `AXIOS_INSTANCE` free of any competing token i
 // auth.context.tsx
 import {
   createContext,
+  useContext,
   useEffect,
   useState,
   type Dispatch,
@@ -64,11 +65,10 @@ import {
 import { AXIOS_INSTANCE } from './api/mutator/custom-instance';
 
 type AuthProviderProps = { children: ReactNode; initialState?: string | null };
+type TokenDispatch = Dispatch<SetStateAction<string | null>>;
 
 const AuthContext = createContext<string | null>(null);
-const AuthDispatchContext = createContext<Dispatch<
-  SetStateAction<string | null>
-> | null>(null);
+const AuthDispatchContext = createContext<TokenDispatch | null>(null);
 
 export const AuthProvider = ({
   children,
@@ -97,11 +97,42 @@ export const AuthProvider = ({
     </AuthContext.Provider>
   );
 };
+
+export const useAuth = (): string | null => useContext(AuthContext);
+
+export const useAuthDispatch = (): TokenDispatch => {
+  const dispatch = useContext(AuthDispatchContext);
+  if (dispatch === null) {
+    throw new Error('useAuthDispatch must be used within AuthProvider');
+  }
+  return dispatch;
+};
 ```
 
 ## Hook-Based Mutator (React)
 
-Allows calling React hooks (`useAuth`, `useCallback`, etc.) inside the mutator:
+Allows calling React hooks (`useAuth`, `useCallback`, etc.) inside the mutator (configure a Fetch-backed React Query client):
+
+```ts
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      client: 'react-query',
+      httpClient: 'fetch',
+      target: './src/api/petstore.ts',
+      override: {
+        mutator: {
+          path: './use-custom-fetch.ts',
+          name: 'useCustomFetch',
+        },
+      },
+    },
+  },
+});
+```
 
 ```ts
 // use-custom-fetch.ts
@@ -116,6 +147,12 @@ export function useCustomFetch() {
         headers: new Headers(options?.headers),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (
+        response.status === 204 ||
+        response.headers.get('content-length') === '0'
+      ) {
+        return undefined as T;
+      }
       return response.json() as Promise<T>;
     },
     [baseUrl],
@@ -195,4 +232,4 @@ export default defineConfig({
 });
 ```
 
-`output.baseUrl` also accepts a runtime expression object (`{ runtime: 'getApiBaseUrl()', imports: [{ name: 'getApiBaseUrl', path: './config' }] }`).
+`output.baseUrl` also accepts a runtime expression object (`{ runtime: 'getApiBaseUrl()', imports: [{ name: 'getApiBaseUrl', importPath: './config' }] }`).

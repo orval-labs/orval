@@ -11,7 +11,9 @@ Orval generates type-safe TypeScript clients, hooks, validation schemas, mocks, 
 
 ```bash
 npm install orval -D
-# or bun add orval -D / pnpm add orval -D / yarn add orval -D
+# Optional peers when enabling formatter/mock below:
+# npm install prettier msw @faker-js/faker -D
+# (or bun add / pnpm add / yarn add)
 ```
 
 ```ts
@@ -70,8 +72,8 @@ npx orval --outdated   # CI check: exit 1 if generated files are stale
 - **`split`** — Separate client, schemas, and mock files.
 - **`tags`** — One file per OpenAPI tag + shared schemas.
 - **`tags-split`** — Folder per tag with split files (recommended for large APIs).
-- **`tags-operations`** — One file per operation grouped inside tag folders.
-- **`tags-operations-split`** — Folder per tag with per-operation split files.
+- **`tags-operations`** — One file per operation grouped inside tag folders. Supports `react-query`, `svelte-query`, `vue-query`, `swr`, and `fetch` (cannot be combined with `override.fetch.httpClientInjection: 'factory'`).
+- **`tags-operations-split`** — Folder per tag with per-operation split files. Same client restrictions as `tags-operations`.
 
 ## Key Input & Output Options
 
@@ -108,13 +110,13 @@ orval                                          # Auto-discover orval.config.{ts,
 orval --config ./orval.config.ts               # Explicit config file
 orval --project petstore                       # Run specific project(s)
 orval --input ./spec.yaml --output ./api.ts    # Direct generation without config
-orval --client react-query --mode tags-split   # Override client / mode
+orval --client react-query --mode tags-split   # Default client / mode (used when unset in config)
 orval --mock                                   # Enable MSW + Faker mocks
 orval --clean                                  # Clean output directories before writing
 orval --formatter prettier                     # Format with prettier | biome | oxfmt
 orval --watch ./specs                          # Watch mode
 orval --tsconfig ./tsconfig.json               # Custom tsconfig path
-orval --outdated                               # Verify generated files without writing (CI)
+orval --outdated                               # Compare with existing files (CI; install prettier locally so it formats in-memory rather than falling back to CLI --write)
 orval --fail-on-warnings                       # Exit 1 when warnings are emitted
 orval --log-level warn                         # Log level (or --verbose / --quiet)
 orval --print-content-mapper ./spec.yaml       # Print TypeScript content mapper output

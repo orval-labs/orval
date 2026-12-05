@@ -134,6 +134,7 @@ export default defineConfig({
       clean: true,
       override: {
         hono: {
+          handlers: 'hono-app/src/handlers', // Keep hand-edited handlers outside cleaned endpoints dir
           compositeRoute: 'hono-app/src/routes.ts',
           validatorOutputPath: 'hono-app/src/endpoints/validator.ts',
         },

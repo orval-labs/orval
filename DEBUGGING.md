@@ -42,7 +42,7 @@ Benefits of this approach:
 1. It improves the overall codebase by adding test coverage.
 2. It allows you to test isolated pieces of the code, making the debugging process more predictable.
 
-To run these tests in your IDE, you can use the following configuration in Visual Studio Code:
+To run these tests in your IDE, run `vp run -w build:release` once after a fresh checkout (so workspace package `dist/` outputs exist), then use the following configuration in Visual Studio Code:
 
 ```json
 {
