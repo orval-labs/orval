@@ -134,14 +134,14 @@ missing: src/api/model/petSummary.ts
 obsolete: src/api/legacyUsers.ts
 ```
 
-- `outdated`: the file exists but its content differs from the generated output, including formatting by `prettier`.
+- `outdated`: the file exists but its content differs from the generated output, including formatting by the configured `formatter`. `biome` and `oxfmt` are run over stdin with each file's path, so they use the project's config and ignore files and nothing is written. The check needs the formatter installed and fails when it is missing or cannot format a file. oxfmt does not apply `.gitignore` to stdin, so keep checked output out of `.gitignore` or list it in `ignorePatterns` instead. Biome does not apply `files.maxSize` to stdin, so a generated file above that size is formatted in the check but skipped on disk; raise the limit if one is reported.
 - `missing`: the file would be generated but does not exist.
 - `obsolete`: the file would be removed by `clean` and is no longer generated. Only reported when `clean` is configured.
 
 Nothing is written or removed, including when `clean` is configured. Running `orval` regenerates the listed files.
 
 <Callout type="warn">
-A project with `hooks.afterAllFilesWrite`, the `biome` or `oxfmt` formatter, or `docs` cannot be checked, because those change files after generation. The check fails with an error for such a project. Disable them when running the check.
+A project with `hooks.afterAllFilesWrite` or `docs` cannot be checked, because those change files after generation. The check fails with an error for such a project. Disable them when running the check.
 </Callout>
 
 Mutually exclusive with `--watch`.

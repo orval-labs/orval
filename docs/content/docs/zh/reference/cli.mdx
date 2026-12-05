@@ -134,14 +134,14 @@ missing: src/api/model/petSummary.ts
 obsolete: src/api/legacyUsers.ts
 ```
 
-- `outdated`：文件存在，但内容与生成结果不一致（包括 `prettier` 的格式化结果）。
+- `outdated`：文件存在，但内容与生成结果不一致（包括所配置 `formatter` 的格式化结果）。`biome` 和 `oxfmt` 通过 stdin 并带上每个文件的路径运行，因此会使用项目的配置和忽略规则，且不会写入任何文件。检查需要已安装该 formatter，缺失或无法格式化某个文件时检查会失败。oxfmt 在 stdin 模式下不应用 `.gitignore`，因此被检查的输出不要放在 `.gitignore` 中，或改用 `ignorePatterns`。Biome 在 stdin 模式下不应用 `files.maxSize`，因此超过该大小的生成文件在检查中会被格式化，但在磁盘上会被跳过；若有此类文件被报告，请调高该限制。
 - `missing`：应当生成的文件不存在。
 - `obsolete`：`clean` 会删除、且本次不再生成的文件。仅在配置了 `clean` 时报告。
 
 即使配置了 `clean`，也不会写入或删除任何文件。运行 `orval` 即可重新生成列出的文件。
 
 <Callout type="warn">
-配置了 `hooks.afterAllFilesWrite`、`biome` 或 `oxfmt` 格式化器、或 `docs` 的项目无法检查，因为它们会在生成后修改文件。对这类项目检查会以错误结束。运行检查时请禁用这些配置。
+配置了 `hooks.afterAllFilesWrite` 或 `docs` 的项目无法检查，因为它们会在生成后修改文件。对这类项目检查会以错误结束。运行检查时请禁用这些配置。
 </Callout>
 
 与 `--watch` 互斥。

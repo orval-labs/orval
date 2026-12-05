@@ -7076,29 +7076,32 @@ describe('generateSpec - outdated check', () => {
     }
   });
 
-  it('refuses a project whose hook would change the files', async () => {
-    const workspace = await createTempWorkspace();
+  it.each([undefined, 'biome', 'oxfmt'] as const)(
+    'refuses a project whose hook would change the files (formatter: %s)',
+    async (formatter) => {
+      const workspace = await createTempWorkspace();
 
-    try {
-      const options = await normalizeOptions(
-        {
-          input: { target: PETSTORE_SPEC },
-          output: { target: './api.ts' },
-          hooks: { afterAllFilesWrite: 'echo' },
-        },
-        workspace,
-      );
+      try {
+        const options = await normalizeOptions(
+          {
+            input: { target: PETSTORE_SPEC },
+            output: { target: './api.ts', formatter },
+            hooks: { afterAllFilesWrite: 'echo' },
+          },
+          workspace,
+        );
 
-      await expect(
-        withGeneratedFileCheck(createGeneratedFileCheck(), () =>
-          generateSpec(workspace, options),
-        ),
-      ).rejects.toThrow(/hooks\.afterAllFilesWrite/);
-      expect(await listFilesRecursively(workspace)).toEqual([]);
-    } finally {
-      await rm(workspace, { recursive: true, force: true });
-    }
-  });
+        await expect(
+          withGeneratedFileCheck(createGeneratedFileCheck(), () =>
+            generateSpec(workspace, options),
+          ),
+        ).rejects.toThrow(/hooks\.afterAllFilesWrite/);
+        expect(await listFilesRecursively(workspace)).toEqual([]);
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 /** Every file below `dir` with its content, keyed by workspace-relative path. */

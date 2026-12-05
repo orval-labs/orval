@@ -13,7 +13,6 @@ import {
   type NormalizedOptions,
   OutputMockType,
   removeFilesAndEmptyFolders,
-  SupportedFormatter,
   upath,
   withMutatorSourceCache,
 } from '@orval/core';
@@ -92,12 +91,9 @@ async function generateSpecFiles(
   if (check) {
     const reason = options.hooks.afterAllFilesWrite
       ? 'hooks.afterAllFilesWrite runs after generation and may change the files'
-      : options.output.formatter === SupportedFormatter.BIOME ||
-          options.output.formatter === SupportedFormatter.OXFMT
-        ? `output.formatter "${options.output.formatter}" formats the files on disk after generation`
-        : options.output.docs
-          ? 'output.docs writes documentation that is not compared'
-          : undefined;
+      : options.output.docs
+        ? 'output.docs writes documentation that is not compared'
+        : undefined;
     if (reason) {
       throw new Error(
         `Cannot check for outdated files: ${reason}. Disable it when running the check.`,

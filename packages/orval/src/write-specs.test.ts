@@ -3,11 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
+  createGeneratedFileCheck,
   noopReporter,
   OutputMode,
   type NormalizedOptions,
   type OpenApiDocument,
   SupportedFormatter,
+  withGeneratedFileCheck,
   withReporter,
   type WriteSpecBuilder,
 } from '@orval/core';
@@ -422,6 +424,97 @@ describe('writeSpecs', () => {
       } finally {
         await fs.promises.rm(root, { recursive: true, force: true });
       }
+    },
+  );
+
+  describe.each([SupportedFormatter.BIOME, SupportedFormatter.OXFMT] as const)(
+    'with the %s formatter',
+    (formatter) => {
+      const RAW = 'export const context={a:1}\n';
+      const FORMATTED = 'export const context = { a: 1 };\n';
+
+      const setup = async () => {
+        const root = await fs.promises.mkdtemp(
+          path.join(os.tmpdir(), 'orval-stdin-format-'),
+        );
+        const filePath = path.join(root, 'context.ts');
+        const builder = {
+          operations: {},
+          verbOptions: {},
+          schemas: [],
+          title: vi.fn(),
+          header: vi.fn(),
+          footer: vi.fn(),
+          imports: vi.fn(),
+          importsMock: vi.fn(),
+          extraFiles: [{ path: filePath, content: RAW }],
+          info: { title: 'Stdin', version: '1.0.0' },
+          target: '',
+          spec: {
+            openapi: '3.1.0',
+            info: { title: 'Test', version: '1.0.0' },
+            paths: {},
+          } satisfies OpenApiDocument,
+        } satisfies WriteSpecBuilder;
+        const options = {
+          output: createTestContextSpec({
+            output: {
+              target: '',
+              docs: false,
+              formatter,
+            },
+            override: { header: false },
+          }).output,
+          input: {
+            target: '',
+            override: {},
+            unsafeDisableValidation: false,
+          },
+          hooks: {},
+        } satisfies NormalizedOptions;
+        return { root, filePath, builder, options };
+      };
+
+      it('formats each file over stdin during a check and writes nothing', async () => {
+        mockedExeca.mockResolvedValueOnce({ stdout: FORMATTED } as never);
+        const { root, filePath, builder, options } = await setup();
+        const check = createGeneratedFileCheck();
+
+        try {
+          await withGeneratedFileCheck(check, () =>
+            writeSpecs(builder, root, options),
+          );
+
+          expect(check.files.get(path.resolve(filePath))).toBe(FORMATTED);
+          expect(mockedExeca).toHaveBeenCalledTimes(1);
+          expect(mockedExeca).toHaveBeenCalledWith(
+            formatter,
+            expect.arrayContaining([expect.stringContaining(filePath)]),
+            { input: RAW, stripFinalNewline: false },
+          );
+          expect(fs.existsSync(filePath)).toBe(false);
+        } finally {
+          await fs.promises.rm(root, { recursive: true, force: true });
+        }
+      });
+
+      it('formats the written files on disk outside a check', async () => {
+        mockedExeca.mockResolvedValueOnce(undefined as never);
+        const { root, filePath, builder, options } = await setup();
+
+        try {
+          await writeSpecs(builder, root, options);
+
+          expect(await fs.promises.readFile(filePath, 'utf8')).toBe(RAW);
+          expect(mockedExeca).toHaveBeenCalledTimes(1);
+          expect(mockedExeca).toHaveBeenCalledWith(
+            formatter,
+            expect.arrayContaining([filePath]),
+          );
+        } finally {
+          await fs.promises.rm(root, { recursive: true, force: true });
+        }
+      });
     },
   );
 
