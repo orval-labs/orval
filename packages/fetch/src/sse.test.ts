@@ -1040,7 +1040,7 @@ void run;`;
     );
     expect(inlineCode).toContain('await customFetch<Response>(url, ');
     expect(inlineCode).toContain(
-      'createEventStream<GameState>(res, _sseFetch, _sseUrl, requestInit',
+      'createEventStream<GameState>(res, _sseFetch, _sseUrl, _sseInit',
     );
     expect(inlineCode).not.toContain('customFetch<getGameStateResponse>');
     expect(inlineCode).not.toContain('schema: GameState');
@@ -3583,6 +3583,104 @@ ${client.implementation}`,
         /must resolve to the raw Response for a text\/event-stream operation/,
       );
     });
+
+    it('rejects a Response-shaped parsed result that has no body methods', async () => {
+      const customFetch = vi.fn(async () => ({
+        status: 200,
+        ok: true,
+        headers: new Headers({ 'content-type': 'text/event-stream' }),
+        data: { turn: 1 },
+      }));
+      const mod = loadClient(
+        makeDatedVerbOptions({ mutator: customFetchMutator }),
+        { customFetch },
+        { mutator: customFetchMutator, sharedMutator: customFetch },
+      ) as { getGameState: (id: string) => Promise<unknown> };
+
+      await expect(mod.getGameState('g1')).rejects.toThrow(
+        /must resolve to the raw Response for a text\/event-stream operation/,
+      );
+    });
+
+    it('ends the stream instead of retrying when a reconnect breaks the mutator contract', async () => {
+      const customFetch = vi
+        .fn<(url: string, init?: RequestInit) => Promise<unknown>>()
+        .mockResolvedValueOnce(
+          createChunkedSseResponse(['data: {"turn":1}\n\n']),
+        )
+        .mockResolvedValue({ turn: 2 });
+      const mod = loadClient(
+        makeDatedVerbOptions({ mutator: customFetchMutator }),
+        { customFetch },
+        { mutator: customFetchMutator, sharedMutator: customFetch },
+      ) as {
+        getGameState: (
+          id: string,
+          options?: { retryDelay?: number },
+        ) => Promise<{ stream: AsyncIterable<{ turn: number }> }>;
+      };
+
+      const { stream } = await mod.getGameState('g1', { retryDelay: 0 });
+      const events: { turn: number }[] = [];
+      await expect(
+        (async () => {
+          for await (const event of stream) events.push(event);
+        })(),
+      ).rejects.toThrow(/must resolve to the raw Response/);
+      expect(events).toEqual([{ turn: 1 }]);
+      expect(customFetch).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it.each(['response', '_sseFetch', '_sseInit'])(
+    'does not shadow a mutator named %s',
+    async (name) => {
+      const mutator = { ...customFetchMutator, name };
+      const fetchMock = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+          createChunkedSseResponse(['data: {"turn":1}\n\n']),
+        )
+        .mockResolvedValue(new Response(null, { status: 204 }));
+      const customFetch = vi.fn((url: string, init?: RequestInit) =>
+        fetchMock(url, init),
+      );
+      const context = makeContext('inline', {
+        useDatesTransform: true,
+        mutator,
+      });
+      const mod = loadGeneratedModule(
+        assembleInlineModule(makeDatedVerbOptions({ mutator }), context),
+        { fetch: fetchMock, [name]: customFetch },
+      ) as {
+        getGameState: (
+          id: string,
+          options?: { retryDelay?: number },
+        ) => Promise<{ stream: AsyncIterable<{ turn: number }> }>;
+      };
+
+      const { stream } = await mod.getGameState('g1', { retryDelay: 0 });
+      await expect(collect(stream)).resolves.toEqual([{ turn: 1 }]);
+      expect(customFetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('keeps the plain request and the client-config options for an inferred shared mutator', () => {
+    const mutator = { ...customFetchMutator, inferred: true };
+    const context = makeContext('shared', { mutator });
+    const verbOptions = makeDatedVerbOptions({ mutator });
+    const options = makeOptions(context, verbOptions);
+
+    const client = generateSharedClient(verbOptions, options);
+    expect(client.implementation).toContain('options?: CallOptions');
+    expect(client.implementation).not.toContain('SseCallOptions');
+    expect(client.implementation).not.toContain("responseType: 'sse'");
+    expect(client.imports).toContainEqual(
+      expect.objectContaining({
+        name: 'CallOptions',
+        importPath: './client-config',
+      }),
+    );
   });
 
   it('streams through a hook mutator in the inline style', async () => {
@@ -3642,9 +3740,9 @@ export type GameState = { turn: number; updatedAt?: Date };`,
     );
     const mutatorSource = `export const customFetch = async <T>(
   url: string,
-  init?: RequestInit & { baseUrl?: string },
+  init?: Omit<RequestInit, 'body'> & { body?: unknown; baseUrl?: string },
 ): Promise<T> => {
-  const res = await fetch(\`\${init?.baseUrl ?? ''}\${url}\`, init);
+  const res = await fetch(\`\${init?.baseUrl ?? ''}\${url}\`, init as RequestInit);
   if (res.headers.get('content-type')?.startsWith('text/event-stream')) {
     return res as T;
   }

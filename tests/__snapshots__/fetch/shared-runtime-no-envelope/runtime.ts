@@ -424,8 +424,13 @@ const createEventStream = <T>(
             : init;
         try {
           res = await fetchFn(url, reconnectInit);
-        } catch {
+        } catch (err) {
           if (signal?.aborted) return;
+          if (
+            (err as { orvalSseFatal?: unknown } | null)?.orvalSseFatal === true
+          ) {
+            throw err;
+          }
           currentDelay = Math.min(currentDelay * 2, maxDelay);
           continue;
         }
@@ -830,11 +835,17 @@ export const execute = async <R>(
             errorResponses: args.errorResponses ?? [],
           });
           if (
+            typeof (response as { status?: unknown } | null)?.status !==
+              'number' ||
             typeof (response as { headers?: { get?: unknown } } | null)?.headers
-              ?.get !== 'function'
+              ?.get !== 'function' ||
+            typeof (response as { text?: unknown } | null)?.text !== 'function'
           ) {
-            throw new TypeError(
-              'The mutator must resolve to the raw Response for a text/event-stream operation',
+            throw Object.assign(
+              new TypeError(
+                'The mutator must resolve to the raw Response for a text/event-stream operation',
+              ),
+              { orvalSseFatal: true },
             );
           }
           return response;

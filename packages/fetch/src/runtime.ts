@@ -62,7 +62,8 @@ export const GET_HEADERS_HELPER = `  const getHeaders = (...sources: (RequestIni
 // consumes it. `transformEvent` decodes each parsed event (`useDatesTransform`
 // and `formatType`), and an error it throws ends the stream like a parse error.
 // `fetchFn` may be a custom mutator that resolves to the raw `Response`, so
-// reconnects go through it too.
+// reconnects go through it too. An error it throws marked `orvalSseFatal`
+// breaks that contract, so it ends the stream instead of being retried.
 export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
     initialResponse: Response,
     fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
@@ -207,8 +208,13 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
               : init;
           try {
             res = await fetchFn(url, reconnectInit);
-          } catch {
+          } catch (err) {
             if (signal?.aborted) return;
+            if (
+              (err as { orvalSseFatal?: unknown } | null)?.orvalSseFatal === true
+            ) {
+              throw err;
+            }
             currentDelay = Math.min(currentDelay * 2, maxDelay);
             continue;
           }
@@ -455,6 +461,26 @@ export const SSE_STREAM_HELPER = `  const createEventStream = <T>(
     },
   });
 `;
+
+/**
+ * Rejects what a custom mutator resolved to for an SSE operation unless it is a
+ * `Response`, bodyless or not. A parsed body, even one shaped like
+ * `{ status, ok, headers, data }`, has no `text()`. `instanceof` would reject a
+ * `Response` from another realm or a fetch polyfill. The error is marked
+ * fatal so a reconnect rethrows it instead of retrying.
+ */
+export const getSseResponseContractCheck = (
+  responseName: string,
+  mutatorName: string,
+) => `if (
+      typeof (${responseName} as { status?: unknown } | null)?.status !== 'number' ||
+      typeof (${responseName} as { headers?: { get?: unknown } } | null)?.headers?.get !== 'function' ||
+      typeof (${responseName} as { text?: unknown } | null)?.text !== 'function'
+    ) {
+      throw Object.assign(new TypeError(${JSON.stringify(
+        `${mutatorName} must resolve to the raw Response for a text/event-stream operation`,
+      )}), { orvalSseFatal: true });
+    }`;
 
 // A union of more than eight codes is split into private aliases of eight,
 // which a formatter keeps on one line each instead of one line per code.
@@ -876,14 +902,7 @@ export const execute = async <R>(
           const response = await mutator<Response>(url, requestInit ?? {}, {
             errorResponses: args.errorResponses ?? [],
           });
-          if (
-            typeof (response as { headers?: { get?: unknown } } | null)?.headers
-              ?.get !== 'function'
-          ) {
-            throw new TypeError(
-              'The mutator must resolve to the raw Response for a text/event-stream operation',
-            );
-          }
+          ${getSseResponseContractCheck('response', 'The mutator')}
           return response;
         }
       : prepared.fetchFn;

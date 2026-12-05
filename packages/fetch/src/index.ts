@@ -92,7 +92,11 @@ import {
   validatesSuccessBody,
   wrapSchemaWithDateDeserializer,
 } from './response-helpers';
-import { GET_HEADERS_HELPER, SSE_STREAM_HELPER } from './runtime';
+import {
+  GET_HEADERS_HELPER,
+  getSseResponseContractCheck,
+  SSE_STREAM_HELPER,
+} from './runtime';
 import {
   generateFetchExtraFiles,
   generateSharedClient,
@@ -826,8 +830,10 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     globalFetchOptions = '';
   }
   const sseReservedNames = new Set(
-    `${args} ${getUrlFnName} ${formData?.name} ${formUrlEncoded?.name} ${fetchReviver?.name} ${dateDeserializer?.name}`.match(
-      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseReconnect|_sseFetchOptions|_sseFetch|_sseStream|createEventStream)\d*\b/g,
+    // The mutator, and a hook mutator's fetcher named in its path, are
+    // reserved so no SSE local shadows or calls itself in their place.
+    `${args} ${getUrlFnName} ${formData?.name} ${formUrlEncoded?.name} ${fetchReviver?.name} ${dateDeserializer?.name} ${mutator?.name} ${mutator?.path}`.match(
+      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseReconnect|_sseFetchOptions|_sseFetch|_sseResponse|_sseInit|_sseStream|createEventStream)\d*\b/g,
     ),
   );
   const sseUrlName = getUniqueName('_sseUrl', sseReservedNames);
@@ -843,6 +849,8 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   );
   const sseStreamName = getUniqueName('_sseStream', sseReservedNames);
   const sseFetchName = getUniqueName('_sseFetch', sseReservedNames);
+  const sseResponseName = getUniqueName('_sseResponse', sseReservedNames);
+  const sseInitName = getUniqueName('_sseInit', sseReservedNames);
   const sseOptionsVar =
     isEventStream && isRequestOptions ? sseFetchOptionsName : 'options';
   const usesHeadersHelper =
@@ -985,12 +993,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const mutatorOptionsType = `NonNullable<${getRequestOptionsType(mutator)}>`;
   // Parameters erases generic schema types; infer the concrete schema at the call site.
   // Some mutators do not declare body in their options type.
-  // An SSE request init is also handed to the reconnects, which take a plain
-  // `RequestInit`; a mutator receives it cast to its own options type.
-  const requestInitType =
-    mutator?.hasSecondArg && !isEventStream
-      ? `{ body?: unknown } & ${includeZodSchema ? `Omit<${mutatorOptionsType}, 'schema'>` : mutatorOptionsType}`
-      : 'globalThis.RequestInit';
+  const requestInitType = mutator?.hasSecondArg
+    ? `{ body?: unknown } & ${includeZodSchema ? `Omit<${mutatorOptionsType}, 'schema'>` : mutatorOptionsType}`
+    : 'globalThis.RequestInit';
   const requestInitImplementation = isOptionalFormBody
     ? `const ${requestInitName}: ${requestInitType} = ${getFetchRequestInit()};
   if (${requestBodyParams} === undefined) {
@@ -1147,9 +1152,21 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const sseDataParseMode = isEventStream
     ? getSseDataParseMode(response, context)
     : 'json';
-  const sseRequestInitDecl = isOptionalFormBody
-    ? ''
-    : `const ${requestInitName}: globalThis.RequestInit = ${getFetchRequestInit()};\n  `;
+  // A mutator's request init keeps the mutator's options type, as its plain
+  // call does. The SSE runtime and the reconnects read it as a `RequestInit`.
+  const sseUsesMutatorInit = isEventStream && !!mutator?.hasSecondArg;
+  const sseTransportInitName = sseUsesMutatorInit
+    ? sseInitName
+    : requestInitName;
+  const sseRequestInitDecl = `${
+    isOptionalFormBody
+      ? ''
+      : `const ${requestInitName}: ${sseUsesMutatorInit ? requestInitType : 'globalThis.RequestInit'} = ${getFetchRequestInit()};\n  `
+  }${
+    sseUsesMutatorInit
+      ? `const ${sseInitName} = ${requestInitName} as unknown as globalThis.RequestInit;\n  `
+      : ''
+  }`;
   const sseErrorBodyDecodeBlock = `const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
     const errorMediaType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
     const isJsonError = errorMediaType === 'application/json' || errorMediaType.endsWith('+json') || errorMediaType === 'application/x-ndjson' || errorMediaType === 'application/nd-json';
@@ -1235,24 +1252,22 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? mutator.path.split('#')[1]
       : 'customFetcher'
     : mutator?.name;
-  const sseMutatorArgs = `url${mutator?.hasSecondArg ? `, (init ?? {}) as ${mutatorOptionsType}` : ''}${errorResponseArgument ? `, ${errorResponseArgument}` : ''}`;
+  const sseMutatorArgs = `url${mutator?.hasSecondArg ? `, (init ?? {}) as unknown as ${mutatorOptionsType}` : ''}${errorResponseArgument ? `, ${errorResponseArgument}` : ''}`;
   const sseMutatorCall = mutator?.isHook
     ? `(await ${sseMutatorFetcher}(${sseMutatorArgs})) as unknown as Response`
     : `await ${sseMutatorFetcher}<Response>(${sseMutatorArgs})`;
   const sseMutatorFetchDeclaration = mutator
     ? `const ${sseFetchName} = async (url: string, init?: globalThis.RequestInit): Promise<Response> => {
-    const response = ${sseMutatorCall};
-    if (typeof (response as { headers?: { get?: unknown } } | null)?.headers?.get !== 'function') {
-      throw new TypeError('${jsStringLiteralEscape(sseMutatorFetcher ?? 'The mutator')} must resolve to the raw Response for a text/event-stream operation');
-    }
-    return response;
+    const ${sseResponseName} = ${sseMutatorCall};
+    ${getSseResponseContractCheck(sseResponseName, sseMutatorFetcher ?? 'The mutator')}
+    return ${sseResponseName};
   };
   `
     : '';
   const sseFetchCall = mutator ? sseFetchName : fetchFnCall;
   const sseFetchResponseImplementation = `${sseMutatorFetchDeclaration}const ${sseUrlName} = ${getUrlFnName}(${getUrlFnProperties});
-  ${sseRequestInitDecl}const res = await ${sseFetchCall}(${sseUrlName}, ${requestInitName});
-  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${sseFetchCall}, ${sseUrlName}, ${requestInitName}, ${isRequestOptions ? `{ retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName} }` : 'undefined'}${sseExtraArgsStr});
+  ${sseRequestInitDecl}const res = await ${sseFetchCall}(${sseUrlName}, ${sseTransportInitName});
+  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${sseFetchCall}, ${sseUrlName}, ${sseTransportInitName}, ${isRequestOptions ? `{ retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName} }` : 'undefined'}${sseExtraArgsStr});
   ${
     override.fetch.includeHttpResponseReturnType
       ? `return { status: res.status, stream: ${sseStreamName}, headers: ${responseHeadersValue('res')} } as ${fetchResponseType};`

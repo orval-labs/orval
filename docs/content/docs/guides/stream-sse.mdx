@@ -69,6 +69,8 @@ The query clients (React Query, Vue Query, Svelte Query, Solid Query, Angular Qu
 
 With [`useDatesTransform`](../reference/configuration/output#usedatestransform), each event's `data` is decoded like a JSON response body: `date-time` fields become `Date` objects, and [`formatType`](../reference/configuration/output#formattype) values go through their `decode` function.
 
+This needs a single event schema. A bodyless success status, such as a `204` declared next to the stream, doesn't prevent decoding. If several success statuses each declare a stream with its own event schema, events are left as parsed JSON.
+
 ```ts
 for await (const state of stream) {
   state.updatedAt.getTime(); // a Date, not a string
