@@ -38,12 +38,15 @@ Generated injectable functions accept signal getters and inject `HttpClient`:
 ```ts
 export function injectShowPetById<TData = Pet, TError = unknown>(
   petId: string | (() => string),
-  options?: { query?: Partial<CreateQueryOptions<Pet, TError, TData>> },
+  options?:
+    | { query?: Partial<CreateQueryOptions<Pet, TError, TData>> }
+    | (() => { query?: Partial<CreateQueryOptions<Pet, TError, TData>> }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
   return injectQuery(() => {
     const _petId = typeof petId === 'function' ? petId() : petId;
-    return getShowPetByIdQueryOptions(http, _petId, options);
+    const _options = typeof options === 'function' ? options() : options;
+    return getShowPetByIdQueryOptions(http, _petId, _options);
   });
 }
 

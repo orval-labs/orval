@@ -23,10 +23,6 @@ export default defineConfig({
   petstore: {
     input: {
       target: './petstore.yaml',
-      filters: {
-        mode: 'include',
-        tags: ['pets'],
-      },
     },
     output: {
       target: './src/api/petstore.ts',

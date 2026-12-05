@@ -39,7 +39,11 @@ export const CreatePetsBody = zod.object({
 
 ## Schema-Backed Models & Runtime Validation
 
-Use `output.schemas` with `type: 'zod' | 'valibot' | 'effect'` to emit schemas for model definitions and enable runtime validation on supported clients (`fetch`, `angular`, `angular-query`, `react-query`, `vue-query`, `svelte-query`, `solid-query`, `pinia-colada`, `swr`):
+Use `output.schemas` with `type: 'zod' | 'valibot' | 'effect'` to emit schemas for model definitions and enable runtime validation:
+
+- `fetch` and Fetch-backed query clients (`react-query`, `vue-query`, `svelte-query`, `solid-query`, `pinia-colada`, `swr` with `httpClient: 'fetch'` — not `'axios'`): set `override.fetch.runtimeValidation`.
+- `angular`: set `override.angular.runtimeValidation`.
+- `angular-query`: set `override.query.runtimeValidation`.
 
 ```ts
 import { defineConfig } from 'orval';
@@ -66,7 +70,7 @@ export default defineConfig({
 });
 ```
 
-`runtimeValidation` also accepts `true` (shorthand for `{ strategy: 'throw' }`), `standardSchema`, and `errorResponses` (`errorResponses` is supported only by the `fetch` client; Angular and Angular Query warn and return error bodies unvalidated).
+`runtimeValidation` also accepts `true` (shorthand for `{ strategy: 'throw' }`), `standardSchema`, and `errorResponses` (`errorResponses` is supported only by the `fetch` client without a custom `mutator` or `forceSuccessResponse: true`; Angular and Angular Query warn and return error bodies unvalidated).
 
 ## Zod Options (`override.zod`)
 
@@ -80,7 +84,7 @@ export default defineConfig({
       client: 'zod',
       target: 'src/api/schemas.ts',
       override: {
-        modelTypeChecks: { models: './src/api/models' }, // Requires client: 'zod' | 'valibot', generateReusableSchemas: true, and no output.schemas
+        modelTypeChecks: { models: './src/api/models' }, // Requires client: 'zod' | 'valibot', generateReusableSchemas: true, no output.schemas, and generated models at ./src/api/models (e.g. from the petstore project above)
         zod: {
           version: 'auto', // 'auto' (default: detects installed Zod 3/4, falls back to 4) | 4 | 3
           variant: 'classic', // 'classic' | 'mini' (Zod 4 mini)

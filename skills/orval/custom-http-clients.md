@@ -54,18 +54,18 @@ For React state-driven auth, keep `AXIOS_INSTANCE` free of any competing token i
 // auth.context.tsx
 import {
   createContext,
+  useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
-  type Dispatch,
   type ReactNode,
-  type SetStateAction,
 } from 'react';
 
 import { AXIOS_INSTANCE } from './api/mutator/custom-instance';
 
 type AuthProviderProps = { children: ReactNode; initialState?: string | null };
-type TokenDispatch = Dispatch<SetStateAction<string | null>>;
+type TokenDispatch = (next: string | null) => void;
 
 const AuthContext = createContext<string | null>(null);
 const AuthDispatchContext = createContext<TokenDispatch | null>(null);
@@ -74,12 +74,18 @@ export const AuthProvider = ({
   children,
   initialState = null,
 }: AuthProviderProps) => {
-  const [token, setToken] = useState<string | null>(initialState);
+  const [token, setTokenState] = useState<string | null>(initialState);
+  const tokenRef = useRef<string | null>(initialState);
 
-  useEffect(() => {
+  const setToken = useCallback<TokenDispatch>((next) => {
+    tokenRef.current = next;
+    setTokenState(next);
+  }, []);
+
+  useLayoutEffect(() => {
     const interceptorId = AXIOS_INSTANCE.interceptors.request.use((config) => {
-      if (config.headers && token) {
-        config.headers.set('Authorization', `Bearer ${token}`);
+      if (config.headers && tokenRef.current) {
+        config.headers.set('Authorization', `Bearer ${tokenRef.current}`);
       }
       return config;
     });
@@ -87,7 +93,7 @@ export const AuthProvider = ({
     return () => {
       AXIOS_INSTANCE.interceptors.request.eject(interceptorId);
     };
-  }, [token]);
+  }, []);
 
   return (
     <AuthContext.Provider value={token}>
