@@ -3,11 +3,18 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import {
+  collectOutdatedGeneratedFiles,
+  createGeneratedFileCheck,
+  withGeneratedFileCheck,
+  withGeneratedFileTransform,
+} from '@orval/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import {
   readReExportSpecifiers,
   reconcileWorkspaceBarrel,
+  reconcileZodBarrel,
   reExportSpecifierExists,
 } from './barrel';
 
@@ -91,6 +98,53 @@ describe('reconcileWorkspaceBarrel', () => {
     );
   });
 
+  it('records an unchanged barrel in a check', async () => {
+    await reconcile();
+    const indexFile = path.join(dir, 'index.ts');
+    const before = await fs.promises.readFile(indexFile, 'utf8');
+
+    const check = createGeneratedFileCheck();
+    check.obsoleteCandidates.add(indexFile);
+    await withGeneratedFileCheck(check, reconcile);
+
+    expect(check.files.get(path.resolve(indexFile))).toBe(before);
+    await expect(collectOutdatedGeneratedFiles(check)).resolves.toEqual([]);
+  });
+
+  it('formats an unchanged barrel, so a check agrees with the run', async () => {
+    const indexFile = path.join(dir, 'index.ts');
+    await fs.promises.writeFile(
+      indexFile,
+      "export * from './api';\nexport type * from './petstore.openapi.yaml';\n",
+    );
+    const doubleQuotes = (_: string, content: string) =>
+      Promise.resolve(content.replaceAll("'", '"'));
+
+    await withGeneratedFileTransform(doubleQuotes, reconcile);
+    await expect(fs.promises.readFile(indexFile, 'utf8')).resolves.toBe(
+      'export * from "./api";\nexport type * from "./petstore.openapi.yaml";\n',
+    );
+
+    const check = createGeneratedFileCheck();
+    check.obsoleteCandidates.add(indexFile);
+    await withGeneratedFileCheck(check, () =>
+      withGeneratedFileTransform(doubleQuotes, reconcile),
+    );
+    await expect(collectOutdatedGeneratedFiles(check)).resolves.toEqual([]);
+  });
+
+  it('leaves an unchanged barrel untouched outside a check', async () => {
+    await reconcile();
+    const indexFile = path.join(dir, 'index.ts');
+    const past = new Date('2020-01-01T00:00:00Z');
+    await fs.promises.utimes(indexFile, past, past);
+
+    await reconcile();
+
+    const { mtimeMs } = await fs.promises.stat(indexFile);
+    expect(mtimeMs).toBe(past.getTime());
+  });
+
   it('rewrites an `export *` of a type-only specifier', async () => {
     // Another project's type-only export stays as it is.
     await fs.promises.writeFile(path.join(dir, 'other.yaml'), '');
@@ -111,5 +165,46 @@ describe('reconcileWorkspaceBarrel', () => {
     expect(
       readReExportSpecifiers("export type * from './petstore.openapi.yaml';"),
     ).toEqual(new Set(['./petstore.openapi.yaml']));
+  });
+});
+
+describe('reconcileZodBarrel', () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), 'orval-barrel-'));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('records an unchanged barrel in a check', async () => {
+    const indexFile = path.join(dir, 'index.zod.ts');
+    const reconcile = () =>
+      reconcileZodBarrel(indexFile, ['./pets.zod'], '// header', true);
+    await reconcile();
+    const before = await fs.promises.readFile(indexFile, 'utf8');
+
+    const check = createGeneratedFileCheck();
+    check.obsoleteCandidates.add(indexFile);
+    await withGeneratedFileCheck(check, reconcile);
+
+    expect(check.files.get(path.resolve(indexFile))).toBe(before);
+    await expect(collectOutdatedGeneratedFiles(check)).resolves.toEqual([]);
+  });
+
+  it('leaves an unchanged barrel untouched outside a check', async () => {
+    const indexFile = path.join(dir, 'index.zod.ts');
+    const reconcile = () =>
+      reconcileZodBarrel(indexFile, ['./pets.zod'], '// header', true);
+    await reconcile();
+    const past = new Date('2020-01-01T00:00:00Z');
+    await fs.promises.utimes(indexFile, past, past);
+
+    await reconcile();
+
+    const { mtimeMs } = await fs.promises.stat(indexFile);
+    expect(mtimeMs).toBe(past.getTime());
   });
 });

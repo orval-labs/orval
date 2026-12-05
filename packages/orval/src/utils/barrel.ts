@@ -40,9 +40,10 @@ export async function reExportSpecifierExists(
 }
 
 // Workspace barrel: line-preserving, prune stale exports on disk state,
-// conditional write (#3675, #3756, #3763). `excluded` specifiers are dropped
-// from existing content even when they still resolve, so exports filtered out
-// by `workspaceExports` (#2044) don't survive from a previous run.
+// written through the writer, which skips identical content (#3675, #3756,
+// #3763). `excluded` specifiers are dropped from existing content even when
+// they still resolve, so exports filtered out by `workspaceExports` (#2044)
+// don't survive from a previous run.
 // `typeOnly` specifiers are written as `export type *`, for modules with no
 // runtime values such as the spec under `contentMapper.schemas`.
 export async function reconcileWorkspaceBarrel(
@@ -94,13 +95,12 @@ export async function reconcileWorkspaceBarrel(
   const nextContent =
     [retainedContent, appended].filter(Boolean).join(eol) + eol;
 
-  if (nextContent !== existingContent) {
-    await writeGeneratedFile(filePath, nextContent);
-  }
+  // Always handed to the writer: it skips unchanged content itself, and a
+  // check records the barrel so it is compared rather than reported obsolete.
+  await writeGeneratedFile(filePath, nextContent);
 }
 
-// Zod schemas barrel: header-prefixed, sorted. Skips write when content is
-// unchanged so no-op regenerations don't churn mtime (#3756).
+// Zod schemas barrel: header-prefixed, sorted.
 export async function reconcileZodBarrel(
   filePath: string,
   specifiers: string[],
@@ -116,7 +116,7 @@ export async function reconcileZodBarrel(
     .map((s) => `export * from '${s}';`)
     .join('\n');
   const nextContent = `${header}\n${body}\n`;
-  if (nextContent !== existingContent) {
-    await writeGeneratedFile(filePath, nextContent);
-  }
+  // Always handed to the writer: it skips unchanged content itself, and a
+  // check records the barrel so it is compared rather than reported obsolete.
+  await writeGeneratedFile(filePath, nextContent);
 }
