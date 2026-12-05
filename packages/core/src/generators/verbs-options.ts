@@ -8,6 +8,7 @@ import {
   getQueryParams,
   getResponse,
 } from '../getters';
+import { resolveRef } from '../resolvers/ref';
 import type {
   ContextSpec,
   GeneratorVerbOptions,
@@ -23,6 +24,8 @@ import type {
   OpenApiOperationObject,
   OpenApiPathItemObject,
   OpenApiRequestBodyObject,
+  OpenApiResponseObject,
+  OpenApiResponsesObject,
   Verbs,
 } from '../types';
 import {
@@ -34,6 +37,7 @@ import {
   getOperationTagKey,
   getUniqueName,
   isFunction,
+  isInlineSchema,
   isObject,
   isString,
   isVerb,
@@ -382,6 +386,21 @@ async function buildVerbOption({
   return transformed;
 }
 
+function getMutatorResponses(
+  responses: OpenApiResponsesObject,
+  context: ContextSpec,
+) {
+  const result: Record<string, OpenApiResponseObject> = {};
+  for (const status of Object.keys(responses)) {
+    if (status.startsWith('x-')) continue;
+    const response = responses[status];
+    result[status] = isInlineSchema(response)
+      ? response
+      : resolveRef<OpenApiResponseObject>(response, context).schema;
+  }
+  return result;
+}
+
 export async function generateVerbOptions({
   verb,
   output,
@@ -421,6 +440,25 @@ export async function generateVerbOptions({
     mergeDeep(output.override, overrideTag),
     overrideOperation ?? {},
   ) as NormalizedOverrideOutput;
+
+  const included =
+    !deprecated || output.override.useDeprecatedOperations !== false;
+  if (
+    override.mutatorForOperation &&
+    output.target &&
+    (included || override.transformer) &&
+    !overrideOperation?.mutator &&
+    !overrideTag.mutator
+  ) {
+    override.mutator =
+      override.mutatorForOperation({
+        operationId,
+        verb,
+        path: pathRoute,
+        tags,
+        responses: getMutatorResponses(operation.responses ?? {}, context),
+      }) ?? override.mutator;
+  }
 
   // `mergeDeep` lets a function replace an array, so combine the levels here.
   const invalidatesLevels = [
@@ -467,10 +505,8 @@ export async function generateVerbOptions({
   // a later operation cannot reuse it. An operation that
   // `useDeprecatedOperations: false` drops afterwards reserves nothing, so it
   // cannot push a suffix onto an active one. #2685
-  const shouldReserve =
-    !deprecated || output.override.useDeprecatedOperations !== false;
   const reserve = (name: string, reservedNames?: Set<string>) => {
-    if (!shouldReserve || !reservedNames) {
+    if (!included || !reservedNames) {
       return name;
     }
     const uniqueName = getUniqueName(name, reservedNames);

@@ -1259,6 +1259,22 @@ export default defineConfig({
 });
 ```
 
+### mutatorForOperation
+
+使用 `override.mutatorForOperation` 可根据端点的 OpenAPI 定义选择请求函数。以下配置使用 `readBlob` 处理文件下载：
+
+```ts
+override: {
+  mutatorForOperation: ({ responses }) => {
+    if (responses['200']?.content?.['application/octet-stream']) {
+      return { path: './api/transport.ts', name: 'readBlob' };
+    }
+  },
+},
+```
+
+回调接收 `operationId`、`verb`、原始 `path`、`tags` 和 `responses`。响应对象的引用已解析。为操作或标签指定的 mutator 优先。返回 `undefined` 时，使用 `override.mutator` 或客户端的默认请求函数。使用 Fetch 时，此选项需要内联运行时。
+
 ### title
 
 **类型：** `String | Function`

@@ -1555,6 +1555,22 @@ export default defineConfig({
 });
 ```
 
+### mutatorForOperation
+
+Use `override.mutatorForOperation` to choose a transport from an endpoint's OpenAPI definition. For example, this configuration sends file downloads to `readBlob`:
+
+```ts
+override: {
+  mutatorForOperation: ({ responses }) => {
+    if (responses['200']?.content?.['application/octet-stream']) {
+      return { path: './api/transport.ts', name: 'readBlob' };
+    }
+  },
+},
+```
+
+The callback receives `operationId`, `verb`, the original `path`, `tags`, and the declared `responses` with response object references resolved. Operation and tag mutators take precedence. Returning `undefined` uses the configured `override.mutator` or the client's default transport. With Fetch, this option requires the inline runtime.
+
 ### title
 
 **Type:** `String | Function`

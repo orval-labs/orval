@@ -15,6 +15,7 @@ import {
   noopReporter,
   type OpenApiDocument,
   type OpenApiMediaTypeObject,
+  type OpenApiReferenceObject,
   type OpenApiRequestBodyObject,
   type OpenApiResponseObject,
   OutputMockType,
@@ -1389,6 +1390,212 @@ describe.each(['inline', 'shared'] as const)(
     });
   },
 );
+
+describe('generateSpec - per-operation mutators', () => {
+  const get = (
+    operationId: string,
+    response: OpenApiResponseObject | OpenApiReferenceObject,
+    tags: string[] = [],
+  ) => ({ get: { operationId, tags, responses: { '200': response } } });
+  const download = { $ref: '#/components/responses/Attachment' };
+  const spec: OpenApiDocument = {
+    ...PETSTORE_SPEC,
+    paths: {
+      ...PETSTORE_SPEC.paths,
+      '/files/{id}': {
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        ...get('downloadFile', download, ['files']),
+      },
+      '/record': get('getRecord', {
+        description: 'Versioned record',
+        headers: { ETag: { schema: { type: 'string' } } },
+      }),
+      '/tagged': get('taggedFile', download, ['special']),
+      '/explicit': get('explicitFile', download, ['special']),
+      '/retired': {
+        get: { ...get('retiredFile', download).get, deprecated: true },
+      },
+    },
+    components: {
+      ...PETSTORE_SPEC.components,
+      responses: {
+        Attachment: { $ref: '#/components/responses/Binary' },
+        Binary: {
+          description: 'Download',
+          content: {
+            'application/octet-stream': {
+              schema: { type: 'string', format: 'binary' },
+            },
+          },
+        },
+      },
+    },
+  };
+
+  it.each([false, true])(
+    'routes calls by response and keeps explicit overrides (global mutator: %s)',
+    async (withGlobalMutator) => {
+      const workspace = await createTempWorkspace();
+      const file = './transports.ts';
+      const selected: string[] = [];
+      try {
+        await outputFile(
+          path.join(workspace, 'sdk', file),
+          `export default (url: string) => 'binary:' + url;
+           export const versioned = (url: string) => 'etag:' + url;
+           export const tagged = (url: string) => 'tag:' + url;
+           export const explicit = (url: string) => 'operation:' + url;
+           export const fallback = (url: string) => 'global:' + url;`,
+        );
+        const options = await normalizeOptions(
+          {
+            input: { target: spec },
+            output: {
+              workspace: './sdk',
+              target: './endpoints.ts',
+              client: 'fetch',
+              override: {
+                ...(withGlobalMutator
+                  ? { mutator: { path: file, name: 'fallback' } }
+                  : {}),
+                useDeprecatedOperations: false,
+                mutatorForOperation: (operation) => {
+                  selected.push(operation.operationId);
+                  const response = operation.responses['200'];
+                  if (response?.content?.['application/octet-stream']) {
+                    expect(operation).toMatchObject({
+                      verb: 'get',
+                      path: '/files/{id}',
+                      tags: ['files'],
+                    });
+                    return file;
+                  }
+                  if (response?.headers?.ETag) {
+                    return { path: file, name: 'versioned' };
+                  }
+                },
+                tags: { special: { mutator: { path: file, name: 'tagged' } } },
+                operations: {
+                  explicitFile: { mutator: { path: file, name: 'explicit' } },
+                },
+              },
+            },
+          },
+          workspace,
+        );
+
+        await generateSpec(workspace, options);
+        const client = await dynamicImport<{
+          listPets: () => Promise<unknown>;
+          downloadFile: (id: string) => Promise<string>;
+          getRecord: () => Promise<string>;
+          taggedFile: () => Promise<string>;
+          explicitFile: () => Promise<string>;
+        }>('./sdk/endpoints.ts', workspace, false);
+        vi.stubGlobal(
+          'fetch',
+          vi.fn<typeof fetch>().mockResolvedValue(Response.json([])),
+        );
+
+        expect(selected.toSorted()).toEqual([
+          'downloadFile',
+          'getRecord',
+          'listPets',
+        ]);
+        await expect(client.downloadFile('a')).resolves.toBe('binary:/files/a');
+        await expect(client.getRecord()).resolves.toBe('etag:/record');
+        await expect(client.taggedFile()).resolves.toBe('tag:/tagged');
+        await expect(client.explicitFile()).resolves.toBe(
+          'operation:/explicit',
+        );
+        if (withGlobalMutator) {
+          await expect(client.listPets()).resolves.toBe('global:/pets');
+        } else {
+          await expect(client.listPets()).resolves.toMatchObject({
+            status: 200,
+            data: [],
+          });
+        }
+      } finally {
+        vi.unstubAllGlobals();
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('rejects per-operation mutators with the shared fetch runtime', async () => {
+    const workspace = await createTempWorkspace();
+    const selectMutator = vi.fn();
+    try {
+      const options = normalizeOptions(
+        {
+          input: { target: PETSTORE_SPEC },
+          output: {
+            client: 'fetch',
+            target: './endpoints.ts',
+            override: {
+              fetch: { runtimeImplementationStyle: 'shared' },
+              mutatorForOperation: selectMutator,
+            },
+          },
+        },
+        workspace,
+      );
+
+      await expect(options).rejects.toThrow(/mutatorForOperation.*inline/i);
+      expect(selectMutator).not.toHaveBeenCalled();
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('imports useCallback for a selected React Query hook mutator', async () => {
+    const workspace = await createTempWorkspace();
+    try {
+      await outputFile(
+        path.join(workspace, 'use-transport.ts'),
+        'export const useTransport = () => (config: { url: string }) => Promise.resolve(config.url);',
+      );
+      const options = await normalizeOptions(
+        {
+          input: { target: PETSTORE_SPEC },
+          output: {
+            client: 'react-query',
+            httpClient: 'axios',
+            target: './endpoints.ts',
+            override: {
+              mutatorForOperation: () => ({
+                path: './use-transport.ts',
+                name: 'useTransport',
+              }),
+            },
+          },
+        },
+        workspace,
+      );
+
+      await generateSpec(workspace, options);
+      const implementation = await fs.promises.readFile(
+        path.join(workspace, 'endpoints.ts'),
+        'utf8',
+      );
+
+      expect(implementation).toContain('return useCallback(');
+      expect(implementation).toMatch(
+        /import\s*\{\s*useCallback\s*\}\s*from\s*['"]react['"]/,
+      );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('generateSpec - async inferred Fetch mutators', () => {
   it.each([

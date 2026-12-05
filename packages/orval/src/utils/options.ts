@@ -1361,6 +1361,7 @@ export async function normalizeOptions(
   const includeSchemaInArguments = normalizeIncludeSchemaInArguments(
     outputOptions.override,
   );
+  const mutatorForOperation = outputOptions.override?.mutatorForOperation;
 
   const normalizedOptions: NormalizedOptions = {
     input: {
@@ -1468,6 +1469,14 @@ export async function normalizeOptions(
           outputOptions.override?.mutator,
           resolveTsconfigPath,
         ),
+        mutatorForOperation: mutatorForOperation
+          ? (operation) =>
+              normalizeMutator(
+                outputWorkspace,
+                mutatorForOperation(operation),
+                resolveTsconfigPath,
+              )
+          : undefined,
         formData: createFormData(
           outputWorkspace,
           outputOptions.override?.formData,
@@ -1807,6 +1816,20 @@ export async function normalizeOptions(
 
   await validateSchemaRoutes(normalizedOptions.output);
   validateRuntimeValidation(normalizedOptions.output);
+
+  if (
+    normalizedOptions.output.target &&
+    mutatorForOperation &&
+    normalizedOptions.output.override.fetch.runtimeImplementationStyle ===
+      'shared'
+  ) {
+    const { isSharedRuntimeStyle } = await import('@orval/fetch');
+    if (isSharedRuntimeStyle(normalizedOptions.output)) {
+      throw new Error(
+        'mutatorForOperation requires the inline fetch runtime. The shared runtime uses one transport for all operations.',
+      );
+    }
+  }
 
   // The faker generator's `schemasImportPath` overrides where schema-level
   // faker factories are imported from. Those factories are only emitted when
