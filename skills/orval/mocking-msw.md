@@ -1,33 +1,49 @@
-# MSW Mock Generation
+# MSW & Faker Mock Generation
 
 ```ts
-output: {
-  mocks: true,
-  // or with options:
-  mocks: {
-    generators: [
-      {
-        type: 'msw',
-        delay: 1000,
-        delayFunctionLazyExecute: false,
-        useExamples: true,
-        generateEachHttpStatus: false,
-        baseUrl: 'https://api.example.com',
-        locale: 'en',
-        preferredContentType: 'application/json',
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      target: './src/api/petstore.ts',
+      mock: {
+        generators: [
+          {
+            type: 'msw',
+            delay: 1000,
+            delayFunctionLazyExecute: false,
+            useExamples: true,
+            generateEachHttpStatus: false,
+            baseUrl: 'https://api.example.com',
+            locale: 'en',
+            preferredContentType: 'application/json',
+          },
+        ],
       },
-    ],
+    },
   },
-}
+});
 ```
 
-`mocks: true` is shorthand for `{ generators: [{ type: 'msw' }, { type: 'faker' }] }` and emits both `<file>.msw.ts` and `<file>.faker.ts`. Use `{ type: 'faker' }` alone for response-mock factories with no MSW dependency.
+`mock: true` is shorthand for `{ generators: [{ type: 'msw' }, { type: 'faker' }] }` and emits both `<file>.msw.ts` and `<file>.faker.ts`. Use `{ type: 'faker' }` alone for response-mock factories without an MSW dependency.
 
-Generated mock handler:
+## Generated Mock Handler & Response Helpers
 
 ```ts
+import {
+  HttpResponse,
+  delay,
+  http,
+  type HttpResponseResolver,
+  type RequestHandlerOptions,
+} from 'msw';
+
 export const getShowPetByIdMockHandler = (
-  overrideResponse?: Pet | ((info: RequestHandlerOptions) => Promise<Pet>),
+  overrideResponse?:
+    | Pet
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<Pet> | Pet),
   options?: RequestHandlerOptions,
 ) => {
   return http.get(
@@ -46,29 +62,22 @@ export const getShowPetByIdMockHandler = (
     options,
   );
 };
-
-export const getShowPetByIdResponseMock = (
-  overrideResponse: Partial<Pet> = {},
-): Pet => ({
-  id: faker.number.int(),
-  name: faker.string.alpha(20),
-  tag: faker.string.alpha(20),
-  ...overrideResponse,
-});
 ```
 
-Content-type aware responses — MSW handlers automatically use the correct helper:
+Content-type aware responses:
 
-| Content type                          | Response helper                      |
-| ------------------------------------- | ------------------------------------ |
-| `application/json`                    | `HttpResponse.json()`                |
-| `application/xml`, `*+xml`            | `HttpResponse.xml()`                 |
-| `text/html`                           | `HttpResponse.html()`                |
-| `text/plain`, other `text/*`          | `HttpResponse.text()`                |
-| `application/octet-stream`, `image/*` | `HttpResponse.arrayBuffer()`         |
-| No body (204, etc.)                   | `new HttpResponse(null, { status })` |
+| Content type                          | Response helper                                     |
+| ------------------------------------- | --------------------------------------------------- |
+| `application/json`                    | `HttpResponse.json()`                               |
+| `application/xml`, `*+xml`            | `HttpResponse.xml()`                                |
+| `text/html`                           | `HttpResponse.html()`                               |
+| `text/plain`, other `text/*`          | `HttpResponse.text()`                               |
+| `application/octet-stream`, `image/*` | `new HttpResponse(binaryBody, { status, headers })` |
+| No body (204, etc.)                   | `new HttpResponse(null, { status })`                |
 
 ## Test Setup with Vitest
+
+Pass individual handlers to `setupServer(...)` (or spread the generated aggregate array: `get<Title>Mock()`, e.g. `getSwaggerPetstoreMock()`, in `single`/`split` modes, or `get<Tag>Mock()` in tag-grouped modes):
 
 ```ts
 import { setupServer } from 'msw/node';
@@ -78,19 +87,19 @@ import {
   getShowPetByIdMockHandler,
 } from './api/petstore.msw';
 
-const server = setupServer(...getListPetsMockHandler());
+const server = setupServer(
+  getListPetsMockHandler(),
+  getShowPetByIdMockHandler(),
+);
 
 beforeAll(() => server.listen());
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-// Override for specific test
 it('handles empty list', () => {
   server.use(getListPetsMockHandler([]));
-  // ...
 });
 
-// Dynamic response based on request
 it('returns pet by id', () => {
   server.use(
     getShowPetByIdMockHandler(async ({ params }) => ({
@@ -98,71 +107,74 @@ it('returns pet by id', () => {
       name: 'Test Pet',
     })),
   );
-  // ...
 });
 ```
 
-## Mock Customization
+## Mock Customization & v8 Options
 
 ```ts
-override: {
-  mock: {
-    properties: {
-      '/tag|name/': 'jon',              // Regex match
-      email: () => faker.internet.email(),
-    },
-    format: {
-      email: () => faker.internet.email(),
-      iban: () => faker.finance.iban(),
-    },
-    required: true,
-    delay: 500,
-    arrayMin: 1,
-    arrayMax: 10,
-    stringMin: 10,
-    stringMax: 20,
-    numberMin: 0,
-    numberMax: 100,
-    fractionDigits: 2,
-  },
-}
-```
+import { faker } from '@faker-js/faker';
+import { defineConfig } from 'orval';
 
-Per-operation mock data:
-
-```ts
-override: {
-  operations: {
-    listPets: {
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      mode: 'tags-split',
+      target: './src/api/endpoints',
+      schemas: './src/api/model',
       mock: {
-        properties: () => ({
-          '[].id': () => faker.number.int({ min: 1, max: 99999 }),
-        }),
+        indexMockFiles: true, // Supported in `split` and `tags-split`
+        generators: [{ type: 'msw' }, { type: 'faker' }],
+      },
+      override: {
+        mock: {
+          properties: {
+            '/tag|name/': 'jon',
+            email: () => faker.internet.email(),
+          },
+          format: {
+            email: () => faker.internet.email(),
+            iban: () => faker.finance.iban(),
+          },
+          required: true,
+          nonNullable: true,
+          exactOptional: false,
+          delay: 500,
+          arrayMin: 1,
+          arrayMax: 10,
+          stringMin: 10,
+          stringMax: 20,
+          numberMin: 0,
+          numberMax: 100,
+          fractionDigits: 2,
+        },
+        operations: {
+          listPets: {
+            mock: {
+              properties: () => ({
+                '[].id': () => faker.number.int({ min: 1, max: 99999 }),
+              }),
+            },
+          },
+          showPetById: {
+            mock: {
+              data: () => ({
+                id: faker.number.int({ min: 1, max: 99 }),
+                name: faker.person.firstName(),
+              }),
+            },
+          },
+        },
       },
     },
-    showPetById: {
-      mock: {
-        data: () => ({
-          id: faker.number.int({ min: 1, max: 99 }),
-          name: faker.person.firstName(),
-          tag: faker.helpers.arrayElement([faker.word.sample(), undefined]),
-        }),
-      },
-    },
   },
-}
+});
 ```
 
-## Dynamic Mock Imports (indexMockFiles)
+Additional v8 mock options on `output.mock` and generators:
 
-In `tags-split` mode, emit one `index.<ext>.ts` per generator entry (e.g. `index.msw.ts`, `index.faker.ts`):
-
-```ts
-output: {
-  mode: 'tags-split',
-  mocks: {
-    indexMockFiles: true,
-    generators: [{ type: 'msw' }],
-  },
-}
-```
+- **`mock.path` / `mock.inline`** — Write mocks to a custom directory or inline alongside clients.
+- **`mock.fixtures`** — Set `fixtures: true` to emit typed fixture helpers backed by the Faker index (requires a Faker generator in `mock.generators`, `mock.indexMockFiles: true`, and `mock.inline` off).
+- **`faker.schemas` / `faker.schemasPath` / `faker.schemasImportPath`** — Emit reusable per-schema faker factories.
+- **`arrayItems`** — Boolean on a generator entry (`arrayItems: true`) that emits reusable array-item factories (use `override.mock.arrayMin` / `arrayMax` to control array lengths).

@@ -1,24 +1,20 @@
 ---
 name: orval
-description: Generate type-safe API clients, TanStack Query/SWR hooks, Zod schemas, MSW mocks, Hono server handlers, MCP servers, and SolidStart actions from OpenAPI specs using Orval. Covers all clients (React/Vue/Svelte/Solid/Angular Query, Fetch, Axios), custom HTTP mutators, authentication patterns, NDJSON streaming, programmatic API, and advanced configuration.
+description: Generate type-safe API clients, TanStack Query/Pinia Colada/SWR hooks, Zod/Valibot/Effect schemas, MSW mocks, Hono server handlers, MCP servers, and SolidStart actions from OpenAPI specs using Orval. Covers all clients (React/Vue/Svelte/Solid/Angular Query, Pinia Colada, Fetch, Axios, Angular), custom HTTP mutators, authentication patterns, NDJSON streaming, programmatic ESM API, and advanced configuration.
 ---
 
-# Orval - OpenAPI to TypeScript Code Generator
+# Orval — OpenAPI to TypeScript Code Generator
 
-Orval generates type-safe TypeScript clients, hooks, schemas, mocks, and server handlers from OpenAPI v3/Swagger v2 specifications.
+Orval generates type-safe TypeScript clients, hooks, validation schemas, mocks, and server handlers from OpenAPI v3/Swagger v2 specifications (ESM-only, Node >= 22.18).
 
 ## Quick Start
 
-### Installation
-
 ```bash
 npm install orval -D
-# or yarn add orval -D
-# or pnpm add orval -D
-# or bun add orval -D
+# Optional peers when enabling formatter/mock below:
+# npm install prettier msw @faker-js/faker -D
+# (or bun add / pnpm add / yarn add)
 ```
-
-### Minimal Configuration
 
 ```ts
 import { defineConfig } from 'orval';
@@ -32,220 +28,100 @@ export default defineConfig({
       target: './src/api/petstore.ts',
       schemas: './src/api/model',
       client: 'react-query',
+      httpClient: 'fetch',
+      mode: 'tags-split',
+      formatter: 'prettier',
+      mock: true,
     },
   },
 });
 ```
 
-### Run
-
 ```bash
 npx orval
-npx orval --config ./orval.config.ts
-npx orval --project petstore
-npx orval --watch
+npx orval --config ./orval.config.ts --project petstore
+npx orval --outdated   # CI check: exit 1 if generated files are stale
 ```
 
-## Choosing Your Setup
+## Client Selection Guide
 
-### Client Selection Guide
+| Use Case                          | `client`                       | `httpClient`                    | Notes                                       |
+| --------------------------------- | ------------------------------ | ------------------------------- | ------------------------------------------- |
+| React server state                | `react-query`                  | `fetch` (default) \| `axios`    | TanStack Query hooks                        |
+| Vue 3 server state                | `vue-query`                    | `fetch` \| `axios`              | TanStack Query for Vue                      |
+| Vue 3 + Pinia                     | `pinia-colada`                 | `fetch` \| `axios`              | `@pinia/colada` queries & mutations         |
+| Svelte server state               | `svelte-query`                 | `fetch` \| `axios`              | TanStack Query for Svelte                   |
+| SolidJS standalone                | `solid-query`                  | `fetch` \| `axios`              | TanStack Query for Solid                    |
+| SolidStart full-stack             | `solid-start`                  | native fetch                    | `@solidjs/router` `query()` / `action()`    |
+| Angular signals + Query           | `angular-query`                | `angular` \| `fetch` \| `axios` | Signal-reactive `inject*` functions         |
+| Angular services / `httpResource` | `angular`                      | —                               | `HttpClient` services and/or `httpResource` |
+| React with SWR                    | `swr`                          | `fetch` \| `axios`              | Vercel SWR hooks                            |
+| Lightweight / Edge                | `fetch`                        | —                               | Zero runtime deps, NDJSON streaming         |
+| Axios functions / DI              | `axios-functions` \| `axios`   | —                               | Functions (default) or injectable instance  |
+| Validation schemas only           | `zod` \| `valibot` \| `effect` | —                               | Standalone schema generation                |
+| Backend API server                | `hono`                         | —                               | Hono routes + handlers + Zod validation     |
+| AI agent tools                    | `mcp`                          | —                               | Model Context Protocol servers              |
 
-| Use Case                 | Client            | httpClient         | Notes                                   |
-| ------------------------ | ----------------- | ------------------ | --------------------------------------- |
-| React with server state  | `react-query`     | `fetch` or `axios` | TanStack Query hooks                    |
-| Vue 3 with server state  | `vue-query`       | `fetch` or `axios` | TanStack Query for Vue                  |
-| Svelte with server state | `svelte-query`    | `fetch` or `axios` | TanStack Query for Svelte               |
-| SolidJS standalone app   | `solid-query`     | `fetch` or `axios` | TanStack Query for Solid                |
-| SolidStart full-stack    | `solid-start`     | native fetch       | Uses `query()`/`action()` primitives    |
-| Angular with signals     | `angular-query`   | `angular`          | Injectable functions, signal reactivity |
-| Angular traditional      | `angular`         | —                  | HttpClient services                     |
-| React with SWR           | `swr`             | `fetch` or `axios` | Vercel SWR hooks                        |
-| Lightweight / Edge       | `fetch`           | —                  | Zero dependencies, works everywhere     |
-| Node.js / existing Axios | `axios-functions` | —                  | Factory functions (default)             |
-| Axios with DI            | `axios`           | —                  | Injectable Axios instance               |
-| Validation only          | `zod`             | —                  | Zod schemas, no HTTP client             |
-| Backend API server       | `hono`            | —                  | Hono handlers with Zod validation       |
-| AI agent tools           | `mcp`             | —                  | Model Context Protocol servers          |
+## Mode Selection Guide
 
-### Mode Selection Guide
+- **`single`** — Everything in one file (small APIs; recommended for `mcp`).
+- **`split`** — Separate client, schemas, and mock files.
+- **`tags`** — One file per OpenAPI tag + shared schemas.
+- **`tags-split`** — Folder per tag with split files (recommended for large APIs).
+- **`tags-operations`** — One file per operation grouped inside tag folders. Supports `react-query`, `svelte-query`, `vue-query`, `swr`, and `fetch` (cannot be combined with `override.fetch.httpClientInjection: 'factory'`).
+- **`tags-operations-split`** — Folder per tag with per-operation split files. Same client restrictions as `tags-operations`.
 
-- **`single`** — Everything in one file. Best for small APIs.
-- **`split`** — Separate files: `petstore.ts`, `petstore.schemas.ts`, `petstore.msw.ts`. Good for medium APIs.
-- **`tags`** — One file per OpenAPI tag + shared schemas. Organizes by domain.
-- **`tags-split`** — Folder per tag with split files. Best for large APIs. Recommended.
+## Key Input & Output Options
 
-### httpClient Option
-
-For `react-query`, `vue-query`, `svelte-query`, and `swr` clients:
-
-```ts
-output: {
-  client: 'react-query',
-  httpClient: 'fetch',  // 'fetch' (default) | 'axios'
-}
-```
-
-For `angular-query`:
-
-```ts
-output: {
-  client: 'angular-query',
-  httpClient: 'angular',  // Uses Angular HttpClient
-}
-```
-
-## Configuration Reference
-
-### Config Structure
-
-```ts
-import { defineConfig } from 'orval';
-
-export default defineConfig({
-  [projectName]: {
-    input: InputOptions,
-    output: OutputOptions,
-    hooks: HooksOptions,
-  },
-});
-```
-
-Multiple projects can share the same config file with different input/output settings.
-
-### Input Options
-
-```ts
-input: {
-  target: './spec.yaml',              // Path or URL to OpenAPI spec (required)
-  override: {
-    transformer: './transform.js',    // Transform spec before generation
-  },
-  filters: {
-    mode: 'include',                  // 'include' | 'exclude'
-    tags: ['pets', /health/],         // Filter by OpenAPI tags
-    schemas: ['Pet', /Error/],        // Filter by schema names
-  },
-  parserOptions: {
-    headers: [                        // Auth headers for remote spec URLs
-      {
-        domains: ['api.example.com'],
-        headers: {
-          Authorization: 'Bearer YOUR_TOKEN',
-          'X-API-Key': 'your-api-key',
-        },
-      },
-    ],
-  },
-}
-```
-
-### Output Options
-
-```ts
-output: {
-  target: './src/api/endpoints.ts',     // Output path (required)
-  client: 'react-query',               // Client type (see table above)
-  httpClient: 'fetch',                  // 'fetch' (default) | 'axios' | 'angular'
-  mode: 'tags-split',                   // 'single' | 'split' | 'tags' | 'tags-split'
-  schemas: './src/api/model',           // Output path for model types
-  operationSchemas: './src/api/params', // Separate path for operation-derived types
-  workspace: 'src/',                    // Base folder for all files
-  fileExtension: '.ts',                 // Custom file extension
-  namingConvention: 'camelCase',        // File naming: camelCase | PascalCase | snake_case | kebab-case
-  indexFiles: true,                     // Generate index.ts barrel files
-  clean: true,                          // Clean output before generating
-  prettier: true,                       // Format with Prettier
-  biome: true,                          // Format with Biome
-  headers: true,                        // Generate header parameters
-  baseUrl: '/api/v2',                   // API base URL
-  // or from spec:
-  // baseUrl: { getBaseUrlFromSpecification: true, index: 0, variables: { environment: 'api.dev' } },
-  mocks: true,                          // Generate MSW + Faker mocks (boolean, object, or function)
-  docs: true,                           // Generate TypeDoc documentation
-  // docs: { configPath: './typedoc.config.mjs' },
-  allParamsOptional: true,              // Make all params optional (except path params)
-  urlEncodeParameters: true,            // URL-encode path/query parameters
-  optionsParamRequired: false,          // Make options parameter required
-  propertySortOrder: 'Specification',   // 'Alphabetical' | 'Specification'
-  tsconfig: './tsconfig.json',          // Custom tsconfig path
-  override: { ... },                    // Advanced overrides (see below)
-}
-```
-
-### Multiple API Specs
-
-```ts
-export default defineConfig({
-  petstoreV1: {
-    input: { target: './specs/v1.yaml' },
-    output: { target: 'src/api/v1', client: 'react-query' },
-  },
-  petstoreV2: {
-    input: { target: './specs/v2.yaml' },
-    output: { target: 'src/api/v2', client: 'react-query' },
-  },
-});
-```
-
-### Filter Endpoints
-
-```ts
-input: {
-  target: './spec.yaml',
-  filters: {
-    mode: 'include',
-    tags: ['pets'],
-  },
-}
-```
+- **`input.target`** — Path, URL, inline OpenAPI object, or ordered fallback array of paths/URLs (required). Supports `input.filters` (`mode`, `tags`, `schemas`, `operationIds`, `includeUnreferencedSchemas`), `input.override.transformer`, and `input.parserOptions` (`headers`, `externalRefs`).
+- **`input.unsafeDisableValidation`** — Disables OpenAPI validation; unsupported and may break generation on malformed specs.
+- **`output.target`** — Entry output path (optional when `output.schemas` is set for schema-only generation).
+- **`output.schemas`** — Path string or `{ path, type: 'typescript' | 'zod' | 'valibot' | 'effect', mode?, splitByTags? }`. Use `output.operationSchemas` to split operation-derived params/responses.
+- **`output.formatter`** — `'prettier' | 'biome' | 'oxfmt'` (replaces removed `prettier`/`biome` booleans).
+- **`output.mock`** — `true` (MSW + Faker), options object, or custom generator function (singular `mock`, not `mocks`).
+- **`output.clean`** — Deletes existing files in the target/schemas directories before writing; never point it at a directory holding hand-written source.
+- **`output.baseUrl`** — String, `{ getBaseUrlFromSpecification: true, ... }`, or `{ runtime, imports }`.
+- **Other output flags:** `workspace`, `fileExtension`, `namingConvention`, `indexFiles`, `headers`, `docs`, `allParamsOptional`, `urlEncodeParameters`, `optionsParamRequired`, `propertySortOrder`, `tsconfig`, `operationManifest`, `contentMapper`, `factoryMethods`, `tagsSplitDeduplication`, and `override` (see guides below).
 
 ## Detailed Guides
 
-When the user's question involves a specific topic below, read the corresponding file from this skill's directory.
+Read the matching guide in this directory when the user asks about a specific topic:
 
-| Topic                | File                                             | Load when user asks about...                                                                                            |
-| -------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| TanStack Query / SWR | [tanstack-query.md](tanstack-query.md)           | React Query, Vue Query, Svelte Query, Solid Query, SWR, query hooks, invalidation, infinite queries, suspense, prefetch |
-| Angular              | [angular.md](angular.md)                         | Angular Query, Angular HttpClient, signals, inject functions, Angular services, providedIn                              |
-| SolidStart           | [solid-start.md](solid-start.md)                 | SolidStart, @solidjs/router, query(), action(), createAsync, revalidate                                                 |
-| Custom HTTP / Auth   | [custom-http-clients.md](custom-http-clients.md) | Custom mutator, authentication, tokens, interceptors, custom fetch/axios, baseURL, hook-based mutator                   |
-| Zod Validation       | [zod-validation.md](zod-validation.md)           | Zod schemas, validation, runtime validation, coerce, strict, preprocess                                                 |
-| Mocking / MSW        | [mocking-msw.md](mocking-msw.md)                 | MSW mocks, testing, test setup, faker, Vitest, mock handlers, useExamples                                               |
-| Hono Server          | [hono.md](hono.md)                               | Hono handlers, zValidator, composite routes, context types, server-side generation                                      |
-| Advanced Config      | [advanced-config.md](advanced-config.md)         | Type generation, enums, per-operation overrides, FormData, JSDoc, params serializer, full example                       |
-| Tooling / Workflow   | [tooling-workflow.md](tooling-workflow.md)       | Programmatic API, transformers, hooks, NDJSON streaming, MCP, afterAllFilesWrite                                        |
-
-## OpenAPI Specification Best Practices
-
-1. **Use unique `operationId`** for every operation — Orval uses these for function and hook names
-2. **Define reusable schemas** in `components/schemas` — reduces duplication in generated types
-3. **Use tags** to group operations — works with `tags` and `tags-split` modes
-4. **Define response types** for all operations — enables full type safety
-5. **Mark required fields** — affects optional/required in generated TypeScript interfaces
-6. **Use `x-enumNames`** for numeric enums — generates readable const names
-7. **Provide `example` values** — used by mock generation when `useExamples: true`
-8. **Use `application/x-ndjson`** content type for streaming endpoints — enables typed NDJSON generation
+| Topic                               | File                                             | Load when user asks about...                                                                        |
+| ----------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| TanStack Query / Pinia Colada / SWR | [tanstack-query.md](tanstack-query.md)           | React/Vue/Svelte/Solid Query, Pinia Colada, SWR, invalidation, infinite queries, suspense, prefetch |
+| Angular                             | [angular.md](angular.md)                         | Angular Query, `HttpClient`, `httpResource`, signals, `provideIn`, DI `baseUrl`                     |
+| SolidStart                          | [solid-start.md](solid-start.md)                 | SolidStart, `@solidjs/router`, `query()`, `action()`, `createAsync`, `revalidate`                   |
+| Custom HTTP / Auth                  | [custom-http-clients.md](custom-http-clients.md) | Custom mutator, auth tokens, interceptors, hook-based mutator, Fetch options, `baseUrl`             |
+| Schema Validation                   | [zod-validation.md](zod-validation.md)           | Zod (v4/v3/mini), Valibot, Effect schemas, runtime validation, `coerce`, `strict`, `preprocess`     |
+| Mocking / MSW                       | [mocking-msw.md](mocking-msw.md)                 | MSW mocks, Faker factories, Vitest setup, fixtures, `useExamples`, `indexMockFiles`                 |
+| Hono Server                         | [hono.md](hono.md)                               | Hono handlers, `handlerGenerationStrategy`, `zValidator`, composite routes, context types           |
+| Advanced Config                     | [advanced-config.md](advanced-config.md)         | Enums, per-operation/tag overrides, FormData, JSDoc, `operationManifest`, `contentMapper`           |
+| Tooling / Workflow                  | [tooling-workflow.md](tooling-workflow.md)       | MCP servers, NDJSON streaming, `defineTransformer`, hooks, programmatic ESM API                     |
 
 ## CLI Reference
 
 ```bash
-orval                                    # Generate using auto-discovered config
-orval --config ./api/orval.config.ts     # Specify config file
-orval --project petstore                 # Run specific project(s)
-orval --watch                            # Watch mode
-orval --watch ./src                      # Watch specific directory
-orval --clean                            # Clean generated files
-orval --prettier                         # Format with Prettier
-orval --biome                            # Format with Biome
-orval --tsconfig ./src/tsconfig.json     # Custom tsconfig path
-orval --mode split                       # Override output mode
-orval --client react-query               # Override client
-orval --mock                             # Override mock generation
-orval --input ./spec.yaml --output ./api.ts  # Direct generation
+orval                                          # Auto-discover orval.config.{ts,js,mjs}
+orval --config ./orval.config.ts               # Explicit config file
+orval --project petstore                       # Run specific project(s)
+orval --input ./spec.yaml --output ./api.ts    # Direct generation without config
+orval --client react-query --mode tags-split   # Default client / mode (used when unset in config)
+orval --mock                                   # Enable MSW + Faker mocks
+orval --clean                                  # Clean output directories before writing
+orval --formatter prettier                     # Format with prettier | biome | oxfmt
+orval --watch ./specs                          # Watch mode
+orval --tsconfig ./tsconfig.json               # Custom tsconfig path
+orval --outdated                               # Compare with existing files (CI; install prettier locally so it formats in-memory rather than falling back to CLI --write)
+orval --fail-on-warnings                       # Exit 1 when warnings are emitted
+orval --log-level warn                         # Log level (or --verbose / --quiet)
+orval --print-content-mapper ./spec.yaml       # Print TypeScript content mapper output
 ```
 
-## Resources
+## OpenAPI Spec Best Practices
 
-- [Documentation](https://orval.dev)
-- [GitHub](https://github.com/orval-labs/orval)
-- [Sample Projects](https://github.com/orval-labs/orval/tree/master/samples)
+1. **Unique `operationId`** per operation for predictable function and hook names.
+2. **Reusable `components/schemas`** to minimize duplicated generated types.
+3. **Tags** on operations when using `tags`, `tags-split`, `tags-operations`, or `tags-operations-split`.
+4. **`x-enumNames` / `x-enumDescriptions`** for readable const enums, and **`example`** values for `useExamples: true` mocks.
+5. **`application/x-ndjson`** responses for typed Fetch streaming.

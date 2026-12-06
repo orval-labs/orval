@@ -1,89 +1,91 @@
-# Custom HTTP Client (Mutator)
+# Custom HTTP Client (Mutator) & Fetch Options
 
-Replace the default HTTP implementation with a custom mutator.
+Replace the default HTTP implementation with a custom mutator, or configure the built-in Fetch client.
 
 ## Basic Axios Mutator
 
 ```ts
-// orval.config.ts
-output: {
-  override: {
-    mutator: {
-      path: './api/mutator/custom-instance.ts',
-      name: 'customInstance',
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      target: './src/api/petstore.ts',
+      override: {
+        mutator: {
+          path: './api/mutator/custom-instance.ts',
+          name: 'customInstance',
+        },
+      },
     },
   },
-}
-```
-
-```ts
-// custom-instance.ts
-import Axios, { AxiosRequestConfig, AxiosError } from 'axios';
-
-export const AXIOS_INSTANCE = Axios.create({ baseURL: '' });
-
-export const customInstance = <T>(config: AxiosRequestConfig): Promise<T> => {
-  return AXIOS_INSTANCE({ ...config }).then(({ data }) => data);
-};
-
-export type ErrorType<Error> = AxiosError<Error>;
-export type BodyType<BodyData> = BodyData;
-```
-
-## Axios with Interceptors (Auth, Error Handling)
-
-```ts
-// custom-instance.ts
-import Axios, { AxiosRequestConfig, AxiosError } from 'axios';
-
-export const AXIOS_INSTANCE = Axios.create({
-  baseURL: process.env.API_URL,
 });
+```
 
-// Request interceptor — token injection
-AXIOS_INSTANCE.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('token');
-    if (token) config.headers.Authorization = `Bearer ${token}`;
-    return config;
-  },
-  (error) => Promise.reject(error),
-);
+```ts
+// custom-instance.ts
+import Axios, { type AxiosRequestConfig, type AxiosError } from 'axios';
 
-// Response interceptor — error handling
-AXIOS_INSTANCE.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      // Handle unauthorized
-    }
-    return Promise.reject(error);
-  },
-);
+export const AXIOS_INSTANCE = Axios.create({ baseURL: '' }); // Set your bundler env var (e.g. import.meta.env.VITE_API_URL) or server base URL
 
-export const customInstance = <T>(config: AxiosRequestConfig): Promise<T> => {
-  return AXIOS_INSTANCE({ ...config }).then(({ data }) => data);
-};
+export const customInstance = <T>(config: AxiosRequestConfig): Promise<T> =>
+  AXIOS_INSTANCE({ ...config }).then(({ data }) => data);
 
 export type ErrorType<Error> = AxiosError<Error>;
 export type BodyType<BodyData> = BodyData;
 ```
 
-## React Context Auth with Interceptors
+## Token Injection (Interceptor vs React Context)
+
+For a static or storage-backed token outside React, attach a single request interceptor to `AXIOS_INSTANCE`:
+
+```ts
+AXIOS_INSTANCE.interceptors.request.use((config) => {
+  const token = localStorage.getItem('token');
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+```
+
+For React state-driven auth, keep `AXIOS_INSTANCE` free of any competing token interceptor and register/eject one from `AuthProvider` whenever `token` changes:
 
 ```tsx
 // auth.context.tsx
-import { useEffect, useState, createContext, useContext } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { AXIOS_INSTANCE } from './api/mutator/custom-instance';
 
-const AuthProvider = ({ children, initialState = null }) => {
-  const [token, setToken] = useState(initialState);
+type AuthProviderProps = { children: ReactNode; initialState?: string | null };
+type TokenDispatch = (next: string | null) => void;
 
-  useEffect(() => {
+const AuthContext = createContext<string | null>(null);
+const AuthDispatchContext = createContext<TokenDispatch | null>(null);
+
+export const AuthProvider = ({
+  children,
+  initialState = null,
+}: AuthProviderProps) => {
+  const [token, setTokenState] = useState<string | null>(initialState);
+  const tokenRef = useRef<string | null>(initialState);
+
+  const setToken = useCallback<TokenDispatch>((next) => {
+    tokenRef.current = next;
+    setTokenState(next);
+  }, []);
+
+  useLayoutEffect(() => {
     const interceptorId = AXIOS_INSTANCE.interceptors.request.use((config) => {
-      if (config.headers && token) {
-        config.headers.set('Authorization', `Bearer ${token}`);
+      if (config.headers && tokenRef.current) {
+        config.headers.set('Authorization', `Bearer ${tokenRef.current}`);
       }
       return config;
     });
@@ -91,7 +93,7 @@ const AuthProvider = ({ children, initialState = null }) => {
     return () => {
       AXIOS_INSTANCE.interceptors.request.eject(interceptorId);
     };
-  }, [token]);
+  }, []);
 
   return (
     <AuthContext.Provider value={token}>
@@ -101,108 +103,90 @@ const AuthProvider = ({ children, initialState = null }) => {
     </AuthContext.Provider>
   );
 };
+
+export const useAuth = (): string | null => useContext(AuthContext);
+
+export const useAuthDispatch = (): TokenDispatch => {
+  const dispatch = useContext(AuthDispatchContext);
+  if (dispatch === null) {
+    throw new Error('useAuthDispatch must be used within AuthProvider');
+  }
+  return dispatch;
+};
 ```
 
-## Hook-Based Mutator (Axios)
+## Hook-Based Mutator (React)
 
-Allows using React hooks inside the mutator (e.g., for auth state, callbacks):
+Allows calling React hooks (`useAuth`, `useCallback`, etc.) inside the mutator (configure a Fetch-backed React Query client):
 
 ```ts
-// orval.config.ts
-output: {
-  override: {
-    mutator: {
-      path: './use-custom-instance.ts',
-      name: 'useCustomInstance',
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      client: 'react-query',
+      httpClient: 'fetch',
+      target: './src/api/petstore.ts',
+      override: {
+        mutator: {
+          path: './use-custom-fetch.ts',
+          name: 'useCustomFetch',
+        },
+        fetch: { includeHttpResponseReturnType: false },
+      },
     },
   },
-}
+});
 ```
-
-```ts
-// use-custom-instance.ts
-import Axios, { type AxiosRequestConfig } from 'axios';
-
-export const AXIOS_INSTANCE = Axios.create({ baseURL: '' });
-
-export const useCustomInstance = <T>(): ((
-  config: AxiosRequestConfig,
-) => Promise<T>) => {
-  // Can use React hooks here (useAuth, useCallback, etc.)
-  return (config: AxiosRequestConfig) => {
-    return AXIOS_INSTANCE({ ...config }).then(({ data }) => data);
-  };
-};
-
-export default useCustomInstance;
-```
-
-## Hook-Based Mutator (Fetch with useCallback)
 
 ```ts
 // use-custom-fetch.ts
 import { useCallback, useState } from 'react';
 
-export function useGetBaseUrl() {
-  const [baseUrl] = useState('');
-  return baseUrl;
-}
-
 export function useCustomFetch() {
-  const baseUrl = useGetBaseUrl();
+  const [baseUrl] = useState('');
   return useCallback(
     async <T>(url: string, options?: RequestInit): Promise<T> => {
-      const headers = new Headers(options?.headers);
       const response = await fetch(`${baseUrl}${url}`, {
         ...options,
-        headers,
+        headers: new Headers(options?.headers),
       });
-      if (!response.ok) throw new Error('Network response was not ok');
-      return response.json();
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (
+        response.status === 204 ||
+        response.headers.get('content-length') === '0'
+      ) {
+        return undefined as T;
+      }
+      return response.json() as Promise<T>;
     },
-    [],
+    [baseUrl],
   );
 }
 ```
 
-## Fetch with Content-Type Detection
+## Fetch Mutator with Content-Type Detection
 
-Handle PDF, blob, text, XML responses (not just JSON):
+Handle JSON, PDF/blob, and text responses cleanly:
 
 ```ts
 // custom-fetch.ts
-const getBody = <T>(c: Response | Request): Promise<T> => {
-  const contentType = c.headers.get('content-type');
-  if (contentType && contentType.includes('application/json')) {
-    return c.json();
-  }
-  if (contentType && contentType.includes('application/pdf')) {
-    return c.blob() as Promise<T>;
-  }
-  return c.text() as Promise<T>;
-};
-
-const getUrl = (contextUrl: string): string => {
-  const url = new URL(contextUrl);
-  const baseUrl =
-    process.env.NODE_ENV === 'production'
-      ? 'https://api.production.com'
-      : 'http://localhost:3000';
-  return new URL(`${baseUrl}${url.pathname}${url.search}`).toString();
+const getBody = <T>(res: Response): Promise<T> => {
+  const contentType = res.headers.get('content-type') ?? '';
+  if (contentType.includes('application/json')) return res.json() as Promise<T>;
+  if (contentType.includes('application/pdf')) return res.blob() as Promise<T>;
+  return res.text() as Promise<T>;
 };
 
 export const customFetch = async <T>(
   url: string,
   options: RequestInit,
 ): Promise<T> => {
-  const requestUrl = getUrl(url);
-  const requestHeaders = {
-    ...options.headers,
-    Authorization: 'Bearer my-token',
-  };
-  const response = await fetch(requestUrl, {
+  const response = await fetch(url, {
     ...options,
-    headers: requestHeaders,
+    headers: { ...options.headers, Authorization: 'Bearer my-token' },
   });
   const data = await getBody<T>(response);
   return { status: response.status, data, headers: response.headers } as T;
@@ -211,41 +195,48 @@ export const customFetch = async <T>(
 export default customFetch;
 ```
 
-## Fetch Client Config
+## Fetch Client Config & v8 Options
 
-Native Fetch API — no dependencies, works in browsers, Node.js, Cloudflare Workers, Vercel Edge, Deno.
+Native Fetch API — zero runtime dependencies (browsers, Node.js, Cloudflare Workers, Deno):
 
 ```ts
-output: {
-  client: 'fetch',
-  baseUrl: 'http://localhost:3000',
-  override: {
-    fetch: {
-      includeHttpResponseReturnType: false,  // Return data directly instead of { data, status }
-      forceSuccessResponse: true,            // Throw on error responses
-      runtimeValidation: true,               // Validate responses with Zod
-      jsonReviver: {                         // Custom JSON reviver (e.g. for dates)
-        path: './reviver.ts',
-        name: 'dateReviver',
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      client: 'fetch',
+      target: './src/api/petstore.ts',
+      schemas: {
+        path: './src/api/model',
+        type: 'zod',
+      },
+      baseUrl: {
+        getBaseUrlFromSpecification: true,
+        variables: {
+          environment:
+            process.env.NODE_ENV === 'production' ? 'api.prod' : 'api.dev',
+        },
+      },
+      override: {
+        fetch: {
+          includeHttpResponseReturnType: false,
+          includeHttpErrorResponse: false,
+          forceSuccessResponse: true,
+          runtimeImplementationStyle: 'shared',
+          httpClientInjection: 'factory',
+          serializeResponseHeaders: false,
+          runtimeValidation: true,
+          jsonReviver: {
+            path: './reviver.ts',
+            name: 'dateReviver',
+          },
+        },
       },
     },
   },
-}
+});
 ```
 
-## Environment-Based URL Switching
-
-Using base URL from spec with variables:
-
-```ts
-output: {
-  baseUrl: {
-    getBaseUrlFromSpecification: true,
-    variables: {
-      environment: process.env.NODE_ENV === 'production' ? 'api.prod' : 'api.dev',
-    },
-  },
-}
-```
-
-Or use a `getUrl` function in a custom fetch mutator (see the `getUrl` pattern in "Fetch with Content-Type Detection" above).
+`output.baseUrl` also accepts a runtime expression object (`{ runtime: 'getApiBaseUrl()', imports: [{ name: 'getApiBaseUrl', importPath: './config' }] }`).

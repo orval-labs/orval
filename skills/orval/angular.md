@@ -2,55 +2,56 @@
 
 ## Angular Query
 
-Signal-based reactivity with Angular's dependency injection:
+Signal-based reactivity with Angular dependency injection (`@tanstack/angular-query` or `@tanstack/angular-query-experimental`):
 
 ```ts
-output: {
-  client: 'angular-query',
-  httpClient: 'angular',
-  mode: 'tags-split',
-  override: {
-    query: {
-      useInvalidate: true,
-      signal: true,
-      runtimeValidation: true,    // Pipe responses through Zod validation
-      mutationInvalidates: [
-        {
-          onMutations: ['createPets'],
-          invalidates: ['listPets'],
-        },
-        {
-          onMutations: ['deletePet', 'updatePet'],
-          invalidates: [
-            'listPets',
-            { query: 'showPetById', params: ['petId'] },
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      client: 'angular-query',
+      httpClient: 'angular',
+      mode: 'tags-split',
+      target: './src/api/endpoints',
+      schemas: { path: './src/api/model', type: 'zod' },
+      override: {
+        query: {
+          useInvalidate: true,
+          signal: true,
+          runtimeValidation: true,
+          mutationInvalidates: [
+            { onMutations: ['createPets'], invalidates: ['listPets'] },
           ],
         },
-      ],
+      },
     },
   },
-}
+});
 ```
 
-Generated injectable functions with signal reactivity:
+See [tanstack-query.md](tanstack-query.md) for full `mutationInvalidates`, `invalidateMode: 'reset'`, and `skipInvalidation` patterns.
+
+Generated injectable functions accept signal getters and inject `HttpClient`:
 
 ```ts
-// Inject query — re-executes when signal changes
 export function injectShowPetById<TData = Pet, TError = unknown>(
-  petId: string | (() => string),   // Accepts signal getters
-  options?: { query?: Partial<CreateQueryOptions<Pet, TError, TData>> },
+  petId: string | (() => string),
+  options?:
+    | { query?: Partial<CreateQueryOptions<Pet, TError, TData>> }
+    | (() => { query?: Partial<CreateQueryOptions<Pet, TError, TData>> }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
-  const query = injectQuery(() => {
+  return injectQuery(() => {
     const _petId = typeof petId === 'function' ? petId() : petId;
-    return getShowPetByIdQueryOptions(http, _petId, options);
+    const _options = typeof options === 'function' ? options() : options;
+    return getShowPetByIdQueryOptions(http, _petId, _options);
   });
-  return query;
 }
 
-// Inject mutation
 export const injectCreatePets = <TError = Error, TContext = unknown>(
-  options?: { mutation?: CreateMutationOptions<...>; fetch?: RequestInit },
+  options?: { mutation?: CreateMutationOptions<...>; request?: HttpClientOptions },
 ): CreateMutationResult<...> => {
   const http = inject(HttpClient);
   const queryClient = inject(QueryClient);
@@ -58,59 +59,24 @@ export const injectCreatePets = <TError = Error, TContext = unknown>(
 };
 ```
 
-Usage in Angular components:
+Component usage:
 
 ```ts
-@Component({...})
+@Component({ ... })
 export class PetDetailComponent {
   petId = signal('1');
-
-  // Query re-executes when petId() changes
   pet = injectShowPetById(() => this.petId());
-
-  // Dynamic enabled/disabled
   conditionalPet = injectShowPetById(
     () => this.petId(),
     () => ({ query: { enabled: this.isEnabled() } }),
   );
-
-  // Mutation with auto-invalidation
   deletePet = injectDeletePet({
-    mutation: {
-      onSuccess: () => this.snackbar.open('Pet deleted!'),
-    },
-  });
-
-  // Skip auto-invalidation for custom control
-  customDelete = injectDeletePet({
-    mutation: {
-      onSuccess: () => {
-        setTimeout(() => {
-          this.queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() });
-        }, 700);
-      },
-    },
-    skipInvalidation: true,
+    mutation: { onSuccess: () => this.snackbar.open('Pet deleted!') },
   });
 }
 ```
 
-### Zod Runtime Validation
-
-When `runtimeValidation: true` and `schemas.type: 'zod'`:
-
-```ts
-output: {
-  client: 'angular-query',
-  httpClient: 'angular',
-  schemas: { path: 'src/model', type: 'zod' },
-  override: {
-    query: { runtimeValidation: true },
-  },
-}
-```
-
-Generated code pipes through Zod:
+When `runtimeValidation: true` and `schemas.type: 'zod'`, responses pipe through Zod:
 
 ```ts
 const request$ = http
@@ -118,63 +84,66 @@ const request$ = http
   .pipe(map((data) => Pets.parse(data)));
 ```
 
-## Angular (HttpClient)
-
-Traditional Angular service generation:
+## Angular (`HttpClient` & `httpResource`)
 
 ```ts
-output: {
-  client: 'angular',
-  mode: 'tags-split',
-  mocks: true,
-  override: {
-    angular: {
-      provideIn: 'root',  // 'root' | 'any' | '' | false
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    input: { target: './petstore.yaml' },
+    output: {
+      client: 'angular',
+      mode: 'tags-split',
+      target: './src/api/endpoints',
+      schemas: './src/api/model',
+      mock: true,
+      override: {
+        angular: {
+          provideIn: 'root', // 'root' | 'any' | boolean
+          retrievalClient: 'httpResource', // 'httpClient' | 'httpResource' | 'both'
+          observeOverloads: true,
+          queryObjectSerialization: 'spec', // 'legacy' | 'spec'
+        },
+      },
     },
   },
-}
+});
 ```
 
-Setting backend URL with interceptor:
+Key v8 `override.angular` options:
+
+- **`retrievalClient`:** `'httpClient'` (default service methods), `'httpResource'` (Angular `httpResource` helpers for reads; mutations stay on `HttpClient`), or `'both'`. Configure `httpResource` options under `override.angular.httpResource`.
+- **`baseUrl`:** Configure a runtime DI `InjectionToken` base URL (cannot be combined with `output.baseUrl`).
+- **`runtimeValidation`:** Supports response validation and `requestBodies` validation.
+
+## Angular Custom Mutator with `HttpClient`
 
 ```ts
-@Injectable()
-export class ApiInterceptor implements HttpInterceptor {
-  intercept(req: HttpRequest<any>, next: HttpHandler) {
-    const apiReq = req.clone({
-      url: `https://api.example.com${req.url}`,
-    });
-    return next.handle(apiReq);
-  }
-}
-```
-
-## Angular Custom Mutator with HttpClient
-
-```ts
-// custom-client-with-error.ts
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { lastValueFrom } from 'rxjs';
 
 export interface ExtendedServerErrorResponse<Error> extends HttpErrorResponse {
-  error: Error | any | null;
+  error: Error | unknown | null;
 }
 export type ErrorType<Error> = ExtendedServerErrorResponse<Error>;
 
-export const responseType = <Result>(
+export const customAngularClient = <Result>(
   {
     url,
     method,
     params,
     data,
-    signal,
     responseType,
   }: {
     url: string;
     method: string;
-    params?: any;
-    data?: any;
-    headers?: any;
+    params?: Record<
+      string,
+      string | number | boolean | ReadonlyArray<string | number | boolean>
+    >;
+    data?: unknown;
+    headers?: Record<string, string>;
     signal?: AbortSignal;
     responseType?: 'arraybuffer' | 'blob' | 'json' | 'text';
   },
@@ -190,5 +159,5 @@ export const responseType = <Result>(
   );
 };
 
-export default responseType;
+export default customAngularClient;
 ```

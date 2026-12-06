@@ -2,33 +2,32 @@
 
 ## MCP (AI Agent Tools)
 
-Generate Model Context Protocol servers from OpenAPI specs for AI agent integration (Claude, Cline, etc.):
+Generate Model Context Protocol servers from OpenAPI specs for AI agent integration:
 
 ```ts
-output: {
-  mode: 'single',       // ONLY works in single mode
-  client: 'mcp',
-  baseUrl: 'https://petstore3.swagger.io/api/v3',
-  target: 'src/handlers.ts',
-  schemas: 'src/http-schemas',
-}
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstoreMcp: {
+    input: { target: './petstore.yaml' },
+    output: {
+      mode: 'single', // Recommended for MCP servers
+      client: 'mcp',
+      baseUrl: 'https://petstore3.swagger.io/api/v3',
+      target: 'src/handlers.ts',
+      schemas: 'src/http-schemas',
+    },
+  },
+});
 ```
 
-Generated files:
+Generated files: `src/http-schemas/` (types), `src/handlers.ts` (MCP handlers), `src/http-client.ts` (fetch client), `src/server.ts` (MCP server & tools using stdio by default), `src/tool-schemas.zod.ts` (Zod input schemas).
 
-- `src/http-schemas/` — TypeScript types
-- `src/handlers.ts` — Handler functions returning MCP format
-- `src/http-client.ts` — Generated fetch client
-- `src/server.ts` — MCP tools and server configuration
-- `src/tool-schemas.zod.ts` — Zod schemas for tool inputs
-
-Deploy with Docker and configure in your MCP client (e.g. Cline's `mcpServers` config).
+Additional `override.mcp` options: `server` (custom transport module `{ path, name }`), `handler` (custom handler wrapper), `cacheHints` (MCP `McpServer` cache hints), and `skills` (serve an Agent Skills directory via the MCP Skills extension, requires `@modelcontextprotocol/server` >= 2.4.0).
 
 ## NDJSON Streaming
 
-Type-safe newline-delimited JSON streaming. Only supported with Fetch client.
-
-OpenAPI schema:
+Type-safe newline-delimited JSON streaming (Fetch client only). Declare `application/x-ndjson` in your OpenAPI response:
 
 ```yaml
 paths:
@@ -42,197 +41,115 @@ paths:
                 $ref: '#/components/schemas/StreamEntry'
 ```
 
-Generated types and function:
+Read the generated `TypedResponse<StreamEntry>` stream line-by-line:
 
 ```ts
-export type streamResponse200 = {
-  stream: TypedResponse<StreamEntry>;
-  status: 200;
-};
-
-export const stream = async (
-  options?: RequestInit,
-): Promise<streamResponse> => {
-  const stream = await fetch(getStreamUrl(), {
-    ...options,
-    method: 'GET',
-    headers: { Accept: 'application/x-ndjson', ...options?.headers },
-  });
-  return {
-    status: stream.status,
-    stream,
-    headers: stream.headers,
-  } as streamResponse;
-};
-```
-
-Reading the stream:
-
-```ts
-export const readStream = <T extends object>(
+export const readStream = async <T extends object>(
   response: Response & { json(): Promise<T> },
   processLine: (value: T) => void,
 ): Promise<void> => {
-  if (!response.body) return Promise.resolve();
-  const stream = response.body.getReader();
+  if (!response.body) return;
+  const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
 
-  const loop = (): Promise<void> =>
-    stream.read().then(({ done, value }) => {
-      if (done) {
-        if (buffer.length > 0) processLine(JSON.parse(buffer));
-        return;
-      }
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split(/\r?\n/);
-      buffer = parts.pop() ?? '';
-      for (const part of parts.filter(Boolean)) {
-        processLine(JSON.parse(part) as T);
-      }
-      return loop();
-    });
-  return loop();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      if (buffer.length > 0) processLine(JSON.parse(buffer) as T);
+      return;
+    }
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split(/\r?\n/);
+    buffer = parts.pop() ?? '';
+    for (const part of parts.filter(Boolean)) {
+      processLine(JSON.parse(part) as T);
+    }
+  }
 };
-
-// Usage
-const results: StreamEntry[] = [];
-const response = await stream();
-if (response.status === 200) {
-  await readStream(response.stream, (obj) => results.push(obj));
-}
 ```
 
 ## Input Transformers
 
-Transform the OpenAPI spec before generation:
+Use `defineTransformer` in ESM to transform an OpenAPI document before generation:
 
 ```ts
-input: {
-  target: './spec.yaml',
-  override: {
-    transformer: './transformers/add-auth-header.js',
-  },
-}
-```
+// transformers/add-auth-header.ts
+import { defineTransformer } from 'orval';
 
-```js
-// add-auth-header.js
-module.exports = (openAPIDocument) => {
-  // Modify and return the spec
+export default defineTransformer((openAPIDocument) => {
   return openAPIDocument;
-};
+});
 ```
 
-## Hooks (afterAllFilesWrite)
-
-Run scripts after Orval generates files:
-
 ```ts
+import { defineConfig } from 'orval';
+
 export default defineConfig({
   petstore: {
-    input: './petstore.yaml',
-    output: './petstore.ts',
-    hooks: {
-      afterAllFilesWrite: 'prettier --write',
+    input: {
+      target: './petstore.yaml',
+      override: {
+        transformer: './transformers/add-auth-header.ts',
+      },
+    },
+    output: {
+      target: './src/petstore.ts',
     },
   },
 });
 ```
 
-Multiple commands:
+## Hooks (`afterAllFilesWrite`)
 
 ```ts
-hooks: {
-  afterAllFilesWrite: ['prettier --write', 'eslint --fix'],
-}
-```
+import { defineConfig } from 'orval';
 
-Disable file path injection:
-
-```ts
-hooks: {
-  afterAllFilesWrite: {
-    command: 'prettier --write .',
-    injectGeneratedDirsAndFiles: false,
+export default defineConfig({
+  petstore: {
+    input: './petstore.yaml',
+    output: './petstore.ts',
+    hooks: {
+      afterAllFilesWrite: {
+        command: 'prettier --write .',
+        injectGeneratedDirsAndFiles: false,
+      },
+    },
   },
-}
+});
 ```
 
-## Programmatic API
+`afterAllFilesWrite` also accepts a command string (`'prettier --write'`) or string array (`['prettier --write', 'eslint --fix']`).
 
-Use Orval programmatically in build scripts:
+## Programmatic API (ESM)
+
+`orval` is an ESM-only package (`"type": "module"`, Node >= 22.18). Use `import` (never `require('orval')`):
 
 ```ts
-import { generate } from 'orval';
+import { generate, type GlobalOptions, type Options } from 'orval';
 
 // From config file
 await generate('./orval.config.ts');
 
-// With direct configuration
-import type { Options } from 'orval';
-
+// Direct configuration
 const config: Options = {
   input: { target: './api-spec.yaml' },
   output: { target: './src/api.ts', client: 'axios' },
 };
 await generate(config);
-```
 
-With global options override:
-
-```ts
-import { generate, type GlobalOptions } from 'orval';
-
+// With global option overrides
 const globalOptions: GlobalOptions = {
   watch: true,
-  // watch: ['./specs/*.yaml'],   // Watch specific patterns
   clean: true,
-  prettier: true,
+  formatter: 'prettier',
   client: 'fetch',
   mode: 'split',
-  mocks: true,
+  mock: true,
   tsconfig: './tsconfig.json',
+  failOnWarnings: true,
+  outdated: false,
 };
 
 await generate('./orval.config.ts', process.cwd(), globalOptions);
-```
-
-Function signature:
-
-```ts
-function generate(
-  optionsExport?: string | OptionsExport,
-  workspace?: string,
-  options?: GlobalOptions,
-): Promise<void>;
-```
-
-Build script integration:
-
-```json
-{
-  "scripts": {
-    "generate": "node scripts/generate-api.js",
-    "dev": "npm run generate && next dev",
-    "build": "npm run generate && next build"
-  }
-}
-```
-
-```js
-// scripts/generate-api.js
-const { generate } = require('orval');
-
-async function main() {
-  try {
-    await generate();
-    console.log('API client generated successfully');
-  } catch (error) {
-    console.error('Failed to generate API client:', error);
-    process.exit(1);
-  }
-}
-
-main();
 ```
