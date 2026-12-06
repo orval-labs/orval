@@ -81,9 +81,13 @@ export async function loadConfigFile(configFilePath: string): Promise<Config> {
   return config;
 }
 
-/** Project entries, excluding the file-level {@link Config.logLevel} key. */
+/**
+ * Project entries, excluding the file-level {@link Config.logLevel} and
+ * {@link Config.failOnWarnings} keys.
+ */
 export function getConfigProjects(config: Config): [string, OptionsExport][] {
   return Object.entries(config).filter(
-    (entry): entry is [string, OptionsExport] => entry[0] !== 'logLevel',
+    (entry): entry is [string, OptionsExport] =>
+      entry[0] !== 'logLevel' && entry[0] !== 'failOnWarnings',
   );
 }
