@@ -269,7 +269,7 @@ export function getResReqTypes(
           .slice(1)
           .map(({ contentType, mediaType }) => ({
             contentType,
-            originalSchema: mediaType.schema,
+            originalSchema: getMediaTypeSchema(mediaType, contentType),
           }));
         const representationMetadata =
           additionalRepresentations.length > 0
@@ -290,7 +290,7 @@ export function getResReqTypes(
               isRef: true,
               hasReadonlyProps: false,
               dependencies: [name],
-              originalSchema: mediaType.schema,
+              originalSchema: getMediaTypeSchema(mediaType, contentType),
               example: mediaType.example,
               examples: resolveExampleRefs(
                 mediaType.examples as

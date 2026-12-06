@@ -147,9 +147,10 @@ export const getSharedRuntimeImports = (
     : runtimePath;
   const hasEnvelope = override.fetch.includeHttpResponseReturnType;
   const hasClientMutator = usesClientConfig(output, mutator);
+  const effectiveMutator = hasClientMutator ? mutator : undefined;
   const hasNdJsonStream = response.contentTypes.some(isContentTypeNdJson);
   const hasEventStream = isStreamingEventStream(
-    { response, mutator, override },
+    { response, mutator: effectiveMutator, override },
     context,
   );
   const inferredMutator = mutator?.inferred && hasClientMutator;
@@ -196,6 +197,7 @@ const getResponseValidation = (
   const { mutator, override, response } = verbOptions;
   const responseType = response.definition.success;
   const hasClientMutator = usesClientConfig(context.output, mutator);
+  const effectiveMutator = hasClientMutator ? mutator : undefined;
   if (
     !override.fetch.runtimeValidation.enabled ||
     !getSchemaLibrary(context.output) ||
@@ -204,7 +206,10 @@ const getResponseValidation = (
     response.contentTypes.some(isContentTypeNdJson) ||
     // An SSE stream yields events, which are not validated against the schema,
     // and a mutator streaming them receives none.
-    isStreamingEventStream(verbOptions, context)
+    isStreamingEventStream(
+      { response, mutator: effectiveMutator, override },
+      context,
+    )
   ) {
     return undefined;
   }
@@ -558,9 +563,13 @@ export const generateSharedRequestFunction = (
     : '';
 
   const hasClientMutator = usesClientConfig(context.output, mutator);
+  const effectiveMutator = hasClientMutator ? mutator : undefined;
   // A client-config mutator streams SSE by resolving to the raw `Response`,
   // which the runtime parses as it does its own.
-  const isEventStream = isStreamingEventStream(verbOptions, context);
+  const isEventStream = isStreamingEventStream(
+    { response, mutator: effectiveMutator, override },
+    context,
+  );
   const isNdJson = response.contentTypes.some(isContentTypeNdJson);
   const hasStream = isNdJson || isEventStream;
   const accept = isEventStream
@@ -596,7 +605,10 @@ export const generateSharedRequestFunction = (
   const successType = response.definition.success;
 
   // Dates are converted before the response is validated, as inline does.
-  const dateDeserializer = getResponseDateDeserializer(verbOptions, context);
+  const dateDeserializer = getResponseDateDeserializer(
+    { operationName, response, mutator: effectiveMutator, override },
+    context,
+  );
   const requestSerializer = getIsDatesTransformEnabled(override, context)
     ? generateRequestDateSerializer({ operationName, body, context })
     : undefined;
