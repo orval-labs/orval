@@ -73,7 +73,12 @@ export const createItems = async (
 };
 
 export const getCreateItemsQueryKey = () => {
-  return [`/error`] as const;
+  const queryKey = [`/error`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof createItems>>,
+    ErrorResponse
+  >;
 };
 
 export const getCreateItemsQueryOptions = <

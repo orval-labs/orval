@@ -182,7 +182,16 @@ export const listPets = async (
 };
 
 export const getListPetsQueryKey = (params?: ListPetsParams) => {
-  return [process.env.API_URL, 'pets', ...(params ? [params] : [])] as const;
+  const queryKey = [
+    process.env.API_URL,
+    'pets',
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPets>>,
+    Error
+  >;
 };
 
 export const getListPetsQueryOptions = <
@@ -517,7 +526,12 @@ export const showPetById = async (
 };
 
 export const getShowPetByIdQueryKey = (petId: string) => {
-  return [process.env.API_URL, 'pets', petId] as const;
+  const queryKey = [process.env.API_URL, 'pets', petId] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetById>>,
+    Error
+  >;
 };
 
 export const getShowPetByIdQueryOptions = <
@@ -830,7 +844,12 @@ export const healthCheck = async (
 };
 
 export const getHealthCheckQueryKey = () => {
-  return [process.env.API_URL, 'health'] as const;
+  const queryKey = [process.env.API_URL, 'health'] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof healthCheck>>,
+    Error
+  >;
 };
 
 export const getHealthCheckQueryOptions = <
@@ -1008,7 +1027,12 @@ export const showPetWithOwner = async (
 };
 
 export const getShowPetWithOwnerQueryKey = (petId: string) => {
-  return [process.env.API_URL, 'pets', petId, 'owner'] as const;
+  const queryKey = [process.env.API_URL, 'pets', petId, 'owner'] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    Error
+  >;
 };
 
 export const getShowPetWithOwnerQueryOptions = <

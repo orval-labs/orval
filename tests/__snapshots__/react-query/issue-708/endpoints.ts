@@ -83,11 +83,25 @@ export const getList = async (
 };
 
 export const getGetListInfiniteQueryKey = (params?: GetListParams) => {
-  return ['infinite', `/path_with_query`, ...(params ? [params] : [])] as const;
+  const queryKey = [
+    'infinite',
+    `/path_with_query`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<Awaited<ReturnType<typeof getList>>, GetListParams['page']>,
+    unknown
+  >;
 };
 
 export const getGetListQueryKey = (params?: GetListParams) => {
-  return [`/path_with_query`, ...(params ? [params] : [])] as const;
+  const queryKey = [`/path_with_query`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getList>>,
+    unknown
+  >;
 };
 
 export const getGetListInfiniteQueryOptions = <

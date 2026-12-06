@@ -75,18 +75,28 @@ export const getListPetsInfiniteQueryKey = (
   params?: ListPetsParams,
   version: number = 1,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     `/v${version}/pets`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['limit']>,
+    ErrorType<Error>
+  >;
 };
 
 export const getListPetsQueryKey = (
   params?: ListPetsParams,
   version: number = 1,
 ) => {
-  return [`/v${version}/pets`, ...(params ? [params] : [])] as const;
+  const queryKey = [`/v${version}/pets`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPets>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getListPetsInfiniteQueryOptions = <
@@ -487,12 +497,17 @@ export const getCreatePetsQueryKey = (
   params?: CreatePetsParams,
   version: number = 1,
 ) => {
-  return [
+  const queryKey = [
     'POST',
     `/v${version}/pets`,
     ...(params ? [params] : []),
     createPetsBody,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof createPets>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getCreatePetsQueryOptions = <
@@ -660,7 +675,12 @@ export const showPetById = (
 };
 
 export const getShowPetByIdQueryKey = (petId: string, version: number = 1) => {
-  return [`/v${version}/pets/${petId}`] as const;
+  const queryKey = [`/v${version}/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetById>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getShowPetByIdQueryOptions = <
@@ -826,7 +846,12 @@ export const getDeletePetByIdQueryKey = (
   petId: string,
   version: number = 1,
 ) => {
-  return ['DELETE', `/v${version}/pets/${petId}`] as const;
+  const queryKey = ['DELETE', `/v${version}/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof deletePetById>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getDeletePetByIdQueryOptions = <
@@ -1001,7 +1026,12 @@ export const healthCheck = (version: number = 1, signal?: AbortSignal) => {
 };
 
 export const getHealthCheckQueryKey = (version: number = 1) => {
-  return [`/v${version}/health`] as const;
+  const queryKey = [`/v${version}/health`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof healthCheck>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getHealthCheckQueryOptions = <
@@ -1157,7 +1187,12 @@ export const getShowPetWithOwnerQueryKey = (
   petId: string,
   version: number = 1,
 ) => {
-  return [`/v${version}/pets/${petId}/owner`] as const;
+  const queryKey = [`/v${version}/pets/${petId}/owner`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getShowPetWithOwnerQueryOptions = <

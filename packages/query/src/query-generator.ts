@@ -752,6 +752,33 @@ export const getQueryKeyVerbPrefix = ({
   return verb.toUpperCase();
 };
 
+/**
+ * The type a query stores in the cache: the query function's resolved value,
+ * wrapped in `InfiniteData` for v5 infinite queries. `select` only shapes the
+ * observer result, so query key `DataTag`s use this type rather than `TData`
+ * (#4697).
+ */
+export const getCachedQueryDataType = ({
+  operationName,
+  mutator,
+  hasQueryV5,
+  isInfinite,
+  infiniteQueryParamType,
+}: {
+  operationName: string;
+  mutator?: GeneratorMutator;
+  hasQueryV5: boolean;
+  isInfinite: boolean;
+  infiniteQueryParamType?: string;
+}) => {
+  const dataType = mutator?.isHook
+    ? `ReturnType<typeof use${pascal(operationName)}Hook>`
+    : `typeof ${operationName}`;
+  const responseType = `Awaited<ReturnType<${dataType}>>`;
+  if (!hasQueryV5 || !isInfinite) return responseType;
+  return `InfiniteData<${responseType}${infiniteQueryParamType ? `, ${infiniteQueryParamType}` : ''}>`;
+};
+
 const getQueryFnArguments = ({
   hasQueryParam,
   hasSignal,
@@ -1023,13 +1050,13 @@ const generateQueryImplementation = ({
   const dataType = mutator?.isHook
     ? `ReturnType<typeof use${pascal(operationName)}Hook>`
     : `typeof ${operationName}`;
-  const infiniteParam = infiniteQueryParamType
-    ? `, ${infiniteQueryParamType}`
-    : '';
-  const TData =
-    hasQueryV5 && isInfiniteQuery(type)
-      ? `InfiniteData<Awaited<ReturnType<${dataType}>>${infiniteParam}>`
-      : `Awaited<ReturnType<${dataType}>>`;
+  const TData = getCachedQueryDataType({
+    operationName,
+    mutator,
+    hasQueryV5,
+    isInfinite: isInfiniteQuery(type),
+    infiniteQueryParamType,
+  });
   // React Query applies select to observer results, while the key identifies cached data.
   const queryKeyDataType =
     adapter.outputClient === OutputClient.REACT_QUERY ? TData : 'TData';
@@ -1829,6 +1856,16 @@ export const generateQueryHook = async (
     let queryKeyFns = '';
 
     if (!queryKeyMutator) {
+      const shouldTagQueryKey =
+        adapter.outputClient === OutputClient.REACT_QUERY && adapter.hasQueryV5;
+      const queryKeyErrorType = getQueryErrorType(
+        typeName,
+        response,
+        httpClient,
+        mutator,
+        override.fetch.forceSuccessResponse,
+        override.fetch.includeHttpErrorResponse,
+      );
       for (const queryOption of uniqueQueryOptionsByKeys) {
         const queryKeyProps = buildKeyShapedProps({
           props,
@@ -1869,10 +1906,29 @@ export const generateQueryHook = async (
           useOperationIdAsQueryKey: override.query.useOperationIdAsQueryKey,
         });
 
+        // Tag React Query v5 keys with the cached data and error types so
+        // `queryClient.getQueryData(getXxxQueryKey())` infers them (#4678).
+        // `typeof queryKey` keeps the literal tuple type under the brand.
+        const queryKeyTag = shouldTagQueryKey
+          ? `DataTag<typeof queryKey, ${getCachedQueryDataType({
+              operationName,
+              mutator,
+              hasQueryV5: true,
+              isInfinite: isInfiniteQuery(queryOption.type),
+              infiniteQueryParamType:
+                getInfinitePageParamType({
+                  queryParam: queryOption.queryParam,
+                  location: queryOption.pageParamLocation ?? 'query',
+                  queryParams,
+                  body,
+                }) ?? '',
+            })}${adapter.hasQueryV5WithDataTagError ? `, ${queryKeyErrorType}` : ''}>`
+          : undefined;
+
         // Note: do not unref() params in Vue - this will make key lose reactivity
         queryKeyFns += `
 ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyFnName} = (${queryKeyProps}) => {
-    return [
+    ${queryKeyTag ? 'const queryKey = ' : 'return '}[
     ${[
       queryOption.type === QueryType.INFINITE ||
       queryOption.type === QueryType.SUSPENSE_INFINITE
@@ -1885,7 +1941,9 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
     ]
       .filter((x) => !!x)
       .join(', ')}
-    ]${override.query.shouldFilterQueryKey ? `.filter(${override.query.queryKeyFilter ?? 'q => q !== undefined'})` : ' as const'};
+    ]${override.query.shouldFilterQueryKey ? `.filter(${override.query.queryKeyFilter ?? 'q => q !== undefined'})` : ' as const'};${
+      queryKeyTag ? `\n    return queryKey as ${queryKeyTag};` : ''
+    }
     }
 `;
       }

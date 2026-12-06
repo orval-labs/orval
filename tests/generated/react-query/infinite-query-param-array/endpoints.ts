@@ -85,7 +85,12 @@ export const listPets = async (
 };
 
 export const getListPetsInfiniteQueryKey = (params?: ListPetsParams) => {
-  return ['infinite', `/pets`, ...(params ? [params] : [])] as const;
+  const queryKey = ['infinite', `/pets`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['page']>,
+    unknown
+  >;
 };
 
 export const getListPetsInfiniteQueryOptions = <
@@ -342,7 +347,15 @@ export const listBets = async (
 };
 
 export const getListBetsInfiniteQueryKey = (params?: ListBetsParams) => {
-  return ['infinite', `/bets`, ...(params ? [params] : [])] as const;
+  const queryKey = ['infinite', `/bets`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listBets>>,
+      ListBetsParams['cursor.marker']
+    >,
+    unknown
+  >;
 };
 
 export const getListBetsInfiniteQueryOptions = <
@@ -617,7 +630,19 @@ export const listEvents = async (
 };
 
 export const getListEventsInfiniteQueryKey = (params?: ListEventsParams) => {
-  return ['infinite', `/events`, ...(params ? [params] : [])] as const;
+  const queryKey = [
+    'infinite',
+    `/events`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listEvents>>,
+      ListEventsParams['page']
+    >,
+    unknown
+  >;
 };
 
 export const getListEventsInfiniteQueryOptions = <
@@ -892,7 +917,15 @@ export const listRaces = async (
 };
 
 export const getListRacesInfiniteQueryKey = (params?: ListRacesParams) => {
-  return ['infinite', `/races`, ...(params ? [params] : [])] as const;
+  const queryKey = ['infinite', `/races`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listRaces>>,
+      ListRacesParams['cursor.marker']
+    >,
+    unknown
+  >;
 };
 
 export const getListRacesInfiniteQueryOptions = <

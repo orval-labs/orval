@@ -115,7 +115,12 @@ const deserializeGetSubscriptionResponse = (
 };
 
 export const getGetSubscriptionQueryKey = (subscriptionId: string) => {
-  return [`/subscriptions/${subscriptionId}`] as const;
+  const queryKey = [`/subscriptions/${subscriptionId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getSubscription>>,
+    unknown
+  >;
 };
 
 export const getGetSubscriptionQueryOptions = <

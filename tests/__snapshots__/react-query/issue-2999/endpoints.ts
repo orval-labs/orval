@@ -96,7 +96,12 @@ export const musclesControllerFindAll = async (
 };
 
 export const getMusclesControllerFindAllQueryKey = () => {
-  return [`/muscles`] as const;
+  const queryKey = [`/muscles`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof musclesControllerFindAll>>,
+    unknown
+  >;
 };
 
 export const getMusclesControllerFindAllQueryOptions = <
@@ -327,7 +332,12 @@ export const musclesControllerCreate = async (
 export const getMusclesControllerCreateQueryKey = (
   createMuscleDto?: CreateMuscleDto,
 ) => {
-  return ['POST', `/muscles`, createMuscleDto] as const;
+  const queryKey = ['POST', `/muscles`, createMuscleDto] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof musclesControllerCreate>>,
+    unknown
+  >;
 };
 
 export const getMusclesControllerCreateQueryOptions = <
@@ -568,7 +578,12 @@ export const musclesControllerFindOne = async (
 };
 
 export const getMusclesControllerFindOneQueryKey = (id: string) => {
-  return [`/muscles/${id}`] as const;
+  const queryKey = [`/muscles/${id}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof musclesControllerFindOne>>,
+    unknown
+  >;
 };
 
 export const getMusclesControllerFindOneQueryOptions = <

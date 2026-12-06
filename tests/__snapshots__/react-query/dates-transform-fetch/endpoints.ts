@@ -206,7 +206,12 @@ const deserializeGetOrderDetailsResponse = (
 };
 
 export const getGetOrderDetailsQueryKey = (orderId: string) => {
-  return [`/orders/${orderId}`] as const;
+  const queryKey = [`/orders/${orderId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getOrderDetails>>,
+    unknown
+  >;
 };
 
 export const getGetOrderDetailsQueryOptions = <
@@ -442,7 +447,12 @@ const deserializeGetPetProfileResponse = (data: Cat | Dog): Cat | Dog => {
 };
 
 export const getGetPetProfileQueryKey = (petId: string) => {
-  return [`/pets/${petId}`] as const;
+  const queryKey = [`/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPetProfile>>,
+    unknown
+  >;
 };
 
 export const getGetPetProfileQueryOptions = <
@@ -681,7 +691,12 @@ const deserializeGetAuditRecordResponse = (data: AuditRecord): AuditRecord => {
 };
 
 export const getGetAuditRecordQueryKey = (auditId: string) => {
-  return [`/audits/${auditId}`] as const;
+  const queryKey = [`/audits/${auditId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getAuditRecord>>,
+    unknown
+  >;
 };
 
 export const getGetAuditRecordQueryOptions = <
@@ -896,7 +911,12 @@ const deserializeListShelterPetsResponse = (data: Cat | Dog): Cat | Dog => {
 };
 
 export const getListShelterPetsQueryKey = (shelterId: string) => {
-  return [`/shelters/${shelterId}/pets`] as const;
+  const queryKey = [`/shelters/${shelterId}/pets`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listShelterPets>>,
+    unknown
+  >;
 };
 
 export const getListShelterPetsQueryOptions = <
@@ -1121,7 +1141,12 @@ const deserializeGetShelterLastInspectionResponse = (
 };
 
 export const getGetShelterLastInspectionQueryKey = (shelterId: string) => {
-  return [`/shelters/${shelterId}/last-inspection`] as const;
+  const queryKey = [`/shelters/${shelterId}/last-inspection`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getShelterLastInspection>>,
+    unknown
+  >;
 };
 
 export const getGetShelterLastInspectionQueryOptions = <
@@ -1334,7 +1359,12 @@ export const listOrderNumbers = async (
 };
 
 export const getListOrderNumbersQueryKey = () => {
-  return [`/orders`] as const;
+  const queryKey = [`/orders`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listOrderNumbers>>,
+    unknown
+  >;
 };
 
 export const getListOrderNumbersQueryOptions = <
@@ -2565,7 +2595,12 @@ const deserializeGetFolderResponse = (data: Folder): Folder => {
 };
 
 export const getGetFolderQueryKey = (folderId: string) => {
-  return [`/folders/${folderId}`] as const;
+  const queryKey = [`/folders/${folderId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getFolder>>,
+    unknown
+  >;
 };
 
 export const getGetFolderQueryOptions = <

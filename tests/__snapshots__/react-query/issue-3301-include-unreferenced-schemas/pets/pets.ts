@@ -66,7 +66,12 @@ export const listPets = async (
 };
 
 export const getListPetsQueryKey = () => {
-  return [`/pets`] as const;
+  const queryKey = [`/pets`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPets>>,
+    unknown
+  >;
 };
 
 export const getListPetsQueryOptions = <

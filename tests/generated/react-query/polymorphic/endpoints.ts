@@ -74,7 +74,12 @@ export const getPolymorphicResponse = async (
 };
 
 export const getGetPolymorphicResponseQueryKey = () => {
-  return [`/demo`] as const;
+  const queryKey = [`/demo`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPolymorphicResponse>>,
+    unknown
+  >;
 };
 
 export const getGetPolymorphicResponseQueryOptions = <

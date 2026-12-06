@@ -98,18 +98,34 @@ export const getListHouseCatsInfiniteQueryKey = (
   houseId: number | undefined | null,
   params?: ListHouseCatsParams,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     `/house/${houseId}/cats`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listHouseCats>>,
+      ListHouseCatsParams['page']
+    >,
+    unknown
+  >;
 };
 
 export const getListHouseCatsQueryKey = (
   houseId: number | undefined | null,
   params?: ListHouseCatsParams,
 ) => {
-  return [`/house/${houseId}/cats`, ...(params ? [params] : [])] as const;
+  const queryKey = [
+    `/house/${houseId}/cats`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listHouseCats>>,
+    unknown
+  >;
 };
 
 export const useListHouseCatsInfiniteQueryOptions = <

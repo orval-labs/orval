@@ -195,7 +195,12 @@ export const getListPetsQueryKey = (
   { version = 1 }: ListPetsPathParameters = {},
   params?: ListPetsParams,
 ) => {
-  return [`/v${version}/pets`, ...(params ? [params] : [])] as const;
+  const queryKey = [`/v${version}/pets`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPets>>,
+    Error
+  >;
 };
 
 export const getListPetsQueryOptions = <
@@ -550,7 +555,12 @@ export const getShowPetByIdQueryKey = ({
   version = 1,
   petId,
 }: ShowPetByIdPathParameters) => {
-  return [`/v${version}/pets/${petId}`] as const;
+  const queryKey = [`/v${version}/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetById>>,
+    Error
+  >;
 };
 
 export const getShowPetByIdQueryOptions = <
@@ -901,7 +911,12 @@ export const healthCheck = async (
 export const getHealthCheckQueryKey = ({
   version = 1,
 }: HealthCheckPathParameters = {}) => {
-  return [`/v${version}/health`] as const;
+  const queryKey = [`/v${version}/health`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof healthCheck>>,
+    Error
+  >;
 };
 
 export const getHealthCheckQueryOptions = <
@@ -1118,7 +1133,12 @@ export const getShowPetWithOwnerQueryKey = ({
   version = 1,
   petId,
 }: ShowPetWithOwnerPathParameters) => {
-  return [`/v${version}/pets/${petId}/owner`] as const;
+  const queryKey = [`/v${version}/pets/${petId}/owner`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    Error
+  >;
 };
 
 export const getShowPetWithOwnerQueryOptions = <

@@ -1,7 +1,9 @@
 import { QueryClient, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
 import type { DataTag, InfiniteData, QueryKey } from '@tanstack/react-query';
 import {
+  getListPetsInfiniteQueryKey,
   getListPetsInfiniteQueryOptions,
+  getListPetsQueryKey,
   getListPetsQueryOptions,
   getListPetsSuspenseQueryOptions,
   type listPets,
@@ -32,6 +34,19 @@ export function useQueryCacheKeyTypeRegression() {
   // @ts-expect-error Infinite query keys store the original pages, not the selected length.
   client.setQueryData(infinite.queryKey, 7);
   return { selected, cached, hookCached, pages };
+}
+
+// #4678: key factories carry the same cached-data brand as the options.
+export function queryKeyFactoryTypeRegression() {
+  const client = new QueryClient();
+  const key = getListPetsQueryKey(undefined, 1);
+  const cached: Pets | undefined = client.getQueryData(key);
+  const pages: InfiniteData<Pets> | undefined = client.getQueryData(getListPetsInfiniteQueryKey());
+  // @ts-expect-error Key factories brand the cached response, not a selected value.
+  client.setQueryData(key, 7);
+  // The literal tuple shape survives under the brand.
+  const path: `/v${number}/pets` = key[0];
+  return { cached, pages, path };
 }
 
 // Compile-only regression coverage for #1788 and the public suspense contract.

@@ -114,7 +114,12 @@ export const createItem = async (
 };
 
 export const getCreateItemQueryKey = (createItemBody?: CreateItem) => {
-  return ['POST', `/api/v1/items`, createItemBody] as const;
+  const queryKey = ['POST', `/api/v1/items`, createItemBody] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof createItem>>,
+    unknown
+  >;
 };
 
 export const getCreateItemQueryOptions = <
@@ -279,7 +284,12 @@ export const uploadItem = async (
 };
 
 export const getUploadItemQueryKey = (uploadItemBody?: UploadItem) => {
-  return ['POST', `/api/v1/items/upload`, uploadItemBody] as const;
+  const queryKey = ['POST', `/api/v1/items/upload`, uploadItemBody] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof uploadItem>>,
+    unknown
+  >;
 };
 
 export const getUploadItemQueryOptions = <

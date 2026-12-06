@@ -180,7 +180,14 @@ export const listPets = async (
 };
 
 export const getListPetsQueryKey = (params?: ListPetsParams) => {
-  return ['pets', ...(params ? [params] : [])].filter((q) => q !== undefined);
+  const queryKey = ['pets', ...(params ? [params] : [])].filter(
+    (q) => q !== undefined,
+  );
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPets>>,
+    Error
+  >;
 };
 
 export const getListPetsQueryOptions = <
@@ -511,7 +518,12 @@ export const showPetById = async (
 };
 
 export const getShowPetByIdQueryKey = (petId: string) => {
-  return ['pets', petId].filter((q) => q !== undefined);
+  const queryKey = ['pets', petId].filter((q) => q !== undefined);
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetById>>,
+    Error
+  >;
 };
 
 export const getShowPetByIdQueryOptions = <
@@ -824,7 +836,12 @@ export const healthCheck = async (
 };
 
 export const getHealthCheckQueryKey = () => {
-  return ['health'].filter((q) => q !== undefined);
+  const queryKey = ['health'].filter((q) => q !== undefined);
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof healthCheck>>,
+    Error
+  >;
 };
 
 export const getHealthCheckQueryOptions = <
@@ -1002,7 +1019,12 @@ export const showPetWithOwner = async (
 };
 
 export const getShowPetWithOwnerQueryKey = (petId: string) => {
-  return ['pets', petId, 'owner'].filter((q) => q !== undefined);
+  const queryKey = ['pets', petId, 'owner'].filter((q) => q !== undefined);
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    Error
+  >;
 };
 
 export const getShowPetWithOwnerQueryOptions = <

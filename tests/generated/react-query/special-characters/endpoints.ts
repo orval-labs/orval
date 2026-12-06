@@ -180,7 +180,12 @@ export const listPets = async (
 };
 
 export const getListPetsQueryKey = (params?: ListPetsParams) => {
-  return [`/pets`, ...(params ? [params] : [])] as const;
+  const queryKey = [`/pets`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPets>>,
+    Error
+  >;
 };
 
 export const getListPetsQueryOptions = <
@@ -497,7 +502,12 @@ export const listPetsNestedArray = async (
 export const getListPetsNestedArrayQueryKey = (
   params?: ListPetsNestedArrayParams,
 ) => {
-  return [`/pets-nested-array`, ...(params ? [params] : [])] as const;
+  const queryKey = [`/pets-nested-array`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPetsNestedArray>>,
+    Error
+  >;
 };
 
 export const getListPetsNestedArrayQueryOptions = <
@@ -719,7 +729,12 @@ export const showPetById = async (
 };
 
 export const getShowPetByIdQueryKey = (petId: string) => {
-  return [`/pets/${petId}`] as const;
+  const queryKey = [`/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetById>>,
+    Error
+  >;
 };
 
 export const getShowPetByIdQueryOptions = <

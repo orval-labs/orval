@@ -97,7 +97,15 @@ export const getGetUsersUserIdOrdersQueryKey = (
   userId: number,
   params?: GetUsersUserIdOrdersParams,
 ) => {
-  return [`/users/${userId}/orders`, ...(params ? [params] : [])] as const;
+  const queryKey = [
+    `/users/${userId}/orders`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+    unknown
+  >;
 };
 
 export const getGetUsersUserIdOrdersQueryOptions = <

@@ -74,13 +74,31 @@ export const searchElements = (
 export const getSearchElementsInfiniteQueryKey = (
   elementFilter?: BodyType<ElementFilter>,
 ) => {
-  return ['infinite', 'POST', `/elements/search`, elementFilter] as const;
+  const queryKey = [
+    'infinite',
+    'POST',
+    `/elements/search`,
+    elementFilter,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchElements>>,
+      ElementFilter['offset']
+    >,
+    ErrorType<unknown>
+  >;
 };
 
 export const getSearchElementsQueryKey = (
   elementFilter?: BodyType<ElementFilter>,
 ) => {
-  return ['POST', `/elements/search`, elementFilter] as const;
+  const queryKey = ['POST', `/elements/search`, elementFilter] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof searchElements>>,
+    ErrorType<unknown>
+  >;
 };
 
 export const getSearchElementsInfiniteQueryOptions = <
@@ -677,12 +695,20 @@ export const getSearchGroupElementsInfiniteQueryKey = (
   groupId: string,
   elementFilter?: BodyType<ElementFilter>,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     'POST',
     `/groups/${groupId}/elements/search`,
     elementFilter,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchGroupElements>>,
+      ElementFilter['offset']
+    >,
+    ErrorType<unknown>
+  >;
 };
 
 export const getSearchGroupElementsInfiniteQueryOptions = <
@@ -938,12 +964,20 @@ export const searchTaggedElements = (
 export const getSearchTaggedElementsInfiniteQueryKey = (
   searchTaggedElementsBody?: BodyType<SearchTaggedElementsBody>,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     'POST',
     `/elements/search-tagged`,
     searchTaggedElementsBody,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchTaggedElements>>,
+      SearchTaggedElementsBody['offset']
+    >,
+    ErrorType<unknown>
+  >;
 };
 
 export const getSearchTaggedElementsInfiniteQueryOptions = <

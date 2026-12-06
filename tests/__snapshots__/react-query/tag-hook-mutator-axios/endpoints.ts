@@ -69,7 +69,12 @@ export const useListPetsHook = () => {
 };
 
 export const getListPetsQueryKey = (params?: ListPetsParams) => {
-  return [`/pets`, ...(params ? [params] : [])] as const;
+  const queryKey = [`/pets`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<ReturnType<typeof useListPetsHook>>>,
+    Error
+  >;
 };
 
 export const useListPetsQueryOptions = <
@@ -350,7 +355,12 @@ export const useShowPetByIdHook = () => {
 };
 
 export const getShowPetByIdQueryKey = (petId: string) => {
-  return [`/pets/${petId}`] as const;
+  const queryKey = [`/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<ReturnType<typeof useShowPetByIdHook>>>,
+    Error
+  >;
 };
 
 export const useShowPetByIdQueryOptions = <
@@ -632,7 +642,12 @@ export const getHealthCheckUrl = () => {
 };
 
 export const getHealthCheckQueryKey = () => {
-  return [`/health`] as const;
+  const queryKey = [`/health`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof healthCheck>>,
+    AxiosError<Error>
+  >;
 };
 
 export const getHealthCheckQueryOptions = <
@@ -781,7 +796,12 @@ export const useShowPetWithOwnerHook = () => {
 };
 
 export const getShowPetWithOwnerQueryKey = (petId: string) => {
-  return [`/pets/${petId}/owner`] as const;
+  const queryKey = [`/pets/${petId}/owner`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<ReturnType<typeof useShowPetWithOwnerHook>>>,
+    Error
+  >;
 };
 
 export const useShowPetWithOwnerQueryOptions = <

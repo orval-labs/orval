@@ -135,11 +135,29 @@ export const searchElements = async (
 export const getSearchElementsInfiniteQueryKey = (
   elementFilter?: ElementFilter,
 ) => {
-  return ['infinite', 'POST', `/elements/search`, elementFilter] as const;
+  const queryKey = [
+    'infinite',
+    'POST',
+    `/elements/search`,
+    elementFilter,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchElements>>,
+      ElementFilter['offset']
+    >,
+    unknown
+  >;
 };
 
 export const getSearchElementsQueryKey = (elementFilter?: ElementFilter) => {
-  return ['POST', `/elements/search`, elementFilter] as const;
+  const queryKey = ['POST', `/elements/search`, elementFilter] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof searchElements>>,
+    unknown
+  >;
 };
 
 export const getSearchElementsInfiniteQueryOptions = <
@@ -779,12 +797,20 @@ export const getSearchGroupElementsInfiniteQueryKey = (
   groupId: string,
   elementFilter?: ElementFilter,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     'POST',
     `/groups/${groupId}/elements/search`,
     elementFilter,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchGroupElements>>,
+      ElementFilter['offset']
+    >,
+    unknown
+  >;
 };
 
 export const getSearchGroupElementsInfiniteQueryOptions = <
@@ -1073,12 +1099,20 @@ export const searchTaggedElements = async (
 export const getSearchTaggedElementsInfiniteQueryKey = (
   searchTaggedElementsBody?: SearchTaggedElementsBody,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     'POST',
     `/elements/search-tagged`,
     searchTaggedElementsBody,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchTaggedElements>>,
+      SearchTaggedElementsBody['offset']
+    >,
+    unknown
+  >;
 };
 
 export const getSearchTaggedElementsInfiniteQueryOptions = <

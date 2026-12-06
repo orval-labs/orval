@@ -100,11 +100,21 @@ export const musclesControllerFindAll = async (
 };
 
 export const getMusclesControllerFindAllInfiniteQueryKey = () => {
-  return ['infinite', `/muscles`] as const;
+  const queryKey = ['infinite', `/muscles`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<Awaited<ReturnType<typeof musclesControllerFindAll>>>,
+    unknown
+  >;
 };
 
 export const getMusclesControllerFindAllQueryKey = () => {
-  return [`/muscles`] as const;
+  const queryKey = [`/muscles`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof musclesControllerFindAll>>,
+    unknown
+  >;
 };
 
 export const getMusclesControllerFindAllInfiniteQueryOptions = <
@@ -538,7 +548,12 @@ export const musclesControllerCreate = async (
 export const getMusclesControllerCreateQueryKey = (
   createMuscleDto?: CreateMuscleDto,
 ) => {
-  return ['POST', `/muscles`, createMuscleDto] as const;
+  const queryKey = ['POST', `/muscles`, createMuscleDto] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof musclesControllerCreate>>,
+    unknown
+  >;
 };
 
 export const getMusclesControllerCreateQueryOptions = <
@@ -779,11 +794,21 @@ export const musclesControllerFindOne = async (
 };
 
 export const getMusclesControllerFindOneInfiniteQueryKey = (id: string) => {
-  return ['infinite', `/muscles/${id}`] as const;
+  const queryKey = ['infinite', `/muscles/${id}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<Awaited<ReturnType<typeof musclesControllerFindOne>>>,
+    unknown
+  >;
 };
 
 export const getMusclesControllerFindOneQueryKey = (id: string) => {
-  return [`/muscles/${id}`] as const;
+  const queryKey = [`/muscles/${id}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof musclesControllerFindOne>>,
+    unknown
+  >;
 };
 
 export const getMusclesControllerFindOneInfiniteQueryOptions = <

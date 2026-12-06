@@ -87,18 +87,28 @@ export const getListPetsInfiniteQueryKey = (
   params?: ListPetsParams,
   version: number = 1,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     `/v${version}/pets`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['limit']>,
+    ErrorType<Error>
+  >;
 };
 
 export const getListPetsQueryKey = (
   params?: ListPetsParams,
   version: number = 1,
 ) => {
-  return [`/v${version}/pets`, ...(params ? [params] : [])] as const;
+  const queryKey = [`/v${version}/pets`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPets>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getListPetsInfiniteQueryOptions = <
@@ -949,10 +959,15 @@ export const getListPetsNestedArrayQueryKey = (
   params?: ListPetsNestedArrayParams,
   version: number = 1,
 ) => {
-  return [
+  const queryKey = [
     `/v${version}/pets-nested-array`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPetsNestedArray>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getListPetsNestedArrayQueryOptions = <
@@ -1151,7 +1166,12 @@ export const showPetById = (
 };
 
 export const getShowPetByIdQueryKey = (petId: string, version: number = 1) => {
-  return [`/v${version}/pets/${petId}`] as const;
+  const queryKey = [`/v${version}/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetById>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getShowPetByIdQueryOptions = <

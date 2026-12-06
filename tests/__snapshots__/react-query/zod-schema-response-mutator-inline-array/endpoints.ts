@@ -68,7 +68,12 @@ export const listItems = async (
 };
 
 export const getListItemsQueryKey = () => {
-  return [`/items`] as const;
+  const queryKey = [`/items`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listItems>>,
+    unknown
+  >;
 };
 
 export const getListItemsQueryOptions = <
@@ -212,7 +217,12 @@ export const listNamedItems = async (
 };
 
 export const getListNamedItemsQueryKey = () => {
-  return [`/named-items`] as const;
+  const queryKey = [`/named-items`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listNamedItems>>,
+    unknown
+  >;
 };
 
 export const getListNamedItemsQueryOptions = <
@@ -378,7 +388,12 @@ export const listStrings = async (
 };
 
 export const getListStringsQueryKey = () => {
-  return [`/strings`] as const;
+  const queryKey = [`/strings`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listStrings>>,
+    unknown
+  >;
 };
 
 export const getListStringsQueryOptions = <
@@ -530,7 +545,12 @@ export const getItem = async (
 };
 
 export const getGetItemQueryKey = () => {
-  return [`/item`] as const;
+  const queryKey = [`/item`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getItem>>,
+    unknown
+  >;
 };
 
 export const getGetItemQueryOptions = <
@@ -680,7 +700,12 @@ export const listMultiContent = async (
 };
 
 export const getListMultiContentQueryKey = () => {
-  return [`/multi-content`] as const;
+  const queryKey = [`/multi-content`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listMultiContent>>,
+    unknown
+  >;
 };
 
 export const getListMultiContentQueryOptions = <

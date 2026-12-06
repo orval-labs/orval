@@ -1406,7 +1406,7 @@ test('react-query issue-3534 includes baseUrl in the broad-invalidation predicat
 
   // The target query key carries the runtime baseUrl prefix...
   expect(content).toContain(
-    'return [`${process.env.API_URL}/pets/${petId}`] as const;',
+    'const queryKey = [`${process.env.API_URL}/pets/${petId}`] as const;',
   );
   // ...so the broad-invalidation predicate must use the SAME prefix as a
   // template literal (not a bare single-quoted '/pets/').
@@ -1427,7 +1427,7 @@ test('react-query issue-3534 includes baseUrl segments in the split-key invalida
 
   // The target query key splits the static baseUrl into leading segments...
   expect(content).toContain(
-    "return ['http:', 'example.com', 'pets', petId] as const;",
+    "const queryKey = ['http:', 'example.com', 'pets', petId] as const;",
   );
   // ...so the invalidation partial key must share those baseUrl segments
   // instead of the bare ['pets'].
@@ -1446,7 +1446,7 @@ test('react-query issue-3534 bakes a static baseUrl into the default-mode predic
   );
 
   expect(content).toContain(
-    'return [`http://example.com/pets/${petId}`] as const;',
+    'const queryKey = [`http://example.com/pets/${petId}`] as const;',
   );
   expect(content).toContain(
     "query.queryKey[0].startsWith('http://example.com/pets/')",
@@ -1468,7 +1468,7 @@ test('react-query issue-3534 emits a runtime baseUrl as an unquoted split-key se
   );
 
   expect(content).toContain(
-    "return [process.env.API_URL, 'pets', petId] as const;",
+    "const queryKey = [process.env.API_URL, 'pets', petId] as const;",
   );
   expect(content).toContain("queryKey: [process.env.API_URL, 'pets']");
   expect(content).not.toContain(
@@ -1487,7 +1487,7 @@ test('react-query issue-3534 carries baseUrl on the verb-prefixed key element', 
   );
 
   expect(content).toContain(
-    "return ['DELETE', `${process.env.API_URL}/pets/${petId}`] as const;",
+    "const queryKey = ['DELETE', `${process.env.API_URL}/pets/${petId}`] as const;",
   );
   expect(content).toContain("query.queryKey[0] === 'DELETE'");
   expect(content).toContain(

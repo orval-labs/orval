@@ -84,18 +84,28 @@ export const getListPetsInfiniteQueryKey = (
   params?: ListPetsParams,
   version: number = 1,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     `/v${version}/pets`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['limit']>,
+    Error
+  >;
 };
 
 export const getListPetsQueryKey = (
   params?: ListPetsParams,
   version: number = 1,
 ) => {
-  return [`/v${version}/pets`, ...(params ? [params] : [])] as const;
+  const queryKey = [`/v${version}/pets`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPets>>,
+    Error
+  >;
 };
 
 export const getListPetsInfiniteQueryOptions = <
@@ -911,7 +921,12 @@ export const showPetById = (
 };
 
 export const getShowPetByIdQueryKey = (petId: string, version: number = 1) => {
-  return [`/v${version}/pets/${petId}`] as const;
+  const queryKey = [`/v${version}/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetById>>,
+    Error
+  >;
 };
 
 export const getShowPetByIdQueryOptions = <
@@ -1305,7 +1320,12 @@ export const healthCheck = (version: number = 1, signal?: AbortSignal) => {
 };
 
 export const getHealthCheckQueryKey = (version: number = 1) => {
-  return [`/v${version}/health`] as const;
+  const queryKey = [`/v${version}/health`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof healthCheck>>,
+    Error
+  >;
 };
 
 export const getHealthCheckQueryOptions = <
@@ -1602,7 +1622,12 @@ export const getShowPetWithOwnerQueryKey = (
   petId: string,
   version: number = 1,
 ) => {
-  return [`/v${version}/pets/${petId}/owner`] as const;
+  const queryKey = [`/v${version}/pets/${petId}/owner`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    Error
+  >;
 };
 
 export const getShowPetWithOwnerQueryOptions = <

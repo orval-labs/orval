@@ -185,7 +185,12 @@ export const getUser = async (
 };
 
 export const getGetUserQueryKey = (userId: UserId) => {
-  return [`/users/${userId}`] as const;
+  const queryKey = [`/users/${userId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getUser>>,
+    unknown
+  >;
 };
 
 export const getGetUserQueryOptions = <

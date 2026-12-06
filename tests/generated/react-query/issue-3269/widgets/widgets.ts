@@ -111,7 +111,12 @@ export const getWidget = async (
 };
 
 export const getGetWidgetQueryKey = () => {
-  return [`/widgets`] as const;
+  const queryKey = [`/widgets`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getWidget>>,
+    unknown
+  >;
 };
 
 export const getGetWidgetQueryOptions = <

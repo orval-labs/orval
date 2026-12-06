@@ -87,11 +87,24 @@ export const listChats = async (
 };
 
 export const getListChatsInfiniteQueryKey = (params?: ListChatsParams) => {
-  return ['infinite', `/chats`, ...(params ? [params] : [])] as const;
+  const queryKey = ['infinite', `/chats`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listChats>>,
+      ListChatsParams['before']
+    >,
+    unknown
+  >;
 };
 
 export const getListChatsQueryKey = (params?: ListChatsParams) => {
-  return [`/chats`, ...(params ? [params] : [])] as const;
+  const queryKey = [`/chats`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listChats>>,
+    unknown
+  >;
 };
 
 export const getListChatsInfiniteQueryOptions = <

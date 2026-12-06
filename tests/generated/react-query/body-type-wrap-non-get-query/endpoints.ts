@@ -66,7 +66,12 @@ export const listPets = (params: ListPetsParams, signal?: AbortSignal) => {
 };
 
 export const getListPetsQueryKey = (params?: ListPetsParams) => {
-  return [`/pets`, ...(params ? [params] : [])] as const;
+  const queryKey = [`/pets`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPets>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getListPetsQueryOptions = <
@@ -212,12 +217,17 @@ export const getCreatePetsQueryKey = (
   createPetsBody?: BodyType<CreatePetsBody>,
   params?: CreatePetsParams,
 ) => {
-  return [
+  const queryKey = [
     'POST',
     `/pets`,
     ...(params ? [params] : []),
     createPetsBody,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof createPets>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getCreatePetsQueryOptions = <
@@ -396,7 +406,12 @@ export const showPetById = (petId: string, signal?: AbortSignal) => {
 };
 
 export const getShowPetByIdQueryKey = (petId: string) => {
-  return [`/pets/${petId}`] as const;
+  const queryKey = [`/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetById>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getShowPetByIdQueryOptions = <
@@ -622,7 +637,12 @@ export const healthCheck = (signal?: AbortSignal) => {
 };
 
 export const getHealthCheckQueryKey = () => {
-  return [`/health`] as const;
+  const queryKey = [`/health`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof healthCheck>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getHealthCheckQueryOptions = <
@@ -759,7 +779,12 @@ export const showPetWithOwner = (petId: string, signal?: AbortSignal) => {
 };
 
 export const getShowPetWithOwnerQueryKey = (petId: string) => {
-  return [`/pets/${petId}/owner`] as const;
+  const queryKey = [`/pets/${petId}/owner`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    ErrorType<Error>
+  >;
 };
 
 export const getShowPetWithOwnerQueryOptions = <

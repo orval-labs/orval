@@ -75,7 +75,12 @@ export const getDisplay = async (
 };
 
 export const getGetDisplayQueryKey = () => {
-  return [`/display`] as const;
+  const queryKey = [`/display`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getDisplay>>,
+    unknown
+  >;
 };
 
 export const getGetDisplayQueryOptions = <
@@ -99,7 +104,9 @@ export const getGetDisplayQueryOptions = <
     Awaited<ReturnType<typeof getDisplay>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDisplay>>, TError>;
+  };
 };
 
 export type GetDisplayQueryResult = NonNullable<
@@ -127,7 +134,7 @@ export function useGetDisplay<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDisplay>>, TError>;
 };
 export function useGetDisplay<
   TData = Awaited<ReturnType<typeof getDisplay>>,
@@ -149,7 +156,7 @@ export function useGetDisplay<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDisplay>>, TError>;
 };
 export function useGetDisplay<
   TData = Awaited<ReturnType<typeof getDisplay>>,
@@ -163,7 +170,7 @@ export function useGetDisplay<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDisplay>>, TError>;
 };
 export function useGetDisplay<
   TData = Awaited<ReturnType<typeof getDisplay>>,
@@ -177,14 +184,16 @@ export function useGetDisplay<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDisplay>>, TError>;
 } {
   const queryOptions = getGetDisplayQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDisplay>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
