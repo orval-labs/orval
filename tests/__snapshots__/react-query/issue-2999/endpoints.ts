@@ -125,7 +125,13 @@ export const getMusclesControllerFindAllQueryOptions = <
     Awaited<ReturnType<typeof musclesControllerFindAll>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof musclesControllerFindAll>>,
+      TError
+    >;
+  };
 };
 
 export type MusclesControllerFindAllQueryResult = NonNullable<
@@ -158,7 +164,11 @@ export function useMusclesControllerFindAll<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof musclesControllerFindAll>>,
+    TError
+  >;
 };
 /** @summary Return all muscles */
 export function useMusclesControllerFindAll<
@@ -185,7 +195,11 @@ export function useMusclesControllerFindAll<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof musclesControllerFindAll>>,
+    TError
+  >;
 };
 /** @summary Return all muscles */
 export function useMusclesControllerFindAll<
@@ -204,7 +218,11 @@ export function useMusclesControllerFindAll<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof musclesControllerFindAll>>,
+    TError
+  >;
 };
 /** @summary Return all muscles */
 export function useMusclesControllerFindAll<
@@ -223,14 +241,24 @@ export function useMusclesControllerFindAll<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof musclesControllerFindAll>>,
+    TError
+  >;
 } {
   const queryOptions = getMusclesControllerFindAllQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof musclesControllerFindAll>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -333,7 +361,13 @@ export const getMusclesControllerCreateQueryOptions = <
     Awaited<ReturnType<typeof musclesControllerCreate>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof musclesControllerCreate>>,
+      TError
+    >;
+  };
 };
 
 export type MusclesControllerCreateQueryResult = NonNullable<
@@ -367,7 +401,11 @@ export function useMusclesControllerCreate<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof musclesControllerCreate>>,
+    TError
+  >;
 };
 /** @summary Create muscle */
 export function useMusclesControllerCreate<
@@ -395,7 +433,11 @@ export function useMusclesControllerCreate<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof musclesControllerCreate>>,
+    TError
+  >;
 };
 /** @summary Create muscle */
 export function useMusclesControllerCreate<
@@ -415,7 +457,11 @@ export function useMusclesControllerCreate<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof musclesControllerCreate>>,
+    TError
+  >;
 };
 /** @summary Create muscle */
 export function useMusclesControllerCreate<
@@ -435,7 +481,11 @@ export function useMusclesControllerCreate<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof musclesControllerCreate>>,
+    TError
+  >;
 } {
   const queryOptions = getMusclesControllerCreateQueryOptions(
     createMuscleDto,
@@ -445,7 +495,13 @@ export function useMusclesControllerCreate<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof musclesControllerCreate>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -550,7 +606,13 @@ export const getMusclesControllerFindOneQueryOptions = <
     Awaited<ReturnType<typeof musclesControllerFindOne>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof musclesControllerFindOne>>,
+      TError
+    >;
+  };
 };
 
 export type MusclesControllerFindOneQueryResult = NonNullable<
@@ -584,7 +646,11 @@ export function useMusclesControllerFindOne<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof musclesControllerFindOne>>,
+    TError
+  >;
 };
 /** @summary Return one muscle */
 export function useMusclesControllerFindOne<
@@ -612,7 +678,11 @@ export function useMusclesControllerFindOne<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof musclesControllerFindOne>>,
+    TError
+  >;
 };
 /** @summary Return one muscle */
 export function useMusclesControllerFindOne<
@@ -632,7 +702,11 @@ export function useMusclesControllerFindOne<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof musclesControllerFindOne>>,
+    TError
+  >;
 };
 /** @summary Return one muscle */
 export function useMusclesControllerFindOne<
@@ -652,14 +726,24 @@ export function useMusclesControllerFindOne<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof musclesControllerFindOne>>,
+    TError
+  >;
 } {
   const queryOptions = getMusclesControllerFindOneQueryOptions(id, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof musclesControllerFindOne>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

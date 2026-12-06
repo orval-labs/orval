@@ -135,7 +135,9 @@ export const getGetWidgetQueryOptions = <
     Awaited<ReturnType<typeof getWidget>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWidget>>, TError>;
+  };
 };
 
 export type GetWidgetQueryResult = NonNullable<
@@ -163,7 +165,7 @@ export function useGetWidget<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWidget>>, TError>;
 };
 export function useGetWidget<
   TData = Awaited<ReturnType<typeof getWidget>>,
@@ -185,7 +187,7 @@ export function useGetWidget<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWidget>>, TError>;
 };
 export function useGetWidget<
   TData = Awaited<ReturnType<typeof getWidget>>,
@@ -199,7 +201,7 @@ export function useGetWidget<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWidget>>, TError>;
 };
 export function useGetWidget<
   TData = Awaited<ReturnType<typeof getWidget>>,
@@ -213,14 +215,16 @@ export function useGetWidget<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWidget>>, TError>;
 } {
   const queryOptions = getGetWidgetQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWidget>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

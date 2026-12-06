@@ -1020,6 +1020,19 @@ const generateQueryImplementation = ({
       body,
     }) ?? '';
   const hasInfiniteQueryParam = !!infiniteQueryParamType;
+  const dataType = mutator?.isHook
+    ? `ReturnType<typeof use${pascal(operationName)}Hook>`
+    : `typeof ${operationName}`;
+  const infiniteParam = infiniteQueryParamType
+    ? `, ${infiniteQueryParamType}`
+    : '';
+  const TData =
+    hasQueryV5 && isInfiniteQuery(type)
+      ? `InfiniteData<Awaited<ReturnType<${dataType}>>${infiniteParam}>`
+      : `Awaited<ReturnType<${dataType}>>`;
+  // React Query applies select to observer results, while the key identifies cached data.
+  const queryKeyDataType =
+    adapter.outputClient === OutputClient.REACT_QUERY ? TData : 'TData';
 
   const httpFunctionProps = queryParam
     ? adapter.getInfiniteQueryHttpProps(
@@ -1036,6 +1049,7 @@ const generateQueryImplementation = ({
     type,
     isMutatorHook: mutator?.isHook,
     operationName,
+    queryKeyDataType,
     hasQueryV5,
     hasQueryV5WithDataTagError,
     isInitialDataDefined: true,
@@ -1044,6 +1058,7 @@ const generateQueryImplementation = ({
     type,
     isMutatorHook: mutator?.isHook,
     operationName,
+    queryKeyDataType,
     hasQueryV5,
     hasQueryV5WithDataTagError,
   });
@@ -1056,10 +1071,6 @@ const generateQueryImplementation = ({
     forceSuccessResponse,
     includeHttpErrorResponse,
   );
-
-  const dataType = mutator?.isHook
-    ? `ReturnType<typeof use${pascal(operationName)}Hook>`
-    : `typeof ${operationName}`;
 
   const definedInitialDataQueryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1203,15 +1214,6 @@ const generateQueryImplementation = ({
   );
   const queryResultVarName = hasParamReservedWord ? '_query' : 'query';
 
-  const infiniteParam = infiniteQueryParamType
-    ? `, ${infiniteQueryParamType}`
-    : '';
-  const TData =
-    hasQueryV5 &&
-    (type === QueryType.INFINITE || type === QueryType.SUSPENSE_INFINITE)
-      ? `InfiniteData<Awaited<ReturnType<${dataType}>>${infiniteParam}>`
-      : `Awaited<ReturnType<${dataType}>>`;
-
   // For Angular, add http: HttpClient as FIRST param (required, before optional params)
   // This avoids TS1016 "required param cannot follow optional param"
   const httpFirstParam = adapter.getHttpFirstParam(mutator);
@@ -1284,7 +1286,7 @@ ${hookOptions}
    return  ${
      useQueryOptionsHelper
        ? // Validate the literal with the builder, then preserve the existing
-         // suspense surface and selected-data key brand. The inference-only
+         // suspense surface and query key brand. The inference-only
          // member carries TError through useSuspenseQueries without allowing
          // callers to configure or invoke throwOnError.
          builderQueryOptionsLiteral
@@ -1296,7 +1298,7 @@ ${hookOptions}
        ? ''
        : ` as ${queryOptionFnReturnType} ${
            adapter.shouldAnnotateQueryKey()
-             ? `& { queryKey: ${hasQueryV5 ? `DataTag<QueryKey, TData${hasQueryV5WithDataTagError ? ', TError' : ''}>` : 'QueryKey'} }`
+             ? `& { queryKey: ${hasQueryV5 ? `DataTag<QueryKey, ${queryKeyDataType}${hasQueryV5WithDataTagError ? ', TError' : ''}>` : 'QueryKey'} }`
              : ''
          }${
            useQueryOptionsHelper

@@ -1,9 +1,37 @@
 import { QueryClient, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
-import type { DataTag, QueryKey } from '@tanstack/react-query';
-import { getListPetsSuspenseQueryOptions, useListPetsSuspense } from './api/endpoints/petstoreFromFileSpecWithTransformer';
+import type { DataTag, InfiniteData, QueryKey } from '@tanstack/react-query';
+import {
+  getListPetsInfiniteQueryOptions,
+  getListPetsQueryOptions,
+  getListPetsSuspenseQueryOptions,
+  listPets,
+  useListPets,
+  useListPetsSuspense,
+} from './api/endpoints/petstoreFromFileSpecWithTransformer';
 
 class CustomError extends Error {
   readonly code = 'custom';
+}
+
+type Pets = Awaited<ReturnType<typeof listPets>>;
+
+export function useQueryCacheKeyTypeRegression() {
+  const client = new QueryClient();
+  const select = (pets: Pets) => pets.length;
+  const options = getListPetsQueryOptions(undefined, 1, { query: { select } });
+  const hook = useListPets(undefined, 1, { query: { select } });
+  const selected: number | undefined = hook.data;
+  const cached: Pets | undefined = client.getQueryData(options.queryKey);
+  const hookCached: Pets | undefined = client.getQueryData(hook.queryKey);
+  // @ts-expect-error The cached value is the query response, not its selected length.
+  client.setQueryData(options.queryKey, 7);
+  const infinite = getListPetsInfiniteQueryOptions(undefined, 1, {
+    query: { select: (data) => data.pages.length },
+  });
+  const pages: InfiniteData<Pets> | undefined = client.getQueryData(infinite.queryKey);
+  // @ts-expect-error Infinite query keys store the original pages, not the selected length.
+  client.setQueryData(infinite.queryKey, 7);
+  return { selected, cached, hookCached, pages };
 }
 
 // Compile-only regression coverage for #1788 and the public suspense contract.
@@ -11,8 +39,7 @@ export function useSuspenseOptionsTypeRegression() {
   const options = getListPetsSuspenseQueryOptions<string[], CustomError>(undefined, 1, {
     query: { select: (pets) => pets.map((pet) => pet.name) },
   });
-  const key: DataTag<QueryKey, string[], CustomError> = options.queryKey;
-  new QueryClient().setQueryData(key, ['pet']);
+  const key: DataTag<QueryKey, Pets, CustomError> = options.queryKey;
   const single = useSuspenseQuery(options);
   const [multiple] = useSuspenseQueries({ queries: [options] });
   useSuspenseQueries({ queries: [getListPetsSuspenseQueryOptions()] });

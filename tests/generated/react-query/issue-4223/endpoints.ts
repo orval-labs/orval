@@ -138,7 +138,16 @@ export const getListChatsInfiniteQueryOptions = <
     Awaited<ReturnType<typeof listChats>>,
     QueryKey,
     ListChatsParams['before']
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof listChats>>,
+        ListChatsParams['before']
+      >,
+      TError
+    >;
+  };
 };
 
 export type ListChatsInfiniteQueryResult = NonNullable<
@@ -178,7 +187,14 @@ export function useListChatsInfinite<
   },
   queryClient?: QueryClient,
 ): DefinedUseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listChats>>,
+      ListChatsParams['before']
+    >,
+    TError
+  >;
 };
 export function useListChatsInfinite<
   TData = InfiniteData<
@@ -212,7 +228,14 @@ export function useListChatsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listChats>>,
+      ListChatsParams['before']
+    >,
+    TError
+  >;
 };
 export function useListChatsInfinite<
   TData = InfiniteData<
@@ -237,7 +260,14 @@ export function useListChatsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listChats>>,
+      ListChatsParams['before']
+    >,
+    TError
+  >;
 };
 export function useListChatsInfinite<
   TData = InfiniteData<
@@ -262,7 +292,14 @@ export function useListChatsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listChats>>,
+      ListChatsParams['before']
+    >,
+    TError
+  >;
 } {
   const queryOptions = getListChatsInfiniteQueryOptions(params, options);
 
@@ -270,7 +307,14 @@ export function useListChatsInfinite<
     queryOptions,
     queryClient,
   ) as UseInfiniteQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof listChats>>,
+        ListChatsParams['before']
+      >,
+      TError
+    >;
   };
 
   return withQueryKey(query, queryOptions.queryKey);
@@ -300,7 +344,9 @@ export const getListChatsQueryOptions = <
     Awaited<ReturnType<typeof listChats>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listChats>>, TError>;
+  };
 };
 
 export type ListChatsQueryResult = NonNullable<
@@ -329,7 +375,7 @@ export function useListChats<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listChats>>, TError>;
 };
 export function useListChats<
   TData = Awaited<ReturnType<typeof listChats>>,
@@ -352,7 +398,7 @@ export function useListChats<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listChats>>, TError>;
 };
 export function useListChats<
   TData = Awaited<ReturnType<typeof listChats>>,
@@ -367,7 +413,7 @@ export function useListChats<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listChats>>, TError>;
 };
 export function useListChats<
   TData = Awaited<ReturnType<typeof listChats>>,
@@ -382,14 +428,16 @@ export function useListChats<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listChats>>, TError>;
 } {
   const queryOptions = getListChatsQueryOptions(params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listChats>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

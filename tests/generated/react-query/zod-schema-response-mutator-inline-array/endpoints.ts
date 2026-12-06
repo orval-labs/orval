@@ -92,7 +92,9 @@ export const getListItemsQueryOptions = <
     Awaited<ReturnType<typeof listItems>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listItems>>, TError>;
+  };
 };
 
 export type ListItemsQueryResult = NonNullable<
@@ -120,7 +122,7 @@ export function useListItems<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listItems>>, TError>;
 };
 export function useListItems<
   TData = Awaited<ReturnType<typeof listItems>>,
@@ -142,7 +144,7 @@ export function useListItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listItems>>, TError>;
 };
 export function useListItems<
   TData = Awaited<ReturnType<typeof listItems>>,
@@ -156,7 +158,7 @@ export function useListItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listItems>>, TError>;
 };
 export function useListItems<
   TData = Awaited<ReturnType<typeof listItems>>,
@@ -170,14 +172,16 @@ export function useListItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listItems>>, TError>;
 } {
   const queryOptions = getListItemsQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listItems>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -232,7 +236,13 @@ export const getListNamedItemsQueryOptions = <
     Awaited<ReturnType<typeof listNamedItems>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listNamedItems>>,
+      TError
+    >;
+  };
 };
 
 export type ListNamedItemsQueryResult = NonNullable<
@@ -260,7 +270,11 @@ export function useListNamedItems<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listNamedItems>>,
+    TError
+  >;
 };
 export function useListNamedItems<
   TData = Awaited<ReturnType<typeof listNamedItems>>,
@@ -282,7 +296,11 @@ export function useListNamedItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listNamedItems>>,
+    TError
+  >;
 };
 export function useListNamedItems<
   TData = Awaited<ReturnType<typeof listNamedItems>>,
@@ -296,7 +314,11 @@ export function useListNamedItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listNamedItems>>,
+    TError
+  >;
 };
 export function useListNamedItems<
   TData = Awaited<ReturnType<typeof listNamedItems>>,
@@ -310,14 +332,24 @@ export function useListNamedItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listNamedItems>>,
+    TError
+  >;
 } {
   const queryOptions = getListNamedItemsQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listNamedItems>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -370,7 +402,13 @@ export const getListStringsQueryOptions = <
     Awaited<ReturnType<typeof listStrings>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listStrings>>,
+      TError
+    >;
+  };
 };
 
 export type ListStringsQueryResult = NonNullable<
@@ -398,7 +436,7 @@ export function useListStrings<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listStrings>>, TError>;
 };
 export function useListStrings<
   TData = Awaited<ReturnType<typeof listStrings>>,
@@ -420,7 +458,7 @@ export function useListStrings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listStrings>>, TError>;
 };
 export function useListStrings<
   TData = Awaited<ReturnType<typeof listStrings>>,
@@ -434,7 +472,7 @@ export function useListStrings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listStrings>>, TError>;
 };
 export function useListStrings<
   TData = Awaited<ReturnType<typeof listStrings>>,
@@ -448,14 +486,20 @@ export function useListStrings<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listStrings>>, TError>;
 } {
   const queryOptions = getListStringsQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listStrings>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -510,7 +554,9 @@ export const getGetItemQueryOptions = <
     Awaited<ReturnType<typeof getItem>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getItem>>, TError>;
+  };
 };
 
 export type GetItemQueryResult = NonNullable<
@@ -538,7 +584,7 @@ export function useGetItem<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getItem>>, TError>;
 };
 export function useGetItem<
   TData = Awaited<ReturnType<typeof getItem>>,
@@ -560,7 +606,7 @@ export function useGetItem<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getItem>>, TError>;
 };
 export function useGetItem<
   TData = Awaited<ReturnType<typeof getItem>>,
@@ -574,7 +620,7 @@ export function useGetItem<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getItem>>, TError>;
 };
 export function useGetItem<
   TData = Awaited<ReturnType<typeof getItem>>,
@@ -588,14 +634,16 @@ export function useGetItem<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getItem>>, TError>;
 } {
   const queryOptions = getGetItemQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getItem>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -656,7 +704,13 @@ export const getListMultiContentQueryOptions = <
     Awaited<ReturnType<typeof listMultiContent>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listMultiContent>>,
+      TError
+    >;
+  };
 };
 
 export type ListMultiContentQueryResult = NonNullable<
@@ -688,7 +742,11 @@ export function useListMultiContent<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listMultiContent>>,
+    TError
+  >;
 };
 export function useListMultiContent<
   TData = Awaited<ReturnType<typeof listMultiContent>>,
@@ -714,7 +772,11 @@ export function useListMultiContent<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listMultiContent>>,
+    TError
+  >;
 };
 export function useListMultiContent<
   TData = Awaited<ReturnType<typeof listMultiContent>>,
@@ -732,7 +794,11 @@ export function useListMultiContent<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listMultiContent>>,
+    TError
+  >;
 };
 export function useListMultiContent<
   TData = Awaited<ReturnType<typeof listMultiContent>>,
@@ -750,14 +816,24 @@ export function useListMultiContent<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listMultiContent>>,
+    TError
+  >;
 } {
   const queryOptions = getListMultiContentQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listMultiContent>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

@@ -152,7 +152,13 @@ export const getGetSubscriptionQueryOptions = <
     Awaited<ReturnType<typeof getSubscription>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSubscription>>,
+      TError
+    >;
+  };
 };
 
 export type GetSubscriptionQueryResult = NonNullable<
@@ -184,7 +190,11 @@ export function useGetSubscription<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSubscription>>,
+    TError
+  >;
 };
 export function useGetSubscription<
   TData = Awaited<ReturnType<typeof getSubscription>>,
@@ -210,7 +220,11 @@ export function useGetSubscription<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSubscription>>,
+    TError
+  >;
 };
 export function useGetSubscription<
   TData = Awaited<ReturnType<typeof getSubscription>>,
@@ -228,7 +242,11 @@ export function useGetSubscription<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSubscription>>,
+    TError
+  >;
 };
 export function useGetSubscription<
   TData = Awaited<ReturnType<typeof getSubscription>>,
@@ -246,14 +264,24 @@ export function useGetSubscription<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSubscription>>,
+    TError
+  >;
 } {
   const queryOptions = getGetSubscriptionQueryOptions(subscriptionId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSubscription>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

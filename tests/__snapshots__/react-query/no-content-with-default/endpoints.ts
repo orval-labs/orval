@@ -97,7 +97,13 @@ export const getCreateItemsQueryOptions = <
     Awaited<ReturnType<typeof createItems>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof createItems>>,
+      TError
+    >;
+  };
 };
 
 export type CreateItemsQueryResult = NonNullable<
@@ -126,7 +132,7 @@ export function useCreateItems<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createItems>>, TError>;
 };
 /** @summary Get an Error Item */
 export function useCreateItems<
@@ -149,7 +155,7 @@ export function useCreateItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createItems>>, TError>;
 };
 /** @summary Get an Error Item */
 export function useCreateItems<
@@ -164,7 +170,7 @@ export function useCreateItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createItems>>, TError>;
 };
 /** @summary Get an Error Item */
 export function useCreateItems<
@@ -179,14 +185,20 @@ export function useCreateItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createItems>>, TError>;
 } {
   const queryOptions = getCreateItemsQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof createItems>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

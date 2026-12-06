@@ -132,7 +132,16 @@ export const getListPetsInfiniteQueryOptions = <
     Awaited<ReturnType<typeof listPets>>,
     QueryKey,
     ListPetsParams['page']
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof listPets>>,
+        ListPetsParams['page']
+      >,
+      TError
+    >;
+  };
 };
 
 export type ListPetsInfiniteQueryResult = NonNullable<
@@ -172,7 +181,11 @@ export function useListPetsInfinite<
   },
   queryClient?: QueryClient,
 ): DefinedUseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['page']>,
+    TError
+  >;
 };
 export function useListPetsInfinite<
   TData = InfiniteData<
@@ -206,7 +219,11 @@ export function useListPetsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['page']>,
+    TError
+  >;
 };
 export function useListPetsInfinite<
   TData = InfiniteData<
@@ -231,7 +248,11 @@ export function useListPetsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['page']>,
+    TError
+  >;
 };
 export function useListPetsInfinite<
   TData = InfiniteData<
@@ -256,7 +277,11 @@ export function useListPetsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['page']>,
+    TError
+  >;
 } {
   const queryOptions = getListPetsInfiniteQueryOptions(params, options);
 
@@ -264,7 +289,14 @@ export function useListPetsInfinite<
     queryOptions,
     queryClient,
   ) as UseInfiniteQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof listPets>>,
+        ListPetsParams['page']
+      >,
+      TError
+    >;
   };
 
   return withQueryKey(query, queryOptions.queryKey);
@@ -357,7 +389,16 @@ export const getListBetsInfiniteQueryOptions = <
     Awaited<ReturnType<typeof listBets>>,
     QueryKey,
     ListBetsParams['cursor.marker']
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof listBets>>,
+        ListBetsParams['cursor.marker']
+      >,
+      TError
+    >;
+  };
 };
 
 export type ListBetsInfiniteQueryResult = NonNullable<
@@ -397,7 +438,14 @@ export function useListBetsInfinite<
   },
   queryClient?: QueryClient,
 ): DefinedUseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listBets>>,
+      ListBetsParams['cursor.marker']
+    >,
+    TError
+  >;
 };
 export function useListBetsInfinite<
   TData = InfiniteData<
@@ -431,7 +479,14 @@ export function useListBetsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listBets>>,
+      ListBetsParams['cursor.marker']
+    >,
+    TError
+  >;
 };
 export function useListBetsInfinite<
   TData = InfiniteData<
@@ -456,7 +511,14 @@ export function useListBetsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listBets>>,
+      ListBetsParams['cursor.marker']
+    >,
+    TError
+  >;
 };
 export function useListBetsInfinite<
   TData = InfiniteData<
@@ -481,7 +543,14 @@ export function useListBetsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listBets>>,
+      ListBetsParams['cursor.marker']
+    >,
+    TError
+  >;
 } {
   const queryOptions = getListBetsInfiniteQueryOptions(params, options);
 
@@ -489,7 +558,14 @@ export function useListBetsInfinite<
     queryOptions,
     queryClient,
   ) as UseInfiniteQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof listBets>>,
+        ListBetsParams['cursor.marker']
+      >,
+      TError
+    >;
   };
 
   return withQueryKey(query, queryOptions.queryKey);
@@ -588,7 +664,16 @@ export const getListEventsInfiniteQueryOptions = <
     Awaited<ReturnType<typeof listEvents>>,
     QueryKey,
     ListEventsParams['page']
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof listEvents>>,
+        ListEventsParams['page']
+      >,
+      TError
+    >;
+  };
 };
 
 export type ListEventsInfiniteQueryResult = NonNullable<
@@ -628,7 +713,14 @@ export function useListEventsInfinite<
   },
   queryClient?: QueryClient,
 ): DefinedUseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listEvents>>,
+      ListEventsParams['page']
+    >,
+    TError
+  >;
 };
 export function useListEventsInfinite<
   TData = InfiniteData<
@@ -662,7 +754,14 @@ export function useListEventsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listEvents>>,
+      ListEventsParams['page']
+    >,
+    TError
+  >;
 };
 export function useListEventsInfinite<
   TData = InfiniteData<
@@ -687,7 +786,14 @@ export function useListEventsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listEvents>>,
+      ListEventsParams['page']
+    >,
+    TError
+  >;
 };
 export function useListEventsInfinite<
   TData = InfiniteData<
@@ -712,7 +818,14 @@ export function useListEventsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listEvents>>,
+      ListEventsParams['page']
+    >,
+    TError
+  >;
 } {
   const queryOptions = getListEventsInfiniteQueryOptions(params, options);
 
@@ -720,7 +833,14 @@ export function useListEventsInfinite<
     queryOptions,
     queryClient,
   ) as UseInfiniteQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof listEvents>>,
+        ListEventsParams['page']
+      >,
+      TError
+    >;
   };
 
   return withQueryKey(query, queryOptions.queryKey);
@@ -819,7 +939,16 @@ export const getListRacesInfiniteQueryOptions = <
     Awaited<ReturnType<typeof listRaces>>,
     QueryKey,
     ListRacesParams['cursor.marker']
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof listRaces>>,
+        ListRacesParams['cursor.marker']
+      >,
+      TError
+    >;
+  };
 };
 
 export type ListRacesInfiniteQueryResult = NonNullable<
@@ -859,7 +988,14 @@ export function useListRacesInfinite<
   },
   queryClient?: QueryClient,
 ): DefinedUseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listRaces>>,
+      ListRacesParams['cursor.marker']
+    >,
+    TError
+  >;
 };
 export function useListRacesInfinite<
   TData = InfiniteData<
@@ -893,7 +1029,14 @@ export function useListRacesInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listRaces>>,
+      ListRacesParams['cursor.marker']
+    >,
+    TError
+  >;
 };
 export function useListRacesInfinite<
   TData = InfiniteData<
@@ -918,7 +1061,14 @@ export function useListRacesInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listRaces>>,
+      ListRacesParams['cursor.marker']
+    >,
+    TError
+  >;
 };
 export function useListRacesInfinite<
   TData = InfiniteData<
@@ -943,7 +1093,14 @@ export function useListRacesInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listRaces>>,
+      ListRacesParams['cursor.marker']
+    >,
+    TError
+  >;
 } {
   const queryOptions = getListRacesInfiniteQueryOptions(params, options);
 
@@ -951,7 +1108,14 @@ export function useListRacesInfinite<
     queryOptions,
     queryClient,
   ) as UseInfiniteQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof listRaces>>,
+        ListRacesParams['cursor.marker']
+      >,
+      TError
+    >;
   };
 
   return withQueryKey(query, queryOptions.queryKey);

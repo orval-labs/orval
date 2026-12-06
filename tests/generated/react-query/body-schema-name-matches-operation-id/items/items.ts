@@ -142,7 +142,9 @@ export const getCreateItemQueryOptions = <
     Awaited<ReturnType<typeof createItem>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createItem>>, TError>;
+  };
 };
 
 export type CreateItemQueryResult = NonNullable<
@@ -171,7 +173,7 @@ export function useCreateItem<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createItem>>, TError>;
 };
 export function useCreateItem<
   TData = Awaited<ReturnType<typeof createItem>>,
@@ -194,7 +196,7 @@ export function useCreateItem<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createItem>>, TError>;
 };
 export function useCreateItem<
   TData = Awaited<ReturnType<typeof createItem>>,
@@ -209,7 +211,7 @@ export function useCreateItem<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createItem>>, TError>;
 };
 export function useCreateItem<
   TData = Awaited<ReturnType<typeof createItem>>,
@@ -224,14 +226,16 @@ export function useCreateItem<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createItem>>, TError>;
 } {
   const queryOptions = getCreateItemQueryOptions(createItemBody, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createItem>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -303,7 +307,9 @@ export const getUploadItemQueryOptions = <
     Awaited<ReturnType<typeof uploadItem>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof uploadItem>>, TError>;
+  };
 };
 
 export type UploadItemQueryResult = NonNullable<
@@ -332,7 +338,7 @@ export function useUploadItem<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof uploadItem>>, TError>;
 };
 export function useUploadItem<
   TData = Awaited<ReturnType<typeof uploadItem>>,
@@ -355,7 +361,7 @@ export function useUploadItem<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof uploadItem>>, TError>;
 };
 export function useUploadItem<
   TData = Awaited<ReturnType<typeof uploadItem>>,
@@ -370,7 +376,7 @@ export function useUploadItem<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof uploadItem>>, TError>;
 };
 export function useUploadItem<
   TData = Awaited<ReturnType<typeof uploadItem>>,
@@ -385,14 +391,16 @@ export function useUploadItem<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof uploadItem>>, TError>;
 } {
   const queryOptions = getUploadItemQueryOptions(uploadItemBody, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof uploadItem>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

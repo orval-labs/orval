@@ -19,6 +19,7 @@ export interface QueryReturnTypeContext {
   type: (typeof QueryType)[keyof typeof QueryType];
   isMutatorHook?: boolean;
   operationName: string;
+  queryKeyDataType: string;
   hasQueryV5: boolean;
   hasQueryV5WithDataTagError: boolean;
   isInitialDataDefined?: boolean;
