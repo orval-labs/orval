@@ -1800,9 +1800,41 @@ describe('Angular header parameters', () => {
       isAngular: true,
     });
 
-    expect(result).toContain(
-      `headers: {...${getAngularHeadersExpression('headers ?? {}')}, ...options?.headers},`,
-    );
+    const headersExpression =
+      /headers: (options\?\.headers instanceof HttpHeaders[\s\S]*?\.\.\.options\?\.headers\}),/.exec(
+        result,
+      )?.[1];
+    expect(headersExpression).toBeDefined();
+
+    class HttpHeaders {
+      constructor(readonly entries: Record<string, string | string[]>) {}
+      has(key: string) {
+        return key in this.entries;
+      }
+      set(key: string, value: string | string[]) {
+        return new HttpHeaders({ ...this.entries, [key]: value });
+      }
+    }
+    const headers = { 'X-Tenant-Id': 42, 'X-Trace': 'param' };
+    const run = (options: unknown) =>
+      runInNewContext(headersExpression!, { headers, options, HttpHeaders });
+
+    expect(run({ headers: { 'X-Trace': 'option' } })).toEqual({
+      'X-Tenant-Id': '42',
+      'X-Trace': 'option',
+    });
+    expect(
+      run({
+        headers: new HttpHeaders({
+          Authorization: 'Bearer x',
+          'X-Trace': 'option',
+        }),
+      }).entries,
+    ).toEqual({
+      Authorization: 'Bearer x',
+      'X-Trace': 'option',
+      'X-Tenant-Id': '42',
+    });
   });
 
   it('converts header parameters without request options', () => {

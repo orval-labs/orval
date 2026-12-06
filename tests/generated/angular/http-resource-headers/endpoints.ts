@@ -395,17 +395,33 @@ export class SwaggerPetstoreService {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
         params: filteredParams,
-        headers: {
-          ...Object.fromEntries(
-            Object.entries(headers ?? {})
-              .filter(([, value]) => value !== undefined)
-              .map(([key, value]) => [
-                key,
-                Array.isArray(value) ? value.map(String) : String(value),
-              ]),
-          ),
-          ...options?.headers,
-        },
+        headers:
+          options?.headers instanceof HttpHeaders
+            ? Object.entries(
+                Object.fromEntries(
+                  Object.entries(headers ?? {})
+                    .filter(([, value]) => value !== undefined)
+                    .map(([key, value]) => [
+                      key,
+                      Array.isArray(value) ? value.map(String) : String(value),
+                    ]),
+                ),
+              ).reduce(
+                (merged, [key, value]) =>
+                  merged.has(key) ? merged : merged.set(key, value),
+                options.headers,
+              )
+            : {
+                ...Object.fromEntries(
+                  Object.entries(headers ?? {})
+                    .filter(([, value]) => value !== undefined)
+                    .map(([key, value]) => [
+                      key,
+                      Array.isArray(value) ? value.map(String) : String(value),
+                    ]),
+                ),
+                ...options?.headers,
+              },
       });
     }
 
@@ -414,17 +430,33 @@ export class SwaggerPetstoreService {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
         params: filteredParams,
-        headers: {
-          ...Object.fromEntries(
-            Object.entries(headers ?? {})
-              .filter(([, value]) => value !== undefined)
-              .map(([key, value]) => [
-                key,
-                Array.isArray(value) ? value.map(String) : String(value),
-              ]),
-          ),
-          ...options?.headers,
-        },
+        headers:
+          options?.headers instanceof HttpHeaders
+            ? Object.entries(
+                Object.fromEntries(
+                  Object.entries(headers ?? {})
+                    .filter(([, value]) => value !== undefined)
+                    .map(([key, value]) => [
+                      key,
+                      Array.isArray(value) ? value.map(String) : String(value),
+                    ]),
+                ),
+              ).reduce(
+                (merged, [key, value]) =>
+                  merged.has(key) ? merged : merged.set(key, value),
+                options.headers,
+              )
+            : {
+                ...Object.fromEntries(
+                  Object.entries(headers ?? {})
+                    .filter(([, value]) => value !== undefined)
+                    .map(([key, value]) => [
+                      key,
+                      Array.isArray(value) ? value.map(String) : String(value),
+                    ]),
+                ),
+                ...options?.headers,
+              },
       });
     }
 
@@ -432,17 +464,33 @@ export class SwaggerPetstoreService {
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
       params: filteredParams,
-      headers: {
-        ...Object.fromEntries(
-          Object.entries(headers ?? {})
-            .filter(([, value]) => value !== undefined)
-            .map(([key, value]) => [
-              key,
-              Array.isArray(value) ? value.map(String) : String(value),
-            ]),
-        ),
-        ...options?.headers,
-      },
+      headers:
+        options?.headers instanceof HttpHeaders
+          ? Object.entries(
+              Object.fromEntries(
+                Object.entries(headers ?? {})
+                  .filter(([, value]) => value !== undefined)
+                  .map(([key, value]) => [
+                    key,
+                    Array.isArray(value) ? value.map(String) : String(value),
+                  ]),
+              ),
+            ).reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options.headers,
+            )
+          : {
+              ...Object.fromEntries(
+                Object.entries(headers ?? {})
+                  .filter(([, value]) => value !== undefined)
+                  .map(([key, value]) => [
+                    key,
+                    Array.isArray(value) ? value.map(String) : String(value),
+                  ]),
+              ),
+              ...options?.headers,
+            },
     });
   }
 
