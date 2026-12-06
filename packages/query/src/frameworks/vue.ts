@@ -46,17 +46,25 @@ function vueWrapTypeWithMaybeRef(
 ): GetterProps {
   const { wrapper } = getVueReactivity(hasQueryV5);
   return props.map((prop) => {
-    const [paramName, paramType] = prop.implementation.split(':');
-    if (!paramType) return prop;
-    const name =
-      prop.type === GetterPropType.NAMED_PATH_PARAMS ? prop.name : paramName;
+    if (prop.type === GetterPropType.NAMED_PATH_PARAMS) {
+      const defaultValue = prop.implementation.endsWith(' = {}') ? ' = {}' : '';
+      return {
+        ...prop,
+        implementation: `${prop.name}: ${wrapper}<${prop.schema.name}>${defaultValue}`,
+      };
+    }
 
-    const [type, defaultValue] = paramType.split('=');
+    const separator = prop.implementation.indexOf(':');
+    if (separator === -1) return prop;
+    const name = prop.implementation.slice(0, separator);
+    const type = prop.definition.slice(prop.definition.indexOf(':') + 1).trim();
+    const defaultValue = prop.implementation
+      .slice(separator + 1)
+      .trimStart()
+      .slice(type.length);
     return {
       ...prop,
-      implementation: `${name}: ${wrapper}<${type.trim()}>${
-        defaultValue ? ` = ${defaultValue}` : ''
-      }`,
+      implementation: `${name}: ${wrapper}<${type}>${defaultValue}`,
     };
   });
 }
