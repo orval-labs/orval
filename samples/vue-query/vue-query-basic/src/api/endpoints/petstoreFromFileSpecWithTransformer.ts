@@ -53,20 +53,30 @@ export const getListPetsInfiniteQueryKey = (
   params?: MaybeRefOrGetter<ListPetsParams>,
   version: MaybeRefOrGetter<number | undefined | null> = 1,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     'v',
     version,
     'pets',
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['limit']>,
+    Error
+  >;
 };
 
 export const getListPetsQueryKey = (
   params?: MaybeRefOrGetter<ListPetsParams>,
   version: MaybeRefOrGetter<number | undefined | null> = 1,
 ) => {
-  return ['v', version, 'pets', ...(params ? [params] : [])] as const;
+  const queryKey = ['v', version, 'pets', ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPets>>,
+    Error
+  >;
 };
 
 export const getListPetsInfiniteQueryOptions = <
@@ -118,7 +128,16 @@ export const getListPetsInfiniteQueryOptions = <
     TData,
     QueryKey,
     ListPetsParams['limit']
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof listPets>>,
+        ListPetsParams['limit']
+      >,
+      TError
+    >;
+  };
 };
 
 export type ListPetsInfiniteQueryResult = NonNullable<
@@ -149,7 +168,11 @@ export function useListPetsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryReturnType<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['limit']>,
+    TError
+  >;
 } {
   const queryOptions = getListPetsInfiniteQueryOptions(
     params,
@@ -167,12 +190,19 @@ export function useListPetsInfinite<
     >,
     queryClient,
   ) as UseInfiniteQueryReturnType<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof listPets>>,
+        ListPetsParams['limit']
+      >,
+      TError
+    >;
   };
 
   query.queryKey = unref(queryOptions).queryKey as DataTag<
     QueryKey,
-    TData,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['limit']>,
     TError
   >;
 
@@ -207,7 +237,7 @@ export const getListPetsQueryOptions = <
     ),
     ...queryOptions,
   } as UseQueryOptions<Awaited<ReturnType<typeof listPets>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPets>>, TError>;
   };
 };
 
@@ -230,7 +260,7 @@ export function useListPets<
   },
   queryClient?: QueryClient,
 ): UseQueryReturnType<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPets>>, TError>;
 } {
   const queryOptions = getListPetsQueryOptions(params, version, options);
 
@@ -242,12 +272,12 @@ export function useListPets<
     >,
     queryClient,
   ) as UseQueryReturnType<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPets>>, TError>;
   };
 
   query.queryKey = unref(queryOptions).queryKey as DataTag<
     QueryKey,
-    TData,
+    Awaited<ReturnType<typeof listPets>>,
     TError
   >;
 
@@ -278,7 +308,12 @@ export const getCreatePetsQueryKey = (
   createPetsBody?: MaybeRefOrGetter<CreatePetsBody>,
   version: MaybeRefOrGetter<number | undefined | null> = 1,
 ) => {
-  return ['POST', 'v', version, 'pets', createPetsBody] as const;
+  const queryKey = ['POST', 'v', version, 'pets', createPetsBody] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof createPets>>,
+    Error
+  >;
 };
 
 export const getCreatePetsQueryOptions = <
@@ -312,7 +347,9 @@ export const getCreatePetsQueryOptions = <
     Awaited<ReturnType<typeof createPets>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createPets>>, TError>;
+  };
 };
 
 export type CreatePetsQueryResult = NonNullable<
@@ -334,7 +371,7 @@ export function useCreatePets<
   },
   queryClient?: QueryClient,
 ): UseQueryReturnType<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createPets>>, TError>;
 } {
   const queryOptions = getCreatePetsQueryOptions(
     createPetsBody,
@@ -350,12 +387,12 @@ export function useCreatePets<
     >,
     queryClient,
   ) as UseQueryReturnType<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createPets>>, TError>;
   };
 
   query.queryKey = unref(queryOptions).queryKey as DataTag<
     QueryKey,
-    TData,
+    Awaited<ReturnType<typeof createPets>>,
     TError
   >;
 
@@ -384,7 +421,12 @@ export const getShowPetByIdQueryKey = (
   petId: MaybeRefOrGetter<string | undefined | null>,
   version: MaybeRefOrGetter<number | undefined | null> = 1,
 ) => {
-  return ['v', version, 'pets', petId] as const;
+  const queryKey = ['v', version, 'pets', petId] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetById>>,
+    Error
+  >;
 };
 
 export const getShowPetByIdQueryOptions = <
@@ -422,7 +464,13 @@ export const getShowPetByIdQueryOptions = <
     Awaited<ReturnType<typeof showPetById>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof showPetById>>,
+      TError
+    >;
+  };
 };
 
 export type ShowPetByIdQueryResult = NonNullable<
@@ -444,7 +492,7 @@ export function useShowPetById<
   },
   queryClient?: QueryClient,
 ): UseQueryReturnType<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 } {
   const queryOptions = getShowPetByIdQueryOptions(petId, version, options);
 
@@ -456,12 +504,16 @@ export function useShowPetById<
     >,
     queryClient,
   ) as UseQueryReturnType<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof showPetById>>,
+      TError
+    >;
   };
 
   query.queryKey = unref(queryOptions).queryKey as DataTag<
     QueryKey,
-    TData,
+    Awaited<ReturnType<typeof showPetById>>,
     TError
   >;
 
@@ -480,7 +532,12 @@ export const postApiV1UserLogout = (signal?: AbortSignal) => {
 };
 
 export const getPostApiV1UserLogoutQueryKey = () => {
-  return ['POST', 'api', 'v1', 'user', 'logout'] as const;
+  const queryKey = ['POST', 'api', 'v1', 'user', 'logout'] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof postApiV1UserLogout>>,
+    unknown
+  >;
 };
 
 export const getPostApiV1UserLogoutQueryOptions = <
@@ -507,7 +564,13 @@ export const getPostApiV1UserLogoutQueryOptions = <
     Awaited<ReturnType<typeof postApiV1UserLogout>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof postApiV1UserLogout>>,
+      TError
+    >;
+  };
 };
 
 export type PostApiV1UserLogoutQueryResult = NonNullable<
@@ -531,7 +594,11 @@ export function usePostApiV1UserLogout<
   },
   queryClient?: QueryClient,
 ): UseQueryReturnType<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof postApiV1UserLogout>>,
+    TError
+  >;
 } {
   const queryOptions = getPostApiV1UserLogoutQueryOptions(options);
 
@@ -543,12 +610,16 @@ export function usePostApiV1UserLogout<
     >,
     queryClient,
   ) as UseQueryReturnType<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof postApiV1UserLogout>>,
+      TError
+    >;
   };
 
   query.queryKey = unref(queryOptions).queryKey as DataTag<
     QueryKey,
-    TData,
+    Awaited<ReturnType<typeof postApiV1UserLogout>>,
     TError
   >;
 

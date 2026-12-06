@@ -155,7 +155,10 @@ export const createVueAdapter = ({
       .join(',');
   },
 
-  getQueryReturnType({ type }: QueryReturnTypeContext): string {
+  getQueryReturnType({
+    type,
+    queryKeyDataType,
+  }: QueryReturnTypeContext): string {
     if (!hasVueQueryV4) {
       return ` UseQueryReturnType<TData, TError, Use${pascal(
         type,
@@ -163,10 +166,10 @@ export const createVueAdapter = ({
     }
 
     if (type !== QueryType.INFINITE && type !== QueryType.SUSPENSE_INFINITE) {
-      return `UseQueryReturnType<TData, TError> & { queryKey: ${hasQueryV5 ? `DataTag<QueryKey, TData${hasQueryV5WithDataTagError ? ', TError' : ''}>` : 'QueryKey'} }`;
+      return `UseQueryReturnType<TData, TError> & { queryKey: ${hasQueryV5 ? `DataTag<QueryKey, ${queryKeyDataType}${hasQueryV5WithDataTagError ? ', TError' : ''}>` : 'QueryKey'} }`;
     }
 
-    return `UseInfiniteQueryReturnType<TData, TError> & { queryKey: ${hasQueryV5 ? `DataTag<QueryKey, TData${hasQueryV5WithDataTagError ? ', TError' : ''}>` : 'QueryKey'} }`;
+    return `UseInfiniteQueryReturnType<TData, TError> & { queryKey: ${hasQueryV5 ? `DataTag<QueryKey, ${queryKeyDataType}${hasQueryV5WithDataTagError ? ', TError' : ''}>` : 'QueryKey'} }`;
   },
 
   getMutationReturnType({
@@ -182,11 +185,12 @@ export const createVueAdapter = ({
   },
 
   getQueryReturnStatement({
+    queryKeyDataType,
     queryResultVarName,
     queryOptionsVarName,
   }: QueryReturnStatementContext): string {
     const queryKeyType = hasQueryV5
-      ? `DataTag<QueryKey, TData${hasQueryV5WithDataTagError ? ', TError' : ''}>`
+      ? `DataTag<QueryKey, ${queryKeyDataType}${hasQueryV5WithDataTagError ? ', TError' : ''}>`
       : 'QueryKey';
     // `unref`, not the v5 `resolve`: this runs on both v4 and v5, and the query
     // options object is a plain ref (never a getter), so `unref` is sufficient

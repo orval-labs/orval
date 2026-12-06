@@ -47,7 +47,7 @@ export const getGetProductQueryKey = (
   productId: MaybeRefOrGetter<string>,
   params?: MaybeRefOrGetter<GetProductParams>,
 ) => {
-  return [
+  const queryKey = [
     'api',
     'v',
     version,
@@ -55,6 +55,11 @@ export const getGetProductQueryKey = (
     productId,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<ReturnType<typeof useGetProductHook>>>,
+    unknown
+  >;
 };
 
 export const useGetProductQueryOptions = <
@@ -99,7 +104,13 @@ export const useGetProductQueryOptions = <
     Awaited<ReturnType<ReturnType<typeof useGetProductHook>>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<ReturnType<typeof useGetProductHook>>>,
+      TError
+    >;
+  };
 };
 
 export type GetProductQueryResult = NonNullable<
@@ -125,7 +136,11 @@ export function useGetProduct<
   },
   queryClient?: QueryClient,
 ): UseQueryReturnType<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<ReturnType<typeof useGetProductHook>>>,
+    TError
+  >;
 } {
   const queryOptions = useGetProductQueryOptions(
     version,
@@ -142,12 +157,16 @@ export function useGetProduct<
     >,
     queryClient,
   ) as UseQueryReturnType<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<ReturnType<typeof useGetProductHook>>>,
+      TError
+    >;
   };
 
   query.queryKey = unref(queryOptions).queryKey as DataTag<
     QueryKey,
-    TData,
+    Awaited<ReturnType<ReturnType<typeof useGetProductHook>>>,
     TError
   >;
 

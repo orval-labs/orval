@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "composite": false
+  },
+  "include": ["src/vite-env.d.ts", "src/cache-key.type-test.ts"]
+}

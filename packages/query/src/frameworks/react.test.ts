@@ -10,6 +10,7 @@ describe('react-query getQueryReturnStatement (issue #3573)', () => {
     const statement = adapter.getQueryReturnStatement({
       hasQueryV5: true,
       hasQueryV5WithDataTagError: true,
+      queryKeyDataType: 'Awaited<ReturnType<typeof listPets>>',
       queryResultVarName: 'query',
       queryOptionsVarName: 'queryOptions',
     });
@@ -29,6 +30,7 @@ describe('react-query getQueryReturnStatement (issue #3573)', () => {
     const statement = adapter.getQueryReturnStatement({
       hasQueryV5: true,
       hasQueryV5WithDataTagError: true,
+      queryKeyDataType: 'Awaited<ReturnType<typeof listPets>>',
       queryResultVarName: '_query',
       queryOptionsVarName: 'queryOptions',
     });

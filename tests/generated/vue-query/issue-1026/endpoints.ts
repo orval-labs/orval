@@ -50,7 +50,12 @@ export const getGetSomeEndpointUrl = () => {
 };
 
 export const getGetSomeEndpointQueryKey = () => {
-  return ['api', 'v1', 'someEndPoint'] as const;
+  const queryKey = ['api', 'v1', 'someEndPoint'] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getSomeEndpoint>>,
+    AxiosError<unknown>
+  >;
 };
 
 export const getGetSomeEndpointQueryOptions = <
@@ -81,7 +86,13 @@ export const getGetSomeEndpointQueryOptions = <
     Awaited<ReturnType<typeof getSomeEndpoint>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSomeEndpoint>>,
+      TError
+    >;
+  };
 };
 
 export type GetSomeEndpointQueryResult = NonNullable<
@@ -107,7 +118,11 @@ export function useGetSomeEndpoint<
   },
   queryClient?: QueryClient,
 ): UseQueryReturnType<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSomeEndpoint>>,
+    TError
+  >;
 } {
   const queryOptions = getGetSomeEndpointQueryOptions(headers, options);
 
@@ -119,12 +134,16 @@ export function useGetSomeEndpoint<
     >,
     queryClient,
   ) as UseQueryReturnType<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSomeEndpoint>>,
+      TError
+    >;
   };
 
   query.queryKey = unref(queryOptions).queryKey as DataTag<
     QueryKey,
-    TData,
+    Awaited<ReturnType<typeof getSomeEndpoint>>,
     TError
   >;
 

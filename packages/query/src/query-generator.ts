@@ -1057,9 +1057,9 @@ const generateQueryImplementation = ({
     isInfinite: isInfiniteQuery(type),
     infiniteQueryParamType,
   });
-  // React Query applies select to observer results, while the key identifies cached data.
-  const queryKeyDataType =
-    adapter.outputClient === OutputClient.REACT_QUERY ? TData : 'TData';
+  // TanStack Query applies select to observer results, while the key
+  // identifies cached data, so the key brand is never the selected TData.
+  const queryKeyDataType = TData;
 
   const httpFunctionProps = queryParam
     ? adapter.getInfiniteQueryHttpProps(
@@ -1512,6 +1512,7 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   ${adapter.getQueryReturnStatement({
     hasQueryV5,
     hasQueryV5WithDataTagError,
+    queryKeyDataType,
     queryResultVarName,
     queryOptionsVarName,
   })}
@@ -1856,8 +1857,10 @@ export const generateQueryHook = async (
     let queryKeyFns = '';
 
     if (!queryKeyMutator) {
+      // Angular skips DataTag annotation everywhere, so its keys stay plain.
       const shouldTagQueryKey =
-        adapter.outputClient === OutputClient.REACT_QUERY && adapter.hasQueryV5;
+        adapter.hasQueryV5 &&
+        adapter.outputClient !== OutputClient.ANGULAR_QUERY;
       const queryKeyErrorType = getQueryErrorType(
         typeName,
         response,
@@ -1906,7 +1909,7 @@ export const generateQueryHook = async (
           useOperationIdAsQueryKey: override.query.useOperationIdAsQueryKey,
         });
 
-        // Tag React Query v5 keys with the cached data and error types so
+        // Tag TanStack Query v5 keys with the cached data and error types so
         // `queryClient.getQueryData(getXxxQueryKey())` infers them (#4678).
         // `typeof queryKey` keeps the literal tuple type under the brand.
         const queryKeyTag = shouldTagQueryKey

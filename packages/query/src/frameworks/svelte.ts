@@ -69,6 +69,7 @@ export const createSvelteAdapter = ({
       type,
       isMutatorHook,
       operationName,
+      queryKeyDataType,
     }: QueryReturnTypeContext): string {
       if (!hasSvelteQueryV4) {
         return `Use${pascal(type)}StoreResult<Awaited<ReturnType<${
@@ -80,7 +81,7 @@ export const createSvelteAdapter = ({
 
       return `Create${pascal(
         type,
-      )}Result<TData, TError> & { queryKey: ${hasQueryV5 ? `DataTag<QueryKey, TData${hasQueryV5WithDataTagError ? ', TError' : ''}>` : 'QueryKey'} }`;
+      )}Result<TData, TError> & { queryKey: ${hasQueryV5 ? `DataTag<QueryKey, ${queryKeyDataType}${hasQueryV5WithDataTagError ? ', TError' : ''}>` : 'QueryKey'} }`;
     },
 
     getMutationReturnType({

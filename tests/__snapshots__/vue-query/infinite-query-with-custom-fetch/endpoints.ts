@@ -77,20 +77,38 @@ export const getGetUsersUserIdOrdersInfiniteQueryKey = (
   userId: MaybeRefOrGetter<number>,
   params?: MaybeRefOrGetter<GetUsersUserIdOrdersParams>,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     'users',
     userId,
     'orders',
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+      GetUsersUserIdOrdersParams['limit']
+    >,
+    unknown
+  >;
 };
 
 export const getGetUsersUserIdOrdersQueryKey = (
   userId: MaybeRefOrGetter<number>,
   params?: MaybeRefOrGetter<GetUsersUserIdOrdersParams>,
 ) => {
-  return ['users', userId, 'orders', ...(params ? [params] : [])] as const;
+  const queryKey = [
+    'users',
+    userId,
+    'orders',
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+    unknown
+  >;
 };
 
 export const getGetUsersUserIdOrdersInfiniteQueryOptions = <
@@ -143,7 +161,16 @@ export const getGetUsersUserIdOrdersInfiniteQueryOptions = <
     TData,
     QueryKey,
     GetUsersUserIdOrdersParams['limit']
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+        GetUsersUserIdOrdersParams['limit']
+      >,
+      TError
+    >;
+  };
 };
 
 export type GetUsersUserIdOrdersInfiniteQueryResult = NonNullable<
@@ -178,7 +205,14 @@ export function useGetUsersUserIdOrdersInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryReturnType<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+      GetUsersUserIdOrdersParams['limit']
+    >,
+    TError
+  >;
 } {
   const queryOptions = getGetUsersUserIdOrdersInfiniteQueryOptions(
     userId,
@@ -196,12 +230,22 @@ export function useGetUsersUserIdOrdersInfinite<
     >,
     queryClient,
   ) as UseInfiniteQueryReturnType<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+        GetUsersUserIdOrdersParams['limit']
+      >,
+      TError
+    >;
   };
 
   query.queryKey = unref(queryOptions).queryKey as DataTag<
     QueryKey,
-    TData,
+    InfiniteData<
+      Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+      GetUsersUserIdOrdersParams['limit']
+    >,
     TError
   >;
 
@@ -248,7 +292,13 @@ export const getGetUsersUserIdOrdersQueryOptions = <
     Awaited<ReturnType<typeof getUsersUserIdOrders>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+      TError
+    >;
+  };
 };
 
 export type GetUsersUserIdOrdersQueryResult = NonNullable<
@@ -278,7 +328,11 @@ export function useGetUsersUserIdOrders<
   },
   queryClient?: QueryClient,
 ): UseQueryReturnType<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+    TError
+  >;
 } {
   const queryOptions = getGetUsersUserIdOrdersQueryOptions(
     userId,
@@ -294,12 +348,16 @@ export function useGetUsersUserIdOrders<
     >,
     queryClient,
   ) as UseQueryReturnType<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+      TError
+    >;
   };
 
   query.queryKey = unref(queryOptions).queryKey as DataTag<
     QueryKey,
-    TData,
+    Awaited<ReturnType<typeof getUsersUserIdOrders>>,
     TError
   >;
 

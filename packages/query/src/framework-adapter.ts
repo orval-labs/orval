@@ -33,6 +33,7 @@ export interface MutationReturnTypeContext {
 export interface QueryReturnStatementContext {
   hasQueryV5: boolean;
   hasQueryV5WithDataTagError: boolean;
+  queryKeyDataType: string;
   queryResultVarName: string;
   queryOptionsVarName: string;
 }
