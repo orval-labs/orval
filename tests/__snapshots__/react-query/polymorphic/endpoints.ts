@@ -74,7 +74,12 @@ export const getPolymorphicResponse = async (
 };
 
 export const getGetPolymorphicResponseQueryKey = () => {
-  return [`/demo`] as const;
+  const queryKey = [`/demo`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPolymorphicResponse>>,
+    unknown
+  >;
 };
 
 export const getGetPolymorphicResponseQueryOptions = <
@@ -103,7 +108,13 @@ export const getGetPolymorphicResponseQueryOptions = <
     Awaited<ReturnType<typeof getPolymorphicResponse>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPolymorphicResponse>>,
+      TError
+    >;
+  };
 };
 
 export type GetPolymorphicResponseQueryResult = NonNullable<
@@ -135,7 +146,11 @@ export function useGetPolymorphicResponse<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPolymorphicResponse>>,
+    TError
+  >;
 };
 export function useGetPolymorphicResponse<
   TData = Awaited<ReturnType<typeof getPolymorphicResponse>>,
@@ -161,7 +176,11 @@ export function useGetPolymorphicResponse<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPolymorphicResponse>>,
+    TError
+  >;
 };
 export function useGetPolymorphicResponse<
   TData = Awaited<ReturnType<typeof getPolymorphicResponse>>,
@@ -179,7 +198,11 @@ export function useGetPolymorphicResponse<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPolymorphicResponse>>,
+    TError
+  >;
 };
 export function useGetPolymorphicResponse<
   TData = Awaited<ReturnType<typeof getPolymorphicResponse>>,
@@ -197,14 +220,24 @@ export function useGetPolymorphicResponse<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPolymorphicResponse>>,
+    TError
+  >;
 } {
   const queryOptions = getGetPolymorphicResponseQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPolymorphicResponse>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

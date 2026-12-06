@@ -689,7 +689,12 @@ export const listProfiles = async (
 };
 
 export const getListProfilesQueryKey = () => {
-  return [`/profiles`] as const;
+  const queryKey = [`/profiles`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listProfiles>>,
+    unknown
+  >;
 };
 
 export const getListProfilesQueryOptions = <
@@ -713,7 +718,13 @@ export const getListProfilesQueryOptions = <
     Awaited<ReturnType<typeof listProfiles>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listProfiles>>,
+      TError
+    >;
+  };
 };
 
 export type ListProfilesQueryResult = NonNullable<
@@ -742,7 +753,7 @@ export function useListProfiles<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProfiles>>, TError>;
 };
 /** @summary List profiles */
 export function useListProfiles<
@@ -765,7 +776,7 @@ export function useListProfiles<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProfiles>>, TError>;
 };
 /** @summary List profiles */
 export function useListProfiles<
@@ -780,7 +791,7 @@ export function useListProfiles<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProfiles>>, TError>;
 };
 /** @summary List profiles */
 export function useListProfiles<
@@ -795,14 +806,20 @@ export function useListProfiles<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProfiles>>, TError>;
 } {
   const queryOptions = getListProfilesQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listProfiles>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

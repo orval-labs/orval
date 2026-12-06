@@ -209,7 +209,15 @@ export const listPets = async (
 };
 
 export const getListPetsQueryKey = (params?: ListPetsParams) => {
-  return [`http://localhost:8000/pets`, ...(params ? [params] : [])] as const;
+  const queryKey = [
+    `http://localhost:8000/pets`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPets>>,
+    unknown
+  >;
 };
 
 export const getListPetsQueryOptions = <
@@ -236,7 +244,9 @@ export const getListPetsQueryOptions = <
     Awaited<ReturnType<typeof listPets>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPets>>, TError>;
+  };
 };
 
 export type ListPetsQueryResult = NonNullable<
@@ -258,13 +268,13 @@ export function createListPets<
   },
   queryClient?: () => QueryClient,
 ): CreateQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPets>>, TError>;
 } {
   const query = createQuery(
     () => getListPetsQueryOptions(params?.(), options?.()),
     queryClient,
   ) as CreateQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPets>>, TError>;
   };
 
   return query;
@@ -574,7 +584,12 @@ export const showPetById = async (
 };
 
 export const getShowPetByIdQueryKey = (petId: string) => {
-  return [`http://localhost:8000/pets/${petId}`] as const;
+  const queryKey = [`http://localhost:8000/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetById>>,
+    Error
+  >;
 };
 
 export const getShowPetByIdQueryOptions = <
@@ -606,7 +621,13 @@ export const getShowPetByIdQueryOptions = <
     Awaited<ReturnType<typeof showPetById>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof showPetById>>,
+      TError
+    >;
+  };
 };
 
 export type ShowPetByIdQueryResult = NonNullable<
@@ -628,13 +649,17 @@ export function createShowPetById<
   },
   queryClient?: () => QueryClient,
 ): CreateQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 } {
   const query = createQuery(
     () => getShowPetByIdQueryOptions(petId(), options?.()),
     queryClient,
   ) as CreateQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof showPetById>>,
+      TError
+    >;
   };
 
   return query;

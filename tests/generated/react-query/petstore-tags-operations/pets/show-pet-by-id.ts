@@ -69,7 +69,12 @@ export const showPetById = async (
 };
 
 export const getShowPetByIdQueryKey = (petId: string) => {
-  return [`/pets/${petId}`] as const;
+  const queryKey = [`/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetById>>,
+    Error
+  >;
 };
 
 export const getShowPetByIdQueryOptions = <
@@ -101,7 +106,13 @@ export const getShowPetByIdQueryOptions = <
     Awaited<ReturnType<typeof showPetById>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof showPetById>>,
+      TError
+    >;
+  };
 };
 
 export type ShowPetByIdQueryResult = NonNullable<
@@ -131,7 +142,7 @@ export function useShowPetById<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
 /** @summary Info for a specific pet */
 export function useShowPetById<
@@ -155,7 +166,7 @@ export function useShowPetById<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
 /** @summary Info for a specific pet */
 export function useShowPetById<
@@ -171,7 +182,7 @@ export function useShowPetById<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
 /** @summary Info for a specific pet */
 export function useShowPetById<
@@ -187,14 +198,20 @@ export function useShowPetById<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 } {
   const queryOptions = getShowPetByIdQueryOptions(petId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof showPetById>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

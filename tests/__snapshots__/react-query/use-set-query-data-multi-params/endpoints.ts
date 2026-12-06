@@ -97,7 +97,15 @@ export const getGetUsersUserIdOrdersQueryKey = (
   userId: number,
   params?: GetUsersUserIdOrdersParams,
 ) => {
-  return [`/users/${userId}/orders`, ...(params ? [params] : [])] as const;
+  const queryKey = [
+    `/users/${userId}/orders`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+    unknown
+  >;
 };
 
 export const getGetUsersUserIdOrdersQueryOptions = <
@@ -136,7 +144,13 @@ export const getGetUsersUserIdOrdersQueryOptions = <
     Awaited<ReturnType<typeof getUsersUserIdOrders>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+      TError
+    >;
+  };
 };
 
 export type GetUsersUserIdOrdersQueryResult = NonNullable<
@@ -174,7 +188,11 @@ export function useGetUsersUserIdOrders<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+    TError
+  >;
 };
 /**
  * Retrieves a list of orders for a specific user with optional filtering
@@ -206,7 +224,11 @@ export function useGetUsersUserIdOrders<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+    TError
+  >;
 };
 /**
  * Retrieves a list of orders for a specific user with optional filtering
@@ -230,7 +252,11 @@ export function useGetUsersUserIdOrders<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+    TError
+  >;
 };
 /**
  * Retrieves a list of orders for a specific user with optional filtering
@@ -254,7 +280,11 @@ export function useGetUsersUserIdOrders<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+    TError
+  >;
 } {
   const queryOptions = getGetUsersUserIdOrdersQueryOptions(
     userId,
@@ -265,7 +295,13 @@ export function useGetUsersUserIdOrders<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getUsersUserIdOrders>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

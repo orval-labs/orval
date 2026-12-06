@@ -752,6 +752,33 @@ export const getQueryKeyVerbPrefix = ({
   return verb.toUpperCase();
 };
 
+/**
+ * The type a query stores in the cache: the query function's resolved value,
+ * wrapped in `InfiniteData` for v5 infinite queries. `select` only shapes the
+ * observer result, so query key `DataTag`s use this type rather than `TData`
+ * (#4697).
+ */
+export const getCachedQueryDataType = ({
+  operationName,
+  mutator,
+  hasQueryV5,
+  isInfinite,
+  infiniteQueryParamType,
+}: {
+  operationName: string;
+  mutator?: GeneratorMutator;
+  hasQueryV5: boolean;
+  isInfinite: boolean;
+  infiniteQueryParamType?: string;
+}) => {
+  const dataType = mutator?.isHook
+    ? `ReturnType<typeof use${pascal(operationName)}Hook>`
+    : `typeof ${operationName}`;
+  const responseType = `Awaited<ReturnType<${dataType}>>`;
+  if (!hasQueryV5 || !isInfinite) return responseType;
+  return `InfiniteData<${responseType}${infiniteQueryParamType ? `, ${infiniteQueryParamType}` : ''}>`;
+};
+
 const getQueryFnArguments = ({
   hasQueryParam,
   hasSignal,
@@ -1020,6 +1047,19 @@ const generateQueryImplementation = ({
       body,
     }) ?? '';
   const hasInfiniteQueryParam = !!infiniteQueryParamType;
+  const dataType = mutator?.isHook
+    ? `ReturnType<typeof use${pascal(operationName)}Hook>`
+    : `typeof ${operationName}`;
+  const TData = getCachedQueryDataType({
+    operationName,
+    mutator,
+    hasQueryV5,
+    isInfinite: isInfiniteQuery(type),
+    infiniteQueryParamType,
+  });
+  // TanStack Query applies select to observer results, while the key
+  // identifies cached data, so the key brand is never the selected TData.
+  const queryKeyDataType = TData;
 
   const httpFunctionProps = queryParam
     ? adapter.getInfiniteQueryHttpProps(
@@ -1036,6 +1076,7 @@ const generateQueryImplementation = ({
     type,
     isMutatorHook: mutator?.isHook,
     operationName,
+    queryKeyDataType,
     hasQueryV5,
     hasQueryV5WithDataTagError,
     isInitialDataDefined: true,
@@ -1044,6 +1085,7 @@ const generateQueryImplementation = ({
     type,
     isMutatorHook: mutator?.isHook,
     operationName,
+    queryKeyDataType,
     hasQueryV5,
     hasQueryV5WithDataTagError,
   });
@@ -1056,10 +1098,6 @@ const generateQueryImplementation = ({
     forceSuccessResponse,
     includeHttpErrorResponse,
   );
-
-  const dataType = mutator?.isHook
-    ? `ReturnType<typeof use${pascal(operationName)}Hook>`
-    : `typeof ${operationName}`;
 
   const definedInitialDataQueryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1203,15 +1241,6 @@ const generateQueryImplementation = ({
   );
   const queryResultVarName = hasParamReservedWord ? '_query' : 'query';
 
-  const infiniteParam = infiniteQueryParamType
-    ? `, ${infiniteQueryParamType}`
-    : '';
-  const TData =
-    hasQueryV5 &&
-    (type === QueryType.INFINITE || type === QueryType.SUSPENSE_INFINITE)
-      ? `InfiniteData<Awaited<ReturnType<${dataType}>>${infiniteParam}>`
-      : `Awaited<ReturnType<${dataType}>>`;
-
   // For Angular, add http: HttpClient as FIRST param (required, before optional params)
   // This avoids TS1016 "required param cannot follow optional param"
   const httpFirstParam = adapter.getHttpFirstParam(mutator);
@@ -1284,7 +1313,7 @@ ${hookOptions}
    return  ${
      useQueryOptionsHelper
        ? // Validate the literal with the builder, then preserve the existing
-         // suspense surface and selected-data key brand. The inference-only
+         // suspense surface and query key brand. The inference-only
          // member carries TError through useSuspenseQueries without allowing
          // callers to configure or invoke throwOnError.
          builderQueryOptionsLiteral
@@ -1296,7 +1325,7 @@ ${hookOptions}
        ? ''
        : ` as ${queryOptionFnReturnType} ${
            adapter.shouldAnnotateQueryKey()
-             ? `& { queryKey: ${hasQueryV5 ? `DataTag<QueryKey, TData${hasQueryV5WithDataTagError ? ', TError' : ''}>` : 'QueryKey'} }`
+             ? `& { queryKey: ${hasQueryV5 ? `DataTag<QueryKey, ${queryKeyDataType}${hasQueryV5WithDataTagError ? ', TError' : ''}>` : 'QueryKey'} }`
              : ''
          }${
            useQueryOptionsHelper
@@ -1483,6 +1512,7 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   ${adapter.getQueryReturnStatement({
     hasQueryV5,
     hasQueryV5WithDataTagError,
+    queryKeyDataType,
     queryResultVarName,
     queryOptionsVarName,
   })}
@@ -1827,6 +1857,18 @@ export const generateQueryHook = async (
     let queryKeyFns = '';
 
     if (!queryKeyMutator) {
+      // Angular skips DataTag annotation everywhere, so its keys stay plain.
+      const shouldTagQueryKey =
+        adapter.hasQueryV5 &&
+        adapter.outputClient !== OutputClient.ANGULAR_QUERY;
+      const queryKeyErrorType = getQueryErrorType(
+        typeName,
+        response,
+        httpClient,
+        mutator,
+        override.fetch.forceSuccessResponse,
+        override.fetch.includeHttpErrorResponse,
+      );
       for (const queryOption of uniqueQueryOptionsByKeys) {
         const queryKeyProps = buildKeyShapedProps({
           props,
@@ -1867,10 +1909,29 @@ export const generateQueryHook = async (
           useOperationIdAsQueryKey: override.query.useOperationIdAsQueryKey,
         });
 
+        // Tag TanStack Query v5 keys with the cached data and error types so
+        // `queryClient.getQueryData(getXxxQueryKey())` infers them (#4678).
+        // `typeof queryKey` keeps the literal tuple type under the brand.
+        const queryKeyTag = shouldTagQueryKey
+          ? `DataTag<typeof queryKey, ${getCachedQueryDataType({
+              operationName,
+              mutator,
+              hasQueryV5: true,
+              isInfinite: isInfiniteQuery(queryOption.type),
+              infiniteQueryParamType:
+                getInfinitePageParamType({
+                  queryParam: queryOption.queryParam,
+                  location: queryOption.pageParamLocation ?? 'query',
+                  queryParams,
+                  body,
+                }) ?? '',
+            })}${adapter.hasQueryV5WithDataTagError ? `, ${queryKeyErrorType}` : ''}>`
+          : undefined;
+
         // Note: do not unref() params in Vue - this will make key lose reactivity
         queryKeyFns += `
 ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyFnName} = (${queryKeyProps}) => {
-    return [
+    ${queryKeyTag ? 'const queryKey = ' : 'return '}[
     ${[
       queryOption.type === QueryType.INFINITE ||
       queryOption.type === QueryType.SUSPENSE_INFINITE
@@ -1883,7 +1944,9 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
     ]
       .filter((x) => !!x)
       .join(', ')}
-    ]${override.query.shouldFilterQueryKey ? `.filter(${override.query.queryKeyFilter ?? 'q => q !== undefined'})` : ' as const'};
+    ]${override.query.shouldFilterQueryKey ? `.filter(${override.query.queryKeyFilter ?? 'q => q !== undefined'})` : ' as const'};${
+      queryKeyTag ? `\n    return queryKey as ${queryKeyTag};` : ''
+    }
     }
 `;
       }

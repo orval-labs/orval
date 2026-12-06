@@ -69,7 +69,12 @@ export const showPetWithOwner = async (
 };
 
 export const getShowPetWithOwnerQueryKey = (petId: string) => {
-  return [`/pets/${petId}/owner`] as const;
+  const queryKey = [`/pets/${petId}/owner`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    Error
+  >;
 };
 
 export const getShowPetWithOwnerQueryOptions = <
@@ -105,7 +110,13 @@ export const getShowPetWithOwnerQueryOptions = <
     Awaited<ReturnType<typeof showPetWithOwner>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof showPetWithOwner>>,
+      TError
+    >;
+  };
 };
 
 export type ShowPetWithOwnerQueryResult = NonNullable<
@@ -139,7 +150,11 @@ export function useShowPetWithOwner<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    TError
+  >;
 };
 /** @summary combinate nullable and $ref */
 export function useShowPetWithOwner<
@@ -167,7 +182,11 @@ export function useShowPetWithOwner<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    TError
+  >;
 };
 /** @summary combinate nullable and $ref */
 export function useShowPetWithOwner<
@@ -187,7 +206,11 @@ export function useShowPetWithOwner<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    TError
+  >;
 };
 /** @summary combinate nullable and $ref */
 export function useShowPetWithOwner<
@@ -207,14 +230,24 @@ export function useShowPetWithOwner<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    TError
+  >;
 } {
   const queryOptions = getShowPetWithOwnerQueryOptions(petId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof showPetWithOwner>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

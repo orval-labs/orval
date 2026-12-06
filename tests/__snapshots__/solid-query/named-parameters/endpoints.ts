@@ -187,18 +187,28 @@ export const getListPetsInfiniteQueryKey = (
   { version = 1 }: ListPetsPathParameters = {},
   params?: ListPetsParams,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     `/v${version}/pets`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['limit']>,
+    Error
+  >;
 };
 
 export const getListPetsQueryKey = (
   { version = 1 }: ListPetsPathParameters = {},
   params?: ListPetsParams,
 ) => {
-  return [`/v${version}/pets`, ...(params ? [params] : [])] as const;
+  const queryKey = [`/v${version}/pets`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listPets>>,
+    Error
+  >;
 };
 
 export const getListPetsInfiniteQueryOptions = <
@@ -313,7 +323,11 @@ export function useListPetsInfinite<
   }>,
   queryClient?: () => QueryClient,
 ): DefinedUseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['limit']>,
+    TError
+  >;
 };
 /** @summary List all pets */
 export function useListPetsInfinite<
@@ -364,7 +378,11 @@ export function useListPetsInfinite<
   }>,
   queryClient?: () => QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['limit']>,
+    TError
+  >;
 };
 /** @summary List all pets */
 export function useListPetsInfinite<
@@ -403,7 +421,11 @@ export function useListPetsInfinite<
   }>,
   queryClient?: () => QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['limit']>,
+    TError
+  >;
 };
 /** @summary List all pets */
 export function useListPetsInfinite<
@@ -442,7 +464,11 @@ export function useListPetsInfinite<
   }>,
   queryClient?: () => QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof listPets>>, ListPetsParams['limit']>,
+    TError
+  >;
 } {
   const queryOptions = () =>
     getListPetsInfiniteQueryOptions(
@@ -525,7 +551,7 @@ export function useListPets<
   }>,
   queryClient?: () => QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPets>>, TError>;
 };
 /** @summary List all pets */
 export function useListPets<
@@ -555,7 +581,7 @@ export function useListPets<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPets>>, TError>;
 };
 /** @summary List all pets */
 export function useListPets<
@@ -575,7 +601,7 @@ export function useListPets<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPets>>, TError>;
 };
 /** @summary List all pets */
 export function useListPets<
@@ -595,7 +621,7 @@ export function useListPets<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPets>>, TError>;
 } {
   const queryOptions = () =>
     getListPetsQueryOptions(
@@ -687,12 +713,17 @@ export const getCreatePetsQueryKey = (
   createPetsBody?: CreatePetsBody,
   params?: CreatePetsParams,
 ) => {
-  return [
+  const queryKey = [
     'POST',
     `/v${version}/pets`,
     ...(params ? [params] : []),
     createPetsBody,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof createPets>>,
+    Error
+  >;
 };
 
 export const getCreatePetsQueryOptions = <
@@ -766,7 +797,7 @@ export function useCreatePets<
   }>,
   queryClient?: () => QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createPets>>, TError>;
 };
 /** @summary Create a pet */
 export function useCreatePets<
@@ -797,7 +828,7 @@ export function useCreatePets<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createPets>>, TError>;
 };
 /** @summary Create a pet */
 export function useCreatePets<
@@ -818,7 +849,7 @@ export function useCreatePets<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createPets>>, TError>;
 };
 /** @summary Create a pet */
 export function useCreatePets<
@@ -839,7 +870,7 @@ export function useCreatePets<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createPets>>, TError>;
 } {
   const queryOptions = () =>
     getCreatePetsQueryOptions(
@@ -912,7 +943,12 @@ export const getShowPetByIdQueryKey = ({
   version = 1,
   petId,
 }: ShowPetByIdPathParameters) => {
-  return [`/v${version}/pets/${petId}`] as const;
+  const queryKey = [`/v${version}/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetById>>,
+    Error
+  >;
 };
 
 export const getShowPetByIdQueryOptions = <
@@ -990,7 +1026,7 @@ export function useShowPetById<
   }>,
   queryClient?: () => QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
 /** @summary Info for a specific pet */
 export function useShowPetById<
@@ -1023,7 +1059,7 @@ export function useShowPetById<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
 /** @summary Info for a specific pet */
 export function useShowPetById<
@@ -1046,7 +1082,7 @@ export function useShowPetById<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
 /** @summary Info for a specific pet */
 export function useShowPetById<
@@ -1069,7 +1105,7 @@ export function useShowPetById<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 } {
   const queryOptions = () =>
     getShowPetByIdQueryOptions(
@@ -1142,7 +1178,12 @@ export const getDeletePetByIdQueryKey = ({
   version = 1,
   petId,
 }: DeletePetByIdPathParameters) => {
-  return ['DELETE', `/v${version}/pets/${petId}`] as const;
+  const queryKey = ['DELETE', `/v${version}/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof deletePetById>>,
+    Error
+  >;
 };
 
 export const getDeletePetByIdQueryOptions = <
@@ -1220,7 +1261,11 @@ export function useDeletePetById<
   }>,
   queryClient?: () => QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof deletePetById>>,
+    TError
+  >;
 };
 /** @summary Deletes a specific pet */
 export function useDeletePetById<
@@ -1253,7 +1298,11 @@ export function useDeletePetById<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof deletePetById>>,
+    TError
+  >;
 };
 /** @summary Deletes a specific pet */
 export function useDeletePetById<
@@ -1276,7 +1325,11 @@ export function useDeletePetById<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof deletePetById>>,
+    TError
+  >;
 };
 /** @summary Deletes a specific pet */
 export function useDeletePetById<
@@ -1299,7 +1352,11 @@ export function useDeletePetById<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof deletePetById>>,
+    TError
+  >;
 } {
   const queryOptions = () =>
     getDeletePetByIdQueryOptions(
@@ -1375,7 +1432,12 @@ export const healthCheck = async (
 export const getHealthCheckQueryKey = ({
   version = 1,
 }: HealthCheckPathParameters = {}) => {
-  return [`/v${version}/health`] as const;
+  const queryKey = [`/v${version}/health`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof healthCheck>>,
+    Error
+  >;
 };
 
 export const getHealthCheckQueryOptions = <
@@ -1449,7 +1511,7 @@ export function useHealthCheck<
   }>,
   queryClient?: () => QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheck>>, TError>;
 };
 /** @summary health check */
 export function useHealthCheck<
@@ -1482,7 +1544,7 @@ export function useHealthCheck<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheck>>, TError>;
 };
 /** @summary health check */
 export function useHealthCheck<
@@ -1505,7 +1567,7 @@ export function useHealthCheck<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheck>>, TError>;
 };
 /** @summary health check */
 export function useHealthCheck<
@@ -1528,7 +1590,7 @@ export function useHealthCheck<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof healthCheck>>, TError>;
 } {
   const queryOptions = () =>
     getHealthCheckQueryOptions(
@@ -1599,7 +1661,12 @@ export const getShowPetWithOwnerQueryKey = ({
   version = 1,
   petId,
 }: ShowPetWithOwnerPathParameters) => {
-  return [`/v${version}/pets/${petId}/owner`] as const;
+  const queryKey = [`/v${version}/pets/${petId}/owner`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    Error
+  >;
 };
 
 export const getShowPetWithOwnerQueryOptions = <
@@ -1678,7 +1745,11 @@ export function useShowPetWithOwner<
   }>,
   queryClient?: () => QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    TError
+  >;
 };
 /** @summary combinate nullable and $ref */
 export function useShowPetWithOwner<
@@ -1711,7 +1782,11 @@ export function useShowPetWithOwner<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    TError
+  >;
 };
 /** @summary combinate nullable and $ref */
 export function useShowPetWithOwner<
@@ -1734,7 +1809,11 @@ export function useShowPetWithOwner<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    TError
+  >;
 };
 /** @summary combinate nullable and $ref */
 export function useShowPetWithOwner<
@@ -1757,7 +1836,11 @@ export function useShowPetWithOwner<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof showPetWithOwner>>,
+    TError
+  >;
 } {
   const queryOptions = () =>
     getShowPetWithOwnerQueryOptions(

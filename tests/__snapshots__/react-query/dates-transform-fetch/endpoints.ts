@@ -206,7 +206,12 @@ const deserializeGetOrderDetailsResponse = (
 };
 
 export const getGetOrderDetailsQueryKey = (orderId: string) => {
-  return [`/orders/${orderId}`] as const;
+  const queryKey = [`/orders/${orderId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getOrderDetails>>,
+    unknown
+  >;
 };
 
 export const getGetOrderDetailsQueryOptions = <
@@ -244,7 +249,13 @@ export const getGetOrderDetailsQueryOptions = <
     Awaited<ReturnType<typeof getOrderDetails>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getOrderDetails>>,
+      TError
+    >;
+  };
 };
 
 export type GetOrderDetailsQueryResult = NonNullable<
@@ -277,7 +288,11 @@ export function useGetOrderDetails<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrderDetails>>,
+    TError
+  >;
 };
 export function useGetOrderDetails<
   TData = Awaited<ReturnType<typeof getOrderDetails>>,
@@ -304,7 +319,11 @@ export function useGetOrderDetails<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrderDetails>>,
+    TError
+  >;
 };
 export function useGetOrderDetails<
   TData = Awaited<ReturnType<typeof getOrderDetails>>,
@@ -323,7 +342,11 @@ export function useGetOrderDetails<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrderDetails>>,
+    TError
+  >;
 };
 export function useGetOrderDetails<
   TData = Awaited<ReturnType<typeof getOrderDetails>>,
@@ -342,14 +365,24 @@ export function useGetOrderDetails<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrderDetails>>,
+    TError
+  >;
 } {
   const queryOptions = getGetOrderDetailsQueryOptions(orderId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getOrderDetails>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -414,7 +447,12 @@ const deserializeGetPetProfileResponse = (data: Cat | Dog): Cat | Dog => {
 };
 
 export const getGetPetProfileQueryKey = (petId: string) => {
-  return [`/pets/${petId}`] as const;
+  const queryKey = [`/pets/${petId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getPetProfile>>,
+    unknown
+  >;
 };
 
 export const getGetPetProfileQueryOptions = <
@@ -447,7 +485,13 @@ export const getGetPetProfileQueryOptions = <
     Awaited<ReturnType<typeof getPetProfile>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPetProfile>>,
+      TError
+    >;
+  };
 };
 
 export type GetPetProfileQueryResult = NonNullable<
@@ -476,7 +520,11 @@ export function useGetPetProfile<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPetProfile>>,
+    TError
+  >;
 };
 export function useGetPetProfile<
   TData = Awaited<ReturnType<typeof getPetProfile>>,
@@ -499,7 +547,11 @@ export function useGetPetProfile<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPetProfile>>,
+    TError
+  >;
 };
 export function useGetPetProfile<
   TData = Awaited<ReturnType<typeof getPetProfile>>,
@@ -514,7 +566,11 @@ export function useGetPetProfile<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPetProfile>>,
+    TError
+  >;
 };
 export function useGetPetProfile<
   TData = Awaited<ReturnType<typeof getPetProfile>>,
@@ -529,14 +585,24 @@ export function useGetPetProfile<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getPetProfile>>,
+    TError
+  >;
 } {
   const queryOptions = getGetPetProfileQueryOptions(petId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getPetProfile>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -625,7 +691,12 @@ const deserializeGetAuditRecordResponse = (data: AuditRecord): AuditRecord => {
 };
 
 export const getGetAuditRecordQueryKey = (auditId: string) => {
-  return [`/audits/${auditId}`] as const;
+  const queryKey = [`/audits/${auditId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getAuditRecord>>,
+    unknown
+  >;
 };
 
 export const getGetAuditRecordQueryOptions = <
@@ -658,7 +729,13 @@ export const getGetAuditRecordQueryOptions = <
     Awaited<ReturnType<typeof getAuditRecord>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAuditRecord>>,
+      TError
+    >;
+  };
 };
 
 export type GetAuditRecordQueryResult = NonNullable<
@@ -687,7 +764,11 @@ export function useGetAuditRecord<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAuditRecord>>,
+    TError
+  >;
 };
 export function useGetAuditRecord<
   TData = Awaited<ReturnType<typeof getAuditRecord>>,
@@ -710,7 +791,11 @@ export function useGetAuditRecord<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAuditRecord>>,
+    TError
+  >;
 };
 export function useGetAuditRecord<
   TData = Awaited<ReturnType<typeof getAuditRecord>>,
@@ -725,7 +810,11 @@ export function useGetAuditRecord<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAuditRecord>>,
+    TError
+  >;
 };
 export function useGetAuditRecord<
   TData = Awaited<ReturnType<typeof getAuditRecord>>,
@@ -740,14 +829,24 @@ export function useGetAuditRecord<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getAuditRecord>>,
+    TError
+  >;
 } {
   const queryOptions = getGetAuditRecordQueryOptions(auditId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getAuditRecord>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -812,7 +911,12 @@ const deserializeListShelterPetsResponse = (data: Cat | Dog): Cat | Dog => {
 };
 
 export const getListShelterPetsQueryKey = (shelterId: string) => {
-  return [`/shelters/${shelterId}/pets`] as const;
+  const queryKey = [`/shelters/${shelterId}/pets`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listShelterPets>>,
+    unknown
+  >;
 };
 
 export const getListShelterPetsQueryOptions = <
@@ -850,7 +954,13 @@ export const getListShelterPetsQueryOptions = <
     Awaited<ReturnType<typeof listShelterPets>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listShelterPets>>,
+      TError
+    >;
+  };
 };
 
 export type ListShelterPetsQueryResult = NonNullable<
@@ -883,7 +993,11 @@ export function useListShelterPets<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listShelterPets>>,
+    TError
+  >;
 };
 export function useListShelterPets<
   TData = Awaited<ReturnType<typeof listShelterPets>>,
@@ -910,7 +1024,11 @@ export function useListShelterPets<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listShelterPets>>,
+    TError
+  >;
 };
 export function useListShelterPets<
   TData = Awaited<ReturnType<typeof listShelterPets>>,
@@ -929,7 +1047,11 @@ export function useListShelterPets<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listShelterPets>>,
+    TError
+  >;
 };
 export function useListShelterPets<
   TData = Awaited<ReturnType<typeof listShelterPets>>,
@@ -948,14 +1070,24 @@ export function useListShelterPets<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listShelterPets>>,
+    TError
+  >;
 } {
   const queryOptions = getListShelterPetsQueryOptions(shelterId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listShelterPets>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1009,7 +1141,12 @@ const deserializeGetShelterLastInspectionResponse = (
 };
 
 export const getGetShelterLastInspectionQueryKey = (shelterId: string) => {
-  return [`/shelters/${shelterId}/last-inspection`] as const;
+  const queryKey = [`/shelters/${shelterId}/last-inspection`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getShelterLastInspection>>,
+    unknown
+  >;
 };
 
 export const getGetShelterLastInspectionQueryOptions = <
@@ -1048,7 +1185,13 @@ export const getGetShelterLastInspectionQueryOptions = <
     Awaited<ReturnType<typeof getShelterLastInspection>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getShelterLastInspection>>,
+      TError
+    >;
+  };
 };
 
 export type GetShelterLastInspectionQueryResult = NonNullable<
@@ -1081,7 +1224,11 @@ export function useGetShelterLastInspection<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getShelterLastInspection>>,
+    TError
+  >;
 };
 export function useGetShelterLastInspection<
   TData = Awaited<ReturnType<typeof getShelterLastInspection>>,
@@ -1108,7 +1255,11 @@ export function useGetShelterLastInspection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getShelterLastInspection>>,
+    TError
+  >;
 };
 export function useGetShelterLastInspection<
   TData = Awaited<ReturnType<typeof getShelterLastInspection>>,
@@ -1127,7 +1278,11 @@ export function useGetShelterLastInspection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getShelterLastInspection>>,
+    TError
+  >;
 };
 export function useGetShelterLastInspection<
   TData = Awaited<ReturnType<typeof getShelterLastInspection>>,
@@ -1146,7 +1301,11 @@ export function useGetShelterLastInspection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getShelterLastInspection>>,
+    TError
+  >;
 } {
   const queryOptions = getGetShelterLastInspectionQueryOptions(
     shelterId,
@@ -1156,7 +1315,13 @@ export function useGetShelterLastInspection<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getShelterLastInspection>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1194,7 +1359,12 @@ export const listOrderNumbers = async (
 };
 
 export const getListOrderNumbersQueryKey = () => {
-  return [`/orders`] as const;
+  const queryKey = [`/orders`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listOrderNumbers>>,
+    unknown
+  >;
 };
 
 export const getListOrderNumbersQueryOptions = <
@@ -1218,7 +1388,13 @@ export const getListOrderNumbersQueryOptions = <
     Awaited<ReturnType<typeof listOrderNumbers>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listOrderNumbers>>,
+      TError
+    >;
+  };
 };
 
 export type ListOrderNumbersQueryResult = NonNullable<
@@ -1250,7 +1426,11 @@ export function useListOrderNumbers<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrderNumbers>>,
+    TError
+  >;
 };
 export function useListOrderNumbers<
   TData = Awaited<ReturnType<typeof listOrderNumbers>>,
@@ -1276,7 +1456,11 @@ export function useListOrderNumbers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrderNumbers>>,
+    TError
+  >;
 };
 export function useListOrderNumbers<
   TData = Awaited<ReturnType<typeof listOrderNumbers>>,
@@ -1294,7 +1478,11 @@ export function useListOrderNumbers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrderNumbers>>,
+    TError
+  >;
 };
 export function useListOrderNumbers<
   TData = Awaited<ReturnType<typeof listOrderNumbers>>,
@@ -1312,14 +1500,24 @@ export function useListOrderNumbers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listOrderNumbers>>,
+    TError
+  >;
 } {
   const queryOptions = getListOrderNumbersQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listOrderNumbers>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2397,7 +2595,12 @@ const deserializeGetFolderResponse = (data: Folder): Folder => {
 };
 
 export const getGetFolderQueryKey = (folderId: string) => {
-  return [`/folders/${folderId}`] as const;
+  const queryKey = [`/folders/${folderId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getFolder>>,
+    unknown
+  >;
 };
 
 export const getGetFolderQueryOptions = <
@@ -2427,7 +2630,7 @@ export const getGetFolderQueryOptions = <
     structuralSharing: $dateAwareStructuralSharing,
     ...queryOptions,
   } as UseQueryOptions<Awaited<ReturnType<typeof getFolder>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFolder>>, TError>;
   };
 };
 
@@ -2457,7 +2660,7 @@ export function useGetFolder<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFolder>>, TError>;
 };
 export function useGetFolder<
   TData = Awaited<ReturnType<typeof getFolder>>,
@@ -2480,7 +2683,7 @@ export function useGetFolder<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFolder>>, TError>;
 };
 export function useGetFolder<
   TData = Awaited<ReturnType<typeof getFolder>>,
@@ -2495,7 +2698,7 @@ export function useGetFolder<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFolder>>, TError>;
 };
 export function useGetFolder<
   TData = Awaited<ReturnType<typeof getFolder>>,
@@ -2510,14 +2713,16 @@ export function useGetFolder<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFolder>>, TError>;
 } {
   const queryOptions = getGetFolderQueryOptions(folderId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFolder>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

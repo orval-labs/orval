@@ -11,6 +11,7 @@ describe('solid-query getQueryReturnStatement (issue #3347)', () => {
     const statement = adapter.getQueryReturnStatement({
       hasQueryV5: true,
       hasQueryV5WithDataTagError: true,
+      queryKeyDataType: 'Awaited<ReturnType<typeof listPets>>',
       queryResultVarName: 'query',
       queryOptionsVarName: 'queryOptions',
     });

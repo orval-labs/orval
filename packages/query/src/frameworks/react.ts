@@ -39,10 +39,11 @@ export const createReactAdapter = ({
   getQueryReturnType({
     type,
     isInitialDataDefined,
+    queryKeyDataType,
   }: QueryReturnTypeContext): string {
     return ` ${
       isInitialDataDefined && !isSuspenseQuery(type) ? 'Defined' : ''
-    }Use${pascal(type)}Result<TData, TError> & { queryKey: ${hasQueryV5 ? `DataTag<QueryKey, TData${hasQueryV5WithDataTagError ? ', TError' : ''}>` : 'QueryKey'} }`;
+    }Use${pascal(type)}Result<TData, TError> & { queryKey: ${hasQueryV5 ? `DataTag<QueryKey, ${queryKeyDataType}${hasQueryV5WithDataTagError ? ', TError' : ''}>` : 'QueryKey'} }`;
   },
 
   getMutationReturnType({

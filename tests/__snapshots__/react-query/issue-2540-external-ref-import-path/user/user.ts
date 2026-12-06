@@ -81,7 +81,12 @@ export const getUser = async (
 };
 
 export const getGetUserQueryKey = (userId: string) => {
-  return [`/users/${userId}`] as const;
+  const queryKey = [`/users/${userId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getUser>>,
+    InternalServerError500
+  >;
 };
 
 export const getGetUserQueryOptions = <
@@ -110,7 +115,7 @@ export const getGetUserQueryOptions = <
     enabled: userId !== null && userId !== undefined,
     ...queryOptions,
   } as UseQueryOptions<Awaited<ReturnType<typeof getUser>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getUser>>, TError>;
   };
 };
 
@@ -141,7 +146,7 @@ export function useGetUser<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getUser>>, TError>;
 };
 /** @summary Get a user */
 export function useGetUser<
@@ -165,7 +170,7 @@ export function useGetUser<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getUser>>, TError>;
 };
 /** @summary Get a user */
 export function useGetUser<
@@ -181,7 +186,7 @@ export function useGetUser<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getUser>>, TError>;
 };
 /** @summary Get a user */
 export function useGetUser<
@@ -197,14 +202,16 @@ export function useGetUser<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getUser>>, TError>;
 } {
   const queryOptions = getGetUserQueryOptions(userId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getUser>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

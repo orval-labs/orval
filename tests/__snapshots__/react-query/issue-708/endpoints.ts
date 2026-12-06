@@ -83,11 +83,25 @@ export const getList = async (
 };
 
 export const getGetListInfiniteQueryKey = (params?: GetListParams) => {
-  return ['infinite', `/path_with_query`, ...(params ? [params] : [])] as const;
+  const queryKey = [
+    'infinite',
+    `/path_with_query`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<Awaited<ReturnType<typeof getList>>, GetListParams['page']>,
+    unknown
+  >;
 };
 
 export const getGetListQueryKey = (params?: GetListParams) => {
-  return [`/path_with_query`, ...(params ? [params] : [])] as const;
+  const queryKey = [`/path_with_query`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getList>>,
+    unknown
+  >;
 };
 
 export const getGetListInfiniteQueryOptions = <
@@ -133,7 +147,13 @@ export const getGetListInfiniteQueryOptions = <
     Awaited<ReturnType<typeof getList>>,
     QueryKey,
     GetListParams['page']
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<Awaited<ReturnType<typeof getList>>, GetListParams['page']>,
+      TError
+    >;
+  };
 };
 
 export type GetListInfiniteQueryResult = NonNullable<
@@ -173,7 +193,11 @@ export function useGetListInfinite<
   },
   queryClient?: QueryClient,
 ): DefinedUseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof getList>>, GetListParams['page']>,
+    TError
+  >;
 };
 export function useGetListInfinite<
   TData = InfiniteData<
@@ -207,7 +231,11 @@ export function useGetListInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof getList>>, GetListParams['page']>,
+    TError
+  >;
 };
 export function useGetListInfinite<
   TData = InfiniteData<
@@ -232,7 +260,11 @@ export function useGetListInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof getList>>, GetListParams['page']>,
+    TError
+  >;
 };
 export function useGetListInfinite<
   TData = InfiniteData<
@@ -257,7 +289,11 @@ export function useGetListInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<Awaited<ReturnType<typeof getList>>, GetListParams['page']>,
+    TError
+  >;
 } {
   const queryOptions = getGetListInfiniteQueryOptions(params, options);
 
@@ -265,7 +301,11 @@ export function useGetListInfinite<
     queryOptions,
     queryClient,
   ) as UseInfiniteQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<Awaited<ReturnType<typeof getList>>, GetListParams['page']>,
+      TError
+    >;
   };
 
   return withQueryKey(query, queryOptions.queryKey);
@@ -295,7 +335,9 @@ export const getGetListQueryOptions = <
     Awaited<ReturnType<typeof getList>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getList>>, TError>;
+  };
 };
 
 export type GetListQueryResult = NonNullable<
@@ -324,7 +366,7 @@ export function useGetList<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getList>>, TError>;
 };
 export function useGetList<
   TData = Awaited<ReturnType<typeof getList>>,
@@ -347,7 +389,7 @@ export function useGetList<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getList>>, TError>;
 };
 export function useGetList<
   TData = Awaited<ReturnType<typeof getList>>,
@@ -362,7 +404,7 @@ export function useGetList<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getList>>, TError>;
 };
 export function useGetList<
   TData = Awaited<ReturnType<typeof getList>>,
@@ -377,14 +419,16 @@ export function useGetList<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getList>>, TError>;
 } {
   const queryOptions = getGetListQueryOptions(params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getList>>, TError>;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

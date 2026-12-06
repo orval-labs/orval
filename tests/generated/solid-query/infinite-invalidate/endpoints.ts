@@ -89,18 +89,34 @@ export const getListHouseCatsInfiniteQueryKey = (
   houseId: number | undefined | null,
   params?: ListHouseCatsParams,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     `/house/${houseId}/cats`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listHouseCats>>,
+      ListHouseCatsParams['page']
+    >,
+    unknown
+  >;
 };
 
 export const getListHouseCatsQueryKey = (
   houseId: number | undefined | null,
   params?: ListHouseCatsParams,
 ) => {
-  return [`/house/${houseId}/cats`, ...(params ? [params] : [])] as const;
+  const queryKey = [
+    `/house/${houseId}/cats`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listHouseCats>>,
+    unknown
+  >;
 };
 
 export const getListHouseCatsInfiniteQueryOptions = <
@@ -215,7 +231,14 @@ export function useListHouseCatsInfinite<
   }>,
   queryClient?: () => QueryClient,
 ): DefinedUseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listHouseCats>>,
+      ListHouseCatsParams['page']
+    >,
+    TError
+  >;
 };
 /** @summary List all cats of a house */
 export function useListHouseCatsInfinite<
@@ -266,7 +289,14 @@ export function useListHouseCatsInfinite<
   }>,
   queryClient?: () => QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listHouseCats>>,
+      ListHouseCatsParams['page']
+    >,
+    TError
+  >;
 };
 /** @summary List all cats of a house */
 export function useListHouseCatsInfinite<
@@ -305,7 +335,14 @@ export function useListHouseCatsInfinite<
   }>,
   queryClient?: () => QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listHouseCats>>,
+      ListHouseCatsParams['page']
+    >,
+    TError
+  >;
 };
 /** @summary List all cats of a house */
 export function useListHouseCatsInfinite<
@@ -344,7 +381,14 @@ export function useListHouseCatsInfinite<
   }>,
   queryClient?: () => QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof listHouseCats>>,
+      ListHouseCatsParams['page']
+    >,
+    TError
+  >;
 } {
   const queryOptions = () =>
     getListHouseCatsInfiniteQueryOptions(
@@ -452,7 +496,11 @@ export function useListHouseCats<
   }>,
   queryClient?: () => QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listHouseCats>>,
+    TError
+  >;
 };
 /** @summary List all cats of a house */
 export function useListHouseCats<
@@ -486,7 +534,11 @@ export function useListHouseCats<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listHouseCats>>,
+    TError
+  >;
 };
 /** @summary List all cats of a house */
 export function useListHouseCats<
@@ -510,7 +562,11 @@ export function useListHouseCats<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listHouseCats>>,
+    TError
+  >;
 };
 /** @summary List all cats of a house */
 export function useListHouseCats<
@@ -534,7 +590,11 @@ export function useListHouseCats<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listHouseCats>>,
+    TError
+  >;
 } {
   const queryOptions = () =>
     getListHouseCatsQueryOptions(

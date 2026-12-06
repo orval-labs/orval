@@ -74,13 +74,31 @@ export const searchElements = (
 export const getSearchElementsInfiniteQueryKey = (
   elementFilter?: BodyType<ElementFilter>,
 ) => {
-  return ['infinite', 'POST', `/elements/search`, elementFilter] as const;
+  const queryKey = [
+    'infinite',
+    'POST',
+    `/elements/search`,
+    elementFilter,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchElements>>,
+      ElementFilter['offset']
+    >,
+    ErrorType<unknown>
+  >;
 };
 
 export const getSearchElementsQueryKey = (
   elementFilter?: BodyType<ElementFilter>,
 ) => {
-  return ['POST', `/elements/search`, elementFilter] as const;
+  const queryKey = ['POST', `/elements/search`, elementFilter] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof searchElements>>,
+    ErrorType<unknown>
+  >;
 };
 
 export const getSearchElementsInfiniteQueryOptions = <
@@ -126,7 +144,16 @@ export const getSearchElementsInfiniteQueryOptions = <
     Awaited<ReturnType<typeof searchElements>>,
     QueryKey,
     ElementFilter['offset']
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof searchElements>>,
+        ElementFilter['offset']
+      >,
+      TError
+    >;
+  };
 };
 
 export type SearchElementsInfiniteQueryResult = NonNullable<
@@ -165,7 +192,14 @@ export function useSearchElementsInfinite<
   },
   queryClient?: QueryClient,
 ): DefinedUseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchElements>>,
+      ElementFilter['offset']
+    >,
+    TError
+  >;
 };
 export function useSearchElementsInfinite<
   TData = InfiniteData<
@@ -198,7 +232,14 @@ export function useSearchElementsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchElements>>,
+      ElementFilter['offset']
+    >,
+    TError
+  >;
 };
 export function useSearchElementsInfinite<
   TData = InfiniteData<
@@ -222,7 +263,14 @@ export function useSearchElementsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchElements>>,
+      ElementFilter['offset']
+    >,
+    TError
+  >;
 };
 export function useSearchElementsInfinite<
   TData = InfiniteData<
@@ -246,7 +294,14 @@ export function useSearchElementsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchElements>>,
+      ElementFilter['offset']
+    >,
+    TError
+  >;
 } {
   const queryOptions = getSearchElementsInfiniteQueryOptions(
     elementFilter,
@@ -257,7 +312,14 @@ export function useSearchElementsInfinite<
     queryOptions,
     queryClient,
   ) as UseInfiniteQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof searchElements>>,
+        ElementFilter['offset']
+      >,
+      TError
+    >;
   };
 
   return withQueryKey(query, queryOptions.queryKey);
@@ -287,7 +349,13 @@ export const getSearchElementsQueryOptions = <
     Awaited<ReturnType<typeof searchElements>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof searchElements>>,
+      TError
+    >;
+  };
 };
 
 export type SearchElementsQueryResult = NonNullable<
@@ -315,7 +383,11 @@ export function useSearchElements<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof searchElements>>,
+    TError
+  >;
 };
 export function useSearchElements<
   TData = Awaited<ReturnType<typeof searchElements>>,
@@ -337,7 +409,11 @@ export function useSearchElements<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof searchElements>>,
+    TError
+  >;
 };
 export function useSearchElements<
   TData = Awaited<ReturnType<typeof searchElements>>,
@@ -351,7 +427,11 @@ export function useSearchElements<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof searchElements>>,
+    TError
+  >;
 };
 export function useSearchElements<
   TData = Awaited<ReturnType<typeof searchElements>>,
@@ -365,14 +445,24 @@ export function useSearchElements<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof searchElements>>,
+    TError
+  >;
 } {
   const queryOptions = getSearchElementsQueryOptions(elementFilter, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof searchElements>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -424,7 +514,16 @@ export const getSearchElementsSuspenseInfiniteQueryOptions = <
     Awaited<ReturnType<typeof searchElements>>,
     QueryKey,
     ElementFilter['offset']
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof searchElements>>,
+        ElementFilter['offset']
+      >,
+      TError
+    >;
+  };
 };
 
 export type SearchElementsSuspenseInfiniteQueryResult = NonNullable<
@@ -454,7 +553,14 @@ export function useSearchElementsSuspenseInfinite<
   },
   queryClient?: QueryClient,
 ): UseSuspenseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchElements>>,
+      ElementFilter['offset']
+    >,
+    TError
+  >;
 };
 export function useSearchElementsSuspenseInfinite<
   TData = InfiniteData<
@@ -478,7 +584,14 @@ export function useSearchElementsSuspenseInfinite<
   },
   queryClient?: QueryClient,
 ): UseSuspenseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchElements>>,
+      ElementFilter['offset']
+    >,
+    TError
+  >;
 };
 export function useSearchElementsSuspenseInfinite<
   TData = InfiniteData<
@@ -502,7 +615,14 @@ export function useSearchElementsSuspenseInfinite<
   },
   queryClient?: QueryClient,
 ): UseSuspenseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchElements>>,
+      ElementFilter['offset']
+    >,
+    TError
+  >;
 };
 export function useSearchElementsSuspenseInfinite<
   TData = InfiniteData<
@@ -526,7 +646,14 @@ export function useSearchElementsSuspenseInfinite<
   },
   queryClient?: QueryClient,
 ): UseSuspenseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchElements>>,
+      ElementFilter['offset']
+    >,
+    TError
+  >;
 } {
   const queryOptions = getSearchElementsSuspenseInfiniteQueryOptions(
     elementFilter,
@@ -537,7 +664,14 @@ export function useSearchElementsSuspenseInfinite<
     queryOptions,
     queryClient,
   ) as UseSuspenseInfiniteQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof searchElements>>,
+        ElementFilter['offset']
+      >,
+      TError
+    >;
   };
 
   return withQueryKey(query, queryOptions.queryKey);
@@ -561,12 +695,20 @@ export const getSearchGroupElementsInfiniteQueryKey = (
   groupId: string,
   elementFilter?: BodyType<ElementFilter>,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     'POST',
     `/groups/${groupId}/elements/search`,
     elementFilter,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchGroupElements>>,
+      ElementFilter['offset']
+    >,
+    ErrorType<unknown>
+  >;
 };
 
 export const getSearchGroupElementsInfiniteQueryOptions = <
@@ -620,7 +762,16 @@ export const getSearchGroupElementsInfiniteQueryOptions = <
     Awaited<ReturnType<typeof searchGroupElements>>,
     QueryKey,
     ElementFilter['offset']
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof searchGroupElements>>,
+        ElementFilter['offset']
+      >,
+      TError
+    >;
+  };
 };
 
 export type SearchGroupElementsInfiniteQueryResult = NonNullable<
@@ -660,7 +811,14 @@ export function useSearchGroupElementsInfinite<
   },
   queryClient?: QueryClient,
 ): DefinedUseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchGroupElements>>,
+      ElementFilter['offset']
+    >,
+    TError
+  >;
 };
 export function useSearchGroupElementsInfinite<
   TData = InfiniteData<
@@ -694,7 +852,14 @@ export function useSearchGroupElementsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchGroupElements>>,
+      ElementFilter['offset']
+    >,
+    TError
+  >;
 };
 export function useSearchGroupElementsInfinite<
   TData = InfiniteData<
@@ -719,7 +884,14 @@ export function useSearchGroupElementsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchGroupElements>>,
+      ElementFilter['offset']
+    >,
+    TError
+  >;
 };
 export function useSearchGroupElementsInfinite<
   TData = InfiniteData<
@@ -744,7 +916,14 @@ export function useSearchGroupElementsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchGroupElements>>,
+      ElementFilter['offset']
+    >,
+    TError
+  >;
 } {
   const queryOptions = getSearchGroupElementsInfiniteQueryOptions(
     groupId,
@@ -756,7 +935,14 @@ export function useSearchGroupElementsInfinite<
     queryOptions,
     queryClient,
   ) as UseInfiniteQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof searchGroupElements>>,
+        ElementFilter['offset']
+      >,
+      TError
+    >;
   };
 
   return withQueryKey(query, queryOptions.queryKey);
@@ -778,12 +964,20 @@ export const searchTaggedElements = (
 export const getSearchTaggedElementsInfiniteQueryKey = (
   searchTaggedElementsBody?: BodyType<SearchTaggedElementsBody>,
 ) => {
-  return [
+  const queryKey = [
     'infinite',
     'POST',
     `/elements/search-tagged`,
     searchTaggedElementsBody,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchTaggedElements>>,
+      SearchTaggedElementsBody['offset']
+    >,
+    ErrorType<unknown>
+  >;
 };
 
 export const getSearchTaggedElementsInfiniteQueryOptions = <
@@ -833,7 +1027,16 @@ export const getSearchTaggedElementsInfiniteQueryOptions = <
     Awaited<ReturnType<typeof searchTaggedElements>>,
     QueryKey,
     SearchTaggedElementsBody['offset']
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof searchTaggedElements>>,
+        SearchTaggedElementsBody['offset']
+      >,
+      TError
+    >;
+  };
 };
 
 export type SearchTaggedElementsInfiniteQueryResult = NonNullable<
@@ -872,7 +1075,14 @@ export function useSearchTaggedElementsInfinite<
   },
   queryClient?: QueryClient,
 ): DefinedUseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchTaggedElements>>,
+      SearchTaggedElementsBody['offset']
+    >,
+    TError
+  >;
 };
 export function useSearchTaggedElementsInfinite<
   TData = InfiniteData<
@@ -905,7 +1115,14 @@ export function useSearchTaggedElementsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchTaggedElements>>,
+      SearchTaggedElementsBody['offset']
+    >,
+    TError
+  >;
 };
 export function useSearchTaggedElementsInfinite<
   TData = InfiniteData<
@@ -929,7 +1146,14 @@ export function useSearchTaggedElementsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchTaggedElements>>,
+      SearchTaggedElementsBody['offset']
+    >,
+    TError
+  >;
 };
 export function useSearchTaggedElementsInfinite<
   TData = InfiniteData<
@@ -953,7 +1177,14 @@ export function useSearchTaggedElementsInfinite<
   },
   queryClient?: QueryClient,
 ): UseInfiniteQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    InfiniteData<
+      Awaited<ReturnType<typeof searchTaggedElements>>,
+      SearchTaggedElementsBody['offset']
+    >,
+    TError
+  >;
 } {
   const queryOptions = getSearchTaggedElementsInfiniteQueryOptions(
     searchTaggedElementsBody,
@@ -964,7 +1195,14 @@ export function useSearchTaggedElementsInfinite<
     queryOptions,
     queryClient,
   ) as UseInfiniteQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    queryKey: DataTag<
+      QueryKey,
+      InfiniteData<
+        Awaited<ReturnType<typeof searchTaggedElements>>,
+        SearchTaggedElementsBody['offset']
+      >,
+      TError
+    >;
   };
 
   return withQueryKey(query, queryOptions.queryKey);

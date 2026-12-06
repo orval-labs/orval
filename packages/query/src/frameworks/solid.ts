@@ -255,10 +255,11 @@ export const createSolidAdapter = ({
   getQueryReturnType({
     type,
     isInitialDataDefined,
+    queryKeyDataType,
   }: QueryReturnTypeContext): string {
     const prefix = hasSolidQueryUsePrefix ? 'Use' : 'Create';
     const queryKeyType = hasQueryV5
-      ? `DataTag<QueryKey, TData${hasQueryV5WithDataTagError ? ', TError' : ''}>`
+      ? `DataTag<QueryKey, ${queryKeyDataType}${hasQueryV5WithDataTagError ? ', TError' : ''}>`
       : 'QueryKey';
     const resultName = isInfiniteQuery(type)
       ? 'InfiniteQueryResult'
