@@ -77,15 +77,14 @@ async function printContentMapperOutput(
     );
 
     let content: string;
+    let configFailOnWarnings: boolean | undefined;
     try {
-      const {
-        workspace,
-        projectName,
-        options: normalizedOptions,
-      } = await loadProjectForSpec(specPath, {
+      const project = await loadProjectForSpec(specPath, {
         config: options.config,
         project: options.project?.[0],
       });
+      const { workspace, projectName, options: normalizedOptions } = project;
+      configFailOnWarnings = project.failOnWarnings;
       setProjectName(projectName);
       content = await generateContentMapperOutput(
         workspace,
@@ -98,9 +97,12 @@ async function printContentMapperOutput(
       process.exit(1);
     }
 
-    if (options.failOnWarnings && getWarningCount() > 0) {
+    if (
+      (options.failOnWarnings ?? configFailOnWarnings) &&
+      getWarningCount() > 0
+    ) {
       logger.error(
-        `Process exited with ${getWarningCount()} warning(s) due to --fail-on-warnings flag`,
+        `Process exited with ${getWarningCount()} warning(s) due to failOnWarnings`,
       );
       process.exit(1);
     }
@@ -216,6 +218,8 @@ cli
 
     await withReporter(consoleReporter, async () => {
       const check = options.outdated ? createGeneratedFileCheck() : undefined;
+      // The flag wins; the config file value is read in the config branch.
+      let failOnWarnings: boolean | undefined = options.failOnWarnings;
       const run = async () => {
         resetWarnings();
 
@@ -283,6 +287,7 @@ cli
               logLevel: options.logLevel ?? configFile.logLevel,
             }),
           );
+          failOnWarnings = options.failOnWarnings ?? configFile.failOnWarnings;
           logger.info(orvalMessage);
 
           const missingProjects = options.project?.filter(
@@ -337,9 +342,9 @@ cli
                   } catch (error) {
                     logger.error(error);
                   }
-                  if (options.failOnWarnings && getWarningCount() > 0) {
+                  if (failOnWarnings && getWarningCount() > 0) {
                     logger.error(
-                      `Process exited with ${getWarningCount()} warning(s) due to --fail-on-warnings flag`,
+                      `Process exited with ${getWarningCount()} warning(s) due to failOnWarnings`,
                     );
                     process.exit(1);
                   }
@@ -375,9 +380,9 @@ cli
         logger.info('All generated files are up to date');
       }
 
-      if (options.failOnWarnings && getWarningCount() > 0) {
+      if (failOnWarnings && getWarningCount() > 0) {
         logger.error(
-          `Process exited with ${getWarningCount()} warning(s) due to --fail-on-warnings flag`,
+          `Process exited with ${getWarningCount()} warning(s) due to failOnWarnings`,
         );
         process.exit(1);
       }

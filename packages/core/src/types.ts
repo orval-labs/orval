@@ -62,7 +62,14 @@ export interface Config {
    * Not a project name. CLI `--log-level`, `--verbose`, and `--quiet` override it.
    */
   logLevel?: LogLevel;
-  [projectName: string]: OptionsExport | LogLevel | undefined;
+  /**
+   * Fail generation when warnings are emitted, for every project in this file.
+   *
+   * Not a project name. The CLI `--fail-on-warnings` flag and the
+   * programmatic `failOnWarnings` option override it.
+   */
+  failOnWarnings?: boolean;
+  [projectName: string]: OptionsExport | LogLevel | boolean | undefined;
 }
 export type ConfigFn = () => Config | Promise<Config>;
 

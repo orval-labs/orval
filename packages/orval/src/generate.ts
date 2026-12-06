@@ -42,7 +42,9 @@ async function generateWithReporter(
 ) {
   const check = options?.outdated ? createGeneratedFileCheck() : undefined;
   const run = () => generateProjects(optionsExport, workspace, options);
-  const hasErrors = await (check ? withGeneratedFileCheck(check, run) : run());
+  const { hasErrors, failOnWarnings } = await (check
+    ? withGeneratedFileCheck(check, run)
+    : run());
 
   if (check) {
     // A failed project collected nothing, so an empty result proves nothing.
@@ -63,19 +65,22 @@ async function generateWithReporter(
     logger.info('All generated files are up to date');
   }
 
-  if (options?.failOnWarnings && getWarningCount() > 0) {
+  if (failOnWarnings && getWarningCount() > 0) {
     throw new Error(
       `Process failed with ${getWarningCount()} warning(s) due to failOnWarnings option`,
     );
   }
 }
 
-/** Resolves to whether any project failed. */
+/**
+ * Resolves to whether any project failed, and the effective
+ * `failOnWarnings` (the generate option, falling back to the config file).
+ */
 async function generateProjects(
   optionsExport: string | OptionsExport | undefined,
   workspace: string,
   options?: GlobalOptions,
-): Promise<boolean> {
+): Promise<{ hasErrors: boolean; failOnWarnings: boolean | undefined }> {
   resetWarnings();
 
   if (!optionsExport || isString(optionsExport)) {
@@ -84,6 +89,7 @@ async function generateProjects(
 
     setLogLevel(options?.logLevel ?? configFile.logLevel ?? 'info');
 
+    const failOnWarnings = options?.failOnWarnings ?? configFile.failOnWarnings;
     const configs = getConfigProjects(configFile);
 
     let hasErrors = false;
@@ -119,7 +125,7 @@ async function generateProjects(
             } catch (error) {
               logger.error(error);
             }
-            if (options.failOnWarnings && getWarningCount() > 0) {
+            if (failOnWarnings && getWarningCount() > 0) {
               throw new Error(
                 `Process failed with ${getWarningCount()} warning(s) due to failOnWarnings option`,
               );
@@ -135,7 +141,7 @@ async function generateProjects(
     if (hasErrors)
       logger.error('One or more project failed, see above for details');
 
-    return hasErrors;
+    return { hasErrors, failOnWarnings };
   }
 
   setLogLevel(options?.logLevel ?? 'info');
@@ -177,5 +183,5 @@ async function generateProjects(
     );
   }
 
-  return hasErrors;
+  return { hasErrors, failOnWarnings: options?.failOnWarnings };
 }

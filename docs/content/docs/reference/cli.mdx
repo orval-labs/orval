@@ -120,6 +120,20 @@ Exit with error code 1 when warnings are emitted during generation. Useful in CI
 orval --fail-on-warnings
 ```
 
+You can also set it at the top level of your config file, next to your projects. The flag overrides the config value:
+
+```ts title="orval.config.ts"
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  failOnWarnings: true,
+  petstore: {
+    input: './petstore.yaml',
+    output: './petstore.ts',
+  },
+});
+```
+
 ### --outdated
 
 Compare what Orval would generate with the files already on disk, without writing anything. Each file that needs regeneration is listed with its status, and the process exits with code 1 when any is found, so CI can catch a specification or configuration change that was not followed by a regeneration:

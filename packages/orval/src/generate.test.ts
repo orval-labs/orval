@@ -172,6 +172,53 @@ describe('generate - failOnWarnings', () => {
       generateQuiet({ input: 'spec.yaml', output: 'out.ts' }, '/workspace'),
     ).resolves.toBeUndefined();
   });
+
+  it('applies failOnWarnings from the config file and skips it as a project', async () => {
+    vi.mocked(findConfigFile).mockReturnValue('/workspace/orval.config.ts');
+    vi.mocked(loadConfigFile).mockResolvedValue({
+      failOnWarnings: true,
+      petstore: { input: 'spec.yaml', output: 'out.ts' },
+    });
+    vi.mocked(getWarningCount).mockReturnValue(2);
+
+    await expect(
+      generateQuiet('./orval.config.ts', '/workspace'),
+    ).rejects.toThrow(/warning/);
+    expect(normalizeOptions).toHaveBeenCalledTimes(1);
+    expect(normalizeOptions).toHaveBeenCalledWith(
+      { input: 'spec.yaml', output: 'out.ts' },
+      '/workspace',
+      undefined,
+    );
+  });
+
+  it('does not throw when failOnWarnings is enabled in the config file but no warnings', async () => {
+    vi.mocked(findConfigFile).mockReturnValue('/workspace/orval.config.ts');
+    vi.mocked(loadConfigFile).mockResolvedValue({
+      failOnWarnings: true,
+      petstore: { input: 'spec.yaml', output: 'out.ts' },
+    });
+    vi.mocked(getWarningCount).mockReturnValue(0);
+
+    await expect(
+      generateQuiet('./orval.config.ts', '/workspace'),
+    ).resolves.toBeUndefined();
+  });
+
+  it('lets the generate failOnWarnings override the config file', async () => {
+    vi.mocked(findConfigFile).mockReturnValue('/workspace/orval.config.ts');
+    vi.mocked(loadConfigFile).mockResolvedValue({
+      failOnWarnings: true,
+      petstore: { input: 'spec.yaml', output: 'out.ts' },
+    });
+    vi.mocked(getWarningCount).mockReturnValue(2);
+
+    await expect(
+      generateQuiet('./orval.config.ts', '/workspace', {
+        failOnWarnings: false,
+      }),
+    ).resolves.toBeUndefined();
+  });
 });
 
 describe('generate - outdated', () => {

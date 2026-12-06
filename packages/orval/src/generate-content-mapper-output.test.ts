@@ -327,6 +327,20 @@ describe('loadProjectForSpec', () => {
     ).rejects.toThrow(/No project in .* has .*pets\.json as its input/);
   });
 
+  it('returns the config file failOnWarnings setting', async () => {
+    await writeConfig({
+      failOnWarnings: true,
+      pets: { input: './specs/pets.json', output: './pets.ts' },
+    });
+
+    const project = await loadProjectForSpec(
+      path.join(workspace, 'specs/pets.json'),
+      { config: configFile },
+    );
+
+    expect(project.failOnWarnings).toBe(true);
+  });
+
   it('feeds generateContentMapperOutput', async () => {
     await writeConfig({
       pets: { input: './specs/pets.json', output: './pets.ts' },
