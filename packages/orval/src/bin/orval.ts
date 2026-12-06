@@ -77,15 +77,14 @@ async function printContentMapperOutput(
     );
 
     let content: string;
+    let configFailOnWarnings: boolean | undefined;
     try {
-      const {
-        workspace,
-        projectName,
-        options: normalizedOptions,
-      } = await loadProjectForSpec(specPath, {
+      const project = await loadProjectForSpec(specPath, {
         config: options.config,
         project: options.project?.[0],
       });
+      const { workspace, projectName, options: normalizedOptions } = project;
+      configFailOnWarnings = project.failOnWarnings;
       setProjectName(projectName);
       content = await generateContentMapperOutput(
         workspace,
@@ -98,9 +97,12 @@ async function printContentMapperOutput(
       process.exit(1);
     }
 
-    if (options.failOnWarnings && getWarningCount() > 0) {
+    if (
+      (options.failOnWarnings ?? configFailOnWarnings) &&
+      getWarningCount() > 0
+    ) {
       logger.error(
-        `Process exited with ${getWarningCount()} warning(s) due to --fail-on-warnings flag`,
+        `Process exited with ${getWarningCount()} warning(s) due to failOnWarnings`,
       );
       process.exit(1);
     }
