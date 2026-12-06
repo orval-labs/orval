@@ -828,7 +828,10 @@ export function generateAxiosOptions({
     }
 
     if (headers && isAngular) {
-      value += `\n        headers: {...${getAngularHeadersExpression('headers ?? {}')}, ...options?.headers},`;
+      const headersExpression = getAngularHeadersExpression('headers ?? {}');
+      value += `\n        headers: options?.headers instanceof HttpHeaders
+          ? Object.entries(${headersExpression}).reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options.headers)
+          : {...${headersExpression}, ...options?.headers},`;
     } else if (mergesHeaders) {
       // Not `isObject`: an `AxiosHeaders` instance has its own toStringTag.
       const staticHeaderNames =
