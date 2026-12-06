@@ -1816,21 +1816,25 @@ describe('Angular header parameters', () => {
       }
     }
     const headers = { 'X-Tenant-Id': 42, 'X-Trace': 'param' };
-    const run = (options: unknown) =>
-      runInNewContext(headersExpression!, { headers, options, HttpHeaders });
+    const run = (options: unknown): unknown =>
+      runInNewContext(headersExpression ?? '', {
+        headers,
+        options,
+        HttpHeaders,
+      });
 
     expect(run({ headers: { 'X-Trace': 'option' } })).toEqual({
       'X-Tenant-Id': '42',
       'X-Trace': 'option',
     });
-    expect(
-      run({
-        headers: new HttpHeaders({
-          Authorization: 'Bearer x',
-          'X-Trace': 'option',
-        }),
-      }).entries,
-    ).toEqual({
+    const merged = run({
+      headers: new HttpHeaders({
+        Authorization: 'Bearer x',
+        'X-Trace': 'option',
+      }),
+    });
+    expect(merged).toBeInstanceOf(HttpHeaders);
+    expect((merged as HttpHeaders).entries).toEqual({
       Authorization: 'Bearer x',
       'X-Trace': 'option',
       'X-Tenant-Id': '42',
