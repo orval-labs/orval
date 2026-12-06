@@ -4,7 +4,7 @@ import {
   getListPetsInfiniteQueryOptions,
   getListPetsQueryOptions,
   getListPetsSuspenseQueryOptions,
-  listPets,
+  type listPets,
   useListPets,
   useListPetsSuspense,
 } from './api/endpoints/petstoreFromFileSpecWithTransformer';
@@ -40,6 +40,7 @@ export function useSuspenseOptionsTypeRegression() {
     query: { select: (pets) => pets.map((pet) => pet.name) },
   });
   const key: DataTag<QueryKey, Pets, CustomError> = options.queryKey;
+  new QueryClient().setQueryData(key, []);
   const single = useSuspenseQuery(options);
   const [multiple] = useSuspenseQueries({ queries: [options] });
   useSuspenseQueries({ queries: [getListPetsSuspenseQueryOptions()] });
