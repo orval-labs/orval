@@ -48,6 +48,65 @@ const context: ContextSpec = createTestContextSpec({
 });
 
 describe('getResponse', () => {
+  describe('no-content response schemas', () => {
+    it.each<OpenApiSchemaObject>([{ not: {} }, false])(
+      'treats %j as an absent payload only for bodyless status codes',
+      (schema) => {
+        const response = {
+          description: 'No payload',
+          content: { 'application/json': { schema } },
+        };
+        const result = getResponse({
+          responses: {
+            200: response,
+            204: response,
+            205: response,
+            304: response,
+          },
+          operationName: 'updateItem',
+          context,
+        });
+
+        expect(result.types.success).toMatchObject([
+          { key: '200', value: 'never', contentType: 'application/json' },
+          { key: '204', value: 'void' },
+          { key: '205', value: 'void' },
+        ]);
+        expect(result.types.errors).toMatchObject([
+          { key: '304', value: 'void' },
+        ]);
+      },
+    );
+
+    it('resolves a no-content response referencing an impossible schema', () => {
+      const result = getResponse({
+        responses: { 204: { $ref: '#/components/responses/NoContent' } },
+        operationName: 'updateItem',
+        context: createTestContextSpec({
+          target: 'spec',
+          spec: {
+            components: {
+              schemas: { NoPayload: { not: {} } },
+              responses: {
+                NoContent: {
+                  description: 'No content',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/NoPayload' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        }),
+      });
+
+      expect(result.definition.success).toBe('void');
+      expect(result.imports).toEqual([]);
+    });
+  });
+
   describe('primitive response schemas', () => {
     const jsonResponse = (schema: OpenApiSchemaObject) => ({
       description: 'Scalar response',
