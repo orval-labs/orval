@@ -24,6 +24,8 @@ export interface ProjectForSpec {
   workspace: string;
   projectName: string;
   options: NormalizedOptions;
+  /** The config file level `failOnWarnings` setting, when set. */
+  failOnWarnings?: boolean;
 }
 
 /**
@@ -42,9 +44,10 @@ export async function loadProjectForSpec(
   const workspace = path.dirname(configFilePath);
   const specFile = path.resolve(specPath);
 
-  const projects = getConfigProjects(
-    await loadConfigFile(configFilePath),
-  ).filter(([name]) => project === undefined || name === project);
+  const configFile = await loadConfigFile(configFilePath);
+  const projects = getConfigProjects(configFile).filter(
+    ([name]) => project === undefined || name === project,
+  );
   if (project !== undefined && projects.length === 0) {
     throw new Error(`Project not found in ${configFilePath}: ${project}`);
   }
@@ -73,7 +76,12 @@ export async function loadProjectForSpec(
     // one that exists, so only that one counts as the input.
     const normalizedOptions = await normalizeOptions(options, workspace);
     if (normalizedOptions.input.target === specFile) {
-      matches.push({ workspace, projectName, options: normalizedOptions });
+      matches.push({
+        workspace,
+        projectName,
+        options: normalizedOptions,
+        failOnWarnings: configFile.failOnWarnings,
+      });
     }
   }
 
