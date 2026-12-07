@@ -1527,15 +1527,15 @@ export const getFetchResponseValidationImports = (
   // the element that becomes a value import and contributes the `Output` alias
   // — `Item[]` is not an import name at all (#4106).
   const isNamedSchema = hasSchemaImport(response.imports, responseType);
-  const schemaImportName = isNamedSchema
-    ? responseType
+  const schemaImportNames = isNamedSchema
+    ? [responseType]
     : getArrayResponseSchema(
         response.imports,
         responseType,
         undefined,
         context.output,
-      )?.elementName;
-  if (schemaImportName === undefined) return undefined;
+      )?.elementNames;
+  if (schemaImportNames === undefined) return undefined;
 
   const errorSchemaNames = new Set(
     getValidatedErrorResponses(
@@ -1550,7 +1550,7 @@ export const getFetchResponseValidationImports = (
   return {
     imports: rewriteImportsForResponseValidation(
       response.imports,
-      schemaImportName,
+      schemaImportNames,
       { includeOutputType },
     )
       .map((imp) =>
@@ -1558,7 +1558,9 @@ export const getFetchResponseValidationImports = (
       )
       .concat(
         [...errorSchemaNames]
-          .filter((name) => !(includeOutputType && name === schemaImportName))
+          .filter(
+            (name) => !(includeOutputType && schemaImportNames.includes(name)),
+          )
           .map((name) => ({
             name: getSchemaOutputTypeRef(name),
             zodBaseName: name,

@@ -480,21 +480,24 @@ export const getSchemaOutputTypeRef = (typeName: string): string =>
  */
 export const rewriteImportsForResponseValidation = (
   imports: readonly GeneratorImport[],
-  responseType: string,
+  responseType: string | readonly string[],
   { includeOutputType = true }: { includeOutputType?: boolean } = {},
-): GeneratorImport[] => [
-  ...imports.map((imp) =>
-    imp.name === responseType ? { ...imp, values: true } : imp,
-  ),
-  ...(includeOutputType
-    ? [
-        {
-          name: getSchemaOutputTypeRef(responseType),
-          zodBaseName: responseType,
-        },
-      ]
-    : []),
-];
+): GeneratorImport[] => {
+  // A union array response is validated through each of its member schemas.
+  const names: readonly string[] =
+    typeof responseType === 'string' ? [responseType] : responseType;
+  return [
+    ...imports.map((imp) =>
+      names.includes(imp.name) ? { ...imp, values: true } : imp,
+    ),
+    ...(includeOutputType
+      ? names.map((name) => ({
+          name: getSchemaOutputTypeRef(name),
+          zodBaseName: name,
+        }))
+      : []),
+  ];
+};
 
 /**
  * How a validated array response is composed from its element schema.
@@ -507,11 +510,17 @@ export const rewriteImportsForResponseValidation = (
  * the array wrapper is composed at the use site.
  */
 export interface ArrayResponseSchema {
-  /** Element schema name, e.g. `Item` — the import to promote to a value. */
-  elementName: string;
-  /** Expression to call `.parse` on, e.g. `zod.array(Item)`. */
+  /**
+   * Element schema names, e.g. `['Item']` — the imports to promote to values.
+   * An array of a `oneOf`/`anyOf` of named schemas has one name per member.
+   */
+  elementNames: string[];
+  /**
+   * Expression to call `.parse` on, e.g. `zod.array(Item)` or
+   * `zod.array(zod.union([Cat, Dog]))`.
+   */
   schemaRef: string;
-  /** Declared type of the parsed value, e.g. `ItemOutput[]`. */
+  /** Declared type of the parsed value, e.g. `ItemOutput[]` or `(CatOutput | DogOutput)[]`. */
   outputTypeRef: string;
 }
 
@@ -524,6 +533,32 @@ interface SchemaOutput extends Pick<NormalizedOutputOptions, 'schemas'> {
 // A lowercase alias for Effect's `Schema`: a component's schema is imported by
 // its own name, and a component is never named in lowercase.
 const EFFECT_NAMESPACE = 'effectSchema';
+
+// How generated code reaches each library's union constructor. Effect 3 takes
+// the members as arguments; Effect 4 takes them as an array, like Zod and Valibot.
+const composeUnion = (
+  members: readonly string[],
+  library: SchemaLibrary,
+  output?: SchemaOutput,
+): string => {
+  const list = members.join(', ');
+  switch (library) {
+    case 'valibot': {
+      return `valibot.union([${list}])`;
+    }
+    case 'effect': {
+      return resolveIsEffectV4(
+        output?.override?.effect.version,
+        output?.packageJson,
+      )
+        ? `${EFFECT_NAMESPACE}.Union([${list}])`
+        : `${EFFECT_NAMESPACE}.Union(${list})`;
+    }
+    default: {
+      return `zod.union([${list}])`;
+    }
+  }
+};
 
 // How generated code reaches each library's array constructor.
 const ARRAY_CONSTRUCTORS: Record<SchemaLibrary, string> = {
@@ -564,6 +599,17 @@ const composeEffectArray = (
 /** A definition that is exactly one `[]` level over a bare identifier. */
 const ARRAY_DEFINITION_PATTERN = /^([A-Za-z_$][\w$]*)\[]$/;
 
+/** One `[]` level over a parenthesized union of bare identifiers (`(Cat | Dog)[]`). */
+const UNION_ARRAY_DEFINITION_PATTERN =
+  /^\(([A-Za-z_$][\w$]*(?: \| [A-Za-z_$][\w$]*)+)\)\[]$/;
+
+/** The element names of an array definition, or `undefined` when it has none. */
+const getArrayElementNames = (definition: string): string[] | undefined => {
+  const elementName = ARRAY_DEFINITION_PATTERN.exec(definition)?.[1];
+  if (elementName !== undefined) return [elementName];
+  return UNION_ARRAY_DEFINITION_PATTERN.exec(definition)?.[1].split(' | ');
+};
+
 /**
  * Resolves the array-response shape described by {@link ArrayResponseSchema},
  * or `undefined` when the definition is not a validatable array.
@@ -586,20 +632,34 @@ export const getArrayResponseSchema = (
 ): ArrayResponseSchema | undefined => {
   if (definition === undefined) return undefined;
 
-  const elementName = ARRAY_DEFINITION_PATTERN.exec(definition)?.[1];
-  if (elementName === undefined || isPrimitiveResponseType(elementName)) {
+  const elementNames = getArrayElementNames(definition);
+  // Every element needs a generated schema: a primitive member (`Item | string`)
+  // has none, so the whole array keeps its current unvalidated output.
+  if (
+    elementNames === undefined ||
+    elementNames.some(
+      (name) =>
+        isPrimitiveResponseType(name) ||
+        !imports.some((imp) => imp.name === name),
+    )
+  ) {
     return undefined;
   }
-  if (!imports.some((imp) => imp.name === elementName)) return undefined;
 
   const library = (output && getSchemaLibrary(output)) ?? 'zod';
-  const item = toValueRef(elementName);
+  const members = elementNames.map((name) => toValueRef(name));
+  const item =
+    members.length === 1 ? members[0] : composeUnion(members, library, output);
+  const outputTypes = elementNames.map((name) => getSchemaOutputTypeRef(name));
   return {
-    elementName,
+    elementNames,
     schemaRef:
       composeEffectArray(item, output) ??
       `${ARRAY_CONSTRUCTORS[library]}(${item})`,
-    outputTypeRef: `${getSchemaOutputTypeRef(elementName)}[]`,
+    outputTypeRef:
+      outputTypes.length === 1
+        ? `${outputTypes[0]}[]`
+        : `(${outputTypes.join(' | ')})[]`,
   };
 };
 

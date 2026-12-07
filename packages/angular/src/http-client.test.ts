@@ -2415,6 +2415,48 @@ describe('angular HttpClient generator', () => {
         expect(impl).not.toContain('zod.array(');
       });
 
+      it('routes the Output alias of each union element to its schema file', async () => {
+        const output = zodArrayOutput();
+        const verbOption = createVerbOption({
+          operationId: 'listPets',
+          operationName: 'listPets',
+          typeName: 'listPets',
+          response: baseResponse({
+            imports: [{ name: 'Cat' }, { name: 'Dog' }],
+            definition: { success: '(Cat | Dog)[]', errors: 'Error' },
+          }),
+          override: {
+            ...createVerbOption().override,
+            angular: {
+              ...angularOverride('httpClient', false),
+              runtimeValidation: { enabled: true, strategy: 'throw' },
+            },
+          } as GeneratorVerbOptions['override'],
+        });
+
+        const { imports } = await generateAngular(
+          verbOption,
+          {
+            route: '/api/pets',
+            pathRoute: '/pets',
+            override: output.override,
+            context: createContextSpec(output),
+            output: output.target,
+          },
+          'angular',
+          output,
+        );
+
+        expect(imports).toContainEqual({
+          name: 'CatOutput',
+          zodBaseName: 'Cat',
+        });
+        expect(imports).toContainEqual({
+          name: 'DogOutput',
+          zodBaseName: 'Dog',
+        });
+      });
+
       // Review follow-up: with a second success content type the aggregate
       // definition is `Pet[] | string`, which matches neither schema check, so
       // `shouldValidateResponse` is false and the multi-content JSON fallback
