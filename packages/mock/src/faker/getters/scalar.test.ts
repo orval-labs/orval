@@ -602,6 +602,31 @@ describe('getMockScalar (nested arrays handling)', () => {
   });
 });
 
+describe('getMockScalar (tuple minimum length)', () => {
+  it.each([
+    [1, '["header"]'],
+    [3, '["header", true, true]'],
+  ])('generates enough items for minItems: %i', (minItems, expected) => {
+    const result = getScalar({
+      item: {
+        type: 'array',
+        name: 'tuple',
+        prefixItems: [{ type: 'string', const: 'header' }],
+        items: { type: 'boolean', const: true },
+        minItems,
+      },
+      imports: [],
+      operationId: 'test',
+      tags: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+      context: scalarContext(),
+    });
+
+    expect(result.value).toBe(expected);
+  });
+});
+
 describe('getMockScalar (undefined filtering)', () => {
   const baseArg = {
     imports: [],

@@ -439,22 +439,19 @@ export function getMockScalar({
 
     case 'array': {
       // OpenAPI 3.1 tuples carry their positional element schemas in
-      // `prefixItems` (not `items`). Mock each fixed position so the emitted
-      // literal is assignable to the generated `[T0, T1, ...]` tuple type.
-      // Emitting only the fixed positions stays type-safe even when `items`
-      // also defines a rest element, because the generated type is
-      // `[...prefix, ...Additional[]]` and the rest permits zero elements.
+      // `prefixItems`. Generate enough `items` to meet `minItems` when the
+      // prefix alone is too short.
       const prefixItems = item.prefixItems as MockSchema[] | undefined;
       if (prefixItems && prefixItems.length > 0) {
         const tupleImports: GeneratorImport[] = [];
-        const tupleValues = prefixItems.map((prefixItem, index) => {
+        const resolveTupleItem = (tupleItem: MockSchema, position: string) => {
           const { value: elementValue, imports: elementImports } =
             resolveMockValue({
               schema: {
-                ...prefixItem,
+                ...tupleItem,
                 name: item.name,
                 parentName: item.parentName,
-                path: item.path ? `${item.path}.[${index}]` : `#.[${index}]`,
+                path: `${item.path || '#'}.${position}`,
               },
               mockOptions,
               operationId,
@@ -467,9 +464,22 @@ export function getMockScalar({
             });
           tupleImports.push(...elementImports);
           return elementValue;
-        });
+        };
+        const tupleValues = prefixItems.map((prefixItem, index) =>
+          resolveTupleItem(prefixItem, `[${index}]`),
+        );
+        const minItems = safeNumericConstraint(item.minItems, 'minItems') ?? 0;
+        const restLength = minItems - prefixItems.length;
+        // Keep each rest item in the tuple literal so TypeScript contextually
+        // types literal properties (such as a const discriminator).
+        const restValues =
+          restLength > 0 && item.items && typeof item.items === 'object'
+            ? `, ${resolveTupleItem(item.items as MockSchema, '[]')}`.repeat(
+                restLength,
+              )
+            : '';
         return {
-          value: `[${tupleValues.join(', ')}]`,
+          value: `[${tupleValues.join(', ')}${restValues}]`,
           imports: tupleImports,
           name: item.name,
         };
