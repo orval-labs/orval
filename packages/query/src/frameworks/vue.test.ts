@@ -55,6 +55,30 @@ describe('vue-query reactive parameters', () => {
         vueAdapter(5).transformProps(withDefault)[0].implementation,
       ).toMatch(/^version: MaybeRefOrGetter<number>\s*=\s*1$/);
     });
+
+    it.each([
+      [4, 'MaybeRef'],
+      [5, 'MaybeRefOrGetter'],
+    ] as const)(
+      'preserves colons and equals signs in path defaults on v%i',
+      (version, wrapper) => {
+        const defaultValue = '2026-12-07T12:30:00Z=published';
+        const pathParam: GetterProps = [
+          {
+            name: 'cursor',
+            definition: 'cursor?: string',
+            implementation: `cursor: string = '${defaultValue}'`,
+            default: defaultValue,
+            required: true,
+            type: GetterPropType.PARAM,
+          },
+        ];
+
+        expect(
+          vueAdapter(version).transformProps(pathParam)[0].implementation,
+        ).toBe(`cursor: ${wrapper}<string> = '${defaultValue}'`);
+      },
+    );
   });
 
   describe('getRequestUnrefStatements resolves the param', () => {
