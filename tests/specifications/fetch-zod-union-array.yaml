@@ -1,0 +1,49 @@
+openapi: 3.0.3
+info:
+  title: Fetch zod union array responses
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      responses:
+        '200':
+          description: Inline array of a oneOf of components — validated via the union of the member schemas.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  oneOf:
+                    - $ref: '#/components/schemas/Cat'
+                    - $ref: '#/components/schemas/Dog'
+  /pets-or-names:
+    get:
+      operationId: listPetsOrNames
+      responses:
+        '200':
+          description: Control — a primitive member has no schema to compose from.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  oneOf:
+                    - $ref: '#/components/schemas/Cat'
+                    - type: string
+components:
+  schemas:
+    Cat:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [cat]
+    Dog:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [dog]

@@ -74,6 +74,66 @@ describe('schema library helpers', () => {
     );
   });
 
+  describe('union array', () => {
+    const imports = [{ name: 'Cat' }, { name: 'Dog' }];
+    const effect = (version: 3 | 4) => ({
+      ...output('effect'),
+      override: { effect: { version } },
+    });
+
+    it('composes the union of its member schemas', () => {
+      expect(getArrayResponseSchema(imports, '(Cat | Dog)[]')).toEqual({
+        elementNames: ['Cat', 'Dog'],
+        schemaRef: 'zod.array(zod.union([Cat, Dog]))',
+        outputTypeRef: '(CatOutput | DogOutput)[]',
+      });
+      expect(
+        getArrayResponseSchema(
+          imports,
+          '(Cat | Dog)[]',
+          undefined,
+          output('valibot'),
+        )?.schemaRef,
+      ).toBe('valibot.array(valibot.union([Cat, Dog]))');
+    });
+
+    it('passes the members of an Effect union the way its major takes them', () => {
+      expect(
+        getArrayResponseSchema(imports, '(Cat | Dog)[]', undefined, effect(3))
+          ?.schemaRef,
+      ).toBe(
+        'effectSchema.standardSchemaV1(effectSchema.mutable(effectSchema.Array(effectSchema.Union(Cat, Dog))))',
+      );
+      expect(
+        getArrayResponseSchema(imports, '(Cat | Dog)[]', undefined, effect(4))
+          ?.schemaRef,
+      ).toBe(
+        'effectSchema.toStandardSchemaV1(effectSchema.mutable(effectSchema.Array(effectSchema.Union([Cat, Dog]))))',
+      );
+    });
+
+    it('maps each member to its value binding', () => {
+      expect(
+        getArrayResponseSchema(
+          [{ name: 'Error' }, { name: 'Dog' }],
+          '(Error | Dog)[]',
+          getSchemaValueRef,
+        )?.schemaRef,
+      ).toBe('zod.array(zod.union([ErrorSchema, Dog]))');
+    });
+
+    it('leaves a union with a member that has no schema unvalidated', () => {
+      expect(
+        getArrayResponseSchema(imports, '(Cat | string)[]'),
+      ).toBeUndefined();
+      expect(getArrayResponseSchema(imports, '(Cat | Bird)[]')).toBeUndefined();
+      expect(
+        getArrayResponseSchema(imports, '(Cat | Dog)[][]'),
+      ).toBeUndefined();
+      expect(getArrayResponseSchema(imports, 'Cat | Dog')).toBeUndefined();
+    });
+  });
+
   describe('effect array', () => {
     const imports = [{ name: 'Item' }];
     const schemaRef = (
@@ -521,6 +581,21 @@ describe('rewriteImportsForResponseValidation', () => {
     ).toEqual([
       { name: 'Pets', schemaName: 'Pets', values: true },
       { name: 'Error', schemaName: 'Error' },
+    ]);
+  });
+
+  it('flips every member of a union array and appends each Output alias', () => {
+    expect(
+      rewriteImportsForResponseValidation(
+        [...imports, { name: 'Cat' }],
+        ['Pets', 'Cat'],
+      ),
+    ).toEqual([
+      { name: 'Pets', schemaName: 'Pets', values: true },
+      { name: 'Error', schemaName: 'Error' },
+      { name: 'Cat', values: true },
+      { name: 'PetsOutput', zodBaseName: 'Pets' },
+      { name: 'CatOutput', zodBaseName: 'Cat' },
     ]);
   });
 

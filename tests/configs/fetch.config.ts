@@ -867,6 +867,27 @@ export default defineConfig({
       target: '../specifications/fetch-zod-inline-array.yaml',
     },
   },
+  // #4707: an inline array of a `oneOf` of components validates through the union.
+  zodUnionArrayValidation: {
+    output: {
+      target: '../generated/fetch/zod-union-array/endpoints.ts',
+      schemas: {
+        path: '../generated/fetch/zod-union-array/model',
+        type: 'zod',
+      },
+      client: 'fetch',
+      override: {
+        fetch: {
+          runtimeValidation: true,
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/fetch-zod-union-array.yaml',
+    },
+  },
   // Same spec with validation off — pins that the array path is untouched then.
   zodInlineArrayValidationDisabled: {
     output: {

@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vite-plus/test';
 import * as zod from 'zod';
 
 import { Item } from './generated/fetch/zod-inline-array/model/item.zod';
+import { Cat } from './generated/fetch/zod-union-array/model/cat.zod';
+import { Dog } from './generated/fetch/zod-union-array/model/dog.zod';
 
 /**
  * #4106: an inline `type: array` response resolves to the definition `Item[]`,
@@ -61,6 +63,42 @@ describe('fetch inline array responses are validated (#4106)', () => {
     expect(() => schema.parse([{ id: 'not-a-number' }])).toThrow(zod.ZodError);
     expect(schema.parse([{ id: 1, name: 'a' }])).toEqual([
       { id: 1, name: 'a' },
+    ]);
+  });
+});
+
+/**
+ * #4707: an inline array of a `oneOf` of components resolves to the definition
+ * `(Cat | Dog)[]`, which the single-name array check never matched, so the
+ * response was neither validated nor typed with the schemas' output types.
+ */
+describe('fetch inline union array responses are validated (#4707)', () => {
+  const endpoints = readGenerated('zod-union-array');
+
+  it('parses the response through the union of the member schemas', () => {
+    expect(endpoints).toContain(
+      'zod.array(zod.union([Cat, Dog])).parse(parsedBody)',
+    );
+  });
+
+  it('imports every member schema as a value and declares their output types', () => {
+    expect(endpoints).toMatch(
+      /import \{[^}]*\bCat\b[^}]*\bDog\b[^}]*\} from '\.\/model'/,
+    );
+    expect(endpoints).toContain('data: (CatOutput | DogOutput)[];');
+  });
+
+  it('leaves a union with a primitive member alone', () => {
+    expect(endpoints).toContain('data: (Cat | string)[];');
+  });
+
+  it('raises a ZodError for an element that matches no member', () => {
+    const schema = zod.array(zod.union([Cat, Dog]));
+
+    expect(() => schema.parse([{ kind: 'bird' }])).toThrow(zod.ZodError);
+    expect(schema.parse([{ kind: 'cat' }, { kind: 'dog' }])).toEqual([
+      { kind: 'cat' },
+      { kind: 'dog' },
     ]);
   });
 });

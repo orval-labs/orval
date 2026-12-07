@@ -241,7 +241,7 @@ const getResponseValidation = (
   // A success response without a JSON content type is returned as the raw text,
   // so its declared type keeps the schema (input) name like a client mutator's.
   const hasOutputType = !hasClientMutator && validatesSuccessBody(verbOptions);
-  const schemaImportName = arraySchema?.elementName ?? responseType;
+  const schemaImportNames = arraySchema?.elementNames ?? [responseType];
 
   // Skipped where error bodies are never parsed here or cannot pass, as inline.
   const errorSchemas =
@@ -265,13 +265,13 @@ const getResponseValidation = (
     imports: [
       ...rewriteImportsForResponseValidation(
         response.imports,
-        schemaImportName,
+        schemaImportNames,
         { includeOutputType: hasOutputType },
       ).map((imp) =>
         errorSchemaNames.has(imp.name) ? { ...imp, values: true } : imp,
       ),
       ...[...errorSchemaNames]
-        .filter((name) => !(hasOutputType && name === schemaImportName))
+        .filter((name) => !(hasOutputType && schemaImportNames.includes(name)))
         .map((name) => ({
           name: getSchemaOutputTypeRef(name),
           zodBaseName: name,
