@@ -625,6 +625,29 @@ describe('getMockScalar (tuple minimum length)', () => {
 
     expect(result.value).toBe(expected);
   });
+
+  it('types inline enum rest values after the tuple prefix', () => {
+    const result = getScalar({
+      item: {
+        type: 'array',
+        name: 'activity',
+        parentName: 'Response',
+        prefixItems: [{ type: 'boolean', const: true }],
+        items: { type: 'string', enum: ['start', 'end'] },
+        minItems: 2,
+      },
+      imports: [],
+      operationId: 'test',
+      tags: [],
+      existingReferencedProperties: ['Response'],
+      splitMockImplementations: [],
+      context: scalarContext({ enumGenerationType: EnumGeneration.ENUM }),
+    });
+
+    expect(result.value).toBe(
+      "[true, faker.helpers.arrayElement(['start','end'] as NonNullable<Response['activity']>[1][])]",
+    );
+  });
 });
 
 describe('getMockScalar (undefined filtering)', () => {

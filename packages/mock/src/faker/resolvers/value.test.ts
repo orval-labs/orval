@@ -14,6 +14,32 @@ import {
 
 type Item = OpenApiSchemaObject & { name: string; path?: string };
 
+describe('required tuple rest references', () => {
+  it('uses null for a nullable reference already on the resolution path', () => {
+    const context = createTestContextSpec({
+      spec: {
+        components: { schemas: { Tail: { type: ['string', 'null'] } } },
+      },
+    });
+    const args = {
+      schema: { $ref: '#/components/schemas/Tail' },
+      operationId: 'getEntry',
+      tags: [],
+      context,
+      imports: [],
+      splitMockImplementations: [],
+      tupleRestIndex: 1,
+    };
+
+    expect(
+      resolveMockValue({ ...args, existingReferencedProperties: ['Tail'] }),
+    ).toMatchObject({ value: 'null', nullWrapped: true });
+    expect(
+      resolveMockValue({ ...args, existingReferencedProperties: [] }).value,
+    ).toBe('faker.helpers.arrayElement([faker.string.alpha(), null])');
+  });
+});
+
 describe('isNullableSchema', () => {
   it('detects OpenAPI 3.1 null type unions', () => {
     expect(isNullableSchema({ type: ['string', 'null'] })).toBe(true);
