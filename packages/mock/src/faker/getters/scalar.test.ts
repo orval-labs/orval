@@ -2179,3 +2179,40 @@ describe('getMockScalar (formatType)', () => {
     );
   });
 });
+
+describe('getMockScalar (single numeric bound)', () => {
+  // faker defaults the missing bound (`min: 0`, and `max: 1` for floats)
+  // and throws when it ends up on the wrong side of the spec's bound.
+  it.each([
+    [{ type: 'number', minimum: 5 }, 'faker.number.float({min: 5, max: 105})'],
+    [
+      { type: 'number', exclusiveMinimum: 5 },
+      'faker.number.float({min: 5, max: 105})',
+    ],
+    [
+      { type: 'number', maximum: -5 },
+      'faker.number.float({min: -105, max: -5})',
+    ],
+    [{ type: 'number', minimum: 0.5 }, 'faker.number.float({min: 0.5})'],
+    [
+      { type: 'integer', maximum: -5 },
+      'faker.number.int({min: -105, max: -5})',
+    ],
+    [
+      { type: 'integer', exclusiveMaximum: 0 },
+      'faker.number.int({min: -101, max: -1})',
+    ],
+  ])('derives the missing bound for %j', (item, expected) => {
+    const result = getScalar({
+      item: { name: 'test-item', ...item },
+      imports: [],
+      operationId: 'test',
+      tags: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+      context: scalarContext(),
+    });
+
+    expect(result.value).toBe(expected);
+  });
+});

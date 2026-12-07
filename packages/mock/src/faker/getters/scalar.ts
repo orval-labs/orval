@@ -94,6 +94,9 @@ function getFormatTypeMock(
   throw getFormatTypeError(format, config, 'mocks need `mock` or `decode`');
 }
 
+// Width of the range used when a number schema only sets one bound.
+const MOCK_BOUND_SPAN = 100;
+
 export function getMockScalar({
   item,
   imports,
@@ -343,8 +346,15 @@ export function getMockScalar({
         typeof item.exclusiveMaximum === 'number' && numMax !== undefined
           ? Math.ceil(numMax) - 1
           : numMax;
+      // faker fills a missing bound with its own default (`min: 0`, and
+      // `max: 1` for floats) and throws when the spec's only bound is on the
+      // wrong side of it, so derive the missing side from the given one.
       const intParts: string[] = [];
-      if (intMin !== undefined) intParts.push(`min: ${intMin}`);
+      const intFloor =
+        intMin === undefined && intMax !== undefined && intMax < 0
+          ? intMax - MOCK_BOUND_SPAN
+          : intMin;
+      if (intFloor !== undefined) intParts.push(`min: ${intFloor}`);
       if (intMax !== undefined) intParts.push(`max: ${intMax}`);
       if (isFakerV9 && item.multipleOf !== undefined)
         intParts.push(
@@ -357,8 +367,16 @@ export function getMockScalar({
       );
       if (type === 'number') {
         const floatParts: string[] = [];
-        if (numMin !== undefined) floatParts.push(`min: ${numMin}`);
-        if (numMax !== undefined) floatParts.push(`max: ${numMax}`);
+        const floatMin =
+          numMin === undefined && numMax !== undefined && numMax <= 0
+            ? numMax - MOCK_BOUND_SPAN
+            : numMin;
+        const floatMax =
+          numMax === undefined && numMin !== undefined && numMin >= 1
+            ? numMin + MOCK_BOUND_SPAN
+            : numMax;
+        if (floatMin !== undefined) floatParts.push(`min: ${floatMin}`);
+        if (floatMax !== undefined) floatParts.push(`max: ${floatMax}`);
         if (isFakerV9 && item.multipleOf !== undefined) {
           floatParts.push(
             `multipleOf: ${safeNumericConstraint(item.multipleOf, 'multipleOf')}`,
