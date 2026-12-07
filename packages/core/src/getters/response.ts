@@ -1,18 +1,22 @@
 import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
+import { resolveRef } from '../resolvers/ref';
 import type {
   ContextSpec,
   GetterResponse,
   OpenApiReferenceObject,
-  OpenApiRequestBodyObject,
   OpenApiResponseObject,
   OpenApiResponsesObject,
+  OpenApiSchemaObject,
   OverrideOutputContentType,
   ResReqTypesValue,
 } from '../types';
 import {
   dedupeUnionType,
+  filterByContentType,
   isBinaryContentType,
+  isEmptySchemaObject,
+  isInlineSchema,
   isOctetStreamContentType,
 } from '../utils';
 import { getResReqTypes } from './res-req-types';
@@ -36,6 +40,38 @@ export const isBinaryResponseType = ({
       (isOctetStreamContentType(originalSchema.contentMediaType) &&
         !originalSchema.contentEncoding)));
 
+function normalizeNoContentResponse(
+  status: string,
+  response: OpenApiResponseObject | OpenApiReferenceObject,
+  context: ContextSpec,
+) {
+  if (!['204', '205', '304'].includes(status)) return;
+
+  const resolved = isInlineSchema(response)
+    ? response
+    : resolveRef<OpenApiResponseObject>(response, context).schema;
+  const mediaTypes = Object.entries(resolved.content ?? {});
+  if (mediaTypes.length === 0) return;
+
+  // Match the omitted-content path when an impossible schema denotes no body.
+  const hasOnlyImpossibleSchemas = mediaTypes.every(([, { schema }]) => {
+    if (schema === undefined) return false;
+    const payload = isInlineSchema(schema)
+      ? schema
+      : resolveRef<OpenApiSchemaObject>(schema, context).schema;
+    return (
+      payload === false ||
+      (!isBooleanJsonSchema(payload) && isEmptySchemaObject(payload.not))
+    );
+  });
+  if (hasOnlyImpossibleSchemas) {
+    return {
+      response: { ...resolved, content: undefined },
+      mediaTypes: mediaTypes.map(([contentType]) => ({ contentType })),
+    };
+  }
+}
+
 export function getResponse({
   responses,
   operationName,
@@ -43,18 +79,30 @@ export function getResponse({
   contentType,
   generatePrimitiveSchemas = false,
 }: GetResponseOptions): GetterResponse {
-  const filteredTypes = getResReqTypes(
-    Object.entries(responses) as [
-      string,
-      OpenApiReferenceObject | OpenApiResponseObject | OpenApiRequestBodyObject,
-    ][],
-    operationName,
-    context,
-    'void',
-    (type) => `${type.key}-${type.value}-${type.contentType}`,
-    generatePrimitiveSchemas,
-    contentType,
-  );
+  const entries = Object.entries(responses) as [
+    string,
+    OpenApiResponseObject | OpenApiReferenceObject | undefined,
+  ][];
+  const filteredTypes = entries.flatMap(([status, response]) => {
+    if (!response) return [];
+    const noContent = normalizeNoContentResponse(status, response, context);
+    // Apply the filter to the declared media types before dropping the body.
+    if (
+      noContent &&
+      !filterByContentType(noContent.mediaTypes, contentType).length
+    ) {
+      return [];
+    }
+    return getResReqTypes(
+      [[status, noContent?.response ?? response]],
+      operationName,
+      context,
+      'void',
+      (type) => `${type.value}-${type.contentType}`,
+      generatePrimitiveSchemas,
+      noContent ? undefined : contentType,
+    );
+  });
 
   const imports = filteredTypes.flatMap(({ imports }) => imports);
   const schemas = filteredTypes.flatMap(({ schemas }) => schemas);
