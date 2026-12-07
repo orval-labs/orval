@@ -1377,6 +1377,7 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
             ),
             ...schemaImportNames.map((name) => ({
               name: getSchemaOutputTypeRef(name),
+              zodBaseName: name,
             })),
           ],
         },
@@ -1422,6 +1423,7 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
                 ),
                 ...jsonImportNames.map((name) => ({
                   name: getSchemaOutputTypeRef(name),
+                  zodBaseName: name,
                 })),
               ],
             },
