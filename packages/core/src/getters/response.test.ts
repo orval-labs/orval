@@ -6,6 +6,7 @@ import type {
   OpenApiResponseObject,
   OpenApiResponsesObject,
   OpenApiSchemaObject,
+  OverrideOutputContentType,
 } from '../types';
 import { getResponse } from './response';
 
@@ -49,6 +50,39 @@ const context: ContextSpec = createTestContextSpec({
 
 describe('getResponse', () => {
   describe('no-content response schemas', () => {
+    it.each<[OverrideOutputContentType, boolean]>([
+      [{ include: ['TEXT/PLAIN'] }, true],
+      [{ include: ['application/json'] }, false],
+      [{ exclude: ['text/plain'] }, false],
+      [{ exclude: ['application/json'] }, true],
+    ])(
+      'filters a bodyless response by its declared media type (%j)',
+      (filter, retained) => {
+        const result = getResponse({
+          responses: {
+            200: {
+              description: 'JSON payload',
+              content: { 'application/json': { schema: { type: 'string' } } },
+            },
+            204: {
+              description: 'No payload',
+              content: { 'text/plain': { schema: { not: {} } } },
+            },
+          },
+          operationName: 'updateItem',
+          context,
+          contentType: filter,
+        });
+
+        expect(
+          result.types.success.find(({ key }) => key === '204')?.value,
+        ).toBe(retained ? 'void' : undefined);
+        expect(result.types.success.some(({ key }) => key === '200')).toBe(
+          !retained,
+        );
+      },
+    );
+
     it.each<OpenApiSchemaObject>([{ not: {} }, false])(
       'treats %j as an absent payload only for bodyless status codes',
       (schema) => {

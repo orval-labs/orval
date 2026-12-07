@@ -13,6 +13,7 @@ import type {
 } from '../types';
 import {
   dedupeUnionType,
+  filterByContentType,
   isBinaryContentType,
   isEmptySchemaObject,
   isInlineSchema,
@@ -43,17 +44,17 @@ function normalizeNoContentResponse(
   status: string,
   response: OpenApiResponseObject | OpenApiReferenceObject,
   context: ContextSpec,
-): OpenApiResponseObject | OpenApiReferenceObject {
-  if (!['204', '205', '304'].includes(status)) return response;
+) {
+  if (!['204', '205', '304'].includes(status)) return;
 
   const resolved = isInlineSchema(response)
     ? response
     : resolveRef<OpenApiResponseObject>(response, context).schema;
-  const mediaTypes = Object.values(resolved.content ?? {});
-  if (mediaTypes.length === 0) return response;
+  const mediaTypes = Object.entries(resolved.content ?? {});
+  if (mediaTypes.length === 0) return;
 
   // Match the omitted-content path when an impossible schema denotes no body.
-  const hasOnlyImpossibleSchemas = mediaTypes.every(({ schema }) => {
+  const hasOnlyImpossibleSchemas = mediaTypes.every(([, { schema }]) => {
     if (schema === undefined) return false;
     const payload = isInlineSchema(schema)
       ? schema
@@ -63,9 +64,12 @@ function normalizeNoContentResponse(
       (!isBooleanJsonSchema(payload) && isEmptySchemaObject(payload.not))
     );
   });
-  return hasOnlyImpossibleSchemas
-    ? { ...resolved, content: undefined }
-    : response;
+  if (hasOnlyImpossibleSchemas) {
+    return {
+      response: { ...resolved, content: undefined },
+      mediaTypes: mediaTypes.map(([contentType]) => ({ contentType })),
+    };
+  }
 }
 
 export function getResponse({
@@ -79,19 +83,26 @@ export function getResponse({
     string,
     OpenApiResponseObject | OpenApiReferenceObject | undefined,
   ][];
-  const filteredTypes = getResReqTypes(
-    entries.flatMap(([status, response]) =>
-      response
-        ? [[status, normalizeNoContentResponse(status, response, context)]]
-        : [],
-    ),
-    operationName,
-    context,
-    'void',
-    (type) => `${type.key}-${type.value}-${type.contentType}`,
-    generatePrimitiveSchemas,
-    contentType,
-  );
+  const filteredTypes = entries.flatMap(([status, response]) => {
+    if (!response) return [];
+    const noContent = normalizeNoContentResponse(status, response, context);
+    // Apply the filter to the declared media types before dropping the body.
+    if (
+      noContent &&
+      !filterByContentType(noContent.mediaTypes, contentType).length
+    ) {
+      return [];
+    }
+    return getResReqTypes(
+      [[status, noContent?.response ?? response]],
+      operationName,
+      context,
+      'void',
+      (type) => `${type.value}-${type.contentType}`,
+      generatePrimitiveSchemas,
+      noContent ? undefined : contentType,
+    );
+  });
 
   const imports = filteredTypes.flatMap(({ imports }) => imports);
   const schemas = filteredTypes.flatMap(({ schemas }) => schemas);
