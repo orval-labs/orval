@@ -54,7 +54,7 @@ vi.mock('./options', () => ({
 
 import fs from 'node:fs';
 
-import { dynamicImport } from '@orval/core';
+import { dynamicImport, resolveInstalledVersions } from '@orval/core';
 import yaml from 'js-yaml';
 
 import { findUp, findUpMultiple } from './find-up';
@@ -105,6 +105,18 @@ describe('loadPackageJson - configured package manifest', () => {
     expect(fs.promises.readFile).toHaveBeenCalledWith(
       '/workspace/package.json5',
       'utf8',
+    );
+  });
+
+  it('resolves installed versions next to the manifest', async () => {
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    mockReadFile('{ "dependencies": { "solid-js": "^2.0.5" } }');
+
+    await loadPackageJson('/workspace/apps/web/package.json', '/workspace');
+
+    expect(resolveInstalledVersions).toHaveBeenCalledWith(
+      expect.anything(),
+      '/workspace/apps/web',
     );
   });
 

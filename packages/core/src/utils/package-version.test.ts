@@ -67,6 +67,22 @@ describe('hasPackageVersionAtLeast', () => {
     expect(check('1.5.0-rc.1')).toBe(false);
   });
 
+  it('reads a partial version as its lowest match', () => {
+    const check = (range: string) =>
+      hasPackageVersionAtLeast(
+        { devDependencies: { valibot: range } },
+        'valibot',
+        '1.5.0',
+      );
+    expect(check('^2')).toBe(true);
+    expect(check('1.5')).toBe(true);
+    expect(check('~1.5.x')).toBe(true);
+    expect(check('>=2 <3')).toBe(true);
+    expect(check('^1')).toBe(false);
+    expect(check('1.x')).toBe(false);
+    expect(check('*')).toBe(undefined);
+  });
+
   it('is undefined when the version cannot be read', () => {
     expect(hasPackageVersionAtLeast(undefined, 'valibot', '1.5.0')).toBe(
       undefined,

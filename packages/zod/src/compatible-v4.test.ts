@@ -318,17 +318,12 @@ describe('supportsZodXor', () => {
     expect(supportsZodXor(withZod('^4.1.0'))).toBe(false);
     expect(supportsZodXor(withZod('>=4.0.0 <5'))).toBe(false);
     expect(supportsZodXor(withZod('>4.1.0'))).toBe(false);
+    expect(supportsZodXor(withZod('4.x'))).toBe(false);
+    expect(supportsZodXor(withZod('4'))).toBe(false);
   });
 
   it('returns false for declared ranges without a readable lower bound', () => {
-    for (const zod of [
-      '4.x',
-      '4',
-      '<5',
-      '^3 || ^4.2.0',
-      '4.0.0 - 4.4.0',
-      'latest',
-    ]) {
+    for (const zod of ['<5', '^3 || ^4.2.0', '4.0.0 - 4.4.0', 'latest']) {
       expect(supportsZodXor(withZod(zod))).toBe(false);
     }
   });
@@ -377,6 +372,7 @@ describe('lacksZodExactOptional', () => {
   it('is true for a Zod that predates 4.3.0', () => {
     expect(lacksZodExactOptional(withZod('4.2.1'))).toBe(true);
     expect(lacksZodExactOptional(withZod('^4.0.0'))).toBe(true);
+    expect(lacksZodExactOptional(withZod('4.x'))).toBe(true);
     expect(lacksZodExactOptional(withZod('^3.25.0'))).toBe(true);
     expect(
       lacksZodExactOptional({
@@ -395,7 +391,6 @@ describe('lacksZodExactOptional', () => {
   it('is false when the version cannot be read', () => {
     expect(lacksZodExactOptional(undefined)).toBe(false);
     expect(lacksZodExactOptional({})).toBe(false);
-    expect(lacksZodExactOptional(withZod('4.x'))).toBe(false);
     expect(lacksZodExactOptional(withZod('latest'))).toBe(false);
   });
 });

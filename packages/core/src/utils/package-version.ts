@@ -21,18 +21,25 @@ export const getPackageVersion = (
   packageJson?.resolvedVersions?.[name] ??
   getDeclaredVersion(packageJson, name);
 
-// A declared range whose every match is at least its own version: an exact
-// version or `^`/`~`/`>=`/`=` followed by one, optionally capped by an upper
-// bound (`>=4.3.0 <5`). An npm alias (`npm:zod@^4.2.0`) is unwrapped first.
-// Anything else (`4.x`, `<5`, `>4.1.0`, `||`, hyphen ranges, `workspace:*`,
-// dist-tags) has no lower bound that can be read off it.
+// A declared range whose every match is at least its own version: a version
+// or `^`/`~`/`>=`/`=` followed by one, optionally capped by an upper bound
+// (`>=4.3.0 <5`). A partial version counts from its missing parts as 0 (`^4`,
+// `4.2`, `4.x` -> `4.0.0`, `4.2.0`, `4.0.0`). An npm alias (`npm:zod@^4.2.0`)
+// is unwrapped first. Anything else (`<5`, `>4.1.0`, `||`, hyphen ranges,
+// `workspace:*`, dist-tags) has no lower bound that can be read off it.
 const LOWER_BOUNDED_RANGE =
-  /^(?:\^|~|>=|=)?\s*v?(\d+\.\d+\.\d+(?:-[\w.]+)?)(?:\s+<=?\s*v?\d[\w.]*)?$/;
+  /^(?:\^|~|>=|=)?\s*v?(\d+)(?:\.(\d+)(?:\.(\d+)(-[\w.]+)?|\.[xX*])?|\.[xX*](?:\.[xX*])?)?(?:\s+<=?\s*v?\d[\w.]*)?$/;
 
-const getRangeLowerBound = (range: string) =>
-  LOWER_BOUNDED_RANGE.exec(
+const getRangeLowerBound = (range: string) => {
+  const match = LOWER_BOUNDED_RANGE.exec(
     range.trim().replace(/^npm:(?:@[^/]+\/)?[^@]+@/, ''),
-  )?.[1];
+  );
+  if (!match) {
+    return undefined;
+  }
+  const [, major, minor = '0', patch = '0', prerelease = ''] = match;
+  return `${major}.${minor}.${patch}${prerelease}`;
+};
 
 /**
  * Whether the version of `name` the project can run is at least `minimum`:
