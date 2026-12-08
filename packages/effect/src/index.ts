@@ -399,16 +399,34 @@ export const generateEffectValidationSchemaDefinition = (
     type !== 'null' &&
     Array.isArray(schema.type) &&
     schema.type.includes('null');
-  const min = schema.minimum ?? schema.minLength ?? schema.minItems;
-  const max = schema.maximum ?? schema.maxLength ?? schema.maxItems;
+  const min =
+    type === 'number'
+      ? schema.minimum
+      : type === 'string'
+        ? schema.minLength
+        : type === 'array'
+          ? schema.minItems
+          : undefined;
+  const max =
+    type === 'number'
+      ? schema.maximum
+      : type === 'string'
+        ? schema.maxLength
+        : type === 'array'
+          ? schema.maxItems
+          : undefined;
 
   // `exclusiveMinimum`/`exclusiveMaximum` are the bound itself, not a boolean
   // flag on `minimum`/`maximum`: `resolveSpec` rewrites the OpenAPI 3.0
   // boolean form before the document reaches here.
   const exclusiveMin =
-    'exclusiveMinimum' in schema ? schema.exclusiveMinimum : undefined;
+    type === 'number' && 'exclusiveMinimum' in schema
+      ? schema.exclusiveMinimum
+      : undefined;
   const exclusiveMax =
-    'exclusiveMaximum' in schema ? schema.exclusiveMaximum : undefined;
+    type === 'number' && 'exclusiveMaximum' in schema
+      ? schema.exclusiveMaximum
+      : undefined;
 
   const multipleOf = schema.multipleOf;
   const matches = schema.pattern ?? undefined;
