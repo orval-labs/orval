@@ -107,6 +107,24 @@ describe('constraints', () => {
     expect(effect).toContain('S.lessThan(');
   });
 
+  it('keeps minimum and maximum next to exclusiveMinimum and exclusiveMaximum', () => {
+    const { effect, consts } = gen({
+      type: 'number',
+      minimum: 10,
+      exclusiveMinimum: 5,
+      maximum: 50,
+      exclusiveMaximum: 100,
+    });
+    expect(effect).toContain('S.greaterThan(testExclusiveMin)');
+    expect(effect).toContain('S.greaterThanOrEqualTo(testMin)');
+    expect(effect).toContain('S.lessThan(testExclusiveMax)');
+    expect(effect).toContain('S.lessThanOrEqualTo(testMax)');
+    expect(consts).toContain('export const testExclusiveMin = 5;');
+    expect(consts).toContain('export const testMin = 10;');
+    expect(consts).toContain('export const testExclusiveMax = 100;');
+    expect(consts).toContain('export const testMax = 50;');
+  });
+
   // A lower bound of 1 is exported like every other bound (#4529).
   it.each<[string, OpenApiSchemaObject, string]>([
     ['minimum', { type: 'integer', minimum: 1 }, 'S.greaterThanOrEqualTo'],

@@ -856,7 +856,8 @@ export const generateEffectValidationSchemaDefinition = (
         `export const ${name}ExclusiveMin${constsCounterValue} = ${safeExclusiveMin};`,
       );
       functions.push(['gt', `${name}ExclusiveMin${constsCounterValue}`]);
-    } else if (min !== undefined && !(isCountBound && min === 0)) {
+    }
+    if (min !== undefined && !(isCountBound && min === 0)) {
       const safeMin = assertSafeNumericConstraint(min, 'minimum');
       // Export every bound, 1 included, so consumers can read any of them.
       consts.push(`export const ${name}Min${constsCounterValue} = ${safeMin};`);
@@ -873,7 +874,8 @@ export const generateEffectValidationSchemaDefinition = (
         `export const ${name}ExclusiveMax${constsCounterValue} = ${safeExclusiveMax};`,
       );
       functions.push(['lt', `${name}ExclusiveMax${constsCounterValue}`]);
-    } else if (max !== undefined) {
+    }
+    if (max !== undefined) {
       const safeMax = assertSafeNumericConstraint(max, 'maximum');
       if (isCountBound && safeMax === 0) {
         functions.push(['empty', undefined]);
