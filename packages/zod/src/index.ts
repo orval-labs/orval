@@ -357,7 +357,7 @@ const isReadOnlySchema = (value: unknown) =>
 // members (e.g. an `allOf` with a base entity that has a readOnly `id`).
 const removeReadOnlyProperties = (
   schema: OpenApiSchemaObject,
-  isCompositionMember = false,
+  isAllOfMember = false,
 ): OpenApiNonBooleanSchemaObject => {
   if (typeof schema !== 'object') {
     return toObjectSchema(schema);
@@ -386,7 +386,7 @@ const removeReadOnlyProperties = (
     // shape, not an open dictionary, so it keeps rejecting unknown keys in
     // strict mode instead of falling back to a loose object.
     if (
-      !isCompositionMember &&
+      !isAllOfMember &&
       readOnlyKeys.size > 0 &&
       Object.keys(filteredProperties).length === 0 &&
       schema.additionalProperties === undefined
@@ -419,7 +419,7 @@ const removeReadOnlyProperties = (
       result[key] = members.map((member: OpenApiSchemaObject) =>
         typeof member === 'boolean'
           ? member
-          : removeReadOnlyProperties(member, true),
+          : removeReadOnlyProperties(member, key === 'allOf'),
       );
     }
   }

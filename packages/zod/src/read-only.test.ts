@@ -151,4 +151,28 @@ describe('readOnly properties in request bodies', () => {
 
     expect(body.safeParse({ name: 'Rex' }).success).toBe(true);
   });
+
+  it('keeps an anyOf branch whose properties are all readOnly closed', async () => {
+    const { implementation } = await generate(
+      {
+        anyOf: [
+          {
+            type: 'object',
+            properties: { id: { type: 'string', readOnly: true } },
+          },
+          {
+            type: 'object',
+            required: ['name'],
+            properties: { name: { type: 'string' } },
+          },
+        ],
+      },
+      true,
+    );
+    const [body] = validators(implementation);
+
+    expect(implementation).not.toContain('looseObject');
+    expect(body.safeParse({}).success).toBe(true);
+    expect(body.safeParse({ name: 'Rex' }).success).toBe(true);
+  });
 });
