@@ -19,6 +19,7 @@ import {
   getResponseStatusCondition,
   getStatusCodeType,
   HTTP_STATUS_CODE_SHARED_TYPES,
+  isOperationInTagBucket,
   isSyntheticDefaultImportsAllow,
   GetterPropType,
   needsHttpStatusCodeTypes,
@@ -95,7 +96,7 @@ export const getAxiosFactoryDependencies: ClientDependenciesBuilder = (
   hasParamsSerializerOptions: boolean,
   _packageJson,
   _httpClient,
-  hasTagsMutator,
+  _hasTagsMutator,
   override,
 ) => [
   {
@@ -106,10 +107,7 @@ export const getAxiosFactoryDependencies: ClientDependenciesBuilder = (
         values: true,
         syntheticDefaultImport: true,
       },
-      // Only include AxiosInstance if we're not using a mutator (global or tags)
-      ...(!hasGlobalMutator && !hasTagsMutator
-        ? [{ name: 'AxiosInstance' }]
-        : []),
+      ...(!hasGlobalMutator ? [{ name: 'AxiosInstance' }] : []),
       ...(hasGlobalMutator
         ? hasHttpResponseReturnType(override)
           ? [{ name: 'AxiosResponse' }]
@@ -382,8 +380,6 @@ export const generateAxiosTitle: ClientTitleBuilder = (title) => {
   return `get${pascal(sanTitle)}`;
 };
 
-// Header for factory mode - axios is optional parameter with default value
-// When using mutator (global or tags-level), axiosInstance parameter is not needed
 export const generateAxiosHeader: ClientHeaderBuilder = ({
   title,
   isRequestOptions,
@@ -392,6 +388,7 @@ export const generateAxiosHeader: ClientHeaderBuilder = ({
   noFunction,
   output,
   verbOptions,
+  tag,
   clientImplementation,
 }) => {
   const isSyntheticDefaultImportsAllowed = isSyntheticDefaultImportsAllow(
@@ -401,10 +398,13 @@ export const generateAxiosHeader: ClientHeaderBuilder = ({
     ? 'axios'
     : 'axios.default';
 
-  // Check if any operation uses a mutator (either global or tags-level)
-  const hasAnyMutator =
+  const operations = Object.values(verbOptions).filter((operation) =>
+    isOperationInTagBucket(operation, tag),
+  );
+  const usesOnlyMutators =
     isGlobalMutator ||
-    Object.values(verbOptions).some((verbOption) => !!verbOption.mutator);
+    (operations.length > 0 &&
+      operations.every((operation) => operation.mutator));
 
   const implementation = `
 ${
@@ -415,7 +415,7 @@ ${
     ? `type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];\n\n`
     : ''
 }
-  ${noFunction ? '' : hasAnyMutator ? `export const ${title} = () => {\n` : `export const ${title} = (axiosInstance: AxiosInstance = ${axiosDefault}) => {\n`}`;
+  ${noFunction ? '' : usesOnlyMutators ? `export const ${title} = () => {\n` : `export const ${title} = (axiosInstance: AxiosInstance = ${axiosDefault}) => {\n`}`;
   const hasStatusCodeTypes = Object.values(verbOptions).some(
     (verbOption) =>
       // oxlint-disable-next-line typescript/no-unnecessary-condition

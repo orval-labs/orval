@@ -169,6 +169,9 @@ export interface NormalizedOverrideOutput {
   title?: (title: string) => string;
   transformer?: OutputTransformer;
   mutator?: NormalizedMutator;
+  mutatorForOperation?: (
+    operation: MutatorOperation,
+  ) => NormalizedMutator | undefined;
   operations: Record<string, NormalizedOperationOptions | undefined>;
   tags: Record<string, NormalizedOperationOptions | undefined>;
   mock?: OverrideMockOptions;
@@ -923,6 +926,15 @@ export interface MutatorObject {
 
 export type Mutator = string | MutatorObject;
 
+export interface MutatorOperation {
+  operationId: string;
+  verb: Verbs;
+  path: string;
+  tags: string[];
+  /** Declared responses by status, with response object references resolved. */
+  responses: Partial<Record<string, OpenApiResponseObject>>;
+}
+
 export interface ParamsSerializerOptions {
   qs?: Record<string, unknown>;
 }
@@ -961,6 +973,8 @@ export interface OverrideOutput {
   title?: (title: string) => string;
   transformer?: OutputTransformer;
   mutator?: Mutator;
+  /** Selects a mutator when no operation or tag override supplies one. */
+  mutatorForOperation?: (operation: MutatorOperation) => Mutator | undefined;
   operations?: Record<string, OperationOptions>;
   tags?: Record<string, OperationOptions>;
   mock?: OverrideMockOptions;

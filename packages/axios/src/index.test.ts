@@ -638,7 +638,7 @@ describe('getAxiosFactoryDependencies (axios factory mode)', () => {
     expect(deps[0].exports).not.toContainEqual({ name: 'AxiosResponse' });
   });
 
-  it('should not include AxiosInstance when tags mutator is present', () => {
+  it('should offer AxiosInstance for operations outside the tag with a mutator', () => {
     const deps = getAxiosFactoryDependencies(
       false,
       false,
@@ -656,8 +656,7 @@ describe('getAxiosFactoryDependencies (axios factory mode)', () => {
       values: true,
       syntheticDefaultImport: true,
     });
-    // Should NOT include AxiosInstance when tags mutator is present
-    expect(deps[0].exports).not.toContainEqual({ name: 'AxiosInstance' });
+    expect(deps[0].exports).toContainEqual({ name: 'AxiosInstance' });
     // Should still include other axios types since global mutator is not present
     expect(deps[0].exports).toContainEqual({ name: 'AxiosRequestConfig' });
     expect(deps[0].exports).toContainEqual({ name: 'AxiosResponse' });
@@ -774,6 +773,28 @@ describe('generateAxiosHeader', () => {
     expect(header).toContain('export const getPetsApi = () => {');
     expect(header).not.toContain('axiosInstance');
     expect(header).not.toContain('AxiosInstance');
+  });
+
+  it('should keep the axios parameter only in factories that use the default transport', () => {
+    const params = {
+      ...baseMockParams,
+      isRequestOptions: true,
+      isMutator: false,
+      verbOptions: {
+        getPet: { tags: ['Pets'], mutator: { name: 'readPet' } } as never,
+        getStore: { tags: ['Store'] } as never,
+      },
+    };
+
+    expect(generateAxiosHeader(params)).toContain(
+      'axiosInstance: AxiosInstance',
+    );
+    expect(generateAxiosHeader({ ...params, tag: 'store' })).toContain(
+      'axiosInstance: AxiosInstance',
+    );
+    expect(generateAxiosHeader({ ...params, tag: 'pets' })).toContain(
+      'export const getPetsApi = () => {',
+    );
   });
 });
 

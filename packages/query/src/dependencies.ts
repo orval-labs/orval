@@ -213,7 +213,9 @@ export const getReactQueryDependencies: ClientDependenciesBuilder = (
       : queryVersion <= 3;
 
   return [
-    ...(hasGlobalMutator || hasTagsMutator ? REACT_DEPENDENCIES : []),
+    ...(hasGlobalMutator || hasTagsMutator || override?.mutatorForOperation
+      ? REACT_DEPENDENCIES
+      : []),
     ...(!hasGlobalMutator && httpClient === OutputHttpClient.AXIOS
       ? AXIOS_DEPENDENCIES
       : []),
