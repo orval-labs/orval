@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { styleText } from 'node:util';
 
 import {
@@ -29,7 +30,6 @@ export const loadPackageJson = async (
       if (isPackageJson(pkg)) {
         return resolveAndAttachVersions(
           await maybeReplaceCatalog(pkg, workspace),
-          workspace,
           pkgPath,
         );
       } else {
@@ -56,7 +56,6 @@ export const loadPackageJson = async (
     if (isPackageJson(pkg)) {
       return resolveAndAttachVersions(
         await maybeReplaceCatalog(pkg, workspace),
-        workspace,
         normalizedPath,
       );
     } else {
@@ -72,19 +71,18 @@ const resolvedCache = new Map<string, Record<string, string>>();
 
 const resolveAndAttachVersions = (
   pkg: PackageJson,
-  workspace: string,
-  cacheKey: string,
+  pkgPath: string,
 ): PackageJson => {
-  const cached = resolvedCache.get(cacheKey);
+  const cached = resolvedCache.get(pkgPath);
   if (cached) {
     pkg.resolvedVersions = cached;
     return pkg;
   }
 
-  const resolved = resolveInstalledVersions(pkg, workspace);
+  const resolved = resolveInstalledVersions(pkg, path.dirname(pkgPath));
   if (Object.keys(resolved).length > 0) {
     pkg.resolvedVersions = resolved;
-    resolvedCache.set(cacheKey, resolved);
+    resolvedCache.set(pkgPath, resolved);
     for (const [name, version] of Object.entries(resolved)) {
       logger.verbose(
         styleText(
