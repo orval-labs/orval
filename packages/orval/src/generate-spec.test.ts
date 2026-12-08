@@ -1530,6 +1530,47 @@ describe('generateSpec - per-operation mutators', () => {
     },
   );
 
+  it.each(['axios', 'axios-functions', 'angular'] as const)(
+    'uses the selected mutator for %s when the fetch runtime style is shared',
+    async (client) => {
+      const workspace = await createTempWorkspace();
+
+      try {
+        await outputFile(
+          path.join(workspace, 'transport.ts'),
+          'export const petTransport = (config: { url: string }) => Promise.resolve(config.url);',
+        );
+        const options = await normalizeOptions(
+          {
+            input: { target: PETSTORE_SPEC },
+            output: {
+              client,
+              target: './endpoints.ts',
+              override: {
+                fetch: { runtimeImplementationStyle: 'shared' },
+                mutatorForOperation: () => ({
+                  path: './transport.ts',
+                  name: 'petTransport',
+                }),
+              },
+            },
+          },
+          workspace,
+        );
+
+        await generateSpec(workspace, options);
+
+        const implementation = await fs.promises.readFile(
+          path.join(workspace, 'endpoints.ts'),
+          'utf8',
+        );
+        expect(implementation).toContain('petTransport<');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('rejects per-operation mutators with the shared fetch runtime', async () => {
     const workspace = await createTempWorkspace();
     const selectMutator = vi.fn();

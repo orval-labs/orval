@@ -1823,8 +1823,13 @@ export async function normalizeOptions(
     normalizedOptions.output.override.fetch.runtimeImplementationStyle ===
       'shared'
   ) {
-    const { isSharedRuntimeStyle } = await import('@orval/fetch');
-    if (isSharedRuntimeStyle(normalizedOptions.output)) {
+    const { client, httpClient } = normalizedOptions.output;
+    // Custom generators can delegate to the built-in fetch client.
+    if (
+      client === OutputClient.FETCH ||
+      (httpClient === OutputHttpClient.FETCH &&
+        (isFunction(client) || FETCH_BACKED_CLIENTS.has(client)))
+    ) {
       throw new Error(
         'mutatorForOperation requires the inline fetch runtime. The shared runtime uses one transport for all operations.',
       );
