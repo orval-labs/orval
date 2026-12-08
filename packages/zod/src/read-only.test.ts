@@ -98,4 +98,21 @@ describe('readOnly properties in request bodies', () => {
     expect(body.safeParse(request).success).toBe(true);
     expect(response.safeParse(request).success).toBe(false);
   });
+
+  it('keeps an object whose properties are all readOnly closed', async () => {
+    const { implementation } = await generate({
+      type: 'object',
+      required: ['meta'],
+      properties: {
+        meta: {
+          type: 'object',
+          properties: { id: { type: 'string', readOnly: true } },
+        },
+      },
+    });
+    const [body] = validators(implementation);
+
+    expect(implementation).not.toContain('looseObject');
+    expect(body.safeParse({ meta: {} }).success).toBe(true);
+  });
 });

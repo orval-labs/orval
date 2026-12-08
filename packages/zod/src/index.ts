@@ -381,6 +381,16 @@ const removeReadOnlyProperties = (
     }
 
     result.properties = filteredProperties;
+    // An object whose properties were all readOnly is still a known, closed
+    // shape, not an open dictionary, so it keeps rejecting unknown keys in
+    // strict mode instead of falling back to a loose object.
+    if (
+      readOnlyKeys.size > 0 &&
+      Object.keys(filteredProperties).length === 0 &&
+      schema.additionalProperties === undefined
+    ) {
+      result.additionalProperties = false;
+    }
     if (Array.isArray(schema.required) && readOnlyKeys.size > 0) {
       result.required = schema.required.filter(
         (key: string) => !readOnlyKeys.has(key),
