@@ -3,6 +3,7 @@ import {
   compareVersions,
   type GeneratorDependency,
   getPackageVersion,
+  hasPackageVersionAtLeast,
   type NormalizedOverrideOutput,
   OutputHttpClient,
   type PackageJson,
@@ -303,6 +304,7 @@ const VUE_QUERY_DEPENDENCIES: GeneratorDependency[] = [
 const getSolidQueryImports = (
   prefix: 'use' | 'create',
   hasRenamedOptionsTypes: boolean,
+  hasSolid2: boolean,
 ): GeneratorDependency[] => {
   const capitalized = prefix === 'use' ? 'Use' : 'Create';
   // Solid Query renamed the plain options interfaces in v5.100.6, dropping the
@@ -357,7 +359,7 @@ const getSolidQueryImports = (
       // only emits an import when the export name appears in the generated
       // file, so mutation-only outputs never receive an unused `mergeProps`
       // import.
-      exports: [{ name: 'mergeProps', values: true }],
+      exports: [{ name: getSolidMergeName(hasSolid2), values: true }],
       dependency: 'solid-js',
     },
   ];
@@ -489,6 +491,7 @@ export const getSolidQueryDependencies: ClientDependenciesBuilder = (
     ...getSolidQueryImports(
       isSolidQueryWithUsePrefix(packageJson) ? 'use' : 'create',
       isSolidQueryWithRenamedOptionsTypes(packageJson),
+      isSolid2(packageJson),
     ),
   ];
 };
@@ -677,6 +680,13 @@ export const isSolidQueryWithRenamedOptionsTypes = (
 ) => {
   return isQueryVersionAtLeast(packageJson, 'solid-query', '5.100.6');
 };
+
+// Solid 2 renamed `mergeProps` to `merge`.
+export const isSolid2 = (packageJson: PackageJson | undefined) =>
+  hasPackageVersionAtLeast(packageJson, 'solid-js', '2.0.0') === true;
+
+export const getSolidMergeName = (hasSolid2: boolean) =>
+  hasSolid2 ? 'merge' : 'mergeProps';
 
 const QUERY_PACKAGES = {
   'react-query': '@tanstack/react-query',

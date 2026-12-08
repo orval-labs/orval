@@ -6,6 +6,7 @@ import {
   toObjectString,
 } from '@orval/core';
 
+import { getSolidMergeName } from '../dependencies';
 import type {
   FrameworkAdapterConfig,
   MutationHookBodyContext,
@@ -98,6 +99,7 @@ export const createSolidAdapter = ({
   hasQueryV5WithQueryMethod,
   hasSolidQueryUsePrefix,
   hasSolidQueryRenamedOptionsTypes,
+  hasSolid2,
 }: {
   hasQueryV5: boolean;
   hasQueryV5WithDataTagError: boolean;
@@ -108,6 +110,7 @@ export const createSolidAdapter = ({
   hasQueryV5WithQueryMethod: boolean;
   hasSolidQueryUsePrefix: boolean;
   hasSolidQueryRenamedOptionsTypes: boolean;
+  hasSolid2: boolean;
 }): FrameworkAdapterConfig => ({
   outputClient: OutputClient.SOLID_QUERY,
   hookPrefix: hasSolidQueryUsePrefix ? 'use' : 'create',
@@ -298,7 +301,7 @@ export const createSolidAdapter = ({
     //
     // `queryKey` is a getter over the options thunk, so it follows the current
     // parameters and tracks when read inside a reactive scope (#3195).
-    return `return mergeProps(${queryResultVarName}, { get queryKey() { return ${queryOptionsVarName}().queryKey; } }) as any;`;
+    return `return ${getSolidMergeName(hasSolid2)}(${queryResultVarName}, { get queryKey() { return ${queryOptionsVarName}().queryKey; } }) as any;`;
   },
 
   generateQueryInvocationArgs({

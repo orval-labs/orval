@@ -41,6 +41,32 @@ describe('solid-query getQueryReturnStatement (issue #3347)', () => {
       values: true,
     });
   });
+
+  it('uses merge with Solid 2', () => {
+    const packageJson = { resolvedVersions: { 'solid-js': '2.0.5' } };
+    const adapter = createFrameworkAdapter({
+      outputClient: 'solid-query',
+      packageJson,
+    });
+
+    const statement = adapter.getQueryReturnStatement({
+      hasQueryV5: true,
+      hasQueryV5WithDataTagError: true,
+      queryKeyDataType: 'Awaited<ReturnType<typeof listPets>>',
+      queryResultVarName: 'query',
+      queryOptionsVarName: 'queryOptions',
+    });
+    const solidJsDependency = getSolidQueryDependencies(
+      false,
+      false,
+      packageJson,
+    ).find((dependency) => dependency.dependency === 'solid-js');
+
+    expect(statement).toContain('return merge(query,');
+    expect(solidJsDependency?.exports).toEqual([
+      { name: 'merge', values: true },
+    ]);
+  });
 });
 
 // Hooks take `MaybeAccessor<T>` for every parameter so a signal re-runs the
