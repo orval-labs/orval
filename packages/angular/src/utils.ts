@@ -161,6 +161,7 @@ export const buildServiceClassOpen = ({
   baseUrlFieldInitializer,
   hasObjectParams = false,
   hasObserveOverloads = true,
+  observeOptionsTemplate,
   hasRequestOptionsQueryParams = false,
   acceptHelpers,
 }: {
@@ -186,6 +187,7 @@ export const buildServiceClassOpen = ({
    * overloads. When none does, their option helper types would be unused (#4458).
    */
   hasObserveOverloads?: boolean;
+  observeOptionsTemplate?: string;
   /**
    * Whether any operation merges `options.params` into its query params,
    * which needs the `paramsToObject` helper.
@@ -203,7 +205,7 @@ ${
   isRequestOptions && !isGlobalMutator
     ? `${HTTP_CLIENT_OPTIONS_TEMPLATE}
 
-${hasObserveOverloads ? HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE : HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE}
+${observeOptionsTemplate ?? (hasObserveOverloads ? HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE : HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE)}
 
 ${hasQueryParams ? getAngularFilteredParamsHelperBody({ hasObjectParams }) : ''}`
     : hasQueryParams

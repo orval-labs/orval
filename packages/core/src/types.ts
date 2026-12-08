@@ -2167,6 +2167,8 @@ export interface AngularOptions {
    * @default true
    */
   observeOverloads?: boolean;
+  /** Controls HttpClient observe methods. When set, takes precedence over observeOverloads. */
+  observeMode?: 'overloads' | 'separate' | 'body';
 }
 
 export interface NormalizedAngularOptions {
@@ -2181,6 +2183,7 @@ export interface NormalizedAngularOptions {
    * don't specify it so the output-level value is preserved when merged.
    */
   observeOverloads?: boolean;
+  observeMode?: AngularOptions['observeMode'];
 }
 
 export interface AngularHttpResourceOptions {

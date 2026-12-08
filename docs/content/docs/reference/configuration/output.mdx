@@ -3134,6 +3134,55 @@ Like `retrievalClient`/`runtimeValidation`, this can be set globally, per-tag
 control of the raw value. See
 [issue #3705](https://github.com/orval-labs/orval/issues/3705).
 
+### observeMode
+
+Choose how generated Angular `HttpClient` services expose the observe modes.
+
+- `'overloads'` keeps the existing overloads.
+- `'separate'` generates a body method with the original operation name and adds
+  methods ending in `Event` and `Response`.
+- `'body'` exposes only the body observe mode.
+
+When omitted, Orval honors `observeOverloads`, which defaults to `true`.
+An explicit `observeMode` takes precedence over the effective legacy setting.
+You can configure it at the output, tag, or operation level. An omitted
+tag or operation setting inherits the broader setting.
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    input: './petstore.yaml',
+    output: {
+      target: './src/api/petstore.ts',
+      client: 'angular',
+      override: {
+        angular: { observeMode: 'separate' },
+      },
+    },
+  },
+});
+```
+
+With separate methods, mock libraries can infer the body method's return type
+from its single signature. Use the other methods for progress events or
+response metadata.
+
+```ts
+vi.spyOn(petService, 'showPetById').mockReturnValue(of(pet));
+
+petService.showPetByIdEvent('123', { reportProgress: true });
+petService.showPetByIdResponse('123').subscribe((response) => {
+  console.log(response.status, response.headers.get('ETag'));
+});
+```
+
+For an operation with multiple response media types, each separate method
+accepts the existing `accept` parameter and returns a union of the possible
+body types within its observe mode. Custom mutators and `httpResource`
+retrievals keep their own return contracts. If an `Event` or `Response`
+suffix conflicts with another method in the same service, rename an operation
+with the `operationName` override.
+
 ### observeOverloads
 
 **Type:** `Boolean`

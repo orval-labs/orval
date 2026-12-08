@@ -29,7 +29,7 @@ export const HTTP_CLIENT_OPTIONS_TEMPLATE = `interface HttpClientOptions {
   readonly timeout?: number;
 }`;
 
-const HTTP_CLIENT_BODY_OPTIONS_TEMPLATE = `type HttpClientBodyOptions = HttpClientOptions & {
+export const HTTP_CLIENT_BODY_OPTIONS_TEMPLATE = `type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';
 };`;
 

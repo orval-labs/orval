@@ -102,7 +102,7 @@ export default defineConfig({
         angular: {
           provideIn: 'root', // 'root' | 'any' | boolean
           retrievalClient: 'httpResource', // 'httpClient' | 'httpResource' | 'both'
-          observeOverloads: true,
+          observeMode: 'separate', // 'overloads' | 'separate' | 'body'
           queryObjectSerialization: 'spec', // 'legacy' | 'spec'
         },
       },
@@ -114,6 +114,7 @@ export default defineConfig({
 Key v8 `override.angular` options:
 
 - **`retrievalClient`:** `'httpClient'` (default service methods), `'httpResource'` (Angular `httpResource` helpers for reads; mutations stay on `HttpClient`), or `'both'`. Configure `httpResource` options under `override.angular.httpResource`.
+- **`observeMode`:** Separate `HttpClient` methods use the original operation name for the body and add `Event` and `Response` suffixes. This setting applies to service methods, including mutations when retrievals use `httpResource`. If omitted, the legacy `observeOverloads` setting applies.
 - **`baseUrl`:** Configure a runtime DI `InjectionToken` base URL (cannot be combined with `output.baseUrl`).
 - **`runtimeValidation`:** Supports response validation and `requestBodies` validation.
 

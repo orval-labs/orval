@@ -70,6 +70,7 @@ import {
   DEFER_IMPORT,
   generateHttpClientImplementation,
   getDateHelpers,
+  getHttpClientObserveOptions,
   getAngularHttpResponseImport,
   getRequestBodySchema,
   withValueBodyImport,
@@ -1844,9 +1845,7 @@ ${buildServiceClassOpen({
   hasRequestOptionsQueryParams: mutations.some(
     (v) => !!v.queryParams && !v.mutator,
   ),
-  hasObserveOverloads: mutations.some(
-    (v) => v.override.angular.observeOverloads !== false,
-  ),
+  ...getHttpClientObserveOptions(mutations),
 })}
 ${mutationImplementation}
 };

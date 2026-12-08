@@ -1662,6 +1662,9 @@ export async function normalizeOptions(
           ),
           queryObjectSerialization:
             outputOptions.override?.angular?.queryObjectSerialization ?? 'spec',
+          ...(outputOptions.override?.angular?.observeMode === undefined
+            ? {}
+            : { observeMode: outputOptions.override.angular.observeMode }),
           observeOverloads:
             outputOptions.override?.angular?.observeOverloads ?? true,
           ...(outputOptions.override?.angular?.httpResource
@@ -2387,6 +2390,9 @@ function normalizeOperationsAndTags(
                     ...(angular.observeOverloads === undefined
                       ? {}
                       : { observeOverloads: angular.observeOverloads }),
+                    ...(angular.observeMode === undefined
+                      ? {}
+                      : { observeMode: angular.observeMode }),
                     ...(angular.httpResource
                       ? { httpResource: angular.httpResource }
                       : {}),
