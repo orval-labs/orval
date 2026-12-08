@@ -41,6 +41,23 @@ describe('solid-query getQueryReturnStatement (issue #3347)', () => {
       values: true,
     });
   });
+
+  it.each(['2.0.0-rc.3', '2.0.5'])(
+    'imports Solid %s merge as mergeProps',
+    (version) => {
+      const dependencies = getSolidQueryDependencies(false, false, {
+        resolvedVersions: { 'solid-js': version },
+      });
+
+      const solidJsDependency = dependencies.find(
+        (dependency) => dependency.dependency === 'solid-js',
+      );
+
+      expect(solidJsDependency?.exports).toEqual([
+        { name: 'merge', alias: 'mergeProps', values: true },
+      ]);
+    },
+  );
 });
 
 // Hooks take `MaybeAccessor<T>` for every parameter so a signal re-runs the
