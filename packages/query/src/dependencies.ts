@@ -685,9 +685,9 @@ export const isSolidQueryWithRenamedOptionsTypes = (
   return isQueryVersionAtLeast(packageJson, 'solid-query', '5.100.6');
 };
 
-// Solid 2 renamed `mergeProps` to `merge`.
+// Solid 2 renamed `mergeProps` to `merge`; its prereleases already use `merge`.
 const isSolid2 = (packageJson: PackageJson | undefined) =>
-  hasPackageVersionAtLeast(packageJson, 'solid-js', '2.0.0') === true;
+  hasPackageVersionAtLeast(packageJson, 'solid-js', '2.0.0-0') === true;
 
 const QUERY_PACKAGES = {
   'react-query': '@tanstack/react-query',
