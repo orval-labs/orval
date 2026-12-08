@@ -142,6 +142,24 @@ describe('getQueryHeader', () => {
 
     expect(header).toContain('function filterParams');
   });
+  it('emits the object-serialization filterParams overload for object query params', () => {
+    const header = getQueryHeader({
+      output: { httpClient: OutputHttpClient.ANGULAR },
+      clientImplementation: '',
+      verbOptions: {
+        listPets: {
+          tags: ['pets'],
+          queryParams: {
+            schema: { name: 'ListPetsParams' },
+            objectQueryParams: [{ key: 'filter', strategy: 'deepObject' }],
+          },
+          override: { angular: { queryObjectSerialization: 'spec' } },
+        },
+      },
+    } as never);
+
+    expect(header).toContain('type AngularObjectParamStrategy');
+  });
 });
 
 describe('getQueryOptions', () => {
@@ -1372,6 +1390,22 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
     expect(implementation).toContain(
       'headers: new HttpHeaders(Object.fromEntries(Object.entries(headers ?? {}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, Array.isArray(value) ? value.map(String) : String(value)])))',
     );
+  });
+
+  it('passes object query param strategies to filterParams', () => {
+    const implementation = generateAngularHttpRequestFunction(
+      makeVerbOptions({
+        queryParams: {
+          schema: { name: 'ListPetsParams', model: '', imports: [] },
+          deps: [],
+          isOptional: true,
+          objectQueryParams: [{ key: 'filter', strategy: 'deepObject' }],
+        },
+      }),
+      makeAngularOptions(),
+    );
+
+    expect(implementation).toContain('{"filter":"deepObject"} as const');
   });
 });
 

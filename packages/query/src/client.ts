@@ -16,6 +16,7 @@ import {
   type GeneratorVerbOptions,
   getAngularFilteredParamsCallExpression,
   getAngularFilteredParamsHelperBody,
+  getAngularObjectParamStrategies,
   getAngularHeadersExpression,
   getArrayResponseSchema,
   getIsBodyVerb,
@@ -99,6 +100,8 @@ export const generateAngularHttpRequestFunction = (
     formUrlEncoded,
     override,
     params,
+    paramsSerializer,
+    paramsFilter,
   }: GeneratorVerbOptions,
   { route: _route, context }: GeneratorOptions,
 ) => {
@@ -233,6 +236,14 @@ export const generateAngularHttpRequestFunction = (
   const filteredParamsExpression = getAngularFilteredParamsCallExpression(
     paramsEncoding ? 'encodedParams' : 'params',
     queryParams?.requiredNullableKeys,
+    false,
+    [],
+    getAngularObjectParamStrategies({
+      queryParams,
+      paramsSerializer,
+      paramsFilter,
+      queryObjectSerialization: override.angular.queryObjectSerialization,
+    }),
   );
   const urlConstruction = hasQueryParams
     ? `${paramsEncoding ? `${paramsEncoding}\n    ` : ''}const httpParams = params ? new HttpParams({ fromObject: ${filteredParamsExpression} }) : undefined;
@@ -951,8 +962,25 @@ export const getQueryHeader: ClientHeaderBuilder = (params) => {
       (verbOption) => isOperationInTagBucket(verbOption, params.tag),
     );
     const hasQueryParams = relevantVerbs.some((v) => v.queryParams);
+    // Object query params (deepObject, exploded form) need the helper's
+    // object-serialization overload, as in the Angular client.
+    const hasObjectParams = relevantVerbs.some(
+      (v) =>
+        !!v.queryParams?.objectQueryParams?.length &&
+        Object.keys(
+          getAngularObjectParamStrategies({
+            queryParams: v.queryParams,
+            paramsSerializer: v.paramsSerializer,
+            paramsFilter: v.paramsFilter,
+            queryObjectSerialization:
+              v.override.angular.queryObjectSerialization,
+          }),
+        ).length > 0,
+    );
 
-    return hasQueryParams ? getAngularFilteredParamsHelperBody() : '';
+    return hasQueryParams
+      ? getAngularFilteredParamsHelperBody({ hasObjectParams })
+      : '';
   }
 
   return '';
