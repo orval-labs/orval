@@ -349,6 +349,12 @@ function needsInlineDefault(
   return false;
 }
 
+const isReadOnlySchema = (value: unknown) =>
+  isObject(value) && 'readOnly' in value && value.readOnly === true;
+
+// readOnly properties must not be sent in a request, so request body schemas
+// drop them at every level: nested properties, array items and composition
+// members (e.g. an `allOf` with a base entity that has a readOnly `id`).
 const removeReadOnlyProperties = (
   schema: OpenApiSchemaObject,
 ): OpenApiNonBooleanSchemaObject => {
@@ -356,36 +362,55 @@ const removeReadOnlyProperties = (
     return toObjectSchema(schema);
   }
 
+  const result: Record<string, unknown> = {
+    ...(schema as Record<string, unknown>),
+  };
+
   if (schema.properties && isObject(schema.properties)) {
     const filteredProperties: Record<string, OpenApiSchemaObject> = {};
+    const readOnlyKeys = new Set<string>();
 
     for (const [key, value] of Object.entries(schema.properties)) {
-      if (isObject(value) && 'readOnly' in value && value.readOnly) {
+      if (isReadOnlySchema(value)) {
+        readOnlyKeys.add(key);
         continue;
       }
-      filteredProperties[key] = value;
+      filteredProperties[key] = isObject(value)
+        ? removeReadOnlyProperties(value as OpenApiSchemaObject)
+        : value;
     }
 
-    return {
-      ...(schema as Record<string, unknown>),
-      properties: filteredProperties,
-    };
+    result.properties = filteredProperties;
+    if (Array.isArray(schema.required) && readOnlyKeys.size > 0) {
+      result.required = schema.required.filter(
+        (key: string) => !readOnlyKeys.has(key),
+      );
+    }
   }
-  const items = isObject(schema.items)
-    ? removeReadOnlyProperties(schema.items)
-    : undefined;
-  const prefixItems = Array.isArray(schema.prefixItems)
-    ? schema.prefixItems.map((item: OpenApiSchemaObject) =>
-        typeof item === 'boolean' ? item : removeReadOnlyProperties(item),
-      )
-    : undefined;
-  return items || prefixItems
-    ? {
-        ...schema,
-        ...(items && { items }),
-        ...(prefixItems && { prefixItems }),
-      }
-    : schema;
+
+  if (isObject(schema.items)) {
+    result.items = removeReadOnlyProperties(schema.items);
+  }
+  if (Array.isArray(schema.prefixItems)) {
+    result.prefixItems = schema.prefixItems.map((item: OpenApiSchemaObject) =>
+      typeof item === 'boolean' ? item : removeReadOnlyProperties(item),
+    );
+  }
+  if (isObject(schema.additionalProperties)) {
+    result.additionalProperties = removeReadOnlyProperties(
+      schema.additionalProperties as OpenApiSchemaObject,
+    );
+  }
+  for (const key of ['allOf', 'oneOf', 'anyOf'] as const) {
+    const members = schema[key];
+    if (Array.isArray(members)) {
+      result[key] = members.map((member: OpenApiSchemaObject) =>
+        typeof member === 'boolean' ? member : removeReadOnlyProperties(member),
+      );
+    }
+  }
+
+  return result as OpenApiNonBooleanSchemaObject;
 };
 
 interface DateTimeOptions {
