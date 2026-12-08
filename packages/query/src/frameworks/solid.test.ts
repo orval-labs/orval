@@ -42,29 +42,17 @@ describe('solid-query getQueryReturnStatement (issue #3347)', () => {
     });
   });
 
-  it('uses merge with Solid 2', () => {
-    const packageJson = { resolvedVersions: { 'solid-js': '2.0.5' } };
-    const adapter = createFrameworkAdapter({
-      outputClient: 'solid-query',
-      packageJson,
+  it('imports Solid 2 merge as mergeProps', () => {
+    const dependencies = getSolidQueryDependencies(false, false, {
+      resolvedVersions: { 'solid-js': '2.0.5' },
     });
 
-    const statement = adapter.getQueryReturnStatement({
-      hasQueryV5: true,
-      hasQueryV5WithDataTagError: true,
-      queryKeyDataType: 'Awaited<ReturnType<typeof listPets>>',
-      queryResultVarName: 'query',
-      queryOptionsVarName: 'queryOptions',
-    });
-    const solidJsDependency = getSolidQueryDependencies(
-      false,
-      false,
-      packageJson,
-    ).find((dependency) => dependency.dependency === 'solid-js');
+    const solidJsDependency = dependencies.find(
+      (dependency) => dependency.dependency === 'solid-js',
+    );
 
-    expect(statement).toContain('return merge(query,');
     expect(solidJsDependency?.exports).toEqual([
-      { name: 'merge', values: true },
+      { name: 'merge', alias: 'mergeProps', values: true },
     ]);
   });
 });

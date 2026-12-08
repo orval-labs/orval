@@ -359,7 +359,11 @@ const getSolidQueryImports = (
       // only emits an import when the export name appears in the generated
       // file, so mutation-only outputs never receive an unused `mergeProps`
       // import.
-      exports: [{ name: getSolidMergeName(hasSolid2), values: true }],
+      exports: [
+        hasSolid2
+          ? { name: 'merge', alias: 'mergeProps', values: true }
+          : { name: 'mergeProps', values: true },
+      ],
       dependency: 'solid-js',
     },
   ];
@@ -682,11 +686,8 @@ export const isSolidQueryWithRenamedOptionsTypes = (
 };
 
 // Solid 2 renamed `mergeProps` to `merge`.
-export const isSolid2 = (packageJson: PackageJson | undefined) =>
+const isSolid2 = (packageJson: PackageJson | undefined) =>
   hasPackageVersionAtLeast(packageJson, 'solid-js', '2.0.0') === true;
-
-export const getSolidMergeName = (hasSolid2: boolean) =>
-  hasSolid2 ? 'merge' : 'mergeProps';
 
 const QUERY_PACKAGES = {
   'react-query': '@tanstack/react-query',

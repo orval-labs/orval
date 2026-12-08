@@ -28,7 +28,6 @@ import {
   isQueryV5WithOptionalOnMutateResult,
   isQueryV5WithQueryMethod,
   isQueryV5WithRequiredContextOnSuccess,
-  isSolid2,
   isSolidQueryWithRenamedOptionsTypes,
   isSolidQueryWithUsePrefix,
   isSvelteQueryV3,
@@ -479,7 +478,6 @@ export const createFrameworkAdapter = ({
           hasSolidQueryUsePrefix: hasSolidQueryWithUsePrefix,
           hasSolidQueryRenamedOptionsTypes:
             hasSolidQueryWithRenamedOptionsTypes,
-          hasSolid2: isSolid2(packageJson),
         }),
       );
     }
