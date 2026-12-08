@@ -777,13 +777,13 @@ const getHttpResourceResponseImports = (
 /**
  * The schema behind a validated `httpResource` response.
  *
- * `importName` is what has to become a value import and supply the `Output`
+ * `importNames` are what has to become a value import and supply the `Output`
  * alias; `schemaRef` is what `.parse` is called on. They differ for an inline
- * array response, which is imported as its element (`Item`) but parsed through
+ * array response, which is imported as its elements (`Item`) but parsed through
  * a composed expression (`zod.array(Item)`) — see {@link getArrayResponseSchema}.
  */
 interface ResolvedParseSchema {
-  importName: string;
+  importNames: string[];
   schemaRef: string;
 }
 
@@ -813,7 +813,7 @@ const resolveParseSchema = (
     (imp) => imp.name === responseType,
   );
   if (hasMatchingImport) {
-    return { importName: responseType, schemaRef: responseType };
+    return { importNames: [responseType], schemaRef: responseType };
   }
 
   const arraySchema = getArrayResponseSchema(
@@ -823,12 +823,15 @@ const resolveParseSchema = (
     output,
   );
   return arraySchema
-    ? { importName: arraySchema.elementName, schemaRef: arraySchema.schemaRef }
+    ? {
+        importNames: arraySchema.elementNames,
+        schemaRef: arraySchema.schemaRef,
+      }
     : undefined;
 };
 
-/** The import name to promote to a value import for a validated response. */
-const getParseSchemaName = (
+/** The import names to promote to value imports for a validated response. */
+const getParseSchemaNames = (
   response: {
     readonly imports: readonly { name: string }[];
     readonly definition: { readonly success?: string };
@@ -836,9 +839,9 @@ const getParseSchemaName = (
   factory: HttpResourceFactoryName,
   output: NormalizedOutputOptions,
   responseTypeOverride?: string,
-): string | undefined =>
+): string[] =>
   resolveParseSchema(response, factory, output, responseTypeOverride)
-    ?.importName;
+    ?.importNames ?? [];
 
 const getHttpResourceZodParsedImportNames = (
   response: GeneratorVerbOptions['response'],
@@ -847,14 +850,12 @@ const getHttpResourceZodParsedImportNames = (
   const names = new Set<string>();
 
   for (const successType of response.types.success) {
-    const schemaName = getParseSchemaName(
+    for (const schemaName of getParseSchemaNames(
       response,
       getSuccessTypeFactory(response, successType),
       output,
       successType.value,
-    );
-
-    if (schemaName) {
+    )) {
       names.add(schemaName);
     }
   }
@@ -1947,7 +1948,7 @@ export const generateHttpResourceClient: ClientBuilder = (
   const imports = [
     ...getHttpResourceVerbImports(
       validatedBody
-        ? withValueBodyImport(verbOptions, validatedBody.importName)
+        ? withValueBodyImport(verbOptions, validatedBody.importNames)
         : verbOptions,
       options.context.output,
     ),

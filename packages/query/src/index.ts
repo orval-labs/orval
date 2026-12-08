@@ -211,7 +211,7 @@ export const generateQuery: ClientBuilder = async (
       : responseArraySchema
         ? rewriteImportsForResponseValidation(
             verbOptions.response.imports,
-            responseArraySchema.elementName,
+            responseArraySchema.elementNames,
           )
         : undefined;
 

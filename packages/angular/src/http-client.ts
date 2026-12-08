@@ -108,7 +108,7 @@ const resolveValidatableSchema = (
   value: string,
   output: NormalizedOutputOptions,
 ):
-  | { outputTypeRef: string; schemaRef: string; elementName?: string }
+  | { outputTypeRef: string; schemaRef: string; elementNames?: string[] }
   | undefined => {
   if (isPrimitiveType(value)) return undefined;
   if (hasSchemaImport(imports, value)) {
@@ -223,7 +223,7 @@ export const buildClientResultAlias = (
  * renames a key in the body. The Zod schema of such a body renames keys when
  * it parses, so its output would put the wrong keys on the wire.
  *
- * `importName` is the schema binding that has to become a value import.
+ * `importNames` are the schema bindings that have to become value imports.
  */
 export const getRequestBodySchema = (
   {
@@ -232,7 +232,7 @@ export const getRequestBodySchema = (
     override,
   }: Pick<GeneratorVerbOptions, 'body' | 'mutator' | 'override'>,
   output: NormalizedOutputOptions,
-): { importName: string; schemaRef: string } | undefined => {
+): { importNames: string[]; schemaRef: string } | undefined => {
   const { runtimeValidation } = override.angular;
   if (
     !runtimeValidation.enabled ||
@@ -262,7 +262,7 @@ export const getRequestBodySchema = (
   if (!schema) return undefined;
 
   return {
-    importName: schema.elementName ?? definition,
+    importNames: schema.elementNames ?? [definition],
     schemaRef: schema.schemaRef,
   };
 };
@@ -330,13 +330,13 @@ export const DEFER_IMPORT: GeneratorImport = {
  */
 export const withValueBodyImport = (
   verbOptions: GeneratorVerbOptions,
-  importName: string,
+  importNames: readonly string[],
 ): GeneratorVerbOptions => ({
   ...verbOptions,
   body: {
     ...verbOptions.body,
     imports: verbOptions.body.imports.flatMap((imp) => {
-      if (imp.name !== importName) return [imp];
+      if (!importNames.includes(imp.name)) return [imp];
       if (imp.name !== 'Error') return [{ ...imp, values: true }];
       return [
         imp,
@@ -1357,23 +1357,28 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
       result.response.imports,
       responseType,
     );
-    const schemaImportName = hasSchemaImport(
+    const schemaImportNames = hasSchemaImport(
       result.response.imports,
       responseType,
     )
-      ? responseType
-      : responseArraySchema?.elementName;
+      ? [responseType]
+      : responseArraySchema?.elementNames;
 
-    if (!isPrimitiveResponse && schemaImportName !== undefined) {
+    if (!isPrimitiveResponse && schemaImportNames !== undefined) {
       result = {
         ...result,
         response: {
           ...result.response,
           imports: [
             ...result.response.imports.map((imp) =>
-              imp.name === schemaImportName ? { ...imp, values: true } : imp,
+              schemaImportNames.includes(imp.name)
+                ? { ...imp, values: true }
+                : imp,
             ),
-            { name: getSchemaOutputTypeRef(schemaImportName) },
+            ...schemaImportNames.map((name) => ({
+              name: getSchemaOutputTypeRef(name),
+              zodBaseName: name,
+            })),
           ],
         },
       };
@@ -1398,23 +1403,28 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
         const jsonType = jsonSchemaNames[0];
         const jsonIsPrimitive = isPrimitiveType(jsonType);
         // As above: an inline array is imported and aliased by its element.
-        const jsonImportName = hasSchemaImport(
+        const jsonImportNames = hasSchemaImport(
           result.response.imports,
           jsonType,
         )
-          ? jsonType
+          ? [jsonType]
           : getArrayResponseSchema(result.response.imports, jsonType)
-              ?.elementName;
-        if (!jsonIsPrimitive && jsonImportName !== undefined) {
+              ?.elementNames;
+        if (!jsonIsPrimitive && jsonImportNames !== undefined) {
           result = {
             ...result,
             response: {
               ...result.response,
               imports: [
                 ...result.response.imports.map((imp) =>
-                  imp.name === jsonImportName ? { ...imp, values: true } : imp,
+                  jsonImportNames.includes(imp.name)
+                    ? { ...imp, values: true }
+                    : imp,
                 ),
-                { name: getSchemaOutputTypeRef(jsonImportName) },
+                ...jsonImportNames.map((name) => ({
+                  name: getSchemaOutputTypeRef(name),
+                  zodBaseName: name,
+                })),
               ],
             },
           };
@@ -1439,7 +1449,7 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
   );
   const verbImports = generateVerbImports(
     validatedBody
-      ? withValueBodyImport(normalizedVerbOptions, validatedBody.importName)
+      ? withValueBodyImport(normalizedVerbOptions, validatedBody.importNames)
       : normalizedVerbOptions,
   );
 
