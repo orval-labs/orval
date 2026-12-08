@@ -11,14 +11,27 @@ import {
 } from '../../core/src/test-utils';
 import { generateZod } from './index';
 
-const generate = (schema: OpenApiSchemaObject) =>
+const generate = (schema: OpenApiSchemaObject, strictBody = false) =>
   generateZod(
     createTestGeneratorVerbOptions({
       pathRoute: '/pets',
       verb: 'post',
       operationName: 'createPet',
       typeName: 'createPet',
-      override: { zod: { generate: { body: true, response: true } } },
+      override: {
+        zod: {
+          generate: { body: true, response: true },
+          ...(strictBody && {
+            strict: {
+              param: false,
+              query: false,
+              header: false,
+              body: true,
+              response: false,
+            },
+          }),
+        },
+      },
     }),
     createTestGeneratorOptions({
       pathRoute: '/pets',
@@ -42,6 +55,7 @@ const generate = (schema: OpenApiSchemaObject) =>
             },
           },
         },
+        output: { override: { zod: { unsupported: 'error' } } },
       },
     }),
     OutputClient.ZOD,
@@ -114,5 +128,27 @@ describe('readOnly properties in request bodies', () => {
 
     expect(implementation).not.toContain('looseObject');
     expect(body.safeParse({ meta: {} }).success).toBe(true);
+  });
+
+  it('merges an allOf member whose properties are all readOnly in strict mode', async () => {
+    const { implementation } = await generate(
+      {
+        allOf: [
+          {
+            type: 'object',
+            properties: { id: { type: 'string', readOnly: true } },
+          },
+          {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+            additionalProperties: true,
+          },
+        ],
+      },
+      true,
+    );
+    const [body] = validators(implementation);
+
+    expect(body.safeParse({ name: 'Rex' }).success).toBe(true);
   });
 });
