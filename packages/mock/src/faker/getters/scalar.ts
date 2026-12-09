@@ -336,18 +336,25 @@ export function getMockScalar({
           : safeNumericConstraint(item.maximum, 'maximum');
       // The global `numberMin`/`numberMax` only fill a side the schema leaves
       // open, and not when they would land past the schema's other bound:
-      // faker throws on `{min: 1000, max: 100}`.
+      // faker throws on `{min: 1000, max: 100}`. Meeting an inclusive bound is
+      // a valid single-value range; meeting an exclusive one leaves no value.
       const { numberMin, numberMax } = safeMockOptions;
       const numMin =
         specMin ??
         (numberMin !== undefined &&
-        (specMax === undefined || numberMin < specMax)
+        (specMax === undefined ||
+          (typeof item.exclusiveMaximum === 'number'
+            ? numberMin < specMax
+            : numberMin <= specMax))
           ? numberMin
           : undefined);
       const numMax =
         specMax ??
         (numberMax !== undefined &&
-        (specMin === undefined || numberMax > specMin)
+        (specMin === undefined ||
+          (typeof item.exclusiveMinimum === 'number'
+            ? numberMax > specMin
+            : numberMax >= specMin))
           ? numberMax
           : undefined);
       // faker's bounds are inclusive, so an integer starts at the first value
