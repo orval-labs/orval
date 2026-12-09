@@ -2216,3 +2216,56 @@ describe('getMockScalar (single numeric bound)', () => {
     expect(result.value).toBe(expected);
   });
 });
+
+describe('getMockScalar (global numberMin/numberMax)', () => {
+  it.each([
+    [{ type: 'integer', minimum: 1000 }, 'faker.number.int({min: 1000})'],
+    [
+      { type: 'integer', exclusiveMinimum: 100 },
+      'faker.number.int({min: 101})',
+    ],
+    [
+      { type: 'integer', maximum: -5 },
+      'faker.number.int({min: -105, max: -5})',
+    ],
+    [
+      { type: 'number', minimum: 1000 },
+      'faker.number.float({min: 1000, max: 1100})',
+    ],
+    [{ type: 'integer', minimum: 50 }, 'faker.number.int({min: 50, max: 100})'],
+    [{ type: 'integer', maximum: 50 }, 'faker.number.int({min: 0, max: 50})'],
+    // A global bound that equals an inclusive schema bound is a valid
+    // single-value range, so it is kept.
+    [
+      { type: 'integer', minimum: 100 },
+      'faker.number.int({min: 100, max: 100})',
+    ],
+    [{ type: 'integer', maximum: 0 }, 'faker.number.int({min: 0, max: 0})'],
+    [
+      { type: 'number', minimum: 100 },
+      'faker.number.float({min: 100, max: 100})',
+    ],
+    [{ type: 'number', maximum: 0 }, 'faker.number.float({min: 0, max: 0})'],
+    // ...but not one that equals an exclusive bound, which leaves no value.
+    [
+      { type: 'integer', exclusiveMaximum: 0 },
+      'faker.number.int({min: -101, max: -1})',
+    ],
+  ])(
+    'does not put a global bound past the schema bound for %j',
+    (item, expected) => {
+      const result = getScalar({
+        item: { name: 'test-item', ...item },
+        imports: [],
+        operationId: 'test',
+        tags: [],
+        existingReferencedProperties: [],
+        splitMockImplementations: [],
+        mockOptions: { numberMin: 0, numberMax: 100 },
+        context: scalarContext(),
+      });
+
+      expect(result.value).toBe(expected);
+    },
+  );
+});
