@@ -399,16 +399,34 @@ export const generateEffectValidationSchemaDefinition = (
     type !== 'null' &&
     Array.isArray(schema.type) &&
     schema.type.includes('null');
-  const min = schema.minimum ?? schema.minLength ?? schema.minItems;
-  const max = schema.maximum ?? schema.maxLength ?? schema.maxItems;
+  const min =
+    type === 'number'
+      ? schema.minimum
+      : type === 'string'
+        ? schema.minLength
+        : type === 'array'
+          ? schema.minItems
+          : undefined;
+  const max =
+    type === 'number'
+      ? schema.maximum
+      : type === 'string'
+        ? schema.maxLength
+        : type === 'array'
+          ? schema.maxItems
+          : undefined;
 
   // `exclusiveMinimum`/`exclusiveMaximum` are the bound itself, not a boolean
   // flag on `minimum`/`maximum`: `resolveSpec` rewrites the OpenAPI 3.0
   // boolean form before the document reaches here.
   const exclusiveMin =
-    'exclusiveMinimum' in schema ? schema.exclusiveMinimum : undefined;
+    type === 'number' && 'exclusiveMinimum' in schema
+      ? schema.exclusiveMinimum
+      : undefined;
   const exclusiveMax =
-    'exclusiveMaximum' in schema ? schema.exclusiveMaximum : undefined;
+    type === 'number' && 'exclusiveMaximum' in schema
+      ? schema.exclusiveMaximum
+      : undefined;
 
   const multipleOf = schema.multipleOf;
   const matches = schema.pattern ?? undefined;
@@ -856,7 +874,8 @@ export const generateEffectValidationSchemaDefinition = (
         `export const ${name}ExclusiveMin${constsCounterValue} = ${safeExclusiveMin};`,
       );
       functions.push(['gt', `${name}ExclusiveMin${constsCounterValue}`]);
-    } else if (min !== undefined && !(isCountBound && min === 0)) {
+    }
+    if (min !== undefined && !(isCountBound && min === 0)) {
       const safeMin = assertSafeNumericConstraint(min, 'minimum');
       // Export every bound, 1 included, so consumers can read any of them.
       consts.push(`export const ${name}Min${constsCounterValue} = ${safeMin};`);
@@ -873,7 +892,8 @@ export const generateEffectValidationSchemaDefinition = (
         `export const ${name}ExclusiveMax${constsCounterValue} = ${safeExclusiveMax};`,
       );
       functions.push(['lt', `${name}ExclusiveMax${constsCounterValue}`]);
-    } else if (max !== undefined) {
+    }
+    if (max !== undefined) {
       const safeMax = assertSafeNumericConstraint(max, 'maximum');
       if (isCountBound && safeMax === 0) {
         functions.push(['empty', undefined]);
