@@ -2216,3 +2216,39 @@ describe('getMockScalar (single numeric bound)', () => {
     expect(result.value).toBe(expected);
   });
 });
+
+describe('getMockScalar (global numberMin/numberMax)', () => {
+  it.each([
+    [{ type: 'integer', minimum: 1000 }, 'faker.number.int({min: 1000})'],
+    [
+      { type: 'integer', exclusiveMinimum: 100 },
+      'faker.number.int({min: 101})',
+    ],
+    [
+      { type: 'integer', maximum: -5 },
+      'faker.number.int({min: -105, max: -5})',
+    ],
+    [
+      { type: 'number', minimum: 1000 },
+      'faker.number.float({min: 1000, max: 1100})',
+    ],
+    [{ type: 'integer', minimum: 50 }, 'faker.number.int({min: 50, max: 100})'],
+    [{ type: 'integer', maximum: 50 }, 'faker.number.int({min: 0, max: 50})'],
+  ])(
+    'does not put a global bound past the schema bound for %j',
+    (item, expected) => {
+      const result = getScalar({
+        item: { name: 'test-item', ...item },
+        imports: [],
+        operationId: 'test',
+        tags: [],
+        existingReferencedProperties: [],
+        splitMockImplementations: [],
+        mockOptions: { numberMin: 0, numberMax: 100 },
+        context: scalarContext(),
+      });
+
+      expect(result.value).toBe(expected);
+    },
+  );
+});
