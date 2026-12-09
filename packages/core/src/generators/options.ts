@@ -722,6 +722,9 @@ export function generateAxiosOptions({
           : "(options as Omit<NonNullable<typeof options>, 'observe'>)"
         : 'options';
     }
+    if (isAngular && angularObserve) {
+      return `observe: '${angularObserve}'`;
+    }
     if (hasSignal) {
       return isExactOptionalPropertyTypes
         ? `...(${signalVar} ? { ${signalProp} } : {})`
@@ -744,9 +747,12 @@ export function generateAxiosOptions({
           paramsFilter,
           useSharedHelper: false,
         });
-        value += paramsSerializer
-          ? `\n        params: ${paramsSerializer.name}(${iifeExpr}),`
-          : `\n        params: ${iifeExpr},`;
+        value +=
+          angularObserve && angularParamsRef
+            ? `\n        params: ${angularParamsRef},`
+            : paramsSerializer
+              ? `\n        params: ${paramsSerializer.name}(${iifeExpr}),`
+              : `\n        params: ${iifeExpr},`;
       } else {
         value += '\n        params,';
       }
@@ -787,6 +793,10 @@ export function generateAxiosOptions({
 
   if (isObject(requestOptions)) {
     value += `\n ${stringify(mergesHeaders ? staticOptions : requestOptions)?.slice(1, -1)}`;
+  }
+
+  if (!isRequestOptions && isAngular && angularObserve) {
+    value += `\n        observe: '${angularObserve}',`;
   }
 
   if (isRequestOptions) {

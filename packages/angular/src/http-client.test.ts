@@ -184,6 +184,80 @@ const createGeneratorOptions = (
 describe('angular HttpClient generator', () => {
   // ── Dependencies ──────────────────────────────────────────────────────
 
+  describe('observeMode', () => {
+    it('keeps default output for an explicit overload mode even with the legacy option disabled', () => {
+      const operation = createVerbOption();
+      const options = createGeneratorOptions();
+      const baseline = generateHttpClientImplementation(operation, options);
+      operation.override.angular.observeOverloads = false;
+      const bodyOnly = generateHttpClientImplementation(operation, options);
+      expect(bodyOnly).not.toContain('options?: HttpClientEventOptions');
+
+      operation.override.angular.observeMode = 'overloads';
+      expect(generateHttpClientImplementation(operation, options)).toBe(
+        baseline,
+      );
+    });
+
+    it('rejects a collision against the final class-local operation names', () => {
+      const primary = createVerbOption({ methodName: 'find' });
+      primary.override.angular.observeMode = 'separate';
+      const collision = createVerbOption({ methodName: 'findEvent' });
+
+      expect(() =>
+        generateAngularHeader(
+          createHeaderParams({
+            verbOptions: { primary, collision },
+          }),
+        ),
+      ).toThrow('conflicts with the service method "findEvent"');
+    });
+
+    it('leaves the custom mutator in control of its return type', () => {
+      const operation = createVerbOption({
+        mutator: {
+          name: 'customClient',
+          path: './mutator',
+          default: false,
+          hasErrorType: false,
+          errorTypeName: '',
+          hasSecondArg: true,
+          hasThirdArg: true,
+          isHook: false,
+        },
+      });
+      const options = createGeneratorOptions();
+      const baseline = generateHttpClientImplementation(operation, options);
+      operation.override.angular.observeMode = 'separate';
+      expect(generateHttpClientImplementation(operation, options)).toBe(
+        baseline,
+      );
+    });
+
+    it('pins observe for every branch of a content-negotiated response', () => {
+      const operation = createVerbOption({
+        response: baseResponse({
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              createSuccessType('string', 'text/plain'),
+            ],
+            errors: [],
+          },
+        }),
+      });
+      operation.override.angular.observeMode = 'separate';
+      const source = generateHttpClientImplementation(
+        operation,
+        createGeneratorOptions(),
+      );
+      expect(source).toContain('getPetByIdResponse(');
+      expect(source).toContain('Observable<AngularHttpResponse<Pet | string>>');
+      expect(source.match(/observe: 'response'/g)).toHaveLength(3);
+      expect(source.match(/observe: 'events'/g)).toHaveLength(3);
+    });
+  });
+
   describe('getAngularDependencies', () => {
     it('returns the HttpClient dependency array', () => {
       const deps = getAngularDependencies(false, false);

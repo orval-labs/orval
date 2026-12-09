@@ -18,6 +18,7 @@ export default defineConfig({
             'mixed-content-responses-runtime.spec.ts',
             'axios-url-runtime.spec.ts',
             'angular-zod-array-validation.spec.ts',
+            'angular-observe-methods.spec.ts',
             'fetch-zod-array-validation.spec.ts',
             'query-swr-zod-validation.spec.ts',
             'dates-transform-request.spec.ts',

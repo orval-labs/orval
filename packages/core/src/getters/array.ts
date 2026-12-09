@@ -116,17 +116,15 @@ export function getArray({
       context: atRequestEnumPath(context, 'items'),
       formDataContext,
     });
+    const isReadonly =
+      useReadonlyArrays ||
+      (schema.readOnly === true &&
+        !context.output.override.suppressReadonlyModifier);
     return {
-      value: `${
-        useReadonlyArrays ||
-        (schema.readOnly === true &&
-          !context.output.override.suppressReadonlyModifier)
-          ? 'readonly '
-          : ''
-      }${
+      value: `${isReadonly ? 'readonly ' : ''}${
         resolvedObject.value.includes('|') ||
         resolvedObject.value.includes('&') ||
-        (useReadonlyArrays && resolvedObject.value.startsWith('readonly '))
+        (isReadonly && resolvedObject.value.startsWith('readonly '))
           ? `(${resolvedObject.value})[]`
           : `${resolvedObject.value}[]`
       }`,

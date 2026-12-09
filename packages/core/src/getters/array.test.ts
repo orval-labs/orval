@@ -241,6 +241,19 @@ describe('getArray', () => {
     ).toBe('readonly string[][]');
   });
 
+  it('parenthesizes nested readOnly arrays when both outer and inner arrays are readOnly', () => {
+    expect(
+      getArray({
+        schema: {
+          type: 'array',
+          readOnly: true,
+          items: { type: 'array', readOnly: true, items: { type: 'string' } },
+        },
+        context,
+      }).value,
+    ).toBe('readonly (readonly string[])[]');
+  });
+
   it('parenthesizes nested readonly, nullable, union, and intersection items', () => {
     const testContext = createTestContextSpec({
       override: { useReadonlyArrays: true },

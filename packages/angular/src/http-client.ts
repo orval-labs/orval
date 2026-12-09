@@ -24,6 +24,7 @@ import {
   generateOptions,
   generateVerbImports,
   type GeneratorVerbOptions,
+  getAngularHeadersExpression,
   getAngularObjectParamStrategies,
   getDefaultContentType,
   type GeneratedDateDeserializer,
@@ -36,6 +37,8 @@ import {
   getQueryParamsEncoding,
   type GetterProp,
   isTextContentType,
+  isObject,
+  omitBy,
   GetterPropType,
   jsStringLiteralEscape,
   pascal,
@@ -50,6 +53,7 @@ import {
 } from './base-url';
 import { ANGULAR_HTTP_CLIENT_DEPENDENCIES } from './constants';
 import { logger } from './logger';
+import { HTTP_CLIENT_BODY_OPTIONS_TEMPLATE } from './types';
 import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
@@ -480,6 +484,65 @@ export const buildAcceptHelpers = (
     })
     .join('\n\n');
 
+const separateObserveMethods = [
+  { observe: 'body', suffix: '' },
+  { observe: 'events', suffix: 'Event' },
+  { observe: 'response', suffix: 'Response' },
+] as const;
+
+type Observe = (typeof separateObserveMethods)[number]['observe'];
+
+export const getHttpClientObserveOptions = (
+  verbs: readonly GeneratorVerbOptions[],
+) => {
+  const operationNames = new Set(
+    verbs.map((v) => v.methodName ?? v.operationName),
+  );
+  for (const verb of verbs) {
+    if (verb.mutator || verb.override.angular.observeMode !== 'separate')
+      continue;
+    const name = verb.methodName ?? verb.operationName;
+    for (const { suffix } of separateObserveMethods.slice(1)) {
+      const generatedName = name + suffix;
+      if (operationNames.has(generatedName)) {
+        throw new Error(
+          `Angular observeMode 'separate' for "${name}" conflicts with the service method "${generatedName}". Use operationName to rename one of the operations.`,
+        );
+      }
+      operationNames.add(generatedName);
+    }
+  }
+
+  const hasObserveOverloads = verbs.some(
+    ({ override }) =>
+      override.angular.observeMode === 'overloads' ||
+      (override.angular.observeMode === undefined &&
+        override.angular.observeOverloads !== false),
+  );
+  const hasLegacyObserveOptions = verbs.some(
+    ({ override }) =>
+      override.angular.observeMode === undefined ||
+      override.angular.observeMode === 'overloads',
+  );
+  const needsBodyOptions = verbs.some(
+    (verb) =>
+      !verb.mutator &&
+      verb.override.requestOptions !== false &&
+      getUniqueContentTypes(verb.response.types.success).length <= 1,
+  );
+
+  return {
+    hasObserveOverloads,
+    ...(!verbs.length || hasLegacyObserveOptions
+      ? {}
+      : {
+          observeOptionsTemplate: needsBodyOptions
+            ? HTTP_CLIENT_BODY_OPTIONS_TEMPLATE
+            : '',
+        }),
+  };
+};
+
 /**
  * Generates the static header section for Angular `HttpClient` output.
  *
@@ -531,9 +594,7 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
     hasRequestOptionsQueryParams: relevantVerbs.some(
       (v) => !!v.queryParams && !v.mutator,
     ),
-    hasObserveOverloads: relevantVerbs.some(
-      (v) => v.override.angular.observeOverloads !== false,
-    ),
+    ...getHttpClientObserveOptions(relevantVerbs),
     acceptHelpers: `${acceptHelpers}\n\n`,
   });
 };
@@ -584,6 +645,7 @@ export const generateHttpClientImplementation = (
     queryParams,
     operationName: reservedOperationName,
     methodName,
+    doc,
     typeName,
     response,
     mutator,
@@ -680,27 +742,29 @@ export const generateHttpClientImplementation = (
         standardSchema,
       })
     : '';
+  const wrappedValidation = (
+    schemaRef: string,
+    observe: 'events' | 'response',
+  ) => {
+    const value = observe === 'events' ? 'event' : 'response';
+    const body = emitResponseValidation({
+      schemaRef,
+      operationName,
+      strategy: validationStrategy,
+      context: 'clone-expression',
+      inputExpression: `${value}.body`,
+      standardSchema,
+    });
+    const clone = `${value}.clone({ body: ${body} })`;
+    return observe === 'events'
+      ? `.pipe(map(event => event instanceof AngularHttpResponse ? ${clone} : event))`
+      : `.pipe(map(response => ${clone}))`;
+  };
   const responseValidationPipe = shouldValidateResponse
-    ? `.pipe(map(response => response.clone({ body: ${emitResponseValidation({
-        schemaRef: schemaValueRef,
-        operationName,
-        strategy: validationStrategy,
-        context: 'clone-expression',
-        inputExpression: 'response.body',
-        standardSchema,
-      })} })))`
+    ? wrappedValidation(schemaValueRef, 'response')
     : '';
   const eventValidationPipe = shouldValidateResponse
-    ? `.pipe(map(event => event instanceof AngularHttpResponse ? event.clone({ body: ${emitResponseValidation(
-        {
-          schemaRef: schemaValueRef,
-          operationName,
-          strategy: validationStrategy,
-          context: 'clone-expression',
-          inputExpression: 'event.body',
-          standardSchema,
-        },
-      )} }) : event))`
+    ? wrappedValidation(schemaValueRef, 'events')
     : '';
 
   const successContentTypes = getUniqueContentTypes(response.types.success);
@@ -814,7 +878,7 @@ export const generateHttpClientImplementation = (
     { body, mutator, override },
     context.output,
   );
-  // This builder runs once per emitted method, so the warning does too.
+  // Report a request-body warning once for the operation.
   if (
     !validatedBody &&
     body.renamesKeys &&
@@ -862,6 +926,8 @@ export const generateHttpClientImplementation = (
     });`
       : statements;
 
+  const { observeMode } = override.angular;
+  const fixedObserve = observeMode === 'separate' || observeMode === 'body';
   const optionsBase = {
     route,
     body: sentBody,
@@ -870,7 +936,10 @@ export const generateHttpClientImplementation = (
     objectQueryParamStrategies: objectParamStrategies,
     response,
     verb,
-    requestOptions: override.requestOptions,
+    requestOptions:
+      fixedObserve && isObject(override.requestOptions)
+        ? omitBy(override.requestOptions, (_, key) => key === 'observe')
+        : override.requestOptions,
     isFormData,
     isFormUrlEncoded,
     paramsSerializer,
@@ -1005,16 +1074,20 @@ export const generateHttpClientImplementation = (
   const uniqueMultiReturnMembers = [...new Set(multiReturnMembers)];
   const refinedMultiImplementationReturnType = `Observable<${uniqueMultiReturnMembers.join(' | ')}>`;
 
-  const observeOptions = needsObserveBranching
-    ? {
-        body: generateOptions({ ...optionsInput, angularObserve: 'body' }),
-        events: generateOptions({ ...optionsInput, angularObserve: 'events' }),
-        response: generateOptions({
-          ...optionsInput,
-          angularObserve: 'response',
-        }),
-      }
-    : undefined;
+  const observeOptions =
+    needsObserveBranching && !fixedObserve
+      ? {
+          body: generateOptions({ ...optionsInput, angularObserve: 'body' }),
+          events: generateOptions({
+            ...optionsInput,
+            angularObserve: 'events',
+          }),
+          response: generateOptions({
+            ...optionsInput,
+            angularObserve: 'response',
+          }),
+        }
+      : undefined;
 
   const isModelType =
     dataType !== 'Blob' && dataType !== 'string' && dataType !== 'ArrayBuffer';
@@ -1023,13 +1096,15 @@ export const generateHttpClientImplementation = (
   // exposing a caller-overridable `<TData>` generic on that path.
   const hasTDataGeneric =
     isModelType && !hasMultipleContentTypes && !shouldValidateResponse;
-  let functionName = operationName;
-  if (hasTDataGeneric) {
-    functionName += `<TData = ${parsedDataType}>`;
-  }
+  const typeParameters = hasTDataGeneric ? `<TData = ${parsedDataType}>` : '';
+  const functionName = operationName + typeParameters;
 
   let contentTypeOverloads = '';
-  if (hasMultipleContentTypes && isRequestOptions) {
+  if (
+    hasMultipleContentTypes &&
+    isRequestOptions &&
+    observeMode !== 'separate'
+  ) {
     const {
       requiredNonBody: requiredNonBodyProps,
       body: bodyProps,
@@ -1098,7 +1173,8 @@ export const generateHttpClientImplementation = (
   const bodyOverload = `${functionName}(${propsDefinition} options?: HttpClientBodyOptions): Observable<${hasTDataGeneric ? 'TData' : parsedDataType}>;`;
   const observeOverloads =
     isRequestOptions && !hasMultipleContentTypes
-      ? override.angular.observeOverloads !== false
+      ? observeMode === 'overloads' ||
+        override.angular.observeOverloads !== false
         ? `${bodyOverload}\n ${functionName}(${propsDefinition} options?: HttpClientEventOptions): Observable<HttpEvent<${hasTDataGeneric ? 'TData' : parsedDataType}>>;\n ${functionName}(${propsDefinition} options?: HttpClientResponseOptions): Observable<AngularHttpResponse<${hasTDataGeneric ? 'TData' : parsedDataType}>>;`
         : bodyOverload
       : '';
@@ -1126,6 +1202,32 @@ export const generateHttpClientImplementation = (
     ? `Observable<${observableDataType} | HttpEvent<${observableDataType}> | AngularHttpResponse<${observableDataType}>>`
     : `Observable<${observableDataType}>`;
 
+  const wrapObserveType = (observe: Observe, data: string) =>
+    observe === 'events'
+      ? `HttpEvent<${data}>`
+      : observe === 'response'
+        ? `AngularHttpResponse<${data}>`
+        : data;
+  const renderFixedMethods = (
+    parameters: string,
+    render: (observe: Observe) => string,
+    bodyOptions: string,
+  ) =>
+    (observeMode === 'separate'
+      ? separateObserveMethods
+      : separateObserveMethods.slice(0, 1)
+    )
+      .map(({ observe, suffix }) => {
+        const optionsType =
+          observe === 'body'
+            ? bodyOptions
+            : `HttpClientOptions & { readonly observe?: '${observe}' }`;
+        const optionsParam = isRequestOptions ? `options?: ${optionsType}` : '';
+        const name = operationName + suffix + typeParameters;
+        return `${suffix ? doc : ''} ${name}(${parameters}${optionsParam})${render(observe)}`;
+      })
+      .join('\n');
+
   if (hasMultipleContentTypes) {
     const bodyIdentifier = generateBodyOptions(
       sentBody,
@@ -1134,10 +1236,10 @@ export const generateHttpClientImplementation = (
     );
     const deleteBodyOption =
       verb === 'delete' && bodyIdentifier ? `body: ${bodyIdentifier}` : '';
-    const buildOptionsObject = (responseType: string) => `{
-        ...options,
+    const buildOptionsObject = (responseType: string, observe?: Observe) => `{
+        ${!fixedObserve || isRequestOptions ? '...options,' : ''}${observe ? `\n        observe: '${observe}',` : ''}
         responseType: '${responseType}',
-        headers,
+        ${fixedObserve && (!isRequestOptions || headers) ? 'headers: requestHeaders,' : 'headers,'}
         ${angularParamsRef ? `params: ${angularParamsRef},` : ''}
         ${deleteBodyOption ? `${deleteBodyOption},` : ''}
       }`;
@@ -1171,34 +1273,67 @@ export const generateHttpClientImplementation = (
       .filter(Boolean)
       .join(',\n    ');
 
-    const acceptDispatch = `${paramsDeclaration}const headers = options?.headers instanceof HttpHeaders
+    const jsonSchemaRef = shouldValidateResponse
+      ? schemaValueRef
+      : jsonSchema?.schemaRef;
+    const jsonPipeFor = (observe?: Observe) =>
+      observe && observe !== 'body' && jsonSchemaRef
+        ? wrappedValidation(jsonSchemaRef, observe)
+        : jsonValidationPipe;
+    const acceptHeaders = `const headers = options?.headers instanceof HttpHeaders
       ? options.headers.set('Accept', accept)
-      : { ...(options?.headers ?? {}), Accept: accept };
+      : { ...(options?.headers ?? {}), Accept: accept };`;
+    const declaredHeaders = headers
+      ? getAngularHeadersExpression('headers ?? {}')
+      : undefined;
+    const fixedAcceptHeaders = !isRequestOptions
+      ? `const requestHeaders = { ${declaredHeaders ? `...${declaredHeaders}, ` : ''}Accept: accept };`
+      : declaredHeaders
+        ? `const declaredHeaders = ${declaredHeaders};
+    const requestHeaders = options?.headers instanceof HttpHeaders
+      ? Object.entries(declaredHeaders).reduce((merged, [key, value]) => merged.has(key) ? merged : merged.set(key, value), options.headers).set('Accept', accept)
+      : { ...declaredHeaders, ...(options?.headers ?? {}), Accept: accept };`
+        : acceptHeaders;
+    const acceptDispatch = (
+      observe?: Observe,
+    ) => `${paramsDeclaration}${fixedObserve ? fixedAcceptHeaders : acceptHeaders}
 
     if (${buildAcceptJsonCondition(uniqueContentTypes)}) {
-      return ${buildHttpClientCall(`<${parsedJsonReturnType}>`, buildOptionsObject('json'))}${jsonValidationPipe};
+      return ${buildHttpClientCall(`<${parsedJsonReturnType}>`, buildOptionsObject('json', observe))}${jsonPipeFor(observe)};
     }${
       textSuccessTypes.length > 0
         ? ` else if (${buildAcceptTextCondition(uniqueContentTypes)}) {
-      return ${buildHttpClientCall('', buildOptionsObject('text'))} as Observable<string>;
+      return ${buildHttpClientCall('', buildOptionsObject('text', observe))}${fixedObserve ? '' : ' as Observable<string>'};
     }`
         : ''
     }${
       blobSuccessTypes.length > 0
         ? ` else {
-      return ${buildHttpClientCall('', buildOptionsObject('blob'))} as Observable<Blob>;
+      return ${buildHttpClientCall('', buildOptionsObject('blob', observe))}${fixedObserve ? '' : ' as Observable<Blob>'};
     }`
         : `
 
-    return ${buildHttpClientCall(`<${parsedJsonReturnType}>`, buildOptionsObject('json'))}${jsonValidationPipe};`
+    return ${buildHttpClientCall(`<${parsedJsonReturnType}>`, buildOptionsObject('json', observe))}${jsonPipeFor(observe)};`
     }`;
+
+    if (observeMode === 'separate') {
+      return renderFixedMethods(
+        `${allParams}${isRequestOptions ? ', ' : ''}`,
+        (
+          observe,
+        ) => `: Observable<${wrapObserveType(observe, uniqueMultiReturnMembers.join(' | '))}> {${bodyForm}
+    ${withBodyValidation(acceptDispatch(observe))}
+  }`,
+        "HttpClientOptions & { readonly observe?: 'body' }",
+      );
+    }
 
     return ` ${overloads}
   ${operationName}(
     ${allParams},
     ${isRequestOptions ? 'options?: HttpClientOptions' : ''}
   ): ${refinedMultiImplementationReturnType} {${bodyForm}
-    ${withBodyValidation(acceptDispatch)}
+    ${withBodyValidation(acceptDispatch(fixedObserve ? 'body' : undefined))}
   }
 `;
   }
@@ -1212,23 +1347,48 @@ export const generateHttpClientImplementation = (
     /\bresponseType:\s*['"]/.test(optionsArgument);
   const httpCallExpr = (
     optionsArgument: string,
-    observeKind: 'body' | 'events' | 'response',
+    observeKind: Observe,
     pipes: string,
   ) => {
     if (hasInjectedResponseType(optionsArgument)) {
-      const castType =
-        observeKind === 'events'
-          ? `HttpEvent<${observableDataType}>`
-          : observeKind === 'response'
-            ? `AngularHttpResponse<${observableDataType}>`
-            : observableDataType;
-      const call = `this.http.${verb}(${optionsArgument}) as Observable<${castType}>`;
+      const callExpression = `this.http.${verb}(${optionsArgument})`;
+      if (
+        fixedObserve &&
+        ((observableDataType === 'string' &&
+          optionsArgument.includes("responseType: 'text'")) ||
+          (observableDataType === 'Blob' &&
+            optionsArgument.includes("responseType: 'blob'")))
+      )
+        return callExpression + pipes;
+      const call = `${callExpression} as Observable<${wrapObserveType(observeKind, observableDataType)}>`;
       // Parenthesized, the pipes apply to the call rather than to the type.
       return pipes ? `(${call})${pipes}` : call;
     }
 
     return `this.http.${verb}<${observableDataType}>(${optionsArgument})${pipes}`;
   };
+  if (fixedObserve) {
+    const pipes = {
+      body: datesPipe + validationPipe,
+      events: eventDatesPipe + eventValidationPipe,
+      response: responseDatesPipe + responseValidationPipe,
+    };
+    return renderFixedMethods(
+      toObjectString(props, 'implementation'),
+      (observe) => {
+        const args = generateOptions({
+          ...optionsInput,
+          angularObserve: observe,
+        });
+        const statements = `${paramsDeclaration}return ${httpCallExpr(args, observe, pipes[observe])};`;
+        return `: Observable<${wrapObserveType(observe, observableDataType)}> {${bodyForm}
+    ${withBodyValidation(statements)}
+  }`;
+      },
+      'HttpClientBodyOptions',
+    );
+  }
+
   const observeImplementation = isRequestOptions
     ? `${paramsDeclaration}if (options?.observe === 'events') {
       return ${httpCallExpr(observeOptions?.events ?? options, 'events', eventDatesPipe + eventValidationPipe)};
@@ -1256,8 +1416,8 @@ const ANGULAR_HTTP_IMPORT_PATH = '@angular/common/http';
 /**
  * Whether the rendered HttpClient method narrows `HttpEvent`s with
  * `instanceof AngularHttpResponse`. Mirrors `generateHttpClientImplementation`:
- * the `observe` branches exist only with request options and a single content
- * type, and the narrowing is part of the runtime-validation and date pipes.
+ * event methods narrow when runtime validation or date conversion needs
+ * the final response body.
  * Lets callers decide the `HttpResponse` import without rendering the method,
  * which would also register its `ClientResult` alias ahead of the footer.
  */
@@ -1266,18 +1426,35 @@ export const narrowsResponseEvents = (
   output: NormalizedOutputOptions,
   { deserializer }: DateHelperNames = {},
 ): boolean => {
+  const { observeMode, runtimeValidation } = override.angular;
+  if (observeMode === 'body') return false;
+
   const dataType = response.definition.success || 'unknown';
-  const hasMultipleContentTypes =
-    getUniqueContentTypes(response.types.success).length > 1;
+  const validate = runtimeValidation.enabled && isZodSchemaOutput(output);
+  const validatesResponse =
+    validate && !!resolveValidatableSchema(response.imports, dataType, output);
+  const successTypes = response.types.success;
+  if (getUniqueContentTypes(successTypes).length <= 1) {
+    return (
+      (observeMode === 'separate' || override.requestOptions !== false) &&
+      (!!deserializer || validatesResponse)
+    );
+  }
+
+  if (observeMode !== 'separate' || !validate) return false;
+  const jsonValues = new Set(
+    successTypes
+      .filter(
+        ({ contentType }) => !!contentType && isJsonContentType(contentType),
+      )
+      .map(({ value }) => value),
+  );
   return (
-    override.requestOptions !== false &&
-    !hasMultipleContentTypes &&
-    (!!deserializer ||
-      (override.angular.runtimeValidation.enabled &&
-        isZodSchemaOutput(output) &&
-        !isPrimitiveType(dataType) &&
-        (hasSchemaImport(response.imports, dataType) ||
-          !!getArrayResponseSchema(response.imports, dataType))))
+    validatesResponse ||
+    (jsonValues.size === 1 &&
+      [...jsonValues].some((value) =>
+        resolveValidatableSchema(response.imports, value, output),
+      ))
   );
 };
 
