@@ -369,16 +369,18 @@ export const getCreatePetsMutationOptions = <
     onMutateResult: TContext,
     context: MutationFunctionContext,
   ) => {
-    if (!options?.skipInvalidation) {
-      queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() });
-    }
-    unref(
+    return Promise.all([
+      ...(options?.skipInvalidation
+        ? []
+        : [queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() })]),
       unref(
-        typeof mutationOptions === 'function'
-          ? mutationOptions()
-          : mutationOptions,
-      )?.onSuccess,
-    )?.(data, variables, onMutateResult, context);
+        unref(
+          typeof mutationOptions === 'function'
+            ? mutationOptions()
+            : mutationOptions,
+        )?.onSuccess,
+      )?.(data, variables, onMutateResult, context),
+    ]);
   };
 
   return { ...mutationOptions, mutationFn, onSuccess };
@@ -660,21 +662,26 @@ export const getDeletePetByIdMutationOptions = <
     onMutateResult: TContext,
     context: MutationFunctionContext,
   ) => {
-    if (!options?.skipInvalidation) {
-      queryClient.resetQueries({
-        predicate: (query) =>
-          [getListPetsQueryKey(), getShowPetByIdQueryKey(variables.petId)].some(
-            (queryKey) => matchQuery({ queryKey }, query),
-          ),
-      });
-    }
-    unref(
+    return Promise.all([
+      ...(options?.skipInvalidation
+        ? []
+        : [
+            queryClient.resetQueries({
+              predicate: (query) =>
+                [
+                  getListPetsQueryKey(),
+                  getShowPetByIdQueryKey(variables.petId),
+                ].some((queryKey) => matchQuery({ queryKey }, query)),
+            }),
+          ]),
       unref(
-        typeof mutationOptions === 'function'
-          ? mutationOptions()
-          : mutationOptions,
-      )?.onSuccess,
-    )?.(data, variables, onMutateResult, context);
+        unref(
+          typeof mutationOptions === 'function'
+            ? mutationOptions()
+            : mutationOptions,
+        )?.onSuccess,
+      )?.(data, variables, onMutateResult, context),
+    ]);
   };
 
   return { ...mutationOptions, mutationFn, onSuccess };

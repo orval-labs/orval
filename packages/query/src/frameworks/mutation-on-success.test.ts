@@ -1,3 +1,6 @@
+import { stripTypeScriptTypes } from 'node:module';
+import { runInNewContext } from 'node:vm';
+
 import type { PackageJson } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
@@ -37,7 +40,7 @@ const onSuccessContext = {
   definitions: '',
   mutationVariablesType: 'CreatePetsMutationVariables',
   generateInvalidateCalls: () =>
-    'queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() });',
+    'queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() }),',
   uniqueInvalidates: [],
 };
 
@@ -77,4 +80,54 @@ describe('generateMutationOnSuccess onMutateResult nullability (issue #4180)', (
     expect(onSuccess).not.toContain('onMutateResult');
     expect(onSuccess).toContain('context: TContext)');
   });
+});
+
+describe('generateMutationOnSuccess returns a promise (issue #4722)', () => {
+  // TanStack Query keeps a mutation pending while the promise `onSuccess`
+  // returns is pending, so it must cover the invalidation and the caller's own
+  // handler alike.
+  const run = async (
+    client: (typeof CLIENTS)[number],
+    isRequestOptions: boolean,
+    skipInvalidation = false,
+  ) => {
+    const javascript = stripTypeScriptTypes(
+      onSuccessFor(client, '5.90.2', isRequestOptions),
+    );
+    const events: string[] = [];
+    const later = (event: string) =>
+      new Promise<void>((resolve) =>
+        setTimeout(() => {
+          events.push(event);
+          resolve();
+        }, 5),
+      );
+    const onSuccess = runInNewContext(`${javascript}\nonSuccess;`, {
+      queryClient: { invalidateQueries: () => later('invalidated') },
+      mutationOptions: { onSuccess: () => later('caller') },
+      options: { skipInvalidation },
+      unref: (value: unknown) => value,
+      getListPetsQueryKey: () => ['pets'],
+    }) as (...args: unknown[]) => unknown;
+
+    await onSuccess(undefined, undefined, undefined, undefined);
+    return events;
+  };
+
+  for (const client of CLIENTS) {
+    for (const isRequestOptions of [true, false]) {
+      const suffix = isRequestOptions ? ' with request options' : '';
+
+      it(`${client} waits for the invalidation and the caller's onSuccess${suffix}`, async () => {
+        expect((await run(client, isRequestOptions)).toSorted()).toEqual([
+          'caller',
+          'invalidated',
+        ]);
+      });
+    }
+
+    it(`${client} still waits for the caller's onSuccess with skipInvalidation`, async () => {
+      expect(await run(client, true, true)).toEqual(['caller']);
+    });
+  }
 });

@@ -432,12 +432,16 @@ export const getCreatePetsMutationOptions = <
     variables: CreatePetsMutationVariables,
     context: TContext,
   ) => {
-    if (!options?.skipInvalidation) {
-      queryClient.invalidateQueries({
-        queryKey: ['http:', 'example.com', 'pets'],
-      });
-    }
-    mutationOptions?.onSuccess?.(data, variables, context);
+    return Promise.all([
+      ...(options?.skipInvalidation
+        ? []
+        : [
+            queryClient.invalidateQueries({
+              queryKey: ['http:', 'example.com', 'pets'],
+            }),
+          ]),
+      mutationOptions?.onSuccess?.(data, variables, context),
+    ]);
   };
 
   return { ...mutationOptions, mutationFn, onSuccess };

@@ -548,7 +548,7 @@ export const createGenerateInvalidateCalls = (
         const predicates = group.flatMap((filter) => filter.predicate ?? []);
 
         if (predicates.length === 0 && keys.length === 1) {
-          return `    queryClient.${method}({ queryKey: ${keys[0]} });`;
+          return `    queryClient.${method}({ queryKey: ${keys[0]} }),`;
         }
 
         const clauses = [
@@ -560,7 +560,7 @@ export const createGenerateInvalidateCalls = (
           ...predicates.map((predicate) => `(${predicate})`),
         ];
 
-        return `    queryClient.${method}({ predicate: (query) => ${clauses.join(' || ')} });`;
+        return `    queryClient.${method}({ predicate: (query) => ${clauses.join(' || ')} }),`;
       })
       .join('\n');
   };
