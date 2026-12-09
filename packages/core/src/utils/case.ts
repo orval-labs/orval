@@ -19,8 +19,19 @@ const lower = (s: string, fillWith: string) => {
   if (!hasSymbolRe.test(s)) {
     s = s.replace(
       acronymRe,
-      (_, before: string, acronym: string, caps: string) =>
-        `${before} ${acronym ? `${acronym} ` : ''}${caps}`,
+      (
+        match: string,
+        before: string,
+        acronym: string,
+        caps: string,
+        offset: number,
+        whole: string,
+      ) =>
+        // An acronym at the end of the name stays one word: "UserDTO"
+        // splits as "User DTO", not "User DT O".
+        acronym && offset + match.length === whole.length
+          ? `${before} ${acronym}${caps}`
+          : `${before} ${acronym ? `${acronym} ` : ''}${caps}`,
     );
   }
   return s
