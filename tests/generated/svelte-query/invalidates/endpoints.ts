@@ -344,10 +344,12 @@ export const getCreatePetsMutationOptions = <
     variables: CreatePetsMutationVariables,
     context: TContext | undefined,
   ) => {
-    if (!options?.skipInvalidation) {
-      queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() });
-    }
-    mutationOptions?.onSuccess?.(data, variables, context);
+    return Promise.all([
+      ...(options?.skipInvalidation
+        ? []
+        : [queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() })]),
+      mutationOptions?.onSuccess?.(data, variables, context),
+    ]);
   };
 
   return { ...mutationOptions, mutationFn, onSuccess };
@@ -601,15 +603,20 @@ export const getDeletePetByIdMutationOptions = <
     variables: DeletePetByIdMutationVariables,
     context: TContext | undefined,
   ) => {
-    if (!options?.skipInvalidation) {
-      queryClient.resetQueries({
-        predicate: (query) =>
-          [getListPetsQueryKey(), getShowPetByIdQueryKey(variables.petId)].some(
-            (queryKey) => matchQuery({ queryKey }, query),
-          ),
-      });
-    }
-    mutationOptions?.onSuccess?.(data, variables, context);
+    return Promise.all([
+      ...(options?.skipInvalidation
+        ? []
+        : [
+            queryClient.resetQueries({
+              predicate: (query) =>
+                [
+                  getListPetsQueryKey(),
+                  getShowPetByIdQueryKey(variables.petId),
+                ].some((queryKey) => matchQuery({ queryKey }, query)),
+            }),
+          ]),
+      mutationOptions?.onSuccess?.(data, variables, context),
+    ]);
   };
 
   return { ...mutationOptions, mutationFn, onSuccess };

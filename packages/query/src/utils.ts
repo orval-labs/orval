@@ -226,3 +226,32 @@ export const getInfinitePageParamMerge = (
   isExactOptionalPropertyTypes
     ? `{...${source}, ...(pageParam != null ? { '${queryParam}': pageParam } : {})}`
     : `{...${source}, '${queryParam}': pageParam ?? ${source}?.['${queryParam}']}`;
+
+/**
+ * The body of a generated `onSuccess`.
+ *
+ * TanStack Query keeps a mutation pending while the promise its `onSuccess`
+ * returns is pending, so the invalidation and the caller's own `onSuccess` both
+ * go into the returned promise. Otherwise `await mutateAsync()` resolves before
+ * the invalidated queries refetch, and an async caller `onSuccess` is no longer
+ * awaited. They run side by side, so the caller's handler is not delayed until
+ * the refetch is done. See #4722.
+ *
+ * `invalidateCalls` holds the array elements from `createGenerateInvalidateCalls`.
+ */
+export const getMutationOnSuccessBody = (
+  invalidateCalls: string,
+  callerOnSuccess: string,
+  hasSkipInvalidation: boolean,
+) =>
+  hasSkipInvalidation
+    ? `    return Promise.all([
+      ...(options?.skipInvalidation ? [] : [
+    ${invalidateCalls}
+      ]),
+      ${callerOnSuccess},
+    ]);`
+    : `    return Promise.all([
+    ${invalidateCalls}
+      ${callerOnSuccess},
+    ]);`;

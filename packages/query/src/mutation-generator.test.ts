@@ -118,7 +118,7 @@ describe('createGenerateInvalidateCalls', () => {
     expect(
       generate([{ query: 'listPets', invalidateMode: 'invalidate' }]),
     ).toBe(
-      '    queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() });',
+      '    queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() }),',
     );
   });
 
@@ -133,7 +133,7 @@ describe('createGenerateInvalidateCalls', () => {
         { query: 'showPetById', invalidateMode: 'invalidate' },
       ]),
     ).toBe(
-      '    queryClient.invalidateQueries({ predicate: (query) => [getListPetsQueryKey(), getShowPetByIdQueryKey()].some((queryKey) => matchQuery({ queryKey }, query)) });',
+      '    queryClient.invalidateQueries({ predicate: (query) => [getListPetsQueryKey(), getShowPetByIdQueryKey()].some((queryKey) => matchQuery({ queryKey }, query)) }),',
     );
   });
 
@@ -146,8 +146,8 @@ describe('createGenerateInvalidateCalls', () => {
       ]),
     ).toBe(
       [
-        '    queryClient.invalidateQueries({ predicate: (query) => [getListPetsQueryKey(), getShowPetByIdQueryKey()].some((queryKey) => matchQuery({ queryKey }, query)) });',
-        '    queryClient.resetQueries({ queryKey: getPetStatsQueryKey() });',
+        '    queryClient.invalidateQueries({ predicate: (query) => [getListPetsQueryKey(), getShowPetByIdQueryKey()].some((queryKey) => matchQuery({ queryKey }, query)) }),',
+        '    queryClient.resetQueries({ queryKey: getPetStatsQueryKey() }),',
       ].join('\n'),
     );
   });
@@ -179,7 +179,7 @@ describe('createGenerateInvalidateCalls — issue #4230: useOperationIdAsQueryKe
       )([{ query: 'getTrafficChart', invalidateMode: 'invalidate' }]);
 
       expect(statement).toBe(
-        "    queryClient.invalidateQueries({ predicate: (query) => [['getTrafficChart'], ['infinite', 'getTrafficChart']].some((queryKey) => matchQuery({ queryKey }, query)) });",
+        "    queryClient.invalidateQueries({ predicate: (query) => [['getTrafficChart'], ['infinite', 'getTrafficChart']].some((queryKey) => matchQuery({ queryKey }, query)) }),",
       );
     },
   );
@@ -200,7 +200,7 @@ describe('createGenerateInvalidateCalls — issue #4230: useOperationIdAsQueryKe
     ]);
 
     expect(statement).toBe(
-      '    queryClient.invalidateQueries({ queryKey: getGetTrafficChartQueryKey(variables.source) });',
+      '    queryClient.invalidateQueries({ queryKey: getGetTrafficChartQueryKey(variables.source) }),',
     );
   });
 
@@ -249,9 +249,9 @@ describe('createGenerateInvalidateCalls — GHSA-5g7p-r63h-5vfw: broad-invalidat
   ];
 
   // The emitted predicate body, so it can be evaluated in isolation.
-  const predicateOf = (statement: string) => {
-    const match = /predicate: \(query\) => \((.*)\)\s*\}\);$/.exec(statement);
-    expect(match, `no predicate in: ${statement}`).not.toBeNull();
+  const predicateOf = (call: string) => {
+    const match = /predicate: \(query\) => \((.*)\)\s*\}\),$/.exec(call);
+    expect(match, `no predicate in: ${call}`).not.toBeNull();
     // oxlint-disable-next-line typescript/no-non-null-assertion
     return match![1];
   };
@@ -430,7 +430,7 @@ describe('createGenerateInvalidateCalls — issue #4666: $ref path parameters', 
     });
 
     expect(statement).toBe(
-      "    queryClient.invalidateQueries({ predicate: (query) => (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/pets/')) });",
+      "    queryClient.invalidateQueries({ predicate: (query) => (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/pets/')) }),",
     );
   });
 
@@ -457,7 +457,7 @@ describe('createGenerateInvalidateCalls — issue #4666: $ref path parameters', 
     });
 
     expect(statement).toBe(
-      "    queryClient.invalidateQueries({ predicate: (query) => (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/pets/')) });",
+      "    queryClient.invalidateQueries({ predicate: (query) => (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/pets/')) }),",
     );
   });
 
@@ -484,7 +484,7 @@ describe('createGenerateInvalidateCalls — issue #4666: $ref path parameters', 
     });
 
     expect(statement).toBe(
-      '    queryClient.invalidateQueries({ queryKey: getShowPetByIdQueryKey() });',
+      '    queryClient.invalidateQueries({ queryKey: getShowPetByIdQueryKey() }),',
     );
   });
 
@@ -519,7 +519,7 @@ describe('createGenerateInvalidateCalls — issue #4666: $ref path parameters', 
     });
 
     expect(statement).toBe(
-      '    queryClient.invalidateQueries({ queryKey: getShowPetByIdQueryKey() });',
+      '    queryClient.invalidateQueries({ queryKey: getShowPetByIdQueryKey() }),',
     );
   });
 
@@ -554,7 +554,7 @@ describe('createGenerateInvalidateCalls — issue #4666: $ref path parameters', 
     });
 
     expect(statement).toBe(
-      "    queryClient.invalidateQueries({ predicate: (query) => (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/pets/')) });",
+      "    queryClient.invalidateQueries({ predicate: (query) => (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/pets/')) }),",
     );
   });
 
@@ -586,7 +586,7 @@ describe('createGenerateInvalidateCalls — issue #4666: $ref path parameters', 
     });
 
     expect(escapedStatement).toBe(
-      "    queryClient.invalidateQueries({ predicate: (query) => (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/pets/')) });",
+      "    queryClient.invalidateQueries({ predicate: (query) => (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/pets/')) }),",
     );
 
     const cyclicStatement = generateFor({
@@ -606,7 +606,7 @@ describe('createGenerateInvalidateCalls — issue #4666: $ref path parameters', 
     });
 
     expect(cyclicStatement).toBe(
-      '    queryClient.invalidateQueries({ queryKey: getShowPetByIdQueryKey() });',
+      '    queryClient.invalidateQueries({ queryKey: getShowPetByIdQueryKey() }),',
     );
   });
 

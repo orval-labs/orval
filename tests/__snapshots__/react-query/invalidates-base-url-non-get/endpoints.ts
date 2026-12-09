@@ -430,15 +430,19 @@ export const getCreatePetsMutationOptions = <
     variables: CreatePetsMutationVariables,
     context: TContext,
   ) => {
-    if (!options?.skipInvalidation) {
-      queryClient.invalidateQueries({
-        predicate: (query) =>
-          query.queryKey[0] === 'DELETE' &&
-          typeof query.queryKey[1] === 'string' &&
-          query.queryKey[1].startsWith(`${process.env.API_URL}/pets/`),
-      });
-    }
-    mutationOptions?.onSuccess?.(data, variables, context);
+    return Promise.all([
+      ...(options?.skipInvalidation
+        ? []
+        : [
+            queryClient.invalidateQueries({
+              predicate: (query) =>
+                query.queryKey[0] === 'DELETE' &&
+                typeof query.queryKey[1] === 'string' &&
+                query.queryKey[1].startsWith(`${process.env.API_URL}/pets/`),
+            }),
+          ]),
+      mutationOptions?.onSuccess?.(data, variables, context),
+    ]);
   };
 
   return { ...mutationOptions, mutationFn, onSuccess };
