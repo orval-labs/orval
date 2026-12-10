@@ -436,6 +436,34 @@ describe('createSchemaOutputPlan', () => {
     );
   });
 
+  it('keeps the value alias for enums ending in a Unicode letter', () => {
+    const plan = createSchemaOutputPlan({
+      basePath,
+      schemas: [
+        {
+          ...createSchema('UserDTOÉ', 'enum'),
+          model:
+            "export const UserDTOÉ = { Active: 'active' } as const;\nexport type UserDTOÉ = (typeof UserDTOÉ)[keyof typeof UserDTOÉ];",
+          schema: { type: 'string', enum: ['active'] },
+        },
+        {
+          ...createSchema('UserDtoÉ', 'enum'),
+          model:
+            "export const UserDtoÉ = { Active: 'active' } as const;\nexport type UserDtoÉ = (typeof UserDtoÉ)[keyof typeof UserDtoÉ];",
+          schema: { type: 'string', enum: ['active'] },
+        },
+      ],
+      routes: { default: 'models' },
+      namingConvention: NamingConvention.CAMEL_CASE,
+      fileExtension: '.ts',
+      indexFiles: false,
+    });
+
+    expect(plan.canonicalSchemas[0].model).toContain(
+      'export const UserDtoÉ = UserDTOÉ;',
+    );
+  });
+
   it('keeps colliding schemas of different kinds in their own routes', () => {
     const plan = createSchemaOutputPlan({
       basePath,

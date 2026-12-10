@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import {
   conventionName,
+  escapeRegExp,
   getImportExtension,
   getSchemaNameKey,
   isString,
@@ -144,7 +145,7 @@ function hasSameSchemaDefinition(
 /** Generic parameter declarations of a generated type, if it declares any. */
 function genericParametersOf(schema: GeneratorSchema): string[] {
   const declaration = new RegExp(
-    `export\\s+(?:interface|type)\\s+${schema.name}\\s*<`,
+    `export\\s+(?:interface|type)\\s+${escapeRegExp(schema.name)}\\s*<`,
   ).exec(schema.model);
   if (!declaration) return [];
 
@@ -180,8 +181,11 @@ function genericParametersOf(schema: GeneratorSchema): string[] {
 
 /** Whether a generated model declares a value binding for its name. */
 function hasValueBinding(schema: GeneratorSchema): boolean {
+  // \b is ASCII-only, so an identifier ending in a Unicode letter needs an
+  // identifier-aware boundary instead.
   return new RegExp(
-    `export\\s+(?:declare\\s+)?(?:const|enum)\\s+${schema.name}\\b`,
+    `export\\s+(?:declare\\s+)?(?:const|enum)\\s+${escapeRegExp(schema.name)}(?![\\p{L}\\p{N}_$])`,
+    'u',
   ).test(schema.model);
 }
 
