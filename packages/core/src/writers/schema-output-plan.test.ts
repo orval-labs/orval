@@ -464,6 +464,39 @@ describe('createSchemaOutputPlan', () => {
     );
   });
 
+  it('keeps differently branded equivalent schemas separate', () => {
+    const plan = createSchemaOutputPlan({
+      basePath,
+      schemas: [
+        {
+          ...createSchema('UserDTO', 'schema'),
+          model:
+            "export type UserDTO = string & { readonly __orvalBrand: 'UserDTO' };",
+          schema: { type: 'string' },
+        },
+        {
+          ...createSchema('UserDto', 'schema'),
+          model:
+            "export type UserDto = string & { readonly __orvalBrand: 'UserDto' };",
+          schema: { type: 'string' },
+        },
+      ],
+      routes: { default: 'models' },
+      namingConvention: NamingConvention.KEBAB_CASE,
+      fileExtension: '.ts',
+      indexFiles: false,
+    });
+
+    expect(plan.canonicalSchemas).toHaveLength(2);
+    expect(plan.canonicalNameByAlias.get('UserDto')).toBe('UserDto');
+    expect(plan.filePathByName.get('UserDTO')).toBe(
+      nodePath.join(basePath, 'models', 'user-dto.ts'),
+    );
+    expect(plan.filePathByName.get('UserDto')).toBe(
+      nodePath.join(basePath, 'models', 'user-dto-2.ts'),
+    );
+  });
+
   it('keeps colliding schemas of different kinds in their own routes', () => {
     const plan = createSchemaOutputPlan({
       basePath,

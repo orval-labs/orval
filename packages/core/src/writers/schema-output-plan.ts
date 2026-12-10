@@ -129,16 +129,28 @@ function stableSerialize(value: unknown): string {
     .join(',')}}`;
 }
 
+/** Brand names declared by a generated model, if it is branded. */
+function brandNamesOf(schema: GeneratorSchema): string[] {
+  return [...schema.model.matchAll(/__orvalBrand:\s*'([^']+)'/g)].map(
+    (match) => match[1],
+  );
+}
+
 /** Checks whether two generated schemas have the same kind and definition. */
 function hasSameSchemaDefinition(
   left: GeneratorSchema,
   right: GeneratorSchema,
 ): boolean {
+  // Branded aliases carry their own name in the brand, so identical
+  // primitive definitions with different brands are distinct types.
+  const leftBrands = brandNamesOf(left);
+  const rightBrands = brandNamesOf(right);
   return (
     left.kind === right.kind &&
     left.schema !== undefined &&
     right.schema !== undefined &&
-    stableSerialize(left.schema) === stableSerialize(right.schema)
+    stableSerialize(left.schema) === stableSerialize(right.schema) &&
+    stableSerialize(leftBrands) === stableSerialize(rightBrands)
   );
 }
 
