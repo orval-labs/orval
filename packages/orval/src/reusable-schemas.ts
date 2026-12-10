@@ -398,12 +398,20 @@ export const rewriteReusableSchemas = (
   // within each SCC the nodes are popped in REVERSE DFS-finish order — i.e.
   // descendants first, SCC root last. That's exactly the order we want to
   // emit: every non-lazy edge points to an already-emitted node.
+  const entriesByCanonicalName = new Map<string, ReusableSchemaEntry[]>();
+  for (const entry of rewritten) {
+    const name = canonicalName(entry.name);
+    const group = entriesByCanonicalName.get(name);
+    if (group) {
+      group.push(entry);
+    } else {
+      entriesByCanonicalName.set(name, [entry]);
+    }
+  }
   const out: ReusableSchemaEntry[] = [];
   for (const scc of sccs) {
     for (const name of scc) {
-      out.push(
-        ...rewritten.filter((entry) => canonicalName(entry.name) === name),
-      );
+      out.push(...(entriesByCanonicalName.get(name) ?? []));
     }
   }
   return out;
