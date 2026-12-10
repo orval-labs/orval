@@ -289,51 +289,95 @@ describe('createSchemaOutputPlan', () => {
     );
   });
 
-  it('rejects distinct schemas that collide after naming conversion', () => {
-    expect(() =>
-      createSchemaOutputPlan({
-        basePath,
-        schemas: [
-          {
-            ...createSchema('UserStatus', 'enum'),
-            schema: { type: 'string', enum: ['active'] },
-          },
-          {
-            ...createSchema('user_status', 'enum'),
-            schema: { type: 'string', enum: ['pending'] },
-          },
-        ],
-        routes: { default: 'models', enum: 'types' },
-        namingConvention: NamingConvention.CAMEL_CASE,
-        fileExtension: '.ts',
-        indexFiles: false,
-      }),
-    ).toThrow(
-      'Schemas "UserStatus" and "user_status" produce the same generated file',
+  it('disambiguates distinct schemas that collide after naming conversion', () => {
+    const plan = createSchemaOutputPlan({
+      basePath,
+      schemas: [
+        {
+          ...createSchema('UserDTO', 'schema'),
+          schema: { type: 'object', properties: { id: { type: 'string' } } },
+        },
+        {
+          ...createSchema('UserDto', 'schema'),
+          schema: { type: 'object', properties: { id: { type: 'number' } } },
+        },
+        createSchema('Wrapper', 'schema', [
+          { name: 'UserDTO' },
+          { name: 'UserDto' },
+        ]),
+      ],
+      routes: { default: 'models' },
+      namingConvention: NamingConvention.KEBAB_CASE,
+      fileExtension: '.ts',
+      indexFiles: false,
+    });
+
+    expect(plan.canonicalSchemas.map((schema) => schema.name)).toEqual([
+      'UserDTO',
+      'UserDto',
+      'Wrapper',
+    ]);
+    expect(plan.filePathByName.get('UserDTO')).toBe(
+      nodePath.join(basePath, 'models', 'user-dto.ts'),
+    );
+    expect(plan.filePathByName.get('UserDto')).toBe(
+      nodePath.join(basePath, 'models', 'user-dto-2.ts'),
+    );
+    expect(plan.importPathFor('Wrapper', 'UserDTO')).toBe('./user-dto');
+    expect(plan.importPathFor('Wrapper', 'UserDto')).toBe('./user-dto-2');
+    expect(plan.canonicalNameFor('UserDto')).toBe('UserDto');
+  });
+
+  it('exports equivalent aliases from the canonical schema file', () => {
+    const plan = createSchemaOutputPlan({
+      basePath,
+      schemas: [
+        {
+          ...createSchema('UserDTO', 'schema'),
+          schema: { type: 'string' },
+        },
+        {
+          ...createSchema('UserDto', 'schema'),
+          schema: { type: 'string' },
+        },
+      ],
+      routes: { default: 'models' },
+      namingConvention: NamingConvention.KEBAB_CASE,
+      fileExtension: '.ts',
+      indexFiles: false,
+    });
+
+    expect(plan.canonicalSchemas).toHaveLength(1);
+    expect(plan.canonicalSchemas[0].model).toContain(
+      'export type UserDto = UserDTO;',
     );
   });
 
-  it('rejects aliases that collide across generated schema kinds', () => {
-    expect(() =>
-      createSchemaOutputPlan({
-        basePath,
-        schemas: [
-          {
-            ...createSchema('UserStatus', 'enum'),
-            schema: { type: 'string', enum: ['active'] },
-          },
-          {
-            ...createSchema('user_status', 'schema'),
-            schema: { type: 'string', enum: ['active'] },
-          },
-        ],
-        routes: { default: 'models', enum: 'types' },
-        namingConvention: NamingConvention.CAMEL_CASE,
-        fileExtension: '.ts',
-        indexFiles: false,
-      }),
-    ).toThrow(
-      'Schemas "UserStatus" and "user_status" produce the same generated file',
+  it('keeps colliding schemas of different kinds in their own routes', () => {
+    const plan = createSchemaOutputPlan({
+      basePath,
+      schemas: [
+        {
+          ...createSchema('UserStatus', 'enum'),
+          schema: { type: 'string', enum: ['active'] },
+        },
+        {
+          ...createSchema('user_status', 'schema'),
+          schema: { type: 'string', enum: ['active'] },
+        },
+      ],
+      routes: { default: 'models', enum: 'types' },
+      namingConvention: NamingConvention.CAMEL_CASE,
+      fileExtension: '.ts',
+      indexFiles: false,
+    });
+
+    expect(plan.canonicalSchemas).toHaveLength(2);
+    expect(plan.filePathByName.get('UserStatus')).toBe(
+      nodePath.join(basePath, 'types', 'userStatus.ts'),
+    );
+    expect(plan.filePathByName.get('user_status')).toBe(
+      nodePath.join(basePath, 'models', 'userStatus.ts'),
     );
   });
 
