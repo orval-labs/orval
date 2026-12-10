@@ -353,6 +353,89 @@ describe('createSchemaOutputPlan', () => {
     );
   });
 
+  it('preserves generic parameters in equivalent aliases', () => {
+    const plan = createSchemaOutputPlan({
+      basePath,
+      schemas: [
+        {
+          ...createSchema('UserDTO', 'schema'),
+          model: 'export interface UserDTO<item> { value: item }',
+          schema: { type: 'object' },
+        },
+        {
+          ...createSchema('UserDto', 'schema'),
+          model: 'export interface UserDto<item> { value: item }',
+          schema: { type: 'object' },
+        },
+      ],
+      routes: { default: 'models' },
+      namingConvention: NamingConvention.KEBAB_CASE,
+      fileExtension: '.ts',
+      indexFiles: false,
+    });
+
+    expect(plan.canonicalSchemas[0].model).toContain(
+      'export type UserDto<item> = UserDTO<item>;',
+    );
+  });
+
+  it('emits a type-only alias for union-only enums', () => {
+    const plan = createSchemaOutputPlan({
+      basePath,
+      schemas: [
+        {
+          ...createSchema('UserDTO', 'enum'),
+          model: "export type UserDTO = 'active' | 'inactive';",
+          schema: { type: 'string', enum: ['active', 'inactive'] },
+        },
+        {
+          ...createSchema('UserDto', 'enum'),
+          model: "export type UserDto = 'active' | 'inactive';",
+          schema: { type: 'string', enum: ['active', 'inactive'] },
+        },
+      ],
+      routes: { default: 'models' },
+      namingConvention: NamingConvention.KEBAB_CASE,
+      fileExtension: '.ts',
+      indexFiles: false,
+    });
+
+    expect(plan.canonicalSchemas[0].model).toContain(
+      'export type UserDto = UserDTO;',
+    );
+    expect(plan.canonicalSchemas[0].model).not.toContain(
+      'export const UserDto',
+    );
+  });
+
+  it('keeps the value alias for enums that declare a value', () => {
+    const plan = createSchemaOutputPlan({
+      basePath,
+      schemas: [
+        {
+          ...createSchema('UserDTO', 'enum'),
+          model:
+            "export const UserDTO = { Active: 'active' } as const;\nexport type UserDTO = (typeof UserDTO)[keyof typeof UserDTO];",
+          schema: { type: 'string', enum: ['active'] },
+        },
+        {
+          ...createSchema('UserDto', 'enum'),
+          model:
+            "export const UserDto = { Active: 'active' } as const;\nexport type UserDto = (typeof UserDto)[keyof typeof UserDto];",
+          schema: { type: 'string', enum: ['active'] },
+        },
+      ],
+      routes: { default: 'models' },
+      namingConvention: NamingConvention.KEBAB_CASE,
+      fileExtension: '.ts',
+      indexFiles: false,
+    });
+
+    expect(plan.canonicalSchemas[0].model).toContain(
+      'export const UserDto = UserDTO;',
+    );
+  });
+
   it('keeps colliding schemas of different kinds in their own routes', () => {
     const plan = createSchemaOutputPlan({
       basePath,

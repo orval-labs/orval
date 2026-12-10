@@ -141,6 +141,50 @@ function hasSameSchemaDefinition(
   );
 }
 
+/** Generic parameter declarations of a generated type, if it declares any. */
+function genericParametersOf(schema: GeneratorSchema): string[] {
+  const declaration = new RegExp(
+    `export\\s+(?:interface|type)\\s+${schema.name}\\s*<`,
+  ).exec(schema.model);
+  if (!declaration) return [];
+
+  const start = declaration.index + declaration[0].length;
+  let depth = 1;
+  let end = start;
+  while (end < schema.model.length && depth > 0) {
+    if (schema.model[end] === '<') depth += 1;
+    else if (schema.model[end] === '>') depth -= 1;
+    end += 1;
+  }
+  if (depth !== 0) return [];
+
+  const parameters: string[] = [];
+  let current = '';
+  depth = 0;
+  for (const char of schema.model.slice(start, end - 1)) {
+    if (char === '<' || char === '(' || char === '[' || char === '{') {
+      depth += 1;
+    } else if (char === '>' || char === ')' || char === ']' || char === '}') {
+      depth -= 1;
+    }
+    if (char === ',' && depth === 0) {
+      parameters.push(current.trim());
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  if (current.trim()) parameters.push(current.trim());
+  return parameters;
+}
+
+/** Whether a generated model declares a value binding for its name. */
+function hasValueBinding(schema: GeneratorSchema): boolean {
+  return new RegExp(
+    `export\\s+(?:declare\\s+)?(?:const|enum)\\s+${schema.name}\\b`,
+  ).test(schema.model);
+}
+
 /**
  * Partitions schemas that convert to the same file name into canonical
  * schemas. Names with identical definitions become aliases of the first,
@@ -180,12 +224,24 @@ function canonicalizeGroup(schemas: GeneratorSchema[]): {
         : mergeSchemas(group);
     if (aliases.length === 0) return { canonical, aliases };
 
+    const genericParameters = genericParametersOf(canonical);
+    const genericDeclaration =
+      genericParameters.length > 0 ? `<${genericParameters.join(', ')}>` : '';
+    const genericArguments =
+      genericParameters.length > 0
+        ? `<${genericParameters
+            .map((parameter) => parameter.split(/[\s=]/)[0])
+            .join(', ')}>`
+        : '';
     const aliasExports = aliases
-      .map((alias) =>
-        canonical.kind === 'enum'
-          ? `export const ${alias} = ${canonical.name};\nexport type ${alias} = ${canonical.name};`
-          : `export type ${alias} = ${canonical.name};`,
-      )
+      .map((alias) => {
+        const typeAlias = `export type ${alias}${genericDeclaration} = ${canonical.name}${genericArguments};`;
+        // Union-only enums declare no value, so only alias the value when
+        // the canonical model actually declares one.
+        return canonical.kind === 'enum' && hasValueBinding(canonical)
+          ? `export const ${alias} = ${canonical.name};\n${typeAlias}`
+          : typeAlias;
+      })
       .join('\n');
     return {
       canonical: { ...canonical, model: `${canonical.model}\n${aliasExports}` },
