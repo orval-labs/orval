@@ -689,12 +689,21 @@ export function buildSiblingImports({
   schemasPath?: string;
 }): string {
   const importsByName = new Map<string, ExtraImport>();
+  // A reference to an equivalent alias of this entry resolves in the same
+  // file, so it must not become a self-import.
+  const resolvesInSameFile = (name: string) =>
+    name === entryName ||
+    (schemaOutputPlan !== undefined &&
+      schemaOutputPlan.canonicalNameFor(name) ===
+        schemaOutputPlan.canonicalNameFor(entryName));
   for (const name of usedRefs) {
-    if (name === entryName) continue;
+    if (resolvesInSameFile(name)) continue;
     importsByName.set(name, { name });
   }
   for (const imp of extraImports) {
-    if (imp.name === entryName || !componentNames.has(imp.name)) continue;
+    if (resolvesInSameFile(imp.name) || !componentNames.has(imp.name)) {
+      continue;
+    }
     importsByName.set(imp.name, imp);
   }
   return [...importsByName.values()]
@@ -1468,7 +1477,10 @@ async function writeZodSchemasReusable(
     paramsMutator,
   });
 
-  const rewritten = rewriteReusableSchemas(entries);
+  const rewritten = rewriteReusableSchemas(
+    entries,
+    schemaOutputPlan?.canonicalNameByAlias,
+  );
 
   // Render bodies first so each entry's `extraImports` (names referenced only
   // by the recursive TS type body, e.g. an `AssetRelationType` used as a
@@ -1542,9 +1554,15 @@ async function writeZodSchemasReusable(
               paramsMutator!.path,
         })
       : undefined;
+    const aliasExports = renderAliasExports(
+      entry.name,
+      aliasesByCanonical.get(entry.name) ?? [],
+    );
     const refinementImportStatements = renderRefinementImportStatements(
       entry.imports ?? [],
-      rendered.content,
+      // Alias exports occupy bindings in this file too, so a refinement
+      // import with an alias name must collide here, not at compile time.
+      [rendered.content, aliasExports].filter(Boolean).join('\n'),
       [refImports, mutatorImportStr].filter(Boolean).join('\n'),
     );
     const imports = [
@@ -1553,10 +1571,6 @@ async function writeZodSchemasReusable(
       ...(refinementImportStatements ? [refinementImportStatements] : []),
     ].join('\n');
 
-    const aliasExports = renderAliasExports(
-      entry.name,
-      aliasesByCanonical.get(entry.name) ?? [],
-    );
     const fileContent =
       `${header}${getZodSchemaImportStatement(output.override.zod.variant)}\n` +
       (imports ? `${imports}\n\n` : '\n') +

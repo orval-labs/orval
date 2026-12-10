@@ -330,15 +330,26 @@ export const rewriteSentinelsToDirect = (zod: string): string =>
  */
 export const rewriteReusableSchemas = (
   entries: readonly ReusableSchemaEntry[],
+  canonicalNameByAlias?: ReadonlyMap<string, string>,
 ): ReusableSchemaEntry[] => {
-  const graph = new Map<string, Set<string>>(
-    entries.map((e) => [e.name, new Set(e.usedRefs)] as const),
-  );
+  // Equivalent schemas share one canonical definition, so references through
+  // an alias must join the canonical node's edges before cycle analysis.
+  // Otherwise a canonical schema referencing its own alias looks acyclic and
+  // emits an eager self-import instead of a lazy self reference.
+  const canonicalName = (name: string) =>
+    canonicalNameByAlias?.get(name) ?? name;
+  const graph = new Map<string, Set<string>>();
+  for (const e of entries) {
+    const node = canonicalName(e.name);
+    const edges = graph.get(node) ?? new Set<string>();
+    for (const ref of e.usedRefs) edges.add(canonicalName(ref));
+    graph.set(node, edges);
+  }
   // Ensure all referenced names exist as nodes (even if no entry — guards against
   // forgotten roots; the renderer will still emit valid code, just with a dangling
   // ref the user can debug).
-  for (const e of entries) {
-    for (const ref of e.usedRefs) {
+  for (const edges of graph.values()) {
+    for (const ref of edges) {
       if (!graph.has(ref)) graph.set(ref, new Set());
     }
   }
@@ -356,23 +367,32 @@ export const rewriteReusableSchemas = (
     }
   }
 
-  const rewritten = new Map(
-    entries.map((entry) => {
-      const newZod = entry.zod.replaceAll(
-        SENTINEL_PATTERN,
-        (_match, refName: string) => {
-          const isLazy = lazyEdges.has(edgeKey(entry.name, refName));
-          return isLazy
-            ? `${entry.variant === 'mini' ? '/*#__PURE__*/ ' : ''}zod.lazy(() => ${refName})`
-            : refName;
-        },
-      );
-      return [
-        entry.name,
-        { ...entry, zod: newZod, isRecursive: recursiveNames.has(entry.name) },
-      ] as const;
-    }),
-  );
+  const rewritten = entries.map((entry) => {
+    const entryCanonical = canonicalName(entry.name);
+    // A reference that resolves into this entry's own file uses the
+    // canonical binding; references from other files keep the alias name so
+    // their import still names the alias export.
+    const localRefName = (refName: string) =>
+      canonicalName(refName) === entryCanonical ? entryCanonical : refName;
+    const newZod = entry.zod.replaceAll(
+      SENTINEL_PATTERN,
+      (_match, refName: string) => {
+        const isLazy = lazyEdges.has(
+          edgeKey(entryCanonical, canonicalName(refName)),
+        );
+        const localName = localRefName(refName);
+        return isLazy
+          ? `${entry.variant === 'mini' ? '/*#__PURE__*/ ' : ''}zod.lazy(() => ${localName})`
+          : localName;
+      },
+    );
+    return {
+      ...entry,
+      zod: newZod,
+      usedRefs: new Set([...entry.usedRefs].map(localRefName)),
+      isRecursive: recursiveNames.has(entryCanonical),
+    };
+  });
 
   // Tarjan returns SCCs in reverse topological order (deepest first) and
   // within each SCC the nodes are popped in REVERSE DFS-finish order — i.e.
@@ -381,8 +401,9 @@ export const rewriteReusableSchemas = (
   const out: ReusableSchemaEntry[] = [];
   for (const scc of sccs) {
     for (const name of scc) {
-      const entry = rewritten.get(name);
-      if (entry !== undefined) out.push(entry);
+      out.push(
+        ...rewritten.filter((entry) => canonicalName(entry.name) === name),
+      );
     }
   }
   return out;
