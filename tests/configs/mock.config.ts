@@ -1523,4 +1523,25 @@ export default defineConfig({
       target: '../specifications/closed-empty-object-response.yaml',
     },
   },
+  // Regression for https://github.com/orval-labs/orval/issues/4728:
+  // `type: array` + `items: {}` (`unknown[]`) across multiple content types
+  // must not emit `arrayElement([undefined, …])`.
+  'issue-4728': {
+    output: {
+      target: '../generated/mock/issue-4728/endpoints.ts',
+      schemas: '../generated/mock/issue-4728/model',
+      client: 'fetch',
+      mock: {
+        generators: [
+          { type: 'msw' },
+          { type: 'faker', operationResponses: true },
+        ],
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/issue-4728.yaml',
+    },
+  },
 });

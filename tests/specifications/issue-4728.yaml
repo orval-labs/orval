@@ -1,0 +1,41 @@
+openapi: 3.0.3
+info:
+  title: Issue 4728 - unknown[] multi-content faker mock
+  version: 1.0.0
+paths:
+  /export:
+    get:
+      operationId: getExport
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {}
+  /export-multi:
+    get:
+      operationId: getExportMulti
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {}
+            text/csv:
+              schema:
+                type: array
+                items: {}
+  /object:
+    get:
+      operationId: getObject
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object

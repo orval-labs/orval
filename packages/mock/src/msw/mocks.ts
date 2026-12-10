@@ -153,8 +153,16 @@ function getMockScalarJsTypes(
   definition: string,
   mockOptionsWithoutFunc: Record<string, unknown>,
 ) {
-  const isArray = definition.endsWith('[]');
-  const type = isArray ? definition.slice(0, -2) : definition;
+  // `generalJSTypesWithArray` includes both `T[]` and `Array<T>`; treat them
+  // the same so number/string keep their faker paths and other array JS types
+  // (notably `unknown[]` from `items: {}`) stay assignable (#4728).
+  const arrayGenericMatch = /^Array<(.+)>$/.exec(definition);
+  const isArray = Boolean(arrayGenericMatch) || definition.endsWith('[]');
+  const type = arrayGenericMatch
+    ? arrayGenericMatch[1]
+    : isArray
+      ? definition.slice(0, -2)
+      : definition;
   const arrayMin = getMockNumberOption(mockOptionsWithoutFunc, 'arrayMin');
   const arrayMax = getMockNumberOption(mockOptionsWithoutFunc, 'arrayMax');
 
@@ -180,7 +188,11 @@ function getMockScalarJsTypes(
         : 'faker.word.sample()';
     }
     default: {
-      return 'undefined';
+      // Prefer a type-correct empty array over `undefined` for JS-type arrays
+      // such as `unknown[]`. With multiple response content types those
+      // `undefined`s are wrapped in `faker.helpers.arrayElement([...])` and
+      // fail assignability to `T[]` (#4728).
+      return isArray ? '[]' : 'undefined';
     }
   }
 }
