@@ -9,6 +9,8 @@ const outputFile = async (file: string, content: string) => {
   await fs.promises.writeFile(file, content);
 };
 
+import { generateSchemasDefinition } from '../generators/schema-definition';
+import { createTestContextSpec } from '../test-utils';
 import { type GeneratorSchema, NamingConvention } from '../types';
 import { createSchemaOutputPlan } from './schema-output-plan';
 import {
@@ -1000,6 +1002,66 @@ describe('writeRoutedSchemas', () => {
       );
       expect(index).toContain("export * from './user-dto';");
       expect(index).toContain("export * from './user-dto-2';");
+    } finally {
+      await fs.promises.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps colliding acronym schemas through generation and routed output', async () => {
+    const tempDir = await fs.promises.mkdtemp(
+      path.join(os.tmpdir(), 'orval-generated-collision-'),
+    );
+    const schemaPath = path.join(tempDir, 'schemas');
+    const componentSchemas = {
+      UserDTO: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+      },
+      UserDto: {
+        type: 'object',
+        properties: { id: { type: 'number' } },
+      },
+    } as const;
+    const context = createTestContextSpec({
+      spec: { components: { schemas: componentSchemas } },
+      output: { namingConvention: NamingConvention.KEBAB_CASE },
+    });
+    const schemas = generateSchemasDefinition(componentSchemas, context, '');
+    const plan = createSchemaOutputPlan({
+      basePath: schemaPath,
+      schemas,
+      routes: { default: 'models' },
+      namingConvention: NamingConvention.KEBAB_CASE,
+      fileExtension: '.ts',
+      indexFiles: true,
+    });
+
+    try {
+      await writeRoutedSchemas({
+        plan,
+        target: 'src/api',
+        namingConvention: NamingConvention.KEBAB_CASE,
+        fileExtension: '.ts',
+        header: '// routed',
+        indexFiles: true,
+      });
+
+      expect(schemas.map((schema) => schema.name).sort()).toEqual([
+        'UserDTO',
+        'UserDto',
+      ]);
+      expect(
+        await fs.promises.readFile(
+          path.join(schemaPath, 'models/user-dto.ts'),
+          'utf8',
+        ),
+      ).toContain('export interface UserDTO');
+      expect(
+        await fs.promises.readFile(
+          path.join(schemaPath, 'models/user-dto-2.ts'),
+          'utf8',
+        ),
+      ).toContain('export interface UserDto');
     } finally {
       await fs.promises.rm(tempDir, { recursive: true, force: true });
     }
