@@ -2,12 +2,14 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { createSchemaOutputPlan, NamingConvention } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
   addFormatTypeImports,
   buildSiblingImports,
   generateZodSchemasInline,
+  writeZodSchemaRoutesBarrel,
   writeZodSchemas,
   writeZodSchemasFromVerbs,
   writeZodSchemasSingle,
@@ -3171,5 +3173,53 @@ describe('write-zod-specs refinement import bindings', () => {
     );
     expect(content).toContain('validateAsAlias(value)');
     expect(content).not.toContain('validateAsAliasRefinement');
+  });
+});
+
+describe('writeZodSchemaRoutesBarrel', () => {
+  it('exports colliding schemas by their allocated basenames', async () => {
+    const root = await fs.promises.mkdtemp(path.join(tmpdir(), 'orval-zod-'));
+    try {
+      const plan = createSchemaOutputPlan({
+        basePath: root,
+        schemas: [
+          {
+            name: 'UserDTO',
+            kind: 'schema',
+            model: 'export type UserDTO = { id: string };',
+            imports: [],
+            schema: { type: 'object', properties: { id: { type: 'string' } } },
+          },
+          {
+            name: 'UserDto',
+            kind: 'schema',
+            model: 'export type UserDto = { id: number };',
+            imports: [],
+            schema: { type: 'object', properties: { id: { type: 'number' } } },
+          },
+        ],
+        routes: { default: 'models' },
+        namingConvention: NamingConvention.KEBAB_CASE,
+        fileExtension: '.ts',
+        indexFiles: true,
+      });
+
+      await writeZodSchemaRoutesBarrel(
+        plan,
+        '.ts',
+        '',
+        ['UserDTO', 'UserDto'],
+        NamingConvention.KEBAB_CASE,
+      );
+
+      const barrel = await fs.promises.readFile(
+        path.join(root, 'models', 'index.ts'),
+        'utf8',
+      );
+      expect(barrel).toContain("export * from './user-dto';");
+      expect(barrel).toContain("export * from './user-dto-2';");
+    } finally {
+      await fs.promises.rm(root, { recursive: true, force: true });
+    }
   });
 });

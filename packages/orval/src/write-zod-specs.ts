@@ -796,6 +796,7 @@ async function writeZodSchemaIndex(
   namingConvention: NamingConvention,
   shouldMergeExisting = false,
   tsconfig?: Tsconfig,
+  allocatedBaseNameByName?: ReadonlyMap<string, string>,
 ) {
   const importFileExtension = getImportExtension(fileExtension, tsconfig);
   const indexPath = path.join(schemasPath, `index.ts`);
@@ -803,7 +804,9 @@ async function writeZodSchemaIndex(
   const newSpecifiers = [
     ...new Set(
       schemaNames.map((schemaName) => {
-        const fileName = conventionName(schemaName, namingConvention);
+        const fileName =
+          allocatedBaseNameByName?.get(schemaName) ??
+          conventionName(schemaName, namingConvention);
         return `./${fileName}${importFileExtension}`;
       }),
     ),
@@ -849,6 +852,16 @@ export async function writeZodSchemaRoutesBarrel(
   }
 
   const indexImportExt = getImportExtension('.ts', tsconfig);
+  // Colliding names get disambiguated files from the plan, so barrels must
+  // use the allocated basenames instead of re-deriving them by convention.
+  const allocatedBaseNameByName = new Map(
+    [...plan.filePathByName].map(([name, filePath]) => [
+      name,
+      path.basename(filePath).endsWith(fileExtension)
+        ? path.basename(filePath).slice(0, -fileExtension.length)
+        : path.basename(filePath),
+    ]),
+  );
   for (const [scopePath, names] of namesByScope) {
     await writeZodSchemaIndex(
       scopePath,
@@ -858,6 +871,7 @@ export async function writeZodSchemaRoutesBarrel(
       namingConvention,
       false,
       tsconfig,
+      allocatedBaseNameByName,
     );
   }
 
