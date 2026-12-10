@@ -16770,3 +16770,84 @@ describe.each([
     });
   },
 );
+
+describe.each([
+  { version: 3, variant: 'classic' },
+  { version: 4, variant: 'classic' },
+  { version: 4, variant: 'mini' },
+] as const)(
+  'const alongside enum (Zod $version, $variant)',
+  ({ version, variant }) => {
+    const context = createTestContextSpec({
+      output: { override: { useDates: false } },
+    });
+    const pure = variant === 'mini' ? '/*#__PURE__*/ ' : '';
+
+    const render = (schema: OpenApiSchemaObject, required = true) =>
+      parseZodValidationSchemaDefinition(
+        generateZodValidationSchemaDefinition(
+          schema,
+          context,
+          'item',
+          false,
+          version === 4,
+          { required },
+        ),
+        context,
+        false,
+        false,
+        version === 4,
+        undefined,
+        undefined,
+        variant,
+      ).zod;
+
+    it('emits a single literal when a boolean schema declares both enum and const (#4730)', () => {
+      const rendered = render(
+        {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            is_default: {
+              anyOf: [
+                {
+                  type: 'boolean',
+                  enum: [true],
+                  const: true,
+                },
+                { type: 'null' },
+              ],
+            },
+          },
+        },
+        true,
+      );
+
+      expect(rendered).toContain(
+        variant === 'mini'
+          ? `"is_default": ${pure}zod.optional(${pure}zod.union([${pure}zod.literal(true),${pure}zod.null()]))`
+          : `"is_default": zod.union([zod.literal(true),zod.null()]).optional()`,
+      );
+      expect(rendered).not.toContain('.literal(true).literal(true)');
+    });
+
+    it('narrows enum values to the matching const without chaining schemas', () => {
+      expect(render({ type: 'number', enum: [1, 2], const: 1 })).toBe(
+        `${pure}zod.literal(1)`,
+      );
+      expect(render({ type: 'null', enum: [null], const: null })).toBe(
+        `${pure}zod.literal(null)`,
+      );
+      expect(render({ type: 'string', enum: ['a', 'b'], const: 'a' })).toBe(
+        `${pure}zod.enum(['a'])`,
+      );
+    });
+
+    it('emits never when const conflicts with enum or when a schema is unsatisfiable', () => {
+      expect(render({ type: 'boolean', enum: [true], const: false })).toBe(
+        `${pure}zod.never()`,
+      );
+      expect(render({ not: {}, enum: ['a'] })).toBe(`${pure}zod.never()`);
+    });
+  },
+);
