@@ -1096,6 +1096,36 @@ describe('generateMSW', () => {
       expect(result.implementation.function).not.toContain('undefined');
     });
 
+    it('should emit [] for unknown[] across multiple content types (#4728)', () => {
+      const unknownArrayResponse = createTestResReqTypesValue({
+        key: '200',
+        value: 'unknown[]',
+        originalSchema: { type: 'array', items: {} },
+      });
+      const unknownArrayVerbOptions = createTestGeneratorVerbOptions({
+        ...mockVerbOptions,
+        operationId: 'getExportMulti',
+        response: {
+          imports: [],
+          definition: { success: 'unknown[]' },
+          types: {
+            success: [
+              { ...unknownArrayResponse, contentType: 'application/json' },
+              { ...unknownArrayResponse, contentType: 'text/csv' },
+            ],
+          },
+          contentTypes: ['application/json', 'text/csv'],
+        },
+      });
+
+      const result = generateFaker(unknownArrayVerbOptions, baseOptions);
+
+      expect(result.implementation.function).toContain(
+        'faker.helpers.arrayElement([[], []])',
+      );
+      expect(result.implementation.function).not.toContain('undefined');
+    });
+
     it('should include array min/max when provided for general JS types', () => {
       const numberArrayVerbOptions = createTestGeneratorVerbOptions({
         ...mockVerbOptions,

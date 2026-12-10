@@ -2243,6 +2243,21 @@ test('mock issue-3656 oneOf branch MSW mock imports the enum as a value', async 
   );
 });
 
+test('mock issue-4728 unknown[] multi-content faker mock is assignable', async () => {
+  const content = await readFile(
+    generated('mock', 'issue-4728', 'endpoints.faker.ts'),
+    'utf8',
+  );
+
+  // Multiple content types for `items: {}` must not wrap `undefined` in
+  // `arrayElement` — that fails `tsc` against the `unknown[]` return type.
+  expect(content).toContain('getGetExportMultiResponseMock');
+  expect(content).not.toContain('undefined');
+  expect(content).toMatch(
+    /getGetExportMultiResponseMock[\s\S]*?arrayElement\(\[\[\]\s*,\s*\[\]\]\)/,
+  );
+});
+
 test('mock issue-3691 tuple prefixItems mock values match the generated tuple type', async () => {
   // The msw-only generator de-inlines into a sibling `.msw.ts` by default
   // (#3831).

@@ -68,6 +68,31 @@ describe('getResponsesMockDefinition', () => {
     },
   );
 
+  it.each(['unknown[]', 'Array<unknown>'] as const)(
+    'emits [] for %s response definitions so multi-content mocks typecheck (#4728)',
+    (value) => {
+      const response = createTestResReqTypesValue({
+        value,
+        originalSchema: { type: 'array', items: {} },
+      });
+
+      const result = getResponsesMockDefinition({
+        operationId: 'getExportMulti',
+        tags: [],
+        returnType: 'unknown[]',
+        responses: [
+          { ...response, contentType: 'application/json' },
+          { ...response, contentType: 'text/csv' },
+        ],
+        mockOptionsWithoutFunc: {},
+        context: createTestContextSpec(),
+        splitMockImplementations: [],
+      });
+
+      expect(result.definitions).toEqual(['[]', '[]']);
+    },
+  );
+
   it('aggregates imports when response.imports is undefined (#3590)', () => {
     const context = createTestContextSpec();
 
