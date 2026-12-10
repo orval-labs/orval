@@ -29,7 +29,6 @@ import type {
   OpenApiSchemasObject,
 } from '../types';
 import {
-  conventionName,
   getComponentBaseName,
   getComponentModelName,
   isBoolean,
@@ -123,17 +122,14 @@ export function generateSchemasDefinition(
     ),
   );
 
-  // Deduplicate schemas by normalized name to prevent duplicate exports
-  // This handles cases where different source schemas produce the same normalized name
+  // Deduplicate exact names only. Distinct identifiers that normalize to
+  // the same file key (UserDTO and UserDto in kebab-case) must both reach
+  // the schema output planner, which allocates separate files for them.
   const seenNames = new Set<string>();
   const deduplicatedModels: GeneratorSchema[] = [];
   for (const schema of models) {
-    const normalizedName = conventionName(
-      schema.name,
-      context.output.namingConvention,
-    );
-    if (!seenNames.has(normalizedName)) {
-      seenNames.add(normalizedName);
+    if (!seenNames.has(schema.name)) {
+      seenNames.add(schema.name);
 
       if (context.output.factoryMethods && schema.schema) {
         const factoryData = generateFactory(

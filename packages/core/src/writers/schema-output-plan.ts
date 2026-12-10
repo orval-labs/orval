@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import {
   conventionName,
+  escapeRegExp,
   getImportExtension,
   getSchemaNameKey,
   isString,
@@ -128,35 +129,148 @@ function stableSerialize(value: unknown): string {
     .join(',')}}`;
 }
 
+/** Brand names declared by a generated model, if it is branded. */
+function brandNamesOf(schema: GeneratorSchema): string[] {
+  return [...schema.model.matchAll(/__orvalBrand:\s*'([^']+)'/g)].map(
+    (match) => match[1],
+  );
+}
+
 /** Checks whether two generated schemas have the same kind and definition. */
 function hasSameSchemaDefinition(
   left: GeneratorSchema,
   right: GeneratorSchema,
 ): boolean {
+  // Branded aliases carry their own name in the brand, so identical
+  // primitive definitions with different brands are distinct types.
+  const leftBrands = brandNamesOf(left);
+  const rightBrands = brandNamesOf(right);
   return (
     left.kind === right.kind &&
     left.schema !== undefined &&
     right.schema !== undefined &&
-    stableSerialize(left.schema) === stableSerialize(right.schema)
+    stableSerialize(left.schema) === stableSerialize(right.schema) &&
+    stableSerialize(leftBrands) === stableSerialize(rightBrands)
   );
 }
 
-/** Rejects generated-file collisions between incompatible schema definitions. */
-function assertNoConflictingCanonicalSchema(
-  schemas: GeneratorSchema[],
-  namingConvention: NamingConvention,
-): void {
-  const canonical = schemas[0];
-  const aliases = schemas.filter((schema) => schema.name !== canonical.name);
-  const conflictingAlias = aliases.find(
-    (schema) => !hasSameSchemaDefinition(canonical, schema),
-  );
-  if (aliases.length > 0 && conflictingAlias) {
-    const generatedName = conventionName(canonical.name, namingConvention);
-    throw new Error(
-      `Schemas "${canonical.name}" and "${conflictingAlias.name}" produce the same generated file "${generatedName}" but have different definitions. Rename one schema or change the naming convention.`,
-    );
+/** Generic parameter declarations of a generated type, if it declares any. */
+function genericParametersOf(schema: GeneratorSchema): string[] {
+  const declaration = new RegExp(
+    `export\\s+(?:interface|type)\\s+${escapeRegExp(schema.name)}\\s*<`,
+  ).exec(schema.model);
+  if (!declaration) return [];
+
+  const start = declaration.index + declaration[0].length;
+  let depth = 1;
+  let end = start;
+  while (end < schema.model.length && depth > 0) {
+    if (schema.model[end] === '<') depth += 1;
+    else if (schema.model[end] === '>') depth -= 1;
+    end += 1;
   }
+  if (depth !== 0) return [];
+
+  const parameters: string[] = [];
+  let current = '';
+  depth = 0;
+  for (const char of schema.model.slice(start, end - 1)) {
+    if (char === '<' || char === '(' || char === '[' || char === '{') {
+      depth += 1;
+    } else if (char === '>' || char === ')' || char === ']' || char === '}') {
+      depth -= 1;
+    }
+    if (char === ',' && depth === 0) {
+      parameters.push(current.trim());
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  if (current.trim()) parameters.push(current.trim());
+  return parameters;
+}
+
+/** Whether a generated model declares a value binding for its name. */
+function hasValueBinding(schema: GeneratorSchema): boolean {
+  // \b is ASCII-only, so an identifier ending in a Unicode letter needs an
+  // identifier-aware boundary instead.
+  return new RegExp(
+    `export\\s+(?:declare\\s+)?(?:const|enum)\\s+${escapeRegExp(schema.name)}(?![\\p{L}\\p{N}_$])`,
+    'u',
+  ).test(schema.model);
+}
+
+/**
+ * Partitions schemas that convert to the same file name into canonical
+ * schemas. Names with identical definitions become aliases of the first,
+ * exported from its file so references to the alias still resolve.
+ * Names with different definitions each keep their own canonical schema;
+ * their file names are disambiguated when paths are assigned.
+ */
+function canonicalizeGroup(schemas: GeneratorSchema[]): {
+  canonical: GeneratorSchema;
+  aliases: string[];
+}[] {
+  const classes: { schemas: GeneratorSchema[]; aliases: string[] }[] = [];
+
+  for (const schema of schemas) {
+    const existing = classes.find(
+      (entry) =>
+        entry.schemas[0].name === schema.name ||
+        hasSameSchemaDefinition(entry.schemas[0], schema),
+    );
+    if (existing) {
+      existing.schemas.push(schema);
+      if (
+        schema.name !== existing.schemas[0].name &&
+        !existing.aliases.includes(schema.name)
+      ) {
+        existing.aliases.push(schema.name);
+      }
+    } else {
+      classes.push({ schemas: [schema], aliases: [] });
+    }
+  }
+
+  return classes.map(({ schemas: group, aliases }) => {
+    const canonical =
+      group.length === 1 || aliases.length > 0
+        ? { ...group[0], kind: requireSchemaKind(group[0]) }
+        : mergeSchemas(group);
+    if (aliases.length === 0) return { canonical, aliases };
+
+    const genericParameters = genericParametersOf(canonical);
+    const genericDeclaration =
+      genericParameters.length > 0 ? `<${genericParameters.join(', ')}>` : '';
+    const genericArguments =
+      genericParameters.length > 0
+        ? `<${genericParameters
+            .map((parameter) => parameter.split(/[\s=]/)[0])
+            .join(', ')}>`
+        : '';
+    const aliasExports = aliases
+      .map((alias) => {
+        const typeAlias = `export type ${alias}${genericDeclaration} = ${canonical.name}${genericArguments};`;
+        // Union-only enums declare no value, so only alias the value when
+        // the canonical model actually declares one.
+        return canonical.kind === 'enum' && hasValueBinding(canonical)
+          ? `export const ${alias} = ${canonical.name};\n${typeAlias}`
+          : typeAlias;
+      })
+      .join('\n');
+    return {
+      canonical: { ...canonical, model: `${canonical.model}\n${aliasExports}` },
+      aliases,
+    };
+  });
+}
+
+/** Separator used when disambiguating colliding generated file names. */
+function collisionSeparator(namingConvention: NamingConvention): string {
+  if (namingConvention === 'kebab-case') return '-';
+  if (namingConvention === 'snake_case') return '_';
+  return '';
 }
 
 /** Removes the configured extension from a generated file name. */
@@ -187,20 +301,15 @@ export function createSchemaOutputPlan({
   }
 
   const canonicalNameByAlias = new Map<string, string>();
-  const canonicalSchemas = [...grouped.values()].map((group) => {
-    assertNoConflictingCanonicalSchema(group, namingConvention);
-
-    const canonical = group[0];
-    for (const schema of group) {
-      canonicalNameByAlias.set(schema.name, canonical.name);
-    }
-
-    // Keep one definition for equivalent aliases and resolve imports to it.
-    return group.length === 1 ||
-      group.some((schema) => schema.name !== canonical.name)
-      ? { ...canonical, kind: requireSchemaKind(canonical) }
-      : mergeSchemas(group);
-  });
+  const canonicalSchemas = [...grouped.values()].flatMap((group) =>
+    canonicalizeGroup(group).map(({ canonical, aliases }) => {
+      canonicalNameByAlias.set(canonical.name, canonical.name);
+      for (const alias of aliases) {
+        canonicalNameByAlias.set(alias, canonical.name);
+      }
+      return canonical;
+    }),
+  );
   const routeKeyByName = new Map<string, SchemaRouteKey>();
   const routePathByName = new Map<string, string>();
   const scopePathByName = new Map<string, string>();
@@ -210,20 +319,57 @@ export function createSchemaOutputPlan({
     default: nodePath.join(basePath, routes.default),
     enum: nodePath.join(basePath, routes.enum ?? routes.default),
   };
+  const placements = canonicalSchemas.map((schema) => {
+    const routeKey: SchemaRouteKey =
+      schema.kind === 'enum' && routes.enum ? 'enum' : 'default';
+    const routePath = routePathByKey[routeKey];
+    // '.' marks schemas shared across tag scopes.
+    const tag = schemaTagMap?.get(schema.name);
+    const directory = schemaTagMap
+      ? nodePath.join(routePath, tag === '.' ? 'shared' : (tag ?? 'shared'))
+      : routePath;
+    return {
+      schema,
+      routeKey,
+      directory,
+      baseName: conventionName(schema.name, namingConvention),
+    };
+  });
+  // Reserve every plain file name per directory first, so a disambiguated
+  // name never steals the plain name of another schema in that directory.
+  const reservedByDirectory = new Map<string, Set<string>>();
+  for (const { directory, baseName } of placements) {
+    const reserved = reservedByDirectory.get(directory) ?? new Set();
+    reserved.add(baseName.toLowerCase());
+    reservedByDirectory.set(directory, reserved);
+  }
+  const usedByDirectory = new Map<string, Set<string>>();
   const routeDirectories = [
     ...new Set(
-      canonicalSchemas.map((schema) => {
-        const routeKey: SchemaRouteKey =
-          schema.kind === 'enum' && routes.enum ? 'enum' : 'default';
-        const routePath = routePathByKey[routeKey];
-        // '.' marks schemas shared across tag scopes.
-        const tag = schemaTagMap?.get(schema.name);
-        const directory = schemaTagMap
-          ? nodePath.join(routePath, tag === '.' ? 'shared' : (tag ?? 'shared'))
-          : routePath;
+      placements.map(({ schema, routeKey, directory, baseName }) => {
+        const used = usedByDirectory.get(directory) ?? new Set();
+        usedByDirectory.set(directory, used);
+        let fileBaseName = baseName;
+        if (used.has(fileBaseName.toLowerCase())) {
+          const reserved = reservedByDirectory.get(directory) ?? new Set();
+          const separator = collisionSeparator(namingConvention);
+          let index = 2;
+          fileBaseName = `${baseName}${separator}${index}`;
+          while (
+            used.has(fileBaseName.toLowerCase()) ||
+            reserved.has(fileBaseName.toLowerCase())
+          ) {
+            index += 1;
+            fileBaseName = `${baseName}${separator}${index}`;
+          }
+        }
+        used.add(fileBaseName.toLowerCase());
+
         const key = schema.name;
-        const fileName = `${conventionName(schema.name, namingConvention)}${fileExtension}`;
-        const filePath = nodePath.join(directory, fileName);
+        const filePath = nodePath.join(
+          directory,
+          `${fileBaseName}${fileExtension}`,
+        );
         routeKeyByName.set(key, routeKey);
         routePathByName.set(key, directory);
         scopePathByName.set(key, directory);
@@ -272,9 +418,25 @@ export function createSchemaOutputPlan({
       const existing = filePathByName.get(name);
       if (existing) return existing;
 
+      const takenPaths = new Set(
+        [...filePathByName.values()].map((path) => path.toLowerCase()),
+      );
+      const baseName = conventionName(name, namingConvention);
+      let fileBaseName = baseName;
+      let index = 2;
+      while (
+        takenPaths.has(
+          nodePath
+            .join(scopePath, `${fileBaseName}${fileExtension}`)
+            .toLowerCase(),
+        )
+      ) {
+        fileBaseName = `${baseName}${collisionSeparator(namingConvention)}${index}`;
+        index += 1;
+      }
       const filePath = nodePath.join(
         scopePath,
-        `${conventionName(name, namingConvention)}${fileExtension}`,
+        `${fileBaseName}${fileExtension}`,
       );
       routeKeyByName.set(name, route);
       routePathByName.set(name, scopePath);

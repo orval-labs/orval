@@ -76,6 +76,8 @@ describe('snake_case and kebab-case word splitting', () => {
   for (const [input, snakeExpected, kebabExpected] of [
     // acronyms are split out only when the input has no separators
     ['getHTTPResponse', 'get_http_response', 'get-http-response'],
+    ['UserDTO', 'user_dto', 'user-dto'],
+    ['getHTTP', 'get_http', 'get-http'],
     ['get-HTTPResponse', 'get_httpresponse', 'get-httpresponse'],
     ['HTTP_RESPONSE', 'http_response', 'http-response'],
     ["pet's tag", 'pets_tag', 'pets-tag'],

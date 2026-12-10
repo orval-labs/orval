@@ -9,6 +9,8 @@ const outputFile = async (file: string, content: string) => {
   await fs.promises.writeFile(file, content);
 };
 
+import { generateSchemasDefinition } from '../generators/schema-definition';
+import { createTestContextSpec } from '../test-utils';
 import { type GeneratorSchema, NamingConvention } from '../types';
 import { createSchemaOutputPlan } from './schema-output-plan';
 import {
@@ -897,6 +899,169 @@ describe('writeRoutedSchemas', () => {
       ).toBe(
         "// routed\nexport * from './models';\nexport * from './types';\n",
       );
+    } finally {
+      await fs.promises.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('writes colliding acronym schemas to distinct files and resolves aliases', async () => {
+    const tempDir = await fs.promises.mkdtemp(
+      path.join(os.tmpdir(), 'orval-routed-collision-'),
+    );
+    const schemaPath = path.join(tempDir, 'schemas');
+    const schemas: GeneratorSchema[] = [
+      {
+        name: 'UserDTO',
+        kind: 'schema',
+        model: 'export type UserDTO = { id: string };',
+        imports: [],
+        schema: { type: 'object', properties: { id: { type: 'string' } } },
+      },
+      {
+        name: 'UserDto',
+        kind: 'schema',
+        model: 'export type UserDto = { id: number };',
+        imports: [],
+        schema: { type: 'object', properties: { id: { type: 'number' } } },
+      },
+      {
+        name: 'AccountDTO',
+        kind: 'schema',
+        model: 'export type AccountDTO = string;',
+        imports: [],
+        schema: { type: 'string' },
+      },
+      {
+        name: 'AccountDto',
+        kind: 'schema',
+        model: 'export type AccountDto = string;',
+        imports: [],
+        schema: { type: 'string' },
+      },
+      {
+        name: 'Wrapper',
+        kind: 'schema',
+        model:
+          'export type Wrapper = { a: UserDTO; b: UserDto; c: AccountDto };',
+        imports: [
+          { name: 'UserDTO' },
+          { name: 'UserDto' },
+          { name: 'AccountDto' },
+        ],
+        schema: { type: 'object' },
+      },
+    ];
+    const plan = createSchemaOutputPlan({
+      basePath: schemaPath,
+      schemas,
+      routes: { default: 'models' },
+      namingConvention: NamingConvention.KEBAB_CASE,
+      fileExtension: '.ts',
+      indexFiles: true,
+    });
+
+    try {
+      await writeRoutedSchemas({
+        plan,
+        target: 'src/api',
+        namingConvention: NamingConvention.KEBAB_CASE,
+        fileExtension: '.ts',
+        header: '// routed',
+        indexFiles: true,
+      });
+
+      expect(
+        await fs.promises.readFile(
+          path.join(schemaPath, 'models/user-dto.ts'),
+          'utf8',
+        ),
+      ).toContain('export type UserDTO');
+      expect(
+        await fs.promises.readFile(
+          path.join(schemaPath, 'models/user-dto-2.ts'),
+          'utf8',
+        ),
+      ).toContain('export type UserDto');
+      expect(
+        await fs.promises.readFile(
+          path.join(schemaPath, 'models/account-dto.ts'),
+          'utf8',
+        ),
+      ).toContain('export type AccountDto = AccountDTO;');
+      const wrapper = await fs.promises.readFile(
+        path.join(schemaPath, 'models/wrapper.ts'),
+        'utf8',
+      );
+      expect(wrapper).toContain("from './user-dto';");
+      expect(wrapper).toContain("from './user-dto-2';");
+      expect(wrapper).toContain('AccountDto');
+      expect(wrapper).toContain("from './account-dto';");
+      const index = await fs.promises.readFile(
+        path.join(schemaPath, 'models/index.ts'),
+        'utf8',
+      );
+      expect(index).toContain("export * from './user-dto';");
+      expect(index).toContain("export * from './user-dto-2';");
+    } finally {
+      await fs.promises.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps colliding acronym schemas through generation and routed output', async () => {
+    const tempDir = await fs.promises.mkdtemp(
+      path.join(os.tmpdir(), 'orval-generated-collision-'),
+    );
+    const schemaPath = path.join(tempDir, 'schemas');
+    const componentSchemas = {
+      UserDTO: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+      },
+      UserDto: {
+        type: 'object',
+        properties: { id: { type: 'number' } },
+      },
+    } as const;
+    const context = createTestContextSpec({
+      spec: { components: { schemas: componentSchemas } },
+      output: { namingConvention: NamingConvention.KEBAB_CASE },
+    });
+    const schemas = generateSchemasDefinition(componentSchemas, context, '');
+    const plan = createSchemaOutputPlan({
+      basePath: schemaPath,
+      schemas,
+      routes: { default: 'models' },
+      namingConvention: NamingConvention.KEBAB_CASE,
+      fileExtension: '.ts',
+      indexFiles: true,
+    });
+
+    try {
+      await writeRoutedSchemas({
+        plan,
+        target: 'src/api',
+        namingConvention: NamingConvention.KEBAB_CASE,
+        fileExtension: '.ts',
+        header: '// routed',
+        indexFiles: true,
+      });
+
+      expect(schemas.map((schema) => schema.name).sort()).toEqual([
+        'UserDTO',
+        'UserDto',
+      ]);
+      expect(
+        await fs.promises.readFile(
+          path.join(schemaPath, 'models/user-dto.ts'),
+          'utf8',
+        ),
+      ).toContain('export interface UserDTO');
+      expect(
+        await fs.promises.readFile(
+          path.join(schemaPath, 'models/user-dto-2.ts'),
+          'utf8',
+        ),
+      ).toContain('export interface UserDto');
     } finally {
       await fs.promises.rm(tempDir, { recursive: true, force: true });
     }

@@ -2,12 +2,14 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { createSchemaOutputPlan, NamingConvention } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
   addFormatTypeImports,
   buildSiblingImports,
   generateZodSchemasInline,
+  writeZodSchemaRoutesBarrel,
   writeZodSchemas,
   writeZodSchemasFromVerbs,
   writeZodSchemasSingle,
@@ -1203,6 +1205,373 @@ describe('writeZodSchemas with generateReusableSchemas', () => {
     expect(content).toContain('export const PageItem = ');
 
     await fs.promises.rm(root, { recursive: true, force: true });
+  });
+
+  it('exports equivalent aliases from the canonical routed file', async () => {
+    const root = await fs.promises.mkdtemp(
+      path.join(tmpdir(), 'orval-zod-reuse-alias-'),
+    );
+    try {
+      const userSchema = {
+        type: 'object' as const,
+        properties: { id: { type: 'string' as const } },
+        required: ['id'],
+      };
+      const wrapperSchema = {
+        type: 'object' as const,
+        properties: { user: { $ref: '#/components/schemas/UserDto' } },
+        required: ['user'],
+      };
+      const builder = {
+        spec: {
+          openapi: '3.1.0',
+          info: { title: 'test', version: '1.0.0' },
+          components: {
+            schemas: {
+              UserDTO: userSchema,
+              UserDto: userSchema,
+              Wrapper: wrapperSchema,
+            },
+          },
+        },
+        target: '',
+        schemas: [
+          { name: 'UserDTO', schema: userSchema },
+          { name: 'UserDto', schema: userSchema },
+          { name: 'Wrapper', schema: wrapperSchema },
+        ],
+      } satisfies Parameters<typeof writeZodSchemas>[0];
+      const plan = createSchemaOutputPlan({
+        basePath: root,
+        schemas: [
+          {
+            name: 'UserDTO',
+            kind: 'schema',
+            model: 'export type UserDTO = { id: string };',
+            imports: [],
+            schema: userSchema,
+          },
+          {
+            name: 'UserDto',
+            kind: 'schema',
+            model: 'export type UserDto = { id: string };',
+            imports: [],
+            schema: userSchema,
+          },
+          {
+            name: 'Wrapper',
+            kind: 'schema',
+            model: 'export type Wrapper = { user: UserDto };',
+            imports: [{ name: 'UserDto' }],
+            schema: wrapperSchema,
+          },
+        ],
+        routes: { default: 'models' },
+        namingConvention: NamingConvention.KEBAB_CASE,
+        fileExtension: '.ts',
+        indexFiles: true,
+      });
+      const options = createOutputOptions();
+      options.namingConvention = NamingConvention.KEBAB_CASE;
+      options.override.zod.generateReusableSchemas = true;
+
+      const written = await writeZodSchemas(
+        builder,
+        root,
+        '.ts',
+        '',
+        options,
+        undefined,
+        undefined,
+        plan,
+      );
+      await writeZodSchemaRoutesBarrel(
+        plan,
+        '.ts',
+        '',
+        [...written.values()].flat(),
+        NamingConvention.KEBAB_CASE,
+      );
+
+      const canonical = await fs.promises.readFile(
+        path.join(root, 'models', 'user-dto.ts'),
+        'utf8',
+      );
+      const wrapper = await fs.promises.readFile(
+        path.join(root, 'models', 'wrapper.ts'),
+        'utf8',
+      );
+      const barrel = await fs.promises.readFile(
+        path.join(root, 'models', 'index.ts'),
+        'utf8',
+      );
+      expect(canonical).toContain('export const UserDto = UserDTO;');
+      expect(canonical).toContain('export type UserDto = UserDTO;');
+      expect(fs.existsSync(path.join(root, 'models', 'user-dto-2.ts'))).toBe(
+        false,
+      );
+      expect(wrapper).toMatch(/import \{ UserDto \} from '\.\/user-dto';/);
+      expect(barrel).toContain("export * from './user-dto';");
+      expect(barrel).not.toContain('user-dto-2');
+    } finally {
+      await fs.promises.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps equivalent alias self references lazy in reusable schemas', async () => {
+    const root = await fs.promises.mkdtemp(
+      path.join(tmpdir(), 'orval-zod-reuse-alias-recursive-'),
+    );
+    try {
+      const userSchema = {
+        type: 'object' as const,
+        properties: {
+          id: { type: 'string' as const },
+          child: { $ref: '#/components/schemas/UserDto' },
+        },
+        required: ['id'],
+      };
+      const wrapperSchema = {
+        type: 'object' as const,
+        properties: { user: { $ref: '#/components/schemas/UserDto' } },
+        required: ['user'],
+      };
+      const schemas = {
+        UserDTO: userSchema,
+        UserDto: userSchema,
+        Wrapper: wrapperSchema,
+      };
+      const builder = {
+        spec: {
+          openapi: '3.1.0',
+          info: { title: 'test', version: '1.0.0' },
+          components: { schemas },
+        },
+        target: '',
+        schemas: Object.entries(schemas).map(([name, schema]) => ({
+          name,
+          schema,
+        })),
+      } satisfies Parameters<typeof writeZodSchemas>[0];
+      const plan = createSchemaOutputPlan({
+        basePath: root,
+        schemas: Object.entries(schemas).map(([name, schema]) => ({
+          name,
+          kind: 'schema' as const,
+          model: `export type ${name} = unknown;`,
+          imports: [],
+          schema,
+        })),
+        routes: { default: 'models' },
+        namingConvention: NamingConvention.KEBAB_CASE,
+        fileExtension: '.ts',
+        indexFiles: true,
+      });
+      const options = createOutputOptions();
+      options.namingConvention = NamingConvention.KEBAB_CASE;
+      options.override.zod.generateReusableSchemas = true;
+
+      await writeZodSchemas(
+        builder,
+        root,
+        '.ts',
+        '',
+        options,
+        undefined,
+        undefined,
+        plan,
+      );
+
+      const canonical = await fs.promises.readFile(
+        path.join(root, 'models', 'user-dto.ts'),
+        'utf8',
+      );
+      const wrapper = await fs.promises.readFile(
+        path.join(root, 'models', 'wrapper.ts'),
+        'utf8',
+      );
+      expect(canonical).toContain('zod.lazy(() => UserDTO)');
+      expect(canonical).not.toMatch(/import \{ UserDto \}/);
+      expect(canonical).toContain('export const UserDto = UserDTO;');
+      expect(wrapper).toMatch(/import \{ UserDto \} from '\.\/user-dto';/);
+    } finally {
+      await fs.promises.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects refinement imports shadowing equivalent alias exports', async () => {
+    const root = await fs.promises.mkdtemp(
+      path.join(tmpdir(), 'orval-zod-alias-refinement-collision-'),
+    );
+    try {
+      const userSchema = {
+        type: 'object' as const,
+        properties: { id: { type: 'string' as const } },
+        required: ['id'],
+      };
+      const schemas = { UserDTO: userSchema, UserDto: userSchema };
+      const builder = {
+        spec: {
+          openapi: '3.1.0',
+          info: { title: 'test', version: '1.0.0' },
+          components: { schemas },
+        },
+        target: '',
+        schemas: Object.entries(schemas).map(([name, schema]) => ({
+          name,
+          schema,
+        })),
+      } satisfies Parameters<typeof writeZodSchemas>[0];
+      const plan = createSchemaOutputPlan({
+        basePath: root,
+        schemas: Object.entries(schemas).map(([name, schema]) => ({
+          name,
+          kind: 'schema' as const,
+          model: `export type ${name} = { id: string };`,
+          imports: [],
+          schema,
+        })),
+        routes: { default: 'models' },
+        namingConvention: NamingConvention.KEBAB_CASE,
+        fileExtension: '.ts',
+        indexFiles: true,
+      });
+      const UserDto = validateImportedValue;
+      const options = createOptionsWithCustomImportBinding(
+        "import { UserDto } from './validators';",
+        (value) => UserDto(value),
+      );
+      options.namingConvention = NamingConvention.KEBAB_CASE;
+      options.override.zod.generateReusableSchemas = true;
+
+      await expect(
+        writeZodSchemas(
+          builder,
+          root,
+          '.ts',
+          '',
+          options,
+          undefined,
+          undefined,
+          plan,
+        ),
+      ).rejects.toThrow(
+        /Refinement import "UserDto".*local name "UserDto".*alias to "UserDtoRefinement"/,
+      );
+    } finally {
+      await fs.promises.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('exports equivalent aliases from the canonical routed file without reusable schemas', async () => {
+    const root = await fs.promises.mkdtemp(
+      path.join(tmpdir(), 'orval-zod-reuse-alias-'),
+    );
+    try {
+      const userSchema = {
+        type: 'object' as const,
+        properties: { id: { type: 'string' as const } },
+        required: ['id'],
+      };
+      const wrapperSchema = {
+        type: 'object' as const,
+        properties: { user: { $ref: '#/components/schemas/UserDto' } },
+        required: ['user'],
+      };
+      const builder = {
+        spec: {
+          openapi: '3.1.0',
+          info: { title: 'test', version: '1.0.0' },
+          components: {
+            schemas: {
+              UserDTO: userSchema,
+              UserDto: userSchema,
+              Wrapper: wrapperSchema,
+            },
+          },
+        },
+        target: '',
+        schemas: [
+          { name: 'UserDTO', schema: userSchema },
+          { name: 'UserDto', schema: userSchema },
+          { name: 'Wrapper', schema: wrapperSchema },
+        ],
+      } satisfies Parameters<typeof writeZodSchemas>[0];
+      const plan = createSchemaOutputPlan({
+        basePath: root,
+        schemas: [
+          {
+            name: 'UserDTO',
+            kind: 'schema',
+            model: 'export type UserDTO = { id: string };',
+            imports: [],
+            schema: userSchema,
+          },
+          {
+            name: 'UserDto',
+            kind: 'schema',
+            model: 'export type UserDto = { id: string };',
+            imports: [],
+            schema: userSchema,
+          },
+          {
+            name: 'Wrapper',
+            kind: 'schema',
+            model: 'export type Wrapper = { user: UserDto };',
+            imports: [{ name: 'UserDto' }],
+            schema: wrapperSchema,
+          },
+        ],
+        routes: { default: 'models' },
+        namingConvention: NamingConvention.KEBAB_CASE,
+        fileExtension: '.ts',
+        indexFiles: true,
+      });
+      const options = createOutputOptions();
+      options.namingConvention = NamingConvention.KEBAB_CASE;
+      options.override.zod.generateReusableSchemas = false;
+
+      const written = await writeZodSchemas(
+        builder,
+        root,
+        '.ts',
+        '',
+        options,
+        undefined,
+        undefined,
+        plan,
+      );
+      await writeZodSchemaRoutesBarrel(
+        plan,
+        '.ts',
+        '',
+        [...written.values()].flat(),
+        NamingConvention.KEBAB_CASE,
+      );
+
+      const canonical = await fs.promises.readFile(
+        path.join(root, 'models', 'user-dto.ts'),
+        'utf8',
+      );
+      const wrapper = await fs.promises.readFile(
+        path.join(root, 'models', 'wrapper.ts'),
+        'utf8',
+      );
+      const barrel = await fs.promises.readFile(
+        path.join(root, 'models', 'index.ts'),
+        'utf8',
+      );
+      expect(canonical).toContain('export const UserDto = UserDTO;');
+      expect(canonical).toContain('export type UserDto = UserDTO;');
+      expect(fs.existsSync(path.join(root, 'models', 'user-dto-2.ts'))).toBe(
+        false,
+      );
+      expect(wrapper).toContain('export const Wrapper =');
+      expect(barrel).toContain("export * from './user-dto';");
+      expect(barrel).not.toContain('user-dto-2');
+    } finally {
+      await fs.promises.rm(root, { recursive: true, force: true });
+    }
   });
 
   it('pins recursive schemas to a generated TS type across files', async () => {
@@ -3171,5 +3540,90 @@ describe('write-zod-specs refinement import bindings', () => {
     );
     expect(content).toContain('validateAsAlias(value)');
     expect(content).not.toContain('validateAsAliasRefinement');
+  });
+});
+
+describe('writeZodSchemaRoutesBarrel', () => {
+  it('exports colliding schemas by their allocated basenames', async () => {
+    const root = await fs.promises.mkdtemp(path.join(tmpdir(), 'orval-zod-'));
+    try {
+      const plan = createSchemaOutputPlan({
+        basePath: root,
+        schemas: [
+          {
+            name: 'UserDTO',
+            kind: 'schema',
+            model: 'export type UserDTO = { id: string };',
+            imports: [],
+            schema: { type: 'object', properties: { id: { type: 'string' } } },
+          },
+          {
+            name: 'UserDto',
+            kind: 'schema',
+            model: 'export type UserDto = { id: number };',
+            imports: [],
+            schema: { type: 'object', properties: { id: { type: 'number' } } },
+          },
+        ],
+        routes: { default: 'models' },
+        namingConvention: NamingConvention.KEBAB_CASE,
+        fileExtension: '.ts',
+        indexFiles: true,
+      });
+
+      await writeZodSchemaRoutesBarrel(
+        plan,
+        '.ts',
+        '',
+        ['UserDTO', 'UserDto'],
+        NamingConvention.KEBAB_CASE,
+      );
+
+      const barrel = await fs.promises.readFile(
+        path.join(root, 'models', 'index.ts'),
+        'utf8',
+      );
+      expect(barrel).toContain("export * from './user-dto';");
+      expect(barrel).toContain("export * from './user-dto-2';");
+    } finally {
+      await fs.promises.rm(root, { recursive: true, force: true });
+    }
+  });
+  it('exports the module when the configured extension is empty', async () => {
+    const root = await fs.promises.mkdtemp(path.join(tmpdir(), 'orval-zod-'));
+    try {
+      const plan = createSchemaOutputPlan({
+        basePath: root,
+        schemas: [
+          {
+            name: 'User',
+            kind: 'schema',
+            model: 'export type User = { id: string };',
+            imports: [],
+            schema: { type: 'object', properties: { id: { type: 'string' } } },
+          },
+        ],
+        routes: { default: 'models' },
+        namingConvention: NamingConvention.KEBAB_CASE,
+        fileExtension: '.ts',
+        indexFiles: true,
+      });
+
+      await writeZodSchemaRoutesBarrel(
+        plan,
+        '',
+        '',
+        ['User'],
+        NamingConvention.KEBAB_CASE,
+      );
+
+      const barrel = await fs.promises.readFile(
+        path.join(root, 'models', 'index.ts'),
+        'utf8',
+      );
+      expect(barrel).toContain("export * from './user';");
+    } finally {
+      await fs.promises.rm(root, { recursive: true, force: true });
+    }
   });
 });

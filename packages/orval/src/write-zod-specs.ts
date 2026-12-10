@@ -74,6 +74,8 @@ interface ZodSchemaFileEntry {
   imports?: GeneratorImport[];
   /** Pre-rendered `import { x } from './x'` lines for reusable-schema refs. */
   importStatements?: string[];
+  /** Alias exports for equivalent schemas routed to this canonical file. */
+  aliasExports?: string;
 }
 
 type ZodSchemaFileToWrite = ZodSchemaFileEntry & {
@@ -442,7 +444,7 @@ function generateZodSchemaFileContent(
     refinementImportsCollector.push(...refinementImports);
   }
   const schemaContent = schemas
-    .map(({ schemaName, consts, zodExpression }) => {
+    .map(({ schemaName, consts, zodExpression, aliasExports }) => {
       const schemaConsts = consts ? `${consts}\n` : '';
 
       return (
@@ -452,7 +454,8 @@ function generateZodSchemaFileContent(
           expression: zodExpression,
           variant: zodVariant,
           companionTypes: true,
-        })
+        }) +
+        (aliasExports ? `\n\n${aliasExports}` : '')
       );
     })
     .join('\n\n');
@@ -686,12 +689,21 @@ export function buildSiblingImports({
   schemasPath?: string;
 }): string {
   const importsByName = new Map<string, ExtraImport>();
+  // A reference to an equivalent alias of this entry resolves in the same
+  // file, so it must not become a self-import.
+  const resolvesInSameFile = (name: string) =>
+    name === entryName ||
+    (schemaOutputPlan !== undefined &&
+      schemaOutputPlan.canonicalNameFor(name) ===
+        schemaOutputPlan.canonicalNameFor(entryName));
   for (const name of usedRefs) {
-    if (name === entryName) continue;
+    if (resolvesInSameFile(name)) continue;
     importsByName.set(name, { name });
   }
   for (const imp of extraImports) {
-    if (imp.name === entryName || !componentNames.has(imp.name)) continue;
+    if (resolvesInSameFile(imp.name) || !componentNames.has(imp.name)) {
+      continue;
+    }
     importsByName.set(imp.name, imp);
   }
   return [...importsByName.values()]
@@ -757,6 +769,42 @@ const groupSchemasByFilePath = <T extends { filePath: string }>(
   );
 };
 
+/**
+ * Equivalent schemas are aliases of one canonical schema in the plan, and
+ * imports of an alias resolve to the canonical file. The alias must be
+ * exported from that file instead of written to a separate file that
+ * imports never reach.
+ */
+function getAliasesByCanonical(
+  plan: SchemaOutputPlan | undefined,
+  writtenNames: ReadonlySet<string>,
+): Map<string, string[]> {
+  const aliasesByCanonical = new Map<string, string[]>();
+  if (!plan) return aliasesByCanonical;
+  for (const [alias, canonical] of plan.canonicalNameByAlias) {
+    if (alias === canonical || !writtenNames.has(canonical)) continue;
+    const aliases = aliasesByCanonical.get(canonical) ?? [];
+    aliases.push(alias);
+    aliasesByCanonical.set(canonical, aliases);
+  }
+  return aliasesByCanonical;
+}
+
+/** Alias const and companion types pointing at the canonical schema. */
+function renderAliasExports(
+  canonical: string,
+  aliases: readonly string[],
+): string {
+  return aliases
+    .map(
+      (alias) =>
+        `export const ${alias} = ${canonical};\n` +
+        `export type ${alias} = ${canonical};\n` +
+        `export type ${alias}Output = ${canonical}Output;`,
+    )
+    .join('\n\n');
+}
+
 /** Resolves a Zod schema file path from the route plan or legacy layout. */
 function getZodSchemaFilePath(
   name: string,
@@ -796,6 +844,7 @@ async function writeZodSchemaIndex(
   namingConvention: NamingConvention,
   shouldMergeExisting = false,
   tsconfig?: Tsconfig,
+  allocatedBaseNameByName?: ReadonlyMap<string, string>,
 ) {
   const importFileExtension = getImportExtension(fileExtension, tsconfig);
   const indexPath = path.join(schemasPath, `index.ts`);
@@ -803,7 +852,9 @@ async function writeZodSchemaIndex(
   const newSpecifiers = [
     ...new Set(
       schemaNames.map((schemaName) => {
-        const fileName = conventionName(schemaName, namingConvention);
+        const fileName =
+          allocatedBaseNameByName?.get(schemaName) ??
+          conventionName(schemaName, namingConvention);
         return `./${fileName}${importFileExtension}`;
       }),
     ),
@@ -849,15 +900,29 @@ export async function writeZodSchemaRoutesBarrel(
   }
 
   const indexImportExt = getImportExtension('.ts', tsconfig);
+  // The plan falls back to .ts for an empty configured extension, so the
+  // barrel must trim that same effective extension from allocated names.
+  const effectiveFileExtension = fileExtension || '.ts';
+  // Colliding names get disambiguated files from the plan, so barrels must
+  // use the allocated basenames instead of re-deriving them by convention.
+  const allocatedBaseNameByName = new Map(
+    [...plan.filePathByName].map(([name, filePath]) => [
+      name,
+      path.basename(filePath).endsWith(effectiveFileExtension)
+        ? path.basename(filePath).slice(0, -effectiveFileExtension.length)
+        : path.basename(filePath),
+    ]),
+  );
   for (const [scopePath, names] of namesByScope) {
     await writeZodSchemaIndex(
       scopePath,
-      fileExtension,
+      effectiveFileExtension,
       header,
       names,
       namingConvention,
       false,
       tsconfig,
+      allocatedBaseNameByName,
     );
   }
 
@@ -1228,9 +1293,15 @@ export async function writeZodSchemas(
   // Shared across schemas so consts stay unique within the barrel that
   // re-exports every file (e.g. `NetIface.cfg.mtu` vs `NetIfaceCfg.mtu`).
   const constNameRegistry: Record<string, number> = {};
+  const aliasesByCanonical = getAliasesByCanonical(
+    schemaOutputPlan,
+    new Set(schemasWithOpenApiDef.map((schema) => schema.name)),
+  );
+  const aliasNames = new Set([...aliasesByCanonical.values()].flat());
 
   for (const generatorSchema of schemasWithOpenApiDef) {
     const { name, schema: schemaObject } = generatorSchema;
+    if (aliasNames.has(name)) continue;
 
     const fileName = conventionName(name, output.namingConvention);
     const tagDir = getSchemaDir(schemaTagMap, name);
@@ -1295,6 +1366,10 @@ export async function writeZodSchemas(
       consts: parsedZodDefinition.consts,
       zodExpression: parsedZodDefinition.zod,
       imports: parsedZodDefinition.imports,
+      aliasExports: renderAliasExports(
+        name,
+        aliasesByCanonical.get(name) ?? [],
+      ),
     });
   }
 
@@ -1402,7 +1477,10 @@ async function writeZodSchemasReusable(
     paramsMutator,
   });
 
-  const rewritten = rewriteReusableSchemas(entries);
+  const rewritten = rewriteReusableSchemas(
+    entries,
+    schemaOutputPlan?.canonicalNameByAlias,
+  );
 
   // Render bodies first so each entry's `extraImports` (names referenced only
   // by the recursive TS type body, e.g. an `AssetRelationType` used as a
@@ -1420,7 +1498,16 @@ async function writeZodSchemasReusable(
   // identical across files. In split mode the import path is computed per
   // entry based on its tag subdirectory.
 
-  for (const entry of rewritten) {
+  const aliasesByCanonical = getAliasesByCanonical(
+    schemaOutputPlan,
+    new Set(rewritten.map((entry) => entry.name)),
+  );
+  const aliasNames = new Set([...aliasesByCanonical.values()].flat());
+  const entriesToWrite = rewritten.filter(
+    (entry) => !aliasNames.has(entry.name),
+  );
+
+  for (const entry of entriesToWrite) {
     const tagDir = getSchemaDir(schemaTagMap, entry.name);
     const fileName = conventionName(entry.name, output.namingConvention);
     const filePath = schemaOutputPlan
@@ -1467,9 +1554,15 @@ async function writeZodSchemasReusable(
               paramsMutator!.path,
         })
       : undefined;
+    const aliasExports = renderAliasExports(
+      entry.name,
+      aliasesByCanonical.get(entry.name) ?? [],
+    );
     const refinementImportStatements = renderRefinementImportStatements(
       entry.imports ?? [],
-      rendered.content,
+      // Alias exports occupy bindings in this file too, so a refinement
+      // import with an alias name must collide here, not at compile time.
+      [rendered.content, aliasExports].filter(Boolean).join('\n'),
       [refImports, mutatorImportStr].filter(Boolean).join('\n'),
     );
     const imports = [
@@ -1481,7 +1574,8 @@ async function writeZodSchemasReusable(
     const fileContent =
       `${header}${getZodSchemaImportStatement(output.override.zod.variant)}\n` +
       (imports ? `${imports}\n\n` : '\n') +
-      `${rendered.content}\n`;
+      `${rendered.content}\n` +
+      (aliasExports ? `\n${aliasExports}\n` : '');
 
     await writeGeneratedFile(
       filePath,
@@ -1492,10 +1586,10 @@ async function writeZodSchemasReusable(
   if (
     output.indexFiles &&
     !isSplit &&
-    rewritten.length > 0 &&
+    entriesToWrite.length > 0 &&
     !schemaOutputPlan
   ) {
-    const schemaNames = rewritten.map((e) => e.name);
+    const schemaNames = entriesToWrite.map((e) => e.name);
     await writeZodSchemaIndex(
       schemasPath,
       fileExtension,
@@ -1509,7 +1603,7 @@ async function writeZodSchemasReusable(
 
   if (isSplit) {
     const dirSchemas: WrittenSchemaInfo = new Map();
-    for (const entry of rewritten) {
+    for (const entry of entriesToWrite) {
       const dir = getSchemaDir(schemaTagMap, entry.name);
       if (!dirSchemas.has(dir)) dirSchemas.set(dir, []);
       // oxlint-disable-next-line typescript/no-non-null-assertion
@@ -1518,7 +1612,7 @@ async function writeZodSchemasReusable(
     return dirSchemas;
   }
 
-  return new Map([[ROOT_DIR, rewritten.map((e) => e.name)]]);
+  return new Map([[ROOT_DIR, entriesToWrite.map((e) => e.name)]]);
 }
 
 /** Builds operation schemas for either single-file or split-file output. */

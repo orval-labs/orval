@@ -352,6 +352,12 @@ function getPath(path: string, name: string, fileExtension: string): string {
   return nodePath.join(path, `${name}${fileExtension}`);
 }
 
+function stripExtension(fileName: string, fileExtension: string): string {
+  return fileName.endsWith(fileExtension)
+    ? fileName.slice(0, -fileExtension.length)
+    : fileName;
+}
+
 interface WriteSchemaOptions {
   path: string;
   schema: GeneratorSchema;
@@ -360,6 +366,8 @@ interface WriteSchemaOptions {
   fileExtension: string;
   header: string;
   tsconfig?: Tsconfig;
+  /** Planned file base name, when it differs from the naming convention. */
+  fileName?: string;
 }
 
 export async function writeSchema({
@@ -370,8 +378,9 @@ export async function writeSchema({
   fileExtension,
   header,
   tsconfig,
+  fileName,
 }: WriteSchemaOptions) {
-  const name = conventionName(schema.name, namingConvention);
+  const name = fileName ?? conventionName(schema.name, namingConvention);
 
   try {
     await writeGeneratedFile(
@@ -672,15 +681,17 @@ export async function writeRoutedSchemas({
 
   for (const [schemaPath, { schemas }] of grouped) {
     for (const schema of schemas) {
+      // Keep the imported name as written in the model. Equivalent aliases
+      // are exported from the canonical file, so the reference resolves.
       const imports = schema.imports.map((imp) => ({
         ...imp,
-        name: plan.canonicalNameFor(imp.name),
         ...(plan.hasSchema(imp.name)
           ? {
               importPath: plan.importPathFor(schema.name, imp.name),
             }
           : {}),
       }));
+      const plannedPath = plan.filePathByName.get(schema.name);
       await writeSchema({
         path: schemaPath,
         schema: { ...schema, imports },
@@ -689,16 +700,22 @@ export async function writeRoutedSchemas({
         fileExtension,
         header,
         tsconfig,
+        fileName: plannedPath
+          ? stripExtension(nodePath.basename(plannedPath), fileExtension)
+          : undefined,
       });
     }
 
     if (indexFiles) {
       const extension = getImportExtension(fileExtension, tsconfig);
       const exports = schemas
-        .map(
-          (schema) =>
-            `export * from './${conventionName(schema.name, namingConvention)}${extension}';`,
-        )
+        .map((schema) => {
+          const plannedPath = plan.filePathByName.get(schema.name);
+          const baseName = plannedPath
+            ? stripExtension(nodePath.basename(plannedPath), fileExtension)
+            : conventionName(schema.name, namingConvention);
+          return `export * from './${baseName}${extension}';`;
+        })
         .toSorted((a, b) => compareNatural(a, b));
       await writeGeneratedFile(
         nodePath.join(schemaPath, 'index.ts'),
