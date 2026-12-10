@@ -955,6 +955,72 @@ describe('generateQuery — useOperationIdAsQueryKey', () => {
     expect(implementation).toContain(`"listPets", { petId }\n    ] as const;`);
     expect(implementation).not.toContain('pathParams ?');
   });
+
+  it('keys a query with a request body by its params, then the body once', async () => {
+    const { implementation } = await generateQuery(
+      createTestGeneratorVerbOptions({
+        verb: 'post',
+        route: '/items/${id}/search',
+        pathRoute: '/items/{id}/search',
+        operationName: 'searchItem',
+        props: [
+          {
+            name: 'id',
+            definition: 'id: string',
+            implementation: 'id: string',
+            default: undefined,
+            required: true,
+            type: GetterPropType.PARAM,
+          },
+          {
+            name: 'item',
+            definition: 'item: Item',
+            implementation: 'item: Item',
+            default: undefined,
+            required: true,
+            type: GetterPropType.BODY,
+          },
+          {
+            name: 'params',
+            definition: 'params?: SearchItemParams',
+            implementation: 'params?: SearchItemParams',
+            default: undefined,
+            required: false,
+            type: GetterPropType.QUERY_PARAM,
+          },
+        ],
+        body: {
+          definition: 'Item',
+          implementation: 'item',
+          contentType: 'application/json',
+          isOptional: false,
+        },
+        override: {
+          query: {
+            useQuery: true,
+            shouldExportKeys: true,
+            useOperationIdAsQueryKey: true,
+          },
+        },
+      }),
+      createTestGeneratorOptions({
+        route: '/items/${id}/search',
+        pathRoute: '/items/{id}/search',
+        context: {
+          output: {
+            client: OutputClient.REACT_QUERY,
+            httpClient: OutputHttpClient.FETCH,
+          },
+        },
+      }),
+      'react-query',
+    );
+
+    expect(implementation).toContain(
+      `"searchItem", ...(id ? [id] : []), ...(params ? [params] : []), item\n    ] as const;`,
+    );
+    expect(implementation).not.toContain('...(item ? [item] : [])');
+  });
 });
 
 describe('generateQuery — streaming responses', () => {

@@ -439,17 +439,21 @@ export const getCreatePetsMutationOptions = <
     variables: CreatePetsMutationVariables,
     context: TContext,
   ) => {
-    if (!options?.skipInvalidation) {
-      queryClient.invalidateQueries({
-        predicate: (query) =>
-          [getListPetsQueryKey(), getShowPetByIdQueryKey('@me')].some(
-            (queryKey) => matchQuery({ queryKey }, query),
-          ) ||
-          (typeof query.queryKey[0] === 'string' &&
-            query.queryKey[0].startsWith('/pets/')),
-      });
-    }
-    mutationOptions?.onSuccess?.(data, variables, context);
+    return Promise.all([
+      ...(options?.skipInvalidation
+        ? []
+        : [
+            queryClient.invalidateQueries({
+              predicate: (query) =>
+                [getListPetsQueryKey(), getShowPetByIdQueryKey('@me')].some(
+                  (queryKey) => matchQuery({ queryKey }, query),
+                ) ||
+                (typeof query.queryKey[0] === 'string' &&
+                  query.queryKey[0].startsWith('/pets/')),
+            }),
+          ]),
+      mutationOptions?.onSuccess?.(data, variables, context),
+    ]);
   };
 
   return { ...mutationOptions, mutationFn, onSuccess };
@@ -782,15 +786,20 @@ export const getDeletePetByIdMutationOptions = <
     variables: DeletePetByIdMutationVariables,
     context: TContext,
   ) => {
-    if (!options?.skipInvalidation) {
-      queryClient.invalidateQueries({
-        predicate: (query) =>
-          [getListPetsQueryKey(), getShowPetByIdQueryKey(variables.petId)].some(
-            (queryKey) => matchQuery({ queryKey }, query),
-          ),
-      });
-    }
-    mutationOptions?.onSuccess?.(data, variables, context);
+    return Promise.all([
+      ...(options?.skipInvalidation
+        ? []
+        : [
+            queryClient.invalidateQueries({
+              predicate: (query) =>
+                [
+                  getListPetsQueryKey(),
+                  getShowPetByIdQueryKey(variables.petId),
+                ].some((queryKey) => matchQuery({ queryKey }, query)),
+            }),
+          ]),
+      mutationOptions?.onSuccess?.(data, variables, context),
+    ]);
   };
 
   return { ...mutationOptions, mutationFn, onSuccess };

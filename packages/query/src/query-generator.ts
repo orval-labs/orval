@@ -1890,10 +1890,12 @@ export const generateQueryHook = async (
         // Use all params in query key when useOperationIdAsQueryKey=true, otherwise use only query param
         // All params sorted by required first
         // Headers are not in the key function's signature, so they are left out of the key too
+        // The body is appended after the params below, so it is left out here
         const queryKeyParams = props
           .filter((p) =>
             override.query.useOperationIdAsQueryKey
-              ? p.type !== GetterPropType.HEADER
+              ? p.type !== GetterPropType.HEADER &&
+                p.type !== GetterPropType.BODY
               : p.type === GetterPropType.QUERY_PARAM,
           )
           .toSorted((a) => (a.required ? -1 : 1))

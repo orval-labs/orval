@@ -424,10 +424,12 @@ export const getCreatePetsMutationOptions = <
     variables: CreatePetsMutationVariables,
     context: TContext,
   ) => {
-    if (!options?.skipInvalidation) {
-      queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() });
-    }
-    mutationOptions?.onSuccess?.(data, variables, context);
+    return Promise.all([
+      ...(options?.skipInvalidation
+        ? []
+        : [queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() })]),
+      mutationOptions?.onSuccess?.(data, variables, context),
+    ]);
   };
 
   const customOptions = customMutationOptions(

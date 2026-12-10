@@ -21,7 +21,11 @@ import type {
   QueryReturnTypeContext,
 } from '../framework-adapter';
 import { QueryType } from '../query-options';
-import { getInfinitePageParamMerge, isInfinitePageParamProp } from '../utils';
+import {
+  getInfinitePageParamMerge,
+  getMutationOnSuccessBody,
+  isInfinitePageParamProp,
+} from '../utils';
 
 /**
  * Vue Query v5 requires Vue 3.3+, where `MaybeRefOrGetter<T>` (a superset of
@@ -291,29 +295,21 @@ export const createVueAdapter = ({
     if (hasQueryV5WithMutationContextOnSuccess) {
       if (isRequestOptions) {
         return `  const onSuccess = (data: Awaited<ReturnType<typeof ${operationName}>>, variables: ${variablesType}, onMutateResult: TContext${hasQueryV5WithOptionalOnMutateResult ? ' | undefined' : ''}, context: MutationFunctionContext) => {
-        if (!options?.skipInvalidation) {
-    ${invalidateCalls}
-        }
-        unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, onMutateResult, context);
-      };`;
+${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, onMutateResult, context)`, true)}
+  };`;
       }
       return `  const onSuccess = (data: Awaited<ReturnType<typeof ${operationName}>>, variables: ${variablesType}, onMutateResult: TContext${hasQueryV5WithOptionalOnMutateResult ? ' | undefined' : ''}, context: MutationFunctionContext) => {
-    ${invalidateCalls}
-        unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, onMutateResult, context);
-      };`;
+${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, onMutateResult, context)`, false)}
+  };`;
     }
     if (isRequestOptions) {
       return `  const onSuccess = (data: Awaited<ReturnType<typeof ${operationName}>>, variables: ${variablesType}, context: TContext${hasQueryV5WithRequiredContextOnSuccess ? '' : ' | undefined'}) => {
-        if (!options?.skipInvalidation) {
-    ${invalidateCalls}
-        }
-        unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, context);
-      };`;
+${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, context)`, true)}
+  };`;
     }
     return `  const onSuccess = (data: Awaited<ReturnType<typeof ${operationName}>>, variables: ${variablesType}, context: TContext${hasQueryV5WithRequiredContextOnSuccess ? '' : ' | undefined'}) => {
-    ${invalidateCalls}
-        unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, context);
-      };`;
+${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, context)`, false)}
+  };`;
   },
 
   generateMutationHookBody({

@@ -326,16 +326,37 @@ export function getMockScalar({
       // bare expressions, so assert them rather than casting. `typeof` is not
       // enough for the exclusive branches: a YAML document can say `.nan` or
       // `.inf`, which are numbers but would emit `min: NaN` / `max: Infinity`.
-      const specMin = safeNumericConstraint(item.minimum, 'minimum');
-      const specMax = safeNumericConstraint(item.maximum, 'maximum');
-      const numMin =
+      const specMin =
         typeof item.exclusiveMinimum === 'number'
           ? safeNumericConstraint(item.exclusiveMinimum, 'exclusiveMinimum')
-          : (specMin ?? safeMockOptions.numberMin);
-      const numMax =
+          : safeNumericConstraint(item.minimum, 'minimum');
+      const specMax =
         typeof item.exclusiveMaximum === 'number'
           ? safeNumericConstraint(item.exclusiveMaximum, 'exclusiveMaximum')
-          : (specMax ?? safeMockOptions.numberMax);
+          : safeNumericConstraint(item.maximum, 'maximum');
+      // The global `numberMin`/`numberMax` only fill a side the schema leaves
+      // open, and not when they would land past the schema's other bound:
+      // faker throws on `{min: 1000, max: 100}`. Meeting an inclusive bound is
+      // a valid single-value range; meeting an exclusive one leaves no value.
+      const { numberMin, numberMax } = safeMockOptions;
+      const numMin =
+        specMin ??
+        (numberMin !== undefined &&
+        (specMax === undefined ||
+          (typeof item.exclusiveMaximum === 'number'
+            ? numberMin < specMax
+            : numberMin <= specMax))
+          ? numberMin
+          : undefined);
+      const numMax =
+        specMax ??
+        (numberMax !== undefined &&
+        (specMin === undefined ||
+          (typeof item.exclusiveMinimum === 'number'
+            ? numberMax > specMin
+            : numberMax >= specMin))
+          ? numberMax
+          : undefined);
       // faker's bounds are inclusive, so an integer starts at the first value
       // past an exclusive bound.
       const intMin =
