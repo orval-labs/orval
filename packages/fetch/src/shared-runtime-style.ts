@@ -42,6 +42,7 @@ import {
   OutputClient,
   OutputHttpClient,
   rewriteImportsForResponseValidation,
+  toJsLiteral,
   toObjectString,
   upath,
 } from '@orval/core';
@@ -750,7 +751,8 @@ export const generateSharedRequestFunction = (
           ...(errorResponses
             ? [`errorResponses: ${JSON.stringify(errorResponses)}`]
             : []),
-          ...(security ? [`security: ${JSON.stringify(security)}`] : []),
+          // `toJsLiteral` keeps a `__proto__` scheme name an own key.
+          ...(security ? [`security: ${toJsLiteral(security)}`] : []),
         ]
       : [
           ...(blobJsonCondition
@@ -788,7 +790,7 @@ export const generateSharedRequestFunction = (
             ? [`errorResponses: ${JSON.stringify(errorResponses)}`]
             : []),
           ...(hasClientMutator && security
-            ? [`security: ${JSON.stringify(security)}`]
+            ? [`security: ${toJsLiteral(security)}`]
             : []),
         ]),
     // A client-config mutator issues the request itself, so it receives no

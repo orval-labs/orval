@@ -63,6 +63,7 @@ import {
   type ClientFooterBuilder,
   type ClientTitleBuilder,
   stringify,
+  toJsLiteral,
   toObjectString,
 } from '@orval/core';
 
@@ -1026,9 +1027,11 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     { originalOperation, override, mutator },
     context,
   );
+  // `toJsLiteral`, not `JSON.stringify`: a `__proto__` scheme name must stay
+  // an own key instead of becoming the object literal's prototype setter.
   const mutatorMetaArgument =
     errorResponses || security
-      ? JSON.stringify({
+      ? toJsLiteral({
           ...(errorResponses ? { errorResponses } : {}),
           ...(security ? { security } : {}),
         })

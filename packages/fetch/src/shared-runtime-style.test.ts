@@ -2057,6 +2057,23 @@ export const customFetch = async <T>(
     ).toEqual([]);
   });
 
+  it('keeps a __proto__ scheme name an own key in the security', async () => {
+    // A parsed document can carry a real own `__proto__` key.
+    const security = JSON.parse('[{"__proto__":["read"]}]') as Record<
+      string,
+      string[]
+    >[];
+    const { client } = await generateClient(false, {
+      hasThirdArg: true,
+      includeSecurity: true,
+      security,
+    });
+
+    expect(client.implementation).toContain(
+      `security: [{["__proto__"]:["read"]}]`,
+    );
+  });
+
   it.each([
     ['a readonly', 'readonly '],
     ['a mutable', ''],

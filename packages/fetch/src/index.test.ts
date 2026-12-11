@@ -1911,6 +1911,19 @@ describe('includeSecurity', () => {
     ).toContain(`, ${JSON.stringify({ security })}`);
   });
 
+  it('keeps a __proto__ scheme name an own key', () => {
+    // A parsed document can carry a real own `__proto__` key.
+    const security = JSON.parse('[{"__proto__":["read"]}]') as Record<
+      string,
+      string[]
+    >[];
+    const implementation = generateImplementation(
+      operation(security),
+      makeOptions(makeContext()),
+    );
+    expect(implementation).toContain(`{"security":[{["__proto__"]:["read"]}]}`);
+  });
+
   it('falls back to the document security when the operation has none', () => {
     expect(
       generateImplementation(
