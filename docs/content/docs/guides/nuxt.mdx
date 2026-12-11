@@ -1,0 +1,78 @@
+---
+title: Nuxt
+description: Generate the client when Nuxt starts, with requests made through useRequestFetch
+---
+
+The `orval/nuxt` module runs Orval on every Nuxt start (`nuxt prepare`, `nuxt dev` and `nuxt build`), so the generated code is ready without a separate script.
+
+## Configuration
+
+Add the module to `nuxt.config.ts`:
+
+```ts title="nuxt.config.ts"
+export default defineNuxtConfig({
+  modules: ['orval/nuxt'],
+});
+```
+
+Then write the Orval config as usual:
+
+```ts title="orval.config.ts"
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  api: {
+    input: {
+      target: './openapi.json',
+    },
+    output: {
+      mode: 'tags-split',
+      client: 'vue-query',
+    },
+  },
+});
+```
+
+## Usage
+
+```vue title="app/pages/account.vue"
+<script setup lang="ts">
+import { useGetMe } from '~/gen/me/me';
+
+const me = useGetMe();
+await me.suspense().catch(() => null);
+</script>
+
+<template>
+  <p v-if="me.error.value">{{ me.error.value.data?.code }}</p>
+  <p v-else>Hello {{ me.data.value?.name }}</p>
+</template>
+```
+
+## What the module sets
+
+- **Output:** without `output.target`, the code goes to `gen/` in the app's source folder (`app/gen/`).
+- **Requests:** a `vue-query` project without its own mutator (and not on `axios`) calls the API with Nuxt's `useRequestFetch`. During server-side rendering it forwards the user's cookies and headers. `data` is the response body, and `error.data` is the error body, typed from the spec. A project with its own mutator is left as it is.
+
+## Options
+
+| Option | Type | Default |
+| --- | --- | --- |
+| `config` | `string`, or the options of one project | the `orval.config.*` lookup of the CLI |
+
+```ts title="nuxt.config.ts"
+export default defineNuxtConfig({
+  modules: ['orval/nuxt'],
+  orval: {
+    config: './api/orval.config.ts',
+  },
+});
+```
+
+A config file path resolves from the Nuxt root, and the paths inside it from the config's folder, as with the CLI.
+
+## Notes
+
+- When the spec changes, restart `nuxt dev`.
+- Outside development, a failed generation fails the build.
+- The generated code imports `.nuxt/orval/fetch.ts`, which Nuxt writes on `nuxt prepare`: run it before type-checking in CI.
