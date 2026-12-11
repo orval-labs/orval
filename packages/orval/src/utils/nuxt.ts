@@ -1,37 +1,60 @@
-import type { MutatorOperation, Options, OutputOptions } from '@orval/core';
+import {
+  filterByContentType,
+  mergeDeep,
+  type MutatorOperation,
+  type OperationOptions,
+  type Options,
+  type OutputOptions,
+} from '@orval/core';
 
-const mediaTypes = ({ responses }: MutatorOperation, successOnly: boolean) =>
-  Object.entries(responses)
-    .filter(([status]) => !successOnly || status.startsWith('2'))
-    .flatMap(([, response]) => Object.keys(response?.content ?? {}))
-    .map((type) => type.split(';', 1)[0].trim().toLowerCase());
+type Override = NonNullable<OutputOptions['override']>;
 
-// Matches the fetch generator, which returns the raw response for these.
-const isStream = (operation: MutatorOperation) => {
-  const success = mediaTypes(operation, true);
-  return (
-    (success.length > 0 &&
-      success.every((type) => type === 'text/event-stream')) ||
-    mediaTypes(operation, false).some(
-      (type) =>
-        type === 'application/x-ndjson' || type === 'application/nd-json',
-    )
+// Project, tag and operation options, merged as the generator merges them.
+const operationOverride = (
+  override: Override,
+  { operationId, tags }: MutatorOperation,
+): Override => {
+  let tagOverride: OperationOptions = {};
+  for (const [tag, options] of Object.entries(override.tags ?? {})) {
+    if (tags.includes(tag)) tagOverride = mergeDeep(tagOverride, options);
+  }
+  return mergeDeep(
+    mergeDeep(override, tagOverride),
+    override.operations?.[operationId] ?? {},
   );
 };
 
-const includesResponse = (
-  override: NonNullable<OutputOptions['override']>,
-  { operationId, tags }: MutatorOperation,
-) => {
-  let value: boolean | undefined;
-  for (const [tag, options] of Object.entries(override.tags ?? {})) {
-    if (tags.includes(tag)) {
-      value = options.fetch?.includeHttpResponseReturnType ?? value;
-    }
-  }
+const mediaTypes = (
+  { responses }: MutatorOperation,
+  { contentType }: Override,
+  successOnly: boolean,
+) =>
+  Object.entries(responses)
+    .filter(([status]) => !successOnly || status.startsWith('2'))
+    .flatMap(([, response]) =>
+      filterByContentType(
+        Object.keys(response?.content ?? {}).map((type) => ({
+          contentType: type,
+        })),
+        contentType,
+      ),
+    )
+    .map(({ contentType }) =>
+      contentType.split(';', 1)[0].trim().toLowerCase(),
+    );
+
+// The fetch generator returns the raw response for these.
+const keepsDefaultFetch = (override: Override, operation: MutatorOperation) => {
+  const options = operationOverride(override, operation);
+  const success = mediaTypes(operation, options, true);
   return (
-    override.operations?.[operationId]?.fetch?.includeHttpResponseReturnType ??
-    value
+    options.fetch?.includeHttpResponseReturnType === true ||
+    (success.length > 0 &&
+      success.every((type) => type === 'text/event-stream')) ||
+    mediaTypes(operation, options, false).some(
+      (type) =>
+        type === 'application/x-ndjson' || type === 'application/nd-json',
+    )
   );
 };
 
@@ -60,9 +83,7 @@ export const withNuxtDefaults = (
     output.override = {
       ...override,
       mutatorForOperation: (operation) =>
-        isStream(operation) || includesResponse(override, operation)
-          ? undefined
-          : mutator,
+        keepsDefaultFetch(override, operation) ? undefined : mutator,
       fetch: { ...override.fetch, includeHttpResponseReturnType: false },
     };
   }

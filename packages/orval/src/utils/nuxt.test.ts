@@ -81,6 +81,21 @@ describe('withNuxtDefaults', () => {
     expect(used).toEqual(mutator);
   });
 
+  it('applies contentType filters before classifying streams', () => {
+    const responses = {
+      200: { description: '', content: { 'text/event-stream': {} } },
+      201: { description: '', content: { 'application/json': {} } },
+    };
+    const sseOnly = { contentType: { include: ['text/event-stream'] } };
+    expect(
+      resolve({ client: 'vue-query', override: sseOnly }, { responses })
+        .mutator,
+    ).toBeUndefined();
+    expect(resolve({ client: 'vue-query' }, { responses }).mutator).toEqual(
+      mutator,
+    );
+  });
+
   it('keeps the default fetch for ndjson streams', () => {
     const { mutator: used } = resolve(
       { client: 'vue-query' },
