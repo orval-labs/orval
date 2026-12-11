@@ -98,7 +98,7 @@ const createVerbOption = (
         name: 'petId',
         definition: 'petId: string',
         implementation: 'petId: string',
-        default: false,
+        default: undefined,
         required: true,
         imports: [],
       },
@@ -108,7 +108,7 @@ const createVerbOption = (
         name: 'petId',
         definition: 'petId: string',
         implementation: 'petId: string',
-        default: false,
+        default: undefined,
         required: true,
         type: GetterPropType.PARAM,
       },
@@ -1861,6 +1861,87 @@ describe('angular HttpClient generator', () => {
         'this.http.post<Pet>(`/api/reservations/${token}/confirm`, confirmReservationBody, {',
       );
     });
+
+    // A path param with a schema default is declared optional by core, so it
+    // has to follow the body and the required `accept` literal. `0`, `false`
+    // and `''` are defaults like any other (#3889).
+    it.each([
+      ['number', 1, '1'],
+      ['number', 0, '0'],
+      ['boolean', false, 'false'],
+      ['string', '', "''"],
+    ] as const)(
+      'places a %s path param with default %j after the body and accept in multi-content overloads',
+      (type, defaultValue, literal) => {
+        const versionParam = {
+          name: 'version',
+          definition: `version?: ${type}`,
+          implementation: `version: ${type} = ${literal}`,
+          default: defaultValue,
+          required: true,
+        };
+        const verbOption = createVerbOption({
+          operationId: 'updatePet',
+          operationName: 'updatePet',
+          typeName: 'updatePet',
+          verb: 'put',
+          route: '/v${version}/pets',
+          pathRoute: '/v{version}/pets',
+          body: {
+            implementation: 'pet',
+            definition: 'Pet',
+            imports: [],
+            schemas: [],
+            originalSchema: {} as never,
+            contentType: 'application/json',
+            formData: '',
+            formUrlEncoded: '',
+            isBlob: false,
+            isOptional: false,
+          },
+          params: [{ ...versionParam, imports: [] }],
+          props: [
+            {
+              name: 'pet',
+              definition: 'pet: Pet',
+              implementation: 'pet: Pet',
+              default: undefined,
+              required: true,
+              type: GetterPropType.BODY,
+            },
+            { ...versionParam, type: GetterPropType.PARAM },
+          ],
+          response: baseResponse({
+            definition: { success: 'Pet | string', errors: 'Error' },
+            types: {
+              success: [
+                createSuccessType('Pet', 'application/json'),
+                createSuccessType('string', 'text/plain'),
+              ],
+              errors: [],
+            },
+            contentTypes: ['application/json', 'text/plain'],
+          }),
+        });
+        const options = createGeneratorOptions({
+          route: '/api/v${version}/pets',
+        });
+
+        const impl = generateHttpClientImplementation(verbOption, options);
+
+        for (const accept of [
+          "accept: 'application/json'",
+          "accept: 'text/plain'",
+          'accept?: UpdatePetAccept',
+        ]) {
+          expect(impl).toContain(
+            `updatePet(pet: Pet,\n    ${accept},\n    version?: ${type}, options?: HttpClientOptions)`,
+          );
+        }
+        // TS1016: an optional parameter must not precede a required one.
+        expect(impl).not.toMatch(/version\?: [a-z]+,\s*\n\s*pet: Pet/);
+      },
+    );
 
     it('places required body before accept in overloads for multi-content responses', () => {
       const verbOption = createVerbOption({

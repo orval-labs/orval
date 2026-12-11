@@ -131,7 +131,7 @@ const createVerbOption = (
         name: 'petId',
         definition: 'petId: string',
         implementation: 'petId: string',
-        default: false,
+        default: undefined,
         required: true,
         imports: [],
       },
@@ -141,7 +141,7 @@ const createVerbOption = (
         name: 'petId',
         definition: 'petId: string',
         implementation: 'petId: string',
-        default: false,
+        default: undefined,
         required: true,
         type: GetterPropType.PARAM,
       },
@@ -1934,6 +1934,81 @@ describe('angular httpResource generator', () => {
       expect(header).not.toContain('httpResource.blob');
       expect(header).not.toContain('httpResource.arrayBuffer');
     });
+
+    // A path param with a schema default is declared optional by core, so it
+    // has to follow the required `accept` literal. `0`, `false` and `''` are
+    // defaults like any other (#3889).
+    it.each([
+      ['number', 1, '1'],
+      ['number', 0, '0'],
+      ['boolean', false, 'false'],
+      ['string', '', "''"],
+    ] as const)(
+      'places a %s path param with default %j after accept for multiple content types',
+      (type, defaultValue, literal) => {
+        const versionParam = {
+          name: 'version',
+          definition: `version?: ${type}`,
+          implementation: `version: ${type} = ${literal}`,
+          default: defaultValue,
+          required: true,
+        };
+        const verbOption = createVerbOption({
+          route: '/v${version}/pets',
+          pathRoute: '/v{version}/pets',
+          params: [{ ...versionParam, imports: [] }],
+          props: [
+            {
+              name: 'params',
+              definition: 'params: GetPetByIdParams',
+              implementation: 'params: GetPetByIdParams',
+              default: undefined,
+              required: true,
+              type: GetterPropType.QUERY_PARAM,
+            },
+            { ...versionParam, type: GetterPropType.PARAM },
+          ],
+          response: baseResponse({
+            definition: { success: 'string | Pet', errors: 'Error' },
+            types: {
+              success: [
+                createSuccessType('string', 'text/plain'),
+                createSuccessType('Pet', 'application/json'),
+              ],
+              errors: [],
+            },
+            contentTypes: ['text/plain', 'application/json'],
+          }),
+        });
+        routeRegistry.set('getPetById', '/api/v${version}/pets');
+
+        const header = generateHttpResourceHeader({
+          title: 'PetService',
+          isRequestOptions: true,
+          isMutator: false,
+          isGlobalMutator: false,
+          provideIn: 'root',
+          hasAwaitedType: false,
+          output: createOutput(),
+          verbOptions: { getPetById: verbOption },
+          clientImplementation: '',
+        } as never);
+
+        for (const accept of [
+          "accept: 'text/plain'",
+          "accept: 'application/json'",
+          "accept: GetPetByIdAccept = 'application/json'",
+        ]) {
+          expect(header).toMatch(
+            new RegExp(
+              `params: Signal<GetPetByIdParams>,\\s*${accept},\\s*version\\?: Signal<${type}>,`,
+            ),
+          );
+        }
+        // TS1016: an optional parameter must not precede a required one.
+        expect(header).not.toMatch(/version\?: Signal<[a-z]+>,\s*accept: '/);
+      },
+    );
 
     it('prefers httpResource when JSON is available alongside text', () => {
       const verbOption = createVerbOption({

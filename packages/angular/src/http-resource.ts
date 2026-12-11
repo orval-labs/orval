@@ -1247,10 +1247,12 @@ const buildHttpResourceFunction = (
     const defaultContentType = jsonContentType ?? defaultSuccess.contentType;
     const acceptTypeName = getAcceptHelperName(typeName);
     const requiredProps = signalProps.filter(
-      (_, index) => props[index]?.required && !props[index]?.default,
+      (_, index) =>
+        props[index]?.required && props[index]?.default === undefined,
     );
     const optionalProps = signalProps.filter(
-      (_, index) => !props[index]?.required || props[index]?.default,
+      (_, index) =>
+        !props[index]?.required || props[index]?.default !== undefined,
     );
     const requiredPart = requiredProps
       .map((prop) => prop.implementation)
