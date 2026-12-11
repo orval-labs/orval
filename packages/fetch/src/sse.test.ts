@@ -3596,6 +3596,51 @@ ${client.implementation}`,
       ).toBe('e1');
     });
 
+    it('hands the operation security to a three-argument custom mutator', async () => {
+      const security = [{ BearerAuth: [] }];
+      const mutator = { ...customFetchMutator, hasThirdArg: true };
+      const fetchMock = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+          createChunkedSseResponse(['data: {"turn":1}\n\n']),
+        )
+        .mockResolvedValue(new Response(null, { status: 204 }));
+      const customFetch = vi.fn(
+        async (url: string, init?: RequestInit, _meta?: unknown) =>
+          fetchMock(url, init),
+      );
+      const mod = loadClient(
+        makeDatedVerbOptions({
+          mutator,
+          originalOperation: { security },
+          override: {
+            useDatesTransform: true,
+            fetch: {
+              includeHttpResponseReturnType: true,
+              forceSuccessResponse: false,
+              runtimeValidation: { enabled: false, strategy: 'throw' },
+              includeSecurity: true,
+            },
+          },
+        }),
+        { fetch: fetchMock, customFetch },
+        { mutator, sharedMutator: customFetch },
+      ) as {
+        getGameState: (
+          id: string,
+          options?: { retryDelay?: number },
+        ) => Promise<{ stream: AsyncIterable<unknown> }>;
+      };
+
+      const { stream } = await mod.getGameState('g1', { retryDelay: 0 });
+      await collect(stream);
+
+      expect(customFetch).toHaveBeenCalled();
+      for (const [, , meta] of customFetch.mock.calls) {
+        expect(meta).toMatchObject({ security });
+      }
+    });
+
     it('rejects when the custom mutator resolves to a parsed body instead of the Response', async () => {
       const customFetch = vi.fn(async () => ({ turn: 1 }));
       const mod = loadClient(

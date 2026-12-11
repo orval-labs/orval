@@ -1874,6 +1874,132 @@ describe('includeHttpErrorResponse', () => {
   });
 });
 
+describe('includeSecurity', () => {
+  const basicOrNone: Record<string, string[]>[] = [{ ClientBasicAuth: [] }, {}];
+
+  function operation(security?: Record<string, string[]>[]) {
+    const options = makeVerbOptions({
+      typeName: 'ListPets',
+      mutator: {
+        name: 'customFetch',
+        path: './mutator.ts',
+        default: false,
+        hasErrorType: false,
+        errorTypeName: 'ErrorType',
+        hasSecondArg: true,
+        hasThirdArg: true,
+        isHook: false,
+      },
+      originalOperation: security ? { security } : {},
+    });
+    options.override.fetch.includeSecurity = true;
+    return options;
+  }
+
+  function contextWithDocumentSecurity(
+    security: Record<string, string[]>[] | undefined,
+  ) {
+    const context = makeContext();
+    context.spec = { ...context.spec, ...(security ? { security } : {}) };
+    return makeOptions(context);
+  }
+
+  it('passes the operation security as written, keeping {} and scopes', () => {
+    const security = [...basicOrNone, { OAuth2: ['read:pets'] }];
+    expect(
+      generateImplementation(operation(security), makeOptions(makeContext())),
+    ).toContain(`, ${JSON.stringify({ security })}`);
+  });
+
+  it('keeps a __proto__ scheme name an own key', () => {
+    // A parsed document can carry a real own `__proto__` key.
+    const security = JSON.parse('[{"__proto__":["read"]}]') as Record<
+      string,
+      string[]
+    >[];
+    const implementation = generateImplementation(
+      operation(security),
+      makeOptions(makeContext()),
+    );
+    expect(implementation).toContain(`{"security":[{["__proto__"]:["read"]}]}`);
+  });
+
+  it('falls back to the document security when the operation has none', () => {
+    expect(
+      generateImplementation(
+        operation(),
+        contextWithDocumentSecurity([{ BearerAuth: [] }]),
+      ),
+    ).toContain(JSON.stringify({ security: [{ BearerAuth: [] }] }));
+  });
+
+  it('lets an empty operation security override the document security', () => {
+    expect(
+      generateImplementation(
+        operation([]),
+        contextWithDocumentSecurity([{ BearerAuth: [] }]),
+      ),
+    ).toContain(JSON.stringify({ security: [] }));
+  });
+
+  it('passes an empty list when nothing declares security', () => {
+    expect(
+      generateImplementation(
+        operation(),
+        contextWithDocumentSecurity(undefined),
+      ),
+    ).toContain(JSON.stringify({ security: [] }));
+  });
+
+  it('shares the third argument with includeHttpErrorResponse', () => {
+    const options = operation(basicOrNone);
+    Object.assign(options.override.fetch, {
+      includeHttpResponseReturnType: true,
+      forceSuccessResponse: true,
+      includeHttpErrorResponse: true,
+    });
+    options.response.originalSchema = {
+      404: { description: 'Not found', content: { 'application/json': {} } },
+    };
+    options.response.types = {
+      success: [successType({ key: '200', value: 'Pet[]', type: 'array' })],
+      errors: [successType({ key: '404', value: 'NotFound' })],
+    };
+    expect(
+      generateImplementation(options, makeOptions(makeContext())),
+    ).toContain(
+      JSON.stringify({
+        errorResponses: [{ status: 404, contentType: 'application/json' }],
+        security: basicOrNone,
+      }),
+    );
+  });
+
+  it('keeps the existing call when disabled', () => {
+    const options = operation(basicOrNone);
+    options.override.fetch.includeSecurity = false;
+    expect(
+      generateImplementation(options, makeOptions(makeContext())),
+    ).not.toContain('security');
+  });
+
+  it('requires a three-argument non-hook mutator', () => {
+    for (const mutator of [
+      undefined,
+      // oxlint-disable-next-line typescript/no-non-null-assertion
+      { ...operation().mutator!, hasThirdArg: false },
+      // oxlint-disable-next-line typescript/no-non-null-assertion
+      { ...operation().mutator!, isHook: true },
+    ]) {
+      const options = operation(basicOrNone);
+      options.mutator = mutator;
+      expect(() =>
+        generateImplementation(options, makeOptions(makeContext())),
+      ).toThrow(/includeSecurity/);
+    }
+  });
+});
+
 describe('generateRequestFunction — useDatesTransform', () => {
   const DATED = {
     type: 'object',
