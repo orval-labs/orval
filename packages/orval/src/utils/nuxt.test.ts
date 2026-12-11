@@ -1,0 +1,104 @@
+import type { MutatorOperation, OutputOptions } from '@orval/core';
+import { describe, expect, it } from 'vite-plus/test';
+
+import { withNuxtDefaults } from './nuxt';
+
+const mutator = { path: '/build/orval/fetch.ts', name: 'useApiFetch' };
+
+const resolve = (
+  output: OutputOptions,
+  operation: Partial<MutatorOperation> = {},
+) => {
+  const { output: result } = withNuxtDefaults(
+    { input: 'spec.yaml', output },
+    '/app/gen',
+    mutator.path,
+  );
+  if (typeof result !== 'object') throw new Error('output not normalized');
+  return {
+    output: result,
+    mutator: result.override?.mutatorForOperation?.({
+      operationId: 'getPet',
+      verb: 'get',
+      path: '/pets',
+      tags: ['pets'],
+      responses: {
+        200: { description: '', content: { 'application/json': {} } },
+      },
+      ...operation,
+    } as MutatorOperation),
+  };
+};
+
+describe('withNuxtDefaults', () => {
+  it('defaults the target and routes vue-query through useApiFetch', () => {
+    const { output, mutator: used } = resolve({ client: 'vue-query' });
+    expect(output.target).toBe('/app/gen');
+    expect(used).toEqual(mutator);
+    expect(output.override?.fetch?.includeHttpResponseReturnType).toBe(false);
+  });
+
+  it('keeps the default fetch for event streams with media type parameters', () => {
+    const { mutator: used } = resolve(
+      { client: 'vue-query' },
+      {
+        responses: {
+          200: {
+            description: '',
+            content: { 'Text/Event-Stream; charset=utf-8': {} },
+          },
+        },
+      },
+    );
+    expect(used).toBeUndefined();
+  });
+
+  it('ignores event streams on error responses', () => {
+    const { mutator: used } = resolve(
+      { client: 'vue-query' },
+      {
+        responses: {
+          200: { description: '', content: { 'application/json': {} } },
+          500: { description: '', content: { 'text/event-stream': {} } },
+        },
+      },
+    );
+    expect(used).toEqual(mutator);
+  });
+
+  it('honors operation and tag includeHttpResponseReturnType', () => {
+    const full = { fetch: { includeHttpResponseReturnType: true } };
+    expect(
+      resolve({
+        client: 'vue-query',
+        override: { operations: { getPet: full } },
+      }).mutator,
+    ).toBeUndefined();
+    expect(
+      resolve({ client: 'vue-query', override: { tags: { pets: full } } })
+        .mutator,
+    ).toBeUndefined();
+    expect(
+      resolve({
+        client: 'vue-query',
+        override: {
+          tags: { pets: full },
+          operations: {
+            getPet: { fetch: { includeHttpResponseReturnType: false } },
+          },
+        },
+      }).mutator,
+    ).toEqual(mutator);
+  });
+
+  it('leaves the shared runtime and own mutators alone', () => {
+    for (const override of [
+      { fetch: { runtimeImplementationStyle: 'shared' as const } },
+      { mutator: { path: './fetch.ts', name: 'customFetch' } },
+      { fetch: { includeHttpResponseReturnType: true } },
+    ]) {
+      const { output } = resolve({ client: 'vue-query', override });
+      expect(output.override).toEqual(override);
+    }
+  });
+});
