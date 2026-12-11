@@ -1554,7 +1554,8 @@ export const generateZodValidationSchemaDefinition = (
   // Enum-based schemas are emitted as `zod.enum(...)` or literal unions, so
   // chaining scalar constraints onto the parent schema would generate invalid
   // Zod output. Arrays and tuples render their own item schemas.
-  const hasNonArrayEnum = !!schema.enum && type !== 'array' && type !== 'tuple';
+  const hasNonArrayEnum =
+    !!schema.enum && type !== 'array' && type !== 'tuple' && type !== 'never';
   if (type === 'tuple') {
     if (schema.enum) {
       reportUnsupported(context, '`enum` on a tuple is not validated.', path);
@@ -1575,7 +1576,13 @@ export const generateZodValidationSchemaDefinition = (
   // Check for allOf/oneOf/anyOf BEFORE processing by type
   // This ensures these constraints work with any base type (string, number, object, etc.)
   let skipSwitchStatement = false;
-  if ((schema.allOf || schema.oneOf || schema.anyOf) && !enumNarrowsAllOf) {
+  // A resolved `never` (e.g. `not: {}`) admits no value, so its composition
+  // members must not widen it.
+  if (
+    (schema.allOf || schema.oneOf || schema.anyOf) &&
+    !enumNarrowsAllOf &&
+    type !== 'never'
+  ) {
     const composedFormatType = getCustomFormatType(
       schema,
       context.output.override,
@@ -2586,6 +2593,10 @@ export const generateZodValidationSchemaDefinition = (
       }
 
       default: {
+        if (schema.enum) {
+          break;
+        }
+
         // Handle const for number, boolean, null, and object types
         if ('const' in schema) {
           const constValue = schema.const;
@@ -2597,14 +2608,6 @@ export const generateZodValidationSchemaDefinition = (
             functions.push(['literal', constValue]);
             break;
           }
-        }
-
-        // The enum emitted below replaces the schema outright, so rendering an
-        // object shape first would chain `.literal(...)` onto it — e.g.
-        // `{ type: 'object', nullable: true, enum: [null] }` became
-        // `zod.looseObject({}).literal(null)` (#4351).
-        if (schema.enum) {
-          break;
         }
 
         const hasProperties = !!schema.properties;
@@ -2891,7 +2894,18 @@ export const generateZodValidationSchemaDefinition = (
     // would call a property, not a method. Intersect it with the enum instead.
     const composition = skipSwitchStatement ? functions.splice(0) : undefined;
 
-    const enumMembers = getEnumMembers(schema);
+    const isPrimitiveConst =
+      'const' in schema &&
+      (isString(schema.const) ||
+        isNumber(schema.const) ||
+        isBoolean(schema.const) ||
+        schema.const === null);
+    const enumMembers =
+      isPrimitiveConst && Array.isArray(schema.enum)
+        ? getEnumMembers(schema).filter((member) =>
+            (schema.enum as unknown[]).includes(member.value),
+          )
+        : getEnumMembers(schema);
     const hasMetadata = hasEnumMetadata(enumMembers);
     const enumValueInfo = getEnumValueInfo(enumMembers);
 
@@ -2900,7 +2914,9 @@ export const generateZodValidationSchemaDefinition = (
     const canUseEnumObject =
       enumValueInfo.isHomogeneous && !enumValueInfo.isBoolean && hasMetadata;
 
-    if (canUseEnumObject) {
+    if (isPrimitiveConst && enumMembers.length === 0) {
+      functions.push(['never', undefined]);
+    } else if (canUseEnumObject) {
       // The enum object is inserted as an object-literal argument to
       // `zod.enum({ ... })` (or `zod.nativeEnum({ ... } as const)`), so only
       // CONST generation is valid here: it emits `key: value` pairs. The other
@@ -2974,9 +2990,10 @@ export const generateZodValidationSchemaDefinition = (
     functions.push(['transform', formatTypeTransform]);
   }
 
-  if (!required && nullable) {
+  const isNever = functions.length === 1 && functions[0][0] === 'never';
+  if (!required && nullable && !isNever) {
     functions.push(['nullish', undefined]);
-  } else if (nullable) {
+  } else if (nullable && !isNever) {
     functions.push(['nullable', undefined]);
   } else if (!required && !hasDefault) {
     functions.push(['optional', undefined]);
