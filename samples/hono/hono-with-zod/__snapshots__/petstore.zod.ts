@@ -119,7 +119,6 @@ export const UpdatePetsBody = zod
         }),
       ),
     zod.object({
-      petsRequested: zod.int().optional(),
       type: zod.enum(['cat']),
     }),
   ])
