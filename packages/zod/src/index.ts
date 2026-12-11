@@ -1490,7 +1490,13 @@ export const generateZodValidationSchemaDefinition = (
   // Check for allOf/oneOf/anyOf BEFORE processing by type
   // This ensures these constraints work with any base type (string, number, object, etc.)
   let skipSwitchStatement = false;
-  if ((schema.allOf || schema.oneOf || schema.anyOf) && !enumNarrowsAllOf) {
+  // A resolved `never` (e.g. `not: {}`) admits no value, so its composition
+  // members must not widen it.
+  if (
+    (schema.allOf || schema.oneOf || schema.anyOf) &&
+    !enumNarrowsAllOf &&
+    type !== 'never'
+  ) {
     const composedFormatType = getCustomFormatType(
       schema,
       context.output.override,

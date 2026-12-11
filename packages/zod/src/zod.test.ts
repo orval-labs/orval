@@ -16848,6 +16848,9 @@ describe.each([
         `${pure}zod.never()`,
       );
       expect(render({ not: {}, enum: ['a'] })).toBe(`${pure}zod.never()`);
+      expect(render({ not: {}, enum: ['a'], allOf: [{ enum: ['a'] }] })).toBe(
+        `${pure}zod.never()`,
+      );
     });
   },
 );
