@@ -3786,7 +3786,7 @@ The mutator owns parsing, validation, and error handling. Matching the supplied 
 **Type:** `Boolean`
 **Default:** `false`
 
-Pass each operation's security requirements to a custom mutator, so one mutator can attach the credentials each operation needs. Requires a non-hook mutator accepting three arguments.
+Pass each operation's security requirements to a custom mutator, so one mutator can attach the credentials each operation needs. Applies to the `fetch` client and to clients using `httpClient: 'fetch'`. Requires a non-hook mutator accepting three arguments.
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -3814,7 +3814,7 @@ customFetch(url, options, {
 });
 ```
 
-Each object is one alternative: every scheme in it must be satisfied, with the listed scopes. `{}` means the operation also accepts no credentials, and an empty list means it declares no security.
+Each object is one alternative: every scheme in it must be satisfied, with the listed scopes. `{}` means the operation also accepts no credentials, and an empty list means it declares no security. Declare `security` as optional in the mutator: with the shared runtime, one mutator serves every operation, and operations without this option do not pass it.
 
 ```ts title="mutator.ts"
 export const customFetch = async <T>(
