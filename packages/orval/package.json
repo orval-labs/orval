@@ -52,6 +52,7 @@
   "exports": {
     ".": "./dist/index.mjs",
     "./bin/orval": "./dist/bin/orval.mjs",
+    "./nuxt": "./dist/nuxt.mjs",
     "./package.json": "./package.json"
   },
   "dependencies": {
@@ -83,6 +84,8 @@
     "string-argv": "^0.3.2"
   },
   "devDependencies": {
+    "@nuxt/kit": "^4.7.1",
+    "@nuxt/schema": "^4.7.1",
     "@types/js-yaml": "^4.0.9",
     "rimraf": "catalog:",
     "typedoc": "^0.28.19",
@@ -92,11 +95,19 @@
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
+    "@nuxt/kit": ">=3.0.0",
+    "@nuxt/schema": ">=3.0.0",
     "prettier": ">=3.0.0",
     "typedoc": "^0.28.19",
     "typedoc-plugin-markdown": "^4.10.0"
   },
   "peerDependenciesMeta": {
+    "@nuxt/kit": {
+      "optional": true
+    },
+    "@nuxt/schema": {
+      "optional": true
+    },
     "prettier": {
       "optional": true
     },
