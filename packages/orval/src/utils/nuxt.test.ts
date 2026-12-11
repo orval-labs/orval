@@ -47,6 +47,7 @@ describe('withNuxtDefaults', () => {
             description: '',
             content: { 'Text/Event-Stream; charset=utf-8': {} },
           },
+          204: { description: '' },
         },
       },
     );
@@ -64,6 +65,32 @@ describe('withNuxtDefaults', () => {
       },
     );
     expect(used).toEqual(mutator);
+  });
+
+  it('keeps the transport when success responses mix SSE and JSON', () => {
+    const { mutator: used } = resolve(
+      { client: 'vue-query' },
+      {
+        responses: {
+          200: { description: '', content: { 'application/json': {} } },
+          201: { description: '', content: { 'text/event-stream': {} } },
+          204: { description: '' },
+        },
+      },
+    );
+    expect(used).toEqual(mutator);
+  });
+
+  it('keeps the default fetch for ndjson streams', () => {
+    const { mutator: used } = resolve(
+      { client: 'vue-query' },
+      {
+        responses: {
+          200: { description: '', content: { 'application/x-ndjson': {} } },
+        },
+      },
+    );
+    expect(used).toBeUndefined();
   });
 
   it('honors operation and tag includeHttpResponseReturnType', () => {

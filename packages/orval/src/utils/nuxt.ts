@@ -1,14 +1,23 @@
 import type { MutatorOperation, Options, OutputOptions } from '@orval/core';
 
-const isEventStream = ({ responses }: MutatorOperation) =>
-  Object.entries(responses).some(
-    ([status, response]) =>
-      status.startsWith('2') &&
-      Object.keys(response?.content ?? {}).some(
-        (type) =>
-          type.split(';', 1)[0].trim().toLowerCase() === 'text/event-stream',
-      ),
+const mediaTypes = ({ responses }: MutatorOperation, successOnly: boolean) =>
+  Object.entries(responses)
+    .filter(([status]) => !successOnly || status.startsWith('2'))
+    .flatMap(([, response]) => Object.keys(response?.content ?? {}))
+    .map((type) => type.split(';', 1)[0].trim().toLowerCase());
+
+// Matches the fetch generator, which returns the raw response for these.
+const isStream = (operation: MutatorOperation) => {
+  const success = mediaTypes(operation, true);
+  return (
+    (success.length > 0 &&
+      success.every((type) => type === 'text/event-stream')) ||
+    mediaTypes(operation, false).some(
+      (type) =>
+        type === 'application/x-ndjson' || type === 'application/nd-json',
+    )
   );
+};
 
 const includesResponse = (
   override: NonNullable<OutputOptions['override']>,
@@ -51,7 +60,7 @@ export const withNuxtDefaults = (
     output.override = {
       ...override,
       mutatorForOperation: (operation) =>
-        isEventStream(operation) || includesResponse(override, operation)
+        isStream(operation) || includesResponse(override, operation)
           ? undefined
           : mutator,
       fetch: { ...override.fetch, includeHttpResponseReturnType: false },
