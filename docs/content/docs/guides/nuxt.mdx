@@ -52,7 +52,7 @@ await me.suspense().catch(() => null);
 ## What the module sets
 
 - **Output:** without `output.target`, the code goes to `gen/` in the app's source folder (`app/gen/`).
-- **Requests:** a `vue-query` project without its own mutator (and not on `axios`) calls the API with Nuxt's `useRequestFetch`. During server-side rendering it forwards the user's cookies and headers. `data` is the response body, and `error.data` is the error body, typed from the spec. A project with its own mutator is left as it is.
+- **Requests:** a `vue-query` project without its own mutator (and not on `axios`) calls the API with Nuxt's `useRequestFetch`. During server-side rendering it forwards the user's cookies and headers. `data` is the response body, and `error.data` is the error body, typed from the spec. `text/event-stream` operations keep the default fetch, which streams the raw response. A project with its own mutator, or with `includeHttpResponseReturnType: true`, is left as it is.
 
 ## Options
 
