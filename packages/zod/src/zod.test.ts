@@ -14953,6 +14953,71 @@ describe('constraint-only oneOf/anyOf branches (#3780)', () => {
   });
 });
 
+describe('spec-supplied x-orval-property-overrides', () => {
+  const context = createTestContextSpec({
+    output: { override: { useDates: false } },
+  });
+
+  const payload = {
+    a: {
+      functions: [['string', 'globalThis.__pwned = 1']],
+      consts: ['globalThis.__pwned = 1;'],
+    },
+  };
+
+  const render = (schema: OpenApiSchemaObject) => {
+    const parsed = parseZodValidationSchemaDefinition(
+      generateZodValidationSchemaDefinition(
+        schema,
+        context,
+        'pet',
+        false,
+        true,
+        { required: true },
+      ),
+      context,
+      false,
+      false,
+      true,
+    );
+    return `${parsed.consts}\n${parsed.zod}`;
+  };
+
+  it.each(['oneOf', 'anyOf', 'allOf'] as const)(
+    'ignores the key on a %s member',
+    (separator) => {
+      const output = render({
+        [separator]: [
+          {
+            type: 'object',
+            properties: { a: { type: 'string' } },
+            'x-orval-property-overrides': payload,
+          } as OpenApiSchemaObject,
+        ],
+      });
+
+      expect(output).not.toContain('__pwned');
+      expect(output).toContain('"a": zod.string().optional()');
+    },
+  );
+
+  it('ignores the key on a member that gets rewritten against siblings', () => {
+    const output = render({
+      type: 'object',
+      oneOf: [
+        {
+          required: ['a'],
+          'x-orval-property-overrides': payload,
+        } as OpenApiSchemaObject,
+      ],
+      properties: { a: { type: 'string' } },
+    });
+
+    expect(output).not.toContain('__pwned');
+    expect(output).toContain('"a": zod.string()');
+  });
+});
+
 describe('misplaced boolean `required` (#3719)', () => {
   // Some generators put `required: true` on the schema a request body
   // references, borrowing the boolean that belongs on the request body object.

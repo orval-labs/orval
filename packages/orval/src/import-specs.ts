@@ -886,8 +886,7 @@ function holdsData(kind: NodeKind, key: string): boolean {
  * not ours to rewrite — even when it happens to be schema-shaped. Nothing orval
  * reads out of an extension is a schema: `x-enumNames`, `x-enum-varnames` and
  * `x-enumDescriptions` hold arrays of strings, `x-codegen-request-body-name`
- * holds a string, `x-orval-property-overrides` is written by the Zod generator
- * well after this pass, and `x-ext` is consumed and removed by
+ * holds a string, and `x-ext` is consumed and removed by
  * `dereferenceExternalRef` before the upgrade runs.
  */
 function isExtension(key: string): boolean {

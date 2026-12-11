@@ -689,6 +689,15 @@ const getDependentRequiredRefinements = (
   );
 };
 
+// The `zod.never()` overrides for a member rewritten against its parent's
+// sibling properties, keyed by the rewritten member. Kept out of the schema
+// object itself: anything carried on the schema can also be written by the
+// spec, and an override is spliced into the output as code. (#3780)
+const siblingPropertyOverrides = new WeakMap<
+  OpenApiNonBooleanSchemaObject,
+  Record<string, ZodValidationSchemaDefinition>
+>();
+
 // Extracts the property names a member forbids via `not`. JSON Schema forbids a
 // key when `not` lists any subschema that `required`s it — i.e.
 // `not: { anyOf: [{ required: [X] }, { required: [Y] }] }` means X and Y must
@@ -1662,15 +1671,18 @@ export const generateZodValidationSchemaDefinition = (
         }
       }
 
-      return {
+      const rewritten: OpenApiNonBooleanSchemaObject = {
         type: 'object',
         properties,
         required,
         // carried over so the branch keeps its `.describe(...)`
         description:
           typeof member === 'object' ? member.description : undefined,
-        'x-orval-property-overrides': propertyOverrides,
-      } as OpenApiSchemaObject;
+      };
+      if (propertyOverrides) {
+        siblingPropertyOverrides.set(rewritten, propertyOverrides);
+      }
+      return rewritten;
     };
 
     // Every value an `allOf` accepts must also match the composing schema, so
@@ -1722,14 +1734,12 @@ export const generateZodValidationSchemaDefinition = (
           path: pathOf(index),
           additionalRequired: allOfRequired,
           inlinedRefs,
-          propertyOverrides: (
-            withSiblingProperties(
-              schema,
-              pathOf(index),
-            ) as OpenApiNonBooleanSchemaObject & Record<string, unknown>
-          )['x-orval-property-overrides'] as
-            | Record<string, ZodValidationSchemaDefinition>
-            | undefined,
+          propertyOverrides: (() => {
+            const rewritten = withSiblingProperties(schema, pathOf(index));
+            return isObject(rewritten)
+              ? siblingPropertyOverrides.get(rewritten)
+              : undefined;
+          })(),
           constNameRegistry,
           useReusableSchemas,
           schemaExtension: rules?.schemaExtension,
