@@ -77,6 +77,7 @@ import {
   getMixedBinaryJsonCondition,
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
+  getMutatorSecurity,
   getNoContentSuccessStatuses,
   formatSseDataParseMode,
   getSseDataParseMode,
@@ -234,6 +235,7 @@ const generateRequestFunctionParts = (
     doc,
     paramsSerializer,
     params,
+    originalOperation,
   }: GeneratorVerbOptions,
   { route: _route, context, pathRoute }: GeneratorOptions,
   {
@@ -1020,10 +1022,18 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     { response, override, mutator, operationName },
     context,
   );
-  const errorResponseArgument = errorResponses
-    ? JSON.stringify({ errorResponses })
-    : '';
-  const mutatorFetchFnOptions = `${getFetchFnOptions({ withSchema: true })}${errorResponseArgument ? `, ${errorResponseArgument}` : ''}`;
+  const security = getMutatorSecurity(
+    { originalOperation, override, mutator },
+    context,
+  );
+  const mutatorMetaArgument =
+    errorResponses || security
+      ? JSON.stringify({
+          ...(errorResponses ? { errorResponses } : {}),
+          ...(security ? { security } : {}),
+        })
+      : '';
+  const mutatorFetchFnOptions = `${getFetchFnOptions({ withSchema: true })}${mutatorMetaArgument ? `, ${mutatorMetaArgument}` : ''}`;
   const reviver = fetchReviver ? `, ${fetchReviver.name}` : '';
   const fetchResponseType =
     override.fetch.forceSuccessResponse &&
@@ -1257,7 +1267,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? mutator.path.split('#')[1]
       : 'customFetcher'
     : mutator?.name;
-  const sseMutatorArgs = `url${mutator?.hasSecondArg ? `, (init ?? {}) as unknown as ${mutatorOptionsType}` : ', init ?? {}'}${errorResponseArgument ? `, ${errorResponseArgument}` : ''}`;
+  const sseMutatorArgs = `url${mutator?.hasSecondArg ? `, (init ?? {}) as unknown as ${mutatorOptionsType}` : ', init ?? {}'}${mutatorMetaArgument ? `, ${mutatorMetaArgument}` : ''}`;
   const sseMutatorCall = mutator?.isHook
     ? `(await ${sseMutatorFetcher}(${sseMutatorArgs})) as unknown as Response`
     : `await ${sseMutatorFetcher}<Response>(${sseMutatorArgs})`;

@@ -69,6 +69,7 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
   serializeResponseHeaders?: boolean;
   schema?: unknown;
   errorResponses?: ErrorResponseMeta[];
+  security?: SecurityRequirement[];
   errorResponseType?: 'text' | 'auto';
   options?: Options & CallOptions;
 }
@@ -78,11 +79,19 @@ export interface ErrorResponseMeta {
   contentType: string;
 }
 
+/** An OpenAPI security requirement: scheme name to scopes. */
+export type SecurityRequirement = Record<string, string[]>;
+
+export interface MutatorMeta {
+  errorResponses: ErrorResponseMeta[];
+  security?: SecurityRequirement[];
+}
+
 export interface ClientConfig {
   mutator?: <T>(
     url: string,
     init: RequestInit & { schema?: never },
-    meta: { errorResponses: ErrorResponseMeta[] },
+    meta: MutatorMeta,
   ) => Promise<T>;
 }
 
@@ -814,6 +823,13 @@ const decodeSseErrorBody = async (
   return body;
 };
 
+export const getMutatorMeta = (
+  args: Pick<ExecuteArgs, 'errorResponses' | 'security'>,
+): MutatorMeta => ({
+  errorResponses: args.errorResponses ?? [],
+  ...(args.security ? { security: args.security } : {}),
+});
+
 export const execute = async <R>(
   args: ExecuteArgs,
   config?: ClientConfig,
@@ -827,17 +843,17 @@ export const execute = async <R>(
       args.schema === undefined
         ? init
         : { ...init, schema: args.schema as never };
-    return mutator<R>(args.url, mutatorInit, {
-      errorResponses: args.errorResponses ?? [],
-    });
+    return mutator<R>(args.url, mutatorInit, getMutatorMeta(args));
   }
 
   const fetchFn: (url: string, init?: RequestInit) => Promise<Response> =
     mutator
       ? async (url, requestInit) => {
-          const response = await mutator<Response>(url, requestInit ?? {}, {
-            errorResponses: args.errorResponses ?? [],
-          });
+          const response = await mutator<Response>(
+            url,
+            requestInit ?? {},
+            getMutatorMeta(args),
+          );
           if (
             typeof (response as { status?: unknown } | null)?.status !==
               'number' ||

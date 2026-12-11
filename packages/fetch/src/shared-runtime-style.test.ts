@@ -1621,6 +1621,23 @@ describe('shared runtime options', () => {
         { errorResponses },
       ]);
     });
+
+    it('hands the mutator the security only when the operation passes it', async () => {
+      const calls: unknown[][] = [];
+      const mutator = (...args: unknown[]) => {
+        calls.push(args);
+        return Promise.resolve(undefined);
+      };
+      const security = [{ ClientBasicAuth: [] }, {}];
+
+      await execute({ url: '/a', method: 'GET' }, { mutator });
+      await execute({ url: '/b', method: 'GET', security }, { mutator });
+
+      expect(calls.map((args) => args[2])).toEqual([
+        { errorResponses: [] },
+        { errorResponses: [], security },
+      ]);
+    });
   });
 });
 
@@ -1639,6 +1656,8 @@ void resultIsAny;
       hasSecondArg = true,
       hasThirdArg = false,
       includeHttpErrorResponse = false,
+      includeSecurity = false,
+      security = undefined as Record<string, string[]>[] | undefined,
       mutatorName = 'customFetch',
       omitMutatorName = false,
       asyncInferredMutator = false,
@@ -1665,14 +1684,18 @@ void resultIsAny;
     const verbOptions = makeVerbOptions({
       mutator,
       verb: Verbs.POST,
+      originalOperation: security ? { security } : {},
       override: {
-        fetch: includeHttpErrorResponse
-          ? {
-              includeHttpResponseReturnType: true,
-              forceSuccessResponse: true,
-              includeHttpErrorResponse,
-            }
-          : { includeHttpResponseReturnType, asyncInferredMutator },
+        fetch: {
+          ...(includeHttpErrorResponse
+            ? {
+                includeHttpResponseReturnType: true,
+                forceSuccessResponse: true,
+                includeHttpErrorResponse,
+              }
+            : { includeHttpResponseReturnType, asyncInferredMutator }),
+          ...(includeSecurity ? { includeSecurity } : {}),
+        },
       },
       body: {
         definition: 'Pet',
@@ -2004,6 +2027,36 @@ void dataIsAny;
     },
   );
 
+  it('hands the security to a three-argument inferred mutator', async () => {
+    const security: Record<string, string[]>[] = [{ ClientBasicAuth: [] }, {}];
+    const { client, files } = await generateClient(false, {
+      hasThirdArg: true,
+      includeSecurity: true,
+      security,
+    });
+    files['/proj/src/custom-fetch.ts'] = `
+export const customFetch = async <T>(
+  url: string,
+  options: RequestInit,
+  meta: { security?: Record<string, string[]>[] },
+): Promise<T> => {
+  void meta;
+  return (await fetch(url, options)).json() as Promise<T>;
+};
+`;
+
+    expect(client.implementation).toContain(
+      `security: ${JSON.stringify(security)}`,
+    );
+    expect(
+      typeCheckFiles(files, [
+        'lib.es2022.d.ts',
+        'lib.dom.d.ts',
+        'lib.dom.iterable.d.ts',
+      ]),
+    ).toEqual([]);
+  });
+
   it.each([
     ['a readonly', 'readonly '],
     ['a mutable', ''],
@@ -2029,7 +2082,7 @@ export const customFetch = async <T>(
         'errorResponses: [{"status":404,"contentType":"application/json"}]',
       );
       expect(files['/proj/src/api/client-config.ts']).toContain(
-        'fetcher(args.url, mutatorOptions, { errorResponses: args.errorResponses ?? [] })',
+        'fetcher(args.url, mutatorOptions, runtime.getMutatorMeta(args))',
       );
       expect(
         typeCheckFiles(files, [

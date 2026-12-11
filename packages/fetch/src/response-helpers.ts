@@ -9,6 +9,7 @@ import {
   getSchemaLibrary,
   getStandardSchemaLibrary,
   isBinaryResponseType,
+  type OpenApiOperationObject,
   type OpenApiReferenceObject,
   type OpenApiResponseObject,
   OutputClient,
@@ -643,6 +644,30 @@ export const getMutatorErrorResponses = (
     });
 
   return errorResponses;
+};
+
+/**
+ * The operation's effective security requirements for `includeSecurity`: its
+ * own `security`, else the document's, else none. Requirement objects are
+ * passed as written, so `{}` (credentials optional) and scopes survive.
+ */
+export const getMutatorSecurity = (
+  {
+    originalOperation,
+    override,
+    mutator,
+  }: Pick<GeneratorVerbOptions, 'originalOperation' | 'override' | 'mutator'>,
+  context: GeneratorOptions['context'],
+): OpenApiOperationObject['security'] => {
+  if (!override.fetch.includeSecurity) {
+    return undefined;
+  }
+  if (!mutator || mutator.isHook || !mutator.hasThirdArg) {
+    throw new Error(
+      'includeSecurity requires a non-hook mutator accepting three arguments.',
+    );
+  }
+  return originalOperation.security ?? context.spec.security ?? [];
 };
 
 // `useDatesTransform` converts only JSON bodies. MCP handlers forward the

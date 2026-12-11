@@ -3781,6 +3781,56 @@ The mutator's third parameter can use `{ errorResponses: readonly { status: numb
 
 The mutator owns parsing, validation, and error handling. Matching the supplied status and media type does not validate the response body. Named and default mutator exports are supported; hook mutators are not. Only explicit error status codes are supported among the responses retained by `override.contentType`. A retained `default` or range such as `4XX` causes generation to fail. Responses excluded by the filter are omitted from both the generated error types and metadata and do not prevent generation.
 
+### includeSecurity
+
+**Type:** `Boolean`
+**Default:** `false`
+
+Pass each operation's security requirements to a custom mutator, so one mutator can attach the credentials each operation needs. Requires a non-hook mutator accepting three arguments.
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  api: {
+    input: './openapi.yaml',
+    output: {
+      target: './api.ts',
+      client: 'fetch',
+      override: {
+        mutator: { path: './mutator.ts', name: 'customFetch' },
+        fetch: {
+          includeSecurity: true,
+        },
+      },
+    },
+  },
+});
+```
+
+The generated function passes the operation's `security`, or the document's when the operation declares none, as written in the spec. It shares the third argument with [`includeHttpErrorResponse`](#includehttperrorresponse):
+
+```ts
+customFetch(url, options, {
+  security: [{ ClientBasicAuth: [] }, {}],
+});
+```
+
+Each object is one alternative: every scheme in it must be satisfied, with the listed scopes. `{}` means the operation also accepts no credentials, and an empty list means it declares no security.
+
+```ts title="mutator.ts"
+export const customFetch = async <T>(
+  url: string,
+  options: RequestInit,
+  meta: { security?: Record<string, string[]>[] },
+): Promise<T> => {
+  const headers = new Headers(options.headers);
+  if (meta.security?.some((requirement) => 'BearerAuth' in requirement)) {
+    headers.set('Authorization', `Bearer ${getAccessToken()}`);
+  }
+  const response = await fetch(url, { ...options, headers });
+  return { data: await response.json(), status: response.status, headers: response.headers } as T;
+};
+```
+
 ### serializeResponseHeaders
 
 **Type:** `Boolean`

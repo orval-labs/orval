@@ -57,6 +57,7 @@ import {
   getMixedBinaryJsonCondition,
   getIsDatesTransformEnabled,
   getMutatorErrorResponses,
+  getMutatorSecurity,
   getNoContentSuccessStatuses,
   formatSseDataParseMode,
   getSseDataParseMode,
@@ -676,6 +677,7 @@ export const generateSharedRequestFunction = (
         : validation.schemaRef
       : undefined;
   const errorResponses = getMutatorErrorResponses(verbOptions, context);
+  const security = getMutatorSecurity(verbOptions, context);
   // Inline reads a download's error body as text: JSON-parsed when every
   // declared error type is JSON (or none is declared), by the Content-Type when
   // they are mixed, and raw otherwise.
@@ -748,6 +750,7 @@ export const generateSharedRequestFunction = (
           ...(errorResponses
             ? [`errorResponses: ${JSON.stringify(errorResponses)}`]
             : []),
+          ...(security ? [`security: ${JSON.stringify(security)}`] : []),
         ]
       : [
           ...(blobJsonCondition
@@ -783,6 +786,9 @@ export const generateSharedRequestFunction = (
             : []),
           ...(hasClientMutator && errorResponses
             ? [`errorResponses: ${JSON.stringify(errorResponses)}`]
+            : []),
+          ...(hasClientMutator && security
+            ? [`security: ${JSON.stringify(security)}`]
             : []),
         ]),
     // A client-config mutator issues the request itself, so it receives no

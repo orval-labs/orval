@@ -582,6 +582,7 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
   serializeResponseHeaders?: boolean;
   schema?: unknown;
   errorResponses?: ErrorResponseMeta[];
+  security?: SecurityRequirement[];
   errorResponseType?: 'text' | 'auto';
   options?: Options & CallOptions;
 }
@@ -591,11 +592,19 @@ export interface ErrorResponseMeta {
   contentType: string;
 }
 
+/** An OpenAPI security requirement: scheme name to scopes. */
+export type SecurityRequirement = Record<string, string[]>;
+
+export interface MutatorMeta {
+  errorResponses: ErrorResponseMeta[];
+  security?: SecurityRequirement[];
+}
+
 export interface ClientConfig {
   mutator?: <T>(
     url: string,
     init: RequestInit & { schema?: never },
-    meta: { errorResponses: ErrorResponseMeta[] },
+    meta: MutatorMeta,
   ) => Promise<T>;
 }
 
@@ -887,6 +896,13 @@ const decodeSseErrorBody = async (
   return body;
 };
 
+export const getMutatorMeta = (
+  args: Pick<ExecuteArgs, 'errorResponses' | 'security'>,
+): MutatorMeta => ({
+  errorResponses: args.errorResponses ?? [],
+  ...(args.security ? { security: args.security } : {}),
+});
+
 export const execute = async <R>(
   args: ExecuteArgs,
   config?: ClientConfig,
@@ -900,17 +916,17 @@ export const execute = async <R>(
       args.schema === undefined
         ? init
         : { ...init, schema: args.schema as never };
-    return mutator<R>(args.url, mutatorInit, {
-      errorResponses: args.errorResponses ?? [],
-    });
+    return mutator<R>(args.url, mutatorInit, getMutatorMeta(args));
   }
 
   const fetchFn: (url: string, init?: RequestInit) => Promise<Response> =
     mutator
       ? async (url, requestInit) => {
-          const response = await mutator<Response>(url, requestInit ?? {}, {
-            errorResponses: args.errorResponses ?? [],
-          });
+          const response = await mutator<Response>(
+            url,
+            requestInit ?? {},
+            getMutatorMeta(args),
+          );
           ${getSseResponseContractCheck('response', 'The mutator')}
           return response;
         }
@@ -1037,7 +1053,7 @@ export const clientConfigTemplate = ({
   // error responses, empty when the operation declares none.
   const passesErrorResponses = inferred && hasSecondArg && hasThirdArg;
   const imports = `import * as runtime from '${runtimeImportPath}';
-import type { ${passesErrorResponses ? 'ErrorResponseMeta, ' : ''}ExecuteArgs } from '${runtimeImportPath}';
+import type { ${passesErrorResponses ? 'MutatorMeta, ' : ''}ExecuteArgs } from '${runtimeImportPath}';
 ${mutatorImport}
 `;
   if (inferred) {
@@ -1047,7 +1063,7 @@ export type CallOptions = ${hasSecondArg ? `Parameters<typeof ${mutatorName}>[1]
 ${hasSecondArg ? '\ntype MutatorOptions = RequestInit & Partial<NonNullable<CallOptions>>;\n' : ''}
 export const execute = <Result>(
   args: ExecuteArgs<NonNullable<CallOptions>>,
-  fetcher: (url: string${hasSecondArg ? ', options: MutatorOptions' : ''}${passesErrorResponses ? ', meta: { errorResponses: ErrorResponseMeta[] }' : ''}) => Result,
+  fetcher: (url: string${hasSecondArg ? ', options: MutatorOptions' : ''}${passesErrorResponses ? ', meta: MutatorMeta' : ''}) => Result,
 ) => {
   ${
     hasSecondArg
@@ -1055,7 +1071,7 @@ export const execute = <Result>(
   const options = { ...args.options, ...init };
   if (init.body === undefined) delete options.body;
   const mutatorOptions = args.schema === undefined ? options : { ...options, schema: args.schema as never };
-  return fetcher(args.url, mutatorOptions${passesErrorResponses ? ', { errorResponses: args.errorResponses ?? [] }' : ''});`
+  return fetcher(args.url, mutatorOptions${passesErrorResponses ? ', runtime.getMutatorMeta(args)' : ''});`
       : 'return fetcher(args.url);'
   }
 };

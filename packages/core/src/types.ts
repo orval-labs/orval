@@ -2238,6 +2238,7 @@ export interface NormalizedFetchOptions {
   includeHttpResponseReturnType: boolean;
   forceSuccessResponse: boolean;
   includeHttpErrorResponse?: boolean;
+  includeSecurity?: boolean;
   serializeResponseHeaders: boolean;
   jsonReviver?: Mutator;
   runtimeValidation: NormalizedRuntimeValidation;
@@ -2273,6 +2274,15 @@ export interface FetchOptions {
    * @default false
    */
   includeHttpErrorResponse?: boolean;
+  /**
+   * Pass each operation's effective OpenAPI security requirements (its own
+   * `security`, else the document's) to a custom mutator's third argument, so
+   * one mutator can pick the credentials per operation. Requires a non-hook
+   * mutator accepting three arguments.
+   *
+   * @default false
+   */
+  includeSecurity?: boolean;
   /**
    * Return response `headers` as a plain `Record<string, string>` instead of a
    * `Headers` instance, so the response stays serializable. Keys are lowercased
