@@ -4,6 +4,7 @@ import type { OpenApiSchemaObject } from '@orval/core';
 import { OutputClient } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 import * as zod from 'zod';
+import * as zodV3 from 'zod/v3';
 
 import {
   createTestGeneratorOptions,
@@ -11,7 +12,11 @@ import {
 } from '../../core/src/test-utils';
 import { generateZod } from './index';
 
-const generate = (schema: OpenApiSchemaObject, strictBody = false) =>
+const generate = (
+  schema: OpenApiSchemaObject,
+  strictBody = false,
+  version?: 3 | 4,
+) =>
   generateZod(
     createTestGeneratorVerbOptions({
       pathRoute: '/pets',
@@ -55,17 +60,26 @@ const generate = (schema: OpenApiSchemaObject, strictBody = false) =>
             },
           },
         },
-        output: { override: { zod: { unsupported: 'error' } } },
+        output: {
+          override: {
+            zod: { unsupported: 'error', ...(version && { version }) },
+          },
+        },
       },
     }),
     OutputClient.ZOD,
   );
 
-const validators = (implementation: string) =>
+const validators = (implementation: string, version: 3 | 4 = 4) =>
   runInNewContext(
     `${implementation.replaceAll('export const ', 'const ')};\n[CreatePetBody, CreatePetResponse]`,
-    { zod },
+    { zod: version === 3 ? zodV3 : zod },
   ) as zod.ZodType[];
+
+const allReadOnly: OpenApiSchemaObject = {
+  type: 'object',
+  properties: { id: { type: 'string', readOnly: true } },
+};
 
 const entity: OpenApiSchemaObject = {
   type: 'object',
@@ -174,5 +188,59 @@ describe('readOnly properties in request bodies', () => {
     expect(implementation).not.toContain('looseObject');
     expect(body.safeParse({}).success).toBe(true);
     expect(body.safeParse({ name: 'Rex' }).success).toBe(true);
+  });
+
+  describe.each([3, 4] as const)('strict mode (Zod %i)', (version) => {
+    const strictValidators = async (schema: OpenApiSchemaObject) => {
+      const { implementation } = await generate(schema, true, version);
+      return validators(implementation, version);
+    };
+
+    it('rejects unknown keys in a nested object whose properties are all readOnly', async () => {
+      const [body] = await strictValidators({
+        type: 'object',
+        required: ['meta'],
+        properties: { meta: allReadOnly },
+      });
+
+      expect(body.safeParse({ meta: {} }).success).toBe(true);
+      expect(body.safeParse({ meta: { extra: 1 } }).success).toBe(false);
+    });
+
+    it('rejects unknown keys in an anyOf branch whose properties are all readOnly', async () => {
+      const [body] = await strictValidators({
+        anyOf: [
+          allReadOnly,
+          {
+            type: 'object',
+            required: ['name'],
+            properties: { name: { type: 'string' } },
+          },
+        ],
+      });
+
+      expect(body.safeParse({}).success).toBe(true);
+      expect(body.safeParse({ extra: 1 }).success).toBe(false);
+    });
+
+    it('merges strict allOf siblings of a member whose properties are all readOnly', async () => {
+      const [body] = await strictValidators({
+        allOf: [
+          allReadOnly,
+          { type: 'object', properties: { name: { type: 'string' } } },
+          { type: 'object', properties: { tag: { type: 'string' } } },
+        ],
+      });
+
+      expect(body.safeParse({ name: 'Rex', tag: 'dog' }).success).toBe(true);
+      expect(body.safeParse({ name: 'Rex', extra: 1 }).success).toBe(false);
+    });
+
+    it('keeps an allOf of only readOnly properties closed', async () => {
+      const [body] = await strictValidators({ allOf: [allReadOnly] });
+
+      expect(body.safeParse({}).success).toBe(true);
+      expect(body.safeParse({ extra: 1 }).success).toBe(false);
+    });
   });
 });

@@ -352,6 +352,28 @@ function needsInlineDefault(
 const isReadOnlySchema = (value: unknown) =>
   isObject(value) && 'readOnly' in value && value.readOnly === true;
 
+// Keys that don't constrain a value, so an `allOf` member made only of them
+// (plus `properties` that were all readOnly) adds nothing to the merge.
+const NON_CONSTRAINING_OBJECT_KEYS = new Set([
+  'type',
+  'properties',
+  'required',
+  'title',
+  'description',
+  'example',
+  'examples',
+  'deprecated',
+  'externalDocs',
+  '$comment',
+]);
+
+const isEmptiedByReadOnly = (schema: OpenApiSchemaObject) =>
+  isObject(schema) &&
+  isObject(schema.properties) &&
+  Object.keys(schema.properties).length > 0 &&
+  Object.values(schema.properties).every((value) => isReadOnlySchema(value)) &&
+  Object.keys(schema).every((key) => NON_CONSTRAINING_OBJECT_KEYS.has(key));
+
 // readOnly properties must not be sent in a request, so request body schemas
 // drop them at every level: nested properties, array items and composition
 // members (e.g. an `allOf` with a base entity that has a readOnly `id`).
@@ -415,13 +437,29 @@ const removeReadOnlyProperties = (
   }
   for (const key of ['allOf', 'oneOf', 'anyOf'] as const) {
     const members = schema[key];
-    if (Array.isArray(members)) {
-      result[key] = members.map((member: OpenApiSchemaObject) =>
-        typeof member === 'boolean'
-          ? member
-          : removeReadOnlyProperties(member, key === 'allOf'),
+    if (!Array.isArray(members)) continue;
+    if (key === 'allOf') {
+      // A member whose properties were all readOnly constrains nothing once
+      // they are gone. Rendered, it would be an empty loose object that keeps
+      // the members from merging, so the body would fall back to an
+      // intersection that accepts unknown keys in strict mode. Drop it, unless
+      // nothing else is left: then keep it as a closed empty object.
+      const kept = members.filter(
+        (member: OpenApiSchemaObject) => !isEmptiedByReadOnly(member),
       );
+      result[key] =
+        kept.length > 0
+          ? kept.map((member: OpenApiSchemaObject) =>
+              typeof member === 'boolean'
+                ? member
+                : removeReadOnlyProperties(member, true),
+            )
+          : [removeReadOnlyProperties(members[0] as OpenApiSchemaObject)];
+      continue;
     }
+    result[key] = members.map((member: OpenApiSchemaObject) =>
+      typeof member === 'boolean' ? member : removeReadOnlyProperties(member),
+    );
   }
 
   return result as OpenApiNonBooleanSchemaObject;
@@ -2713,6 +2751,18 @@ export const generateZodValidationSchemaDefinition = (
         }
 
         functions.push([type === 'integer' ? 'int' : type, undefined]);
+        // An object closed with `additionalProperties: false` but no
+        // properties (e.g. one whose properties were all readOnly) still
+        // rejects unknown keys in strict mode, as the branch with properties
+        // does. Zod 4 already renders it as `strictObject`.
+        if (
+          type === 'object' &&
+          strict &&
+          !isZodV4 &&
+          schema.additionalProperties === false
+        ) {
+          functions.push(['strict', undefined]);
+        }
 
         break;
       }
