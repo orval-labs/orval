@@ -25,31 +25,33 @@ type ApiFetch = <T>(url: string, options: RequestInit) => Promise<T>;
 export const useApiFetch = (): ApiFetch => useRequestFetch();
 `;
 
-const withNuxtFetch = (options: Options, fetchPath: string): Options => {
-  const { output } = options;
+const withNuxtDefaults = (
+  options: Options,
+  target: string,
+  fetchPath: string,
+): Options => {
+  const output =
+    typeof options.output === 'string'
+      ? { target: options.output }
+      : { ...options.output };
+  output.target ??= target;
+
   if (
-    typeof output !== 'object' ||
-    output.client !== 'vue-query' ||
-    output.httpClient === 'axios' ||
-    output.override?.mutator
+    output.client === 'vue-query' &&
+    output.httpClient !== 'axios' &&
+    !output.override?.mutator
   ) {
-    return options;
+    output.override = {
+      ...output.override,
+      mutator: { path: fetchPath, name: 'useApiFetch' },
+      fetch: {
+        includeHttpResponseReturnType: false,
+        ...output.override?.fetch,
+      },
+    };
   }
 
-  return {
-    ...options,
-    output: {
-      ...output,
-      override: {
-        ...output.override,
-        mutator: { path: fetchPath, name: 'useApiFetch' },
-        fetch: {
-          includeHttpResponseReturnType: false,
-          ...output.override?.fetch,
-        },
-      },
-    },
-  };
+  return { ...options, output };
 };
 
 const module: NuxtModule<ModuleOptions, ModuleOptions, false> =
@@ -83,9 +85,17 @@ const module: NuxtModule<ModuleOptions, ModuleOptions, false> =
         const options = await (typeof project === 'function'
           ? project()
           : project);
-        await generate(withNuxtFetch(options, fetchPath), workspace, {
-          throwOnError: !nuxt.options.dev,
-        });
+        await generate(
+          withNuxtDefaults(
+            options,
+            path.join(nuxt.options.srcDir, 'gen'),
+            fetchPath,
+          ),
+          workspace,
+          {
+            throwOnError: !nuxt.options.dev,
+          },
+        );
       }
     },
   });
