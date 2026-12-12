@@ -7196,10 +7196,10 @@ describe('formatType values', () => {
     });
 
     expect(result?.implementation).toContain(
-      "copy.createdAt = typeof copy.createdAt === 'string' || copy.createdAt == null ? copy.createdAt : (formatDateTime(copy.createdAt) as unknown as typeof copy.createdAt);",
+      'copy.createdAt = copy.createdAt instanceof Date ? (formatDateTime(copy.createdAt) as unknown as Date) : copy.createdAt;',
     );
     expect(result?.implementation).toContain(
-      "copy.birthday = typeof copy.birthday === 'string' || copy.birthday == null ? copy.birthday : (formatDate(copy.birthday) as unknown as typeof copy.birthday);",
+      'copy.birthday = copy.birthday instanceof Date ? (formatDate(copy.birthday) as unknown as Date) : copy.birthday;',
     );
     expect(
       getFormatTypeFunctionImports(
@@ -7224,6 +7224,20 @@ describe('formatType values', () => {
     expect(serialize(dateTime, context)).toBe('');
     expect(serialize({ type: 'string', format: 'date' }, context)).toBe(
       'copy = copy instanceof Date ? (copy.toISOString().slice(0, 10) as unknown as Date) : copy;',
+    );
+  });
+
+  it('guards built-in Date encoding with instanceof Date for union schemas', () => {
+    const context = contextWith({
+      date: { type: 'Date', encode: 'formatDate' },
+    });
+    const unionDate: OpenApiSchemaObject = {
+      type: ['string', 'number'],
+      format: 'date',
+    };
+
+    expect(serialize(unionDate, context)).toBe(
+      'copy = copy instanceof Date ? (formatDate(copy) as unknown as Date) : copy;',
     );
   });
 });
@@ -7348,7 +7362,25 @@ describe('query parameter formatType values', () => {
     expect(withEncode).toEqual({
       statements: [
         'if (encodedParams.after != null) {',
-        "  encodedParams.after = typeof encodedParams.after === 'string' ? encodedParams.after : (formatDate(encodedParams.after) as unknown as typeof encodedParams.after);",
+        '  encodedParams.after = encodedParams.after instanceof Date ? (formatDate(encodedParams.after) as unknown as Date) : encodedParams.after;',
+        '}',
+      ],
+      warnings: [],
+    });
+
+    const unionQuery = getQueryParamsFormatTypeEncoding({
+      parameters: [
+        parameter('after', { type: ['string', 'number'], format: 'date' }),
+      ],
+      operationName: 'listEvents',
+      context: contextWith({
+        date: { type: 'Date', encode: 'formatDate' },
+      }),
+    });
+    expect(unionQuery).toEqual({
+      statements: [
+        'if (encodedParams.after != null) {',
+        '  encodedParams.after = encodedParams.after instanceof Date ? (formatDate(encodedParams.after) as unknown as Date) : encodedParams.after;',
         '}',
       ],
       warnings: [],

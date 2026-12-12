@@ -7950,7 +7950,7 @@ describe('generateSpec - formatType built-in Date decode and encode', () => {
           "data.createdAt = typeof data.createdAt === 'string' ? parseDate(data.createdAt as unknown as string) : data.createdAt;",
         );
         expect(clientContent).toContain(
-          "copy.createdAt = typeof copy.createdAt === 'string' || copy.createdAt == null ? copy.createdAt : (formatDate(copy.createdAt) as unknown as typeof copy.createdAt);",
+          'copy.createdAt = copy.createdAt instanceof Date ? (formatDate(copy.createdAt) as unknown as Date) : copy.createdAt;',
         );
         expect(clientContent).not.toContain('new Date(');
       } finally {
