@@ -1,6 +1,7 @@
 import path from 'node:path';
 
-import { generateModelsInline } from '../generators';
+import { generateImports, generateModelsInline } from '../generators';
+import { getModuleIdentifiers } from '../schema-graph/inline-module';
 import { OutputMockType, type WriteModeProps } from '../types';
 import {
   conventionName,
@@ -249,6 +250,23 @@ export async function generateSingleMode({
   }
 
   data += generateTargetMutatorImports(target, implementation);
+
+  if (!output.schemas && needSchema && !generateSchemasInline) {
+    // Inline models share the client's imports, but may reference additional
+    // external types that never appear in the operations.
+    const modelImports = builder.schemas.flatMap((schema) =>
+      schema.imports.filter((imp) => !!imp.importPath),
+    );
+    if (modelImports.length > 0) {
+      const imported = getModuleIdentifiers(data);
+      const missing = mergeGeneratorImports(modelImports).filter(
+        (imp) => !imported.has(imp.alias ?? imp.name),
+      );
+      if (missing.length > 0) {
+        data += generateImports({ imports: missing }) + '\n\n';
+      }
+    }
+  }
 
   data += generateOrvalHelperTypes(
     implementation,
