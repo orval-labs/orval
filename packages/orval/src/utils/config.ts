@@ -13,6 +13,7 @@ import { createJiti } from 'jiti';
  * Resolve the Orval config file path.
  *
  * @param configFilePath - Optional path to the config file (absolute or relative).
+ * @param root - Folder that relative paths and discovery start from.
  * @returns The absolute path to the resolved config file.
  * @throws If a provided path does not exist or if no config file is found.
  *
@@ -24,11 +25,11 @@ import { createJiti } from 'jiti';
  * // automatic discovery (searches process.cwd())
  * const p = findConfigFile();
  */
-export function findConfigFile(configFilePath?: string) {
+export function findConfigFile(configFilePath?: string, root = process.cwd()) {
   if (configFilePath) {
     const absolutePath = path.isAbsolute(configFilePath)
       ? configFilePath
-      : path.resolve(process.cwd(), configFilePath);
+      : path.resolve(root, configFilePath);
 
     if (!fs.existsSync(absolutePath))
       throw new Error(`Config file ${configFilePath} does not exist`);
@@ -36,7 +37,6 @@ export function findConfigFile(configFilePath?: string) {
     return absolutePath;
   }
 
-  const root = process.cwd();
   const exts = ['.ts', '.js', '.mjs', '.mts'];
   for (const ext of exts) {
     const fullPath = path.resolve(root, `orval.config${ext}`);
@@ -61,6 +61,8 @@ export function findConfigFile(configFilePath?: string) {
 export async function loadConfigFile(configFilePath: string): Promise<Config> {
   const jiti = createJiti(process.cwd(), {
     interopDefault: true,
+    // Read the file again on each load, e.g. after `nuxt dev` restarts.
+    moduleCache: false,
   });
 
   const configExternal = await jiti.import<ConfigExternal | undefined>(

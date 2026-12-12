@@ -1,0 +1,26 @@
+{
+  "name": "nuxt-sample",
+  "version": "8.53.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "generate-api": "nuxt prepare",
+    "test:snapshots": "vp test run --config vitest.snapshots.ts",
+    "test:snapshots:update": "vp run test:snapshots --update",
+    "test": "nuxt typecheck"
+  },
+  "dependencies": {
+    "@tanstack/vue-query": "catalog:vue",
+    "nuxt": "catalog:vue",
+    "vue": "catalog:vue"
+  },
+  "devDependencies": {
+    "orval": "workspace:*",
+    "prettier": "catalog:",
+    "typescript": "catalog:ts6",
+    "vite-plus": "catalog:",
+    "vue-tsc": "catalog:vue"
+  }
+}

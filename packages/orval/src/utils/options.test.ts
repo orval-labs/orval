@@ -829,12 +829,14 @@ describe('normalizeOptions', () => {
         'openapi: 3.1.0\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}\n',
       );
 
-      const fetchMock = vi.fn<typeof fetch>((_input, init) => {
+      const fetchMock = vi.fn<
+        (...args: Parameters<typeof fetch>) => Promise<Response>
+      >((_input, init) => {
         expect(init?.signal).toBeInstanceOf(AbortSignal);
         return Promise.reject(new Error('Request failed'));
       });
 
-      vi.stubGlobal('fetch', fetchMock as typeof fetch);
+      vi.stubGlobal('fetch', fetchMock);
 
       const normalized = await normalizeOptions(
         {
@@ -874,7 +876,7 @@ describe('normalizeOptions', () => {
           return Promise.resolve(new Response('{}', { status: 200 }));
         });
 
-      vi.stubGlobal('fetch', fetchMock as typeof fetch);
+      vi.stubGlobal('fetch', fetchMock);
 
       const normalized = await normalizeOptions(
         {

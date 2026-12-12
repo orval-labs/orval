@@ -1398,7 +1398,9 @@ describe('externalRefs', () => {
       info: { title: 'remote', version: '1.0' },
       paths: {},
     };
-    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+    const fetchMock = vi.fn<
+      (...args: Parameters<typeof fetch>) => Promise<Response>
+    >(async (_input, init) => {
       expect(new Headers(init?.headers).get('Authorization')).toBe(
         'Bearer token',
       );
@@ -1408,7 +1410,7 @@ describe('externalRefs', () => {
       return new Response(JSON.stringify(spec), { status: 200 });
     });
 
-    vi.stubGlobal('fetch', fetchMock as typeof fetch);
+    vi.stubGlobal('fetch', fetchMock);
     try {
       const normalizedOptions = await normalizeOptions(
         {
@@ -1468,7 +1470,9 @@ describe('externalRefs', () => {
       paths: {},
       components: { schemas: { Foo: { type: 'string' } } },
     };
-    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+    const fetchMock = vi.fn<
+      (...args: Parameters<typeof fetch>) => Promise<Response>
+    >(async (input, init) => {
       if (init?.method === 'HEAD') {
         return new Response(undefined, { status: 200 });
       }
@@ -1479,7 +1483,7 @@ describe('externalRefs', () => {
       );
     });
 
-    vi.stubGlobal('fetch', fetchMock as typeof fetch);
+    vi.stubGlobal('fetch', fetchMock);
     try {
       const normalizedOptions = await normalizeOptions(
         {
