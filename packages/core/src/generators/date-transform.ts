@@ -51,6 +51,7 @@ interface NormalizedSchema {
 
 const isDateSchema = (schema: OpenApiSchemaObject): boolean =>
   !isBooleanJsonSchema(schema) &&
+  schema.const === undefined &&
   (schema.format === 'date' || schema.format === 'date-time');
 
 /** A date typed as `Date`: unmapped, or mapped to `Date` by `formatType`. */
@@ -63,6 +64,17 @@ const isDateTypedSchema = (
     (schema as OpenApiNonBooleanSchemaObject).format,
     context.output.override,
   )?.type ?? 'Date') === 'Date';
+
+const getDateFormatTypeConfig = (
+  schema: OpenApiSchemaObject,
+  context: ContextSpec,
+) =>
+  isDateTypedSchema(schema, context)
+    ? getFormatTypeConfig(
+        (schema as OpenApiNonBooleanSchemaObject).format,
+        context.output.override,
+      )
+    : undefined;
 
 const isNullTypeSchema = (schemaOrRef: SchemaOrRef): boolean => {
   if (!isInlineSchema(schemaOrRef) || isBooleanJsonSchema(schemaOrRef))
@@ -1176,7 +1188,10 @@ const responseMode: DateTransformMode = {
   leafStatement: (read, write, schema, context) => {
     const formatType = getModelFormatType(schema, context);
     if (!formatType) {
-      return `${write} = typeof ${read} === 'string' ? new Date(${read}) : ${read};`;
+      const decode = getDateFormatTypeConfig(schema, context)?.decode;
+      return decode
+        ? `${write} = typeof ${read} === 'string' ? ${callFormatTypeFunction(decode, `${read} as unknown as string`)} : ${read};`
+        : `${write} = typeof ${read} === 'string' ? new Date(${read}) : ${read};`;
     }
     if (!formatType.decode) {
       throw getFormatTypeError(
@@ -2236,6 +2251,9 @@ const encodeLeafStatement = (
 ) =>
   `${write} = typeof ${read} === 'string'${nullGuarded ? '' : ` || ${read} == null`} ? ${read} : (${callFormatTypeFunction(encode, read)} as unknown as typeof ${read});`;
 
+const encodeDateLeafStatement = (read: string, write: string, encode: string) =>
+  `${write} = ${read} instanceof Date ? (${callFormatTypeFunction(encode, read)} as unknown as Date) : ${read};`;
+
 /**
  * Declares `copy`, the request value the statements write into: a shallow
  * copy when they write into its properties, the value itself when they
@@ -2260,14 +2278,20 @@ const copyDeclaration = (
 const requestMode: DateTransformMode = {
   isLeaf: (schema, context) =>
     (isDateOnlySchema(schema) && isDateTypedSchema(schema, context)) ||
-    getModelFormatType(schema, context)?.encode !== undefined,
+    (getModelFormatType(schema, context)?.encode ??
+      getDateFormatTypeConfig(schema, context)?.encode) !== undefined,
   // A `formatType` value without `encode` is left to its `toJSON`. A string
   // is encoded already, see `serializeLeafStatement`.
   leafStatement: (read, write, schema, context, nullGuarded) => {
-    const encode = getModelFormatType(schema, context)?.encode;
-    return encode
-      ? encodeLeafStatement(read, write, encode, nullGuarded)
-      : serializeLeafStatement(read, write);
+    const modelEncode = getModelFormatType(schema, context)?.encode;
+    if (modelEncode) {
+      return encodeLeafStatement(read, write, modelEncode, nullGuarded);
+    }
+    const dateEncode = getDateFormatTypeConfig(schema, context)?.encode;
+    if (dateEncode) {
+      return encodeDateLeafStatement(read, write, dateEncode);
+    }
+    return serializeLeafStatement(read, write);
   },
   objectPrelude: (accessor, schema, context, writeAccessor = accessor) =>
     needsObjectCopy(schema, context)
@@ -2364,24 +2388,29 @@ export const getQueryParamsFormatTypeEncoding = ({
       propertyWriteAccessor: responseMode.propertyWriteAccessor,
       skipProperty: () => false,
       isLeaf: (schema, context) =>
-        getModelFormatType(schema, context) !== undefined,
+        getModelFormatType(schema, context) !== undefined ||
+        getDateFormatTypeConfig(schema, context)?.encode !== undefined,
       leafStatement: (read, write, schema, context, nullGuarded) => {
         const formatType = getModelFormatType(schema, context);
-        if (formatType && !formatType.encode) {
-          warnings.push(
-            getFormatTypeError(
-              (schema as OpenApiNonBooleanSchemaObject).format,
-              formatType,
-              `operation \`${operationName}\`, query parameter \`${parameter.name}\` has no \`encode\` and is sent through \`String()\``,
-            ).message,
+        if (formatType) {
+          if (!formatType.encode) {
+            warnings.push(
+              getFormatTypeError(
+                (schema as OpenApiNonBooleanSchemaObject).format,
+                formatType,
+                `operation \`${operationName}\`, query parameter \`${parameter.name}\` has no \`encode\` and is sent through \`String()\``,
+              ).message,
+            );
+          }
+          return encodeLeafStatement(
+            read,
+            write,
+            formatType.encode ?? 'String',
+            nullGuarded,
           );
         }
-        return encodeLeafStatement(
-          read,
-          write,
-          formatType?.encode ?? 'String',
-          nullGuarded,
-        );
+        const dateEncode = getDateFormatTypeConfig(schema, context)?.encode;
+        return encodeDateLeafStatement(read, write, dateEncode ?? 'String');
       },
     };
     return buildStatements({

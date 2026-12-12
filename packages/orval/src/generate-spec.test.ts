@@ -7844,3 +7844,118 @@ describe('generateSpec - formatType form content without encode', () => {
     );
   });
 });
+
+describe('generateSpec - formatType built-in Date decode and encode', () => {
+  it.each([
+    {
+      mode: 'single' as const,
+      clientFile: 'endpoints.ts',
+      modelFile: 'endpoints.ts',
+    },
+    {
+      mode: 'split' as const,
+      clientFile: 'endpoints.ts',
+      modelFile: 'endpoints.schemas.ts',
+    },
+    {
+      mode: 'tags' as const,
+      clientFile: 'users.ts',
+      modelFile: 'endpoints.schemas.ts',
+    },
+  ])(
+    'emits decodeImport and encodeImport while keeping Date model type in $mode mode',
+    async ({ mode, clientFile, modelFile }) => {
+      const workspace = await createTempWorkspace();
+      try {
+        const options = await normalizeOptions(
+          {
+            input: {
+              target: {
+                openapi: '3.1.0',
+                info: { title: 'Users API', version: '1.0.0' },
+                paths: {
+                  '/users': {
+                    post: {
+                      tags: ['users'],
+                      operationId: 'createUser',
+                      requestBody: {
+                        required: true,
+                        content: {
+                          'application/json': {
+                            schema: { $ref: '#/components/schemas/User' },
+                          },
+                        },
+                      },
+                      responses: {
+                        '200': {
+                          description: 'ok',
+                          content: {
+                            'application/json': {
+                              schema: { $ref: '#/components/schemas/User' },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+                components: {
+                  schemas: {
+                    User: {
+                      type: 'object',
+                      required: ['createdAt'],
+                      properties: {
+                        createdAt: { type: 'string', format: 'date-time' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            output: {
+              target: './endpoints.ts',
+              mode,
+              client: 'fetch',
+              override: {
+                useDatesTransform: true,
+                formatType: {
+                  'date-time': {
+                    type: 'Date',
+                    decode: 'parseDate',
+                    decodeImport: { name: 'parseDate', importPath: './dates' },
+                    encode: 'formatDate',
+                    encodeImport: { name: 'formatDate', importPath: './dates' },
+                  },
+                },
+              },
+            },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        const clientContent = await fs.promises.readFile(
+          path.join(workspace, clientFile),
+          'utf8',
+        );
+        const modelContent = await fs.promises.readFile(
+          path.join(workspace, modelFile),
+          'utf8',
+        );
+
+        expect(modelContent).toContain('createdAt: Date;');
+        expect(clientContent).toContain("from './dates'");
+        expect(clientContent).toContain('parseDate');
+        expect(clientContent).toContain('formatDate');
+        expect(clientContent).toContain(
+          "data.createdAt = typeof data.createdAt === 'string' ? parseDate(data.createdAt as unknown as string) : data.createdAt;",
+        );
+        expect(clientContent).toContain(
+          'copy.createdAt = copy.createdAt instanceof Date ? (formatDate(copy.createdAt) as unknown as Date) : copy.createdAt;',
+        );
+        expect(clientContent).not.toContain('new Date(');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+});

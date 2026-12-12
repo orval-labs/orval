@@ -2,6 +2,7 @@ import vm from 'node:vm';
 
 import { describe, expect, it, vi } from 'vite-plus/test';
 
+import { getFormatTypeFunctionImports } from '../getters';
 import { projectReadonlyRequests } from '../schema-graph/request-projection';
 import { createTestContextSpec } from '../test-utils';
 import { toScript, typeCheck } from '../test-utils/typescript';
@@ -7126,6 +7127,137 @@ describe('formatType values', () => {
       ),
     ).toBe('');
   });
+
+  it('honors decode and decodeImport when formatType maps to built-in Date', () => {
+    const parseDateTime = { name: 'parseDateTime', importPath: './dates' };
+    const parseDate = { name: 'parseDate', importPath: './dates' };
+    const context = contextWith({
+      'date-time': {
+        type: 'Date',
+        decode: 'parseDateTime',
+        decodeImport: parseDateTime,
+      },
+      date: { type: 'Date', decode: 'parseDate', decodeImport: parseDate },
+    });
+    const schema: OpenApiSchemaObject = {
+      type: 'object',
+      required: ['createdAt', 'birthday'],
+      properties: {
+        createdAt: dateTime,
+        birthday: { type: 'string', format: 'date' },
+      },
+    };
+    const result = generateResponseDateDeserializer({
+      operationName: 'getUser',
+      response: makeResponse({ successTypes: [{ originalSchema: schema }] }),
+      context,
+    });
+
+    expect(result?.implementation).toContain(
+      "data.createdAt = typeof data.createdAt === 'string' ? parseDateTime(data.createdAt as unknown as string) : data.createdAt;",
+    );
+    expect(result?.implementation).toContain(
+      "data.birthday = typeof data.birthday === 'string' ? parseDate(data.birthday as unknown as string) : data.birthday;",
+    );
+    expect(
+      getFormatTypeFunctionImports(
+        result?.implementation ?? '',
+        context.output.override,
+      ),
+    ).toEqual([
+      { ...parseDateTime, values: true },
+      { ...parseDate, values: true },
+    ]);
+  });
+
+  it('honors encode and encodeImport when formatType maps to built-in Date', () => {
+    const formatDateTime = { name: 'formatDateTime', importPath: './dates' };
+    const formatDate = { name: 'formatDate', importPath: './dates' };
+    const context = contextWith({
+      'date-time': {
+        type: 'Date',
+        encode: 'formatDateTime',
+        encodeImport: formatDateTime,
+      },
+      date: { type: 'Date', encode: 'formatDate', encodeImport: formatDate },
+    });
+    const schema: OpenApiSchemaObject = {
+      type: 'object',
+      required: ['createdAt', 'birthday'],
+      properties: {
+        createdAt: dateTime,
+        birthday: { type: 'string', format: 'date' },
+      },
+    };
+    const result = generateRequestDateSerializer({
+      operationName: 'createUser',
+      body: makeJsonBody(schema),
+      context,
+    });
+
+    expect(result?.implementation).toContain(
+      'copy.createdAt = copy.createdAt instanceof Date ? (formatDateTime(copy.createdAt) as unknown as Date) : copy.createdAt;',
+    );
+    expect(result?.implementation).toContain(
+      'copy.birthday = copy.birthday instanceof Date ? (formatDate(copy.birthday) as unknown as Date) : copy.birthday;',
+    );
+    expect(
+      getFormatTypeFunctionImports(
+        result?.implementation ?? '',
+        context.output.override,
+      ),
+    ).toEqual([
+      { ...formatDateTime, values: true },
+      { ...formatDate, values: true },
+    ]);
+  });
+
+  it('keeps built-in Date behavior when formatType maps to Date without decode or encode', () => {
+    const context = contextWith({
+      'date-time': { type: 'Date' },
+      date: { type: 'Date' },
+    });
+
+    expect(deserialize(dateTime, context)).toBe(
+      "data = typeof data === 'string' ? new Date(data) : data;",
+    );
+    expect(serialize(dateTime, context)).toBe('');
+    expect(serialize({ type: 'string', format: 'date' }, context)).toBe(
+      'copy = copy instanceof Date ? (copy.toISOString().slice(0, 10) as unknown as Date) : copy;',
+    );
+  });
+
+  it('guards built-in Date encoding with instanceof Date for union schemas', () => {
+    const context = contextWith({
+      date: { type: 'Date', encode: 'formatDate' },
+    });
+    const unionDate: OpenApiSchemaObject = {
+      type: ['string', 'number'],
+      format: 'date',
+    };
+
+    expect(serialize(unionDate, context)).toBe(
+      'copy = copy instanceof Date ? (formatDate(copy) as unknown as Date) : copy;',
+    );
+  });
+
+  it('skips built-in Date decode and encode for const literal schemas', () => {
+    const context = contextWith({
+      'date-time': {
+        type: 'Date',
+        decode: 'parseDate',
+        encode: 'formatDate',
+      },
+    });
+    const constDateTime: OpenApiSchemaObject = {
+      type: 'string',
+      format: 'date-time',
+      const: '2026-01-01T00:00:00Z',
+    };
+
+    expect(deserialize(constDateTime, context)).toBe('');
+    expect(serialize(constDateTime, context)).toBe('');
+  });
 });
 
 describe('query parameter formatType values', () => {
@@ -7235,6 +7367,64 @@ describe('query parameter formatType values', () => {
       ],
       warnings: [],
     });
+  });
+
+  it('honors encode when formatType maps to built-in Date and ignores Date without encode', () => {
+    const withEncode = getQueryParamsFormatTypeEncoding({
+      parameters: [parameter('after', dateTime)],
+      operationName: 'listEvents',
+      context: contextWith({
+        'date-time': { type: 'Date', encode: 'formatDate' },
+      }),
+    });
+    expect(withEncode).toEqual({
+      statements: [
+        'if (encodedParams.after != null) {',
+        '  encodedParams.after = encodedParams.after instanceof Date ? (formatDate(encodedParams.after) as unknown as Date) : encodedParams.after;',
+        '}',
+      ],
+      warnings: [],
+    });
+
+    const unionQuery = getQueryParamsFormatTypeEncoding({
+      parameters: [
+        parameter('after', { type: ['string', 'number'], format: 'date' }),
+      ],
+      operationName: 'listEvents',
+      context: contextWith({
+        date: { type: 'Date', encode: 'formatDate' },
+      }),
+    });
+    expect(unionQuery).toEqual({
+      statements: [
+        'if (encodedParams.after != null) {',
+        '  encodedParams.after = encodedParams.after instanceof Date ? (formatDate(encodedParams.after) as unknown as Date) : encodedParams.after;',
+        '}',
+      ],
+      warnings: [],
+    });
+
+    const constQuery = getQueryParamsFormatTypeEncoding({
+      parameters: [
+        parameter('after', {
+          type: 'string',
+          format: 'date-time',
+          const: '2026-01-01T00:00:00Z',
+        }),
+      ],
+      operationName: 'listEvents',
+      context: contextWith({
+        'date-time': { type: 'Date', encode: 'formatDate' },
+      }),
+    });
+    expect(constQuery).toBeUndefined();
+
+    const withoutEncode = getQueryParamsFormatTypeEncoding({
+      parameters: [parameter('after', dateTime)],
+      operationName: 'listEvents',
+      context: contextWith({ 'date-time': { type: 'Date' } }),
+    });
+    expect(withoutEncode).toBeUndefined();
   });
 });
 
