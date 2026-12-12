@@ -782,8 +782,12 @@ function hasConst(
 }
 
 function dedupeEnumMembersByValue<T extends RawEnumMember>(members: T[]): T[] {
-  return members.filter(
-    (member, index, array) =>
-      array.findIndex((item) => item.value === member.value) === index,
-  );
+  const seen = new Set<unknown>();
+  return members.filter((member) => {
+    if (Number.isNaN(member.value) || seen.has(member.value)) {
+      return false;
+    }
+    seen.add(member.value);
+    return true;
+  });
 }
