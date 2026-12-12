@@ -250,6 +250,7 @@ interface ResolveMockValueOptions {
   splitMockImplementations: string[];
   allowOverride?: boolean;
   isArrayItems?: boolean;
+  tupleRestIndex?: number;
   arrayBounds?: ArrayBounds;
 }
 
@@ -266,6 +267,7 @@ export function resolveMockValue({
   splitMockImplementations,
   allowOverride,
   isArrayItems,
+  tupleRestIndex,
   arrayBounds,
 }: ResolveMockValueOptions): MockDefinition & { type?: string } {
   if (!isInlineSchema(schema)) {
@@ -296,6 +298,23 @@ export function resolveMockValue({
         ? { type: schemaReference.type }
         : {}),
     } as MockSchemaObject;
+
+    if (
+      tupleRestIndex !== undefined &&
+      existingReferencedProperties.includes(name)
+    ) {
+      if (isNullableSchema(newSchema) && !mockOptions?.nonNullable) {
+        return { value: 'null', imports: [], name, nullWrapped: true };
+      }
+      if (
+        newSchema.prefixItems?.length &&
+        (newSchema.minItems ?? 0) > newSchema.prefixItems.length
+      ) {
+        throw new Error(
+          `Cannot mock required recursive tuple items for ${name}`,
+        );
+      }
+    }
 
     // When a discriminator parent ($ref-loaded schema with both `discriminator`
     // and `oneOf`) is being expanded inside an `allOf` chain AND the chain
@@ -613,6 +632,7 @@ export function resolveMockValue({
     splitMockImplementations,
     allowOverride,
     isArrayItems,
+    tupleRestIndex,
     arrayBounds,
   });
   mergeReturnedMockImports(imports, importsBefore, scalar.imports);
