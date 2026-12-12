@@ -686,6 +686,61 @@ describe('getEnumMembers', () => {
       },
     ]);
   });
+
+  it('should deduplicate enum values while keeping the first occurrence', () => {
+    const directSchema = {
+      enum: ['a', 'b', 'a', 'c', 'b'],
+    } satisfies OpenApiSchemaObject;
+
+    expect(getEnumMembers(directSchema)).toEqual([
+      { value: 'a' },
+      { value: 'b' },
+      { value: 'c' },
+    ]);
+
+    const branchSchema = {
+      oneOf: [
+        { const: 'a', title: 'First' },
+        { const: 'a', title: 'Duplicate' },
+        { const: 'b', title: 'Second' },
+      ],
+    } satisfies OpenApiSchemaObject;
+
+    expect(getEnumMembers(branchSchema)).toEqual([
+      {
+        value: 'a',
+        name: 'First',
+        description: undefined,
+        deprecated: undefined,
+      },
+      {
+        value: 'b',
+        name: 'Second',
+        description: undefined,
+        deprecated: undefined,
+      },
+    ]);
+  });
+
+  it('should exclude NaN and deduplicate signed zero enum values', () => {
+    const withNaN = {
+      enum: [1, Number.NaN, 2, Number.NaN],
+    } satisfies OpenApiSchemaObject;
+
+    expect(getEnumMembers(withNaN)).toEqual([{ value: 1 }, { value: 2 }]);
+
+    const positiveFirst = getEnumMembers({
+      enum: [0, -0],
+    } satisfies OpenApiSchemaObject);
+    expect(positiveFirst).toHaveLength(1);
+    expect(Object.is(positiveFirst[0]?.value, 0)).toBe(true);
+
+    const negativeFirst = getEnumMembers({
+      enum: [-0, 0],
+    } satisfies OpenApiSchemaObject);
+    expect(negativeFirst).toHaveLength(1);
+    expect(Object.is(negativeFirst[0]?.value, -0)).toBe(true);
+  });
 });
 
 describe('getEnumMembers metadata precedence', () => {
