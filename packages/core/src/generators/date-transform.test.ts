@@ -7240,6 +7240,24 @@ describe('formatType values', () => {
       'copy = copy instanceof Date ? (formatDate(copy) as unknown as Date) : copy;',
     );
   });
+
+  it('skips built-in Date decode and encode for const literal schemas', () => {
+    const context = contextWith({
+      'date-time': {
+        type: 'Date',
+        decode: 'parseDate',
+        encode: 'formatDate',
+      },
+    });
+    const constDateTime: OpenApiSchemaObject = {
+      type: 'string',
+      format: 'date-time',
+      const: '2026-01-01T00:00:00Z',
+    };
+
+    expect(deserialize(constDateTime, context)).toBe('');
+    expect(serialize(constDateTime, context)).toBe('');
+  });
 });
 
 describe('query parameter formatType values', () => {
@@ -7385,6 +7403,21 @@ describe('query parameter formatType values', () => {
       ],
       warnings: [],
     });
+
+    const constQuery = getQueryParamsFormatTypeEncoding({
+      parameters: [
+        parameter('after', {
+          type: 'string',
+          format: 'date-time',
+          const: '2026-01-01T00:00:00Z',
+        }),
+      ],
+      operationName: 'listEvents',
+      context: contextWith({
+        'date-time': { type: 'Date', encode: 'formatDate' },
+      }),
+    });
+    expect(constQuery).toBeUndefined();
 
     const withoutEncode = getQueryParamsFormatTypeEncoding({
       parameters: [parameter('after', dateTime)],

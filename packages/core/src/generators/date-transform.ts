@@ -51,6 +51,7 @@ interface NormalizedSchema {
 
 const isDateSchema = (schema: OpenApiSchemaObject): boolean =>
   !isBooleanJsonSchema(schema) &&
+  schema.const === undefined &&
   (schema.format === 'date' || schema.format === 'date-time');
 
 /** A date typed as `Date`: unmapped, or mapped to `Date` by `formatType`. */
