@@ -113,7 +113,8 @@
     "vue": {
       "vue": "3.5.26",
       "vue-tsc": "3.2.4",
-      "@tanstack/vue-query": "5.92.7"
+      "@tanstack/vue-query": "5.92.7",
+      "nuxt": "4.7.1"
     },
     "svelte": {
       "svelte": "5.53.0",

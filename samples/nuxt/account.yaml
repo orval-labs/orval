@@ -1,0 +1,37 @@
+openapi: 3.1.0
+info:
+  title: Account
+  version: 1.0.0
+paths:
+  /me:
+    get:
+      operationId: getMe
+      responses:
+        '200':
+          description: The signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Not signed in
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+components:
+  schemas:
+    User:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+    Problem:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
