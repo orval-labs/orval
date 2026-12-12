@@ -62,6 +62,7 @@ interface GetMockScalarOptions {
   // Set only by the array case for its `items`: an enum there mocks the whole
   // array, so it picks a subset instead of a single value.
   isArrayItems?: boolean;
+  tupleRestIndex?: number;
   // The `minItems`/`maxItems` of that array, which bound the subset
   arrayBounds?: ArrayBounds;
 }
@@ -110,12 +111,14 @@ export function getMockScalar({
   splitMockImplementations,
   allowOverride = false,
   isArrayItems,
+  tupleRestIndex,
   arrayBounds,
 }: GetMockScalarOptions): MockDefinition {
   const safeMockOptions: MockOptions = mockOptions ?? {};
   const enumOptions = {
     exactOptional: safeMockOptions.exactOptional,
     isArrayItems,
+    tupleRestIndex,
     arrayBounds,
   };
   const nonNullableOption = safeMockOptions.nonNullable;
@@ -460,22 +463,23 @@ export function getMockScalar({
 
     case 'array': {
       // OpenAPI 3.1 tuples carry their positional element schemas in
-      // `prefixItems` (not `items`). Mock each fixed position so the emitted
-      // literal is assignable to the generated `[T0, T1, ...]` tuple type.
-      // Emitting only the fixed positions stays type-safe even when `items`
-      // also defines a rest element, because the generated type is
-      // `[...prefix, ...Additional[]]` and the rest permits zero elements.
+      // `prefixItems`. Generate enough `items` to meet `minItems` when the
+      // prefix alone is too short.
       const prefixItems = item.prefixItems as MockSchema[] | undefined;
       if (prefixItems && prefixItems.length > 0) {
         const tupleImports: GeneratorImport[] = [];
-        const tupleValues = prefixItems.map((prefixItem, index) => {
+        const resolveTupleItem = (
+          tupleItem: MockSchema,
+          position: string,
+          tupleRestIndex?: number,
+        ) => {
           const { value: elementValue, imports: elementImports } =
             resolveMockValue({
               schema: {
-                ...prefixItem,
+                ...tupleItem,
                 name: item.name,
                 parentName: item.parentName,
-                path: item.path ? `${item.path}.[${index}]` : `#.[${index}]`,
+                path: `${item.path || '#'}.${position}`,
               },
               mockOptions,
               operationId,
@@ -485,12 +489,26 @@ export function getMockScalar({
               existingReferencedProperties,
               existingReferencedAllOfRefs,
               splitMockImplementations,
+              tupleRestIndex,
             });
           tupleImports.push(...elementImports);
           return elementValue;
-        });
+        };
+        const tupleValues = prefixItems.map((prefixItem, index) =>
+          resolveTupleItem(prefixItem, `[${index}]`),
+        );
+        const minItems = safeNumericConstraint(item.minItems, 'minItems') ?? 0;
+        const restLength = minItems - prefixItems.length;
+        // Keep each rest item in the tuple literal so TypeScript contextually
+        // types literal properties (such as a const discriminator).
+        const restValues =
+          restLength > 0 && item.items && typeof item.items === 'object'
+            ? `, ${resolveTupleItem(item.items as MockSchema, '[]', prefixItems.length)}`.repeat(
+                restLength,
+              )
+            : '';
         return {
-          value: `[${tupleValues.join(', ')}]`,
+          value: `[${tupleValues.join(', ')}${restValues}]`,
           imports: tupleImports,
           name: item.name,
         };
@@ -851,6 +869,21 @@ function safeTypeIdentifier(
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(identifier) ? identifier : undefined;
 }
 
+function getTupleRestType(
+  type: string,
+  path: string | undefined,
+  index: number,
+) {
+  // Walk enclosing array and tuple positions before selecting the rest type.
+  // The last `[]` is the rest item itself, whose index is known from the prefix.
+  const suffix = path?.match(/(?:\.\[\d*\])+$/)?.[0];
+  const positions = suffix?.split('.').slice(1, -1) ?? [];
+  for (const position of positions) {
+    type = `NonNullable<${type}>${position === '[]' ? '[number]' : position}`;
+  }
+  return `NonNullable<${type}>[${index}]`;
+}
+
 function getEnum(
   item: MockSchemaObject,
   imports: GeneratorImport[],
@@ -860,6 +893,7 @@ function getEnum(
     type,
     exactOptional,
     isArrayItems,
+    tupleRestIndex,
     arrayBounds,
   }: {
     // Only gates the `Object.values(...)` reference shortcut below. It must not
@@ -867,6 +901,7 @@ function getEnum(
     type?: 'string' | 'number' | 'boolean';
     exactOptional?: boolean;
     isArrayItems?: boolean;
+    tupleRestIndex?: number;
     arrayBounds?: ArrayBounds;
   } = {},
 ) {
@@ -898,7 +933,11 @@ function getEnum(
         // bare or already carrying the suffix, and the identifier is the same
         // either way. It is also what gets imported: the type is `MyEnum`,
         // never `MyEnum[]`.
-        enumValue += ` as ${typeIdentifier}[]`;
+        const enumType =
+          tupleRestIndex === undefined
+            ? typeIdentifier
+            : getTupleRestType(typeIdentifier, item.path, tupleRestIndex);
+        enumValue += ` as ${enumType}[]`;
         imports.push({ name: typeIdentifier });
       } else {
         enumValue += ' as const';
@@ -921,10 +960,14 @@ function getEnum(
         const indexedType = `${parentIdentifier}[${getStringLiteralType(item.name)}]`;
         // On an optional key the indexed access includes `undefined`, which
         // `exactOptional` no longer offers as a value — only as absence.
-        enumValue += exactOptional
-          ? ` as Exclude<${indexedType}, undefined>`
-          : ` as ${indexedType}`;
-        if (!item.path?.endsWith('[]')) enumValue += '[]';
+        if (tupleRestIndex === undefined) {
+          enumValue += exactOptional
+            ? ` as Exclude<${indexedType}, undefined>`
+            : ` as ${indexedType}`;
+          if (!item.path?.endsWith('[]')) enumValue += '[]';
+        } else {
+          enumValue += ` as ${getTupleRestType(indexedType, item.path, tupleRestIndex)}[]`;
+        }
         imports.push({
           name: parentIdentifier,
         });
