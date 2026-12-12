@@ -415,6 +415,61 @@ it('imports a formatType used only by inline models in single mode (#4739)', asy
   }
 });
 
+it('skips local factories and unused format types in single mode (#4739)', async () => {
+  const workspace = await createTempWorkspace();
+  try {
+    const spec: OpenApiDocument = {
+      ...PETSTORE_SPEC,
+      components: {
+        schemas: {
+          Birthday: {
+            type: 'string',
+            format: 'date-time',
+            const: '2026-01-01T00:00:00Z',
+          },
+          Owner: { type: 'object', properties: { name: { type: 'string' } } },
+          Pet: {
+            type: 'object',
+            required: ['owner'],
+            properties: {
+              owner: { $ref: '#/components/schemas/Owner' },
+            },
+          },
+        },
+      },
+    };
+    const options = await normalizeOptions(
+      {
+        input: { target: spec },
+        output: {
+          target: './api.ts',
+          client: 'fetch',
+          factoryMethods: { mode: 'single' },
+          override: {
+            formatType: {
+              'date-time': {
+                type: 'DateTime',
+                import: { name: 'DateTime', importPath: './datetime' },
+              },
+            },
+          },
+        },
+      },
+      workspace,
+    );
+    await generateSpec(workspace, options);
+    const code = await fs.promises.readFile(
+      path.join(workspace, 'api.ts'),
+      'utf8',
+    );
+    expect(code).toContain('createOwner(');
+    expect(code).toContain('2026-01-01T00:00:00Z');
+    expect(code).not.toMatch(/^import /m);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
 describe('generateSpec - inline Fetch headers helper', () => {
   const textPost = (operationId: string) => ({
     operationId,

@@ -251,17 +251,22 @@ export async function generateSingleMode({
 
   data += generateTargetMutatorImports(target, implementation);
 
-  if (!output.schemas && needSchema && !generateSchemasInline) {
-    // Inline models share the client's imports, but may reference additional
-    // external types that never appear in the operations.
+  const inlineModels =
+    !output.schemas && needSchema && !generateSchemasInline
+      ? generateModelsInline(builder.schemas)
+      : '';
+  if (inlineModels) {
+    // A mapped type can disappear when a literal is rendered, and factories
+    // can be declared in this same file. Only import missing references.
     const modelImports = builder.schemas.flatMap((schema) =>
       schema.imports.filter((imp) => !!imp.importPath),
     );
     if (modelImports.length > 0) {
-      const imported = getModuleIdentifiers(data);
-      const missing = mergeGeneratorImports(modelImports).filter(
-        (imp) => !imported.has(imp.alias ?? imp.name),
-      );
+      const bound = getModuleIdentifiers(data + inlineModels);
+      const missing = filterImportsUsedInImplementation(
+        mergeGeneratorImports(modelImports),
+        inlineModels,
+      ).filter((imp) => !bound.has(imp.alias ?? imp.name));
       if (missing.length > 0) {
         data += generateImports({ imports: missing }) + '\n\n';
       }
@@ -276,7 +281,7 @@ export async function generateSingleMode({
   if (!output.schemas && needSchema) {
     data += generateSchemasInline
       ? generateSchemasInline(data, implementation)
-      : generateModelsInline(builder.schemas);
+      : inlineModels;
   }
 
   data += `${implementation.trim()}\n`;
