@@ -1,7 +1,7 @@
 import type { MutatorOperation, OutputOptions } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
-import { withNuxtDefaults } from './nuxt';
+import { projectFolder, withNuxtDefaults } from './nuxt';
 
 const mutator = { path: '/build/orval/fetch.ts', name: 'useApiFetch' };
 
@@ -142,5 +142,15 @@ describe('withNuxtDefaults', () => {
       const { output } = resolve({ client: 'vue-query', override });
       expect(output.override).toEqual(override);
     }
+  });
+});
+
+describe('projectFolder', () => {
+  it('keeps plain names and makes the others safe folder names', () => {
+    expect(projectFolder('pets')).toBe('pets');
+    expect(projectFolder('api_v1-beta')).toBe('api_v1-beta');
+    expect(projectFolder('account.v1')).toBe('account-v1');
+    expect(projectFolder('../outside')).toBe('---outside');
+    expect(projectFolder('a/b:c')).toBe('a-b-c');
   });
 });

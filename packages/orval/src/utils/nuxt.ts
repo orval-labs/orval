@@ -58,6 +58,13 @@ const keepsDefaultFetch = (override: Override, operation: MutatorOperation) => {
   );
 };
 
+/**
+ * Folder for a project's default output. Characters other than letters,
+ * digits, `_` and `-` become `-`, so a name can't look like a file
+ * (`account.v1`), leave `gen/` (`../x`) or be invalid on Windows (`a:b`).
+ */
+export const projectFolder = (name: string) => name.replaceAll(/[^\w-]/g, '-');
+
 /** Defaults the Nuxt module adds to one Orval project. */
 export const withNuxtDefaults = (
   options: Options,

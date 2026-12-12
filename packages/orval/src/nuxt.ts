@@ -20,7 +20,7 @@ import {
   getConfigProjects,
   loadConfigFile,
 } from './utils/config';
-import { withNuxtDefaults } from './utils/nuxt';
+import { projectFolder, withNuxtDefaults } from './utils/nuxt';
 import { normalizeOptions } from './utils/options';
 
 export interface ModuleOptions {
@@ -85,7 +85,7 @@ const module: NuxtModule<ModuleOptions, ModuleOptions, false> =
             const target = path.join(
               srcDir,
               'gen',
-              projects.length > 1 && name ? name : '',
+              projects.length > 1 && name ? projectFolder(name) : '',
             );
             try {
               const options = await (typeof project === 'function'
