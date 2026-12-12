@@ -51,14 +51,14 @@ await me.suspense().catch(() => null);
 
 ## What the module sets
 
-- **Output:** without `output.target`, the code goes to `gen/` in the app's source folder (`app/gen/`).
+- **Output:** without `output.target`, the code goes to `gen/` in the app's source folder (`app/gen/`). With several projects, each goes to `gen/<project name>/`.
 - **Requests:** a `vue-query` project without its own mutator (and not on `axios`) calls the API with Nuxt's `useRequestFetch`. During server-side rendering it forwards the user's cookies and headers. `data` is the response body, and `error.data` is the error body, typed from the spec. Streaming operations (all success responses `text/event-stream`, or an `application/x-ndjson` response) keep the default fetch, which returns the raw response, and so do operations or tags set to `includeHttpResponseReturnType: true`. A project with its own mutator, with `includeHttpResponseReturnType: true`, or with `runtimeImplementationStyle: 'shared'` is left as it is.
 
 ## Options
 
 | Option | Type | Default |
 | --- | --- | --- |
-| `config` | `string`, or the options of one project | the `orval.config.*` lookup of the CLI |
+| `config` | `string`, or the options of one project | `orval.config.*` in the Nuxt root |
 
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({
@@ -74,5 +74,5 @@ A config file path resolves from the Nuxt root, and the paths inside it from the
 ## Notes
 
 - When the spec changes, restart `nuxt dev`.
-- Outside development, a failed generation fails the build.
+- In `nuxt dev`, a failed generation (config, spec or `failOnWarnings`) is logged and Nuxt keeps running. Otherwise it fails the build.
 - The generated code imports `.nuxt/orval/fetch.ts`, which Nuxt writes on `nuxt prepare`: run it before type-checking in CI.

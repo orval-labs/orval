@@ -3,15 +3,25 @@ import path from 'node:path';
 
 import { addTemplate, defineNuxtModule } from '@nuxt/kit';
 import type { NuxtModule } from '@nuxt/schema';
-import type { GlobalOptions, OptionsExport } from '@orval/core';
+import {
+  consoleReporter,
+  getWarningCount,
+  type OptionsExport,
+  resetWarnings,
+  setLogLevel,
+  setProjectName,
+  withReporter,
+} from '@orval/core';
 
-import { generate } from './generate';
+import { generateSpec } from './generate-spec';
+import { logger } from './logger';
 import {
   findConfigFile,
   getConfigProjects,
   loadConfigFile,
 } from './utils/config';
 import { withNuxtDefaults } from './utils/nuxt';
+import { normalizeOptions } from './utils/options';
 
 export interface ModuleOptions {
   config?: string | OptionsExport;
@@ -39,36 +49,68 @@ const module: NuxtModule<ModuleOptions, ModuleOptions, false> =
         write: true,
       });
 
-      let workspace = nuxt.options.rootDir;
-      let projects: OptionsExport[] = [];
-      const globalOptions: GlobalOptions = { throwOnError: !nuxt.options.dev };
-      if (typeof config === 'string' || config === undefined) {
-        const file = findConfigFile(
-          config && path.resolve(nuxt.options.rootDir, config),
-        );
-        const configFile = await loadConfigFile(file);
-        workspace = path.dirname(file);
-        projects = getConfigProjects(configFile).map(([, project]) => project);
-        globalOptions.failOnWarnings = configFile.failOnWarnings;
-        globalOptions.logLevel = configFile.logLevel;
-      } else {
-        projects = [config];
-      }
+      const { dev, rootDir, srcDir } = nuxt.options;
+      // `nuxt dev` logs a failure and keeps running; a build fails.
+      const fail = (error: unknown) => {
+        if (!dev) throw error;
+        logger.error(error);
+      };
 
-      for (const project of projects) {
-        const options = await (typeof project === 'function'
-          ? project()
-          : project);
-        await generate(
-          withNuxtDefaults(
-            options,
-            path.join(nuxt.options.srcDir, 'gen'),
-            fetchPath,
-          ),
-          workspace,
-          globalOptions,
-        );
-      }
+      await withReporter(
+        { reporter: consoleReporter, ifUnset: true },
+        async () => {
+          resetWarnings();
+          let workspace = rootDir;
+          let projects: [string | undefined, OptionsExport][] = [];
+          let failOnWarnings: boolean | undefined;
+          try {
+            if (typeof config === 'string' || config === undefined) {
+              const file = findConfigFile(config, rootDir);
+              const configFile = await loadConfigFile(file);
+              workspace = path.dirname(file);
+              projects = getConfigProjects(configFile);
+              failOnWarnings = configFile.failOnWarnings;
+              setLogLevel(configFile.logLevel ?? 'info');
+            } else {
+              projects = [[undefined, config]];
+            }
+          } catch (error) {
+            fail(error);
+            return;
+          }
+
+          for (const [name, project] of projects) {
+            setProjectName(name);
+            // With several projects, each gets its own folder.
+            const target = path.join(
+              srcDir,
+              'gen',
+              projects.length > 1 && name ? name : '',
+            );
+            try {
+              const options = await (typeof project === 'function'
+                ? project()
+                : project);
+              const normalized = await normalizeOptions(
+                withNuxtDefaults(options, target, fetchPath),
+                workspace,
+              );
+              await generateSpec(workspace, normalized, name);
+            } catch (error) {
+              fail(error);
+            }
+          }
+          setProjectName();
+
+          if (failOnWarnings && getWarningCount() > 0) {
+            fail(
+              new Error(
+                `Process failed with ${getWarningCount()} warning(s) due to failOnWarnings option`,
+              ),
+            );
+          }
+        },
+      );
     },
   });
 
