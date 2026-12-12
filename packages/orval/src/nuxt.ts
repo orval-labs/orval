@@ -6,6 +6,8 @@ import type { NuxtModule } from '@nuxt/schema';
 import {
   consoleReporter,
   getWarningCount,
+  isString,
+  isUrl,
   type OptionsExport,
   resetWarnings,
   setLogLevel,
@@ -66,6 +68,8 @@ const module: NuxtModule<ModuleOptions, ModuleOptions, false> =
           try {
             if (typeof config === 'string' || config === undefined) {
               const file = findConfigFile(config, rootDir);
+              // `nuxt dev` restarts, and so regenerates, when a watched file changes.
+              nuxt.options.watch.push(file);
               const configFile = await loadConfigFile(file);
               workspace = path.dirname(file);
               projects = getConfigProjects(configFile);
@@ -105,6 +109,8 @@ const module: NuxtModule<ModuleOptions, ModuleOptions, false> =
                 withNuxtDefaults(options, target, fetchPath),
                 workspace,
               );
+              const spec = normalized.input.target;
+              if (isString(spec) && !isUrl(spec)) nuxt.options.watch.push(spec);
               await generateSpec(workspace, normalized, name);
             } catch (error) {
               fail(error);
