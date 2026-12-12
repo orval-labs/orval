@@ -61,6 +61,8 @@ export function findConfigFile(configFilePath?: string, root = process.cwd()) {
 export async function loadConfigFile(configFilePath: string): Promise<Config> {
   const jiti = createJiti(process.cwd(), {
     interopDefault: true,
+    // Read the file again on each load, e.g. after `nuxt dev` restarts.
+    moduleCache: false,
   });
 
   const configExternal = await jiti.import<ConfigExternal | undefined>(

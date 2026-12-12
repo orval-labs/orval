@@ -73,6 +73,6 @@ A config file path resolves from the Nuxt root, and the paths inside it from the
 
 ## Notes
 
-- In `nuxt dev`, changing the config file or a local spec file restarts Nuxt, which regenerates the code. A spec read from a URL needs a manual restart.
+- In `nuxt dev`, changing the config file or a local spec file restarts Nuxt, which regenerates the code. A spec read from a URL, or a file the spec references with `$ref`, needs a manual restart.
 - In `nuxt dev`, a failed generation (config, spec or `failOnWarnings`) is logged and Nuxt keeps running. Otherwise it fails the build.
 - The generated code imports `.nuxt/orval/fetch.ts`, which Nuxt writes on `nuxt prepare`: run it before type-checking in CI.
