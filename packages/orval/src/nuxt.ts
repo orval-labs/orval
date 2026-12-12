@@ -79,6 +79,7 @@ const module: NuxtModule<ModuleOptions, ModuleOptions, false> =
             return;
           }
 
+          const defaultTargets = new Map<string, string | undefined>();
           for (const [name, project] of projects) {
             setProjectName(name);
             // With several projects, each gets its own folder.
@@ -91,6 +92,15 @@ const module: NuxtModule<ModuleOptions, ModuleOptions, false> =
               const options = await (typeof project === 'function'
                 ? project()
                 : project);
+              const output = options.output;
+              if (typeof output !== 'string' && !output?.target) {
+                if (defaultTargets.has(target)) {
+                  throw new Error(
+                    `Projects ${defaultTargets.get(target)} and ${name} both default to ${path.relative(rootDir, target)}, set output.target on one of them`,
+                  );
+                }
+                defaultTargets.set(target, name);
+              }
               const normalized = await normalizeOptions(
                 withNuxtDefaults(options, target, fetchPath),
                 workspace,
