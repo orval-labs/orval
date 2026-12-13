@@ -222,6 +222,8 @@ export function resolveObject({
     projectName: context.projectName ?? context.output.target,
     enumGenerationType: context.output.override.enumGenerationType,
     namingConvention: context.output.override.namingConvention,
+    useDates: context.output.override.useDates,
+    formatType: context.output.override.formatType,
     useReadonly: context.output.override.useReadonly,
     useReadonlyArrays: context.output.override.useReadonlyArrays,
     formDataContext,

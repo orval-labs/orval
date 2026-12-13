@@ -12,6 +12,7 @@ import {
   getStringLiteralType,
   isBoolean,
   isDateFormatType,
+  isPlainStringFormatType,
   isNullOnlyEnum,
   isNumber,
   isString,
@@ -276,10 +277,17 @@ export function getMockScalar({
   // truthy non-strings that get interpolated into the generated mock (emitting
   // uncompilable TypeScript) or crash the `.startsWith` check in combine.ts.
   // Mirrors the guard on the media-type map in core's `body.ts`.
-  const customFormatType = getModelFormatType(
+  const modelFormatType = getModelFormatType(
     item as OpenApiSchemaObject,
     context,
   );
+  const customFormatType =
+    modelFormatType &&
+    (!isPlainStringFormatType(modelFormatType) ||
+      modelFormatType.mock ||
+      modelFormatType.decode)
+      ? modelFormatType
+      : undefined;
   if (item.format && Object.hasOwn(ALL_FORMAT, item.format)) {
     let value = ALL_FORMAT[item.format];
     const mockImports: GeneratorImport[] = [];

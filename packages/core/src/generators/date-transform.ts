@@ -10,6 +10,7 @@ import {
   getRefInfo,
   getUnnamedValueContext,
   hasNarrowedPropertyNames,
+  isPlainStringFormatType,
   isSchemaParameter,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
@@ -893,7 +894,14 @@ const writesToAccessorItself = (
     seenRefs.add(ref);
   }
   const schemaContext = ref ? getNamedValueContext(context) : context;
-  if (isDateSchema(schema) || getModelFormatType(schema, schemaContext)) {
+  const formatType = getModelFormatType(schema, schemaContext);
+  if (
+    isDateTypedSchema(schema, schemaContext) ||
+    (formatType !== undefined &&
+      (!isPlainStringFormatType(formatType) ||
+        formatType.decode !== undefined ||
+        formatType.encode !== undefined))
+  ) {
     return true;
   }
   return (schema.allOf ?? []).some((branch: SchemaOrRef) =>
@@ -1177,9 +1185,14 @@ const buildInPlaceMapStatements = ({
 };
 
 const responseMode: DateTransformMode = {
-  isLeaf: (schema, context) =>
-    isDateTypedSchema(schema, context) ||
-    getModelFormatType(schema, context) !== undefined,
+  isLeaf: (schema, context) => {
+    if (isDateTypedSchema(schema, context)) return true;
+    const formatType = getModelFormatType(schema, context);
+    return (
+      formatType !== undefined &&
+      (!isPlainStringFormatType(formatType) || formatType.decode !== undefined)
+    );
+  },
   // Only a string is converted. Anything else is left as it is: a value
   // converted already (an accessor reached twice, see
   // `serializeLeafStatement`), and a `null` or number the schema doesn't
@@ -1199,6 +1212,9 @@ const responseMode: DateTransformMode = {
         formatType,
         '`useDatesTransform` needs `decode`',
       );
+    }
+    if (isPlainStringFormatType(formatType)) {
+      return `${write} = typeof ${read} === 'string' ? ${callFormatTypeFunction(formatType.decode, read)} : ${read};`;
     }
     // The value is typed as the mapped type already, hence the cast.
     return `${write} = typeof ${read} === 'string' ? ${callFormatTypeFunction(formatType.decode, `${read} as unknown as string`)} : ${read};`;
@@ -2254,6 +2270,13 @@ const encodeLeafStatement = (
 const encodeDateLeafStatement = (read: string, write: string, encode: string) =>
   `${write} = ${read} instanceof Date ? (${callFormatTypeFunction(encode, read)} as unknown as Date) : ${read};`;
 
+const encodeStringLeafStatement = (
+  read: string,
+  write: string,
+  encode: string,
+) =>
+  `${write} = typeof ${read} === 'string' ? ${callFormatTypeFunction(encode, read)} : ${read};`;
+
 /**
  * Declares `copy`, the request value the statements write into: a shallow
  * copy when they write into its properties, the value itself when they
@@ -2283,9 +2306,11 @@ const requestMode: DateTransformMode = {
   // A `formatType` value without `encode` is left to its `toJSON`. A string
   // is encoded already, see `serializeLeafStatement`.
   leafStatement: (read, write, schema, context, nullGuarded) => {
-    const modelEncode = getModelFormatType(schema, context)?.encode;
-    if (modelEncode) {
-      return encodeLeafStatement(read, write, modelEncode, nullGuarded);
+    const formatType = getModelFormatType(schema, context);
+    if (formatType?.encode) {
+      return isPlainStringFormatType(formatType)
+        ? encodeStringLeafStatement(read, write, formatType.encode)
+        : encodeLeafStatement(read, write, formatType.encode, nullGuarded);
     }
     const dateEncode = getDateFormatTypeConfig(schema, context)?.encode;
     if (dateEncode) {
@@ -2387,12 +2412,21 @@ export const getQueryParamsFormatTypeEncoding = ({
       // its type and sent.
       propertyWriteAccessor: responseMode.propertyWriteAccessor,
       skipProperty: () => false,
-      isLeaf: (schema, context) =>
-        getModelFormatType(schema, context) !== undefined ||
-        getDateFormatTypeConfig(schema, context)?.encode !== undefined,
+      isLeaf: (schema, context) => {
+        const formatType = getModelFormatType(schema, context);
+        return (
+          (formatType !== undefined &&
+            (!isPlainStringFormatType(formatType) ||
+              formatType.encode !== undefined)) ||
+          getDateFormatTypeConfig(schema, context)?.encode !== undefined
+        );
+      },
       leafStatement: (read, write, schema, context, nullGuarded) => {
         const formatType = getModelFormatType(schema, context);
         if (formatType) {
+          if (isPlainStringFormatType(formatType) && formatType.encode) {
+            return encodeStringLeafStatement(read, write, formatType.encode);
+          }
           if (!formatType.encode) {
             warnings.push(
               getFormatTypeError(
@@ -2690,6 +2724,7 @@ export const generateRequestDateSerializer = ({
   if (
     dateFormatType &&
     !dateFormatType.encode &&
+    !isPlainStringFormatType(dateFormatType) &&
     findModelFormatType(
       schema,
       requestContext,
