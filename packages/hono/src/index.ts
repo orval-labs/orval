@@ -20,6 +20,7 @@ import {
   getOperationTagKey,
   getOrvalGeneratedTypes,
   getParamsInPath,
+  hasPackageVersionAtLeast,
   type HonoHandlerStrategy,
   isFormDataContentType,
   isFormUrlEncodedContentType,
@@ -306,7 +307,7 @@ const getDesiredValidators = (
   return validators;
 };
 
-const renderCreateHandlersCall = ({
+const renderHandlerWrapper = ({
   contextTypeName,
   validators,
   body,
@@ -339,7 +340,8 @@ const renderCreateHandlersCall = ({
       ? `async function ${functionName}(${paramName}: ${contextTypeName}) {${body ?? DEFAULT_HANDLER_BODY}}`
       : `async (${paramName}: ${contextTypeName}) => {${body ?? DEFAULT_HANDLER_BODY}}`);
 
-  return `${callee}(\n${currentValidator}${trailingHandler},\n)`;
+  const argumentsCode = `\n${currentValidator}${trailingHandler},\n`;
+  return callee ? `${callee}(${argumentsCode})` : `[${argumentsCode}] as const`;
 };
 
 const getHonoHandlers = (
@@ -356,6 +358,7 @@ const getHonoHandlers = (
     paramNameOverride?: string;
     functionNameOverride?: string;
     rawHandlerOverride?: string;
+    callee?: string;
   }[]
 ): [
   /** The combined TypeScript handler code snippets. */
@@ -375,15 +378,17 @@ const getHonoHandlers = (
     paramNameOverride,
     functionNameOverride,
     rawHandlerOverride,
+    callee,
   } of opts) {
     const validators = getDesiredValidators(verbOption, validator);
-    const call = renderCreateHandlersCall({
+    const call = renderHandlerWrapper({
       contextTypeName,
       validators,
       body: bodyOverride ?? DEFAULT_HANDLER_BODY,
       rawHandler: rawHandlerOverride,
       paramName: paramNameOverride,
       functionName: functionNameOverride,
+      callee,
     });
 
     code += `\nexport const ${handlerName} = ${call};`;
@@ -516,6 +521,7 @@ const generateFreshHandlerFile = ({
   validator,
   entryFor,
   tsconfig,
+  useHandlerTuple,
 }: {
   verbList: GeneratorVerbOptions[];
   path: string;
@@ -526,6 +532,7 @@ const generateFreshHandlerFile = ({
   validator: boolean | 'hono';
   entryFor?: (operationName: string) => ExtractedHandlerBody | undefined;
   tsconfig?: Tsconfig;
+  useHandlerTuple: boolean;
 }): string => {
   const [handlerCode, hasZValidator] = getHonoHandlers(
     ...verbList.map((verbOption) => {
@@ -539,11 +546,14 @@ const generateFreshHandlerFile = ({
         paramNameOverride: entry?.paramName,
         functionNameOverride: entry?.functionName,
         rawHandlerOverride: entry?.rawHandler,
+        callee: useHandlerTuple ? '' : undefined,
       };
     }),
   );
 
-  const imports = ["import { createFactory } from 'hono/factory';"];
+  const imports = useHandlerTuple
+    ? []
+    : ["import { createFactory } from 'hono/factory';"];
 
   if (hasZValidator && validatorModule != undefined) {
     imports.push(
@@ -569,7 +579,8 @@ const generateFreshHandlerFile = ({
     );
   }
 
-  return `${header}${imports.filter((imp) => imp !== '').join('\n')}\n\nconst factory = createFactory();${handlerCode}`;
+  const factory = useHandlerTuple ? '' : '\nconst factory = createFactory();';
+  return `${header}${imports.filter((imp) => imp !== '').join('\n')}\n${factory}${handlerCode}`;
 };
 
 const resolveVerbStrategy = (
@@ -599,6 +610,7 @@ export const generateHandlerFile = async ({
   strategy,
   strategyFor,
   tsconfig,
+  useHandlerTuple = false,
 }: {
   verbs: GeneratorVerbOptions[];
   path: string;
@@ -609,6 +621,7 @@ export const generateHandlerFile = async ({
   strategy: HonoHandlerStrategy;
   strategyFor?: (verb: GeneratorVerbOptions) => HonoHandlerStrategy;
   tsconfig?: Tsconfig;
+  useHandlerTuple?: boolean;
 }) => {
   const validator =
     validatorModule === '@hono/zod-validator'
@@ -627,6 +640,7 @@ export const generateHandlerFile = async ({
       contextModule,
       validator,
       tsconfig,
+      useHandlerTuple,
     });
   }
 
@@ -672,6 +686,7 @@ export const generateHandlerFile = async ({
       validator,
       entryFor: (operationName) => entries.get(`${operationName}Handlers`),
       tsconfig,
+      useHandlerTuple,
     });
   }
 
@@ -681,6 +696,7 @@ export const generateHandlerFile = async ({
 
   return reconcileHandlerFile(source, {
     supportsOptionalJsonValidator: validator !== 'hono',
+    useHandlerTuple,
     imports: buildDesiredImports({
       verbList,
       activeVerbs,
@@ -711,7 +727,7 @@ export const generateHandlerFile = async ({
                 zValidatorName,
                 callee,
               }) =>
-                renderCreateHandlersCall({
+                renderHandlerWrapper({
                   contextTypeName,
                   validators,
                   body,
@@ -723,7 +739,7 @@ export const generateHandlerFile = async ({
                 })
             : undefined,
         renderStub: (zValidatorName: string, callee: string) =>
-          `\nexport const ${handlerName} = ${renderCreateHandlersCall({
+          `\nexport const ${handlerName} = ${renderHandlerWrapper({
             contextTypeName,
             validators,
             body: DEFAULT_HANDLER_BODY,
@@ -735,6 +751,7 @@ export const generateHandlerFile = async ({
           contextTypeName,
           verbOption,
           validator,
+          callee: useHandlerTuple ? '' : undefined,
         })[0],
       };
     }),
@@ -752,6 +769,8 @@ const generateHandlerFiles = async (
     extension: output.fileExtension,
   });
   const defaultStrategy = output.override.hono.handlerGenerationStrategy;
+  const useHandlerTuple =
+    hasPackageVersionAtLeast(output.packageJson, 'hono', '5.0.0') === true;
   const strategyForVerb = (verbOption: GeneratorVerbOptions) =>
     resolveVerbStrategy(verbOption);
 
@@ -803,6 +822,7 @@ const generateHandlerFiles = async (
             contextModule,
             strategy: strategyForVerb(verbOption),
             tsconfig: output.tsconfig,
+            useHandlerTuple,
           }),
           path,
         };
@@ -838,6 +858,7 @@ const generateHandlerFiles = async (
             strategy: defaultStrategy,
             strategyFor: strategyForVerb,
             tsconfig: output.tsconfig,
+            useHandlerTuple,
           }),
           path: handlerPath,
         };
@@ -866,6 +887,7 @@ const generateHandlerFiles = async (
         strategy: defaultStrategy,
         strategyFor: strategyForVerb,
         tsconfig: output.tsconfig,
+        useHandlerTuple,
       }),
       path: handlerPath,
     },
