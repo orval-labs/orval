@@ -288,10 +288,14 @@ export function getMockScalar({
       modelFormatType.decode)
       ? modelFormatType
       : undefined;
+  const hasExplicitBinaryFormatOverride =
+    Object.hasOwn(formatOverrides, 'binary') &&
+    typeof formatOverrides.binary === 'string';
   const isPlainBinaryString =
     item.format === 'binary' &&
     isPlainStringFormatType(modelFormatType) &&
-    !modelFormatType?.mock;
+    !modelFormatType?.mock &&
+    !hasExplicitBinaryFormatOverride;
   if (
     item.format &&
     Object.hasOwn(ALL_FORMAT, item.format) &&

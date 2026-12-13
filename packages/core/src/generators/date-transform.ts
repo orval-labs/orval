@@ -717,6 +717,10 @@ const buildResolvedStatements = ({
 }): BuildResult => {
   if (isBooleanJsonSchema(schema)) return emptyResult();
 
+  const scopedSeenStringLeaves = ref
+    ? new Set(seenStringLeaves)
+    : seenStringLeaves;
+
   let result: BuildResult;
   // An ancestor allOf branch declaring `properties` makes a map loop unsafe
   // at every branch of the composition, including one — like this schema —
@@ -736,10 +740,10 @@ const buildResolvedStatements = ({
   if (mode.isLeaf(schema, context)) {
     const formatType = getModelFormatType(schema, context);
     if (isPlainStringFormatType(formatType)) {
-      if (seenStringLeaves.has(accessor)) {
+      if (scopedSeenStringLeaves.has(accessor)) {
         result = emptyResult();
       } else {
-        seenStringLeaves.add(accessor);
+        scopedSeenStringLeaves.add(accessor);
         result = {
           statements: [
             mode.leafStatement(
@@ -813,7 +817,7 @@ const buildResolvedStatements = ({
         typePath: shared ? undefined : typePath,
         castConverterResult: castConverterResult || shared,
         nullGuarded,
-        seenStringLeaves,
+        seenStringLeaves: scopedSeenStringLeaves,
       }),
     );
 
@@ -827,7 +831,7 @@ const buildResolvedStatements = ({
           depth,
           mode,
           typePath,
-          seenStringLeaves,
+          seenStringLeaves: scopedSeenStringLeaves,
         })
       : emptyResult();
 
@@ -838,7 +842,7 @@ const buildResolvedStatements = ({
       visitedRefs,
       depth,
       mode,
-      seenStringLeaves,
+      seenStringLeaves: scopedSeenStringLeaves,
     });
 
     const itemsResult = schema.items
@@ -891,6 +895,10 @@ const buildResolvedStatements = ({
       const cyclicRefs = new Set(result.cyclicRefs);
       cyclicRefs.delete(ref);
       result = { statements: [], cyclicRefs };
+    } else {
+      for (const seen of scopedSeenStringLeaves) {
+        seenStringLeaves.add(seen);
+      }
     }
   }
 

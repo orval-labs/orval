@@ -7649,6 +7649,54 @@ describe('query parameter formatType values', () => {
         }),
       }),
     ).toBeUndefined();
+
+    const recursiveContext = createTestContextSpec({
+      target: 'core-test',
+      workspace: '/tmp',
+      spec: {
+        components: {
+          schemas: {
+            Node: {
+              type: 'object',
+              properties: {
+                birthday: dateOnly,
+                parent: { $ref: '#/components/schemas/Node' },
+              },
+            },
+          },
+        },
+      },
+      override: {
+        useDates: true,
+        useDatesTransform: true,
+        formatType: { date: { type: 'string', encode: 'formatDate' } },
+      },
+    });
+    expect(
+      getQueryParamsFormatTypeEncoding({
+        parameters: [
+          parameter('filter', {
+            type: 'object',
+            allOf: [{ $ref: '#/components/schemas/Node' }],
+            properties: {
+              birthday: dateOnly,
+            },
+          }),
+        ],
+        operationName: 'listEvents',
+        context: recursiveContext,
+      }),
+    ).toEqual({
+      statements: [
+        'if (encodedParams.filter != null) {',
+        '  encodedParams.filter = { ...encodedParams.filter };',
+        '  if (encodedParams.filter.birthday != null) {',
+        "    encodedParams.filter.birthday = typeof encodedParams.filter.birthday === 'string' ? formatDate(encodedParams.filter.birthday) : encodedParams.filter.birthday;",
+        '  }',
+        '}',
+      ],
+      warnings: [],
+    });
   });
 });
 
