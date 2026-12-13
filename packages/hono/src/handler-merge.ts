@@ -1745,11 +1745,14 @@ const reconcileValidators = (
   }
 };
 
-/** Position to insert new validators: the line start of the trailing handler. */
+/** Position to insert new validators before the trailing handler. */
 const validatorInsertPos = (source: string, wrapper: ParsedHandler): number => {
-  // The handler is the LAST function argument; earlier function args may be
-  // inline middleware, so search from the end.
-  const handler = findHandlerFunction(wrapper.args);
+  // A named trailing handler takes precedence over earlier inline middleware.
+  const terminal = wrapper.args.at(-1);
+  const handler =
+    terminal?.type === 'Identifier' || terminal?.type === 'MemberExpression'
+      ? terminal
+      : findHandlerFunction(wrapper.args);
   if (handler) {
     // Insert at the handler's line start when it's on its own line; otherwise
     // (single-line `createHandlers(async (c) => {})`) insert right before it so
