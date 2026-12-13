@@ -89,6 +89,70 @@ describe('generateHandlerFile strategies', () => {
     );
   });
 
+  it.each([
+    ['4.13.26', 'factory.createHandlers('],
+    ['5.0.2', '['],
+  ])('generates handler wrappers for Hono %s', async (version, initializer) => {
+    const context = createTestContextSpec({
+      spec: {
+        paths: {
+          '/': {
+            get: {
+              operationId: 'listPets',
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+        },
+      },
+      output: {
+        client: OutputClient.HONO,
+        target: path.join(dir, 'endpoints.ts'),
+        packageJson: { resolvedVersions: { hono: version } },
+      },
+    });
+    const files = await generateExtraFiles(
+      { listPets: verb('listPets') },
+      context.output,
+      context,
+    );
+    const handler = files.find((file) =>
+      file.path.endsWith('.handlers.ts'),
+    )?.content;
+
+    expect(handler).toContain(`export const listPetsHandlers = ${initializer}`);
+    if (version.startsWith('5.')) {
+      expect(handler).toContain('] as const;');
+      expect(handler).not.toContain('createFactory');
+      expect(handler).not.toContain('createHandlers');
+    }
+  });
+
+  it('preserves a Hono 5 handler body when regenerating the tuple', async () => {
+    const file =
+      await writeHandler(`import type { ListPetsContext } from './endpoints.context';
+export const listPetsHandlers = [
+  authenticate(),
+  async (c: ListPetsContext) => c.json({ marker: 'BODY_MARKER' }),
+] as const;
+`);
+    const full = await generateHandlerFile({
+      ...args(file, 'full'),
+      useHandlerTuple: true,
+    });
+    const smart = await generateHandlerFile({
+      ...args(file, 'smart'),
+      verbs: [verb('listPets'), verb('createPet')],
+      useHandlerTuple: true,
+    });
+
+    expect(full).toContain('export const listPetsHandlers = [');
+    expect(full).toContain("return c.json({ marker: 'BODY_MARKER' });");
+    expect(smart).toContain('authenticate(),');
+    expect(smart).toContain('BODY_MARKER');
+    expect(smart).toContain('export const createPetHandlers = [');
+    expect(smart).not.toContain('createFactory');
+  });
+
   it('skip: returns an existing file byte-for-byte', async () => {
     const file = await writeHandler();
     const result = await generateHandlerFile(args(file, 'skip'));

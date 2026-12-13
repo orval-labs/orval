@@ -67,7 +67,7 @@ export interface DesiredHandler {
   strategy?: HonoHandlerStrategy;
   /** Context type identifier emitted when rebuilding this handler under `'full'`. */
   contextTypeName?: string;
-  /** Rebuilds `factory.createHandlers(...)` under `'full'` in a mixed file. */
+  /** Rebuilds the handler wrapper under `'full'` in a mixed file. */
   renderFullCall?: (options: FullCallRenderOptions) => string;
 }
 
@@ -147,9 +147,9 @@ const stringValue = (node: Node | undefined): string | undefined => {
 
 /** The handler is the LAST function argument; earlier ones may be middleware. */
 const findHandlerFunction = (
-  call: CallExpression,
+  args: readonly Node[],
 ): ArrowFunctionExpression | FunctionNode | undefined =>
-  call.arguments.findLast(
+  args.findLast(
     (arg): arg is ArrowFunctionExpression | FunctionNode =>
       arg.type === 'ArrowFunctionExpression' ||
       arg.type === 'FunctionExpression',
@@ -183,10 +183,10 @@ const isValidatorCall = (node: Node, zValidatorName: string): boolean => {
 };
 
 const classifyTerminalHandler = (
-  call: CallExpression,
+  args: readonly Node[],
   zValidatorName: string,
 ): TerminalHandler | undefined => {
-  const lastArg = call.arguments.at(-1);
+  const lastArg = args.at(-1);
   if (
     !lastArg ||
     lastArg.type === 'SpreadElement' ||
@@ -485,7 +485,11 @@ const renamableIdentifiers = (
 
 interface ParsedHandler {
   name: string;
-  call: CallExpression;
+  args: readonly Node[];
+  start: number;
+  end: number;
+  argumentEnd: number;
+  callee?: Expression;
 }
 
 const findHandlers = (program: Program): ParsedHandler[] => {
@@ -502,7 +506,26 @@ const findHandlers = (program: Program): ParsedHandler[] => {
       if (declaration.id.type !== 'Identifier') continue;
       const name = declaration.id.name;
       if (!name.endsWith('Handlers')) continue;
-      const call = declaration.init ? asCall(declaration.init) : undefined;
+      const init = declaration.init;
+      if (!init) continue;
+      const array = unwrapTransparent(init);
+      if (
+        array?.type === 'ArrayExpression' &&
+        init.type === 'TSAsExpression' &&
+        init.typeAnnotation.type === 'TSTypeReference' &&
+        init.typeAnnotation.typeName.type === 'Identifier' &&
+        init.typeAnnotation.typeName.name === 'const'
+      ) {
+        handlers.push({
+          name,
+          args: array.elements.filter((element) => element !== null),
+          start: init.start,
+          end: init.end,
+          argumentEnd: array.end,
+        });
+        continue;
+      }
+      const call = asCall(init);
       const callee = call ? unwrapChain(call.callee) : undefined;
       if (
         call &&
@@ -511,7 +534,14 @@ const findHandlers = (program: Program): ParsedHandler[] => {
         callee.property.type === 'Identifier' &&
         callee.property.name === 'createHandlers'
       ) {
-        handlers.push({ name, call });
+        handlers.push({
+          name,
+          args: call.arguments,
+          start: call.start,
+          end: call.end,
+          argumentEnd: call.end,
+          callee: call.callee,
+        });
       }
     }
   }
@@ -581,13 +611,10 @@ const resolveFactoryBinding = (
   declaration?: string;
   needsCreateFactoryImport: boolean;
 } => {
-  const existingHandler = handlers.at(0);
-  if (existingHandler) {
+  const existingCallee = handlers.find((handler) => handler.callee)?.callee;
+  if (existingCallee) {
     return {
-      callee: source.slice(
-        existingHandler.call.callee.start,
-        existingHandler.call.callee.end,
-      ),
+      callee: source.slice(existingCallee.start, existingCallee.end),
       needsCreateFactoryImport: false,
     };
   }
@@ -743,6 +770,7 @@ export const reconcileHandlerFile = async (
      * for JSON request bodies (`false` for `@hono/zod-validator`).
      */
     supportsOptionalJsonValidator?: boolean;
+    useHandlerTuple?: boolean;
   },
 ): Promise<string> => {
   const parsed = parse(source);
@@ -922,26 +950,25 @@ export const reconcileHandlerFile = async (
     if (!parsed) continue;
 
     if (handlerStrategy === 'full' && desiredHandler.renderFullCall) {
-      const terminal = classifyTerminalHandler(parsed.call, zValidatorName);
+      const terminal = classifyTerminalHandler(parsed.args, zValidatorName);
       if (!terminal) continue;
-      const calleeText = source.slice(
-        parsed.call.callee.start,
-        parsed.call.callee.end,
-      );
+      const calleeText = parsed.callee
+        ? source.slice(parsed.callee.start, parsed.callee.end)
+        : '';
 
       pendingFullReplacements.push({
-        callStart: parsed.call.start,
-        callEnd: parsed.call.end,
+        callStart: parsed.start,
+        callEnd: parsed.end,
         calleeText,
         terminal,
         renderFullCall: desiredHandler.renderFullCall,
       });
-      replacedCallRanges.push([parsed.call.start, parsed.call.end]);
+      replacedCallRanges.push([parsed.start, parsed.end]);
       const preserveRange =
         terminal.kind === 'plain-fn' ? terminal.preserveRange : terminal.range;
       removedRanges.push(
-        [parsed.call.start, preserveRange[0]],
-        [preserveRange[1], parsed.call.end],
+        [parsed.start, preserveRange[0]],
+        [preserveRange[1], parsed.end],
       );
       for (const validator of desiredHandler.validators) {
         requiredSchemas.add(validator.schema);
@@ -955,7 +982,7 @@ export const reconcileHandlerFile = async (
     reconcileValidators(
       source,
       code,
-      parsed.call,
+      parsed,
       desiredHandler.validators,
       edits,
       zValidatorName,
@@ -970,14 +997,16 @@ export const reconcileHandlerFile = async (
   // zod import; applied file-wide below so every reference is migrated.
   const schemaRenames = new Map<string, string>();
 
-  const factoryBinding = resolveFactoryBinding(
-    source,
-    program,
-    importDeclarations,
-    desired.imports.factory.module,
-    handlers,
-    existingNames,
-  );
+  const factoryBinding = desired.useHandlerTuple
+    ? { callee: '', needsCreateFactoryImport: false, declaration: undefined }
+    : resolveFactoryBinding(
+        source,
+        program,
+        importDeclarations,
+        desired.imports.factory.module,
+        handlers,
+        existingNames,
+      );
   const toAppend = desired.handlers
     .filter((handler) => !existingNames.has(handler.handlerName))
     .map((handler) => ({
@@ -1040,11 +1069,15 @@ export const reconcileHandlerFile = async (
   );
 
   const factoryModule = desired.imports.factory.module;
+  const existingFactoryImport =
+    byModule(factoryModule) ?? plainExact(['createFactory']);
   const needsFactoryDeclaration =
     toAppend.length > 0 && factoryBinding.declaration !== undefined;
   reconcileImport(
-    byModule(factoryModule) ?? plainExact(['createFactory']),
-    desired.imports.factory.names,
+    existingFactoryImport,
+    !desired.useHandlerTuple || existingFactoryImport
+      ? desired.imports.factory.names
+      : [],
     factoryModule,
     (name) => name === 'createFactory',
     needsFactoryDeclaration && factoryBinding.needsCreateFactoryImport
@@ -1646,7 +1679,7 @@ const renderValidatorCall = (
 const reconcileValidators = (
   source: string,
   code: string,
-  call: CallExpression,
+  handler: ParsedHandler,
   desiredValidators: DesiredValidator[],
   edits: Edit[],
   zValidatorName: string,
@@ -1657,7 +1690,7 @@ const reconcileValidators = (
 ) => {
   const existing: { target: string; arg: Node; call: CallExpression }[] = [];
 
-  for (const arg of call.arguments) {
+  for (const arg of handler.args) {
     const validator = asCall(arg);
     if (
       validator?.callee.type === 'Identifier' &&
@@ -1701,7 +1734,7 @@ const reconcileValidators = (
     (validator) => !existingByTarget.has(validator.target),
   );
   if (missing.length > 0) {
-    const insertPos = validatorInsertPos(source, call);
+    const insertPos = validatorInsertPos(source, handler);
     const text = missing
       .map((validator) => {
         requiredSchemas.add(validator.schema);
@@ -1712,11 +1745,14 @@ const reconcileValidators = (
   }
 };
 
-/** Position to insert new validators: the line start of the trailing handler. */
-const validatorInsertPos = (source: string, call: CallExpression): number => {
-  // The handler is the LAST function argument; earlier function args may be
-  // inline middleware, so search from the end.
-  const handler = findHandlerFunction(call);
+/** Position to insert new validators before the trailing handler. */
+const validatorInsertPos = (source: string, wrapper: ParsedHandler): number => {
+  // A named trailing handler takes precedence over earlier inline middleware.
+  const terminal = wrapper.args.at(-1);
+  const handler =
+    terminal?.type === 'Identifier' || terminal?.type === 'MemberExpression'
+      ? terminal
+      : findHandlerFunction(wrapper.args);
   if (handler) {
     // Insert at the handler's line start when it's on its own line; otherwise
     // (single-line `createHandlers(async (c) => {})`) insert right before it so
@@ -1724,8 +1760,8 @@ const validatorInsertPos = (source: string, call: CallExpression): number => {
     const start = handler.start;
     return startsLine(source, start) ? lineStart(source, start) : start;
   }
-  // No trailing handler found — insert just before the closing paren.
-  return call.end - 1;
+  // No trailing handler found — insert just before the closing delimiter.
+  return wrapper.argumentEnd - 1;
 };
 
 const removeArgumentEdit = (source: string, arg: Node): Edit => {
@@ -1767,8 +1803,8 @@ export const extractHandlerEntries = async (
   if (!program) return undefined;
 
   const entries = new Map<string, ExtractedHandlerBody>();
-  for (const { name, call } of findHandlers(program)) {
-    const terminal = classifyTerminalHandler(call, 'zValidator');
+  for (const { name, args } of findHandlers(program)) {
+    const terminal = classifyTerminalHandler(args, 'zValidator');
     if (!terminal) continue;
     if (terminal.kind === 'plain-fn') {
       const raw = source.slice(terminal.bodyRange[0], terminal.bodyRange[1]);

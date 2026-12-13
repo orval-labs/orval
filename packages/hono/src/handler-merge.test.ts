@@ -10,6 +10,45 @@ import {
 const factoryImport = { names: ['createFactory'], module: 'hono/factory' };
 
 describe('reconcileHandlerFile', () => {
+  it.each([
+    { middleware: '', terminal: 'handlePets' },
+    { middleware: 'async (c, next) => next(), ', terminal: 'pets.list' },
+  ])(
+    'inserts tuple validators before $terminal',
+    async ({ middleware, terminal }) => {
+      const source = `export const listPetsHandlers = [${middleware}${terminal}] as const;\n`;
+      const desired = {
+        imports: {
+          factory: factoryImport,
+          validator: {
+            names: ['zValidator'],
+            module: '../endpoints.validator',
+          },
+          context: {
+            names: ['ListPetsContext'],
+            module: '../endpoints.context',
+          },
+          zod: { names: ['ListPetsQuery'], module: '../endpoints.zod' },
+        },
+        handlers: [
+          {
+            handlerName: 'listPetsHandlers',
+            validators: [{ target: 'query', schema: 'ListPetsQuery' }],
+            stub: '',
+          },
+        ] satisfies DesiredHandler[],
+        useHandlerTuple: true,
+      };
+
+      const updated = await reconcileHandlerFile(source, desired);
+
+      expect(updated).toContain(
+        `[${middleware}  zValidator('query', ListPetsQuery),\n${terminal}] as const`,
+      );
+      expect(await reconcileHandlerFile(updated, desired)).toBe(updated);
+    },
+  );
+
   it('renames the zod import and validator schema while preserving all user code', async () => {
     const source = `/* eslint-disable */
 import { getDBClient } from '@altissia/database';
