@@ -379,6 +379,12 @@ interface BuildParams {
    * early return), so a leaf there needs no check of its own.
    */
   nullGuarded?: boolean;
+  /**
+   * Accessors already converted by a plain-string `formatType` `decode`/`encode`
+   * along the current execution path, so overlapping `allOf` / union branches
+   * do not apply a string-to-string transform twice to the same accessor.
+   */
+  seenStringLeaves?: Set<string>;
 }
 
 /**
@@ -620,6 +626,7 @@ const buildStatements = ({
   inlineRef,
   castConverterResult,
   nullGuarded,
+  seenStringLeaves = new Set(),
 }: BuildParams): BuildResult => {
   const { schema, ref } = normalizeSchema(schemaOrRef, context);
   const { recursion } = mode;
@@ -672,6 +679,7 @@ const buildStatements = ({
       typePath,
       castConverterResult,
       nullGuarded,
+      seenStringLeaves,
     });
   } finally {
     if (ref) visitedRefs.delete(ref);
@@ -691,6 +699,7 @@ const buildResolvedStatements = ({
   typePath,
   castConverterResult,
   nullGuarded = false,
+  seenStringLeaves,
 }: {
   schema: OpenApiSchemaObject;
   ref?: string;
@@ -704,6 +713,7 @@ const buildResolvedStatements = ({
   typePath?: string;
   castConverterResult?: boolean;
   nullGuarded?: boolean;
+  seenStringLeaves: Set<string>;
 }): BuildResult => {
   if (isBooleanJsonSchema(schema)) return emptyResult();
 
@@ -724,18 +734,39 @@ const buildResolvedStatements = ({
     : mapValueSchema(schema, context);
 
   if (mode.isLeaf(schema, context)) {
-    result = {
-      statements: [
-        mode.leafStatement(
-          accessor,
-          writeAccessor ?? accessor,
-          schema,
-          context,
-          nullGuarded,
-        ),
-      ],
-      cyclicRefs: new Set(),
-    };
+    const formatType = getModelFormatType(schema, context);
+    if (isPlainStringFormatType(formatType)) {
+      if (seenStringLeaves.has(accessor)) {
+        result = emptyResult();
+      } else {
+        seenStringLeaves.add(accessor);
+        result = {
+          statements: [
+            mode.leafStatement(
+              accessor,
+              writeAccessor ?? accessor,
+              schema,
+              context,
+              nullGuarded,
+            ),
+          ],
+          cyclicRefs: new Set(),
+        };
+      }
+    } else {
+      result = {
+        statements: [
+          mode.leafStatement(
+            accessor,
+            writeAccessor ?? accessor,
+            schema,
+            context,
+            nullGuarded,
+          ),
+        ],
+        cyclicRefs: new Set(),
+      };
+    }
   } else if (
     isArrayShaped(schema, context) &&
     ((mode.dropArrayObjectConflict && needsObjectCopy(schema, context)) ||
@@ -782,8 +813,23 @@ const buildResolvedStatements = ({
         typePath: shared ? undefined : typePath,
         castConverterResult: castConverterResult || shared,
         nullGuarded,
+        seenStringLeaves,
       }),
     );
+
+    const propertiesResult = schema.properties
+      ? buildPropertiesStatements({
+          properties: schema.properties,
+          required: schema.required,
+          accessor,
+          context,
+          visitedRefs,
+          depth,
+          mode,
+          typePath,
+          seenStringLeaves,
+        })
+      : emptyResult();
 
     const unionResult = buildUnionStatements({
       schema,
@@ -792,6 +838,7 @@ const buildResolvedStatements = ({
       visitedRefs,
       depth,
       mode,
+      seenStringLeaves,
     });
 
     const itemsResult = schema.items
@@ -817,19 +864,6 @@ const buildResolvedStatements = ({
           depth,
           mode,
           typePath: typePath && `NonNullable<${typePath}>[string]`,
-        })
-      : emptyResult();
-
-    const propertiesResult = schema.properties
-      ? buildPropertiesStatements({
-          properties: schema.properties,
-          required: schema.required,
-          accessor,
-          context,
-          visitedRefs,
-          depth,
-          mode,
-          typePath,
         })
       : emptyResult();
 
@@ -1254,6 +1288,7 @@ const buildPropertiesStatements = ({
   mode,
   presenceGuarded,
   typePath,
+  seenStringLeaves,
 }: {
   properties: Record<string, SchemaOrRef>;
   required: string[] | undefined;
@@ -1270,6 +1305,7 @@ const buildPropertiesStatements = ({
   presenceGuarded?: boolean;
   /** The type of the object, see `BuildParams.typePath`. */
   typePath?: string;
+  seenStringLeaves: Set<string>;
 }): BuildResult => {
   // An object level has a named type.
   const context = getNamedValueContext(valueContext);
@@ -1310,6 +1346,7 @@ const buildPropertiesStatements = ({
             ? `NonNullable<${typePath}>[${JSON.stringify(key)}]`
             : undefined,
         nullGuarded: needsGuard,
+        seenStringLeaves,
       });
       if (inner.statements.length === 0) return inner;
 
@@ -1345,6 +1382,7 @@ const buildMappedUnionStatements = ({
   visitedRefs,
   depth,
   mode,
+  seenStringLeaves,
 }: {
   schema: OpenApiSchemaObject;
   accessor: string;
@@ -1352,6 +1390,7 @@ const buildMappedUnionStatements = ({
   visitedRefs: Set<string>;
   depth: number;
   mode: DateTransformMode;
+  seenStringLeaves: Set<string>;
 }): BuildResult => {
   if (isBooleanJsonSchema(schema)) return emptyResult();
 
@@ -1393,6 +1432,7 @@ const buildMappedUnionStatements = ({
             // carries the tag. A bare map must not iterate over that tag.
             mapSuppressed: true,
             inlineRef: true,
+            seenStringLeaves: new Set(seenStringLeaves),
           }),
         ];
       } catch {
@@ -1420,6 +1460,7 @@ const buildMappedUnionStatements = ({
       visitedRefs,
       depth: variantDepth,
       mode,
+      seenStringLeaves: new Set(seenStringLeaves),
     };
     fallback =
       fallbackVariants.length === 1
@@ -1763,6 +1804,7 @@ const buildUndiscriminatedUnionStatements = ({
   visitedRefs,
   depth,
   mode,
+  seenStringLeaves,
 }: {
   schema: OpenApiNonBooleanSchemaObject;
   accessor: string;
@@ -1770,6 +1812,7 @@ const buildUndiscriminatedUnionStatements = ({
   visitedRefs: Set<string>;
   depth: number;
   mode: DateTransformMode;
+  seenStringLeaves: Set<string>;
 }): BuildResult => {
   const variants = schema.oneOf ?? schema.anyOf;
   if (!variants || variants.length === 0) return emptyResult();
@@ -1832,6 +1875,7 @@ const buildUndiscriminatedUnionStatements = ({
             depth,
             mode,
             presenceGuarded: true,
+            seenStringLeaves: new Set(seenStringLeaves),
           }),
         );
       }
@@ -2005,6 +2049,7 @@ const buildUnionStatements = (params: {
   visitedRefs: Set<string>;
   depth: number;
   mode: DateTransformMode;
+  seenStringLeaves: Set<string>;
 }): BuildResult =>
   params.schema.discriminator?.propertyName &&
   getWritableDiscriminatorMapping(params.schema.discriminator)

@@ -976,6 +976,14 @@ function getSchemaFormDataAndUrlEncoded({
       : `${form}${append}`;
   }
 
+  const { schema: resolvedRoot } = resolveSchemaRef(schema, valueContext);
+  if (isPlainStringFormatType(getModelFormatType(resolvedRoot, valueContext))) {
+    const append = `${variableName}.append('data', ${propName})\n`;
+    return isRequestBodyOptional || isSchemaNullable(schema)
+      ? `${form}if(${propName} !== undefined && ${propName} !== null) {\n ${append} }\n`
+      : `${form}${append}`;
+  }
+
   if (usesFormValueHelper(context) && getDateFormat(schema, context)) {
     return withFormValueHelper(
       `${form}${variableName}.append('data', ${formValue(propName, schema, context)})\n`,

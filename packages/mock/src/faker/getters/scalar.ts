@@ -288,7 +288,15 @@ export function getMockScalar({
       modelFormatType.decode)
       ? modelFormatType
       : undefined;
-  if (item.format && Object.hasOwn(ALL_FORMAT, item.format)) {
+  const isPlainBinaryString =
+    item.format === 'binary' &&
+    isPlainStringFormatType(modelFormatType) &&
+    !modelFormatType?.mock;
+  if (
+    item.format &&
+    Object.hasOwn(ALL_FORMAT, item.format) &&
+    !isPlainBinaryString
+  ) {
     let value = ALL_FORMAT[item.format];
     const mockImports: GeneratorImport[] = [];
 

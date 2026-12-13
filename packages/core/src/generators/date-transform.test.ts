@@ -7368,6 +7368,78 @@ describe('formatType values', () => {
     expect(deserialize({ ...dateSchema, const: '2026-01-01' }, both)).toBe('');
     expect(serialize({ ...dateSchema, const: '2026-01-01' }, both)).toBe('');
   });
+
+  it('applies plain string encode and decode only once when overlapping allOf branches declare the same property', () => {
+    const dateSchema: OpenApiSchemaObject = { type: 'string', format: 'date' };
+    const both = contextWith({
+      date: {
+        type: 'string',
+        decode: 'normalizeDate',
+        encode: 'encodeDay',
+      },
+    });
+    const overlappingAllOf: OpenApiSchemaObject = {
+      allOf: [
+        {
+          type: 'object',
+          required: ['birthday'],
+          properties: { birthday: dateSchema },
+        },
+        {
+          type: 'object',
+          required: ['birthday', 'anniversary'],
+          properties: { birthday: dateSchema, anniversary: dateSchema },
+        },
+      ],
+      properties: { birthday: dateSchema },
+    };
+
+    const encoded = serialize(overlappingAllOf, both);
+    expect(encoded.match(/encodeDay\(copy\.birthday\)/g)).toHaveLength(1);
+    expect(encoded.match(/encodeDay\(copy\.anniversary\)/g)).toHaveLength(1);
+
+    const decoded = deserialize(overlappingAllOf, both);
+    expect(decoded.match(/normalizeDate\(data\.birthday\)/g)).toHaveLength(1);
+    expect(decoded.match(/normalizeDate\(data\.anniversary\)/g)).toHaveLength(
+      1,
+    );
+
+    const queryEncoding = getQueryParamsFormatTypeEncoding({
+      parameters: [
+        {
+          parameter: {
+            name: 'filter',
+            in: 'query' as const,
+            schema: overlappingAllOf,
+          },
+          imports: [],
+        },
+      ],
+      operationName: 'listItems',
+      context: both,
+    });
+    const queryCode = queryEncoding?.statements.join('\n') ?? '';
+    expect(
+      queryCode.match(/encodeDay\(encodedParams\.filter\.birthday\)/g),
+    ).toHaveLength(1);
+    expect(
+      queryCode.match(/encodeDay\(encodedParams\.filter\.anniversary\)/g),
+    ).toHaveLength(1);
+
+    // Distinct array loops at the same depth must still both encode their items
+    const siblingArrays = serialize(
+      {
+        type: 'object',
+        required: ['first', 'second'],
+        properties: {
+          first: { type: 'array', items: dateSchema },
+          second: { type: 'array', items: dateSchema },
+        },
+      },
+      both,
+    );
+    expect(siblingArrays.match(/encodeDay\(value0\)/g)).toHaveLength(2);
+  });
 });
 
 describe('query parameter formatType values', () => {

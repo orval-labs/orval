@@ -2238,6 +2238,29 @@ describe('getMockScalar (formatType)', () => {
       }),
     });
     expect(customMock.value).toBe("'2026-01-01'");
+
+    const binaryItem = {
+      type: 'string',
+      format: 'binary',
+      name: 'payload',
+    } as MockSchemaObject;
+    const plainBinary = getScalar({
+      ...baseArg,
+      item: binaryItem,
+      context: scalarContext({
+        formatType: { binary: { type: 'string' } },
+      }),
+    });
+    expect(plainBinary.value).toBe('faker.string.alpha()');
+
+    const decodedBinary = getScalar({
+      ...baseArg,
+      item: binaryItem,
+      context: scalarContext({
+        formatType: { binary: { type: 'string', decode: 'toHex' } },
+      }),
+    });
+    expect(decodedBinary.value).toBe('toHex(faker.string.alpha())');
   });
 
   it('fails without mock or decode', () => {
