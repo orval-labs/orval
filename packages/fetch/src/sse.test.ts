@@ -585,14 +585,13 @@ void run;`;
       ],
     });
     const moduleSource = assembleInlineModule(collidingVerb, context, false);
-    const helperName =
-      /const (createEventStream\d+) = Object.assign\(<T>\(/.exec(
-        moduleSource,
-      )?.[1];
+    const helperName = /const (createEventStream\d+) = \(\(failedAttempts/.exec(
+      moduleSource,
+    )?.[1];
     expect(helperName).toBeDefined();
     expect(moduleSource).toContain(`${helperName}<GameState>(res,`);
     expect(moduleSource).not.toContain(
-      'const createEventStream = Object.assign(<T>(',
+      'const createEventStream = ((failedAttempts',
     );
 
     const consumer = `import { getGameState } from './endpoints';
@@ -4297,6 +4296,66 @@ describe('SSE retry policy: retryInitial, shouldRetry and onRetry (#4753)', () =
       ),
     ).rejects.toBe(reason);
     expect(failing).toHaveBeenCalledTimes(1);
+  });
+
+  it('connect cancels the response body when shouldRetry throws', async () => {
+    const { connect } = load();
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ cancel });
+    const thrown = new Error('give up');
+    const fetchMock = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response(body, { status: 503 }));
+    await expect(
+      connect(
+        fetchMock,
+        '/s',
+        {},
+        {
+          retryDelay: 0,
+          retryInitial: true,
+          shouldRetry: () => {
+            throw thrown;
+          },
+        },
+      ),
+    ).rejects.toBe(thrown);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps counting from the initial retries until the stream yields an event', async () => {
+    const createEventStream = load();
+    const readError = new TypeError('connection reset');
+    const failingBody = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(readError);
+      },
+    });
+    const fetchMock = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(failingBody, {
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+      )
+      .mockResolvedValueOnce(createChunkedSseResponse(['data: {"turn":1}\n\n']))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const attempts: number[] = [];
+    const options: RetryOptions = {
+      retryDelay: 0,
+      retryInitial: true,
+      onRetry: (_error, attempt) => attempts.push(attempt),
+    };
+    const res = await createEventStream.connect(fetchMock, '/s', {}, options);
+    const events = await collect(
+      createEventStream(res, fetchMock, '/s', {}, options),
+    );
+    expect(events).toEqual([{ turn: 1 }]);
+    // 503 on connect, read failure before any event, then 503 after an event.
+    expect(attempts).toEqual([1, 2, 1]);
   });
 
   describe.each(['inline', 'shared'] as const)('%s client', (style) => {

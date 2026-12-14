@@ -71,8 +71,10 @@ export const GET_HEADERS_HELPER = `  const getHeaders = (...sources: (RequestIni
 // restarts once an event arrives. An error either callback throws ends the
 // stream with that error. `connect` issues the first request; with
 // `retryInitial` it retries that request with the same policy and backoff,
-// and returns the last response once `shouldRetry` declines it.
-export const SSE_STREAM_HELPER = `  const createEventStream = Object.assign(<T>(
+// and returns the last response once `shouldRetry` declines it. The failures
+// it saw before an ok response carry over to that response's stream, so the
+// attempt count stays consecutive until the first event.
+export const SSE_STREAM_HELPER = `  const createEventStream = ((failedAttempts: WeakMap<object, number>) => Object.assign(<T>(
     initialResponse: Response,
     fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
     url: string,
@@ -148,7 +150,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = Object.assign(<T>(
       let hasServerEventIdBuffer = false;
       let res: Response | undefined = initialResponse;
       let isInitial = true;
-      let attempt = 0;
+      let attempt = failedAttempts.get(initialResponse) ?? 0;
       const shouldRetry =
         sseOptions?.shouldRetry ??
         ((response: Response) =>
@@ -565,13 +567,27 @@ export const SSE_STREAM_HELPER = `  const createEventStream = Object.assign(<T>(
           failure = err;
         }
         if (res) {
-          if (res.ok || signal?.aborted || !shouldRetry(res, attempt)) {
+          if (res.ok) {
+            if (attempt > 1) failedAttempts.set(res, attempt - 1);
             return res;
           }
+          if (signal?.aborted) return res;
+          const cancelFailed = (response: Response) => {
+            void (
+              response as { body?: { cancel?(): Promise<unknown> } | null }
+            ).body?.cancel?.().catch(() => {});
+          };
+          let retry: boolean;
+          try {
+            retry = shouldRetry(res, attempt);
+          } catch (err) {
+            cancelFailed(res);
+            throw err;
+          }
+          // A declined response is returned unread, for the caller to decode.
+          if (!retry) return res;
           failure = res;
-          void (
-            res as { body?: { cancel?(): Promise<unknown> } | null }
-          ).body?.cancel?.().catch(() => {});
+          cancelFailed(res);
         }
         sseOptions.onRetry?.(failure, attempt);
         const waited = await new Promise<boolean>((resolve) => {
@@ -593,7 +609,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = Object.assign(<T>(
         delay = Math.min(delay * 2, maxDelay);
       }
     },
-  });
+  }))(new WeakMap());
 `;
 
 /**
