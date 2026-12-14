@@ -311,25 +311,26 @@ function generateDefinition(
       ? `${addedSplitMockImplementations.join('\n\n')}\n\n`
       : '';
 
-  // Detect when the return type is a union containing void (e.g. "Resource | void"
-  // from endpoints with both 200 JSON and 204 No Content responses). In this case
-  // we need runtime branching so that void responses use `new HttpResponse(null)`
-  // instead of `HttpResponse.json()` which does not accept void/undefined.
+  // A referenced empty response keeps its alias and has no media type.
+  const noContentResponses = responses.filter(
+    (response) =>
+      response.value === 'void' ||
+      (response.isRef && response.contentType === ''),
+  );
+  const noContentTypes = new Set([
+    'void',
+    ...noContentResponses.map(({ value }) => value),
+  ]);
+  const returnTypes = returnType.split('|').map((part) => part.trim());
+  const bodyTypes = returnTypes.filter((part) => !noContentTypes.has(part));
   const isVoidUnionType =
-    returnType !== 'void' &&
-    returnType.split('|').some((part) => part.trim() === 'void');
+    bodyTypes.length > 0 && bodyTypes.length < returnTypes.length;
   // Also a raw response key, emitted unquoted in the void-union branch below.
   const noContentStatusCode = isVoidUnionType
-    ? assertSafeStatusCode(
-        responses.find((r) => r.value === 'void')?.key ?? '204',
-      )
+    ? assertSafeStatusCode(noContentResponses[0]?.key ?? '204')
     : undefined;
   const nonVoidMockReturnType = isVoidUnionType
-    ? returnType
-        .split('|')
-        .filter((part) => part.trim() !== 'void')
-        .join(' | ')
-        .trim()
+    ? bodyTypes.join(' | ')
     : returnType;
 
   const hasJsonContentType = contentTypesByPreference.some((ct) =>
@@ -428,7 +429,12 @@ function generateDefinition(
     ? (typeof overrideResponse === "function" ? await overrideResponse(${infoParam}) : overrideResponse)
     : ${getResponseMockFunctionName}()`;
 
-  const statusCode = assertSafeStatusCode(status);
+  const bodyStatus =
+    isVoidUnionType &&
+    noContentResponses.some((response) => response.key === status)
+      ? responses.find(({ value }) => !noContentTypes.has(value))?.key
+      : undefined;
+  const statusCode = assertSafeStatusCode(bodyStatus ?? status);
 
   // Determine the preferred non-JSON content type for binary responses
   const binaryContentType =
