@@ -767,7 +767,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : '';
   const optionsParam = isRequestOptions
     ? isEventStream
-      ? `options?: ${getRequestOptionsType(mutator)} & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean }`
+      ? `options?: ${getRequestOptionsType(mutator)} & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean; retryInitial?: boolean; shouldRetry?: (response: Response, attempt: number) => boolean; onRetry?: (error: unknown, attempt: number) => void }`
       : `options?: ${getRequestOptionsType(mutator)}`
     : isSignalOnlyOptions
       ? "options?: Pick<RequestInit, 'signal'>"
@@ -836,7 +836,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     // The mutator, and a hook mutator's fetcher named in its path, are
     // reserved so no SSE local shadows or calls itself in their place.
     `${args} ${getUrlFnName} ${formData?.name} ${formUrlEncoded?.name} ${fetchReviver?.name} ${dateDeserializer?.name} ${mutator?.name} ${mutator?.path}`.match(
-      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseReconnect|_sseFetchOptions|_sseFetch|_sseResponse|_sseInit|_sseStream|createEventStream)\d*\b/g,
+      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseReconnect|_sseRetryInitial|_sseShouldRetry|_sseOnRetry|_sseRetryOptions|_sseFetchOptions|_sseFetch|_sseResponse|_sseInit|_sseStream|createEventStream)\d*\b/g,
     ),
   );
   const sseUrlName = getUniqueName('_sseUrl', sseReservedNames);
@@ -846,6 +846,16 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     sseReservedNames,
   );
   const sseReconnectName = getUniqueName('_sseReconnect', sseReservedNames);
+  const sseRetryInitialName = getUniqueName(
+    '_sseRetryInitial',
+    sseReservedNames,
+  );
+  const sseShouldRetryName = getUniqueName('_sseShouldRetry', sseReservedNames);
+  const sseOnRetryName = getUniqueName('_sseOnRetry', sseReservedNames);
+  const sseRetryOptionsName = getUniqueName(
+    '_sseRetryOptions',
+    sseReservedNames,
+  );
   const sseFetchOptionsName = getUniqueName(
     '_sseFetchOptions',
     sseReservedNames,
@@ -991,7 +1001,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const requestInitName = getUniqueName('requestInit', localReservedNames);
   const sseOptionsDeclaration =
     isEventStream && isRequestOptions
-      ? `const { retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName}, ...${sseFetchOptionsName} } = options ?? {};\n  `
+      ? `const { retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName}, retryInitial: ${sseRetryInitialName}, shouldRetry: ${sseShouldRetryName}, onRetry: ${sseOnRetryName}, ...${sseFetchOptionsName} } = options ?? {};\n  const ${sseRetryOptionsName} = { retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName}, retryInitial: ${sseRetryInitialName}, shouldRetry: ${sseShouldRetryName}, onRetry: ${sseOnRetryName} };\n  `
       : '';
   const mutatorOptionsType = `NonNullable<${getRequestOptionsType(mutator)}>`;
   // Parameters erases generic schema types; infer the concrete schema at the call site.
@@ -1284,8 +1294,8 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     : '';
   const sseFetchCall = mutator ? sseFetchName : fetchFnCall;
   const sseFetchResponseImplementation = `${sseMutatorFetchDeclaration}const ${sseUrlName} = ${getUrlFnName}(${getUrlFnProperties});
-  ${sseRequestInitDecl}const res = await ${sseFetchCall}(${sseUrlName}, ${sseTransportInitName});
-  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${sseFetchCall}, ${sseUrlName}, ${sseTransportInitName}, ${isRequestOptions ? `{ retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName} }` : 'undefined'}${sseExtraArgsStr});
+  ${sseRequestInitDecl}const res = await ${isRequestOptions ? `${sseCall}.connect(${sseFetchCall}, ${sseUrlName}, ${sseTransportInitName}, ${sseRetryOptionsName})` : `${sseFetchCall}(${sseUrlName}, ${sseTransportInitName})`};
+  ${sseErrorBranch}${sseNoContentReturn}const ${sseStreamName} = ${sseCall}<${sseEventType}>(res, ${sseFetchCall}, ${sseUrlName}, ${sseTransportInitName}, ${isRequestOptions ? sseRetryOptionsName : 'undefined'}${sseExtraArgsStr});
   ${
     override.fetch.includeHttpResponseReturnType
       ? `return { status: res.status, stream: ${sseStreamName}, headers: ${responseHeadersValue('res')} } as ${fetchResponseType};`
