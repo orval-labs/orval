@@ -626,6 +626,28 @@ describe('getMockScalar (tuple minimum length)', () => {
     expect(result.value).toBe(expected);
   });
 
+  it('fills the minimum length when items is true', () => {
+    const result = getScalar({
+      item: {
+        type: 'array',
+        name: 'tuple',
+        prefixItems: [{ type: 'string', const: 'header' }],
+        items: true,
+        minItems: 3,
+      },
+      imports: [],
+      operationId: 'test',
+      tags: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+      context: scalarContext(),
+    });
+
+    expect(result.value).toBe(
+      '["header", ...Array.from({ length: 2 }, (_, i) => i)]',
+    );
+  });
+
   it('types inline enum rest values after the tuple prefix', () => {
     const result = getScalar({
       item: {
