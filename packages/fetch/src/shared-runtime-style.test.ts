@@ -795,6 +795,32 @@ describe('generateSharedRequestFunction', () => {
     expect(implementation).not.toContain('HTTPStatusCodes');
   });
 
+  it('skips the runtime serializeQuery import for a custom paramsSerializer (#4748)', () => {
+    const paramsSerializer = {
+      name: 'serializeQuery',
+      path: '../api-fetch',
+      default: false,
+      hasErrorType: false,
+      errorTypeName: '',
+      hasSecondArg: false,
+      hasThirdArg: false,
+      isHook: false,
+    };
+    const { imports, implementation } = generateSharedClient(
+      makeVerbOptions({
+        queryParams: STUB_QUERY_PARAMS,
+        props: params,
+        paramsSerializer,
+      }),
+      makeSharedOptions(),
+    );
+
+    expect(implementation).toContain(
+      'const stringifiedParams = serializeQuery(params);',
+    );
+    expect(imports.filter(({ name }) => name === 'serializeQuery')).toEqual([]);
+  });
+
   it('routes execute through the client config when a global mutator is set', () => {
     const { imports, implementation } = generateSharedClient(
       makeVerbOptions({ mutator: mutator() }),
