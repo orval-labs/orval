@@ -6,6 +6,7 @@ import {
   getFormatTypeConfig,
   getFormatTypeError,
   isDateFormatType,
+  isPlainStringFormatType,
   type OpenApiNonBooleanSchemaObject,
   type OpenApiReferenceObject,
   type OpenApiSchemaObject,
@@ -233,7 +234,17 @@ function formatLiteralValue(
 
   const format = getEffectiveScalarFormat(resolved, context);
   if (typeof example === 'string' && resolved && format) {
-    const formatType = getModelFormatType({ ...resolved, format }, context);
+    const modelFormatType = getModelFormatType(
+      { ...resolved, format },
+      context,
+    );
+    const formatType =
+      modelFormatType &&
+      (!isPlainStringFormatType(modelFormatType) ||
+        modelFormatType.decode ||
+        modelFormatType.mock)
+        ? modelFormatType
+        : undefined;
     // The example is a specific wire value: `decode` keeps it, `mock` only
     // stands in for it.
     if (formatType?.decode) {

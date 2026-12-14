@@ -46,6 +46,7 @@ import {
   getModelFormatType,
   getNamedValueContext,
   getUnnamedValueContext,
+  isPlainStringFormatType,
 } from './scalar';
 
 const getSchemaType = (s: OpenApiSchemaObject) =>
@@ -763,6 +764,8 @@ function getSchemaFormDataAndUrlEncoded({
         const variantFormatType = findModelFormatType(
           { anyOf: combinedSchemas } as OpenApiSchemaObject,
           context,
+          (config) =>
+            !isPlainStringFormatType(config) || config.encode !== undefined,
         );
         if (variantFormatType) {
           formatTypeIssues.errors.push(
@@ -968,6 +971,14 @@ function getSchemaFormDataAndUrlEncoded({
   );
   if (encode) {
     const append = `${variableName}.append('data', ${callFormatTypeFunction(encode, propName)})\n`;
+    return isRequestBodyOptional || isSchemaNullable(schema)
+      ? `${form}if(${propName} !== undefined && ${propName} !== null) {\n ${append} }\n`
+      : `${form}${append}`;
+  }
+
+  const { schema: resolvedRoot } = resolveSchemaRef(schema, valueContext);
+  if (isPlainStringFormatType(getModelFormatType(resolvedRoot, valueContext))) {
+    const append = `${variableName}.append('data', ${propName})\n`;
     return isRequestBodyOptional || isSchemaNullable(schema)
       ? `${form}if(${propName} !== undefined && ${propName} !== null) {\n ${append} }\n`
       : `${form}${append}`;
@@ -1268,6 +1279,9 @@ const getFormValueEncode = (
   const { schema: resolved } = resolveSchemaRef(schema, context);
   const formatType = getModelFormatType(resolved, context);
   if (formatType && !formatType.encode) {
+    if (isPlainStringFormatType(formatType)) {
+      return undefined;
+    }
     formatTypeIssues.warnings.push(
       getFormatTypeError(
         (resolved as OpenApiNonBooleanSchemaObject).format,
@@ -1547,7 +1561,12 @@ function resolveSchemaPropertiesToFormData({
         isUrlEncoded && fieldEncoding?.style === 'deepObject';
 
       if (isDeepObject) {
-        const nestedFormatType = findModelFormatType(valueSchema, context);
+        const nestedFormatType = findModelFormatType(
+          valueSchema,
+          context,
+          (config) =>
+            !isPlainStringFormatType(config) || config.encode !== undefined,
+        );
         if (nestedFormatType) {
           formatTypeIssues.errors.push(
             getFormatTypeError(

@@ -7959,3 +7959,153 @@ describe('generateSpec - formatType built-in Date decode and encode', () => {
     },
   );
 });
+
+describe('generateSpec - formatType plain string opt-out under useDatesTransform', () => {
+  it.each([
+    {
+      mode: 'single' as const,
+      clientFile: 'endpoints.ts',
+      modelFile: 'endpoints.ts',
+    },
+    {
+      mode: 'split' as const,
+      clientFile: 'endpoints.ts',
+      modelFile: 'endpoints.schemas.ts',
+    },
+    {
+      mode: 'tags' as const,
+      clientFile: 'items.ts',
+      modelFile: 'endpoints.schemas.ts',
+    },
+  ])(
+    'keeps date as string while converting date-time to Date without decode or warnings in $mode mode',
+    async ({ mode, clientFile, modelFile }) => {
+      const workspace = await createTempWorkspace();
+      const warn = vi.fn();
+      try {
+        const options = await normalizeOptions(
+          {
+            input: {
+              target: {
+                openapi: '3.0.3',
+                info: { title: 'Repro', version: '1.0.0' },
+                paths: {
+                  '/items/{day}': {
+                    get: {
+                      tags: ['items'],
+                      operationId: 'listItems',
+                      parameters: [
+                        {
+                          name: 'day',
+                          in: 'path',
+                          required: true,
+                          schema: {
+                            type: 'string',
+                            format: 'date',
+                            default: '2026-01-01',
+                          },
+                        },
+                        {
+                          name: 'since',
+                          in: 'query',
+                          schema: { type: 'string', format: 'date' },
+                        },
+                      ],
+                      responses: {
+                        '200': {
+                          description: 'ok',
+                          content: {
+                            'application/json': {
+                              schema: {
+                                type: 'array',
+                                items: { $ref: '#/components/schemas/Item' },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                    post: {
+                      tags: ['items'],
+                      operationId: 'createItem',
+                      parameters: [
+                        {
+                          name: 'day',
+                          in: 'path',
+                          required: true,
+                          schema: { type: 'string', format: 'date' },
+                        },
+                      ],
+                      requestBody: {
+                        required: true,
+                        content: {
+                          'application/json': {
+                            schema: { $ref: '#/components/schemas/Item' },
+                          },
+                        },
+                      },
+                      responses: {
+                        '200': {
+                          description: 'ok',
+                          content: {
+                            'application/json': {
+                              schema: { $ref: '#/components/schemas/Item' },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+                components: {
+                  schemas: {
+                    Item: {
+                      type: 'object',
+                      required: ['createdAt', 'birthday'],
+                      properties: {
+                        createdAt: { type: 'string', format: 'date-time' },
+                        birthday: { type: 'string', format: 'date' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            output: {
+              target: './endpoints.ts',
+              mode,
+              client: 'fetch',
+              override: {
+                useDatesTransform: true,
+                formatType: {
+                  date: { type: 'string' },
+                },
+              },
+            },
+          },
+          workspace,
+        );
+        await withReporter({ ...noopReporter, warn }, () =>
+          generateSpec(workspace, options),
+        );
+        const clientContent = await fs.promises.readFile(
+          path.join(workspace, clientFile),
+          'utf8',
+        );
+        const modelContent = await fs.promises.readFile(
+          path.join(workspace, modelFile),
+          'utf8',
+        );
+
+        expect(modelContent).toContain('createdAt: Date;');
+        expect(modelContent).toContain('birthday: string;');
+        expect(clientContent).toContain('new Date(');
+        expect(clientContent).not.toContain('.birthday =');
+        expect(clientContent).not.toContain('encodedParams');
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+});

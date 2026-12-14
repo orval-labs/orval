@@ -9,6 +9,7 @@ import {
   getModelFormatType,
   getScalar,
   isBinaryScalarSchema,
+  isPlainStringFormatType,
   resolveFormatType,
 } from './scalar';
 
@@ -886,6 +887,52 @@ describe('findCustomFormatType', () => {
         ctx,
       ),
     ).toBeUndefined();
+  });
+});
+
+describe('isPlainStringFormatType', () => {
+  it('matches plain string mappings without a custom type import', () => {
+    expect(isPlainStringFormatType({ type: 'string' })).toBe(true);
+    expect(
+      isPlainStringFormatType({ type: 'string', decode: 'normalizeDate' }),
+    ).toBe(true);
+    expect(
+      isPlainStringFormatType({
+        type: 'string',
+        import: { name: 'string', importPath: './types' },
+      }),
+    ).toBe(false);
+    expect(isPlainStringFormatType({ type: 'Date' })).toBe(false);
+    expect(isPlainStringFormatType(undefined)).toBe(false);
+  });
+
+  it('opts date out of useDates in getScalar while keeping union typing consistent', () => {
+    const ctxWithPlainString = createTestContextSpec({
+      override: {
+        useDates: true,
+        formatType: {
+          date: { type: 'string' },
+        },
+      },
+    });
+    expect(
+      getScalar({
+        item: { type: 'string', format: 'date' },
+        context: ctxWithPlainString,
+      }).value,
+    ).toBe('string');
+    expect(
+      getScalar({
+        item: { type: 'string', format: 'date-time' },
+        context: ctxWithPlainString,
+      }).value,
+    ).toBe('Date');
+    expect(
+      getScalar({
+        item: { type: ['string', 'number'], format: 'date' },
+        context: ctxWithPlainString,
+      }).value,
+    ).toBe('string | number');
   });
 });
 

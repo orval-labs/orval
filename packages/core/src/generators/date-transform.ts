@@ -10,6 +10,7 @@ import {
   getRefInfo,
   getUnnamedValueContext,
   hasNarrowedPropertyNames,
+  isPlainStringFormatType,
   isSchemaParameter,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
@@ -378,6 +379,12 @@ interface BuildParams {
    * early return), so a leaf there needs no check of its own.
    */
   nullGuarded?: boolean;
+  /**
+   * Accessors already converted by a plain-string `formatType` `decode`/`encode`
+   * along the current execution path, so overlapping `allOf` / union branches
+   * do not apply a string-to-string transform twice to the same accessor.
+   */
+  seenStringLeaves?: Set<string>;
 }
 
 /**
@@ -619,6 +626,7 @@ const buildStatements = ({
   inlineRef,
   castConverterResult,
   nullGuarded,
+  seenStringLeaves = new Set(),
 }: BuildParams): BuildResult => {
   const { schema, ref } = normalizeSchema(schemaOrRef, context);
   const { recursion } = mode;
@@ -671,6 +679,7 @@ const buildStatements = ({
       typePath,
       castConverterResult,
       nullGuarded,
+      seenStringLeaves,
     });
   } finally {
     if (ref) visitedRefs.delete(ref);
@@ -690,6 +699,7 @@ const buildResolvedStatements = ({
   typePath,
   castConverterResult,
   nullGuarded = false,
+  seenStringLeaves,
 }: {
   schema: OpenApiSchemaObject;
   ref?: string;
@@ -703,8 +713,13 @@ const buildResolvedStatements = ({
   typePath?: string;
   castConverterResult?: boolean;
   nullGuarded?: boolean;
+  seenStringLeaves: Set<string>;
 }): BuildResult => {
   if (isBooleanJsonSchema(schema)) return emptyResult();
+
+  const scopedSeenStringLeaves = ref
+    ? new Set(seenStringLeaves)
+    : seenStringLeaves;
 
   let result: BuildResult;
   // An ancestor allOf branch declaring `properties` makes a map loop unsafe
@@ -723,18 +738,39 @@ const buildResolvedStatements = ({
     : mapValueSchema(schema, context);
 
   if (mode.isLeaf(schema, context)) {
-    result = {
-      statements: [
-        mode.leafStatement(
-          accessor,
-          writeAccessor ?? accessor,
-          schema,
-          context,
-          nullGuarded,
-        ),
-      ],
-      cyclicRefs: new Set(),
-    };
+    const formatType = getModelFormatType(schema, context);
+    if (isPlainStringFormatType(formatType)) {
+      if (scopedSeenStringLeaves.has(accessor)) {
+        result = emptyResult();
+      } else {
+        scopedSeenStringLeaves.add(accessor);
+        result = {
+          statements: [
+            mode.leafStatement(
+              accessor,
+              writeAccessor ?? accessor,
+              schema,
+              context,
+              nullGuarded,
+            ),
+          ],
+          cyclicRefs: new Set(),
+        };
+      }
+    } else {
+      result = {
+        statements: [
+          mode.leafStatement(
+            accessor,
+            writeAccessor ?? accessor,
+            schema,
+            context,
+            nullGuarded,
+          ),
+        ],
+        cyclicRefs: new Set(),
+      };
+    }
   } else if (
     isArrayShaped(schema, context) &&
     ((mode.dropArrayObjectConflict && needsObjectCopy(schema, context)) ||
@@ -781,8 +817,23 @@ const buildResolvedStatements = ({
         typePath: shared ? undefined : typePath,
         castConverterResult: castConverterResult || shared,
         nullGuarded,
+        seenStringLeaves: scopedSeenStringLeaves,
       }),
     );
+
+    const propertiesResult = schema.properties
+      ? buildPropertiesStatements({
+          properties: schema.properties,
+          required: schema.required,
+          accessor,
+          context,
+          visitedRefs,
+          depth,
+          mode,
+          typePath,
+          seenStringLeaves: scopedSeenStringLeaves,
+        })
+      : emptyResult();
 
     const unionResult = buildUnionStatements({
       schema,
@@ -791,6 +842,7 @@ const buildResolvedStatements = ({
       visitedRefs,
       depth,
       mode,
+      seenStringLeaves: scopedSeenStringLeaves,
     });
 
     const itemsResult = schema.items
@@ -819,19 +871,6 @@ const buildResolvedStatements = ({
         })
       : emptyResult();
 
-    const propertiesResult = schema.properties
-      ? buildPropertiesStatements({
-          properties: schema.properties,
-          required: schema.required,
-          accessor,
-          context,
-          visitedRefs,
-          depth,
-          mode,
-          typePath,
-        })
-      : emptyResult();
-
     result = mergeResults([
       ...allOfResults,
       unionResult,
@@ -856,6 +895,10 @@ const buildResolvedStatements = ({
       const cyclicRefs = new Set(result.cyclicRefs);
       cyclicRefs.delete(ref);
       result = { statements: [], cyclicRefs };
+    } else {
+      for (const seen of scopedSeenStringLeaves) {
+        seenStringLeaves.add(seen);
+      }
     }
   }
 
@@ -893,7 +936,14 @@ const writesToAccessorItself = (
     seenRefs.add(ref);
   }
   const schemaContext = ref ? getNamedValueContext(context) : context;
-  if (isDateSchema(schema) || getModelFormatType(schema, schemaContext)) {
+  const formatType = getModelFormatType(schema, schemaContext);
+  if (
+    isDateTypedSchema(schema, schemaContext) ||
+    (formatType !== undefined &&
+      (!isPlainStringFormatType(formatType) ||
+        formatType.decode !== undefined ||
+        formatType.encode !== undefined))
+  ) {
     return true;
   }
   return (schema.allOf ?? []).some((branch: SchemaOrRef) =>
@@ -1177,9 +1227,14 @@ const buildInPlaceMapStatements = ({
 };
 
 const responseMode: DateTransformMode = {
-  isLeaf: (schema, context) =>
-    isDateTypedSchema(schema, context) ||
-    getModelFormatType(schema, context) !== undefined,
+  isLeaf: (schema, context) => {
+    if (isDateTypedSchema(schema, context)) return true;
+    const formatType = getModelFormatType(schema, context);
+    return (
+      formatType !== undefined &&
+      (!isPlainStringFormatType(formatType) || formatType.decode !== undefined)
+    );
+  },
   // Only a string is converted. Anything else is left as it is: a value
   // converted already (an accessor reached twice, see
   // `serializeLeafStatement`), and a `null` or number the schema doesn't
@@ -1199,6 +1254,9 @@ const responseMode: DateTransformMode = {
         formatType,
         '`useDatesTransform` needs `decode`',
       );
+    }
+    if (isPlainStringFormatType(formatType)) {
+      return `${write} = typeof ${read} === 'string' ? ${callFormatTypeFunction(formatType.decode, read)} : ${read};`;
     }
     // The value is typed as the mapped type already, hence the cast.
     return `${write} = typeof ${read} === 'string' ? ${callFormatTypeFunction(formatType.decode, `${read} as unknown as string`)} : ${read};`;
@@ -1238,6 +1296,7 @@ const buildPropertiesStatements = ({
   mode,
   presenceGuarded,
   typePath,
+  seenStringLeaves,
 }: {
   properties: Record<string, SchemaOrRef>;
   required: string[] | undefined;
@@ -1254,6 +1313,7 @@ const buildPropertiesStatements = ({
   presenceGuarded?: boolean;
   /** The type of the object, see `BuildParams.typePath`. */
   typePath?: string;
+  seenStringLeaves: Set<string>;
 }): BuildResult => {
   // An object level has a named type.
   const context = getNamedValueContext(valueContext);
@@ -1294,6 +1354,7 @@ const buildPropertiesStatements = ({
             ? `NonNullable<${typePath}>[${JSON.stringify(key)}]`
             : undefined,
         nullGuarded: needsGuard,
+        seenStringLeaves,
       });
       if (inner.statements.length === 0) return inner;
 
@@ -1329,6 +1390,7 @@ const buildMappedUnionStatements = ({
   visitedRefs,
   depth,
   mode,
+  seenStringLeaves,
 }: {
   schema: OpenApiSchemaObject;
   accessor: string;
@@ -1336,6 +1398,7 @@ const buildMappedUnionStatements = ({
   visitedRefs: Set<string>;
   depth: number;
   mode: DateTransformMode;
+  seenStringLeaves: Set<string>;
 }): BuildResult => {
   if (isBooleanJsonSchema(schema)) return emptyResult();
 
@@ -1377,6 +1440,7 @@ const buildMappedUnionStatements = ({
             // carries the tag. A bare map must not iterate over that tag.
             mapSuppressed: true,
             inlineRef: true,
+            seenStringLeaves: new Set(seenStringLeaves),
           }),
         ];
       } catch {
@@ -1404,6 +1468,7 @@ const buildMappedUnionStatements = ({
       visitedRefs,
       depth: variantDepth,
       mode,
+      seenStringLeaves: new Set(seenStringLeaves),
     };
     fallback =
       fallbackVariants.length === 1
@@ -1747,6 +1812,7 @@ const buildUndiscriminatedUnionStatements = ({
   visitedRefs,
   depth,
   mode,
+  seenStringLeaves,
 }: {
   schema: OpenApiNonBooleanSchemaObject;
   accessor: string;
@@ -1754,6 +1820,7 @@ const buildUndiscriminatedUnionStatements = ({
   visitedRefs: Set<string>;
   depth: number;
   mode: DateTransformMode;
+  seenStringLeaves: Set<string>;
 }): BuildResult => {
   const variants = schema.oneOf ?? schema.anyOf;
   if (!variants || variants.length === 0) return emptyResult();
@@ -1816,6 +1883,7 @@ const buildUndiscriminatedUnionStatements = ({
             depth,
             mode,
             presenceGuarded: true,
+            seenStringLeaves: new Set(seenStringLeaves),
           }),
         );
       }
@@ -1989,6 +2057,7 @@ const buildUnionStatements = (params: {
   visitedRefs: Set<string>;
   depth: number;
   mode: DateTransformMode;
+  seenStringLeaves: Set<string>;
 }): BuildResult =>
   params.schema.discriminator?.propertyName &&
   getWritableDiscriminatorMapping(params.schema.discriminator)
@@ -2254,6 +2323,13 @@ const encodeLeafStatement = (
 const encodeDateLeafStatement = (read: string, write: string, encode: string) =>
   `${write} = ${read} instanceof Date ? (${callFormatTypeFunction(encode, read)} as unknown as Date) : ${read};`;
 
+const encodeStringLeafStatement = (
+  read: string,
+  write: string,
+  encode: string,
+) =>
+  `${write} = typeof ${read} === 'string' ? ${callFormatTypeFunction(encode, read)} : ${read};`;
+
 /**
  * Declares `copy`, the request value the statements write into: a shallow
  * copy when they write into its properties, the value itself when they
@@ -2283,9 +2359,11 @@ const requestMode: DateTransformMode = {
   // A `formatType` value without `encode` is left to its `toJSON`. A string
   // is encoded already, see `serializeLeafStatement`.
   leafStatement: (read, write, schema, context, nullGuarded) => {
-    const modelEncode = getModelFormatType(schema, context)?.encode;
-    if (modelEncode) {
-      return encodeLeafStatement(read, write, modelEncode, nullGuarded);
+    const formatType = getModelFormatType(schema, context);
+    if (formatType?.encode) {
+      return isPlainStringFormatType(formatType)
+        ? encodeStringLeafStatement(read, write, formatType.encode)
+        : encodeLeafStatement(read, write, formatType.encode, nullGuarded);
     }
     const dateEncode = getDateFormatTypeConfig(schema, context)?.encode;
     if (dateEncode) {
@@ -2387,12 +2465,21 @@ export const getQueryParamsFormatTypeEncoding = ({
       // its type and sent.
       propertyWriteAccessor: responseMode.propertyWriteAccessor,
       skipProperty: () => false,
-      isLeaf: (schema, context) =>
-        getModelFormatType(schema, context) !== undefined ||
-        getDateFormatTypeConfig(schema, context)?.encode !== undefined,
+      isLeaf: (schema, context) => {
+        const formatType = getModelFormatType(schema, context);
+        return (
+          (formatType !== undefined &&
+            (!isPlainStringFormatType(formatType) ||
+              formatType.encode !== undefined)) ||
+          getDateFormatTypeConfig(schema, context)?.encode !== undefined
+        );
+      },
       leafStatement: (read, write, schema, context, nullGuarded) => {
         const formatType = getModelFormatType(schema, context);
         if (formatType) {
+          if (isPlainStringFormatType(formatType) && formatType.encode) {
+            return encodeStringLeafStatement(read, write, formatType.encode);
+          }
           if (!formatType.encode) {
             warnings.push(
               getFormatTypeError(
@@ -2690,6 +2777,7 @@ export const generateRequestDateSerializer = ({
   if (
     dateFormatType &&
     !dateFormatType.encode &&
+    !isPlainStringFormatType(dateFormatType) &&
     findModelFormatType(
       schema,
       requestContext,

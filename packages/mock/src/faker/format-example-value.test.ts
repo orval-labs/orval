@@ -240,6 +240,36 @@ describe('formatSchemaExampleValue (formatType)', () => {
     expect(value).toBe('{ startsAt: dayjs() }');
   });
 
+  it('keeps a plain string mapping as a string literal without requiring decode or mock', () => {
+    const dateSchema = {
+      type: 'object',
+      properties: { birthday: { type: 'string', format: 'date' } },
+    } as const;
+    const plain = formatSchemaExampleValue(
+      { birthday: '2023-12-31' },
+      dateSchema,
+      createTestContextSpec({
+        override: {
+          useDates: true,
+          formatType: { date: { type: 'string' } },
+        },
+      }),
+    );
+    expect(plain).toBe('{ birthday: "2023-12-31" }');
+
+    const withDecode = formatSchemaExampleValue(
+      { birthday: '2023-12-31' },
+      dateSchema,
+      createTestContextSpec({
+        override: {
+          useDates: true,
+          formatType: { date: { type: 'string', decode: 'normalizeDate' } },
+        },
+      }),
+    );
+    expect(withDecode).toBe('{ birthday: normalizeDate("2023-12-31") }');
+  });
+
   it('fails without decode or mock', () => {
     expect(() =>
       formatSchemaExampleValue(

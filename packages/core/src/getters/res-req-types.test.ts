@@ -3227,6 +3227,35 @@ describe('getResReqTypes (formatType form values)', () => {
     );
   });
 
+  it('preserves the root null guard for a plain string formatType without encode', () => {
+    const plainDateCtx = extendContext({
+      override: {
+        useDates: true,
+        formatType: { date: { type: 'string' } },
+      },
+    });
+    const [nullableResult] = getResReqTypes(
+      requestBody({ type: ['string', 'null'], format: 'date' }),
+      'Event',
+      plainDateCtx,
+    );
+    expect(nullableResult.formData).toContain(
+      "if(eventRequestBody !== undefined && eventRequestBody !== null) {\n formData.append('data', eventRequestBody)\n }",
+    );
+    expect(nullableResult.formData).not.toContain('toFormValue');
+    expect(nullableResult.formatTypeWarnings).toEqual([]);
+
+    const [requiredResult] = getResReqTypes(
+      requestBody({ type: 'string', format: 'date' }),
+      'Event',
+      plainDateCtx,
+    );
+    expect(requiredResult.formData).toContain(
+      "\nformData.append('data', eventRequestBody)\n",
+    );
+    expect(requiredResult.formData).not.toContain('toFormValue');
+  });
+
   it('sends a field without encode through String(), with a warning', () => {
     const [result] = getResReqTypes(
       requestBody(event),

@@ -2213,6 +2213,76 @@ describe('getMockScalar (formatType)', () => {
     );
   });
 
+  it('treats a plain string mapping as a string mock without requiring mock or decode', () => {
+    const dateItem = {
+      type: 'string',
+      format: 'date',
+      name: 'birthday',
+    } as MockSchemaObject;
+    const plain = getScalar({
+      ...baseArg,
+      item: dateItem,
+      context: scalarContext({
+        useDates: true,
+        formatType: { date: { type: 'string' } },
+      }),
+    });
+    expect(plain.value).toBe('faker.date.past().toISOString().slice(0, 10)');
+
+    const customMock = getScalar({
+      ...baseArg,
+      item: dateItem,
+      context: scalarContext({
+        useDates: true,
+        formatType: { date: { type: 'string', mock: "'2026-01-01'" } },
+      }),
+    });
+    expect(customMock.value).toBe("'2026-01-01'");
+
+    const binaryItem = {
+      type: 'string',
+      format: 'binary',
+      name: 'payload',
+    } as MockSchemaObject;
+    const plainBinary = getScalar({
+      ...baseArg,
+      item: binaryItem,
+      context: scalarContext({
+        formatType: { binary: { type: 'string' } },
+      }),
+    });
+    expect(plainBinary.value).toBe('faker.string.alpha()');
+
+    const decodedBinary = getScalar({
+      ...baseArg,
+      item: binaryItem,
+      context: scalarContext({
+        formatType: { binary: { type: 'string', decode: 'toHex' } },
+      }),
+    });
+    expect(decodedBinary.value).toBe('toHex(faker.string.alpha())');
+
+    const overriddenBinary = getScalar({
+      ...baseArg,
+      item: binaryItem,
+      mockOptions: { format: { binary: "'wire-value'" } },
+      context: scalarContext({
+        formatType: { binary: { type: 'string' } },
+      }),
+    });
+    expect(overriddenBinary.value).toBe("'wire-value'");
+
+    const overriddenDecodedBinary = getScalar({
+      ...baseArg,
+      item: binaryItem,
+      mockOptions: { format: { binary: "'wire-value'" } },
+      context: scalarContext({
+        formatType: { binary: { type: 'string', decode: 'toHex' } },
+      }),
+    });
+    expect(overriddenDecodedBinary.value).toBe("toHex('wire-value')");
+  });
+
   it('fails without mock or decode', () => {
     expect(() =>
       getScalar({

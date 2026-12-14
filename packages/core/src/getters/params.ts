@@ -6,6 +6,7 @@ import type {
   GetterParam,
   GetterParameters,
   GetterParams,
+  NormalizedFormatTypeConfig,
   NormalizedOutputOptions,
   OpenApiNonBooleanSchemaObject,
   OpenApiReferenceObject,
@@ -21,6 +22,7 @@ import {
   getCustomFormatType,
   getFormatTypeError,
   getModelFormatType,
+  isPlainStringFormatType,
 } from './scalar';
 
 /**
@@ -107,9 +109,11 @@ function getFormatTypeEncoding(
   operationId: string,
   context: ContextSpec,
 ): GetterParam['formatTypeEncoding'] {
+  const needsEncoding = (config: NormalizedFormatTypeConfig) =>
+    !isPlainStringFormatType(config) || config.encode !== undefined;
   const found = isRef
-    ? findModelFormatType(schema, context)
-    : findCustomFormatType(schema, context);
+    ? findModelFormatType(schema, context, needsEncoding)
+    : findCustomFormatType(schema, context, needsEncoding);
   if (!found) return undefined;
   // Otherwise the mapped values sit inside an array or object.
   const isValue = !!getCustomFormatType(
@@ -210,7 +214,11 @@ export function getParams({
         ? getModelFormatType(originalSchema, context)
         : getCustomFormatType(originalSchema, context.output.override)
       : undefined;
-    if (defaultFormatType && !defaultFormatType.decode) {
+    if (
+      defaultFormatType &&
+      !defaultFormatType.decode &&
+      !isPlainStringFormatType(defaultFormatType)
+    ) {
       throw getFormatTypeError(
         (originalSchema as OpenApiNonBooleanSchemaObject).format,
         defaultFormatType,

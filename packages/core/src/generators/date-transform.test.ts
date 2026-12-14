@@ -7258,6 +7258,188 @@ describe('formatType values', () => {
     expect(deserialize(constDateTime, context)).toBe('');
     expect(serialize(constDateTime, context)).toBe('');
   });
+
+  it('skips plain string formatType without decode or encode under useDatesTransform', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const context = contextWith({ date: { type: 'string' } });
+    const schema: OpenApiSchemaObject = {
+      type: 'object',
+      required: ['createdAt', 'birthday'],
+      properties: {
+        createdAt: dateTime,
+        birthday: { type: 'string', format: 'date' },
+      },
+    };
+    const dateOnlyObject: OpenApiSchemaObject = {
+      type: 'object',
+      required: ['birthday'],
+      properties: {
+        birthday: { type: 'string', format: 'date' },
+      },
+    };
+
+    const deserializer = generateResponseDateDeserializer({
+      operationName: 'listItems',
+      response: makeResponse({ successTypes: [{ originalSchema: schema }] }),
+      context,
+    });
+    expect(deserializer?.implementation).toContain(
+      "data.createdAt = typeof data.createdAt === 'string' ? new Date(data.createdAt) : data.createdAt;",
+    );
+    expect(deserializer?.implementation).not.toContain('birthday');
+    expect(
+      generateResponseDateDeserializer({
+        operationName: 'getBirthday',
+        response: makeResponse({
+          successTypes: [{ originalSchema: dateOnlyObject }],
+        }),
+        context,
+      }),
+    ).toBeUndefined();
+
+    expect(
+      generateRequestDateSerializer({
+        operationName: 'createItem',
+        body: makeJsonBody(schema),
+        context,
+      }),
+    ).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('honors explicit decode and encode on plain string formatType without spurious encode warnings', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const normalizeDate = { name: 'normalizeDate', importPath: './dates' };
+    const formatDate = { name: 'formatDate', importPath: './dates' };
+    const dateSchema: OpenApiSchemaObject = { type: 'string', format: 'date' };
+
+    const decodeOnly = contextWith({
+      date: {
+        type: 'string',
+        decode: 'normalizeDate',
+        decodeImport: normalizeDate,
+      },
+    });
+    expect(deserialize(dateSchema, decodeOnly)).toBe(
+      "data = typeof data === 'string' ? normalizeDate(data) : data;",
+    );
+    expect(
+      generateRequestDateSerializer({
+        operationName: 'createItem',
+        body: makeJsonBody({
+          type: 'object',
+          required: ['birthday'],
+          properties: { birthday: dateSchema },
+        }),
+        context: decodeOnly,
+      }),
+    ).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+
+    const both = contextWith({
+      date: {
+        type: 'string',
+        decode: 'normalizeDate',
+        decodeImport: normalizeDate,
+        encode: 'formatDate',
+        encodeImport: formatDate,
+      },
+    });
+    const req = generateRequestDateSerializer({
+      operationName: 'createItem',
+      body: makeJsonBody({
+        type: 'object',
+        required: ['birthday'],
+        properties: { birthday: dateSchema },
+      }),
+      context: both,
+    });
+    expect(req?.implementation).toContain(
+      "copy.birthday = typeof copy.birthday === 'string' ? formatDate(copy.birthday) : copy.birthday;",
+    );
+    expect(
+      getFormatTypeFunctionImports(
+        req?.implementation ?? '',
+        both.output.override,
+      ),
+    ).toEqual([{ ...formatDate, values: true }]);
+    expect(deserialize({ ...dateSchema, const: '2026-01-01' }, both)).toBe('');
+    expect(serialize({ ...dateSchema, const: '2026-01-01' }, both)).toBe('');
+  });
+
+  it('applies plain string encode and decode only once when overlapping allOf branches declare the same property', () => {
+    const dateSchema: OpenApiSchemaObject = { type: 'string', format: 'date' };
+    const both = contextWith({
+      date: {
+        type: 'string',
+        decode: 'normalizeDate',
+        encode: 'encodeDay',
+      },
+    });
+    const overlappingAllOf: OpenApiSchemaObject = {
+      allOf: [
+        {
+          type: 'object',
+          required: ['birthday'],
+          properties: { birthday: dateSchema },
+        },
+        {
+          type: 'object',
+          required: ['birthday', 'anniversary'],
+          properties: { birthday: dateSchema, anniversary: dateSchema },
+        },
+      ],
+      properties: { birthday: dateSchema },
+    };
+
+    const encoded = serialize(overlappingAllOf, both);
+    expect(encoded.match(/encodeDay\(copy\.birthday\)/g)).toHaveLength(1);
+    expect(encoded.match(/encodeDay\(copy\.anniversary\)/g)).toHaveLength(1);
+
+    const decoded = deserialize(overlappingAllOf, both);
+    expect(decoded.match(/normalizeDate\(data\.birthday\)/g)).toHaveLength(1);
+    expect(decoded.match(/normalizeDate\(data\.anniversary\)/g)).toHaveLength(
+      1,
+    );
+
+    const queryEncoding = getQueryParamsFormatTypeEncoding({
+      parameters: [
+        {
+          parameter: {
+            name: 'filter',
+            in: 'query' as const,
+            schema: overlappingAllOf,
+          },
+          imports: [],
+        },
+      ],
+      operationName: 'listItems',
+      context: both,
+    });
+    const queryCode = queryEncoding?.statements.join('\n') ?? '';
+    expect(
+      queryCode.match(/encodeDay\(encodedParams\.filter\.birthday\)/g),
+    ).toHaveLength(1);
+    expect(
+      queryCode.match(/encodeDay\(encodedParams\.filter\.anniversary\)/g),
+    ).toHaveLength(1);
+
+    // Distinct array loops at the same depth must still both encode their items
+    const siblingArrays = serialize(
+      {
+        type: 'object',
+        required: ['first', 'second'],
+        properties: {
+          first: { type: 'array', items: dateSchema },
+          second: { type: 'array', items: dateSchema },
+        },
+      },
+      both,
+    );
+    expect(siblingArrays.match(/encodeDay\(value0\)/g)).toHaveLength(2);
+  });
 });
 
 describe('query parameter formatType values', () => {
@@ -7425,6 +7607,96 @@ describe('query parameter formatType values', () => {
       context: contextWith({ 'date-time': { type: 'Date' } }),
     });
     expect(withoutEncode).toBeUndefined();
+  });
+
+  it('skips plain string formatType query parameters without encode and honors explicit encode', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const dateOnly: OpenApiSchemaObject = { type: 'string', format: 'date' };
+
+    expect(
+      getQueryParamsFormatTypeEncoding({
+        parameters: [parameter('on', dateOnly)],
+        operationName: 'listEvents',
+        context: contextWith({ date: { type: 'string' } }),
+      }),
+    ).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+
+    expect(
+      getQueryParamsFormatTypeEncoding({
+        parameters: [parameter('on', dateOnly)],
+        operationName: 'listEvents',
+        context: contextWith({
+          date: { type: 'string', encode: 'formatDate' },
+        }),
+      }),
+    ).toEqual({
+      statements: [
+        'if (encodedParams.on != null) {',
+        "  encodedParams.on = typeof encodedParams.on === 'string' ? formatDate(encodedParams.on) : encodedParams.on;",
+        '}',
+      ],
+      warnings: [],
+    });
+
+    expect(
+      getQueryParamsFormatTypeEncoding({
+        parameters: [parameter('on', { ...dateOnly, const: '2026-01-01' })],
+        operationName: 'listEvents',
+        context: contextWith({
+          date: { type: 'string', encode: 'formatDate' },
+        }),
+      }),
+    ).toBeUndefined();
+
+    const recursiveContext = createTestContextSpec({
+      target: 'core-test',
+      workspace: '/tmp',
+      spec: {
+        components: {
+          schemas: {
+            Node: {
+              type: 'object',
+              properties: {
+                birthday: dateOnly,
+                parent: { $ref: '#/components/schemas/Node' },
+              },
+            },
+          },
+        },
+      },
+      override: {
+        useDates: true,
+        useDatesTransform: true,
+        formatType: { date: { type: 'string', encode: 'formatDate' } },
+      },
+    });
+    expect(
+      getQueryParamsFormatTypeEncoding({
+        parameters: [
+          parameter('filter', {
+            type: 'object',
+            allOf: [{ $ref: '#/components/schemas/Node' }],
+            properties: {
+              birthday: dateOnly,
+            },
+          }),
+        ],
+        operationName: 'listEvents',
+        context: recursiveContext,
+      }),
+    ).toEqual({
+      statements: [
+        'if (encodedParams.filter != null) {',
+        '  encodedParams.filter = { ...encodedParams.filter };',
+        '  if (encodedParams.filter.birthday != null) {',
+        "    encodedParams.filter.birthday = typeof encodedParams.filter.birthday === 'string' ? formatDate(encodedParams.filter.birthday) : encodedParams.filter.birthday;",
+        '  }',
+        '}',
+      ],
+      warnings: [],
+    });
   });
 });
 

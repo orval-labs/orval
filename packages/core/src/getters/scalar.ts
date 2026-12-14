@@ -78,6 +78,14 @@ export const isDateFormatType = (
   isDateFormat(format) && resolveFormatType(format, override)?.type === 'Date';
 
 /**
+ * Whether the `formatType` entry keeps the wire `string` type without a custom
+ * type import (e.g. `date: { type: 'string' }` to opt out of `useDates`).
+ */
+export const isPlainStringFormatType = (
+  config: NormalizedFormatTypeConfig | undefined,
+): boolean => config?.type === 'string' && !config.import;
+
+/**
  * The `formatType` entry behind the type `getScalar` gives this schema when
  * that type is not a built-in `Date`, so generated code has to convert its
  * values with the entry's own functions. Only strings take a mapped type, and
