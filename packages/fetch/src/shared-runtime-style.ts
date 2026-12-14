@@ -128,7 +128,7 @@ const getRuntimeImportPath = (
 
 /** Imports the inferred mutator itself so endpoints can specialize its generics. */
 export const getSharedRuntimeImports = (
-  { mutator, override, response }: GeneratorVerbOptions,
+  { mutator, override, paramsSerializer, response }: GeneratorVerbOptions,
   { context }: GeneratorOptions,
 ): GeneratorImport[] => {
   const { output } = context;
@@ -168,7 +168,11 @@ export const getSharedRuntimeImports = (
           },
         ]
       : []),
-    { name: 'serializeQuery', values: true, importPath: runtimePath },
+    // A custom `paramsSerializer` replaces the runtime one, and may share its
+    // name (#4748).
+    ...(paramsSerializer
+      ? []
+      : [{ name: 'serializeQuery', values: true, importPath: runtimePath }]),
     {
       name: hasEventStream ? 'SseCallOptions' : 'CallOptions',
       importPath: inferredMutator ? executePath : runtimePath,
