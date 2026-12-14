@@ -63,6 +63,24 @@ With `includeHttpResponseReturnType: false`, the function resolves to the `Async
 - A dropped `POST` or `PATCH` stream is not replayed unless you pass `reconnect: true`, because resending the request can repeat a non-idempotent action. `reconnect: false` turns reconnects off for any method.
 - Aborting `signal`, or leaving the `for await` loop early, closes the stream and cancels any pending reconnect.
 
+### Retry policy
+
+```ts
+const { stream } = await getGameState('g1', {
+  // Also retry the first request, with the same backoff.
+  retryInitial: true,
+  // Decide whether a non-ok response is retried.
+  shouldRetry: (response, attempt) => response.status === 404 && attempt < 10,
+  // See every failed attempt before the next retry.
+  onRetry: (error, attempt) => setStatus(`reconnecting (${attempt})`),
+});
+```
+
+- `retryInitial: true` retries the first request instead of returning its error at once. Once `shouldRetry` declines a response, the function returns it as it would without `retryInitial`. A `ReadableStream` request body is never resent.
+- `shouldRetry(response, attempt)` decides whether a non-ok response is retried. By default every status is retried except a `4xx` other than `408` and `429`, which ends the stream.
+- `onRetry(error, attempt)` is called for each failed attempt that is retried: `error` is the thrown error, or the non-ok `Response` (its body already cancelled). `attempt` counts consecutive failures from 1 and starts over once an event arrives.
+- An error thrown from `shouldRetry` or `onRetry` ends the stream with that error, so `throw` instead of returning `false` when the caller needs to know why the stream stopped.
+
 The query clients (React Query, Vue Query, Svelte Query, Solid Query, Angular Query and SWR) don't wrap streaming operations in a query hook. Call the plain function from an effect instead.
 
 ## Dates and `formatType`

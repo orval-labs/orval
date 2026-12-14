@@ -1396,7 +1396,7 @@ describe('shared runtime options', () => {
         Object,
         Symbol,
         Array,
-        globalThis: { Error },
+        globalThis: { Error, Object, Promise, TypeError, WeakMap },
       });
       return exports.execute(args, config);
     };
