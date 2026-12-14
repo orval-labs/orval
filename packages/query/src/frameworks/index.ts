@@ -186,6 +186,7 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
       forQueryOptions = false,
       hasInvalidation,
       useRuntimeFetcher,
+      lockedRequestOptions,
       options,
     }) {
       const prefix = composed.getQueryOptionsDefinitionPrefix();
@@ -231,6 +232,7 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
         httpClient,
         mutator,
         useRuntimeFetcher,
+        lockedRequestOptions,
       );
       const isQueryRequired =
         initialData === 'defined' || requiresUserQueryOptions;

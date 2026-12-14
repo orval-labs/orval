@@ -6,6 +6,8 @@ import {
   generateFormDataAndUrlEncodedFunction,
   generateMutatorConfig,
   generateMutatorRequestOptions,
+  getMutatorConfigHeaders,
+  omitLockedRequestOptions,
   generateAxiosUrl,
   generateOptions,
   generateRequestDateSerializer,
@@ -540,13 +542,15 @@ export const generateAxiosRequestFunction = (
       ? generateMutatorRequestOptions(
           override.requestOptions,
           mutator.hasSecondArg,
+          override.lockedRequestOptions,
+          getMutatorConfigHeaders({ body: bodyForRequest, headers }),
         )
       : '';
 
     if (mutator.isHook) {
       const hookSecondArg =
         isRequestOptions && mutator.hasSecondArg
-          ? `options${context.output.optionsParamRequired ? '' : '?'}: SecondParameter<ReturnType<typeof ${mutator.name}>>,`
+          ? `options${context.output.optionsParamRequired ? '' : '?'}: ${omitLockedRequestOptions(`SecondParameter<ReturnType<typeof ${mutator.name}>>`, override.lockedRequestOptions, context.output.optionsParamRequired)},`
           : '';
 
       const callback = `(\n    ${propsImplementation}\n ${hookSecondArg}${getSignalDefinition({ hasSignal, hasSignalParam })}) => {
@@ -571,7 +575,7 @@ export const generateAxiosRequestFunction = (
 
     return `${override.query.shouldExportHttpClient ? 'export ' : ''}const ${operationName} = (\n    ${propsImplementation}\n ${
       isRequestOptions && mutator.hasSecondArg
-        ? `options${context.output.optionsParamRequired ? '' : '?'}: SecondParameter<typeof ${mutator.name}>,`
+        ? `options${context.output.optionsParamRequired ? '' : '?'}: ${omitLockedRequestOptions(`SecondParameter<typeof ${mutator.name}>`, override.lockedRequestOptions, context.output.optionsParamRequired)},`
         : ''
     }${getSignalDefinition({ hasSignal, hasSignalParam })}) => {
       ${unrefStatements}
@@ -595,6 +599,7 @@ export const generateAxiosRequestFunction = (
     response,
     verb,
     requestOptions: override.requestOptions,
+    lockedRequestOptions: override.lockedRequestOptions,
     isFormData,
     isFormUrlEncoded,
     paramsSerializer,
@@ -606,6 +611,7 @@ export const generateAxiosRequestFunction = (
 
   const optionsArgs = generateRequestOptionsArguments({
     isRequestOptions,
+    lockedRequestOptions: override.lockedRequestOptions,
     hasSignal,
     hasSignalParam,
   });
@@ -651,15 +657,17 @@ ${urlImplementation}`;
 
 export const generateRequestOptionsArguments = ({
   isRequestOptions,
+  lockedRequestOptions,
   hasSignal,
   hasSignalParam = false,
 }: {
   isRequestOptions: boolean;
+  lockedRequestOptions?: Record<string, unknown>;
   hasSignal: boolean;
   hasSignalParam?: boolean;
 }) => {
   if (isRequestOptions) {
-    return 'options?: AxiosRequestConfig\n';
+    return `options?: ${omitLockedRequestOptions('AxiosRequestConfig', lockedRequestOptions)}\n`;
   }
 
   return getSignalDefinition({ hasSignal, hasSignalParam });
@@ -683,23 +691,27 @@ export const getQueryArgumentsRequestType = (
   httpClient: OutputHttpClient,
   mutator?: GeneratorMutator,
   useRuntimeFetcher?: boolean,
+  lockedRequestOptions?: Record<string, unknown>,
 ) => {
+  const omitLocked = (type: string) =>
+    omitLockedRequestOptions(type, lockedRequestOptions);
+
   if (!mutator) {
     if (httpClient === OutputHttpClient.AXIOS) {
-      return `axios?: AxiosRequestConfig`;
+      return `axios?: ${omitLocked('AxiosRequestConfig')}`;
     }
     if (httpClient === OutputHttpClient.FETCH && useRuntimeFetcher) {
-      return 'fetch?: RequestInit, fetcher?: typeof globalThis.fetch';
+      return `fetch?: ${omitLocked('RequestInit')}, fetcher?: typeof globalThis.fetch`;
     }
-    return 'fetch?: RequestInit';
+    return `fetch?: ${omitLocked('RequestInit')}`;
   }
 
   if (mutator.hasSecondArg && !mutator.isHook) {
-    return `request?: SecondParameter<typeof ${mutator.name}>`;
+    return `request?: ${omitLocked(`SecondParameter<typeof ${mutator.name}>`)}`;
   }
 
   if (mutator.hasSecondArg && mutator.isHook) {
-    return `request?: SecondParameter<ReturnType<typeof ${mutator.name}>>`;
+    return `request?: ${omitLocked(`SecondParameter<ReturnType<typeof ${mutator.name}>>`)}`;
   }
 
   return '';

@@ -18,6 +18,42 @@ export default defineConfig({
       },
     },
   },
+  lockedRequestOptions: {
+    output: {
+      target: '../generated/axios/locked-request-options/endpoints.ts',
+      schemas: '../generated/axios/locked-request-options/model',
+      client: 'axios',
+      headers: true,
+      override: {
+        requestOptions: { timeout: 1 },
+        lockedRequestOptions: {
+          timeout: 5000,
+          headers: { 'X-Tenant': 'acme' },
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: { target: '../specifications/locked-request-options.yaml' },
+  },
+  lockedRequestOptionsMutator: {
+    output: {
+      target: '../generated/axios/locked-request-options-mutator/endpoints.ts',
+      schemas: '../generated/axios/locked-request-options-mutator/model',
+      client: 'axios',
+      headers: true,
+      override: {
+        mutator: '../mutators/custom-instance-options.ts',
+        lockedRequestOptions: {
+          timeout: 5000,
+          headers: { 'X-Tenant': 'acme' },
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: { target: '../specifications/locked-request-options.yaml' },
+  },
   zodSchemaResponse: {
     output: {
       target: '../generated/axios/zod-schema-response/endpoints.ts',

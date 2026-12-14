@@ -179,6 +179,7 @@ export const createSvelteAdapter = ({
       forQueryOptions = false,
       hasInvalidation,
       useRuntimeFetcher,
+      lockedRequestOptions,
     }): string {
       const definition = getQueryOptionsDefinition({
         operationName,
@@ -204,6 +205,7 @@ export const createSvelteAdapter = ({
         httpClient,
         mutator,
         useRuntimeFetcher,
+        lockedRequestOptions,
       );
       const isQueryRequired = initialData === 'defined';
       const skipInvalidationProp =

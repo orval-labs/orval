@@ -2,6 +2,43 @@ import { defineConfig } from 'orval';
 
 export default defineConfig({
   logLevel: 'error',
+  lockedRequestOptions: {
+    output: {
+      target: '../generated/react-query/locked-request-options/endpoints.ts',
+      schemas: '../generated/react-query/locked-request-options/model',
+      client: 'react-query',
+      httpClient: 'fetch',
+      headers: true,
+      override: {
+        lockedRequestOptions: {
+          cache: 'no-store',
+          headers: { 'X-Tenant': 'acme' },
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: { target: '../specifications/locked-request-options.yaml' },
+  },
+  lockedRequestOptionsAxios: {
+    output: {
+      target:
+        '../generated/react-query/locked-request-options-axios/endpoints.ts',
+      schemas: '../generated/react-query/locked-request-options-axios/model',
+      client: 'react-query',
+      httpClient: 'axios',
+      headers: true,
+      override: {
+        lockedRequestOptions: {
+          timeout: 5000,
+          headers: { 'X-Tenant': 'acme' },
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: { target: '../specifications/locked-request-options.yaml' },
+  },
   bodySchemaNameMatchesOperationId: {
     output: {
       target:

@@ -10,6 +10,8 @@ import {
   generateFormDataAndUrlEncodedFunction,
   generateMutatorConfig,
   generateMutatorRequestOptions,
+  getMutatorConfigHeaders,
+  omitLockedRequestOptions,
   generateOptions,
   generateVerbImports,
   type GeneratorDependency,
@@ -268,6 +270,8 @@ const generateAxiosImplementation = (
       ? generateMutatorRequestOptions(
           override.requestOptions,
           mutator.hasSecondArg,
+          override.lockedRequestOptions,
+          getMutatorConfigHeaders({ body: body, headers }),
         )
       : '';
 
@@ -303,7 +307,7 @@ export type ${pascal(typeName)}Result = ${axiosResponse.name}`
     return {
       implementation: `const ${operationName} = (\n    ${propsImplementation}\n ${
         isRequestOptions && mutator.hasSecondArg
-          ? `options${context.output.optionsParamRequired ? '' : '?'}: SecondParameter<typeof ${mutator.name}<${response.definition.success || 'unknown'}>>,`
+          ? `options${context.output.optionsParamRequired ? '' : '?'}: ${omitLockedRequestOptions(`SecondParameter<typeof ${mutator.name}<${response.definition.success || 'unknown'}>>`, override.lockedRequestOptions, context.output.optionsParamRequired)},`
           : ''
       }) => {${bodyForm}
       return ${mutator.name}<${response.definition.success || 'unknown'}>(
@@ -323,6 +327,7 @@ export type ${pascal(typeName)}Result = ${axiosResponse.name}`
     response,
     verb,
     requestOptions: override.requestOptions,
+    lockedRequestOptions: override.lockedRequestOptions,
     isFormData,
     isFormUrlEncoded,
     paramsSerializer,
@@ -365,7 +370,7 @@ export type ${pascal(typeName)}Result = ${axiosResponse.name}`
   return {
     implementation: `const ${operationName} = (\n    ${toObjectString(props, 'implementation')} ${
       isRequestOptions
-        ? `options${context.output.optionsParamRequired ? '' : '?'}: AxiosRequestConfig\n`
+        ? `options${context.output.optionsParamRequired ? '' : '?'}: ${omitLockedRequestOptions('AxiosRequestConfig', override.lockedRequestOptions)}\n`
         : ''
     } ): Promise<${includeHttpResponseReturnType ? axiosResponse.name : `AxiosResponse<${response.definition.success || 'unknown'}>`}> => {${bodyForm}
     return ${axiosRef}.${verb}(${options})${includeHttpResponseReturnType ? emptyResponseNormalization + ` as Promise<${axiosResponse.name}>` : ''};

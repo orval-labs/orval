@@ -20,13 +20,17 @@ import {
   generateAxiosUrl,
   generateBodyOptions,
   generateFormDataAndUrlEncodedFunction,
+  getLockedRequestOptionsUnsupportedReason,
+  getGeneratedRequestOptionKeys,
   generateMutatorConfig,
+  generateMutatorRequestOptions,
   generateOptions,
   getAngularFilteredParamsCallExpression,
   getAngularFilteredParamsExpression,
   getAngularFilteredParamsHelperBody,
   getAngularHeadersExpression,
   getAngularObjectParamStrategies,
+  omitLockedRequestOptions,
 } from './options';
 
 const evaluateGeneratedUrl = (
@@ -1869,5 +1873,142 @@ describe('Angular header parameters', () => {
     });
 
     expect(result).toContain('headers: {...headers, ...options?.headers},');
+  });
+});
+
+describe('lockedRequestOptions', () => {
+  const squash = (value: string) => value.replaceAll(/\s+/g, ' ');
+  const response = {
+    imports: [],
+    definition: { success: 'Pet', errors: '' },
+    isBlob: false,
+    types: { success: [], errors: [] },
+    contentTypes: [],
+    schemas: [],
+  };
+
+  it('omits locked keys from the caller type, except the merged headers', () => {
+    expect(
+      omitLockedRequestOptions('RequestInit', { headers: { A: 'b' } }),
+    ).toBe('RequestInit');
+    expect(
+      omitLockedRequestOptions('F', { headers: { A: 'b' }, cache: 'no-store' }),
+    ).toBe("Omit<NonNullable<F>, 'cache'>");
+  });
+
+  it('spreads locked options after the caller options in mutator calls', () => {
+    expect(generateMutatorRequestOptions(true, true)).toBe('options');
+    expect(squash(generateMutatorRequestOptions(true, true, { a: 1 }))).toBe(
+      '{...options, a: 1, }',
+    );
+    expect(generateMutatorRequestOptions(true, false, { b: 2 })).toBe('');
+  });
+
+  it('drops static keys that are locked', () => {
+    expect(
+      squash(generateMutatorRequestOptions({ a: 1, b: 2 }, true, { a: 3 })),
+    ).toBe('{ b: 2, ...options, a: 3, }');
+    const generated = generateAxiosOptions({
+      response,
+      requestOptions: { withCredentials: true },
+      lockedRequestOptions: { withCredentials: true },
+      isExactOptionalPropertyTypes: false,
+      hasSignal: false,
+      isAngular: false,
+    });
+    expect(generated.match(/withCredentials/g)).toHaveLength(1);
+    expect(generated.indexOf('withCredentials')).toBeGreaterThan(
+      generated.indexOf('...options'),
+    );
+  });
+
+  it('merges config, static, caller and locked headers for mutators', () => {
+    const expression = generateMutatorRequestOptions(
+      { headers: { Static: 's' } },
+      true,
+      { headers: { 'X-Tenant': 'locked' } },
+      "{'Content-Type': 'application/json', ...headers}",
+    );
+    const { headers } = runInNewContext(`(${expression})`, {
+      headers: { 'X-Param': 'p' },
+      options: { headers: { 'X-Tenant': 'caller', 'X-Caller': 'c' } },
+    }) as { headers: Record<string, string> };
+    expect(headers).toEqual({
+      'Content-Type': 'application/json',
+      'X-Param': 'p',
+      Static: 's',
+      'X-Tenant': 'locked',
+      'X-Caller': 'c',
+    });
+  });
+
+  it('merges locked headers last in the axios literal', () => {
+    const generated = generateAxiosOptions({
+      response,
+      requestOptions: true,
+      lockedRequestOptions: { headers: { 'X-Tenant': 'a' } },
+      isExactOptionalPropertyTypes: false,
+      hasSignal: false,
+      isAngular: false,
+    });
+    expect(squash(generated)).toContain(
+      "headers: {...options?.headers, ...{ 'X-Tenant': 'a', }}",
+    );
+    expect(generated.match(/headers:/g)).toHaveLength(1);
+  });
+
+  it('reports why locked options cannot apply', () => {
+    const base = { requestOptions: true, fetch: {} };
+    const fetchOutput = { client: 'fetch', httpClient: 'fetch' } as const;
+    expect(
+      getLockedRequestOptionsUnsupportedReason(fetchOutput, base),
+    ).toBeUndefined();
+    expect(
+      getLockedRequestOptionsUnsupportedReason(fetchOutput, {
+        ...base,
+        requestOptions: false,
+      }),
+    ).toContain('requestOptions');
+    expect(
+      getLockedRequestOptionsUnsupportedReason(fetchOutput, {
+        ...base,
+        fetch: { runtimeImplementationStyle: 'shared' },
+      }),
+    ).toContain('shared');
+    expect(
+      getLockedRequestOptionsUnsupportedReason(
+        { client: 'axios', httpClient: 'fetch' },
+        { ...base, fetch: { runtimeImplementationStyle: 'shared' } },
+      ),
+    ).toBeUndefined();
+    for (const client of ['angular', 'angular-query', 'swr', 'solid-start']) {
+      expect(
+        getLockedRequestOptionsUnsupportedReason(
+          { client, httpClient: 'fetch' } as never,
+          base,
+        ),
+      ).toContain(client);
+    }
+  });
+
+  it('skips keys the generated code writes itself', () => {
+    expect(
+      getGeneratedRequestOptionKeys(
+        { client: 'axios', httpClient: 'axios' },
+        {},
+      ),
+    ).toContain('params');
+    expect(
+      getGeneratedRequestOptionKeys(
+        { client: 'axios', httpClient: 'axios' },
+        { mutator: {} },
+      ),
+    ).toEqual([]);
+    expect(
+      getGeneratedRequestOptionKeys(
+        { client: 'fetch', httpClient: 'fetch' },
+        {},
+      ),
+    ).toEqual(['method', 'body']);
   });
 });

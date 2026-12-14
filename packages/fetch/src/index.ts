@@ -9,6 +9,8 @@ import {
   generateBodyOptions,
   generateFormDataAndUrlEncodedFunction,
   generateRequestDateSerializer,
+  generateLockedRequestOptions,
+  splitLockedRequestOptions,
   generateVerbImports,
   type GeneratorDependency,
   type GeneratorImport,
@@ -42,6 +44,7 @@ import {
   HTTP_STATUS_CODE_SHARED_TYPES,
   isPrimitiveResponseType,
   jsStringLiteralEscape,
+  omitLockedRequestOptions,
   rewriteImportsForResponseValidation,
   type GeneratorOptions,
   type GeneratorVerbOptions,
@@ -172,14 +175,20 @@ const getRequestBodyEncoding = ({ contentType, definition }: GetterBody) => {
   return 'stringOrJson';
 };
 
-const getRequestOptionsType = (mutator?: GeneratorMutator) => {
+const getRequestOptionsType = (
+  mutator?: GeneratorMutator,
+  lockedRequestOptions?: Record<string, unknown>,
+) => {
   if (!mutator || !mutator.hasSecondArg) {
-    return 'RequestInit';
+    return omitLockedRequestOptions('RequestInit', lockedRequestOptions);
   }
 
-  return mutator.isHook
-    ? `Parameters<ReturnType<typeof ${mutator.name}>>[1]`
-    : `Parameters<typeof ${mutator.name}>[1]`;
+  return omitLockedRequestOptions(
+    mutator.isHook
+      ? `Parameters<ReturnType<typeof ${mutator.name}>>[1]`
+      : `Parameters<typeof ${mutator.name}>[1]`,
+    lockedRequestOptions,
+  );
 };
 
 /**
@@ -761,14 +770,20 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     .join(',');
 
   const useRuntimeFetcher = override.fetch.useRuntimeFetcher;
+  const lockedRequestOptions = isRequestOptions
+    ? override.lockedRequestOptions
+    : undefined;
+  const lockedFetchOptions = generateLockedRequestOptions(lockedRequestOptions);
+  const lockedFetchHeaders =
+    splitLockedRequestOptions(lockedRequestOptions).headers;
   const fetchFnParam =
     useRuntimeFetcher && isRequestOptions && !mutator && !isFactoryMode
       ? ', fetchFn?: typeof globalThis.fetch'
       : '';
   const optionsParam = isRequestOptions
     ? isEventStream
-      ? `options?: ${getRequestOptionsType(mutator)} & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean; retryInitial?: boolean; shouldRetry?: (response: Response, attempt: number) => boolean; onRetry?: (error: unknown, attempt: number) => void }`
-      : `options?: ${getRequestOptionsType(mutator)}`
+      ? `options?: ${getRequestOptionsType(mutator, lockedRequestOptions)} & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean; retryInitial?: boolean; shouldRetry?: (response: Response, attempt: number) => boolean; onRetry?: (error: unknown, attempt: number) => void }`
+      : `options?: ${getRequestOptionsType(mutator, lockedRequestOptions)}`
     : isSignalOnlyOptions
       ? "options?: Pick<RequestInit, 'signal'>"
       : '';
@@ -826,6 +841,12 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     if (headerSources.length > 0 && override.requestOptions.headers) {
       delete globalFetchOptionsObject.headers;
     }
+    // Locked keys win over static ones, and a repeated key is a type error.
+    for (const key of Object.keys(
+      splitLockedRequestOptions(override.lockedRequestOptions).rest,
+    )) {
+      delete globalFetchOptionsObject[key];
+    }
     globalFetchOptions = stringify(globalFetchOptionsObject)
       ?.slice(1, -1)
       .trim();
@@ -867,8 +888,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const sseOptionsVar =
     isEventStream && isRequestOptions ? sseFetchOptionsName : 'options';
   const usesHeadersHelper =
-    headerSources.length > 0 &&
-    (isRequestOptions || headerSources.length > 1 || Boolean(headers));
+    (headerSources.length > 0 &&
+      (isRequestOptions || headerSources.length > 1 || Boolean(headers))) ||
+    Boolean(lockedFetchHeaders);
   const headersCall = hoistHeadersHelper
     ? FETCH_HEADERS_REFERENCE
     : 'getHeaders(';
@@ -889,7 +911,11 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
           )
       : '';
   const fetchHeadersOption = usesHeadersHelper
-    ? `headers: ${headersCall}${headerSources.join(', ')}${isRequestOptions ? `, ${sseOptionsVar}?.headers` : ''})`
+    ? `headers: ${headersCall}${[
+        ...headerSources,
+        ...(isRequestOptions ? [`${sseOptionsVar}?.headers`] : []),
+        ...(lockedFetchHeaders ? [lockedFetchHeaders] : []),
+      ].join(', ')})`
     : headerSources.length > 0
       ? `headers: ${headerSources[0]}`
       : '';
@@ -971,6 +997,8 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     context.output.mode !== OutputMode.TAGS_OPERATIONS_SPLIT &&
     isRequestOptions &&
     !globalFetchOptions &&
+    !lockedFetchOptions &&
+    !lockedFetchHeaders &&
     headerSources.length === 1 &&
     headerSources[0] === JSON_REQUEST_HEADERS &&
     bodyEncoding === 'json' &&
@@ -986,7 +1014,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? `${FETCH_JSON_OPTIONS_REFERENCE}${verb.toUpperCase()}:${requestBodyParams}\0`
       : `${fetchMethodOption}${fetchHeadersOption ? ',' : ''}
     ${fetchHeadersOption}${fetchBodyOption ? ',' : ''}
-    ${fetchBodyOption}${fetchSchemaOption ? `,\n    ${fetchSchemaOption}` : ''}`;
+    ${fetchBodyOption}${fetchSchemaOption ? `,\n    ${fetchSchemaOption}` : ''}${lockedFetchOptions ? `,\n    ${lockedFetchOptions}` : ''}`;
 
     return `{${globalFetchOptions ? '\n' : ''}      ${globalFetchOptions}
     ${isRequestOptions || isSignalOnlyOptions ? `...${sseOptionsVar},` : ''}

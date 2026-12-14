@@ -42,13 +42,28 @@ import {
   isString,
   isVerb,
   jsDoc,
+  logger,
   mergeDeep,
   sanitize,
 } from '../utils';
 import { getQueryParamsFormatTypeEncoding } from './date-transform';
 import { filteredVerbs } from './input-filters';
 import { generateMutator } from './mutator';
+import {
+  getLockedRequestOptionsUnsupportedReason,
+  getGeneratedRequestOptionKeys,
+} from './options';
 import { getSchemaLibrary } from './runtime-validation';
+
+// Warnings repeat for every operation, so each output reports a message once.
+const warnedMessages = new WeakMap<object, Set<string>>();
+function warnOncePerOutput(output: object, message: string): void {
+  const warned = warnedMessages.get(output) ?? new Set<string>();
+  warnedMessages.set(output, warned);
+  if (warned.has(message)) return;
+  warned.add(message);
+  logger.warn(message);
+}
 
 export interface GenerateVerbOptionsParams {
   verb: Verbs;
@@ -237,6 +252,14 @@ async function buildVerbOption({
     workspace: context.workspace,
     tsconfig: context.output.tsconfig,
   });
+
+  if (override.lockedRequestOptions && mutator && !mutator.hasSecondArg) {
+    warnOncePerOutput(
+      output,
+      '`override.lockedRequestOptions` has no effect on a mutator without a second argument. Ignoring.',
+    );
+    delete override.lockedRequestOptions;
+  }
 
   const formData =
     !override.formData.disabled && body.formData
@@ -440,6 +463,37 @@ export async function generateVerbOptions({
     mergeDeep(output.override, overrideTag),
     overrideOperation ?? {},
   ) as NormalizedOverrideOutput;
+
+  const lockedBlocker = override.lockedRequestOptions
+    ? getLockedRequestOptionsUnsupportedReason(output, override)
+    : undefined;
+  if (lockedBlocker) {
+    // Without request options there is nothing to lock, which needs no warning.
+    if (override.requestOptions !== false) {
+      warnOncePerOutput(
+        output,
+        `\`override.lockedRequestOptions\` has no effect: ${lockedBlocker}. Ignoring.`,
+      );
+    }
+    delete override.lockedRequestOptions;
+  } else if (override.lockedRequestOptions) {
+    // Keys the generated code writes itself cannot be locked.
+    const generatedKeys = getGeneratedRequestOptionKeys(output, override);
+    const skipped = Object.keys(override.lockedRequestOptions).filter((key) =>
+      generatedKeys.includes(key),
+    );
+    if (skipped.length > 0) {
+      warnOncePerOutput(
+        output,
+        `\`override.lockedRequestOptions\` cannot lock ${skipped.join(', ')}: the generated code sets ${skipped.length > 1 ? 'them' : 'it'} itself. Skipping.`,
+      );
+    }
+    override.lockedRequestOptions = Object.fromEntries(
+      Object.entries(override.lockedRequestOptions).filter(
+        ([key]) => !generatedKeys.includes(key),
+      ),
+    );
+  }
 
   const included =
     !deprecated || output.override.useDeprecatedOperations !== false;
