@@ -137,7 +137,10 @@ export const createSvelteAdapter = ({
         return `() => ${queryOptionsFnName}(${toObjectString(
           props.map((p) => ({
             ...p,
-            name: p.default || !p.required ? `${p.name}?.()` : `${p.name}()`,
+            name:
+              p.default !== undefined || !p.required
+                ? `${p.name}?.()`
+                : `${p.name}()`,
           })),
           'name',
         )}${isRequestOptions ? 'options?.()' : 'queryOptions?.()'})`;
