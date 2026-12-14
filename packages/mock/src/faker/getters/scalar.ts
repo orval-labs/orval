@@ -519,6 +519,29 @@ export function getMockScalar({
         );
         const minItems = safeNumericConstraint(item.minItems, 'minItems') ?? 0;
         const restLength = minItems - prefixItems.length;
+        if (restLength > 0 && item.items === true && item.uniqueItems) {
+          // The generated rest numbers must also differ from the evaluated prefix.
+          const prefix = tupleValues
+            .map((value) => `rememberPrefixItem(${value})`)
+            .join(', ');
+          return {
+            value: `(() => {
+              const prefixItems = new Set<unknown>();
+              const rememberPrefixItem = <T,>(value: T): T => {
+                prefixItems.add(value);
+                return value;
+              };
+              let next = 0;
+              return [${prefix}, ...Array.from({ length: ${restLength} }, () => {
+                while (prefixItems.has(next)) next++;
+                return next++;
+              })];
+            })()`,
+            imports: tupleImports,
+            name: item.name,
+          };
+        }
+
         let restValues = '';
         if (restLength > 0) {
           if (item.items === true) {
