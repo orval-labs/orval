@@ -5747,6 +5747,36 @@ export const customInstance = <T>(
 
 Generated functions type their `options` parameter as `SecondParameter<typeof customInstance>`, or `ThirdParameter<typeof customInstance>` for the `angular` client. The value you set in `requestOptions` must match that type.
 
+### lockedRequestOptions
+
+**Type:** `Object`
+
+Request options that callers of the generated functions cannot override, such as `credentials` or a tenant header. Orval writes them after the caller's `options` and removes their keys from the `options` type, including the `request`, `axios` and `fetch` options of query hooks. It also works per operation or tag, where the more specific level wins for the same key.
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      client: 'fetch',
+      override: {
+        lockedRequestOptions: {
+          credentials: 'include',
+          headers: { 'X-Tenant': 'acme' },
+        },
+        operations: {
+          listPets: { lockedRequestOptions: { cache: 'no-store' } },
+        },
+      },
+    },
+  },
+});
+```
+
+- `headers` are merged with the generated, static and caller headers instead of replacing them. A locked header wins on a name clash, and the `headers` key stays in the `options` type.
+- A locked key also set in `requestOptions` uses the locked value. Keys the generated code writes itself (`params`, `paramsSerializer`, `responseType` and `signal` for the built-in axios call, `method` and `body` for fetch) are skipped.
+- With a `mutator`, the locked options go into its second argument, which it must declare. Keep that options type a plain object type: `Omit` cannot narrow a union or an index signature, although the locked value still wins at runtime.
+- It works with `fetch`, `axios`, `axios-functions`, `react-query`, `vue-query`, `svelte-query`, `solid-query` and `pinia-colada`. For `angular`, `angular-query`, `swr`, `solid-start`, `zod`, `effect`, `valibot`, `hono`, `mcp`, the shared fetch runtime (`override.fetch.runtimeImplementationStyle: 'shared'`) and operations with `requestOptions: false`, Orval logs a warning and ignores it.
+
 ### jsDoc.filter
 
 **Type:** `Function`
