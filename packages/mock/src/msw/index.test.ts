@@ -203,6 +203,53 @@ describe('generateMSW', () => {
       expect(handler).toContain('application/octet-stream');
     });
 
+    it.each([
+      { bodyStatus: '200', emptyStatus: '205' },
+      { bodyStatus: '201', emptyStatus: '200' },
+    ])(
+      'should return $emptyStatus for a referenced no-content response and $bodyStatus for JSON',
+      ({ bodyStatus, emptyStatus }) => {
+        const body = {
+          key: bodyStatus,
+          value: 'User',
+          contentType: 'application/json',
+          originalSchema: { type: 'object' as const },
+        };
+        const empty = {
+          key: emptyStatus,
+          value: 'ResetResponse',
+          isRef: true,
+          contentType: '',
+        };
+        const { implementation } = generateMSW(
+          createTestGeneratorVerbOptions({
+            ...mockVerbOptions,
+            response: {
+              ...mockVerbOptions.response,
+              definition: { success: 'User | ResetResponse' },
+              types: {
+                success:
+                  bodyStatus < emptyStatus ? [body, empty] : [empty, body],
+              },
+            },
+          }),
+          baseOptions,
+        );
+
+        expect(implementation.handler).toContain(
+          'overrideResponse?: User | ResetResponse',
+        );
+        expect(implementation.handler).toContain('resolvedBody === undefined');
+        expect(implementation.handler).toContain(
+          `new HttpResponse(null, { status: ${emptyStatus} })`,
+        );
+        expect(implementation.handler).toContain(
+          `HttpResponse.json(resolvedBody, { status: ${bodyStatus} })`,
+        );
+        expect(implementation.function).not.toContain('ResetResponse');
+      },
+    );
+
     it('should handle image content types as binary', () => {
       const imageVerbOptions = createTestGeneratorVerbOptions({
         ...mockVerbOptions,
