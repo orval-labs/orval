@@ -74,7 +74,9 @@ export const GET_HEADERS_HELPER = `  const getHeaders = (...sources: (RequestIni
 // and returns the last response once `shouldRetry` declines it. The failures
 // it saw before an ok response carry over to that response's stream, so the
 // attempt count stays consecutive until the first event.
-export const SSE_STREAM_HELPER = `  const createEventStream = ((failedAttempts: WeakMap<object, number>) => Object.assign(<T>(
+export const SSE_STREAM_HELPER = `  const createEventStream = (() => {
+    const failedAttempts = new globalThis.WeakMap<object, number>();
+    return globalThis.Object.assign(<T>(
     initialResponse: Response,
     fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
     url: string,
@@ -174,7 +176,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = ((failedAttempts: 
       }
 
       const waitDelay = (ms: number) =>
-        new Promise<boolean>((resolve) => {
+        new globalThis.Promise<boolean>((resolve) => {
           if (signal?.aborted) {
             resolve(false);
             return;
@@ -204,7 +206,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = ((failedAttempts: 
                     headers as Iterable<Iterable<string>>,
                     (entry) => Array.from(entry) as [string, string],
                   )
-                : Object.entries(headers as Record<string, string>);
+                : globalThis.Object.entries(headers as Record<string, string>);
           for (const [k, v] of raw) {
             if (k.toLowerCase() !== 'last-event-id') entries.push([k, v]);
           }
@@ -216,7 +218,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = ((failedAttempts: 
           ).join('');
           entries.push(['Last-Event-ID', encodedId]);
         }
-        return Object.fromEntries(entries) as NonNullable<RequestInit['headers']>;
+        return globalThis.Object.fromEntries(entries) as NonNullable<RequestInit['headers']>;
       };
 
       while (!signal?.aborted) {
@@ -242,6 +244,12 @@ export const SSE_STREAM_HELPER = `  const createEventStream = ((failedAttempts: 
             notifyRetry(err);
             continue;
           }
+          // An abort that lands while the reconnect is in flight ends the
+          // stream without consulting the retry callbacks.
+          if (signal?.aborted) {
+            cancelBody(res);
+            return;
+          }
         }
 
         const wasInitial = isInitial;
@@ -262,7 +270,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = ((failedAttempts: 
           } finally {
             cancelBody(failed);
           }
-          if (!retry) return;
+          if (!retry || signal?.aborted) return;
           currentDelay = Math.min(currentDelay * 2, maxDelay);
           notifyRetry(failed);
           continue;
@@ -585,12 +593,12 @@ export const SSE_STREAM_HELPER = `  const createEventStream = ((failedAttempts: 
             throw err;
           }
           // A declined response is returned unread, for the caller to decode.
-          if (!retry) return res;
+          if (!retry || signal?.aborted) return res;
           failure = res;
           cancelFailed(res);
         }
         sseOptions.onRetry?.(failure, attempt);
-        const waited = await new Promise<boolean>((resolve) => {
+        const waited = await new globalThis.Promise<boolean>((resolve) => {
           if (signal?.aborted) {
             resolve(false);
             return;
@@ -609,7 +617,8 @@ export const SSE_STREAM_HELPER = `  const createEventStream = ((failedAttempts: 
         delay = Math.min(delay * 2, maxDelay);
       }
     },
-  }))(new WeakMap());
+  });
+  })();
 `;
 
 /**
@@ -631,7 +640,7 @@ export const getSseResponseContractCheck = (
       (${responseName} as { bodyUsed?: unknown } | null)?.bodyUsed === true ||
       (${responseName} as { body?: { locked?: unknown } | null } | null)?.body?.locked === true
     ) {
-      throw Object.assign(new TypeError(${JSON.stringify(
+      throw globalThis.Object.assign(new globalThis.TypeError(${JSON.stringify(
         `${mutatorName} must resolve to the raw Response for a text/event-stream operation`,
       )}), { orvalSseFatal: true });
     }`;

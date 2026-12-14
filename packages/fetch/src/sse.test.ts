@@ -585,14 +585,12 @@ void run;`;
       ],
     });
     const moduleSource = assembleInlineModule(collidingVerb, context, false);
-    const helperName = /const (createEventStream\d+) = \(\(failedAttempts/.exec(
+    const helperName = /const (createEventStream\d+) = \(\(\) => \{/.exec(
       moduleSource,
     )?.[1];
     expect(helperName).toBeDefined();
     expect(moduleSource).toContain(`${helperName}<GameState>(res,`);
-    expect(moduleSource).not.toContain(
-      'const createEventStream = ((failedAttempts',
-    );
+    expect(moduleSource).not.toContain('const createEventStream = (() => {');
 
     const consumer = `import { getGameState } from './endpoints';
 async function run() {
@@ -4296,6 +4294,84 @@ describe('SSE retry policy: retryInitial, shouldRetry and onRetry (#4753)', () =
       ),
     ).rejects.toBe(reason);
     expect(failing).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the retry callbacks when the signal aborts while a reconnect is in flight', async () => {
+    const createEventStream = load();
+    const controller = new AbortController();
+    const cancel = vi.fn();
+    const fetchMock = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementation(async () => {
+        controller.abort();
+        return new Response(new ReadableStream<Uint8Array>({ cancel }), {
+          status: 503,
+        });
+      });
+    const shouldRetry = vi.fn(() => {
+      throw new Error('must not be called');
+    });
+    const onRetry = vi.fn();
+    const events = await collect(
+      createEventStream(
+        createChunkedSseResponse(['data: {"turn":1}\n\n']),
+        fetchMock,
+        '/s',
+        { signal: controller.signal },
+        { retryDelay: 0, shouldRetry, onRetry },
+      ),
+    );
+    expect(events).toEqual([{ turn: 1 }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(shouldRetry).not.toHaveBeenCalled();
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips onRetry when shouldRetry aborts the signal', async () => {
+    const { connect } = load();
+    const controller = new AbortController();
+    const unavailable = new Response(null, { status: 503 });
+    const onRetry = vi.fn();
+    expect(
+      await connect(
+        vi.fn<typeof globalThis.fetch>().mockResolvedValue(unavailable),
+        '/s',
+        { signal: controller.signal },
+        {
+          retryDelay: 0,
+          retryInitial: true,
+          shouldRetry: () => {
+            controller.abort();
+            return true;
+          },
+          onRetry,
+        },
+      ),
+    ).toBe(unavailable);
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it('reaches the real globals when a mutator import shadows WeakMap or Promise', async () => {
+    const { createEventStream } = loadGeneratedModule(
+      `const WeakMap = () => { throw new Error('shadowed WeakMap'); };
+const Promise = () => { throw new Error('shadowed Promise'); };
+${SSE_STREAM_HELPER}
+export { createEventStream };`,
+      {},
+    ) as { createEventStream: Helper };
+    const fetchMock = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(createChunkedSseResponse(['data: {"turn":1}\n\n']))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const options: RetryOptions = { retryDelay: 0, retryInitial: true };
+    const res = await createEventStream.connect(fetchMock, '/s', {}, options);
+    expect(
+      await collect(createEventStream(res, fetchMock, '/s', {}, options)),
+    ).toEqual([{ turn: 1 }]);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it('connect cancels the response body when shouldRetry throws', async () => {

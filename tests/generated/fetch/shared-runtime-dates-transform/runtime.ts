@@ -294,8 +294,9 @@ const getHeaders = (
   >;
 };
 
-const createEventStream = ((failedAttempts: WeakMap<object, number>) =>
-  Object.assign(
+const createEventStream = (() => {
+  const failedAttempts = new globalThis.WeakMap<object, number>();
+  return globalThis.Object.assign(
     <T>(
       initialResponse: Response,
       fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
@@ -398,7 +399,7 @@ const createEventStream = ((failedAttempts: WeakMap<object, number>) =>
         }
 
         const waitDelay = (ms: number) =>
-          new Promise<boolean>((resolve) => {
+          new globalThis.Promise<boolean>((resolve) => {
             if (signal?.aborted) {
               resolve(false);
               return;
@@ -428,7 +429,9 @@ const createEventStream = ((failedAttempts: WeakMap<object, number>) =>
                       headers as Iterable<Iterable<string>>,
                       (entry) => Array.from(entry) as [string, string],
                     )
-                  : Object.entries(headers as Record<string, string>);
+                  : globalThis.Object.entries(
+                      headers as Record<string, string>,
+                    );
             for (const [k, v] of raw) {
               if (k.toLowerCase() !== 'last-event-id') entries.push([k, v]);
             }
@@ -440,7 +443,7 @@ const createEventStream = ((failedAttempts: WeakMap<object, number>) =>
             ).join('');
             entries.push(['Last-Event-ID', encodedId]);
           }
-          return Object.fromEntries(entries) as NonNullable<
+          return globalThis.Object.fromEntries(entries) as NonNullable<
             RequestInit['headers']
           >;
         };
@@ -472,6 +475,12 @@ const createEventStream = ((failedAttempts: WeakMap<object, number>) =>
               notifyRetry(err);
               continue;
             }
+            // An abort that lands while the reconnect is in flight ends the
+            // stream without consulting the retry callbacks.
+            if (signal?.aborted) {
+              cancelBody(res);
+              return;
+            }
           }
 
           const wasInitial = isInitial;
@@ -492,7 +501,7 @@ const createEventStream = ((failedAttempts: WeakMap<object, number>) =>
             } finally {
               cancelBody(failed);
             }
-            if (!retry) return;
+            if (!retry || signal?.aborted) return;
             currentDelay = Math.min(currentDelay * 2, maxDelay);
             notifyRetry(failed);
             continue;
@@ -835,12 +844,12 @@ const createEventStream = ((failedAttempts: WeakMap<object, number>) =>
               throw err;
             }
             // A declined response is returned unread, for the caller to decode.
-            if (!retry) return res;
+            if (!retry || signal?.aborted) return res;
             failure = res;
             cancelFailed(res);
           }
           sseOptions.onRetry?.(failure, attempt);
-          const waited = await new Promise<boolean>((resolve) => {
+          const waited = await new globalThis.Promise<boolean>((resolve) => {
             if (signal?.aborted) {
               resolve(false);
               return;
@@ -860,7 +869,8 @@ const createEventStream = ((failedAttempts: WeakMap<object, number>) =>
         }
       },
     },
-  ))(new WeakMap());
+  );
+})();
 
 const encodeRequestBody = (args: ExecuteArgs): RequestInit['body'] => {
   if (args.body === undefined) return undefined;
@@ -1039,8 +1049,8 @@ export const execute = async <R>(
             (response as { body?: { locked?: unknown } | null } | null)?.body
               ?.locked === true
           ) {
-            throw Object.assign(
-              new TypeError(
+            throw globalThis.Object.assign(
+              new globalThis.TypeError(
                 'The mutator must resolve to the raw Response for a text/event-stream operation',
               ),
               { orvalSseFatal: true },
