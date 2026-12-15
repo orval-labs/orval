@@ -50,6 +50,21 @@ export function filterImportsUsedInImplementation(
   });
 }
 
+// Comments and quoted strings, matched together so that `//` in a string and
+// a quote in a comment are not mistaken for the other. Template literals are
+// kept, since a template literal type can reference a type.
+const COMMENT_OR_STRING =
+  /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g;
+
+// A property key: a name before `:` or `?:` that opens a line or follows `{`,
+// `,`, `;` or `readonly`. The `?` of a conditional expression never precedes it.
+const PROPERTY_KEY =
+  /(^|[{,;]|\breadonly)(\s*)[A-Za-z_$][\w$]*(?=\s*\??\s*:)/gm;
+
+/** `code` without the comments, strings and property keys a name can match. */
+const getReferenceText = (code: string): string =>
+  code.replaceAll(COMMENT_OR_STRING, ' ').replaceAll(PROPERTY_KEY, '$1$2');
+
 interface InlineModelImportOptions {
   /** Code written above the models, whose bindings need no import. */
   precedingContent?: string;
@@ -60,8 +75,8 @@ interface InlineModelImportOptions {
 /**
  * The import block for component models written inline, into the client file
  * or into a sibling `*.schemas` file. Only external imports that the rendered
- * models reference are kept: a mapped type can disappear when a literal is
- * rendered. Names bound in `models` or `precedingContent`, such as factories
+ * models reference outside comments, strings and property keys are kept: a
+ * mapped type can disappear when a literal is rendered. Names bound in `models` or `precedingContent`, such as factories
  * declared in the same file, are skipped.
  */
 export function generateInlineModelImports(
@@ -77,7 +92,7 @@ export function generateInlineModelImports(
   const bound = getModuleIdentifiers(precedingContent + models);
   const missing = filterImportsUsedInImplementation(
     mergeGeneratorImports(modelImports),
-    models,
+    getReferenceText(models),
   ).filter((imp) => !bound.has(imp.alias ?? imp.name));
   if (missing.length === 0) return '';
 

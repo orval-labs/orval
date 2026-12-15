@@ -2,11 +2,16 @@ import path from 'node:path';
 
 import { describe, expect, it, vi } from 'vite-plus/test';
 
-import type { GeneratorImport, GeneratorMutator } from '../types';
+import type {
+  GeneratorImport,
+  GeneratorMutator,
+  GeneratorSchema,
+} from '../types';
 import { escapeRegExp } from '../utils/string';
 import type { TargetMutators } from './implementation-parts';
 import {
   filterImportsUsedInImplementation,
+  generateInlineModelImports,
   generateTargetMutatorImports,
   rebaseRelativeImportPaths,
 } from './implementation-parts';
@@ -226,5 +231,45 @@ describe('rebaseRelativeImportPaths', () => {
       { name: 'z', importPath: 'zod' },
       { name: 'Pet' },
     ]);
+  });
+});
+
+describe('generateInlineModelImports', () => {
+  const schemas = [
+    {
+      name: 'Model',
+      model: '',
+      imports: [{ name: 'DateTime', importPath: './datetime' }],
+    },
+  ] as GeneratorSchema[];
+  const imports = (models: string) =>
+    generateInlineModelImports(schemas, models).trim();
+
+  it('ignores the name in comments, strings and property keys (#4739)', () => {
+    expect(
+      imports(
+        [
+          '/** Shown as a DateTime */',
+          'export interface Owner {',
+          '  // DateTime',
+          '  DateTime?: "DateTime";',
+          "  readonly DateTime: 'a // DateTime';",
+          '}',
+          'export const Birthday = { DateTime: 1, b: 2 } as const;',
+        ].join('\n'),
+      ),
+    ).toBe('');
+  });
+
+  it('keeps the name where it is referenced', () => {
+    const expected = "import type { DateTime } from './datetime';";
+    for (const models of [
+      'export interface Item { createdAt: DateTime }',
+      'export type Item = { a?: string; createdAt?: DateTime | null };',
+      'export type Pick = Flag extends true ? DateTime : string;',
+      'export type Key = `at-${DateTime}`;',
+    ]) {
+      expect(imports(models), models).toBe(expected);
+    }
   });
 });

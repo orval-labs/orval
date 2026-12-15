@@ -427,7 +427,18 @@ it('skips local factories and unused format types in single mode (#4739)', async
             format: 'date-time',
             const: '2026-01-01T00:00:00Z',
           },
-          Owner: { type: 'object', properties: { name: { type: 'string' } } },
+          Owner: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              // Not a reference to the DateTime type.
+              DateTime: {
+                type: 'string',
+                description: 'Shown as a DateTime',
+                enum: ['DateTime'],
+              },
+            },
+          },
           Pet: {
             type: 'object',
             required: ['owner'],
