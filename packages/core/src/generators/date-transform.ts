@@ -1572,8 +1572,9 @@ type ClassifiedVariant =
  * Folds a variant's `allOf` branches into one object, so the walk reaches the
  * properties it inherits. Returns `undefined` unless every branch, at any
  * depth, is a plain object: one that is array-shaped, a union or a map is
- * left as it was. A key declared by more than one level becomes their
- * `allOf`, which is how the walk already treats overlapping branches.
+ * left as it was. A key declared by more than one level keeps the most
+ * derived declaration (the variant's own over its branches, a later branch
+ * over an earlier one), so its `readOnly` and its single conversion survive.
  */
 const flattenAllOf = (
   schema: OpenApiNonBooleanSchemaObject,
@@ -1604,8 +1605,7 @@ const flattenAllOf = (
       }
     }
     for (const [key, value] of Object.entries(level.properties ?? {})) {
-      const declared = properties.get(key);
-      properties.set(key, declared ? { allOf: [declared, value] } : value);
+      properties.set(key, value);
     }
     for (const key of level.required ?? []) required.add(key);
     return true;

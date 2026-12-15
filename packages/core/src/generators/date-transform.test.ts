@@ -1429,6 +1429,66 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
     );
   });
 
+  it('converts a date a variant redeclares from its allOf branch once', () => {
+    const at = { type: 'string', format: 'date-time' } as const;
+
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              type: 'object',
+              properties: { at },
+              allOf: [{ type: 'object', properties: { at } }],
+            },
+            { type: 'object', properties: { at } },
+          ],
+        },
+        accessor: 'data',
+        context: makeContext(),
+      }).join('\n'),
+    ).toBe(
+      [
+        'if ("at" in data && data.at != null) {',
+        "  data.at = typeof data.at === 'string' ? new Date(data.at) : data.at;",
+        '}',
+      ].join('\n'),
+    );
+  });
+
+  it('keeps the readOnly of a date a variant redeclares from its allOf branch', () => {
+    const at = { type: 'string', format: 'date-time', readOnly: true } as const;
+
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              type: 'object',
+              properties: { at },
+              allOf: [{ type: 'object', properties: { at } }],
+            },
+            {
+              type: 'object',
+              properties: { n: { type: 'string', format: 'date-time' } },
+            },
+          ],
+        },
+        accessor: 'data',
+        context: makeContext(),
+      }).join('\n'),
+    ).toBe(
+      [
+        'if ("at" in data && data.at != null) {',
+        "  (data as { -readonly [K in keyof typeof data]: (typeof data)[K] }).at = typeof data.at === 'string' ? new Date(data.at) : data.at;",
+        '}',
+        'if ("n" in data && data.n != null) {',
+        "  data.n = typeof data.n === 'string' ? new Date(data.n) : data.n;",
+        '}',
+      ].join('\n'),
+    );
+  });
+
   // ALSO FIX fix-round-2, regression guard added fix-round-3: the previous
   // test for "not object-shaped" uses a pure array variant (`type: 'array'`,
   // no `properties`), which `hasOwnProperties` alone already rejects — that
