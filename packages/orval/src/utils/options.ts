@@ -14,6 +14,7 @@ import {
   type ValibotOptions,
   FormDataArrayHandling,
   type FakerMockOptions,
+  FETCH_HTTP_CLIENTS,
   type GlobalMockOptions,
   getFileInfo,
   getSchemaLibrary,
@@ -685,17 +686,6 @@ async function validateSchemaRoutes(
   }
 }
 
-// The clients that issue requests through the fetch request function when
-// `httpClient` is `fetch`, and so read `override.fetch.runtimeValidation`.
-const FETCH_BACKED_CLIENTS: ReadonlySet<string> = new Set([
-  OutputClient.REACT_QUERY,
-  OutputClient.VUE_QUERY,
-  OutputClient.SVELTE_QUERY,
-  OutputClient.SOLID_QUERY,
-  OutputClient.SWR,
-  OutputClient.PINIA_COLADA,
-]);
-
 const RUNTIME_VALIDATION_KEYS = ['fetch', 'query', 'angular'] as const;
 
 /** The `override` key whose `runtimeValidation` the client reads, if any. */
@@ -706,8 +696,7 @@ function getRuntimeValidationKey(
   if (client === OutputClient.FETCH) return 'fetch';
   if (client === OutputClient.ANGULAR) return 'angular';
   if (client === OutputClient.ANGULAR_QUERY) return 'query';
-  return FETCH_BACKED_CLIENTS.has(client) &&
-    httpClient === OutputHttpClient.FETCH
+  return FETCH_HTTP_CLIENTS.has(client) && httpClient === OutputHttpClient.FETCH
     ? 'fetch'
     : undefined;
 }
@@ -822,7 +811,7 @@ function validateRuntimeValidation(output: NormalizedOutputOptions): void {
   if (!isString(client) || client === OutputClient.MCP) return;
 
   const key = getRuntimeValidationKey(client, httpClient);
-  const clientLabel = FETCH_BACKED_CLIENTS.has(client)
+  const clientLabel = FETCH_HTTP_CLIENTS.has(client)
     ? `\`client: '${client}'\` with \`httpClient: '${httpClient}'\``
     : `\`client: '${client}'\``;
   for (const name of RUNTIME_VALIDATION_KEYS) {
@@ -1832,7 +1821,7 @@ export async function normalizeOptions(
     if (
       client === OutputClient.FETCH ||
       (httpClient === OutputHttpClient.FETCH &&
-        (isFunction(client) || FETCH_BACKED_CLIENTS.has(client)))
+        (isFunction(client) || FETCH_HTTP_CLIENTS.has(client)))
     ) {
       throw new Error(
         'mutatorForOperation requires the inline fetch runtime. The shared runtime uses one transport for all operations.',

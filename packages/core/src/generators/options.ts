@@ -1300,7 +1300,7 @@ export function getLockedRequestOptionsUnsupportedReason(
 }
 
 /** Clients that build their requests with `@orval/fetch` when `httpClient` is fetch. */
-const FETCH_HTTP_CLIENTS = new Set<string>([
+export const FETCH_HTTP_CLIENTS: ReadonlySet<string> = new Set([
   OutputClient.REACT_QUERY,
   OutputClient.VUE_QUERY,
   OutputClient.SVELTE_QUERY,
