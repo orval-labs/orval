@@ -250,7 +250,7 @@ describe('collectReferencedComponents', () => {
     expect(result.schemas).toEqual(expect.arrayContaining(['Pet']));
   });
 
-  it('collects transitive schema $ref (A -> B -> C)', () => {
+  it('collects shared schemas once in breadth-first order', () => {
     const spec = makeSpec({
       paths: {
         '/pets': {
@@ -273,8 +273,13 @@ describe('collectReferencedComponents', () => {
         schemas: {
           Pet: {
             type: 'object',
-            properties: { tag: { $ref: '#/components/schemas/Tag' } },
+            properties: {
+              tag: { $ref: '#/components/schemas/Tag' },
+              previousTag: { $ref: '#/components/schemas/Tag' },
+              owner: { $ref: '#/components/schemas/Owner' },
+            },
           },
+          Owner: { type: 'object' },
           Tag: {
             type: 'object',
             properties: {
@@ -290,9 +295,7 @@ describe('collectReferencedComponents', () => {
     });
 
     const result = collectReferencedComponents(spec, ['pets'], 'include');
-    expect(result.schemas).toEqual(
-      expect.arrayContaining(['Pet', 'Tag', 'Category']),
-    );
+    expect(result.schemas).toEqual(['Pet', 'Tag', 'Owner', 'Category']);
   });
 
   it('collects $ref inside oneOf / allOf / anyOf arrays', () => {
@@ -638,22 +641,23 @@ describe('collectReferencedComponents', () => {
     expect(result.schemas).toEqual(expect.arrayContaining(['Pet', 'PetId']));
   });
 
-  it('collects transitive schemas via responses -> schemas -> schemas', () => {
+  it('keeps a shared response and its same-named schema distinct', () => {
     const spec = makeSpec({
       paths: {
         '/pets': {
           get: {
             tags: ['pets'],
             responses: {
-              404: { $ref: '#/components/responses/NotFound' },
+              400: { $ref: '#/components/responses/Error' },
+              500: { $ref: '#/components/responses/Error' },
             },
           },
         },
       },
       components: {
         responses: {
-          NotFound: {
-            description: 'Not found',
+          Error: {
+            description: 'Error',
             content: {
               'application/json': {
                 schema: { $ref: '#/components/schemas/Error' },
@@ -683,10 +687,8 @@ describe('collectReferencedComponents', () => {
     });
 
     const result = collectReferencedComponents(spec, ['pets'], 'include');
-    expect(result.responses).toEqual(expect.arrayContaining(['NotFound']));
-    expect(result.schemas).toEqual(
-      expect.arrayContaining(['Error', 'ErrorDetail']),
-    );
+    expect(result.responses).toEqual(['Error']);
+    expect(result.schemas).toEqual(['Error', 'ErrorDetail']);
   });
 
   it('collects $ref inside $defs sibling of a top-level $ref', () => {
