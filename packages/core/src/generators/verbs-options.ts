@@ -464,6 +464,25 @@ export async function generateVerbOptions({
     overrideOperation ?? {},
   ) as NormalizedOverrideOutput;
 
+  const included =
+    !deprecated || output.override.useDeprecatedOperations !== false;
+  if (
+    override.mutatorForOperation &&
+    output.target &&
+    (included || override.transformer) &&
+    !overrideOperation?.mutator &&
+    !overrideTag.mutator
+  ) {
+    override.mutator =
+      override.mutatorForOperation({
+        operationId,
+        verb,
+        path: pathRoute,
+        tags,
+        responses: getMutatorResponses(operation.responses ?? {}, context),
+      }) ?? override.mutator;
+  }
+
   const lockedBlocker = override.lockedRequestOptions
     ? getLockedRequestOptionsUnsupportedReason(output, override)
     : undefined;
@@ -493,25 +512,6 @@ export async function generateVerbOptions({
         ([key]) => !generatedKeys.includes(key),
       ),
     );
-  }
-
-  const included =
-    !deprecated || output.override.useDeprecatedOperations !== false;
-  if (
-    override.mutatorForOperation &&
-    output.target &&
-    (included || override.transformer) &&
-    !overrideOperation?.mutator &&
-    !overrideTag.mutator
-  ) {
-    override.mutator =
-      override.mutatorForOperation({
-        operationId,
-        verb,
-        path: pathRoute,
-        tags,
-        responses: getMutatorResponses(operation.responses ?? {}, context),
-      }) ?? override.mutator;
   }
 
   // `mergeDeep` lets a function replace an array, so combine the levels here.

@@ -710,7 +710,8 @@ export function generateAxiosOptions({
     ? `'Content-Type': '${jsStringLiteralEscape(contentType)}'`
     : '';
 
-  const lockedHeaders = splitLockedRequestOptions(lockedRequestOptions).headers;
+  const lockedSplit = splitLockedRequestOptions(lockedRequestOptions);
+  const lockedHeaders = lockedSplit.headers;
   const locked = generateLockedRequestOptions(lockedRequestOptions);
 
   if (
@@ -883,7 +884,8 @@ export function generateAxiosOptions({
         contentTypeHeader && !hasStaticContentType
           ? `${contentTypeHeader}, `
           : '';
-      value += `\n        headers: {${contentTypeSpread}${staticHeadersSpread}${headers ? '...headers, ' : ''}...options?.headers${lockedHeaders ? `, ...${lockedHeaders}` : ''}},`;
+      const headerSources = `${contentTypeSpread}${staticHeadersSpread}${headers ? '...headers, ' : ''}...options?.headers`;
+      value += `\n        headers: ${lockedHeaders ? mergeLockedHeaders(headerSources, lockedSplit) : `{${headerSources}}`},`;
     }
   }
 
@@ -1199,14 +1201,29 @@ export function generateMutatorConfig({
 /** Splits locked `headers`, which merge with the generated ones, from the rest. */
 export function splitLockedRequestOptions(
   lockedRequestOptions: Record<string, unknown> | undefined,
-): { headers?: string; rest: Record<string, unknown> } {
+): { headers?: string; headerNames: string[]; rest: Record<string, unknown> } {
   const { headers, ...rest } = isObject(lockedRequestOptions)
     ? lockedRequestOptions
     : {};
   return {
     headers: isObject(headers) ? stringify(headers) : undefined,
+    headerNames: isObject(headers) ? Object.keys(headers) : [],
     rest,
   };
+}
+
+/**
+ * A headers literal where the locked headers replace same-named headers from
+ * `sources` regardless of the name's case.
+ */
+function mergeLockedHeaders(
+  sources: string,
+  locked: { headers?: string; headerNames: string[] },
+): string {
+  const names = locked.headerNames
+    .map((name) => `'${jsStringLiteralEscape(name.toLowerCase())}'`)
+    .join(', ');
+  return `{...Object.fromEntries(Object.entries({${sources}}).filter(([name]) => ![${names}].includes(name.toLowerCase()))), ...${locked.headers}}`;
 }
 
 /** Object literal members (without `headers`) callers must not override. */
@@ -1284,11 +1301,19 @@ export function getGeneratedRequestOptionKeys(
   output: Pick<NormalizedOutputOptions, 'client' | 'httpClient'>,
   override: { mutator?: unknown },
 ): string[] {
-  if (isFetchRequestFunction(output)) return ['method', 'body'];
+  if (isFetchRequestFunction(output)) return ['method', 'body', 'schema'];
   // A mutator receives the locked options as a separate argument.
   return override.mutator
     ? []
-    : ['params', 'paramsSerializer', 'responseType', 'signal'];
+    : [
+        'url',
+        'method',
+        'data',
+        'params',
+        'paramsSerializer',
+        'responseType',
+        'signal',
+      ];
 }
 
 /**
@@ -1316,8 +1341,8 @@ export function generateMutatorRequestOptions(
   /** The `headers` expression of the mutator config, see `getMutatorConfigHeaders`. */
   configHeaders = '',
 ) {
-  const { headers: lockedHeaders, rest: lockedRest } =
-    splitLockedRequestOptions(lockedRequestOptions);
+  const lockedSplit = splitLockedRequestOptions(lockedRequestOptions);
+  const { headers: lockedHeaders, rest: lockedRest } = lockedSplit;
 
   if (!hasSecondArgument) {
     return isObject(requestOptions)
@@ -1354,7 +1379,7 @@ export function generateMutatorRequestOptions(
   const lockedMembers = `${generateLockedRequestOptions(lockedRequestOptions)}${
     lockedHeaders === undefined
       ? ''
-      : ` headers: {${headerSources.join(', ')}, ...${lockedHeaders}},`
+      : ` headers: ${mergeLockedHeaders(headerSources.join(', '), lockedSplit)},`
   }`;
 
   if (isObject(requestOptions)) {

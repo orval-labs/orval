@@ -1940,6 +1940,12 @@ describe('lockedRequestOptions', () => {
       'X-Tenant': 'locked',
       'X-Caller': 'c',
     });
+    const { headers: replaced } = runInNewContext(`(${expression})`, {
+      headers: {},
+      options: { headers: { 'x-tenant': 'caller' } },
+    }) as { headers: Record<string, string> };
+    expect(replaced['x-tenant']).toBeUndefined();
+    expect(replaced['X-Tenant']).toBe('locked');
   });
 
   it('merges locked headers last in the axios literal', () => {
@@ -1951,10 +1957,11 @@ describe('lockedRequestOptions', () => {
       hasSignal: false,
       isAngular: false,
     });
-    expect(squash(generated)).toContain(
-      "headers: {...options?.headers, ...{ 'X-Tenant': 'a', }}",
-    );
     expect(generated.match(/headers:/g)).toHaveLength(1);
+    const { headers } = runInNewContext(`({${generated}})`, {
+      options: { headers: { 'x-tenant': 'caller', 'X-Caller': 'c' } },
+    }) as { headers: Record<string, string> };
+    expect(headers).toEqual({ 'X-Caller': 'c', 'X-Tenant': 'a' });
   });
 
   it('reports why locked options cannot apply', () => {
@@ -1997,7 +2004,7 @@ describe('lockedRequestOptions', () => {
         { client: 'axios', httpClient: 'axios' },
         {},
       ),
-    ).toContain('params');
+    ).toEqual(expect.arrayContaining(['params', 'url', 'method', 'data']));
     expect(
       getGeneratedRequestOptionKeys(
         { client: 'axios', httpClient: 'axios' },
@@ -2009,6 +2016,6 @@ describe('lockedRequestOptions', () => {
         { client: 'fetch', httpClient: 'fetch' },
         {},
       ),
-    ).toEqual(['method', 'body']);
+    ).toEqual(['method', 'body', 'schema']);
   });
 });

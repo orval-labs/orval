@@ -24,7 +24,14 @@ export const getLockedRequestOptions = () => {
       {
         ...options,
         timeout: 5000,
-        headers: { ...headers, ...options?.headers, ...{ 'X-Tenant': 'acme' } },
+        headers: {
+          ...Object.fromEntries(
+            Object.entries({ ...headers, ...options?.headers }).filter(
+              ([name]) => !['x-tenant'].includes(name.toLowerCase()),
+            ),
+          ),
+          ...{ 'X-Tenant': 'acme' },
+        },
       },
     );
   };
@@ -47,8 +54,12 @@ export const getLockedRequestOptions = () => {
         ...options,
         timeout: 5000,
         headers: {
-          ...{ 'Content-Type': 'application/json' },
-          ...options?.headers,
+          ...Object.fromEntries(
+            Object.entries({
+              ...{ 'Content-Type': 'application/json' },
+              ...options?.headers,
+            }).filter(([name]) => !['x-tenant'].includes(name.toLowerCase())),
+          ),
           ...{ 'X-Tenant': 'acme' },
         },
       },

@@ -51,7 +51,14 @@ export const listPets = (
   return axios.get(`/pets`, {
     ...options,
     params: { ...params, ...options?.params },
-    headers: { ...headers, ...options?.headers, ...{ 'X-Tenant': 'acme' } },
+    headers: {
+      ...Object.fromEntries(
+        Object.entries({ ...headers, ...options?.headers }).filter(
+          ([name]) => !['x-tenant'].includes(name.toLowerCase()),
+        ),
+      ),
+      ...{ 'X-Tenant': 'acme' },
+    },
     timeout: 5000,
   });
 };
@@ -211,7 +218,14 @@ export const createPet = (
 ): Promise<AxiosResponse<void>> => {
   return axios.post(`/pets`, createPetBody, {
     ...options,
-    headers: { ...options?.headers, ...{ 'X-Tenant': 'acme' } },
+    headers: {
+      ...Object.fromEntries(
+        Object.entries({ ...options?.headers }).filter(
+          ([name]) => !['x-tenant'].includes(name.toLowerCase()),
+        ),
+      ),
+      ...{ 'X-Tenant': 'acme' },
+    },
     timeout: 5000,
   });
 };
