@@ -1975,6 +1975,9 @@ const buildUndiscriminatedUnionStatements = ({
         // declaring it. Identical statements, a key redeclared unchanged, are
         // kept once so the variants still agree on it.
         const emitted = new Set<string>();
+        // One set for every declaration of the key, so a plain-string hook
+        // runs once on a leaf several of them declare.
+        const keyStringLeaves = new Set(seenStringLeaves);
         const results = declared.map(({ schema: declaration, refs }) => {
           const entered = refs.filter(
             (inherited) => !visitedRefs.has(inherited),
@@ -1990,7 +1993,7 @@ const buildUndiscriminatedUnionStatements = ({
               depth,
               mode,
               presenceGuarded: true,
-              seenStringLeaves: new Set(seenStringLeaves),
+              seenStringLeaves: keyStringLeaves,
             });
             const text = result.statements.join('\n');
             if (emitted.has(text)) return { ...result, statements: [] };
