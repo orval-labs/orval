@@ -264,7 +264,7 @@ if (result.success) {
 - query 和 path 参数不会被强制转换：从 URL 字符串读取的数字无法通过 `v.number()`。header 的键保持规范中的大小写。
 - 在 `allOf` 交叉类型中，`strict` 对象会生成为 `v.object`，多余的键会被去掉而不是报错。与对象成员并列的开放成员（`additionalProperties: true`）会被省略，多余的键同样会被去掉。
 - 没有 Valibot 对应项的关键字不会被校验，例如 `not`、`if`/`then`/`else`、`patternProperties`、`propertyNames`、`dependentRequired`、`dependentSchemas`、`unevaluatedProperties`、`contains`、`uniqueItems`、`minProperties` 和 `maxProperties`。没有 `type` 的 schema 上的约束同样不会被校验。`additionalProperties: false` 仅在设置 `strict` 时生效。
-- 只校验以下格式：`email`、`uri`、`uuid`、`ipv4`、`ipv6`、`byte`、`date`、`date-time` 和 `binary`，以及通过数字类型校验的 `int32`、`int64`、`float` 和 `double`。其他格式（例如 `format: phone`）不会被校验，`base64` 以外的 `contentEncoding` 也不会。
+- 只校验以下格式：`email`、`uri`、`uuid`、`ipv4`、`ipv6`、`byte`、`date`、`date-time` 和 `binary`，以及 `int32`、`int64`、`float` 和 `double`。将 `override.valibot.unsupported` 设为 `'error'` 时，带 `format: int32` 的整数还会校验 int32 范围；`int64`、`float` 和 `double` 不校验范围，`int64` 无法校验是因为 JavaScript 数字无法精确表示其完整范围；超出 int32 范围的 `enum` 或 `const` 值会导致失败，除非 `type` 中也列出了 `number`。其他格式（例如 `format: phone`）不会被校验，`base64` 以外的 `contentEncoding` 也不会。
 
 ### 不支持的 schema
 

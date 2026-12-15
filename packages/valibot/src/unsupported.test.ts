@@ -337,6 +337,16 @@ describe('unsupported: error', () => {
     ).not.toThrow();
   });
 
+  it('names the int32 range for a default outside it', () => {
+    gen(
+      { type: 'integer', format: 'int32', default: 3_000_000_000 },
+      { required: false, unsupported: 'error' },
+    );
+    expect(warn).toHaveBeenCalledWith(
+      'The default "3000000000" is outside the int32 range, it is left out.',
+    );
+  });
+
   it('keeps a default that does not fit as a warning', () => {
     expect(() =>
       gen(

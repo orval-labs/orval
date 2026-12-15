@@ -29,13 +29,20 @@ import {
 
 import { generateComposition, type RefResolver } from './composition';
 import {
+  INT32_MAX,
+  INT32_MIN,
   numberActions,
   patternActions,
   sizeActions,
   stringBase,
   supportsValibotCodePoints,
 } from './constraints';
-import { noticeOnce, useUnsupportedModeOf, warnOnce } from './logger';
+import {
+  noticeOnce,
+  unsupportedOnly,
+  useUnsupportedModeOf,
+  warnOnce,
+} from './logger';
 import {
   type BaseSchema,
   type ChildGenerator,
@@ -61,6 +68,8 @@ export interface SchemaRules {
   urlEncoded?: boolean;
   // Where the schema sits, named in what is reported about it.
   path?: string;
+  // A member of a `type` array: the parent checked its fixed values.
+  typeListMember?: boolean;
 }
 
 // A required key without a property gets the additional properties type.
@@ -268,7 +277,9 @@ const generateBase = (
     const bare = withoutOuterAnnotations(schema);
     return plainBase({
       kind: 'union',
-      members: types.map((t) => child({ ...bare, type: t })),
+      members: types.map((t) =>
+        child({ ...bare, type: t }, true, undefined, true),
+      ),
     });
   }
 
@@ -316,7 +327,15 @@ const generateActions = (
   }
   return [
     ...base.actions,
-    ...(kind === 'number' ? numberActions(schema, path) : []),
+    ...(kind === 'number'
+      ? numberActions(
+          schema,
+          path,
+          override.valibot.unsupported === 'error' &&
+            schema.format === 'int32' &&
+            base.actions.some((action) => action.kind === 'integer'),
+        )
+      : []),
     // A transformation such as `v.readonly()` stops the pipe once the value
     // has an issue. Placed before the size checks, it keeps the value typed
     // when only a size check fails, so an enclosing union reports that issue.
@@ -449,6 +468,7 @@ const fitsSchema = (
 // `double` default as a string such as `"NaN"`, which is read as a number.
 const generateDefault = (
   schema: OpenApiNonBooleanSchemaObject,
+  hasInt32Range: boolean,
 ): string | undefined => {
   const value = schema.default;
   const type = numberType(schema);
@@ -468,10 +488,14 @@ const generateDefault = (
       ? Number.NaN
       : Number(value);
   const fits =
-    Number.isFinite(parsed) && (type === 'number' || Number.isInteger(parsed));
+    Number.isFinite(parsed) &&
+    (type === 'number' || Number.isInteger(parsed)) &&
+    (!hasInt32Range || (parsed >= INT32_MIN && parsed <= INT32_MAX));
   if (fits) return String(parsed);
   noticeOnce(
-    `The default "${String(value)}" does not fit a ${type}, it is left out.`,
+    Number.isFinite(parsed) && hasInt32Range && Number.isInteger(parsed)
+      ? `The default "${String(value)}" is outside the int32 range, it is left out.`
+      : `The default "${String(value)}" does not fit a ${type}, it is left out.`,
   );
   return undefined;
 };
@@ -538,12 +562,24 @@ export const generateValibotValidationSchemaDefinition = (
   const schema = toCanonicalNullable(schemaInput);
   const nullable = isNullable(schema);
   const defaultValue =
-    schema.default === undefined ? undefined : generateDefault(schema);
+    schema.default === undefined
+      ? undefined
+      : generateDefault(
+          schema,
+          context.output.override.valibot.unsupported === 'error' &&
+            schema.format === 'int32' &&
+            numberType(schema) === 'integer',
+        );
   const hasDefault = defaultValue !== undefined;
   // The string member of a `type: [...]` union keeps the format unmapped.
   const isUnion = getMultiTypes(schema).length > 1;
   const path = rules?.path;
-  const child: ChildGenerator = (member, isRequired = true, segment) => {
+  const child: ChildGenerator = (
+    member,
+    isRequired = true,
+    segment,
+    typeListMember,
+  ) => {
     const memberPath = joinPath(path, segment);
     if (!isUnion || !isNonBoolean(member) || member.type !== 'string') {
       return generateValibotValidationSchemaDefinition(
@@ -554,6 +590,7 @@ export const generateValibotValidationSchemaDefinition = (
           required: isRequired,
           urlEncoded,
           path: memberPath,
+          typeListMember,
         },
       );
     }
@@ -566,7 +603,7 @@ export const generateValibotValidationSchemaDefinition = (
       isUnmappedBinary ? { ...member, format: undefined } : member,
       memberContext,
       strict,
-      { required: isRequired, urlEncoded, path: memberPath },
+      { required: isRequired, urlEncoded, path: memberPath, typeListMember },
     );
   };
 
@@ -580,6 +617,35 @@ export const generateValibotValidationSchemaDefinition = (
       composedFormatType,
       "Valibot schemas can't convert it next to allOf/oneOf/anyOf",
     );
+  }
+
+  // A fixed value renders as a literal without the range, so one outside it
+  // is reported rather than accepted. A `type` array is checked here, not in
+  // its members, and not when it lists `number`, which takes the value.
+  const declaredTypes: unknown[] = Array.isArray(schema.type)
+    ? schema.type
+    : [schema.type];
+  if (
+    schema.format === 'int32' &&
+    !rules?.typeListMember &&
+    declaredTypes.includes('integer') &&
+    !declaredTypes.includes('number')
+  ) {
+    const fixed: unknown[] = [
+      ...(Array.isArray(schema.enum) ? (schema.enum as unknown[]) : []),
+      ...(schema.const === undefined ? [] : [schema.const]),
+    ];
+    for (const value of fixed) {
+      if (
+        typeof value === 'number' &&
+        (value < INT32_MIN || value > INT32_MAX)
+      ) {
+        unsupportedOnly(
+          `\`${schema.const === value ? 'const' : 'enum'}\` value ${String(value)} is outside the int32 range.`,
+          path,
+        );
+      }
+    }
   }
 
   reportIgnoredKeywords(schema, path);

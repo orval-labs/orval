@@ -2768,7 +2768,7 @@ Behavior:
 
 **Default:** `'warn'`
 
-What to do when Orval would validate a schema more loosely than the spec says. `'warn'` generates the looser schema without a message. `'error'` stops the generation and names the schema, such as `getPetResponse > owner > tags`. See [Unsupported Schemas](/docs/guides/zod#unsupported-schemas) for what counts. Output-wide: an operation or tag override cannot set it.
+What to do when Orval would validate a schema more loosely than the spec says. `'warn'` generates the looser schema without a message. `'error'` stops the generation and names the schema, such as `getPetResponse > owner > tags`. It also adds the int32 range to an integer with `format: int32`. See [Unsupported Schemas](/docs/guides/zod#unsupported-schemas) for what counts. Output-wide: an operation or tag override cannot set it.
 
 ### generateCompanionTypes
 
@@ -2944,7 +2944,7 @@ With `client: 'valibot'`, this option and [`schemas`](#schemas) can't be set tog
 
 **Default:** `'warn'`
 
-What to do when Orval would validate a schema more loosely than the spec says. `'warn'` generates the looser schema and logs the cases Orval already warns about. `'error'` stops the generation and names the schema. Output-wide.
+What to do when Orval would validate a schema more loosely than the spec says. `'warn'` generates the looser schema and logs the cases Orval already warns about. `'error'` stops the generation and names the schema. It also adds the int32 range to an integer with `format: int32`. Output-wide.
 
 ---
 

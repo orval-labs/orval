@@ -264,7 +264,7 @@ if (result.success) {
 - Query and path params are not coerced: a number read from a URL string fails `v.number()`. Header keys keep the casing of the spec.
 - Inside an `allOf` intersection, `strict` objects are emitted as `v.object`, so extra keys are stripped instead of rejected. An open member (`additionalProperties: true`) next to an object member is left out, so extra keys are stripped too.
 - Keywords with no Valibot counterpart are not validated: `not`, `if`/`then`/`else`, `patternProperties`, `propertyNames`, `dependentRequired`, `dependentSchemas`, `unevaluatedProperties`, `contains`, `uniqueItems`, `minProperties` and `maxProperties`, among others. Constraints on a schema without a `type` are not validated either. `additionalProperties: false` is only enforced with `strict`.
-- Only these formats are checked: `email`, `uri`, `uuid`, `ipv4`, `ipv6`, `byte`, `date`, `date-time` and `binary`, plus the number formats `int32`, `int64`, `float` and `double` through the number type. Others, such as `format: phone`, are not validated, and neither is a `contentEncoding` other than `base64`.
+- Only these formats are checked: `email`, `uri`, `uuid`, `ipv4`, `ipv6`, `byte`, `date`, `date-time` and `binary`, plus the number formats `int32`, `int64`, `float` and `double`. With `override.valibot.unsupported: 'error'`, an integer with `format: int32` also checks the int32 range. `int64`, `float` and `double` get no range check, and `int64` cannot be checked because JavaScript numbers cannot hold its full range exactly. An `enum` or `const` value outside the int32 range fails, unless `type` also lists `number`. Others, such as `format: phone`, are not validated, and neither is a `contentEncoding` other than `base64`.
 
 ### Unsupported schemas
 

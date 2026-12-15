@@ -201,10 +201,12 @@ export default defineConfig({
 - 没有 `type` 的 schema 上的约束（`minimum`、`minLength`、`pattern`、`items` 等）、对象或数组的 `const`，以及写成列表的 `items`。
 - 生成为普通 union 的 `oneOf`，除非其备选项的类型、字面量或 discriminator 值互不相同。未开启 [`generateXor`](/docs/reference/configuration/output#generatexor) 时，错误会提示开启它。带有强制类型转换（coerce）的备选项同样会使 `oneOf` 生成为普通 union。
 - 同一 schema 上有多个组合关键字，因为只会生成 `allOf`、`oneOf`、`anyOf` 中的第一个。
-- 在 `strict` 或 discriminated union 中被合并为一个对象的 `allOf` 对象成员，以不同方式声明同一属性或 `additionalProperties`：合并只保留一个定义。收窄先前类型或枚举的字面量或枚举会被接受。
+- 在 `strict` 或 discriminated union 中被合并为一个对象的 `allOf` 对象成员，以不同方式声明同一属性或 `additionalProperties`：合并只保留一个定义。收窄先前类型或枚举的字面量或枚举会被接受。各成员把 int32 范围放在同一属性内的不同位置（例如一个成员限定 `o.x`，另一个限定 `o.y`，不论嵌套多深，包括在联合类型或嵌套的 `allOf` 内）同样会失败，除非某个成员包含全部范围，因为合并只保留其中一个。在 `oneOf` 内，各成员的 int32 范围必须位于相同位置。带 int32 范围的 `additionalProperties` 作用于另一成员声明的、没有该范围的属性时，以及 int32 属性与超出 int32 范围的 `enum` 或 `const` 值合并时，也会失败。
 - 请求体或响应根部的数组带有 `prefixItems`、`null`、`enum`、`const`、组合关键字或 `format`：只会生成其元素和长度限制。
 - 无法解析的 `$ref` 或 `$dynamicRef`，以及被内联的循环 `$ref`，因为它们会被当作 unknown 校验。未开启 [`generateReusableSchemas`](/docs/reference/configuration/output#generatereusableschemas) 时，错误会提示开启它。
-- zod 不校验的 `format`（例如 `format: phone`），`formatType` 映射的格式除外。受校验的格式为 `date`、`time`、`time-local`、`date-time`、`date-time-local`、`email`、`uri`、`hostname`、`uuid`、`ipv4`、`ipv6` 和 `binary`，以及通过数字类型校验的 `int32`、`int64`、`float` 和 `double`。`contentEncoding`（例如 `base64`）同样不会被校验。
+- zod 不校验的 `format`（例如 `format: phone`），`formatType` 映射的格式除外。受校验的格式为 `date`、`time`、`time-local`、`date-time`、`date-time-local`、`email`、`uri`、`hostname`、`uuid`、`ipv4`、`ipv6` 和 `binary`，以及 `int32`、`int64`、`float` 和 `double`。`contentEncoding`（例如 `base64`）同样不会被校验。
+
+将 `override.zod.unsupported` 设为 `'error'` 时，带 `format: int32` 的整数还会校验 int32 范围。`int64`、`float` 和 `double` 不校验范围，`int64` 无法校验是因为 JavaScript 数字无法精确表示其完整范围。超出 int32 范围的 `enum` 或 `const` 值会导致失败，除非 `type` 中也列出了 `number`。与 `allOf`、`oneOf` 或 `anyOf` 同时使用时，可能不会添加该范围。
 
 ## 按 operation 或 tag 作用域化配置
 
