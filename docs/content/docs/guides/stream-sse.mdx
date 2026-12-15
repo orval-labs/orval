@@ -81,6 +81,25 @@ const { stream } = await getGameState('g1', {
 - `onRetry(error, attempt)` is called for each failed attempt that is retried: `error` is the thrown error, or the non-ok `Response` (its body already cancelled). `attempt` counts consecutive failures from 1 and starts over once an event arrives.
 - An error thrown from `shouldRetry` or `onRetry` ends the stream with that error, so `throw` instead of returning `false` when the caller needs to know why the stream stopped.
 
+### Connection state
+
+```ts
+const { stream } = await getGameState('g1', {
+  // The stream is connected: the first time and after every reconnect.
+  onOpen: () => setStatus('connected'),
+  // The stream dropped and will reconnect.
+  onDisconnect: () => {
+    setStatus('reconnecting');
+    setLatest(undefined);
+  },
+});
+```
+
+- `onOpen(response)` is called for each accepted stream response, before its body is read: the first one and every successful reconnect. It tells a quiet stream is back without waiting for the next event.
+- `onDisconnect(error)` is called when an open stream ends and will be reconnected. `error` is the read error, or `undefined` when the server closed the body cleanly. A clean close is not a failure, so it doesn't call `onRetry`; a read error calls `onDisconnect` first, then `onRetry`.
+- Neither is called once the stream has ended for good: after an abort, or when the stream can't reconnect (for example a `POST` without `reconnect: true`).
+- An error thrown from `onOpen` or `onDisconnect` ends the stream with that error.
+
 The query clients (React Query, Vue Query, Svelte Query, Solid Query, Angular Query and SWR) don't wrap streaming operations in a query hook. Call the plain function from an effect instead.
 
 ## Dates and `formatType`
