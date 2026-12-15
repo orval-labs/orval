@@ -1358,8 +1358,6 @@ export function generateMutatorRequestOptions(
   lockedRequestOptions?: Record<string, unknown>,
   /** The `headers` expression of the mutator config, see `getMutatorConfigHeaders`. */
   configHeaders = '',
-  /** The mutator's options type, which a locked object literal is cast to. */
-  optionsType = '',
 ) {
   const lockedSplit = splitLockedRequestOptions(lockedRequestOptions);
   const { headers: lockedHeaders, rest: lockedRest } = lockedSplit;
@@ -1403,12 +1401,10 @@ export function generateMutatorRequestOptions(
   }`;
 
   if (isObject(requestOptions)) {
-    return `{${staticMembers} ...options${lockedMembers ? `, ${lockedMembers}` : ''}}${lockedMembers && optionsType ? ` as NonNullable<${optionsType}>` : ''}`;
+    return `{${staticMembers} ...options${lockedMembers ? `, ${lockedMembers}` : ''}}`;
   }
 
-  return lockedMembers
-    ? `{...options, ${lockedMembers}}${optionsType ? ` as NonNullable<${optionsType}>` : ''}`
-    : 'options';
+  return lockedMembers ? `{...options, ${lockedMembers}}` : 'options';
 }
 
 export function generateFormDataAndUrlEncodedFunction({

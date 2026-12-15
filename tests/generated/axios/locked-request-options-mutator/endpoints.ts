@@ -32,7 +32,7 @@ export const getLockedRequestOptions = () => {
           ),
           ...{ 'X-Tenant': 'acme' },
         },
-      } as NonNullable<SecondParameter<typeof listPetsMutator<string[]>>>,
+      },
     );
   };
 
@@ -62,7 +62,7 @@ export const getLockedRequestOptions = () => {
           ),
           ...{ 'X-Tenant': 'acme' },
         },
-      } as NonNullable<SecondParameter<typeof createPetMutator<void>>>,
+      },
     );
   };
 
