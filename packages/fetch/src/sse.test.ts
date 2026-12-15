@@ -4646,6 +4646,32 @@ describe('SSE connection callbacks: onOpen and onDisconnect (#4772)', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('ends the stream without waiting for a cancel that stays pending', async () => {
+    const createEventStream = load();
+    // A cloned body only finishes cancelling once its unread sibling is
+    // cancelled too, as when a mutator keeps the original of a cloned response.
+    const original = createChunkedSseResponse(['data: {"turn":1}\n\n']);
+    const clone = original.clone();
+    const refused = new Error('refused');
+    await expect(
+      collect(
+        createEventStream(
+          clone,
+          vi.fn<typeof globalThis.fetch>(),
+          '/s',
+          {},
+          {
+            retryDelay: 0,
+            onOpen: () => {
+              throw refused;
+            },
+          },
+        ),
+      ),
+    ).rejects.toBe(refused);
+    await original.body?.cancel();
+  });
+
   describe.each(['inline', 'shared'] as const)('%s client', (style) => {
     it('passes onOpen and onDisconnect to the stream, not to fetch', async () => {
       const fetchMock = vi

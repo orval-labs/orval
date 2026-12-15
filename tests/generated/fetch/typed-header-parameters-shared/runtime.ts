@@ -744,13 +744,9 @@ const createEventStream = (() => {
             readError = err;
           } finally {
             signal?.removeEventListener('abort', onAbortRead);
-            if (!streamDone) {
-              try {
-                await reader.cancel();
-              } catch {
-                // ignore cancel errors
-              }
-            }
+            // Not awaited: a teed or cloned body settles its cancel only once
+            // the sibling is cancelled too, which would hold back the error.
+            if (!streamDone) void reader.cancel().catch(() => {});
             reader.releaseLock();
           }
 
