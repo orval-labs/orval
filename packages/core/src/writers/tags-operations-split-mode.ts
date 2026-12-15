@@ -1,6 +1,5 @@
 import path from 'node:path';
 
-import { generateModelsInline } from '../generators';
 import { type WriteModeProps } from '../types';
 import {
   getContentMapperSchemasImportPath,
@@ -21,6 +20,7 @@ import {
   generateOrvalHelperTypes,
   generateTargetMutatorImports,
   rebaseRelativeImportPaths,
+  generateInlineModelsWithImports,
 } from './implementation-parts';
 import {
   type TagsOperationsMockIndexEntry,
@@ -114,7 +114,7 @@ export async function writeTagsOperationsSplitMode({
   if (globalSchemasPath) {
     const schemasData = generateSchemasInline
       ? header + generateSchemasInline()
-      : header + generateModelsInline(builder.schemas);
+      : header + generateInlineModelsWithImports(builder.schemas);
 
     await writeGeneratedFile(globalSchemasPath, schemasData);
   }
@@ -172,7 +172,7 @@ export async function writeTagsOperationsSplitMode({
                 operation.imports,
                 operation.implementation,
               ),
-              { dirname, importerPath: implementationPath, extension },
+              { dirname, importerPath: implementationPath },
             );
 
             // Component schemas this operation's implementation actually
@@ -194,7 +194,14 @@ export async function writeTagsOperationsSplitMode({
 
             if (hasOperationSchemas) {
               const schemasData =
-                header + generateModelsInline(operationSchemas);
+                header +
+                generateInlineModelsWithImports(operationSchemas, {
+                  rebase: (imports) =>
+                    rebaseRelativeImportPaths(imports, {
+                      dirname,
+                      importerPath: operationSchemasPath,
+                    }),
+                });
               await writeGeneratedFile(operationSchemasPath, schemasData);
             }
 

@@ -24,6 +24,7 @@ import { generateImportsForBuilder } from './generate-imports-for-builder';
 import {
   filterImportsUsedInImplementation,
   generateClientImports,
+  generateInlineModelImports,
   generateOrvalHelperTypes,
   generateTargetMutatorImports,
 } from './implementation-parts';
@@ -250,6 +251,16 @@ export async function generateSingleMode({
 
   data += generateTargetMutatorImports(target, implementation);
 
+  const inlineModels =
+    !output.schemas && needSchema && !generateSchemasInline
+      ? generateModelsInline(builder.schemas)
+      : '';
+  if (inlineModels) {
+    data += generateInlineModelImports(builder.schemas, inlineModels, {
+      precedingContent: data,
+    });
+  }
+
   data += generateOrvalHelperTypes(
     implementation,
     output.override.useReadonlyArrays,
@@ -258,7 +269,7 @@ export async function generateSingleMode({
   if (!output.schemas && needSchema) {
     data += generateSchemasInline
       ? generateSchemasInline(data, implementation)
-      : generateModelsInline(builder.schemas);
+      : inlineModels;
   }
 
   data += `${implementation.trim()}\n`;

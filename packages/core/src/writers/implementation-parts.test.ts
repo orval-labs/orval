@@ -1,15 +1,23 @@
+import path from 'node:path';
+
 import { describe, expect, it, vi } from 'vite-plus/test';
 
-import type { GeneratorImport, GeneratorMutator } from '../types';
+import type {
+  GeneratorImport,
+  GeneratorMutator,
+  GeneratorSchema,
+} from '../types';
 import { escapeRegExp } from '../utils/string';
 import type { TargetMutators } from './implementation-parts';
 import {
   filterImportsUsedInImplementation,
+  generateInlineModelImports,
   generateTargetMutatorImports,
+  rebaseRelativeImportPaths,
 } from './implementation-parts';
 
 describe('filterImportsUsedInImplementation', () => {
-  it('preserves the original word-boundary predicate for names and aliases', () => {
+  it('matches names at word boundaries, and non-word names at identifier boundaries', () => {
     const imports: GeneratorImport[] = [
       { name: 'Pet' },
       { name: 'Pets' },
@@ -35,19 +43,34 @@ describe('filterImportsUsedInImplementation', () => {
 
     for (const implementation of implementations) {
       const expected = imports.filter((imp) => {
-        const searchWords = [imp.alias, imp.name]
+        return [imp.alias, imp.name]
           .filter((part): part is string => Boolean(part?.length))
-          .map(escapeRegExp)
-          .join('|');
-        return (
-          Boolean(searchWords) &&
-          new RegExp(String.raw`\b(${searchWords})\b`, 'g').test(implementation)
-        );
+          .some((part) =>
+            new RegExp(
+              /\W/.test(part)
+                ? String.raw`(?<![\w$])${escapeRegExp(part)}(?![\w$])`
+                : String.raw`\b${escapeRegExp(part)}\b`,
+            ).test(implementation),
+          );
       });
       expect(
         filterImportsUsedInImplementation(imports, implementation),
       ).toEqual(expected);
     }
+  });
+
+  it('matches names that start or end with `$` (#4739)', () => {
+    const imports: GeneratorImport[] = [
+      { name: 'DateTime$' },
+      { name: '$DateTime' },
+      { name: 'Foo$' },
+    ];
+    expect(
+      filterImportsUsedInImplementation(
+        imports,
+        'a: DateTime$;\nb: string | $DateTime;\nc: Foo$Bar;',
+      ),
+    ).toEqual([{ name: 'DateTime$' }, { name: '$DateTime' }]);
   });
 
   it('retains input order, duplicates and object references', () => {
@@ -181,5 +204,72 @@ describe('generateTargetMutatorImports', () => {
         'export const listPets = () => fetch(url);',
       ),
     ).toBe("import { zodParams } from '../mutators/zodParams';\n");
+  });
+});
+
+describe('rebaseRelativeImportPaths', () => {
+  it('rebases relative specifiers and keeps their own suffix', () => {
+    const dirname = path.resolve('/project/out');
+    const importerPath = path.join(dirname, 'items', 'get-item.schemas.gen.ts');
+    expect(
+      rebaseRelativeImportPaths(
+        [
+          { name: 'DateTime', importPath: './datetime' },
+          { name: 'parseDateTime', importPath: './datetime.js' },
+          { name: 'execute', importPath: './runtime.gen' },
+          { name: 'Shared', importPath: '../shared/types' },
+          { name: 'z', importPath: 'zod' },
+          { name: 'Pet' },
+        ],
+        { dirname, importerPath },
+      ),
+    ).toEqual([
+      { name: 'DateTime', importPath: '../datetime' },
+      { name: 'parseDateTime', importPath: '../datetime.js' },
+      { name: 'execute', importPath: '../runtime.gen' },
+      { name: 'Shared', importPath: '../../shared/types' },
+      { name: 'z', importPath: 'zod' },
+      { name: 'Pet' },
+    ]);
+  });
+});
+
+describe('generateInlineModelImports', () => {
+  const schemas = [
+    {
+      name: 'Model',
+      model: '',
+      imports: [{ name: 'DateTime', importPath: './datetime' }],
+    },
+  ] as GeneratorSchema[];
+  const imports = (models: string) =>
+    generateInlineModelImports(schemas, models).trim();
+
+  it('ignores the name in comments, strings and property keys (#4739)', () => {
+    expect(
+      imports(
+        [
+          '/** Shown as a DateTime */',
+          'export interface Owner {',
+          '  // DateTime',
+          '  DateTime?: "DateTime";',
+          "  readonly DateTime: 'a // DateTime';",
+          '}',
+          'export const Birthday = { DateTime: 1, b: 2 } as const;',
+        ].join('\n'),
+      ),
+    ).toBe('');
+  });
+
+  it('keeps the name where it is referenced', () => {
+    const expected = "import type { DateTime } from './datetime';";
+    for (const models of [
+      'export interface Item { createdAt: DateTime }',
+      'export type Item = { a?: string; createdAt?: DateTime | null };',
+      'export type Pick = Flag extends true ? DateTime : string;',
+      'export type Key = `at-${DateTime}`;',
+    ]) {
+      expect(imports(models), models).toBe(expected);
+    }
   });
 });
