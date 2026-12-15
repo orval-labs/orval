@@ -349,14 +349,27 @@ export function getMockScalar({
       // bare expressions, so assert them rather than casting. `typeof` is not
       // enough for the exclusive branches: a YAML document can say `.nan` or
       // `.inf`, which are numbers but would emit `min: NaN` / `max: Infinity`.
-      const specMin =
+      const minimum = safeNumericConstraint(item.minimum, 'minimum');
+      const maximum = safeNumericConstraint(item.maximum, 'maximum');
+      const exclusiveMinimum =
         typeof item.exclusiveMinimum === 'number'
           ? safeNumericConstraint(item.exclusiveMinimum, 'exclusiveMinimum')
-          : safeNumericConstraint(item.minimum, 'minimum');
-      const specMax =
+          : undefined;
+      const exclusiveMaximum =
         typeof item.exclusiveMaximum === 'number'
           ? safeNumericConstraint(item.exclusiveMaximum, 'exclusiveMaximum')
-          : safeNumericConstraint(item.maximum, 'maximum');
+          : undefined;
+      // A schema can set both the inclusive and the exclusive bound on a side,
+      // and both apply, so the tighter one wins. An exclusive bound equal to
+      // the inclusive one is the tighter of the two.
+      const isMinExclusive =
+        exclusiveMinimum !== undefined &&
+        (minimum === undefined || exclusiveMinimum >= minimum);
+      const isMaxExclusive =
+        exclusiveMaximum !== undefined &&
+        (maximum === undefined || exclusiveMaximum <= maximum);
+      const specMin = isMinExclusive ? exclusiveMinimum : minimum;
+      const specMax = isMaxExclusive ? exclusiveMaximum : maximum;
       // The global `numberMin`/`numberMax` only fill a side the schema leaves
       // open, and not when they would land past the schema's other bound:
       // faker throws on `{min: 1000, max: 100}`. Meeting an inclusive bound is
@@ -366,30 +379,24 @@ export function getMockScalar({
         specMin ??
         (numberMin !== undefined &&
         (specMax === undefined ||
-          (typeof item.exclusiveMaximum === 'number'
-            ? numberMin < specMax
-            : numberMin <= specMax))
+          (isMaxExclusive ? numberMin < specMax : numberMin <= specMax))
           ? numberMin
           : undefined);
       const numMax =
         specMax ??
         (numberMax !== undefined &&
         (specMin === undefined ||
-          (typeof item.exclusiveMinimum === 'number'
-            ? numberMax > specMin
-            : numberMax >= specMin))
+          (isMinExclusive ? numberMax > specMin : numberMax >= specMin))
           ? numberMax
           : undefined);
       // faker's bounds are inclusive, so an integer starts at the first value
       // past an exclusive bound.
       const intMin =
-        typeof item.exclusiveMinimum === 'number' && numMin !== undefined
+        isMinExclusive && numMin !== undefined
           ? Math.floor(numMin) + 1
           : numMin;
       const intMax =
-        typeof item.exclusiveMaximum === 'number' && numMax !== undefined
-          ? Math.ceil(numMax) - 1
-          : numMax;
+        isMaxExclusive && numMax !== undefined ? Math.ceil(numMax) - 1 : numMax;
       // faker fills a missing bound with its own default (`min: 0`, and
       // `max: 1` for floats) and throws when the spec's only bound is on the
       // wrong side of it, so derive the missing side from the given one.

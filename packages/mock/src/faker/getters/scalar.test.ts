@@ -1071,6 +1071,65 @@ describe('getMockScalar (exclusiveMinimum/exclusiveMaximum handling)', () => {
 
       expect(result.value).toBe('faker.number.float({min: 0, max: 100})');
     });
+
+    it.each([
+      ['integer', 'faker.number.int({min: 10, max: 50})'],
+      ['number', 'faker.number.float({min: 10, max: 50})'],
+    ] as const)(
+      'should keep a tighter minimum and maximum next to exclusive bounds (%s)',
+      (type, expected) => {
+        const result = getScalar({
+          ...baseArg,
+          item: {
+            type,
+            minimum: 10,
+            exclusiveMinimum: 5,
+            maximum: 50,
+            exclusiveMaximum: 100,
+            name: 'test-item',
+          },
+        });
+
+        expect(result.value).toBe(expected);
+      },
+    );
+
+    it.each([
+      ['integer', 'faker.number.int({min: 6, max: 49})'],
+      ['number', 'faker.number.float({min: 5, max: 50})'],
+    ] as const)(
+      'should use exclusive bounds that are tighter than or equal to minimum and maximum (%s)',
+      (type, expected) => {
+        const result = getScalar({
+          ...baseArg,
+          item: {
+            type,
+            minimum: 5,
+            exclusiveMinimum: 5,
+            maximum: 100,
+            exclusiveMaximum: 50,
+            name: 'test-item',
+          },
+        });
+
+        expect(result.value).toBe(expected);
+      },
+    );
+
+    it('should check a global numberMax against the tighter minimum', () => {
+      const result = getScalar({
+        ...baseArg,
+        mockOptions: { numberMax: 10 },
+        item: {
+          type: 'integer' as const,
+          minimum: 10,
+          exclusiveMinimum: 5,
+          name: 'test-item',
+        },
+      });
+
+      expect(result.value).toBe('faker.number.int({min: 10, max: 10})');
+    });
   });
 });
 
