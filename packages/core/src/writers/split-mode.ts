@@ -1,6 +1,5 @@
 import path from 'node:path';
 
-import { generateModelsInline } from '../generators';
 import {
   type MswMockOptions,
   OutputClient,
@@ -30,6 +29,7 @@ import {
   generateClientImports,
   generateOrvalHelperTypes,
   generateTargetMutatorImports,
+  generateInlineModelsWithImports,
 } from './implementation-parts';
 import {
   collectRecoveredSchemaFactoryImports,
@@ -154,7 +154,7 @@ export async function writeSplitMode({
     if (schemasPath) {
       const schemasData = generateSchemasInline
         ? header + generateSchemasInline()
-        : header + generateModelsInline(builder.schemas);
+        : header + generateInlineModelsWithImports(builder.schemas);
 
       await writeGeneratedFile(schemasPath, schemasData);
     }

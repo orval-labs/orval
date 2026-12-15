@@ -1,6 +1,5 @@
 import path from 'node:path';
 
-import { generateModelsInline } from '../generators';
 import {
   OutputClient,
   type NormalizedOutputOptions,
@@ -26,6 +25,7 @@ import {
   generateOrvalHelperTypes,
   generateTargetMutatorImports,
   rebaseRelativeImportPaths,
+  generateInlineModelsWithImports,
 } from './implementation-parts';
 import {
   type TagsOperationsMockIndexEntry,
@@ -157,7 +157,7 @@ export async function writeTagsOperationsMode({
   if (schemasPath) {
     const schemasData = generateSchemasInline
       ? header + generateSchemasInline()
-      : header + generateModelsInline(builder.schemas);
+      : header + generateInlineModelsWithImports(builder.schemas);
 
     await writeGeneratedFile(schemasPath, schemasData);
   }

@@ -470,6 +470,107 @@ it('skips local factories and unused format types in single mode (#4739)', async
   }
 });
 
+describe('formatType imports in a sibling schemas file (#4739)', () => {
+  const spec: OpenApiDocument = {
+    openapi: '3.1.0',
+    info: { title: 'repro', version: '1' },
+    paths: {
+      '/item': {
+        get: {
+          operationId: 'getItem',
+          tags: ['items'],
+          responses: {
+            '200': {
+              description: 'ok',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Item' },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        Item: {
+          type: 'object',
+          required: ['createdAt'],
+          properties: { createdAt: { type: 'string', format: 'date-time' } },
+        },
+      },
+    },
+  };
+
+  const listFiles = async (dir: string): Promise<string[]> =>
+    (await readdir(dir, { recursive: true, withFileTypes: true }))
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.join(entry.parentPath, entry.name));
+
+  it.each([
+    'split',
+    'tags',
+    'tags-split',
+    'tags-operations',
+    'tags-operations-split',
+  ] as const)('imports DateTime where %s mode writes Item', async (mode) => {
+    const workspace = await createTempWorkspace();
+    try {
+      const options = await normalizeOptions(
+        {
+          input: { target: spec },
+          output: {
+            target: './out/api.ts',
+            mode,
+            client: 'fetch',
+            override: {
+              useDatesTransform: true,
+              formatType: {
+                'date-time': {
+                  type: 'DateTime',
+                  import: { name: 'DateTime', importPath: './datetime' },
+                  decode: 'parseDateTime',
+                  decodeImport: {
+                    name: 'parseDateTime',
+                    importPath: './datetime',
+                  },
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+
+      const datetime = path.join(workspace, 'out', 'datetime');
+      const modelFiles: string[] = [];
+      for (const file of await listFiles(workspace)) {
+        const code = await fs.promises.readFile(file, 'utf8');
+        if (!code.includes('createdAt: DateTime')) continue;
+        modelFiles.push(file);
+        let expected = path
+          .relative(path.dirname(file), datetime)
+          .replaceAll('\\', '/');
+        if (!expected.startsWith('.')) expected = `./${expected}`;
+        expect(
+          code.match(
+            new RegExp(
+              String.raw`import type \{\s*DateTime\s*\} from '${expected.replaceAll('.', String.raw`\.`)}'`,
+              'g',
+            ),
+          ),
+          file,
+        ).toHaveLength(1);
+      }
+      expect(modelFiles.length).toBeGreaterThan(0);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('generateSpec - inline Fetch headers helper', () => {
   const textPost = (operationId: string) => ({
     operationId,

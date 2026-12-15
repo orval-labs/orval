@@ -1,7 +1,6 @@
 import path from 'node:path';
 
-import { generateImports, generateModelsInline } from '../generators';
-import { getModuleIdentifiers } from '../schema-graph/inline-module';
+import { generateModelsInline } from '../generators';
 import { OutputMockType, type WriteModeProps } from '../types';
 import {
   conventionName,
@@ -25,6 +24,7 @@ import { generateImportsForBuilder } from './generate-imports-for-builder';
 import {
   filterImportsUsedInImplementation,
   generateClientImports,
+  generateInlineModelImports,
   generateOrvalHelperTypes,
   generateTargetMutatorImports,
 } from './implementation-parts';
@@ -256,21 +256,9 @@ export async function generateSingleMode({
       ? generateModelsInline(builder.schemas)
       : '';
   if (inlineModels) {
-    // A mapped type can disappear when a literal is rendered, and factories
-    // can be declared in this same file. Only import missing references.
-    const modelImports = builder.schemas.flatMap((schema) =>
-      schema.imports.filter((imp) => !!imp.importPath),
-    );
-    if (modelImports.length > 0) {
-      const bound = getModuleIdentifiers(data + inlineModels);
-      const missing = filterImportsUsedInImplementation(
-        mergeGeneratorImports(modelImports),
-        inlineModels,
-      ).filter((imp) => !bound.has(imp.alias ?? imp.name));
-      if (missing.length > 0) {
-        data += generateImports({ imports: missing }) + '\n\n';
-      }
-    }
+    data += generateInlineModelImports(builder.schemas, inlineModels, {
+      precedingContent: data,
+    });
   }
 
   data += generateOrvalHelperTypes(

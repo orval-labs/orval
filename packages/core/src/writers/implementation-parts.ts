@@ -1,15 +1,23 @@
 import path from 'node:path';
 
-import { filterUsedMutators, generateMutatorImports } from '../generators';
+import {
+  filterUsedMutators,
+  generateImports,
+  generateModelsInline,
+  generateMutatorImports,
+} from '../generators';
+import { getModuleIdentifiers } from '../schema-graph/inline-module';
 import type {
   GeneratorDependency,
   GeneratorImport,
   GeneratorMutator,
+  GeneratorSchema,
   NormalizedOutputOptions,
   WriteSpecBuilder,
 } from '../types';
 import { upath } from '../utils';
 import { escapeRegExp } from '../utils/string';
+import { mergeGeneratorImports } from './mock-imports';
 import { getOrvalGeneratedTypes, getTypedResponse } from './types';
 
 /**
@@ -30,16 +38,61 @@ export function filterImportsUsedInImplementation(
     if (!part) return false;
     if (!/\W/.test(part)) return words.has(part);
 
-    // Non-word characters can themselves sit at a word boundary, so retain
-    // the original matching semantics for those names.
-    return new RegExp(String.raw`\b${escapeRegExp(part)}\b`, 'g').test(
-      implementation,
-    );
+    // `\b` fails next to a non-word character such as `$`, so `DateTime$;`
+    // would not match. Bound the name by identifier characters instead.
+    return new RegExp(
+      String.raw`(?<![\w$])${escapeRegExp(part)}(?![\w$])`,
+    ).test(implementation);
   };
 
   return imports.filter((imp) => {
     return isUsed(imp.alias) || isUsed(imp.name);
   });
+}
+
+interface InlineModelImportOptions {
+  /** Code written above the models, whose bindings need no import. */
+  precedingContent?: string;
+  /** Rewrites import paths for a file outside the target's directory. */
+  rebase?: (imports: GeneratorImport[]) => GeneratorImport[];
+}
+
+/**
+ * The import block for component models written inline, into the client file
+ * or into a sibling `*.schemas` file. Only external imports that the rendered
+ * models reference are kept: a mapped type can disappear when a literal is
+ * rendered. Names bound in `models` or `precedingContent`, such as factories
+ * declared in the same file, are skipped.
+ */
+export function generateInlineModelImports(
+  schemas: GeneratorSchema[],
+  models: string,
+  { precedingContent = '', rebase }: InlineModelImportOptions = {},
+): string {
+  const modelImports = schemas.flatMap((schema) =>
+    schema.imports.filter((imp) => !!imp.importPath),
+  );
+  if (modelImports.length === 0) return '';
+
+  const bound = getModuleIdentifiers(precedingContent + models);
+  const missing = filterImportsUsedInImplementation(
+    mergeGeneratorImports(modelImports),
+    models,
+  ).filter((imp) => !bound.has(imp.alias ?? imp.name));
+  if (missing.length === 0) return '';
+
+  return (
+    generateImports({ imports: rebase ? rebase(missing) : missing }) + '\n\n'
+  );
+}
+
+/** Component models for a standalone `*.schemas` file, below their imports. */
+export function generateInlineModelsWithImports(
+  schemas: GeneratorSchema[],
+  options?: Pick<InlineModelImportOptions, 'rebase'>,
+): string {
+  const models = generateModelsInline(schemas);
+  return generateInlineModelImports(schemas, models, options) + models;
 }
 
 /** The client's import header for one implementation file. */

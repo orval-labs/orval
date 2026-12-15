@@ -1,6 +1,5 @@
 import path from 'node:path';
 
-import { generateModelsInline } from '../generators';
 import { OutputMockType, type WriteModeProps } from '../types';
 import {
   getContentMapperSchemasImportPath,
@@ -27,6 +26,7 @@ import {
   generateClientImports,
   generateOrvalHelperTypes,
   generateTargetMutatorImports,
+  generateInlineModelsWithImports,
 } from './implementation-parts';
 import {
   collectRecoveredSchemaFactoryImports,
@@ -147,7 +147,7 @@ export async function writeTagsMode({
       schemasPath,
       generateSchemasInline
         ? header + generateSchemasInline()
-        : header + generateModelsInline(builder.schemas),
+        : header + generateInlineModelsWithImports(builder.schemas),
     );
   }
 

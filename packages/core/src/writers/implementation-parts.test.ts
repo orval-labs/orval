@@ -9,7 +9,7 @@ import {
 } from './implementation-parts';
 
 describe('filterImportsUsedInImplementation', () => {
-  it('preserves the original word-boundary predicate for names and aliases', () => {
+  it('matches names at word boundaries, and non-word names at identifier boundaries', () => {
     const imports: GeneratorImport[] = [
       { name: 'Pet' },
       { name: 'Pets' },
@@ -35,19 +35,34 @@ describe('filterImportsUsedInImplementation', () => {
 
     for (const implementation of implementations) {
       const expected = imports.filter((imp) => {
-        const searchWords = [imp.alias, imp.name]
+        return [imp.alias, imp.name]
           .filter((part): part is string => Boolean(part?.length))
-          .map(escapeRegExp)
-          .join('|');
-        return (
-          Boolean(searchWords) &&
-          new RegExp(String.raw`\b(${searchWords})\b`, 'g').test(implementation)
-        );
+          .some((part) =>
+            new RegExp(
+              /\W/.test(part)
+                ? String.raw`(?<![\w$])${escapeRegExp(part)}(?![\w$])`
+                : String.raw`\b${escapeRegExp(part)}\b`,
+            ).test(implementation),
+          );
       });
       expect(
         filterImportsUsedInImplementation(imports, implementation),
       ).toEqual(expected);
     }
+  });
+
+  it('matches names that start or end with `$` (#4739)', () => {
+    const imports: GeneratorImport[] = [
+      { name: 'DateTime$' },
+      { name: '$DateTime' },
+      { name: 'Foo$' },
+    ];
+    expect(
+      filterImportsUsedInImplementation(
+        imports,
+        'a: DateTime$;\nb: string | $DateTime;\nc: Foo$Bar;',
+      ),
+    ).toEqual([{ name: 'DateTime$' }, { name: '$DateTime' }]);
   });
 
   it('retains input order, duplicates and object references', () => {
