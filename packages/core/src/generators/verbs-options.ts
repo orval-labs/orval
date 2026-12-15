@@ -51,6 +51,7 @@ import { filteredVerbs } from './input-filters';
 import { generateMutator } from './mutator';
 import {
   getLockedRequestOptionsUnsupportedReason,
+  combineLockedHeaders,
   getGeneratedRequestOptionKeys,
 } from './options';
 import { getSchemaLibrary } from './runtime-validation';
@@ -481,6 +482,17 @@ export async function generateVerbOptions({
         tags,
         responses: getMutatorResponses(operation.responses ?? {}, context),
       }) ?? override.mutator;
+  }
+
+  if (override.lockedRequestOptions?.headers) {
+    const { headers: _ignored, ...rest } = override.lockedRequestOptions;
+    const headers = combineLockedHeaders(
+      [output.override, ...tagInvalidates, overrideOperation].map(
+        (level) => level?.lockedRequestOptions?.headers,
+      ),
+    );
+    override.lockedRequestOptions =
+      Object.keys(headers).length > 0 ? { ...rest, headers } : rest;
   }
 
   const lockedBlocker = override.lockedRequestOptions

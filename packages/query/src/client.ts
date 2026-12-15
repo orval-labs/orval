@@ -544,6 +544,9 @@ export const generateAxiosRequestFunction = (
           mutator.hasSecondArg,
           override.lockedRequestOptions,
           getMutatorConfigHeaders({ body: bodyForRequest, headers }),
+          mutator.isHook
+            ? `SecondParameter<ReturnType<typeof ${mutator.name}>>`
+            : `SecondParameter<typeof ${mutator.name}>`,
         )
       : '';
 

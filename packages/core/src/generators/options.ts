@@ -1213,6 +1213,23 @@ export function splitLockedRequestOptions(
 }
 
 /**
+ * Combines the locked headers of the override levels (least specific first).
+ * Names compare case-insensitively and the most specific spelling and value win.
+ */
+export function combineLockedHeaders(
+  levels: unknown[],
+): Record<string, unknown> {
+  const headers = new Map<string, [string, unknown]>();
+  for (const level of levels) {
+    if (!isObject(level)) continue;
+    for (const [name, value] of Object.entries(level)) {
+      headers.set(name.toLowerCase(), [name, value]);
+    }
+  }
+  return Object.fromEntries(headers.values());
+}
+
+/**
  * A headers literal where the locked headers replace same-named headers from
  * `sources` regardless of the name's case.
  */
@@ -1220,6 +1237,7 @@ function mergeLockedHeaders(
   sources: string,
   locked: { headers?: string; headerNames: string[] },
 ): string {
+  if (locked.headerNames.length === 0) return `{${sources}}`;
   const names = locked.headerNames
     .map((name) => `'${jsStringLiteralEscape(name.toLowerCase())}'`)
     .join(', ');
@@ -1340,6 +1358,8 @@ export function generateMutatorRequestOptions(
   lockedRequestOptions?: Record<string, unknown>,
   /** The `headers` expression of the mutator config, see `getMutatorConfigHeaders`. */
   configHeaders = '',
+  /** The mutator's options type, which a locked object literal is cast to. */
+  optionsType = '',
 ) {
   const lockedSplit = splitLockedRequestOptions(lockedRequestOptions);
   const { headers: lockedHeaders, rest: lockedRest } = lockedSplit;
@@ -1383,10 +1403,12 @@ export function generateMutatorRequestOptions(
   }`;
 
   if (isObject(requestOptions)) {
-    return `{${staticMembers} ...options${lockedMembers ? `, ${lockedMembers}` : ''}}`;
+    return `{${staticMembers} ...options${lockedMembers ? `, ${lockedMembers}` : ''}}${lockedMembers && optionsType ? ` as NonNullable<${optionsType}>` : ''}`;
   }
 
-  return lockedMembers ? `{...options, ${lockedMembers}}` : 'options';
+  return lockedMembers
+    ? `{...options, ${lockedMembers}}${optionsType ? ` as NonNullable<${optionsType}>` : ''}`
+    : 'options';
 }
 
 export function generateFormDataAndUrlEncodedFunction({

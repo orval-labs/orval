@@ -21,6 +21,8 @@ import {
   generateBodyOptions,
   generateFormDataAndUrlEncodedFunction,
   getLockedRequestOptionsUnsupportedReason,
+  combineLockedHeaders,
+  splitLockedRequestOptions,
   getGeneratedRequestOptionKeys,
   generateMutatorConfig,
   generateMutatorRequestOptions,
@@ -1962,6 +1964,43 @@ describe('lockedRequestOptions', () => {
       options: { headers: { 'x-tenant': 'caller', 'X-Caller': 'c' } },
     }) as { headers: Record<string, string> };
     expect(headers).toEqual({ 'X-Caller': 'c', 'X-Tenant': 'a' });
+  });
+
+  it('combines locked headers across levels case-insensitively', () => {
+    expect(
+      combineLockedHeaders([
+        { 'X-Tenant': 'global', 'X-Other': '1' },
+        { 'x-tenant': 'tag' },
+        undefined,
+        { 'X-Tenant': 'operation' },
+      ]),
+    ).toEqual({ 'X-Tenant': 'operation', 'X-Other': '1' });
+  });
+
+  it('merges no locked header names without a filter', () => {
+    const { headers, headerNames } = splitLockedRequestOptions({ headers: {} });
+    expect(headerNames).toEqual([]);
+    expect(headers).toBe('{}');
+    expect(
+      generateMutatorRequestOptions(true, true, { headers: {} }, "'a': 'b'"),
+    ).not.toContain('includes');
+  });
+
+  it('casts the locked mutator options to the mutator options type', () => {
+    expect(
+      squash(
+        generateMutatorRequestOptions(
+          true,
+          true,
+          { a: 1 },
+          '',
+          'SecondParameter<typeof m>',
+        ),
+      ),
+    ).toBe('{...options, a: 1, } as NonNullable<SecondParameter<typeof m>>');
+    expect(generateMutatorRequestOptions(true, true, undefined, '', 'T')).toBe(
+      'options',
+    );
   });
 
   it('reports why locked options cannot apply', () => {

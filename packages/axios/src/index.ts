@@ -272,6 +272,7 @@ const generateAxiosImplementation = (
           mutator.hasSecondArg,
           override.lockedRequestOptions,
           getMutatorConfigHeaders({ body: body, headers }),
+          `SecondParameter<typeof ${mutator.name}<${response.definition.success || 'unknown'}>>`,
         )
       : '';
 
