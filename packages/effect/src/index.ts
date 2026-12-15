@@ -836,6 +836,17 @@ export const generateEffectValidationSchemaDefinition = (
           break;
         }
 
+        // A number or boolean const allows that one value, like a string const.
+        // `NaN` and `Infinity` have no literal, so they keep the plain type.
+        if (
+          'const' in schema &&
+          ((isNumber(schema.const) && Number.isFinite(schema.const)) ||
+            isBoolean(schema.const))
+        ) {
+          functions.push(['literal', toJsLiteral(schema.const)]);
+          break;
+        }
+
         // A closed object without properties has no fields to declare. An empty
         // struct accepts any value but `null` and `undefined`.
         functions.push([type, type === 'object' ? {} : undefined]);

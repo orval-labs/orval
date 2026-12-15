@@ -409,6 +409,34 @@ describe('enums and literals', () => {
     expect(effect).toContain('S.Literal("fixed")');
   });
 
+  it.each([
+    [{ type: 'number', const: 5 }, 'S.Literal(5)'],
+    [{ type: 'number', const: -0.5 }, 'S.Literal(-0.5)'],
+    [{ type: 'integer', const: 0 }, 'S.Literal(0)'],
+    [{ type: 'boolean', const: false }, 'S.Literal(false)'],
+    [{ type: 'boolean', const: true }, 'S.Literal(true)'],
+  ] as const)('emits S.Literal for %j', (schema, expected) => {
+    expect(gen(schema).effect).toBe(expected);
+    expect(genV4(schema).effect).toBe(expected);
+  });
+
+  it('skips range checks on a number const', () => {
+    const { effect, consts } = gen({
+      type: 'integer',
+      const: 5,
+      minimum: 1,
+      maximum: 10,
+    });
+    expect(effect).toBe('S.Literal(5)');
+    expect(consts).toBe('');
+  });
+
+  it('keeps a nullable number const nullable', () => {
+    expect(gen({ type: ['number', 'null'], const: 5 }).effect).toBe(
+      'S.NullOr(S.Literal(5))',
+    );
+  });
+
   it('skips length and pattern checks on a string const', () => {
     const { effect, consts } = gen({
       type: 'string',
