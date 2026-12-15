@@ -37,6 +37,8 @@ export interface SseOptions {
   retryInitial?: boolean;
   shouldRetry?: (response: Response, attempt: number) => boolean;
   onRetry?: (error: unknown, attempt: number) => void;
+  onOpen?: (response: Response) => void;
+  onDisconnect?: (error?: unknown) => void;
 }
 
 export type SseCallOptions = CallOptions & SseOptions;
@@ -310,6 +312,8 @@ const createEventStream = (() => {
           | ((response: Response, attempt: number) => boolean)
           | undefined;
         onRetry?: ((error: unknown, attempt: number) => void) | undefined;
+        onOpen?: ((response: Response) => void) | undefined;
+        onDisconnect?: ((error?: unknown) => void) | undefined;
       },
       reviver?: (key: string, value: unknown) => unknown,
       isNoContentStatus?: (status: number) => boolean,
@@ -543,6 +547,7 @@ const createEventStream = (() => {
             res = undefined;
             continue;
           }
+          const openedResponse = res;
           res = undefined;
 
           lastEventIdBuffer = lastEventId;
@@ -621,6 +626,14 @@ const createEventStream = (() => {
           };
 
           try {
+            if (sseOptions?.onOpen) {
+              try {
+                sseOptions.onOpen(openedResponse);
+              } catch (err) {
+                isFatal = true;
+                throw err;
+              }
+            }
             while (!signal?.aborted) {
               const { done, value } = await reader.read();
               if (signal?.aborted) return;
@@ -731,13 +744,9 @@ const createEventStream = (() => {
             readError = err;
           } finally {
             signal?.removeEventListener('abort', onAbortRead);
-            if (!streamDone) {
-              try {
-                await reader.cancel();
-              } catch {
-                // ignore cancel errors
-              }
-            }
+            // Not awaited: a teed or cloned body settles its cancel only once
+            // the sibling is cancelled too, which would hold back the error.
+            if (!streamDone) void reader.cancel().catch(() => {});
             reader.releaseLock();
           }
 
@@ -745,6 +754,9 @@ const createEventStream = (() => {
           if (!wasInitial && !receivedEvent && !receivedRetry) {
             currentDelay = Math.min(currentDelay * 2, maxDelay);
           }
+          if (!canReconnect) return;
+          sseOptions?.onDisconnect?.(readFailed ? readError : undefined);
+          if (signal?.aborted) return;
           if (readFailed) {
             attempt++;
             notifyRetry(readError);
@@ -960,6 +972,8 @@ export const prepareRequest = <Options extends object = CallOptions>(
     retryInitial: _retryInitial,
     shouldRetry: _shouldRetry,
     onRetry: _onRetry,
+    onOpen: _onOpen,
+    onDisconnect: _onDisconnect,
     ...options
   } = callOptions;
   const init: RequestInit = {

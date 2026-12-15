@@ -4465,3 +4465,241 @@ export { createEventStream };`,
     });
   });
 });
+
+describe('SSE connection callbacks: onOpen and onDisconnect (#4772)', () => {
+  type ConnectionOptions = {
+    retryDelay?: number;
+    reconnect?: boolean;
+    onRetry?: (error: unknown, attempt: number) => void;
+    onOpen?: (response: Response) => void;
+    onDisconnect?: (error?: unknown) => void;
+  };
+  type Helper = (
+    response: Response,
+    fetchFn: typeof globalThis.fetch,
+    url: string,
+    init: RequestInit,
+    sseOptions?: ConnectionOptions,
+  ) => AsyncIterable<unknown>;
+  const load = () =>
+    (
+      loadGeneratedModule(
+        `${SSE_STREAM_HELPER}\nexport { createEventStream };`,
+        {},
+      ) as { createEventStream: Helper }
+    ).createEventStream;
+  const collect = async (stream: AsyncIterable<unknown>) => {
+    const events: unknown[] = [];
+    for await (const event of stream) events.push(event);
+    return events;
+  };
+
+  it('reports each opened stream and a clean server close before reconnecting', async () => {
+    const createEventStream = load();
+    const first = createChunkedSseResponse(['data: {"turn":1}\n\n']);
+    const second = createChunkedSseResponse(['data: {"turn":2}\n\n']);
+    const fetchMock = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(second)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const calls: unknown[][] = [];
+    const events = await collect(
+      createEventStream(
+        first,
+        fetchMock,
+        '/s',
+        {},
+        {
+          retryDelay: 0,
+          onOpen: (response) => calls.push(['open', response]),
+          onDisconnect: (...args) => calls.push(['disconnect', ...args]),
+          onRetry: (error, attempt) => calls.push(['retry', error, attempt]),
+        },
+      ),
+    );
+    expect(events).toEqual([{ turn: 1 }, { turn: 2 }]);
+    // A clean close is not a failure: onDisconnect gets no error and onRetry
+    // is not called.
+    expect(calls).toEqual([
+      ['open', first],
+      ['disconnect', undefined],
+      ['open', second],
+      ['disconnect', undefined],
+    ]);
+  });
+
+  it('passes the read error to onDisconnect before onRetry', async () => {
+    const createEventStream = load();
+    const readError = new TypeError('connection reset');
+    const encoder = new TextEncoder();
+    let pulls = 0;
+    const dropping = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulls++ === 0) {
+          controller.enqueue(encoder.encode('data: {"turn":1}\n\n'));
+        } else {
+          controller.error(readError);
+        }
+      },
+    });
+    const fetchMock = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const calls: unknown[][] = [];
+    await collect(
+      createEventStream(
+        new Response(dropping, {
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+        fetchMock,
+        '/s',
+        {},
+        {
+          retryDelay: 0,
+          onDisconnect: (...args) => calls.push(['disconnect', ...args]),
+          onRetry: (error, attempt) => calls.push(['retry', error, attempt]),
+        },
+      ),
+    );
+    expect(calls).toEqual([
+      ['disconnect', readError],
+      ['retry', readError, 1],
+    ]);
+  });
+
+  it('does not open or disconnect for failed reconnects, or disconnect when it cannot reconnect', async () => {
+    const createEventStream = load();
+    const fetchMock = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const onOpen = vi.fn();
+    const onDisconnect = vi.fn();
+    await collect(
+      createEventStream(
+        createChunkedSseResponse(['data: {"turn":1}\n\n']),
+        fetchMock,
+        '/s',
+        {},
+        { retryDelay: 0, onOpen, onDisconnect },
+      ),
+    );
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onDisconnect).toHaveBeenCalledTimes(1);
+
+    onOpen.mockClear();
+    onDisconnect.mockClear();
+    await collect(
+      createEventStream(
+        createChunkedSseResponse(['data: {"turn":1}\n\n']),
+        fetchMock,
+        '/s',
+        {},
+        { retryDelay: 0, reconnect: false, onOpen, onDisconnect },
+      ),
+    );
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onDisconnect).not.toHaveBeenCalled();
+  });
+
+  it('ends the stream with an error thrown by onOpen or onDisconnect', async () => {
+    const createEventStream = load();
+    const cancel = vi.fn();
+    const refused = new Error('refused');
+    const fetchMock = vi.fn<typeof globalThis.fetch>();
+    await expect(
+      collect(
+        createEventStream(
+          new Response(new ReadableStream<Uint8Array>({ cancel }), {
+            headers: { 'content-type': 'text/event-stream' },
+          }),
+          fetchMock,
+          '/s',
+          {},
+          {
+            retryDelay: 0,
+            onOpen: () => {
+              throw refused;
+            },
+          },
+        ),
+      ),
+    ).rejects.toBe(refused);
+    expect(cancel).toHaveBeenCalledTimes(1);
+
+    await expect(
+      collect(
+        createEventStream(
+          createChunkedSseResponse(['data: {"turn":1}\n\n']),
+          fetchMock,
+          '/s',
+          {},
+          {
+            retryDelay: 0,
+            onDisconnect: () => {
+              throw refused;
+            },
+          },
+        ),
+      ),
+    ).rejects.toBe(refused);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ends the stream without waiting for a cancel that stays pending', async () => {
+    const createEventStream = load();
+    // A cloned body only finishes cancelling once its unread sibling is
+    // cancelled too, as when a mutator keeps the original of a cloned response.
+    const original = createChunkedSseResponse(['data: {"turn":1}\n\n']);
+    const clone = original.clone();
+    const refused = new Error('refused');
+    await expect(
+      collect(
+        createEventStream(
+          clone,
+          vi.fn<typeof globalThis.fetch>(),
+          '/s',
+          {},
+          {
+            retryDelay: 0,
+            onOpen: () => {
+              throw refused;
+            },
+          },
+        ),
+      ),
+    ).rejects.toBe(refused);
+    await original.body?.cancel();
+  });
+
+  describe.each(['inline', 'shared'] as const)('%s client', (style) => {
+    it('passes onOpen and onDisconnect to the stream, not to fetch', async () => {
+      const fetchMock = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+          createChunkedSseResponse(['data: {"turn":1}\n\n']),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      const mod = loadRuntimeClient(style, makeVerbOptions(), fetchMock) as {
+        getGameState: (
+          id: string,
+          options?: RequestInit & ConnectionOptions,
+        ) => Promise<{ status: number; stream: AsyncIterable<unknown> }>;
+      };
+      const onOpen = vi.fn();
+      const onDisconnect = vi.fn();
+      const { stream } = await mod.getGameState('g1', {
+        retryDelay: 0,
+        onOpen,
+        onDisconnect,
+      });
+      expect(await collect(stream)).toEqual([{ turn: 1 }]);
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(onDisconnect).toHaveBeenCalledWith(undefined);
+      const init = fetchMock.mock.calls[0][1];
+      for (const key of ['onOpen', 'onDisconnect']) {
+        expect(init).not.toHaveProperty(key);
+      }
+    });
+  });
+});

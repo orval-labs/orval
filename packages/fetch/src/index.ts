@@ -782,7 +782,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : '';
   const optionsParam = isRequestOptions
     ? isEventStream
-      ? `options?: ${getRequestOptionsType(mutator, lockedRequestOptions)} & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean; retryInitial?: boolean; shouldRetry?: (response: Response, attempt: number) => boolean; onRetry?: (error: unknown, attempt: number) => void }`
+      ? `options?: ${getRequestOptionsType(mutator, lockedRequestOptions)} & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean; retryInitial?: boolean; shouldRetry?: (response: Response, attempt: number) => boolean; onRetry?: (error: unknown, attempt: number) => void; onOpen?: (response: Response) => void; onDisconnect?: (error?: unknown) => void }`
       : `options?: ${getRequestOptionsType(mutator, lockedRequestOptions)}`
     : isSignalOnlyOptions
       ? "options?: Pick<RequestInit, 'signal'>"
@@ -857,7 +857,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     // The mutator, and a hook mutator's fetcher named in its path, are
     // reserved so no SSE local shadows or calls itself in their place.
     `${args} ${getUrlFnName} ${formData?.name} ${formUrlEncoded?.name} ${fetchReviver?.name} ${dateDeserializer?.name} ${mutator?.name} ${mutator?.path}`.match(
-      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseReconnect|_sseRetryInitial|_sseShouldRetry|_sseOnRetry|_sseRetryOptions|_sseFetchOptions|_sseFetch|_sseResponse|_sseInit|_sseStream|createEventStream)\d*\b/g,
+      /\b(?:_sseUrl|_sseRetryDelay|_sseMaxRetryDelay|_sseReconnect|_sseRetryInitial|_sseShouldRetry|_sseOnRetry|_sseOnOpen|_sseOnDisconnect|_sseRetryOptions|_sseFetchOptions|_sseFetch|_sseResponse|_sseInit|_sseStream|createEventStream)\d*\b/g,
     ),
   );
   const sseUrlName = getUniqueName('_sseUrl', sseReservedNames);
@@ -873,6 +873,11 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   );
   const sseShouldRetryName = getUniqueName('_sseShouldRetry', sseReservedNames);
   const sseOnRetryName = getUniqueName('_sseOnRetry', sseReservedNames);
+  const sseOnOpenName = getUniqueName('_sseOnOpen', sseReservedNames);
+  const sseOnDisconnectName = getUniqueName(
+    '_sseOnDisconnect',
+    sseReservedNames,
+  );
   const sseRetryOptionsName = getUniqueName(
     '_sseRetryOptions',
     sseReservedNames,
@@ -1029,7 +1034,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const requestInitName = getUniqueName('requestInit', localReservedNames);
   const sseOptionsDeclaration =
     isEventStream && isRequestOptions
-      ? `const { retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName}, retryInitial: ${sseRetryInitialName}, shouldRetry: ${sseShouldRetryName}, onRetry: ${sseOnRetryName}, ...${sseFetchOptionsName} } = options ?? {};\n  const ${sseRetryOptionsName} = { retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName}, retryInitial: ${sseRetryInitialName}, shouldRetry: ${sseShouldRetryName}, onRetry: ${sseOnRetryName} };\n  `
+      ? `const { retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName}, retryInitial: ${sseRetryInitialName}, shouldRetry: ${sseShouldRetryName}, onRetry: ${sseOnRetryName}, onOpen: ${sseOnOpenName}, onDisconnect: ${sseOnDisconnectName}, ...${sseFetchOptionsName} } = options ?? {};\n  const ${sseRetryOptionsName} = { retryDelay: ${sseRetryDelayName}, maxRetryDelay: ${sseMaxRetryDelayName}, reconnect: ${sseReconnectName}, retryInitial: ${sseRetryInitialName}, shouldRetry: ${sseShouldRetryName}, onRetry: ${sseOnRetryName}, onOpen: ${sseOnOpenName}, onDisconnect: ${sseOnDisconnectName} };\n  `
       : '';
   const mutatorOptionsType = `NonNullable<${getRequestOptionsType(mutator)}>`;
   // Parameters erases generic schema types; infer the concrete schema at the call site.

@@ -68,8 +68,11 @@ export const GET_HEADERS_HELPER = `  const getHeaders = (...sources: (RequestIni
 // default retries everything but a 4xx other than 408 and 429. `onRetry` sees
 // every failed attempt that is retried: the thrown error, or the non-ok or
 // bodyless `Response`. `attempt` counts consecutive failures from 1 and
-// restarts once an event arrives. An error either callback throws ends the
-// stream with that error. `connect` issues the first request; with
+// restarts once an event arrives. `onOpen` sees each stream response before
+// its body is read: the first one and every reconnect. `onDisconnect` is called
+// when an open stream ends and will be reconnected, with the read error, or
+// with nothing when the server closed the body cleanly. An error any of these
+// callbacks throws ends the stream with that error. `connect` issues the first request; with
 // `retryInitial` it retries that request with the same policy and backoff,
 // and returns the last response once `shouldRetry` declines it. The failures
 // it saw before an ok response carry over to that response's stream, so the
@@ -87,6 +90,8 @@ export const SSE_STREAM_HELPER = `  const createEventStream = (() => {
       reconnect?: boolean | undefined;
       shouldRetry?: ((response: Response, attempt: number) => boolean) | undefined;
       onRetry?: ((error: unknown, attempt: number) => void) | undefined;
+      onOpen?: ((response: Response) => void) | undefined;
+      onDisconnect?: ((error?: unknown) => void) | undefined;
     },
     reviver?: (key: string, value: unknown) => unknown,
     isNoContentStatus?: (status: number) => boolean,
@@ -311,6 +316,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = (() => {
           res = undefined;
           continue;
         }
+        const openedResponse = res;
         res = undefined;
 
         lastEventIdBuffer = lastEventId;
@@ -385,6 +391,14 @@ export const SSE_STREAM_HELPER = `  const createEventStream = (() => {
         };
 
         try {
+          if (sseOptions?.onOpen) {
+            try {
+              sseOptions.onOpen(openedResponse);
+            } catch (err) {
+              isFatal = true;
+              throw err;
+            }
+          }
           while (!signal?.aborted) {
             const { done, value } = await reader.read();
             if (signal?.aborted) return;
@@ -489,13 +503,9 @@ export const SSE_STREAM_HELPER = `  const createEventStream = (() => {
           readError = err;
         } finally {
           signal?.removeEventListener('abort', onAbortRead);
-          if (!streamDone) {
-            try {
-              await reader.cancel();
-            } catch {
-              // ignore cancel errors
-            }
-          }
+          // Not awaited: a teed or cloned body settles its cancel only once
+          // the sibling is cancelled too, which would hold back the error.
+          if (!streamDone) void reader.cancel().catch(() => {});
           reader.releaseLock();
         }
 
@@ -503,6 +513,9 @@ export const SSE_STREAM_HELPER = `  const createEventStream = (() => {
         if (!wasInitial && !receivedEvent && !receivedRetry) {
           currentDelay = Math.min(currentDelay * 2, maxDelay);
         }
+        if (!canReconnect) return;
+        sseOptions?.onDisconnect?.(readFailed ? readError : undefined);
+        if (signal?.aborted) return;
         if (readFailed) {
           attempt++;
           notifyRetry(readError);
@@ -709,6 +722,8 @@ export interface SseOptions {
   retryInitial?: boolean;
   shouldRetry?: (response: Response, attempt: number) => boolean;
   onRetry?: (error: unknown, attempt: number) => void;
+  onOpen?: (response: Response) => void;
+  onDisconnect?: (error?: unknown) => void;
 }
 
 export type SseCallOptions = CallOptions & SseOptions;
@@ -1011,6 +1026,8 @@ export const prepareRequest = <Options extends object = CallOptions>(args: Execu
     retryInitial: _retryInitial,
     shouldRetry: _shouldRetry,
     onRetry: _onRetry,
+    onOpen: _onOpen,
+    onDisconnect: _onDisconnect,
     ...options
   } = callOptions;
   const init: RequestInit = {
