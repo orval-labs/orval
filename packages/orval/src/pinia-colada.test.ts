@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, rmdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vite-plus/test';
@@ -197,6 +197,71 @@ describe('pinia-colada generation', () => {
         if (httpClient === 'fetch') expect(source).toContain('!res.ok');
       } finally {
         await rm(path.join(workspace, 'client.ts'), { force: true });
+        await rmdir(workspace);
+      }
+    },
+  );
+
+  it.each(['fetch', 'axios'] as const)(
+    'declares a path param with a default optional after optional params with %s',
+    async (httpClient) => {
+      const workspace = await mkdtemp(
+        path.join(import.meta.dirname, '.orval-colada-default-'),
+      );
+      try {
+        await writeFile(
+          path.join(workspace, 'openapi.json'),
+          JSON.stringify({
+            openapi: '3.1.0',
+            info: { title: 'Pets', version: '1.0.0' },
+            paths: {
+              '/v{version}/pets': {
+                get: {
+                  operationId: 'listPets',
+                  parameters: [
+                    {
+                      name: 'version',
+                      in: 'path',
+                      required: true,
+                      schema: { type: 'integer', default: 1 },
+                    },
+                    {
+                      name: 'limit',
+                      in: 'query',
+                      schema: { type: 'integer' },
+                    },
+                  ],
+                  responses: { '204': { description: 'No content' } },
+                },
+              },
+            },
+          }),
+        );
+        const options = await normalizeOptions(
+          {
+            input: path.join(workspace, 'openapi.json'),
+            output: {
+              target: './client.ts',
+              client: 'pinia-colada',
+              httpClient,
+            },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        const source = await readFile(
+          path.join(workspace, 'client.ts'),
+          'utf8',
+        );
+        expect(source).toContain(
+          'getListPetsQueryKey = (params?: Parameters<typeof listPets>[0], version?: Parameters<typeof listPets>[1])',
+        );
+        expect(source).toContain(
+          'version?: MaybeRefOrGetter<Parameters<typeof listPets>[1]>',
+        );
+      } finally {
+        await rm(path.join(workspace, 'client.ts'), { force: true });
+        await rm(path.join(workspace, 'openapi.json'), { force: true });
         await rmdir(workspace);
       }
     },

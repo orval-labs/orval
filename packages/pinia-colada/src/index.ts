@@ -3,6 +3,7 @@ import {
   type ClientBuilder,
   type ClientGeneratorsBuilder,
   type GeneratorDependency,
+  type GetterProp,
   type NormalizedOutputOptions,
   OutputHttpClient,
   pascal,
@@ -89,13 +90,15 @@ export const builder =
         : '';
       const args = verb.props.map((prop) => prop.name);
       const typeAt = (index: number) => `Parameters<typeof ${name}>[${index}]`;
+      // A path parameter with a schema default is required but can be omitted.
+      const optional = (prop: GetterProp) =>
+        prop.required && prop.default === undefined ? '' : '?';
       const plain = verb.props.map(
-        (prop, index) =>
-          `${prop.name}${prop.required ? '' : '?'}: ${typeAt(index)}`,
+        (prop, index) => `${prop.name}${optional(prop)}: ${typeAt(index)}`,
       );
       const reactive = verb.props.map(
         (prop, index) =>
-          `${prop.name}${prop.required ? '' : '?'}: MaybeRefOrGetter<${typeAt(index)}>`,
+          `${prop.name}${optional(prop)}: MaybeRefOrGetter<${typeAt(index)}>`,
       );
       const withRequiredConfig = (parameters: string[]) =>
         requiredRequest
@@ -142,8 +145,7 @@ export function use${title}${generic}(${[...withRequiredConfig(reactive), `${con
       } else {
         const varsType = `${title}MutationVariables`;
         const props = verb.props.map(
-          (prop, index) =>
-            `${prop.name}${prop.required ? '' : '?'}: ${typeAt(index)}`,
+          (prop, index) => `${prop.name}${optional(prop)}: ${typeAt(index)}`,
         );
         const generic =
           '<TError = globalThis.Error, TContext extends Record<string, unknown> = Record<string, never>>';
