@@ -349,10 +349,11 @@ function isImportedBinding(ast: Program, name: string): boolean {
 // and external re-exports. In both cases, the AST cannot reveal the returned
 // callable's arity, so we assume the orval standard contract:
 // a single-arg mutator invoked as `customInstance({ url, method, data, ... })`.
+// `generateMutator` swaps in the fetch contract for fetch clients.
 // See https://github.com/orval-labs/orval/issues/3402 and
 // https://github.com/orval-labs/orval/issues/2342.
 function standardMutatorInfo(): GeneratorMutatorParsingInfo {
-  return { numberOfParams: 1 };
+  return { numberOfParams: 1, isArityUnknown: true };
 }
 
 function unwrapExpression(expression: Expression): Expression {

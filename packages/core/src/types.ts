@@ -2868,6 +2868,11 @@ export interface GeneratorClient {
 export interface GeneratorMutatorParsingInfo {
   numberOfParams: number;
   returnNumberOfParams?: number;
+  /**
+   * The export's arity can't be read from its source (a factory call or a
+   * re-export), so `numberOfParams` is the axios-style single-arg default.
+   */
+  isArityUnknown?: true;
 }
 export interface GeneratorMutator {
   name: string;

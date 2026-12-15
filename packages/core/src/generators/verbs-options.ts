@@ -53,6 +53,7 @@ import {
   getLockedRequestOptionsUnsupportedReason,
   combineLockedHeaders,
   getGeneratedRequestOptionKeys,
+  usesFetchRequestBuilder,
 } from './options';
 import { getSchemaLibrary } from './runtime-validation';
 
@@ -252,6 +253,8 @@ async function buildVerbOption({
     mutator: override.mutator,
     workspace: context.workspace,
     tsconfig: context.output.tsconfig,
+    // `@orval/fetch` calls the mutator as `mutator(url, options)`.
+    contractNumberOfParams: usesFetchRequestBuilder(output) ? 2 : undefined,
   });
 
   if (override.lockedRequestOptions && mutator && !mutator.hasSecondArg) {

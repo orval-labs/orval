@@ -35,6 +35,11 @@ interface GenerateMutatorOptions {
   name: string;
   workspace: string;
   tsconfig?: Tsconfig;
+  /**
+   * The arity the client calls the mutator with, assumed when the export's
+   * arity can't be read. Defaults to the single-arg axios-style contract.
+   */
+  contractNumberOfParams?: number;
 }
 
 export async function generateMutator({
@@ -43,6 +48,7 @@ export async function generateMutator({
   name,
   workspace,
   tsconfig,
+  contractNumberOfParams,
 }: GenerateMutatorOptions): Promise<GeneratorMutator | undefined> {
   if (!mutator || !output) {
     return;
@@ -110,9 +116,14 @@ export async function generateMutator({
 
   const importStatementPath = getImport(output, mutator, tsconfig);
 
+  const numberOfParams =
+    mutatorInfo.isArityUnknown && contractNumberOfParams !== undefined
+      ? contractNumberOfParams
+      : mutatorInfo.numberOfParams;
+
   const isHook = mutator.name
-    ? mutator.name.startsWith('use') && !mutatorInfo.numberOfParams
-    : !mutatorInfo.numberOfParams;
+    ? mutator.name.startsWith('use') && !numberOfParams
+    : !numberOfParams;
 
   return {
     name: mutator.name || !isHook ? importName : `use${pascal(importName)}`,
@@ -122,8 +133,8 @@ export async function generateMutator({
     errorTypeName,
     hasSecondArg: isHook
       ? (mutatorInfo.returnNumberOfParams ?? 0) > 1
-      : mutatorInfo.numberOfParams > 1,
-    hasThirdArg: mutatorInfo.numberOfParams > 2,
+      : numberOfParams > 1,
+    hasThirdArg: numberOfParams > 2,
     isHook,
     useHooks: mutator.useHooks,
     inferred: mutator.inferred,
