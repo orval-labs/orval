@@ -1489,6 +1489,92 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
     );
   });
 
+  it('converts the dates of every declaration of a key a variant redeclares', () => {
+    const context = makeContext({
+      Base: {
+        type: 'object',
+        properties: {
+          payload: {
+            type: 'object',
+            properties: { created: { type: 'string', format: 'date-time' } },
+          },
+        },
+      },
+    });
+
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              allOf: [{ $ref: '#/components/schemas/Base' }],
+              properties: {
+                payload: {
+                  type: 'object',
+                  properties: {
+                    updated: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+            { type: 'object', properties: { other: { type: 'string' } } },
+          ],
+        },
+        accessor: 'data',
+        context,
+      }).join('\n'),
+    ).toBe(
+      [
+        'if ("payload" in data && data.payload != null) {',
+        '  if (data.payload.created != null) {',
+        "    data.payload.created = typeof data.payload.created === 'string' ? new Date(data.payload.created) : data.payload.created;",
+        '  }',
+        '}',
+        'if ("payload" in data && data.payload != null) {',
+        '  if (data.payload.updated != null) {',
+        "    data.payload.updated = typeof data.payload.updated === 'string' ? new Date(data.payload.updated) : data.payload.updated;",
+        '  }',
+        '}',
+      ].join('\n'),
+    );
+  });
+
+  it('walks a property referring to a schema the variant also inherits from', () => {
+    const context = makeContext({
+      Base: {
+        type: 'object',
+        properties: { at: { type: 'string', format: 'date-time' } },
+      },
+    });
+
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              allOf: [{ $ref: '#/components/schemas/Base' }],
+              properties: { child: { $ref: '#/components/schemas/Base' } },
+            },
+            { type: 'object', properties: { other: { type: 'string' } } },
+          ],
+        },
+        accessor: 'data',
+        context,
+      }).join('\n'),
+    ).toBe(
+      [
+        'if ("at" in data && data.at != null) {',
+        "  data.at = typeof data.at === 'string' ? new Date(data.at) : data.at;",
+        '}',
+        'if ("child" in data && data.child != null) {',
+        '  if (data.child.at != null) {',
+        "    data.child.at = typeof data.child.at === 'string' ? new Date(data.child.at) : data.child.at;",
+        '  }',
+        '}',
+      ].join('\n'),
+    );
+  });
+
   // ALSO FIX fix-round-2, regression guard added fix-round-3: the previous
   // test for "not object-shaped" uses a pure array variant (`type: 'array'`,
   // no `properties`), which `hasOwnProperties` alone already rejects — that

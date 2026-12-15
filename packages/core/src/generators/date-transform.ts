@@ -1563,30 +1563,49 @@ type ClassifiedVariant =
       schema: OpenApiNonBooleanSchemaObject;
       ref?: string;
       inheritedRefs: string[];
+      declarations: ReadonlyMap<string, InheritedDeclaration[]>;
       objectShaped: boolean;
     }
   | { kind: 'unresolvable' }
   | { kind: 'cyclic'; ref: string };
 
 /**
+ * One declaration of a property, with the `allOf` refs that lead to the level
+ * declaring it. The walk registers those refs only while it walks this
+ * declaration, as it would walking the branch itself.
+ */
+interface InheritedDeclaration {
+  schema: SchemaOrRef;
+  refs: string[];
+}
+
+/**
  * Folds a variant's `allOf` branches into one object, so the walk reaches the
  * properties it inherits. Returns `undefined` unless every branch, at any
  * depth, is a plain object: one that is array-shaped, a union or a map is
- * left as it was. A key declared by more than one level keeps the most
- * derived declaration (the variant's own over its branches, a later branch
- * over an earlier one), so its `readOnly` and its single conversion survive.
+ * left as it was. A key declared by more than one level keeps every
+ * declaration, each walked on its own.
  */
 const flattenAllOf = (
   schema: OpenApiNonBooleanSchemaObject,
   context: ContextSpec,
-): { schema: OpenApiNonBooleanSchemaObject; refs: string[] } | undefined => {
+):
+  | {
+      schema: OpenApiNonBooleanSchemaObject;
+      refs: string[];
+      declarations: Map<string, InheritedDeclaration[]>;
+    }
+  | undefined => {
   if (!schema.allOf?.length) return undefined;
 
-  const properties = new Map<string, SchemaOrRef>();
+  const declarations = new Map<string, InheritedDeclaration[]>();
   const required = new Set<string>();
   const refs: string[] = [];
 
-  const merge = (level: OpenApiNonBooleanSchemaObject): boolean => {
+  const merge = (
+    level: OpenApiNonBooleanSchemaObject,
+    path: string[],
+  ): boolean => {
     for (const branch of level.allOf ?? []) {
       const { schema: branchSchema, ref } = normalizeSchema(branch, context);
       if (ref) {
@@ -1599,28 +1618,37 @@ const flattenAllOf = (
         branchSchema.oneOf ||
         branchSchema.anyOf ||
         mapValueSchema(branchSchema, context) ||
-        !merge(branchSchema)
+        !merge(branchSchema, ref ? [...path, ref] : path)
       ) {
         return false;
       }
     }
     for (const [key, value] of Object.entries(level.properties ?? {})) {
-      properties.set(key, value);
+      declarations.set(key, [
+        ...(declarations.get(key) ?? []),
+        { schema: value, refs: path },
+      ]);
     }
     for (const key of level.required ?? []) required.add(key);
     return true;
   };
 
-  if (!merge(schema)) return undefined;
+  if (!merge(schema, [])) return undefined;
 
   const { allOf: _allOf, ...rest } = schema;
   return {
     schema: {
       ...rest,
-      properties: Object.fromEntries(properties),
+      properties: Object.fromEntries(
+        [...declarations].map(([key, declared]) => [
+          key,
+          declared[declared.length - 1].schema,
+        ]),
+      ),
       required: [...required],
     },
     refs,
+    declarations,
   };
 };
 
@@ -1642,6 +1670,7 @@ const classifyUnionVariant = (
   let ref: string | undefined;
   let inheritedTag: OpenApiNonBooleanSchemaObject | undefined;
   let inheritedRefs: string[] = [];
+  let declarations = new Map<string, InheritedDeclaration[]>();
   try {
     ({ schema: variantSchema, ref } = normalizeSchema(variant, context));
     const projected = getProjectedDiscriminatorMember(variantSchema);
@@ -1655,6 +1684,7 @@ const classifyUnionVariant = (
     if (flattened) {
       variantSchema = flattened.schema;
       inheritedRefs = flattened.refs;
+      declarations = flattened.declarations;
     }
   } catch {
     // An unresolvable $ref target: not a cycle, just a broken variant.
@@ -1685,6 +1715,7 @@ const classifyUnionVariant = (
     schema: variantSchema,
     ref,
     inheritedRefs,
+    declarations,
     objectShaped,
   };
 };
@@ -1930,27 +1961,46 @@ const buildUndiscriminatedUnionStatements = ({
       continue;
     }
 
-    const { schema: variantSchema, ref, inheritedRefs } = variant;
+    const { schema: variantSchema, ref, inheritedRefs, declarations } = variant;
     const ownedRefs = ref ? [ref, ...inheritedRefs] : inheritedRefs;
 
-    for (const owned of ownedRefs) visitedRefs.add(owned);
+    if (ref) visitedRefs.add(ref);
     try {
       const perKey = new Map<string, BuildResult>();
       for (const key of Object.keys(variantSchema.properties ?? {})) {
-        perKey.set(
-          key,
-          buildPropertiesStatements({
-            properties: { [key]: (variantSchema.properties ?? {})[key] },
-            required: variantSchema.required,
-            accessor,
-            context,
-            visitedRefs,
-            depth,
-            mode,
-            presenceGuarded: true,
-            seenStringLeaves: new Set(seenStringLeaves),
-          }),
-        );
+        const declared = declarations.get(key) ?? [
+          { schema: (variantSchema.properties ?? {})[key], refs: [] },
+        ];
+        // Each declaration is walked on its own, under the refs of the branch
+        // declaring it. Identical statements, a key redeclared unchanged, are
+        // kept once so the variants still agree on it.
+        const emitted = new Set<string>();
+        const results = declared.map(({ schema: declaration, refs }) => {
+          const entered = refs.filter(
+            (inherited) => !visitedRefs.has(inherited),
+          );
+          for (const inherited of entered) visitedRefs.add(inherited);
+          try {
+            const result = buildPropertiesStatements({
+              properties: { [key]: declaration },
+              required: variantSchema.required,
+              accessor,
+              context,
+              visitedRefs,
+              depth,
+              mode,
+              presenceGuarded: true,
+              seenStringLeaves: new Set(seenStringLeaves),
+            });
+            const text = result.statements.join('\n');
+            if (emitted.has(text)) return { ...result, statements: [] };
+            emitted.add(text);
+            return result;
+          } finally {
+            for (const inherited of entered) visitedRefs.delete(inherited);
+          }
+        });
+        perKey.set(key, mergeResults(results));
       }
       // The walk above reads `variantSchema.properties` and nothing else, so
       // a cycle reachable only through an `allOf` branch or a nested union
@@ -2014,7 +2064,7 @@ const buildUndiscriminatedUnionStatements = ({
       // Release this variant's ref before moving on to the next one, so a
       // sibling variant's own (unrelated) reference to it is never mistaken
       // for a cycle.
-      for (const owned of ownedRefs) visitedRefs.delete(owned);
+      if (ref) visitedRefs.delete(ref);
     }
   }
 
