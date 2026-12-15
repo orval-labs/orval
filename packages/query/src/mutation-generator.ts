@@ -720,6 +720,7 @@ export const generateMutationHook = async ({
     httpClient,
     hasInvalidation,
     useRuntimeFetcher,
+    lockedRequestOptions: override.lockedRequestOptions,
   });
 
   // Separate arguments for getMutationOptions function (includes http: HttpClient param for Angular)
@@ -733,6 +734,7 @@ export const generateMutationHook = async ({
     forQueryOptions: true,
     hasInvalidation,
     useRuntimeFetcher,
+    lockedRequestOptions: override.lockedRequestOptions,
   });
 
   const mutationOptionsFnName = camel(

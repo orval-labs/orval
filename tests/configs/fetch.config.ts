@@ -827,6 +827,24 @@ export default defineConfig({
       target: '../specifications/petstore.yaml',
     },
   },
+  lockedRequestOptions: {
+    output: {
+      target: '../generated/fetch/locked-request-options/endpoints.ts',
+      schemas: '../generated/fetch/locked-request-options/model',
+      client: 'fetch',
+      headers: true,
+      override: {
+        requestOptions: { cache: 'default' },
+        lockedRequestOptions: {
+          cache: 'no-store',
+          headers: { 'X-Tenant': 'acme' },
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: { target: '../specifications/locked-request-options.yaml' },
+  },
   zodSchemaResponseSingle: {
     output: {
       target: '../generated/fetch/zod-schema-response-single/endpoints.ts',

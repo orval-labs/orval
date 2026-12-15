@@ -919,6 +919,7 @@ const generateQueryImplementation = ({
   isExactOptionalPropertyTypes,
   hasSignal,
   useRuntimeFetcher,
+  lockedRequestOptions,
   fetcherInOptions,
   forceSuccessResponse,
   includeHttpErrorResponse,
@@ -962,6 +963,7 @@ const generateQueryImplementation = ({
   isExactOptionalPropertyTypes: boolean;
   hasSignal: boolean;
   useRuntimeFetcher?: boolean;
+  lockedRequestOptions?: Record<string, unknown>;
   fetcherInOptions?: boolean;
   forceSuccessResponse?: boolean;
   includeHttpErrorResponse?: boolean;
@@ -1110,6 +1112,7 @@ const generateQueryImplementation = ({
     httpClient,
     useRuntimeFetcher,
     options,
+    lockedRequestOptions,
   });
   const undefinedInitialDataQueryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1122,6 +1125,7 @@ const generateQueryImplementation = ({
     httpClient,
     useRuntimeFetcher,
     options,
+    lockedRequestOptions,
   });
   const queryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1133,6 +1137,7 @@ const generateQueryImplementation = ({
     httpClient,
     useRuntimeFetcher,
     options,
+    lockedRequestOptions,
   });
 
   // Separate arguments for getQueryOptions function (includes http: HttpClient param for Angular)
@@ -1147,6 +1152,7 @@ const generateQueryImplementation = ({
     forQueryOptions: true,
     useRuntimeFetcher,
     options,
+    lockedRequestOptions,
   });
 
   const queryOptions = getQueryOptions({
@@ -2012,6 +2018,7 @@ ${queryKeyFns}`;
           overrideQuerySignal: override.query.signal,
         }),
         useRuntimeFetcher: override.fetch.useRuntimeFetcher,
+        lockedRequestOptions: override.lockedRequestOptions,
         fetcherInOptions: isSharedRuntimeStyle(context.output),
         forceSuccessResponse: override.fetch.forceSuccessResponse,
         includeHttpErrorResponse: override.fetch.includeHttpErrorResponse,

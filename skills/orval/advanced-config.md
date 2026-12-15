@@ -177,3 +177,11 @@ export default defineConfig({
 ```
 
 Set `override.requestOptions: false` to omit the request options parameter, or pass `{ path, name }` to `override.formData`, `override.paramsSerializer`, or `override.query.mutationOptions`.
+
+Use `override.lockedRequestOptions` (also per operation or tag) for request options callers must not change. They are written after the caller's `options`, and their keys are omitted from the `options` type; `headers` merge with generated and caller headers instead, locked winning. Supported by `fetch`, `axios`, `axios-functions` and the query clients except `angular-query` and `swr`; other clients, the shared fetch runtime and `requestOptions: false` log a warning and ignore it.
+
+```ts
+override: {
+  lockedRequestOptions: { credentials: 'include', headers: { 'X-Tenant': 'acme' } },
+},
+```

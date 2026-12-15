@@ -452,6 +452,18 @@ describe('getSignalDefinition', () => {
   });
 });
 
+describe('generateRequestOptionsArguments with locked options', () => {
+  it('omits the locked keys from the axios request options', () => {
+    expect(
+      generateRequestOptionsArguments({
+        isRequestOptions: true,
+        lockedRequestOptions: { timeout: 1, headers: { A: 'b' } },
+        hasSignal: false,
+      }).trim(),
+    ).toBe("options?: Omit<NonNullable<AxiosRequestConfig>, 'timeout'>");
+  });
+});
+
 describe('generateRequestOptionsArguments with hasSignalParam', () => {
   it('should use querySignal when API has signal param', () => {
     const result = generateRequestOptionsArguments({
@@ -1721,5 +1733,27 @@ describe('fetch request function with requestOptions: false (#4387)', () => {
 
     expect(result).not.toContain('options?:');
     expect(result).not.toContain('...options');
+  });
+});
+
+describe('getQueryArgumentsRequestType with locked request options', () => {
+  it('omits locked keys from the built-in clients', () => {
+    const locked = { operationId: 'getItem' };
+    expect(
+      getQueryArgumentsRequestType(
+        OutputHttpClient.FETCH,
+        undefined,
+        false,
+        locked,
+      ),
+    ).toBe("fetch?: Omit<NonNullable<RequestInit>, 'operationId'>");
+    expect(
+      getQueryArgumentsRequestType(
+        OutputHttpClient.AXIOS,
+        undefined,
+        false,
+        locked,
+      ),
+    ).toBe("axios?: Omit<NonNullable<AxiosRequestConfig>, 'operationId'>");
   });
 });

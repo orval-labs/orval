@@ -223,6 +223,8 @@ export interface NormalizedOverrideOutput {
   ) => string | [string, string];
 
   requestOptions: Record<string, unknown> | boolean;
+  /** Request options callers cannot override; see the `requestOptions` docs. */
+  lockedRequestOptions?: Record<string, unknown>;
   useDates?: boolean;
   useDatesTransform?: boolean;
   formatType?: NormalizedFormatTypeMap;
@@ -327,6 +329,8 @@ export interface NormalizedOperationOptions {
   paramsSerializer?: NormalizedMutator;
   paramsFilter?: NormalizedMutator;
   requestOptions?: object | boolean;
+  /** Request options callers cannot override; see the `requestOptions` docs. */
+  lockedRequestOptions?: Record<string, unknown>;
 }
 
 export type ExternalRefNamingStrategy = 'default' | 'always';
@@ -1054,6 +1058,8 @@ export interface OverrideOutput {
   fetch?: FetchOptions;
 
   requestOptions?: Record<string, unknown> | boolean;
+  /** Request options callers cannot override; see the `requestOptions` docs. */
+  lockedRequestOptions?: Record<string, unknown>;
   useDates?: boolean;
   /**
    * Emit per-operation response deserializers that convert schema-declared
@@ -2361,6 +2367,8 @@ export interface OperationOptions {
   paramsSerializer?: Mutator;
   paramsFilter?: Mutator;
   requestOptions?: object | boolean;
+  /** Request options callers cannot override; see the `requestOptions` docs. */
+  lockedRequestOptions?: Record<string, unknown>;
 }
 
 export type Hook = 'afterAllFilesWrite';

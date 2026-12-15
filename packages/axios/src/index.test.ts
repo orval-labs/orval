@@ -805,3 +805,23 @@ describe('generateAxiosTitle', () => {
     expect(generateAxiosTitle('swagger-petstore')).toBe('getSwaggerpetstore');
   });
 });
+
+describe('lockedRequestOptions', () => {
+  it('locks and omits keys for a mutator', async () => {
+    const result = await generateAxiosFunctions(
+      createVerbOptions({
+        mutator,
+        override: { lockedRequestOptions: { operationId: 'getPet' } },
+      }),
+      generatorOptions,
+      OutputClient.AXIOS_FUNCTIONS,
+    );
+
+    expect(result.implementation).toContain(
+      "Omit<NonNullable<SecondParameter<typeof customInstance<Pet>>>, 'operationId'>",
+    );
+    expect(result.implementation).toMatch(
+      /\.\.\.options,\s*operationId: 'getPet',/,
+    );
+  });
+});

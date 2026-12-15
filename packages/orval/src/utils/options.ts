@@ -1507,6 +1507,7 @@ export async function normalizeOptions(
               ? outputOptions.override.header
               : getDefaultFilesHeader,
         requestOptions: outputOptions.override?.requestOptions ?? true,
+        lockedRequestOptions: outputOptions.override?.lockedRequestOptions,
         namingConvention: outputOptions.override?.namingConvention ?? {},
         components: {
           schemas: {

@@ -312,6 +312,8 @@ export interface FrameworkAdapter {
     forQueryOptions?: boolean;
     hasInvalidation?: boolean;
     useRuntimeFetcher?: boolean;
+    /** `override.lockedRequestOptions`: keys omitted from the caller-facing request type. */
+    lockedRequestOptions?: Record<string, unknown>;
     /** `override.query.options` — the keys already written into the literal. */
     options?: object | boolean;
   }): string;

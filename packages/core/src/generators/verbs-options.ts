@@ -42,13 +42,29 @@ import {
   isString,
   isVerb,
   jsDoc,
+  logger,
   mergeDeep,
   sanitize,
 } from '../utils';
 import { getQueryParamsFormatTypeEncoding } from './date-transform';
 import { filteredVerbs } from './input-filters';
 import { generateMutator } from './mutator';
+import {
+  getLockedRequestOptionsUnsupportedReason,
+  combineLockedHeaders,
+  getGeneratedRequestOptionKeys,
+} from './options';
 import { getSchemaLibrary } from './runtime-validation';
+
+// Warnings repeat for every operation, so each output reports a message once.
+const warnedMessages = new WeakMap<object, Set<string>>();
+function warnOncePerOutput(output: object, message: string): void {
+  const warned = warnedMessages.get(output) ?? new Set<string>();
+  warnedMessages.set(output, warned);
+  if (warned.has(message)) return;
+  warned.add(message);
+  logger.warn(message);
+}
 
 export interface GenerateVerbOptionsParams {
   verb: Verbs;
@@ -237,6 +253,14 @@ async function buildVerbOption({
     workspace: context.workspace,
     tsconfig: context.output.tsconfig,
   });
+
+  if (override.lockedRequestOptions && mutator && !mutator.hasSecondArg) {
+    warnOncePerOutput(
+      output,
+      '`override.lockedRequestOptions` has no effect on a mutator without a second argument. Ignoring.',
+    );
+    delete override.lockedRequestOptions;
+  }
 
   const formData =
     !override.formData.disabled && body.formData
@@ -458,6 +482,48 @@ export async function generateVerbOptions({
         tags,
         responses: getMutatorResponses(operation.responses ?? {}, context),
       }) ?? override.mutator;
+  }
+
+  if (override.lockedRequestOptions?.headers) {
+    const { headers: _ignored, ...rest } = override.lockedRequestOptions;
+    const headers = combineLockedHeaders(
+      [output.override, ...tagInvalidates, overrideOperation].map(
+        (level) => level?.lockedRequestOptions?.headers,
+      ),
+    );
+    override.lockedRequestOptions =
+      Object.keys(headers).length > 0 ? { ...rest, headers } : rest;
+  }
+
+  const lockedBlocker = override.lockedRequestOptions
+    ? getLockedRequestOptionsUnsupportedReason(output, override)
+    : undefined;
+  if (lockedBlocker) {
+    // Without request options there is nothing to lock, which needs no warning.
+    if (override.requestOptions !== false) {
+      warnOncePerOutput(
+        output,
+        `\`override.lockedRequestOptions\` has no effect: ${lockedBlocker}. Ignoring.`,
+      );
+    }
+    delete override.lockedRequestOptions;
+  } else if (override.lockedRequestOptions) {
+    // Keys the generated code writes itself cannot be locked.
+    const generatedKeys = getGeneratedRequestOptionKeys(output, override);
+    const skipped = Object.keys(override.lockedRequestOptions).filter((key) =>
+      generatedKeys.includes(key),
+    );
+    if (skipped.length > 0) {
+      warnOncePerOutput(
+        output,
+        `\`override.lockedRequestOptions\` cannot lock ${skipped.join(', ')}: the generated code sets ${skipped.length > 1 ? 'them' : 'it'} itself. Skipping.`,
+      );
+    }
+    override.lockedRequestOptions = Object.fromEntries(
+      Object.entries(override.lockedRequestOptions).filter(
+        ([key]) => !generatedKeys.includes(key),
+      ),
+    );
   }
 
   // `mergeDeep` lets a function replace an array, so combine the levels here.

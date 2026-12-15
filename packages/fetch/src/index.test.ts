@@ -2956,3 +2956,48 @@ describe('generateRequestFunction — formatType path values', () => {
     expect(implementation).toContain('`/pets/${toIso(bornAt)}`');
   });
 });
+
+describe('generateRequestFunction - lockedRequestOptions', () => {
+  const generate = (override: Partial<GeneratorVerbOptions['override']>) =>
+    generateImplementation(
+      makeVerbOptions({
+        override: { requestOptions: true, ...override },
+      }),
+      makeOptions(makeContext()),
+    );
+
+  it('applies to the native fetch client', () => {
+    const implementation = generate({
+      lockedRequestOptions: { cache: 'no-store' },
+    });
+
+    expect(implementation).toContain(
+      "options?: Omit<NonNullable<RequestInit>, 'cache'>",
+    );
+    expect(implementation.indexOf("cache: 'no-store'")).toBeGreaterThan(
+      implementation.indexOf('...options'),
+    );
+  });
+
+  it('merges locked headers after generated and caller headers', () => {
+    const implementation = generate({
+      lockedRequestOptions: { headers: { 'X-Tenant': 'a' } },
+    });
+
+    expect(implementation.replaceAll(/\s+/g, ' ')).toMatch(
+      /headers: getHeaders\(.*options\?\.headers, \{ 'X-Tenant': 'a', \}\)/,
+    );
+    expect(implementation.match(/headers:/g)).toHaveLength(1);
+  });
+
+  it('does not repeat a static key that is also locked', () => {
+    const implementation = generate({
+      requestOptions: { credentials: 'omit' },
+      lockedRequestOptions: { credentials: 'include' },
+    });
+
+    expect(implementation.match(/credentials/g)).toHaveLength(2);
+    expect(implementation).toContain("credentials: 'include'");
+    expect(implementation).not.toContain("credentials: 'omit'");
+  });
+});

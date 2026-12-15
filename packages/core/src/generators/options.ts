@@ -5,6 +5,9 @@ import {
   type GetterBody,
   type GetterQueryParam,
   type GetterResponse,
+  type NormalizedOutputOptions,
+  OutputClient,
+  OutputHttpClient,
   type ParamsSerializerOptions,
   Verbs,
 } from '../types';
@@ -607,6 +610,7 @@ interface GenerateAxiosOptions {
   /** Request body media type to send as `Content-Type`. */
   contentType?: string;
   requestOptions?: object | boolean;
+  lockedRequestOptions?: Record<string, unknown>;
   hasSignal: boolean;
   hasSignalParam?: boolean;
   isAngular: boolean;
@@ -679,6 +683,7 @@ export function generateAxiosOptions({
   headers,
   contentType,
   requestOptions,
+  lockedRequestOptions,
   hasSignal,
   hasSignalParam = false,
   isAngular,
@@ -705,7 +710,13 @@ export function generateAxiosOptions({
     ? `'Content-Type': '${jsStringLiteralEscape(contentType)}'`
     : '';
 
+  const lockedSplit = splitLockedRequestOptions(lockedRequestOptions);
+  const lockedHeaders = lockedSplit.headers;
+  const locked = generateLockedRequestOptions(lockedRequestOptions);
+
   if (
+    !locked &&
+    !lockedHeaders &&
     !queryParams &&
     !headers &&
     !contentType &&
@@ -786,13 +797,24 @@ export function generateAxiosOptions({
   // The non-Angular client writes its own `headers` key when it has header
   // parameters or a Content-Type. That key then holds the static headers.
   const mergesHeaders =
-    isRequestOptions && !isAngular && (!!headers || !!contentType);
+    isRequestOptions &&
+    !isAngular &&
+    (!!headers || !!contentType || !!lockedHeaders);
   const { headers: staticHeaders, ...staticOptions } = isObject(requestOptions)
     ? requestOptions
     : {};
 
   if (isObject(requestOptions)) {
-    value += `\n ${stringify(mergesHeaders ? staticOptions : requestOptions)?.slice(1, -1)}`;
+    // Locked keys win over static ones, and a repeated key is a type error.
+    const lockedKeys = new Set(
+      Object.keys(splitLockedRequestOptions(lockedRequestOptions).rest),
+    );
+    const staticMembers = Object.fromEntries(
+      Object.entries(mergesHeaders ? staticOptions : requestOptions).filter(
+        ([key]) => !lockedKeys.has(key),
+      ),
+    );
+    value += `\n ${stringify(staticMembers)?.slice(1, -1)}`;
   }
 
   if (!isRequestOptions && isAngular && angularObserve) {
@@ -862,7 +884,8 @@ export function generateAxiosOptions({
         contentTypeHeader && !hasStaticContentType
           ? `${contentTypeHeader}, `
           : '';
-      value += `\n        headers: {${contentTypeSpread}${staticHeadersSpread}${headers ? '...headers, ' : ''}...options?.headers},`;
+      const headerSources = `${contentTypeSpread}${staticHeadersSpread}${headers ? '...headers, ' : ''}...options?.headers`;
+      value += `\n        headers: ${lockedHeaders ? mergeLockedHeaders(headerSources, lockedSplit) : `{${headerSources}}`},`;
     }
   }
 
@@ -877,6 +900,10 @@ export function generateAxiosOptions({
       : `\n        paramsSerializer: (params) => qs.stringify(params, ${JSON.stringify(
           qsOptions,
         )}),`;
+  }
+
+  if (isRequestOptions && !isAngular && locked) {
+    value += `\n ${locked}`;
   }
 
   return value;
@@ -900,6 +927,7 @@ interface GenerateOptionsOptions {
   response: GetterResponse;
   verb: Verbs;
   requestOptions?: object | boolean;
+  lockedRequestOptions?: Record<string, unknown>;
   isFormData: boolean;
   isFormUrlEncoded: boolean;
   isAngular?: boolean;
@@ -922,6 +950,7 @@ export function generateOptions({
   response,
   verb,
   requestOptions,
+  lockedRequestOptions,
   isFormData,
   isFormUrlEncoded,
   isAngular,
@@ -960,6 +989,7 @@ export function generateOptions({
     headers: headers?.schema,
     contentType,
     requestOptions,
+    lockedRequestOptions,
     isExactOptionalPropertyTypes,
     hasSignal,
     hasSignalParam,
@@ -1078,6 +1108,39 @@ interface GenerateMutatorConfigOptions {
   paramsExpression?: string;
 }
 
+/**
+ * The `headers` expression a mutator config carries (`Content-Type`, header
+ * parameters and `Accept`), or an empty string when it has none.
+ */
+export function getMutatorConfigHeaders({
+  body,
+  headers,
+  isAngular,
+  accept,
+}: {
+  body: GetterBody;
+  headers?: GetterQueryParam;
+  isAngular?: boolean;
+  accept?: string;
+}): string {
+  const shouldSetContentType =
+    body.contentType && !(isAngular && isFormDataContentType(body.contentType));
+
+  if (accept) {
+    return `{${
+      shouldSetContentType
+        ? `'Content-Type': '${jsStringLiteralEscape(body.contentType)}', `
+        : ''
+    }${headers ? '...headers, ' : ''}Accept: ${accept}}`;
+  }
+  if (shouldSetContentType) {
+    return `{'Content-Type': '${jsStringLiteralEscape(
+      body.contentType,
+    )}', ${headers ? '...headers' : ''}}`;
+  }
+  return headers ? 'headers' : '';
+}
+
 export function generateMutatorConfig({
   route,
   body,
@@ -1108,22 +1171,17 @@ export function generateMutatorConfig({
     paramsExpression,
   );
 
-  const shouldSetContentType =
-    body.contentType && !(isAngular && isFormDataContentType(body.contentType));
-
-  const headerOptions = accept
-    ? `,\n      headers: {${
-        shouldSetContentType
-          ? `'Content-Type': '${jsStringLiteralEscape(body.contentType)}', `
-          : ''
-      }${headers ? '...headers, ' : ''}Accept: ${accept}}`
-    : shouldSetContentType
-      ? `,\n      headers: {'Content-Type': '${jsStringLiteralEscape(
-          body.contentType,
-        )}', ${headers ? '...headers' : ''}}`
-      : headers
-        ? ',\n      headers'
-        : '';
+  const configHeaders = getMutatorConfigHeaders({
+    body,
+    headers,
+    isAngular,
+    accept,
+  });
+  const headerOptions = !configHeaders
+    ? ''
+    : configHeaders === 'headers'
+      ? ',\n      headers'
+      : `,\n      headers: ${configHeaders}`;
 
   // Use querySignal if API has a param named "signal" to avoid conflict
   const signalVar = hasSignalParam ? 'querySignal' : 'signal';
@@ -1140,21 +1198,217 @@ export function generateMutatorConfig({
   }\n    }`;
 }
 
+/** Splits locked `headers`, which merge with the generated ones, from the rest. */
+export function splitLockedRequestOptions(
+  lockedRequestOptions: Record<string, unknown> | undefined,
+): { headers?: string; headerNames: string[]; rest: Record<string, unknown> } {
+  const { headers, ...rest } = isObject(lockedRequestOptions)
+    ? lockedRequestOptions
+    : {};
+  return {
+    headers: isObject(headers) ? stringify(headers) : undefined,
+    headerNames: isObject(headers) ? Object.keys(headers) : [],
+    rest,
+  };
+}
+
+/**
+ * Combines the locked headers of the override levels (least specific first).
+ * Names compare case-insensitively and the most specific spelling and value win.
+ */
+export function combineLockedHeaders(
+  levels: unknown[],
+): Record<string, unknown> {
+  const headers = new Map<string, [string, unknown]>();
+  for (const level of levels) {
+    if (!isObject(level)) continue;
+    for (const [name, value] of Object.entries(level)) {
+      headers.set(name.toLowerCase(), [name, value]);
+    }
+  }
+  return Object.fromEntries(headers.values());
+}
+
+/**
+ * A headers literal where the locked headers replace same-named headers from
+ * `sources` regardless of the name's case.
+ */
+function mergeLockedHeaders(
+  sources: string,
+  locked: { headers?: string; headerNames: string[] },
+): string {
+  if (locked.headerNames.length === 0) return `{${sources}}`;
+  const names = locked.headerNames
+    .map((name) => `'${jsStringLiteralEscape(name.toLowerCase())}'`)
+    .join(', ');
+  return `{...Object.fromEntries(Object.entries({${sources}}).filter(([name]) => ![${names}].includes(name.toLowerCase()))), ...${locked.headers}}`;
+}
+
+/** Object literal members (without `headers`) callers must not override. */
+export function generateLockedRequestOptions(
+  lockedRequestOptions: Record<string, unknown> | undefined,
+): string {
+  const { rest } = splitLockedRequestOptions(lockedRequestOptions);
+  return Object.keys(rest).length > 0
+    ? (stringify(rest)?.slice(1, -1) ?? '')
+    : '';
+}
+
+// Clients that build their own calls or send no requests.
+const LOCKED_REQUEST_OPTIONS_UNSUPPORTED_CLIENTS: ReadonlySet<string> = new Set(
+  [
+    OutputClient.ANGULAR,
+    OutputClient.ANGULAR_QUERY,
+    OutputClient.SWR,
+    OutputClient.SOLID_START,
+    OutputClient.ZOD,
+    OutputClient.EFFECT,
+    OutputClient.VALIBOT,
+    OutputClient.HONO,
+    OutputClient.MCP,
+  ],
+);
+
+/**
+ * Returns why `override.lockedRequestOptions` can't be used with this output,
+ * or `undefined` if it can.
+ */
+export function getLockedRequestOptionsUnsupportedReason(
+  output: Pick<NormalizedOutputOptions, 'client' | 'httpClient'>,
+  override: {
+    requestOptions: unknown;
+    fetch: { runtimeImplementationStyle?: string };
+  },
+): string | undefined {
+  const { client } = output;
+  if (override.requestOptions === false) {
+    return '`override.requestOptions` is `false`, so the generated functions take no options';
+  }
+  // A custom client function decides for itself.
+  if (typeof client !== 'string') return undefined;
+  if (LOCKED_REQUEST_OPTIONS_UNSUPPORTED_CLIENTS.has(client)) {
+    return `\`client: '${client}'\` does not support it`;
+  }
+  if (
+    override.fetch.runtimeImplementationStyle === 'shared' &&
+    isFetchRequestFunction(output)
+  ) {
+    return "`override.fetch.runtimeImplementationStyle: 'shared'` sends every request through one shared transport";
+  }
+  return undefined;
+}
+
+/** Whether the generated request functions call `fetch` rather than axios. */
+export function isFetchRequestFunction({
+  client,
+  httpClient,
+}: Pick<NormalizedOutputOptions, 'client' | 'httpClient'>): boolean {
+  return (
+    client === OutputClient.FETCH ||
+    (httpClient === OutputHttpClient.FETCH &&
+      client !== OutputClient.AXIOS &&
+      client !== OutputClient.AXIOS_FUNCTIONS)
+  );
+}
+
+/**
+ * Keys the generated request code writes itself in the options literal. A
+ * locked copy would repeat the key, so it is skipped.
+ */
+export function getGeneratedRequestOptionKeys(
+  output: Pick<NormalizedOutputOptions, 'client' | 'httpClient'>,
+  override: { mutator?: unknown },
+): string[] {
+  if (isFetchRequestFunction(output)) return ['method', 'body', 'schema'];
+  // A mutator receives the locked options as a separate argument.
+  return override.mutator
+    ? []
+    : [
+        'url',
+        'method',
+        'data',
+        'params',
+        'paramsSerializer',
+        'responseType',
+        'signal',
+      ];
+}
+
+/**
+ * Caller-facing options type without the locked keys. `headers` stay, as locked
+ * headers are merged with the caller's instead of replacing them.
+ */
+export function omitLockedRequestOptions(
+  type: string,
+  lockedRequestOptions: Record<string, unknown> | undefined,
+  /** The parameter is required but may still receive `undefined`. */
+  isRequired = false,
+): string {
+  const keys = isObject(lockedRequestOptions)
+    ? Object.keys(lockedRequestOptions).filter((key) => key !== 'headers')
+    : [];
+  return keys.length > 0
+    ? `Omit<NonNullable<${type}>, ${keys.map((key) => `'${jsStringLiteralEscape(key)}'`).join(' | ')}>${isRequired ? ' | undefined' : ''}`
+    : type;
+}
+
 export function generateMutatorRequestOptions(
   requestOptions: boolean | object | undefined,
   hasSecondArgument: boolean,
+  lockedRequestOptions?: Record<string, unknown>,
+  /** The `headers` expression of the mutator config, see `getMutatorConfigHeaders`. */
+  configHeaders = '',
+  /** The mutator's options type, which a locked object literal is cast to. */
+  optionsType = '',
 ) {
+  const lockedSplit = splitLockedRequestOptions(lockedRequestOptions);
+  const { headers: lockedHeaders, rest: lockedRest } = lockedSplit;
+
   if (!hasSecondArgument) {
     return isObject(requestOptions)
       ? `{${stringify(requestOptions)?.slice(1, -1)}}`
       : '';
   }
 
+  // Locked keys win over static ones, and a repeated key in the literal is a
+  // type error.
+  const staticEntries = Object.entries(
+    isObject(requestOptions) ? requestOptions : {},
+  );
+  const staticHeaders = staticEntries.find(([key]) => key === 'headers')?.[1];
+  const staticOptions = Object.fromEntries(
+    staticEntries.filter(
+      ([key]) =>
+        !(key in lockedRest) &&
+        !(lockedHeaders !== undefined && key === 'headers'),
+    ),
+  );
+  const staticMembers =
+    Object.keys(staticOptions).length > 0
+      ? (stringify(staticOptions)?.slice(1, -1) ?? '')
+      : '';
+
+  // The mutator typically spreads `options` over its config, so a `headers`
+  // key in `options` replaces the config headers. Merge them back in so header
+  // parameters and `Content-Type` survive.
+  const headerSources = [
+    ...(configHeaders ? [`...${configHeaders}`] : []),
+    ...(staticHeaders === undefined ? [] : [`...${stringify(staticHeaders)}`]),
+    '...options?.headers',
+  ];
+  const lockedMembers = `${generateLockedRequestOptions(lockedRequestOptions)}${
+    lockedHeaders === undefined
+      ? ''
+      : ` headers: ${mergeLockedHeaders(headerSources.join(', '), lockedSplit)},`
+  }`;
+
   if (isObject(requestOptions)) {
-    return `{${stringify(requestOptions)?.slice(1, -1)} ...options}`;
+    return `{${staticMembers} ...options${lockedMembers ? `, ${lockedMembers}` : ''}}${lockedMembers && optionsType ? ` as NonNullable<${optionsType}>` : ''}`;
   }
 
-  return 'options';
+  return lockedMembers
+    ? `{...options, ${lockedMembers}}${optionsType ? ` as NonNullable<${optionsType}>` : ''}`
+    : 'options';
 }
 
 export function generateFormDataAndUrlEncodedFunction({
