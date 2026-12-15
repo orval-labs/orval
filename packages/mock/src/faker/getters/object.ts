@@ -13,6 +13,7 @@ import {
   type OpenApiSchemaObject,
   PropertySortOrder,
   requiresDeclaredProperty,
+  safeNumericConstraint,
 } from '@orval/core';
 
 import type { MockDefinition, MockSchema, MockSchemaObject } from '../../types';
@@ -548,9 +549,25 @@ export function getMockObject({
       splitMockImplementations,
     });
 
-    const objectValue = `{
+    const minProperties = safeNumericConstraint(
+      schemaItem.minProperties,
+      'minProperties',
+    );
+    const maxProperties = safeNumericConstraint(
+      schemaItem.maxProperties,
+      'maxProperties',
+    );
+    // Without bounds, keep the single generated entry. With them, generate a
+    // key count inside the bounds (one entry when a bound allows it), and
+    // suffix each key with its index so the keys never collide.
+    let objectValue = `{
         [${DEFAULT_OBJECT_KEY_MOCK}]: ${resolvedValue.value}
       }`;
+    if (minProperties !== undefined || maxProperties !== undefined) {
+      const min = minProperties ?? Math.min(1, maxProperties ?? 1);
+      const max = maxProperties ?? Math.max(1, minProperties ?? 1);
+      objectValue = `Object.fromEntries(Array.from({ length: faker.number.int({min: ${min}, max: ${max}}) }, (_, i) => [\`\${${DEFAULT_OBJECT_KEY_MOCK}}\${i}\`, ${resolvedValue.value}]))`;
+    }
     const { value: finalValue, nullWrapped } = wrapRootNullableObjectValue(
       objectValue,
       schemaItem,
