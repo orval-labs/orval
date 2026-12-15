@@ -122,30 +122,29 @@ function getComponentNames(
 function resolveReferencedComponents(
   refs: string[],
   spec: OpenApiDocument,
-  resolved: Record<ComponentType, string[]>,
 ): Record<ComponentType, string[]> {
-  const newComponents = getComponentNames(refs, spec).filter(
-    ({ type, name }) => !resolved[type].includes(name),
-  );
-
-  if (newComponents.length === 0) return resolved;
-
-  const nextResolved: Record<ComponentType, string[]> = {
-    schemas: [...resolved.schemas],
-    responses: [...resolved.responses],
-    parameters: [...resolved.parameters],
-    requestBodies: [...resolved.requestBodies],
+  const resolved: Record<ComponentType, string[]> = {
+    schemas: [],
+    responses: [],
+    parameters: [],
+    requestBodies: [],
   };
+  const seen = new Set<string>();
 
-  for (const { type, name } of newComponents) {
-    nextResolved[type].push(name);
+  // Keep breadth-first order, but mark each component immediately so refs
+  // in the same batch don't expand the same subtree multiple times.
+  let pending = refs;
+  while (pending.length > 0) {
+    pending = getComponentNames(pending, spec).flatMap(({ type, name }) => {
+      const key = `${type}/${name}`;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      resolved[type].push(name);
+      return findRefs(spec.components?.[type]?.[name]);
+    });
   }
 
-  const nextRefs = newComponents.flatMap(({ type, name }) =>
-    findRefs(spec.components?.[type]?.[name]),
-  );
-
-  return resolveReferencedComponents(nextRefs, spec, nextResolved);
+  return resolved;
 }
 
 export const collectReferencedComponents = (
@@ -183,12 +182,7 @@ export const collectReferencedComponents = (
       ];
     });
 
-  return resolveReferencedComponents(refs, spec, {
-    schemas: [],
-    responses: [],
-    parameters: [],
-    requestBodies: [],
-  });
+  return resolveReferencedComponents(refs, spec);
 };
 
 /**
