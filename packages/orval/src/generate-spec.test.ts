@@ -509,66 +509,71 @@ describe('formatType imports in a sibling schemas file (#4739)', () => {
       .map((entry) => path.join(entry.parentPath, entry.name));
 
   it.each([
-    'split',
-    'tags',
-    'tags-split',
-    'tags-operations',
-    'tags-operations-split',
-  ] as const)('imports DateTime where %s mode writes Item', async (mode) => {
-    const workspace = await createTempWorkspace();
-    try {
-      const options = await normalizeOptions(
-        {
-          input: { target: spec },
-          output: {
-            target: './out/api.ts',
-            mode,
-            client: 'fetch',
-            override: {
-              useDatesTransform: true,
-              formatType: {
-                'date-time': {
-                  type: 'DateTime',
-                  import: { name: 'DateTime', importPath: './datetime' },
-                  decode: 'parseDateTime',
-                  decodeImport: {
-                    name: 'parseDateTime',
-                    importPath: './datetime',
+    ['split', '.ts'],
+    ['tags', '.ts'],
+    ['tags-split', '.ts'],
+    ['tags-operations', '.ts'],
+    ['tags-operations-split', '.ts'],
+    ['tags-operations-split', '.gen.ts'],
+  ] as const)(
+    'imports DateTime where %s mode writes Item (%s files)',
+    async (mode, fileExtension) => {
+      const workspace = await createTempWorkspace();
+      try {
+        const options = await normalizeOptions(
+          {
+            input: { target: spec },
+            output: {
+              target: './out/api.ts',
+              mode,
+              fileExtension,
+              client: 'fetch',
+              override: {
+                useDatesTransform: true,
+                formatType: {
+                  'date-time': {
+                    type: 'DateTime',
+                    import: { name: 'DateTime', importPath: './datetime' },
+                    decode: 'parseDateTime',
+                    decodeImport: {
+                      name: 'parseDateTime',
+                      importPath: './datetime',
+                    },
                   },
                 },
               },
             },
           },
-        },
-        workspace,
-      );
-      await generateSpec(workspace, options);
+          workspace,
+        );
+        await generateSpec(workspace, options);
 
-      const datetime = path.join(workspace, 'out', 'datetime');
-      const modelFiles: string[] = [];
-      for (const file of await listFiles(workspace)) {
-        const code = await fs.promises.readFile(file, 'utf8');
-        if (!code.includes('createdAt: DateTime')) continue;
-        modelFiles.push(file);
-        let expected = path
-          .relative(path.dirname(file), datetime)
-          .replaceAll('\\', '/');
-        if (!expected.startsWith('.')) expected = `./${expected}`;
-        expect(
-          code.match(
-            new RegExp(
-              String.raw`import type \{\s*DateTime\s*\} from '${expected.replaceAll('.', String.raw`\.`)}'`,
-              'g',
+        const datetime = path.join(workspace, 'out', 'datetime');
+        const modelFiles: string[] = [];
+        for (const file of await listFiles(workspace)) {
+          const code = await fs.promises.readFile(file, 'utf8');
+          if (!code.includes('createdAt: DateTime')) continue;
+          modelFiles.push(file);
+          let expected = path
+            .relative(path.dirname(file), datetime)
+            .replaceAll('\\', '/');
+          if (!expected.startsWith('.')) expected = `./${expected}`;
+          expect(
+            code.match(
+              new RegExp(
+                String.raw`import type \{\s*DateTime\s*\} from '${expected.replaceAll('.', String.raw`\.`)}'`,
+                'g',
+              ),
             ),
-          ),
-          file,
-        ).toHaveLength(1);
+            file,
+          ).toHaveLength(1);
+        }
+        expect(modelFiles.length).toBeGreaterThan(0);
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
       }
-      expect(modelFiles.length).toBeGreaterThan(0);
-    } finally {
-      await rm(workspace, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 });
 
 describe('generateSpec - inline Fetch headers helper', () => {

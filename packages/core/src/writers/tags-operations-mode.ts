@@ -205,7 +205,7 @@ export async function writeTagsOperationsMode({
                 operation.imports,
                 operation.implementation,
               ),
-              { dirname, importerPath: implementationPath, extension },
+              { dirname, importerPath: implementationPath },
             );
 
             const importsForBuilder = generateImportsForBuilder(

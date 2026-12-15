@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import { describe, expect, it, vi } from 'vite-plus/test';
 
 import type { GeneratorImport, GeneratorMutator } from '../types';
@@ -6,6 +8,7 @@ import type { TargetMutators } from './implementation-parts';
 import {
   filterImportsUsedInImplementation,
   generateTargetMutatorImports,
+  rebaseRelativeImportPaths,
 } from './implementation-parts';
 
 describe('filterImportsUsedInImplementation', () => {
@@ -196,5 +199,32 @@ describe('generateTargetMutatorImports', () => {
         'export const listPets = () => fetch(url);',
       ),
     ).toBe("import { zodParams } from '../mutators/zodParams';\n");
+  });
+});
+
+describe('rebaseRelativeImportPaths', () => {
+  it('rebases relative specifiers and keeps their own suffix', () => {
+    const dirname = path.resolve('/project/out');
+    const importerPath = path.join(dirname, 'items', 'get-item.schemas.gen.ts');
+    expect(
+      rebaseRelativeImportPaths(
+        [
+          { name: 'DateTime', importPath: './datetime' },
+          { name: 'parseDateTime', importPath: './datetime.js' },
+          { name: 'execute', importPath: './runtime.gen' },
+          { name: 'Shared', importPath: '../shared/types' },
+          { name: 'z', importPath: 'zod' },
+          { name: 'Pet' },
+        ],
+        { dirname, importerPath },
+      ),
+    ).toEqual([
+      { name: 'DateTime', importPath: '../datetime' },
+      { name: 'parseDateTime', importPath: '../datetime.js' },
+      { name: 'execute', importPath: '../runtime.gen' },
+      { name: 'Shared', importPath: '../../shared/types' },
+      { name: 'z', importPath: 'zod' },
+      { name: 'Pet' },
+    ]);
   });
 });

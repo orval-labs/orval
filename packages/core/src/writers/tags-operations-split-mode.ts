@@ -172,7 +172,7 @@ export async function writeTagsOperationsSplitMode({
                 operation.imports,
                 operation.implementation,
               ),
-              { dirname, importerPath: implementationPath, extension },
+              { dirname, importerPath: implementationPath },
             );
 
             // Component schemas this operation's implementation actually
@@ -200,7 +200,6 @@ export async function writeTagsOperationsSplitMode({
                     rebaseRelativeImportPaths(imports, {
                       dirname,
                       importerPath: operationSchemasPath,
-                      extension,
                     }),
                 });
               await writeGeneratedFile(operationSchemasPath, schemasData);

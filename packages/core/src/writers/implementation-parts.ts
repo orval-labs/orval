@@ -211,20 +211,24 @@ export function generateOrvalHelperTypes(
   return data;
 }
 
+/**
+ * Rewrites relative import paths, written from `dirname`, for a file elsewhere.
+ * The specifier keeps its own suffix: generated imports already carry their
+ * import extension, and a configured module such as `./datetime` has none.
+ */
 export function rebaseRelativeImportPaths(
   imports: GeneratorImport[],
-  {
-    dirname,
-    importerPath,
-    extension,
-  }: { dirname: string; importerPath: string; extension: string },
+  { dirname, importerPath }: { dirname: string; importerPath: string },
 ): GeneratorImport[] {
   return imports.map((imp) => {
     if (!imp.importPath?.startsWith('.')) return imp;
-    const targetFile = path.resolve(dirname, imp.importPath) + extension;
     return {
       ...imp,
-      importPath: upath.getRelativeImportPath(importerPath, targetFile),
+      importPath: upath.getRelativeImportPath(
+        importerPath,
+        path.resolve(dirname, imp.importPath),
+        true,
+      ),
     };
   });
 }
