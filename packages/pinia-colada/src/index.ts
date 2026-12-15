@@ -94,8 +94,7 @@ export const builder =
       const optional = (prop: GetterProp) =>
         prop.required && prop.default === undefined ? '' : '?';
       const plain = verb.props.map(
-        (prop, index) =>
-          `${prop.name}${optional(prop)}: ${typeAt(index)}`,
+        (prop, index) => `${prop.name}${optional(prop)}: ${typeAt(index)}`,
       );
       const reactive = verb.props.map(
         (prop, index) =>
@@ -146,8 +145,7 @@ export function use${title}${generic}(${[...withRequiredConfig(reactive), `${con
       } else {
         const varsType = `${title}MutationVariables`;
         const props = verb.props.map(
-          (prop, index) =>
-            `${prop.name}${optional(prop)}: ${typeAt(index)}`,
+          (prop, index) => `${prop.name}${optional(prop)}: ${typeAt(index)}`,
         );
         const generic =
           '<TError = globalThis.Error, TContext extends Record<string, unknown> = Record<string, never>>';
