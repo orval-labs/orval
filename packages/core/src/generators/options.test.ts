@@ -1986,23 +1986,6 @@ describe('lockedRequestOptions', () => {
     ).not.toContain('includes');
   });
 
-  it('casts the locked mutator options to the mutator options type', () => {
-    expect(
-      squash(
-        generateMutatorRequestOptions(
-          true,
-          true,
-          { a: 1 },
-          '',
-          'SecondParameter<typeof m>',
-        ),
-      ),
-    ).toBe('{...options, a: 1, } as NonNullable<SecondParameter<typeof m>>');
-    expect(generateMutatorRequestOptions(true, true, undefined, '', 'T')).toBe(
-      'options',
-    );
-  });
-
   it('reports why locked options cannot apply', () => {
     const base = { requestOptions: true, fetch: {} };
     const fetchOutput = { client: 'fetch', httpClient: 'fetch' } as const;

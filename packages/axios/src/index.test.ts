@@ -824,4 +824,20 @@ describe('lockedRequestOptions', () => {
       /\.\.\.options,\s*operationId: 'getPet',/,
     );
   });
+
+  it('does not cast the locked options to the mutator options type', async () => {
+    // A cast to the uninstantiated options type breaks mutators whose
+    // options use the response type, e.g. `transform?: (value: T) => T`.
+    const result = await generateAxiosFunctions(
+      createVerbOptions({
+        mutator,
+        override: { lockedRequestOptions: { transform: 'x' } },
+      }),
+      generatorOptions,
+      OutputClient.AXIOS_FUNCTIONS,
+    );
+
+    expect(result.implementation).toMatch(/\.\.\.options,\s*transform: 'x',/);
+    expect(result.implementation).not.toContain(' as ');
+  });
 });
