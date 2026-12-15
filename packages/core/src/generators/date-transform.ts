@@ -1527,14 +1527,11 @@ const buildMappedUnionStatements = ({
 /**
  * A union's variant must declare its own `properties` for the structural
  * walk: it reads properties off the union accessor, which an array or
- * scalar variant has none of, and an `allOf` variant's inherited properties
- * are never merged into `.properties` by the key-collection step below. An
- * `allOf` variant admitted here would therefore be silently under-converted:
- * its inherited properties contribute no keys at all, so a plain string
- * re-declared at this level could get converted while a real nested date is
- * never reached. Requiring own `properties` disqualifies the whole union
- * instead, which is exactly today's (pre-structural-walk) behaviour for a
- * union with an `allOf` variant, so this is not a regression.
+ * scalar variant has none of. An `allOf` variant reaches here already
+ * flattened by `flattenAllOf` when its branches are plain objects; one it
+ * could not flatten would be silently under-converted (its inherited
+ * properties contribute no keys at all), so requiring own `properties`
+ * disqualifies the whole union instead.
  *
  * `items` (or `type: 'array'`) is checked first and disqualifies the variant
  * outright, even when it also declares `properties`: `needsObjectCopy`
@@ -1565,10 +1562,67 @@ type ClassifiedVariant =
       kind: 'walkable';
       schema: OpenApiNonBooleanSchemaObject;
       ref?: string;
+      inheritedRefs: string[];
       objectShaped: boolean;
     }
   | { kind: 'unresolvable' }
   | { kind: 'cyclic'; ref: string };
+
+/**
+ * Folds a variant's `allOf` branches into one object, so the walk reaches the
+ * properties it inherits. Returns `undefined` unless every branch, at any
+ * depth, is a plain object: one that is array-shaped, a union or a map is
+ * left as it was. A key declared by more than one level becomes their
+ * `allOf`, which is how the walk already treats overlapping branches.
+ */
+const flattenAllOf = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+): { schema: OpenApiNonBooleanSchemaObject; refs: string[] } | undefined => {
+  if (!schema.allOf?.length) return undefined;
+
+  const properties = new Map<string, SchemaOrRef>();
+  const required = new Set<string>();
+  const refs: string[] = [];
+
+  const merge = (level: OpenApiNonBooleanSchemaObject): boolean => {
+    for (const branch of level.allOf ?? []) {
+      const { schema: branchSchema, ref } = normalizeSchema(branch, context);
+      if (ref) {
+        if (refs.includes(ref)) continue;
+        refs.push(ref);
+      }
+      if (
+        branchSchema.items ||
+        branchSchema.type === 'array' ||
+        branchSchema.oneOf ||
+        branchSchema.anyOf ||
+        mapValueSchema(branchSchema, context) ||
+        !merge(branchSchema)
+      ) {
+        return false;
+      }
+    }
+    for (const [key, value] of Object.entries(level.properties ?? {})) {
+      const declared = properties.get(key);
+      properties.set(key, declared ? { allOf: [declared, value] } : value);
+    }
+    for (const key of level.required ?? []) required.add(key);
+    return true;
+  };
+
+  if (!merge(schema)) return undefined;
+
+  const { allOf: _allOf, ...rest } = schema;
+  return {
+    schema: {
+      ...rest,
+      properties: Object.fromEntries(properties),
+      required: [...required],
+    },
+    refs,
+  };
+};
 
 /**
  * Judges one variant without walking it.
@@ -1587,6 +1641,7 @@ const classifyUnionVariant = (
   let variantSchema: OpenApiNonBooleanSchemaObject;
   let ref: string | undefined;
   let inheritedTag: OpenApiNonBooleanSchemaObject | undefined;
+  let inheritedRefs: string[] = [];
   try {
     ({ schema: variantSchema, ref } = normalizeSchema(variant, context));
     const projected = getProjectedDiscriminatorMember(variantSchema);
@@ -1596,12 +1651,20 @@ const classifyUnionVariant = (
       ref = member.ref ?? ref;
       inheritedTag = projected.tag;
     }
+    const flattened = flattenAllOf(variantSchema, context);
+    if (flattened) {
+      variantSchema = flattened.schema;
+      inheritedRefs = flattened.refs;
+    }
   } catch {
     // An unresolvable $ref target: not a cycle, just a broken variant.
     return { kind: 'unresolvable' };
   }
 
-  if (ref && visitedRefs.has(ref)) return { kind: 'cyclic', ref };
+  const cyclicRef = [ref, ...inheritedRefs].find(
+    (owned) => owned !== undefined && visitedRefs.has(owned),
+  );
+  if (cyclicRef) return { kind: 'cyclic', ref: cyclicRef };
 
   const objectShaped = isObjectVariant(variantSchema);
   if (objectShaped && inheritedTag) {
@@ -1621,6 +1684,7 @@ const classifyUnionVariant = (
     kind: 'walkable',
     schema: variantSchema,
     ref,
+    inheritedRefs,
     objectShaped,
   };
 };
@@ -1866,9 +1930,10 @@ const buildUndiscriminatedUnionStatements = ({
       continue;
     }
 
-    const { schema: variantSchema, ref } = variant;
+    const { schema: variantSchema, ref, inheritedRefs } = variant;
+    const ownedRefs = ref ? [ref, ...inheritedRefs] : inheritedRefs;
 
-    if (ref) visitedRefs.add(ref);
+    for (const owned of ownedRefs) visitedRefs.add(owned);
     try {
       const perKey = new Map<string, BuildResult>();
       for (const key of Object.keys(variantSchema.properties ?? {})) {
@@ -1893,11 +1958,11 @@ const buildUndiscriminatedUnionStatements = ({
       // same schema walks those branches, finds the cycle and drops the
       // subtree. Walk them the way the mapped path walks a mapping target
       // and keep only the refs: detect without converting. No statement
-      // from those branches is emitted, so nothing new converts and the
-      // ruling that an `allOf` variant's properties are not merged stands —
-      // the union simply stops converting when a cycle is reachable through
-      // a branch it is not allowed to convert, and keeps converting its own
-      // properties when there is none.
+      // from those branches is emitted — the union simply stops converting
+      // when a cycle is reachable through a branch it is not allowed to
+      // convert, and keeps converting its own properties when there is none.
+      // An `allOf` that `flattenAllOf` merged is gone by now: its properties
+      // are walked above, and its refs are among `ownedRefs`.
       let branchRefs = hasUnwalkedBranches(variantSchema)
         ? discoverVariantCycles({
             variant: variantSchema,
@@ -1911,37 +1976,37 @@ const buildUndiscriminatedUnionStatements = ({
 
       // Mirror buildResolvedStatements's own cycle-closing check
       // (`if (result.cyclicRefs.has(ref))`), by hand, per variant: if this
-      // variant's own ref shows back up among the cyclicRefs its own
+      // variant's own ref, or a ref it inherits through a flattened `allOf`,
+      // shows back up among the cyclicRefs its own
       // properties or its unwalked branches collected — directly, or
       // transitively through some other schema that refers back to it — the
       // cycle closes exactly here. The variant is as internally
       // inconsistent as any other recursive schema reaching this point, so
       // it contributes nothing, and its own ref is consumed rather than
       // propagated further (other refs, if any, are left untouched).
-      if (ref) {
-        const variantRef = ref;
-        const closesHere =
-          branchRefs.has(variantRef) ||
-          [...perKey.values()].some((result) =>
-            result.cyclicRefs.has(variantRef),
-          );
-        if (closesHere) {
-          if (
-            mode.recursion &&
-            reachesSchema(variantSchema, context, (child) =>
-              mode.isLeaf(child, context),
-            )
-          ) {
-            mode.recursion.dropped.add(variantRef);
+      const closingRefs = ownedRefs.filter(
+        (owned) =>
+          branchRefs.has(owned) ||
+          [...perKey.values()].some((result) => result.cyclicRefs.has(owned)),
+      );
+      if (closingRefs.length > 0) {
+        if (
+          mode.recursion &&
+          reachesSchema(variantSchema, context, (child) =>
+            mode.isLeaf(child, context),
+          )
+        ) {
+          for (const closing of closingRefs) {
+            mode.recursion.dropped.add(closing);
           }
-          for (const [key, result] of perKey) {
-            const cyclicRefs = new Set(result.cyclicRefs);
-            cyclicRefs.delete(variantRef);
-            perKey.set(key, { statements: [], cyclicRefs });
-          }
-          branchRefs = new Set(branchRefs);
-          branchRefs.delete(variantRef);
         }
+        for (const [key, result] of perKey) {
+          const cyclicRefs = new Set(result.cyclicRefs);
+          for (const closing of closingRefs) cyclicRefs.delete(closing);
+          perKey.set(key, { statements: [], cyclicRefs });
+        }
+        branchRefs = new Set(branchRefs);
+        for (const closing of closingRefs) branchRefs.delete(closing);
       }
 
       perVariant.push({ schema: variantSchema, perKey, branchRefs });
@@ -1949,7 +2014,7 @@ const buildUndiscriminatedUnionStatements = ({
       // Release this variant's ref before moving on to the next one, so a
       // sibling variant's own (unrelated) reference to it is never mistaken
       // for a cycle.
-      if (ref) visitedRefs.delete(ref);
+      for (const owned of ownedRefs) visitedRefs.delete(owned);
     }
   }
 
