@@ -5,7 +5,7 @@ description: Generate type-safe API clients, TanStack Query/Pinia Colada/SWR hoo
 
 # Orval — OpenAPI to TypeScript Code Generator
 
-Orval generates type-safe TypeScript clients, hooks, validation schemas, mocks, and server handlers from OpenAPI v3/Swagger v2 specifications (ESM-only, Node >= 22.18).
+Orval generates type-safe TypeScript clients, hooks, validation schemas, mocks, and server handlers from OpenAPI v3/Swagger v2 specifications (ESM-only, Node >= 22.19).
 
 ## Quick Start
 

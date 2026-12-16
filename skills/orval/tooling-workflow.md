@@ -123,7 +123,7 @@ export default defineConfig({
 
 ## Programmatic API (ESM)
 
-`orval` is an ESM-only package (`"type": "module"`, Node >= 22.18). Use `import` (never `require('orval')`):
+`orval` is an ESM-only package (`"type": "module"`, Node >= 22.19). Use `import` (never `require('orval')`):
 
 ```ts
 import { generate, type GlobalOptions, type Options } from 'orval';
