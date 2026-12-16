@@ -1379,6 +1379,42 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
     ).toEqual([]);
   });
 
+  it('walks the own properties of an object-typed variant whose allOf cannot be flattened', () => {
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              type: 'object',
+              allOf: [
+                {
+                  anyOf: [
+                    { type: 'object', properties: { a: { type: 'string' } } },
+                    { type: 'object', properties: { b: { type: 'string' } } },
+                  ],
+                },
+              ],
+              properties: { at: { type: 'string', format: 'date-time' } },
+            },
+            {
+              type: 'object',
+              properties: { on: { type: 'string', format: 'date' } },
+            },
+          ],
+        },
+        accessor: 'data',
+        context: makeContext({}),
+      }),
+    ).toEqual([
+      'if ("at" in data && data.at != null) {',
+      "  data.at = typeof data.at === 'string' ? new Date(data.at) : data.at;",
+      '}',
+      'if ("on" in data && data.on != null) {',
+      "  data.on = typeof data.on === 'string' ? new Date(data.on) : data.on;",
+      '}',
+    ]);
+  });
+
   it('disqualifies the union when a variant with properties also allows a scalar type', () => {
     expect(
       buildDateTransformStatements({
@@ -7631,6 +7667,26 @@ describe('formatType values', () => {
       {
         type: 'object',
         additionalProperties: { type: 'string', format: 'date' },
+      },
+    ],
+    [
+      'an array of maps',
+      {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: { type: 'string', format: 'date' },
+        },
+      },
+    ],
+    [
+      'a map of maps',
+      {
+        type: 'object',
+        additionalProperties: {
+          type: 'object',
+          additionalProperties: { type: 'string', format: 'date' },
+        },
       },
     ],
   ] satisfies [string, OpenApiSchemaObject][])(

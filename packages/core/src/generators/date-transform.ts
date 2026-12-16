@@ -1104,7 +1104,8 @@ const walkElements = (
     if (
       leaf === local ||
       leaf.startsWith(`${local}.`) ||
-      leaf.startsWith(`${local}[`)
+      leaf.startsWith(`${local}[`) ||
+      leaf.startsWith(`${local}{`)
     ) {
       seenStringLeaves.add(container + leaf.slice(local.length));
     }
@@ -1594,9 +1595,10 @@ const buildMappedUnionStatements = ({
  * walk: it reads properties off the union accessor, which an array or
  * scalar variant has none of. An `allOf` variant reaches here already
  * flattened by `flattenAllOf` when its branches are plain objects; one it
- * could not flatten still has its `allOf` and disqualifies the whole union,
- * even with own `properties`: its branches may allow a value the `in` guard
- * throws on, or hide inherited properties the walk would never convert.
+ * could not flatten still has its `allOf` and, unless it declares an object
+ * `type` itself, disqualifies the whole union even with own `properties`:
+ * its branches may allow a value the `in` guard throws on. With an object
+ * `type`, only its own properties are walked, as before flattening.
  *
  * A `type` allowing anything but an object or null disqualifies the variant
  * too, since the `in` guard throws on a string or number.
@@ -1614,7 +1616,11 @@ const buildMappedUnionStatements = ({
  * properties of its own.
  */
 const isObjectVariant = (schema: OpenApiNonBooleanSchemaObject): boolean => {
-  if (schema.items || schema.allOf?.length || allowsNonObject(schema)) {
+  if (
+    schema.items ||
+    allowsNonObject(schema) ||
+    (schema.allOf?.length && schema.type === undefined)
+  ) {
     return false;
   }
   return hasOwnProperties(schema);
