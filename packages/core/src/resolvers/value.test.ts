@@ -44,6 +44,79 @@ describe('resolveValue', () => {
     expect(result.isRef).toBe(true);
   });
 
+  it('does not walk a shared model again for every read-only check', () => {
+    let reads = 0;
+    const context = createContext({
+      components: {
+        schemas: {
+          Item: {
+            type: 'object',
+            get properties() {
+              reads++;
+              return { id: { type: 'string' as const } };
+            },
+          },
+        },
+      },
+    });
+
+    for (const name of ['FirstItem', 'SecondItem', 'ThirdItem']) {
+      const result = resolveValue({
+        schema: { $ref: '#/components/schemas/Item' },
+        name,
+        context,
+      });
+      expect(result).toMatchObject({ value: 'Item', hasReadonlyProps: false });
+    }
+    expect(reads).toBe(1);
+  });
+
+  it('keeps read-only properties reached through a recursive component', () => {
+    const context = createContext({
+      components: {
+        schemas: {
+          Tree: {
+            type: 'object',
+            properties: { root: { $ref: '#/components/schemas/Branch' } },
+          },
+          Branch: {
+            type: 'object',
+            properties: {
+              tree: { $ref: '#/components/schemas/Tree' },
+              id: { type: 'string', readOnly: true },
+            },
+          },
+        },
+      },
+    });
+
+    const result = resolveValue({
+      schema: { $ref: '#/components/schemas/Tree' },
+      context,
+    });
+    expect(result.hasReadonlyProps).toBe(true);
+  });
+
+  it('does not count readOnly in an unused definition as a model property', () => {
+    const context = createContext({
+      components: {
+        schemas: {
+          Item: {
+            type: 'object',
+            $defs: { Id: { type: 'string', readOnly: true } },
+            properties: { label: { type: 'string' } },
+          },
+        },
+      },
+    });
+
+    const result = resolveValue({
+      schema: { $ref: '#/components/schemas/Item' },
+      context,
+    });
+    expect(result.hasReadonlyProps).toBe(false);
+  });
+
   it('uses declared component names for aliases to nested definitions (#4465)', () => {
     const context = createContext({
       openapi: '3.1.0',
