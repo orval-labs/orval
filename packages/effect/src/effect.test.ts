@@ -484,6 +484,38 @@ describe('enums and literals', () => {
     expect(consts).toContain('export const testADefault = null;');
   });
 
+  // Without `as const` the default widens to `number` or `boolean`, which is not
+  // assignable to the literal of the const or enum.
+  it.each([
+    [
+      {
+        type: 'object',
+        properties: { a: { type: 'number', const: 5 } },
+        default: { a: 5 },
+      },
+      '{ "a": 5 as const }',
+    ],
+    [
+      {
+        type: 'object',
+        properties: { a: { type: 'boolean', const: true } },
+        default: { a: true },
+      },
+      '{ "a": true as const }',
+    ],
+    [
+      { type: 'array', items: { type: 'integer', enum: [1, 2] }, default: [1] },
+      '[1 as const]',
+    ],
+  ] as [OpenApiSchemaObject, string][])(
+    'keeps the literal type of numbers and booleans in the default of %j',
+    (schema, expected) => {
+      const consts = `export const testDefault = ${expected};`;
+      expect(gen(schema).consts).toContain(consts);
+      expect(genV4(schema).consts).toContain(consts);
+    },
+  );
+
   it('skips length and pattern checks on a string const', () => {
     const { effect, consts } = gen({
       type: 'string',
@@ -588,7 +620,9 @@ describe('defaults', () => {
       },
     });
     expect(consts).not.toContain('[object Object]');
-    expect(consts).toContain('"items": [{ "id": 1 }, { "id": 2 }]');
+    expect(consts).toContain(
+      '"items": [{ "id": 1 as const }, { "id": 2 as const }]',
+    );
   });
 
   it('keeps literal types in objects inside array defaults', () => {
@@ -652,7 +686,7 @@ describe('defaults', () => {
       },
     });
     expect(consts).toContain(
-      'export const testConfigDefault = { ["__proto__"]: 1, "nested": { ["__proto__"]: 2 }, "items": [{ ["__proto__"]: 3 }] };',
+      'export const testConfigDefault = { ["__proto__"]: 1 as const, "nested": { ["__proto__"]: 2 as const }, "items": [{ ["__proto__"]: 3 as const }] };',
     );
   });
 

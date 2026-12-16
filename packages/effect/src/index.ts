@@ -563,13 +563,14 @@ export const generateEffectValidationSchemaDefinition = (
             .join(', ');
           return entries.length === 0 ? `{}` : `{ ${entries} }`;
         }
-        if (
-          value === null ||
-          value === undefined ||
-          isNumber(value) ||
-          isBoolean(value)
-        )
+        // A const or enum renders as literals, which a widened `number` or
+        // `boolean` is not assignable to.
+        if (isBoolean(value) || (isNumber(value) && Number.isFinite(value))) {
+          return `${value} as const`;
+        }
+        if (value === null || value === undefined || isNumber(value)) {
           return `${value}`;
+        }
         return;
       };
       defaultValue = toLiteral(schema.default);
