@@ -855,6 +855,7 @@ const buildResolvedStatements = ({
           depth,
           mode,
           typePath: typePath && `NonNullable<${typePath}>[number]`,
+          seenStringLeaves: scopedSeenStringLeaves,
         })
       : emptyResult();
 
@@ -868,6 +869,7 @@ const buildResolvedStatements = ({
           depth,
           mode,
           typePath: typePath && `NonNullable<${typePath}>[string]`,
+          seenStringLeaves: scopedSeenStringLeaves,
         })
       : emptyResult();
 
@@ -1061,6 +1063,7 @@ interface ArrayStatementsParams {
   mode: DateTransformMode;
   /** The type of an element, see `BuildParams.typePath`. */
   typePath?: string;
+  seenStringLeaves: Set<string>;
 }
 
 interface MapStatementsParams {
@@ -1074,7 +1077,41 @@ interface MapStatementsParams {
   mode: DateTransformMode;
   /** The type of a value, see `BuildParams.typePath`. */
   typePath?: string;
+  seenStringLeaves: Set<string>;
 }
+
+/**
+ * Walks a container's elements under a loop-local name with the string
+ * leaves the caller's tracker holds for that container. Unrelated containers
+ * share loop-local names, so the tracker keys each leaf by the container's
+ * own path instead, and a second walk of the same container skips the leaves
+ * the first one converted.
+ */
+const walkElements = (
+  container: string,
+  local: string,
+  seenStringLeaves: Set<string>,
+  walk: (elementLeaves: Set<string>) => BuildResult,
+): BuildResult => {
+  const elementLeaves = new Set<string>();
+  for (const leaf of seenStringLeaves) {
+    if (leaf.startsWith(container)) {
+      elementLeaves.add(local + leaf.slice(container.length));
+    }
+  }
+  const result = walk(elementLeaves);
+  for (const leaf of elementLeaves) {
+    if (
+      leaf === local ||
+      leaf.startsWith(`${local}.`) ||
+      leaf.startsWith(`${local}[`) ||
+      leaf.startsWith(`${local}{`)
+    ) {
+      seenStringLeaves.add(container + leaf.slice(local.length));
+    }
+  }
+  return result;
+};
 
 const buildInPlaceItemsStatements = ({
   items,
@@ -1084,27 +1121,37 @@ const buildInPlaceItemsStatements = ({
   depth,
   mode,
   typePath,
+  seenStringLeaves,
 }: ArrayStatementsParams): BuildResult => {
   const index = `i${depth}`;
+  const elements = `${accessor}[*]`;
   const { nullable } = normalizeSchema(items, context);
   const loopHeader = `for (let ${index} = 0; ${index} < ${accessor}.length; ${index}++) {`;
 
   if (writesToAccessorItself(items, context)) {
     const element = `${accessor}[${index}]`;
-    const inner = buildStatements({
-      schema: items,
-      // The loop bound keeps the index in range, so the read is asserted
-      // non-null for `noUncheckedIndexedAccess`; the write stays unasserted.
-      accessor: `${element}!`,
-      writeAccessor: context.output.override.useReadonlyArrays
-        ? `${mutableCast(accessor)}[${index}]`
-        : element,
-      context,
-      visitedRefs,
-      depth: depth + 1,
-      mode,
-      typePath,
-    });
+    const inner = walkElements(
+      elements,
+      `${element}!`,
+      seenStringLeaves,
+      (elementLeaves) =>
+        buildStatements({
+          schema: items,
+          // The loop bound keeps the index in range, so the read is asserted
+          // non-null for `noUncheckedIndexedAccess`; the write stays
+          // unasserted.
+          accessor: `${element}!`,
+          writeAccessor: context.output.override.useReadonlyArrays
+            ? `${mutableCast(accessor)}[${index}]`
+            : element,
+          context,
+          visitedRefs,
+          depth: depth + 1,
+          mode,
+          typePath,
+          seenStringLeaves: elementLeaves,
+        }),
+    );
     if (inner.statements.length === 0) return inner;
 
     const body = nullable
@@ -1123,15 +1170,22 @@ const buildInPlaceItemsStatements = ({
   // local's properties mutates the same object, so in-place semantics
   // are unchanged.
   const item = `item${depth}`;
-  const inner = buildStatements({
-    schema: items,
-    accessor: item,
-    context,
-    visitedRefs,
-    depth: depth + 1,
-    mode,
-    typePath,
-  });
+  const inner = walkElements(
+    elements,
+    item,
+    seenStringLeaves,
+    (elementLeaves) =>
+      buildStatements({
+        schema: items,
+        accessor: item,
+        context,
+        visitedRefs,
+        depth: depth + 1,
+        mode,
+        typePath,
+        seenStringLeaves: elementLeaves,
+      }),
+  );
   if (inner.statements.length === 0) return inner;
 
   const body = nullable
@@ -1166,27 +1220,36 @@ const buildInPlaceMapStatements = ({
   depth,
   mode,
   typePath,
+  seenStringLeaves,
 }: MapStatementsParams): BuildResult => {
   const key = `key${depth}`;
+  const entries = `${accessor}{*}`;
   const { nullable } = normalizeSchema(values, context);
   const loopHeader = `for (const ${key} of Object.keys(${accessor})) {`;
 
   if (writesToAccessorItself(values, context)) {
     const element = `${accessor}[${key}]`;
-    const inner = buildStatements({
-      schema: values,
-      // `key` comes from `Object.keys`, so the read is asserted non-null for
-      // `noUncheckedIndexedAccess`; the write stays unasserted.
-      accessor: `${element}!`,
-      writeAccessor: context.output.override.useReadonly
-        ? `${mutableCast(accessor)}[${key}]`
-        : element,
-      context,
-      visitedRefs,
-      depth: depth + 1,
-      mode,
-      typePath,
-    });
+    const inner = walkElements(
+      entries,
+      `${element}!`,
+      seenStringLeaves,
+      (elementLeaves) =>
+        buildStatements({
+          schema: values,
+          // `key` comes from `Object.keys`, so the read is asserted non-null
+          // for `noUncheckedIndexedAccess`; the write stays unasserted.
+          accessor: `${element}!`,
+          writeAccessor: context.output.override.useReadonly
+            ? `${mutableCast(accessor)}[${key}]`
+            : element,
+          context,
+          visitedRefs,
+          depth: depth + 1,
+          mode,
+          typePath,
+          seenStringLeaves: elementLeaves,
+        }),
+    );
     if (inner.statements.length === 0) return inner;
 
     const body = nullable
@@ -1200,15 +1263,18 @@ const buildInPlaceMapStatements = ({
   }
 
   const item = `item${depth}`;
-  const inner = buildStatements({
-    schema: values,
-    accessor: item,
-    context,
-    visitedRefs,
-    depth: depth + 1,
-    mode,
-    typePath,
-  });
+  const inner = walkElements(entries, item, seenStringLeaves, (elementLeaves) =>
+    buildStatements({
+      schema: values,
+      accessor: item,
+      context,
+      visitedRefs,
+      depth: depth + 1,
+      mode,
+      typePath,
+      seenStringLeaves: elementLeaves,
+    }),
+  );
   if (inner.statements.length === 0) return inner;
 
   const body = nullable
@@ -1527,14 +1593,15 @@ const buildMappedUnionStatements = ({
 /**
  * A union's variant must declare its own `properties` for the structural
  * walk: it reads properties off the union accessor, which an array or
- * scalar variant has none of, and an `allOf` variant's inherited properties
- * are never merged into `.properties` by the key-collection step below. An
- * `allOf` variant admitted here would therefore be silently under-converted:
- * its inherited properties contribute no keys at all, so a plain string
- * re-declared at this level could get converted while a real nested date is
- * never reached. Requiring own `properties` disqualifies the whole union
- * instead, which is exactly today's (pre-structural-walk) behaviour for a
- * union with an `allOf` variant, so this is not a regression.
+ * scalar variant has none of. An `allOf` variant reaches here already
+ * flattened by `flattenAllOf` when its branches are plain objects; one it
+ * could not flatten still has its `allOf` and, unless it declares an object
+ * `type` itself, disqualifies the whole union even with own `properties`:
+ * its branches may allow a value the `in` guard throws on. With an object
+ * `type`, only its own properties are walked, as before flattening.
+ *
+ * A `type` allowing anything but an object or null disqualifies the variant
+ * too, since the `in` guard throws on a string or number.
  *
  * `items` (or `type: 'array'`) is checked first and disqualifies the variant
  * outright, even when it also declares `properties`: `needsObjectCopy`
@@ -1549,9 +1616,20 @@ const buildMappedUnionStatements = ({
  * properties of its own.
  */
 const isObjectVariant = (schema: OpenApiNonBooleanSchemaObject): boolean => {
-  if (schema.items || schema.type === 'array') return false;
+  if (
+    schema.items ||
+    allowsNonObject(schema) ||
+    (schema.allOf?.length && schema.type === undefined)
+  ) {
+    return false;
+  }
   return hasOwnProperties(schema);
 };
+
+const allowsNonObject = (schema: OpenApiNonBooleanSchemaObject): boolean =>
+  [schema.type ?? []]
+    .flat()
+    .some((type) => type !== 'object' && type !== 'null');
 
 /**
  * How a variant was judged *before* any variant of the union was walked.
@@ -1565,10 +1643,104 @@ type ClassifiedVariant =
       kind: 'walkable';
       schema: OpenApiNonBooleanSchemaObject;
       ref?: string;
+      inheritedRefs: string[];
+      declarations: ReadonlyMap<string, InheritedDeclaration[]>;
       objectShaped: boolean;
     }
   | { kind: 'unresolvable' }
   | { kind: 'cyclic'; ref: string };
+
+/**
+ * One declaration of a property, with the `allOf` refs that lead to the level
+ * declaring it. The walk registers those refs only while it walks this
+ * declaration, as it would walking the branch itself.
+ */
+interface InheritedDeclaration {
+  schema: SchemaOrRef;
+  refs: string[];
+}
+
+/**
+ * Folds a variant's `allOf` branches into one object, so the walk reaches the
+ * properties it inherits. Returns `undefined` unless every branch, at any
+ * depth, is a plain object: one whose `type` allows anything but an object
+ * or null, or that is array-shaped, a union or a map, is left as it was. Some
+ * level must also declare `type: 'object'`, so the value the `in` guard reads
+ * is known to be an object. A key declared by more than one level keeps every
+ * declaration, each walked on its own.
+ */
+const flattenAllOf = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+):
+  | {
+      schema: OpenApiNonBooleanSchemaObject;
+      refs: string[];
+      declarations: Map<string, InheritedDeclaration[]>;
+    }
+  | undefined => {
+  if (!schema.allOf?.length) return undefined;
+
+  const declarations = new Map<string, InheritedDeclaration[]>();
+  const required = new Set<string>();
+  const refs: string[] = [];
+  const levels: OpenApiNonBooleanSchemaObject[] = [];
+
+  const merge = (
+    level: OpenApiNonBooleanSchemaObject,
+    path: string[],
+  ): boolean => {
+    if (allowsNonObject(level)) return false;
+    levels.push(level);
+    for (const branch of level.allOf ?? []) {
+      const { schema: branchSchema, ref } = normalizeSchema(branch, context);
+      if (ref) {
+        if (refs.includes(ref)) continue;
+        refs.push(ref);
+      }
+      if (
+        branchSchema.items ||
+        branchSchema.oneOf ||
+        branchSchema.anyOf ||
+        mapValueSchema(branchSchema, context) ||
+        !merge(branchSchema, ref ? [...path, ref] : path)
+      ) {
+        return false;
+      }
+    }
+    for (const [key, value] of Object.entries(level.properties ?? {})) {
+      declarations.set(key, [
+        ...(declarations.get(key) ?? []),
+        { schema: value, refs: path },
+      ]);
+    }
+    for (const key of level.required ?? []) required.add(key);
+    return true;
+  };
+
+  if (
+    !merge(schema, []) ||
+    !levels.some((level) => [level.type ?? []].flat().includes('object'))
+  ) {
+    return undefined;
+  }
+
+  const { allOf: _allOf, ...rest } = schema;
+  return {
+    schema: {
+      ...rest,
+      properties: Object.fromEntries(
+        [...declarations].map(([key, declared]) => [
+          key,
+          declared[declared.length - 1].schema,
+        ]),
+      ),
+      required: [...required],
+    },
+    refs,
+    declarations,
+  };
+};
 
 /**
  * Judges one variant without walking it.
@@ -1587,6 +1759,8 @@ const classifyUnionVariant = (
   let variantSchema: OpenApiNonBooleanSchemaObject;
   let ref: string | undefined;
   let inheritedTag: OpenApiNonBooleanSchemaObject | undefined;
+  let inheritedRefs: string[] = [];
+  let declarations = new Map<string, InheritedDeclaration[]>();
   try {
     ({ schema: variantSchema, ref } = normalizeSchema(variant, context));
     const projected = getProjectedDiscriminatorMember(variantSchema);
@@ -1596,12 +1770,21 @@ const classifyUnionVariant = (
       ref = member.ref ?? ref;
       inheritedTag = projected.tag;
     }
+    const flattened = flattenAllOf(variantSchema, context);
+    if (flattened) {
+      variantSchema = flattened.schema;
+      inheritedRefs = flattened.refs;
+      declarations = flattened.declarations;
+    }
   } catch {
     // An unresolvable $ref target: not a cycle, just a broken variant.
     return { kind: 'unresolvable' };
   }
 
-  if (ref && visitedRefs.has(ref)) return { kind: 'cyclic', ref };
+  const cyclicRef = [ref, ...inheritedRefs].find(
+    (owned) => owned !== undefined && visitedRefs.has(owned),
+  );
+  if (cyclicRef) return { kind: 'cyclic', ref: cyclicRef };
 
   const objectShaped = isObjectVariant(variantSchema);
   if (objectShaped && inheritedTag) {
@@ -1621,6 +1804,8 @@ const classifyUnionVariant = (
     kind: 'walkable',
     schema: variantSchema,
     ref,
+    inheritedRefs,
+    declarations,
     objectShaped,
   };
 };
@@ -1844,6 +2029,8 @@ const buildUndiscriminatedUnionStatements = ({
   const perVariant: {
     schema: OpenApiNonBooleanSchemaObject;
     perKey: Map<string, BuildResult>;
+    /** The string leaves each key's walk converted. */
+    perKeyLeaves: Map<string, Set<string>>;
     /** Refs seen only in branches this walk reads for cycles, never converts. */
     branchRefs: Set<string>;
   }[] = [];
@@ -1866,26 +2053,51 @@ const buildUndiscriminatedUnionStatements = ({
       continue;
     }
 
-    const { schema: variantSchema, ref } = variant;
+    const { schema: variantSchema, ref, inheritedRefs, declarations } = variant;
+    const ownedRefs = ref ? [ref, ...inheritedRefs] : inheritedRefs;
 
     if (ref) visitedRefs.add(ref);
     try {
       const perKey = new Map<string, BuildResult>();
+      const perKeyLeaves = new Map<string, Set<string>>();
       for (const key of Object.keys(variantSchema.properties ?? {})) {
-        perKey.set(
-          key,
-          buildPropertiesStatements({
-            properties: { [key]: (variantSchema.properties ?? {})[key] },
-            required: variantSchema.required,
-            accessor,
-            context,
-            visitedRefs,
-            depth,
-            mode,
-            presenceGuarded: true,
-            seenStringLeaves: new Set(seenStringLeaves),
-          }),
-        );
+        const declared = declarations.get(key) ?? [
+          { schema: (variantSchema.properties ?? {})[key], refs: [] },
+        ];
+        // Each declaration is walked on its own, under the refs of the branch
+        // declaring it. Identical statements, a key redeclared unchanged, are
+        // kept once so the variants still agree on it.
+        const emitted = new Set<string>();
+        // One set for every declaration of the key, so a plain-string hook
+        // runs once on a leaf several of them declare.
+        const keyStringLeaves = new Set(seenStringLeaves);
+        const results = declared.map(({ schema: declaration, refs }) => {
+          const entered = refs.filter(
+            (inherited) => !visitedRefs.has(inherited),
+          );
+          for (const inherited of entered) visitedRefs.add(inherited);
+          try {
+            const result = buildPropertiesStatements({
+              properties: { [key]: declaration },
+              required: variantSchema.required,
+              accessor,
+              context,
+              visitedRefs,
+              depth,
+              mode,
+              presenceGuarded: true,
+              seenStringLeaves: keyStringLeaves,
+            });
+            const text = result.statements.join('\n');
+            if (emitted.has(text)) return { ...result, statements: [] };
+            emitted.add(text);
+            return result;
+          } finally {
+            for (const inherited of entered) visitedRefs.delete(inherited);
+          }
+        });
+        perKey.set(key, mergeResults(results));
+        perKeyLeaves.set(key, keyStringLeaves);
       }
       // The walk above reads `variantSchema.properties` and nothing else, so
       // a cycle reachable only through an `allOf` branch or a nested union
@@ -1893,11 +2105,11 @@ const buildUndiscriminatedUnionStatements = ({
       // same schema walks those branches, finds the cycle and drops the
       // subtree. Walk them the way the mapped path walks a mapping target
       // and keep only the refs: detect without converting. No statement
-      // from those branches is emitted, so nothing new converts and the
-      // ruling that an `allOf` variant's properties are not merged stands —
-      // the union simply stops converting when a cycle is reachable through
-      // a branch it is not allowed to convert, and keeps converting its own
-      // properties when there is none.
+      // from those branches is emitted — the union simply stops converting
+      // when a cycle is reachable through a branch it is not allowed to
+      // convert, and keeps converting its own properties when there is none.
+      // An `allOf` that `flattenAllOf` merged is gone by now: its properties
+      // are walked above, and its refs are among `ownedRefs`.
       let branchRefs = hasUnwalkedBranches(variantSchema)
         ? discoverVariantCycles({
             variant: variantSchema,
@@ -1911,40 +2123,45 @@ const buildUndiscriminatedUnionStatements = ({
 
       // Mirror buildResolvedStatements's own cycle-closing check
       // (`if (result.cyclicRefs.has(ref))`), by hand, per variant: if this
-      // variant's own ref shows back up among the cyclicRefs its own
+      // variant's own ref, or a ref it inherits through a flattened `allOf`,
+      // shows back up among the cyclicRefs its own
       // properties or its unwalked branches collected — directly, or
       // transitively through some other schema that refers back to it — the
       // cycle closes exactly here. The variant is as internally
       // inconsistent as any other recursive schema reaching this point, so
       // it contributes nothing, and its own ref is consumed rather than
       // propagated further (other refs, if any, are left untouched).
-      if (ref) {
-        const variantRef = ref;
-        const closesHere =
-          branchRefs.has(variantRef) ||
-          [...perKey.values()].some((result) =>
-            result.cyclicRefs.has(variantRef),
-          );
-        if (closesHere) {
-          if (
-            mode.recursion &&
-            reachesSchema(variantSchema, context, (child) =>
-              mode.isLeaf(child, context),
-            )
-          ) {
-            mode.recursion.dropped.add(variantRef);
+      const closingRefs = ownedRefs.filter(
+        (owned) =>
+          branchRefs.has(owned) ||
+          [...perKey.values()].some((result) => result.cyclicRefs.has(owned)),
+      );
+      if (closingRefs.length > 0) {
+        if (
+          mode.recursion &&
+          reachesSchema(variantSchema, context, (child) =>
+            mode.isLeaf(child, context),
+          )
+        ) {
+          for (const closing of closingRefs) {
+            mode.recursion.dropped.add(closing);
           }
-          for (const [key, result] of perKey) {
-            const cyclicRefs = new Set(result.cyclicRefs);
-            cyclicRefs.delete(variantRef);
-            perKey.set(key, { statements: [], cyclicRefs });
-          }
-          branchRefs = new Set(branchRefs);
-          branchRefs.delete(variantRef);
         }
+        for (const [key, result] of perKey) {
+          const cyclicRefs = new Set(result.cyclicRefs);
+          for (const closing of closingRefs) cyclicRefs.delete(closing);
+          perKey.set(key, { statements: [], cyclicRefs });
+        }
+        branchRefs = new Set(branchRefs);
+        for (const closing of closingRefs) branchRefs.delete(closing);
       }
 
-      perVariant.push({ schema: variantSchema, perKey, branchRefs });
+      perVariant.push({
+        schema: variantSchema,
+        perKey,
+        perKeyLeaves,
+        branchRefs,
+      });
     } finally {
       // Release this variant's ref before moving on to the next one, so a
       // sibling variant's own (unrelated) reference to it is never mistaken
@@ -2010,6 +2227,10 @@ const buildUndiscriminatedUnionStatements = ({
       const result = perKey.get(key);
       return result ? [result] : [];
     });
+    const declaringLeaves = perVariant.flatMap(({ perKeyLeaves }) => {
+      const leaves = perKeyLeaves.get(key);
+      return leaves ? [leaves] : [];
+    });
 
     // Every declaring variant's cyclicRefs propagate regardless of whether
     // this property ends up converting: a cycle detected below a variant's
@@ -2029,7 +2250,11 @@ const buildUndiscriminatedUnionStatements = ({
       (result: BuildResult) =>
         result.statements.join('\n') === first.statements.join('\n'),
     );
-    return { statements: agreed ? first.statements : [], cyclicRefs };
+    if (!agreed) return { statements: [], cyclicRefs };
+    // The `in` guard runs these statements whenever the key is present, so a
+    // later branch of an enclosing `allOf` must not convert its leaves again.
+    for (const leaf of declaringLeaves[0]) seenStringLeaves.add(leaf);
+    return { statements: first.statements, cyclicRefs };
   });
 
   // `learned` is required on this exit, not merely symmetrical with the
@@ -2193,21 +2418,29 @@ const buildCopyingItemsStatements = ({
   depth,
   mode,
   typePath,
+  seenStringLeaves,
 }: ArrayStatementsParams): BuildResult => {
   const element = `item${depth}`;
   const value = `value${depth}`;
   const { nullable } = normalizeSchema(items, context);
 
-  const inner = buildStatements({
-    schema: items,
-    accessor: value,
-    context,
-    visitedRefs,
-    depth: depth + 1,
-    mode,
-    typePath,
-    nullGuarded: nullable,
-  });
+  const inner = walkElements(
+    `${accessor}[*]`,
+    value,
+    seenStringLeaves,
+    (elementLeaves) =>
+      buildStatements({
+        schema: items,
+        accessor: value,
+        context,
+        visitedRefs,
+        depth: depth + 1,
+        mode,
+        typePath,
+        nullGuarded: nullable,
+        seenStringLeaves: elementLeaves,
+      }),
+  );
   if (inner.statements.length === 0) return inner;
   if (inner.converter && !nullable) {
     return {
@@ -2268,21 +2501,29 @@ const buildCopyingMapStatements = ({
   depth,
   mode,
   typePath,
+  seenStringLeaves,
 }: MapStatementsParams): BuildResult => {
   const key = `key${depth}`;
   const value = `value${depth}`;
   const { nullable } = normalizeSchema(values, context);
 
-  const inner = buildStatements({
-    schema: values,
-    accessor: value,
-    context,
-    visitedRefs,
-    depth: depth + 1,
-    mode,
-    typePath,
-    nullGuarded: nullable,
-  });
+  const inner = walkElements(
+    `${accessor}{*}`,
+    value,
+    seenStringLeaves,
+    (elementLeaves) =>
+      buildStatements({
+        schema: values,
+        accessor: value,
+        context,
+        visitedRefs,
+        depth: depth + 1,
+        mode,
+        typePath,
+        nullGuarded: nullable,
+        seenStringLeaves: elementLeaves,
+      }),
+  );
   if (inner.statements.length === 0) return inner;
 
   const body = [

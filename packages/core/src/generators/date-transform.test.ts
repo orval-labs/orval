@@ -1307,18 +1307,14 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
     ).toEqual([]);
   });
 
-  // IMPORTANT fix-round-1 ruling: an `allOf` variant's inherited properties
-  // are never merged into `.properties` by the key-collection step, so
-  // admitting it here would silently under-convert instead of correctly
-  // disqualifying the union. `isObjectVariant` now requires own `properties`,
-  // so any `allOf` variant disqualifies the whole union — exactly the
-  // pre-structural-walk behaviour for these unions, hence no regression.
-  it('disqualifies the union when a variant is allOf-shaped rather than a plain object', () => {
+  // An `allOf` variant is flattened only when every branch is a plain object.
+  // A branch that is not leaves the variant without properties of its own,
+  // so it still disqualifies the whole union.
+  it('disqualifies the union when an allOf variant has a branch that is not a plain object', () => {
     const context = makeContext({
       Base: {
-        type: 'object',
-        required: ['visitedOn'],
-        properties: { visitedOn: { type: 'string', format: 'date-time' } },
+        type: 'array',
+        items: { type: 'string', format: 'date-time' },
       },
     });
 
@@ -1337,6 +1333,369 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
         context,
       }),
     ).toEqual([]);
+  });
+
+  it('disqualifies the union when an allOf variant has a branch that allows a scalar', () => {
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              allOf: [
+                { type: 'string' },
+                { properties: { at: { type: 'string', format: 'date-time' } } },
+              ],
+            },
+            {
+              type: 'object',
+              properties: { on: { type: 'string', format: 'date' } },
+            },
+          ],
+        },
+        accessor: 'data',
+        context: makeContext({}),
+      }),
+    ).toEqual([]);
+  });
+
+  it('disqualifies the union when an allOf variant that cannot be flattened declares its own properties', () => {
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              allOf: [{ type: 'string' }],
+              properties: { at: { type: 'string', format: 'date-time' } },
+            },
+            {
+              type: 'object',
+              properties: { on: { type: 'string', format: 'date' } },
+            },
+          ],
+        },
+        accessor: 'data',
+        context: makeContext({}),
+      }),
+    ).toEqual([]);
+  });
+
+  it('disqualifies the union when no level of an allOf variant declares an object type', () => {
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              allOf: [
+                { properties: { at: { type: 'string', format: 'date-time' } } },
+              ],
+            },
+            {
+              type: 'object',
+              properties: { on: { type: 'string', format: 'date' } },
+            },
+          ],
+        },
+        accessor: 'data',
+        context: makeContext({}),
+      }),
+    ).toEqual([]);
+  });
+
+  it('walks the own properties of an object-typed variant whose allOf cannot be flattened', () => {
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              type: 'object',
+              allOf: [
+                {
+                  anyOf: [
+                    { type: 'object', properties: { a: { type: 'string' } } },
+                    { type: 'object', properties: { b: { type: 'string' } } },
+                  ],
+                },
+              ],
+              properties: { at: { type: 'string', format: 'date-time' } },
+            },
+            {
+              type: 'object',
+              properties: { on: { type: 'string', format: 'date' } },
+            },
+          ],
+        },
+        accessor: 'data',
+        context: makeContext({}),
+      }),
+    ).toEqual([
+      'if ("at" in data && data.at != null) {',
+      "  data.at = typeof data.at === 'string' ? new Date(data.at) : data.at;",
+      '}',
+      'if ("on" in data && data.on != null) {',
+      "  data.on = typeof data.on === 'string' ? new Date(data.on) : data.on;",
+      '}',
+    ]);
+  });
+
+  it('disqualifies the union when a variant with properties also allows a scalar type', () => {
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              type: ['object', 'string'],
+              properties: { at: { type: 'string', format: 'date-time' } },
+            },
+            {
+              type: 'object',
+              properties: { on: { type: 'string', format: 'date' } },
+            },
+          ],
+        },
+        accessor: 'data',
+        context: makeContext({}),
+      }),
+    ).toEqual([]);
+  });
+
+  it('walks the properties a variant inherits through allOf', () => {
+    const context = makeContext({
+      Pet: {
+        type: 'object',
+        required: ['kind', 'bornAt'],
+        properties: {
+          kind: { type: 'string' },
+          bornAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      Cat: {
+        allOf: [
+          { $ref: '#/components/schemas/Pet' },
+          { type: 'object', properties: { indoor: { type: 'boolean' } } },
+        ],
+      },
+      Dog: {
+        allOf: [
+          { $ref: '#/components/schemas/Pet' },
+          {
+            type: 'object',
+            properties: { adoptedAt: { type: 'string', format: 'date-time' } },
+          },
+        ],
+      },
+    });
+
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          oneOf: [
+            { $ref: '#/components/schemas/Cat' },
+            { $ref: '#/components/schemas/Dog' },
+          ],
+        },
+        accessor: 'data',
+        context,
+      }).join('\n'),
+    ).toBe(
+      [
+        'if ("bornAt" in data && data.bornAt != null) {',
+        "  data.bornAt = typeof data.bornAt === 'string' ? new Date(data.bornAt) : data.bornAt;",
+        '}',
+        'if ("adoptedAt" in data && data.adoptedAt != null) {',
+        "  data.adoptedAt = typeof data.adoptedAt === 'string' ? new Date(data.adoptedAt) : data.adoptedAt;",
+        '}',
+      ].join('\n'),
+    );
+  });
+
+  it('drops an allOf variant whose inherited branch is recursive, as the mapped spelling does', () => {
+    const context = makeContext({
+      Tree: {
+        type: 'object',
+        properties: {
+          at: { type: 'string', format: 'date-time' },
+          next: { $ref: '#/components/schemas/Tree' },
+        },
+      },
+      Branch: {
+        allOf: [
+          { $ref: '#/components/schemas/Tree' },
+          { type: 'object', properties: { kind: { type: 'string' } } },
+        ],
+      },
+      Leaf: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string' },
+          on: { type: 'string', format: 'date-time' },
+        },
+      },
+    });
+
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          oneOf: [
+            { $ref: '#/components/schemas/Branch' },
+            { $ref: '#/components/schemas/Leaf' },
+          ],
+        },
+        accessor: 'data',
+        context,
+      }).join('\n'),
+    ).toBe(
+      [
+        'if ("on" in data && data.on != null) {',
+        "  data.on = typeof data.on === 'string' ? new Date(data.on) : data.on;",
+        '}',
+      ].join('\n'),
+    );
+  });
+
+  it('converts a date a variant redeclares from its allOf branch once', () => {
+    const at = { type: 'string', format: 'date-time' } as const;
+
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              type: 'object',
+              properties: { at },
+              allOf: [{ type: 'object', properties: { at } }],
+            },
+            { type: 'object', properties: { at } },
+          ],
+        },
+        accessor: 'data',
+        context: makeContext(),
+      }).join('\n'),
+    ).toBe(
+      [
+        'if ("at" in data && data.at != null) {',
+        "  data.at = typeof data.at === 'string' ? new Date(data.at) : data.at;",
+        '}',
+      ].join('\n'),
+    );
+  });
+
+  it('keeps the readOnly of a date a variant redeclares from its allOf branch', () => {
+    const at = { type: 'string', format: 'date-time', readOnly: true } as const;
+
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              type: 'object',
+              properties: { at },
+              allOf: [{ type: 'object', properties: { at } }],
+            },
+            {
+              type: 'object',
+              properties: { n: { type: 'string', format: 'date-time' } },
+            },
+          ],
+        },
+        accessor: 'data',
+        context: makeContext(),
+      }).join('\n'),
+    ).toBe(
+      [
+        'if ("at" in data && data.at != null) {',
+        "  (data as { -readonly [K in keyof typeof data]: (typeof data)[K] }).at = typeof data.at === 'string' ? new Date(data.at) : data.at;",
+        '}',
+        'if ("n" in data && data.n != null) {',
+        "  data.n = typeof data.n === 'string' ? new Date(data.n) : data.n;",
+        '}',
+      ].join('\n'),
+    );
+  });
+
+  it('converts the dates of every declaration of a key a variant redeclares', () => {
+    const context = makeContext({
+      Base: {
+        type: 'object',
+        properties: {
+          payload: {
+            type: 'object',
+            properties: { created: { type: 'string', format: 'date-time' } },
+          },
+        },
+      },
+    });
+
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              allOf: [{ $ref: '#/components/schemas/Base' }],
+              properties: {
+                payload: {
+                  type: 'object',
+                  properties: {
+                    updated: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+            { type: 'object', properties: { other: { type: 'string' } } },
+          ],
+        },
+        accessor: 'data',
+        context,
+      }).join('\n'),
+    ).toBe(
+      [
+        'if ("payload" in data && data.payload != null) {',
+        '  if (data.payload.created != null) {',
+        "    data.payload.created = typeof data.payload.created === 'string' ? new Date(data.payload.created) : data.payload.created;",
+        '  }',
+        '}',
+        'if ("payload" in data && data.payload != null) {',
+        '  if (data.payload.updated != null) {',
+        "    data.payload.updated = typeof data.payload.updated === 'string' ? new Date(data.payload.updated) : data.payload.updated;",
+        '  }',
+        '}',
+      ].join('\n'),
+    );
+  });
+
+  it('walks a property referring to a schema the variant also inherits from', () => {
+    const context = makeContext({
+      Base: {
+        type: 'object',
+        properties: { at: { type: 'string', format: 'date-time' } },
+      },
+    });
+
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              allOf: [{ $ref: '#/components/schemas/Base' }],
+              properties: { child: { $ref: '#/components/schemas/Base' } },
+            },
+            { type: 'object', properties: { other: { type: 'string' } } },
+          ],
+        },
+        accessor: 'data',
+        context,
+      }).join('\n'),
+    ).toBe(
+      [
+        'if ("at" in data && data.at != null) {',
+        "  data.at = typeof data.at === 'string' ? new Date(data.at) : data.at;",
+        '}',
+        'if ("child" in data && data.child != null) {',
+        '  if (data.child.at != null) {',
+        "    data.child.at = typeof data.child.at === 'string' ? new Date(data.child.at) : data.child.at;",
+        '  }',
+        '}',
+      ].join('\n'),
+    );
   });
 
   // ALSO FIX fix-round-2, regression guard added fix-round-3: the previous
@@ -2135,9 +2494,9 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
   // whole subtree. Those branches are now walked for their refs alone,
   // their statements discarded: the union stops converting when a cycle is
   // reachable through a branch it may not convert, and keeps converting its
-  // own properties when there is none — `Base.inherited` below is never
-  // converted by this spelling either way, which is the standing ruling
-  // that an `allOf` variant's properties are not merged.
+  // own properties when there is none. An `allOf` whose branches are all
+  // plain objects is since flattened into the variant instead, so
+  // `Base.inherited` below converts in both spellings.
   // ---------------------------------------------------------------------
 
   const unwalkedBranchUnions = {
@@ -2265,9 +2624,8 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
       ].join('\n'),
     );
 
-    // …and the structural spelling goes back to converting the union's own
-    // declared properties, while still never converting `inherited`: the
-    // branch is read for cycles, never for statements.
+    // …and the structural spelling converts the same properties, the one
+    // inherited through the flattened `allOf` included.
     expect(
       nodeStatements(
         makeUnwalkedBranchContext(
@@ -2275,7 +2633,21 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
           v1('#/components/schemas/Base'),
         ),
       ).join('\n'),
-    ).toBe(convertsNodeAndVariantProperty);
+    ).toBe(
+      [
+        'if (data.at != null) {',
+        "  data.at = typeof data.at === 'string' ? new Date(data.at) : data.at;",
+        '}',
+        'if (data.child != null) {',
+        '  if ("inherited" in data.child && data.child.inherited != null) {',
+        "    data.child.inherited = typeof data.child.inherited === 'string' ? new Date(data.child.inherited) : data.child.inherited;",
+        '  }',
+        '  if ("p" in data.child && data.child.p != null) {',
+        "    data.child.p = typeof data.child.p === 'string' ? new Date(data.child.p) : data.child.p;",
+        '  }',
+        '}',
+      ].join('\n'),
+    );
   });
 
   it("emits nothing when a cycle is reachable only through a nested union beside a variant's own properties", () => {
@@ -7257,6 +7629,129 @@ describe('formatType values', () => {
 
     expect(deserialize(constDateTime, context)).toBe('');
     expect(serialize(constDateTime, context)).toBe('');
+  });
+
+  it('applies a plain string hook once to a leaf a union variant inherits and redeclares', () => {
+    const context = contextWith({
+      date: { type: 'string', decode: 'normalizeDate', encode: 'formatDay' },
+    });
+    const day: OpenApiSchemaObject = { type: 'string', format: 'date' };
+    context.spec.components = {
+      schemas: {
+        Base: {
+          type: 'object',
+          properties: {
+            payload: { type: 'object', properties: { day } },
+          },
+        },
+      },
+    };
+    const schema: OpenApiSchemaObject = {
+      anyOf: [
+        {
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            payload: { type: 'object', properties: { day, at: dateTime } },
+          },
+        },
+        { type: 'object', properties: { other: { type: 'string' } } },
+      ],
+    };
+
+    expect(deserialize(schema, context).match(/normalizeDate\(/g)).toHaveLength(
+      1,
+    );
+    expect(serialize(schema, context).match(/formatDay\(/g)).toHaveLength(1);
+  });
+
+  it('applies a plain string hook once to a leaf a union converts and a sibling allOf branch redeclares', () => {
+    const context = contextWith({
+      date: { type: 'string', decode: 'normalizeDate', encode: 'formatDay' },
+    });
+    const withDay: OpenApiSchemaObject = {
+      type: 'object',
+      properties: { day: { type: 'string', format: 'date' } },
+    };
+    const schema: OpenApiSchemaObject = {
+      allOf: [{ anyOf: [{ allOf: [withDay] }, withDay] }, withDay],
+    };
+
+    expect(deserialize(schema, context).match(/normalizeDate\(/g)).toHaveLength(
+      1,
+    );
+    expect(serialize(schema, context).match(/formatDay\(/g)).toHaveLength(1);
+  });
+
+  it.each([
+    ['an array', { type: 'array', items: { type: 'string', format: 'date' } }],
+    [
+      'a map',
+      {
+        type: 'object',
+        additionalProperties: { type: 'string', format: 'date' },
+      },
+    ],
+    [
+      'an array of maps',
+      {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: { type: 'string', format: 'date' },
+        },
+      },
+    ],
+    [
+      'a map of maps',
+      {
+        type: 'object',
+        additionalProperties: {
+          type: 'object',
+          additionalProperties: { type: 'string', format: 'date' },
+        },
+      },
+    ],
+  ] satisfies [string, OpenApiSchemaObject][])(
+    'applies a plain string hook once to the elements of %s two allOf branches declare',
+    (_, days) => {
+      const context = contextWith({
+        date: { type: 'string', decode: 'normalizeDate', encode: 'formatDay' },
+      });
+      const withDays: OpenApiSchemaObject = {
+        type: 'object',
+        properties: { days },
+      };
+      for (const schema of [
+        { allOf: [withDays, withDays] },
+        { allOf: [{ anyOf: [{ allOf: [withDays] }, withDays] }, withDays] },
+      ] satisfies OpenApiSchemaObject[]) {
+        expect(
+          deserialize(schema, context).match(/normalizeDate\(/g),
+        ).toHaveLength(1);
+        expect(serialize(schema, context).match(/formatDay\(/g)).toHaveLength(
+          1,
+        );
+      }
+    },
+  );
+
+  it('applies a plain string hook to the elements of each of two arrays', () => {
+    const context = contextWith({
+      date: { type: 'string', decode: 'normalizeDate', encode: 'formatDay' },
+    });
+    const days: OpenApiSchemaObject = {
+      type: 'array',
+      items: { type: 'string', format: 'date' },
+    };
+    const schema: OpenApiSchemaObject = {
+      type: 'object',
+      properties: { from: days, to: days },
+    };
+
+    expect(deserialize(schema, context).match(/normalizeDate\(/g)).toHaveLength(
+      2,
+    );
+    expect(serialize(schema, context).match(/formatDay\(/g)).toHaveLength(2);
   });
 
   it('skips plain string formatType without decode or encode under useDatesTransform', () => {
