@@ -1942,6 +1942,8 @@ const buildUndiscriminatedUnionStatements = ({
   const perVariant: {
     schema: OpenApiNonBooleanSchemaObject;
     perKey: Map<string, BuildResult>;
+    /** The string leaves each key's walk converted. */
+    perKeyLeaves: Map<string, Set<string>>;
     /** Refs seen only in branches this walk reads for cycles, never converts. */
     branchRefs: Set<string>;
   }[] = [];
@@ -1970,6 +1972,7 @@ const buildUndiscriminatedUnionStatements = ({
     if (ref) visitedRefs.add(ref);
     try {
       const perKey = new Map<string, BuildResult>();
+      const perKeyLeaves = new Map<string, Set<string>>();
       for (const key of Object.keys(variantSchema.properties ?? {})) {
         const declared = declarations.get(key) ?? [
           { schema: (variantSchema.properties ?? {})[key], refs: [] },
@@ -2007,6 +2010,7 @@ const buildUndiscriminatedUnionStatements = ({
           }
         });
         perKey.set(key, mergeResults(results));
+        perKeyLeaves.set(key, keyStringLeaves);
       }
       // The walk above reads `variantSchema.properties` and nothing else, so
       // a cycle reachable only through an `allOf` branch or a nested union
@@ -2065,7 +2069,12 @@ const buildUndiscriminatedUnionStatements = ({
         for (const closing of closingRefs) branchRefs.delete(closing);
       }
 
-      perVariant.push({ schema: variantSchema, perKey, branchRefs });
+      perVariant.push({
+        schema: variantSchema,
+        perKey,
+        perKeyLeaves,
+        branchRefs,
+      });
     } finally {
       // Release this variant's ref before moving on to the next one, so a
       // sibling variant's own (unrelated) reference to it is never mistaken
@@ -2131,6 +2140,10 @@ const buildUndiscriminatedUnionStatements = ({
       const result = perKey.get(key);
       return result ? [result] : [];
     });
+    const declaringLeaves = perVariant.flatMap(({ perKeyLeaves }) => {
+      const leaves = perKeyLeaves.get(key);
+      return leaves ? [leaves] : [];
+    });
 
     // Every declaring variant's cyclicRefs propagate regardless of whether
     // this property ends up converting: a cycle detected below a variant's
@@ -2150,7 +2163,11 @@ const buildUndiscriminatedUnionStatements = ({
       (result: BuildResult) =>
         result.statements.join('\n') === first.statements.join('\n'),
     );
-    return { statements: agreed ? first.statements : [], cyclicRefs };
+    if (!agreed) return { statements: [], cyclicRefs };
+    // The `in` guard runs these statements whenever the key is present, so a
+    // later branch of an enclosing `allOf` must not convert its leaves again.
+    for (const leaf of declaringLeaves[0]) seenStringLeaves.add(leaf);
+    return { statements: first.statements, cyclicRefs };
   });
 
   // `learned` is required on this exit, not merely symmetrical with the

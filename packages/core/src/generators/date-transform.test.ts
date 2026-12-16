@@ -7564,6 +7564,24 @@ describe('formatType values', () => {
     expect(serialize(schema, context).match(/formatDay\(/g)).toHaveLength(1);
   });
 
+  it('applies a plain string hook once to a leaf a union converts and a sibling allOf branch redeclares', () => {
+    const context = contextWith({
+      date: { type: 'string', decode: 'normalizeDate', encode: 'formatDay' },
+    });
+    const withDay: OpenApiSchemaObject = {
+      type: 'object',
+      properties: { day: { type: 'string', format: 'date' } },
+    };
+    const schema: OpenApiSchemaObject = {
+      allOf: [{ anyOf: [{ allOf: [withDay] }, withDay] }, withDay],
+    };
+
+    expect(deserialize(schema, context).match(/normalizeDate\(/g)).toHaveLength(
+      1,
+    );
+    expect(serialize(schema, context).match(/formatDay\(/g)).toHaveLength(1);
+  });
+
   it('skips plain string formatType without decode or encode under useDatesTransform', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     const context = contextWith({ date: { type: 'string' } });
