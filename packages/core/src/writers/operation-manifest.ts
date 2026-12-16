@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   generateDependencyImports,
   supportsOperationManifestTypes,
+  usesFetchRequestBuilder,
 } from '../generators';
 import {
   camelPathParamName,
@@ -24,8 +25,6 @@ import {
   type GeneratorVerbOptions,
   type NormalizedOutputOptions,
   type OpenApiResponseObject,
-  OutputClient,
-  OutputHttpClient,
   OutputMode,
   type WriteSpecBuilder,
 } from '../types';
@@ -99,36 +98,6 @@ export interface OperationManifestTypes {
   imports: GeneratorImport[];
 }
 
-/** Clients that build URLs with `@orval/fetch` when `httpClient` is fetch. */
-const FETCH_HTTP_CLIENTS = new Set<string>([
-  OutputClient.REACT_QUERY,
-  OutputClient.VUE_QUERY,
-  OutputClient.SVELTE_QUERY,
-  OutputClient.SOLID_QUERY,
-  OutputClient.SWR,
-  OutputClient.PINIA_COLADA,
-]);
-
-/**
- * Whether the generated client builds its URLs with `@orval/fetch`, the only
- * URL builder that reads `override.fetch.arrayFormat`. `httpClient` defaults to
- * fetch for every client, so it alone doesn't tell: Axios, Angular and
- * solid-start serialize query params their own way.
- */
-const usesFetchUrlBuilder = (output: NormalizedOutputOptions) => {
-  if (!isString(output.client)) return false;
-  if (
-    output.client === OutputClient.FETCH ||
-    output.client === OutputClient.MCP
-  ) {
-    return true;
-  }
-  return (
-    FETCH_HTTP_CLIENTS.has(output.client) &&
-    output.httpClient === OutputHttpClient.FETCH
-  );
-};
-
 /** Joins a base URL and a route without doubling the `/` between them. */
 const joinUrl = (base: string, route: string) =>
   base.endsWith('/') && route.startsWith('/')
@@ -149,7 +118,7 @@ export function getOperationManifestEntry(
   );
 
   const parameters = getOperationParameters(verbOptions, context);
-  const arrayFormat = usesFetchUrlBuilder(output)
+  const arrayFormat = usesFetchRequestBuilder(output)
     ? output.override.fetch.arrayFormat
     : undefined;
   const explode = getExplodeParameters(parameters, context, arrayFormat);

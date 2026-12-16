@@ -1969,6 +1969,63 @@ void dataIsAny;
     },
   );
 
+  it('accepts a factory-created one-argument inferred mutator when a second argument is assumed', async () => {
+    const { files } = await generateClient(false, { hasSecondArg: true });
+    files['/proj/src/custom-fetch.ts'] = `
+const createClient = (baseUrl: string) => async <T>(url: string): Promise<{ data: T }> => ({ data: await (await fetch(baseUrl + url)).json() as T });
+export const customFetch = createClient('https://api.test');
+`;
+    files['/proj/src/consumer.ts'] = `
+import { listPets } from './api/endpoints';
+import type { CallOptions } from './api/client-config';
+const options: CallOptions = { credentials: 'include' };
+const request = listPets({ id: 1, name: 'Pet' }, options);
+const init: RequestInit = options;
+void request;
+void init;
+`;
+
+    expect(
+      typeCheckFiles(files, [
+        'lib.es2022.d.ts',
+        'lib.dom.d.ts',
+        'lib.dom.iterable.d.ts',
+      ]),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      'whose url has a default',
+      "url: string = '', options?: RequestInit & { token?: string }",
+    ],
+    [
+      'with rest options',
+      'url: string, ...options: (RequestInit & { token?: string })[]',
+    ],
+  ])(
+    'keeps the custom options of an inferred mutator %s',
+    async (_, params) => {
+      const { files } = await generateClient(false, { hasSecondArg: true });
+      files['/proj/src/custom-fetch.ts'] = `
+export const customFetch = async <T>(${params}): Promise<{ data: T }> => ({ data: await (await fetch(url)).json() as T });
+`;
+      files['/proj/src/consumer.ts'] = `
+import { listPets } from './api/endpoints';
+const request = listPets({ id: 1, name: 'Pet' }, { token: 'secret' });
+void request;
+`;
+
+      expect(
+        typeCheckFiles(files, [
+          'lib.es2022.d.ts',
+          'lib.dom.d.ts',
+          'lib.dom.iterable.d.ts',
+        ]),
+      ).toEqual([]);
+    },
+  );
+
   it('accepts a one-argument inferred mutator and uses RequestInit for options', async () => {
     const { files } = await generateClient(false, { hasSecondArg: false });
     files['/proj/src/custom-fetch.ts'] = `

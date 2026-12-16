@@ -16,6 +16,7 @@ import {
   isFormDataContentType,
   isFormUrlEncodedContentType,
   isObject,
+  isString,
   jsStringLiteralEscape,
   logger,
   stringify,
@@ -1297,6 +1298,39 @@ export function getLockedRequestOptionsUnsupportedReason(
   }
   return undefined;
 }
+
+/** Clients that build their requests with `@orval/fetch` when `httpClient` is fetch. */
+export const FETCH_HTTP_CLIENTS: ReadonlySet<string> = new Set([
+  OutputClient.REACT_QUERY,
+  OutputClient.VUE_QUERY,
+  OutputClient.SVELTE_QUERY,
+  OutputClient.SOLID_QUERY,
+  OutputClient.SWR,
+  OutputClient.PINIA_COLADA,
+]);
+
+/**
+ * Whether the generated client builds its requests with `@orval/fetch`: its
+ * URL builder (the only one that reads `override.fetch.arrayFormat`) and its
+ * `mutator(url, options)` call. `httpClient` defaults to fetch for every
+ * client, so it alone doesn't tell: Axios, Angular and solid-start build
+ * requests their own way.
+ */
+export const usesFetchRequestBuilder = (
+  output: Pick<NormalizedOutputOptions, 'client' | 'httpClient'>,
+) => {
+  if (!isString(output.client)) return false;
+  if (
+    output.client === OutputClient.FETCH ||
+    output.client === OutputClient.MCP
+  ) {
+    return true;
+  }
+  return (
+    FETCH_HTTP_CLIENTS.has(output.client) &&
+    output.httpClient === OutputHttpClient.FETCH
+  );
+};
 
 /** Whether the generated request functions call `fetch` rather than axios. */
 export function isFetchRequestFunction({

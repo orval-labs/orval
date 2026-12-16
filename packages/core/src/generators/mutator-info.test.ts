@@ -290,7 +290,7 @@ describe('getMutatorInfo', () => {
         path.join(basePath, 're-export-tests', 'external-named-export.ts'),
         { namedExport: 'customInstance' },
       );
-      expect(result).toEqual({ numberOfParams: 1 });
+      expect(result).toEqual({ numberOfParams: 1, isArityUnknown: true });
     });
   });
 
@@ -298,14 +298,14 @@ describe('getMutatorInfo', () => {
     // Regression test for https://github.com/orval-labs/orval/issues/3402.
     // When a mutator is defined as `export const foo = makeFactory(...)` or
     // `export default makeFactory(...)` (e.g. `axios.create({...})`), the
-    // declarator's init is a CallExpression. parseFunction must treat it as
-    // a single-arg callable so orval emits `customInstance({...})` calls.
+    // declarator's init is a CallExpression. parseFunction can't read its
+    // arity, so it reports the single-arg default and flags it as unknown.
     it('should treat a named export initialized by a CallExpression as a 1-arg function', async () => {
       const result = await getMutatorInfo(
         path.join(basePath, 'call-expression-tests', 'factory-named-export.ts'),
         { namedExport: 'customInstance' },
       );
-      expect(result).toEqual({ numberOfParams: 1 });
+      expect(result).toEqual({ numberOfParams: 1, isArityUnknown: true });
     });
 
     it('should treat a default export initialized by a CallExpression as a 1-arg function', async () => {
@@ -316,7 +316,7 @@ describe('getMutatorInfo', () => {
           'factory-default-export.ts',
         ),
       );
-      expect(result).toEqual({ numberOfParams: 1 });
+      expect(result).toEqual({ numberOfParams: 1, isArityUnknown: true });
     });
   });
 
@@ -463,6 +463,7 @@ describe('getMutatorInfo', () => {
 
       expect(await getMutatorInfo(reexport, { root: dir })).toEqual({
         numberOfParams: 1,
+        isArityUnknown: true,
       });
       expect(
         await getMutatorInfo(shadowed, {
@@ -475,7 +476,7 @@ describe('getMutatorInfo', () => {
           root: dir,
           namedExport: 'customInstance',
         }),
-      ).toEqual({ numberOfParams: 1 });
+      ).toEqual({ numberOfParams: 1, isArityUnknown: true });
       expect(
         await getMutatorInfo(varRedecl, { root: dir, namedExport: 'f' }),
       ).toEqual({ numberOfParams: 3 });

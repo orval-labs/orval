@@ -1241,6 +1241,8 @@ export const clientConfigTemplate = ({
 }) => {
   // Like the non-inferred config, a three-argument mutator always receives the
   // error responses, empty when the operation declares none.
+  // `hasSecondArg` is assumed for a factory-created mutator whose arity can't be
+  // read, so `CallOptions` falls back to `RequestInit` for a one-argument one.
   const passesErrorResponses = inferred && hasSecondArg && hasThirdArg;
   const imports = `import * as runtime from '${runtimeImportPath}';
 import type { ${passesErrorResponses ? 'MutatorMeta, ' : ''}ExecuteArgs } from '${runtimeImportPath}';
@@ -1249,7 +1251,7 @@ ${mutatorImport}
   if (inferred) {
     return `${imports}export { ${mutatorName} as ${mutatorAlias} };
 
-export type CallOptions = ${hasSecondArg ? `Parameters<typeof ${mutatorName}>[1]` : 'RequestInit'};
+${hasSecondArg ? 'type SecondParameter<TArgs extends unknown[]> = TArgs extends { length: 0 | 1 } ? RequestInit : TArgs[1];\n\n' : ''}export type CallOptions = ${hasSecondArg ? `SecondParameter<Parameters<typeof ${mutatorName}>>` : 'RequestInit'};
 ${hasSecondArg ? '\ntype MutatorOptions = RequestInit & Partial<NonNullable<CallOptions>>;\n' : ''}
 export const execute = <Result>(
   args: ExecuteArgs<NonNullable<CallOptions>>,
