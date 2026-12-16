@@ -1582,8 +1582,8 @@ interface InheritedDeclaration {
 /**
  * Folds a variant's `allOf` branches into one object, so the walk reaches the
  * properties it inherits. Returns `undefined` unless every branch, at any
- * depth, is a plain object: one that is array-shaped, a union or a map is
- * left as it was. A key declared by more than one level keeps every
+ * depth, is a plain object: one whose `type` allows anything but an object
+ * or null, or that is array-shaped, a union or a map, is left as it was. A key declared by more than one level keeps every
  * declaration, each walked on its own.
  */
 const flattenAllOf = (
@@ -1606,6 +1606,10 @@ const flattenAllOf = (
     level: OpenApiNonBooleanSchemaObject,
     path: string[],
   ): boolean => {
+    const types = [level.type ?? []].flat();
+    if (types.some((type) => type !== 'object' && type !== 'null')) {
+      return false;
+    }
     for (const branch of level.allOf ?? []) {
       const { schema: branchSchema, ref } = normalizeSchema(branch, context);
       if (ref) {
@@ -1614,7 +1618,6 @@ const flattenAllOf = (
       }
       if (
         branchSchema.items ||
-        branchSchema.type === 'array' ||
         branchSchema.oneOf ||
         branchSchema.anyOf ||
         mapValueSchema(branchSchema, context) ||

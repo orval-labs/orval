@@ -1335,6 +1335,29 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
     ).toEqual([]);
   });
 
+  it('disqualifies the union when an allOf variant has a branch that allows a scalar', () => {
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              allOf: [
+                { type: 'string' },
+                { properties: { at: { type: 'string', format: 'date-time' } } },
+              ],
+            },
+            {
+              type: 'object',
+              properties: { on: { type: 'string', format: 'date' } },
+            },
+          ],
+        },
+        accessor: 'data',
+        context: makeContext({}),
+      }),
+    ).toEqual([]);
+  });
+
   it('walks the properties a variant inherits through allOf', () => {
     const context = makeContext({
       Pet: {
