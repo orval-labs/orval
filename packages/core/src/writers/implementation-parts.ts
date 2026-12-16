@@ -104,7 +104,7 @@ export function generateInlineModelImports(
 /** Component models for a standalone `*.schemas` file, below their imports. */
 export function generateInlineModelsWithImports(
   schemas: GeneratorSchema[],
-  options?: Pick<InlineModelImportOptions, 'rebase'>,
+  options?: Pick<InlineModelImportOptions, 'precedingContent' | 'rebase'>,
 ): string {
   const models = generateModelsInline(schemas);
   return generateInlineModelImports(schemas, models, options) + models;
