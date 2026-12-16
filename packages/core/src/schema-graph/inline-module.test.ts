@@ -212,6 +212,59 @@ describe('getModuleIdentifiers', () => {
     expect([...names].toSorted()).toEqual(['AfterCR', 'AfterPara', 'AfterSep']);
   });
 
+  it('keeps raw line separators inside quoted strings', () => {
+    const names = getModuleIdentifiers(
+      "const sep = 'a\u2028/*';\n" +
+        'const para = "b\u2029/*";\n' +
+        "const joined = 'c\\\r\n/*';\n" +
+        "import { Real } from './a';\n/* end */",
+    );
+    expect([...names].toSorted()).toEqual(['Real', 'joined', 'para', 'sep']);
+    expect(
+      createImportCheck(
+        "const sep = 'a\u2028/*';\nimport { Real } from './a';",
+      )('Real'),
+    ).toBe(true);
+  });
+
+  it('closes regex classes at the first unescaped bracket', () => {
+    const names = getModuleIdentifiers(
+      [
+        String.raw`const empty = /[]/; /* import { Fake1 } from './x'; */`,
+        String.raw`const any = /[^]/; /* import { Fake2 } from './x'; */`,
+        String.raw`const digit = /[\d]/; /* import { Fake3 } from './x'; */`,
+        String.raw`const letter = /[x]/; /* import { Fake4 } from './x'; */`,
+        "import { Real } from './a';",
+      ].join('\n'),
+    );
+    expect([...names].toSorted()).toEqual([
+      'Real',
+      'any',
+      'digit',
+      'empty',
+      'letter',
+    ]);
+  });
+
+  it('tells object braces from block braces', () => {
+    const names = getModuleIdentifiers(
+      [
+        'const ratio = <number>{} / 2; /*',
+        "import { Fake1 } from './x';",
+        '*/',
+        'const picked = flag ? {} : {} / 2; /*',
+        "import { Fake2 } from './x';",
+        '*/',
+        "if (flag) {} /[/*]/.test('x');",
+        "if (flag) /[/*]/.test('y');",
+        'function run() {}',
+        "/[/*]/.test('z');",
+        "import { Real } from './a';",
+      ].join('\n'),
+    );
+    expect([...names].toSorted()).toEqual(['Real', 'picked', 'ratio', 'run']);
+  });
+
   it('finds nothing in empty content', () => {
     expect(getModuleIdentifiers('').size).toBe(0);
   });

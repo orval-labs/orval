@@ -89,34 +89,37 @@ const IDENTIFIER_PART = /[\p{L}\p{N}_$]/u;
 const blank = (segment: string): string =>
   segment.replaceAll(/[^\n\r\u2028\u2029]/g, ' ');
 
-// The end of the quoted string starting at `start`, exclusive.
+// The end of the quoted string starting at `start`, exclusive. Raw
+// U+2028/U+2029 are valid inside a string; only CR and LF end it early.
+// A backslash line continuation, CRLF included, is one escape.
 const scanString = (content: string, start: number): number => {
   const quote = content[start];
   let i = start + 1;
-  while (i < content.length && !LINE_TERMINATORS.has(content[i])) {
-    if (content[i] === '\\') i++;
-    else if (content[i] === quote) return i + 1;
-    i++;
+  while (i < content.length) {
+    const c = content[i];
+    if (c === quote) return i + 1;
+    if (c === '\n' || c === '\r') return i;
+    if (c === '\\') {
+      i++;
+      if (content[i] === '\r' && content[i + 1] === '\n') i += 2;
+      else if (i < content.length) i++;
+    } else i++;
   }
   return i;
 };
 
 // The end of the regex literal starting at `start`, exclusive, flags
-// included. A `]` right after `[` or `[^` is a class member, not the close.
+// included. The first unescaped `]` closes a class, even an empty one
+// such as `[]`, `[^]` or `[\d]`.
 const scanRegex = (content: string, start: number): number => {
   let i = start + 1;
   let inClass = false;
-  let classChars = 0;
   while (i < content.length && !LINE_TERMINATORS.has(content[i])) {
     const c = content[i];
     if (c === '\\') i++;
-    else if (c === '[' && !inClass) {
-      inClass = true;
-      classChars = 0;
-      if (content[i + 1] === '^') i++;
-    } else if (c === ']' && inClass && classChars > 0) inClass = false;
+    else if (c === '[' && !inClass) inClass = true;
+    else if (c === ']' && inClass) inClass = false;
     else if (c === '/' && !inClass) break;
-    else if (inClass) classChars++;
     i++;
   }
   if (content[i] !== '/') return i;
@@ -130,8 +133,43 @@ type Frame = { kind: 'template' } | { kind: 'expression'; depth: number };
 const stripComments = (content: string): string => {
   let out = '';
   const stack: Frame[] = [];
+  // Whether each open brace is an object literal or a statement block.
+  // A slash after an object divides (`<number>{} / 2`); a regex statement
+  // can follow a block (`if (x) {} /re/.test(y)`).
+  const braces: ('object' | 'block')[] = [];
+  // Whether each open paren heads a control statement, after which a
+  // regex statement can follow (`if (x) /re/.test(y)`).
+  const parens: boolean[] = [];
   let regexAllowed = true;
   let afterDot = false;
+  let prev: string | undefined;
+  const ternary: number[] = [];
+  const classifyBrace = (): 'object' | 'block' => {
+    if (
+      prev === undefined ||
+      prev === ';' ||
+      prev === '{' ||
+      prev === '}' ||
+      prev === ')' ||
+      prev === '=>' ||
+      prev === 'value' ||
+      prev === ']' ||
+      prev === 'else' ||
+      prev === 'do' ||
+      prev === 'try' ||
+      prev === 'finally' ||
+      prev === 'catch'
+    ) {
+      return 'block';
+    }
+    if (prev === ':') return braces.at(-1) === 'object' ? 'object' : 'block';
+    // After an identifier a brace opens a class, function or import
+    // clause; after an operator or expression keyword it is an object.
+    if (/^[A-Za-z_$][\w$]*$/.test(prev) && !REGEX_AFTER_KEYWORD.has(prev)) {
+      return 'block';
+    }
+    return 'object';
+  };
   // Inside a template literal everything is blanked; at module level the
   // code itself is kept.
   const emit = (segment: string) => {
@@ -150,11 +188,13 @@ const stripComments = (content: string): string => {
         out += stack.length > 0 ? ' ' : '`';
         regexAllowed = false;
         afterDot = false;
+        prev = 'value';
       } else if (c === '$' && next === '{') {
         emit('${');
         stack.push({ kind: 'expression', depth: 1 });
         regexAllowed = true;
         afterDot = false;
+        prev = '${';
         i++;
       } else {
         emit(c);
@@ -165,12 +205,15 @@ const stripComments = (content: string): string => {
       const closed = segment.length > 1 && segment.endsWith(c);
       emit(
         closed
-          ? c + blank(segment.slice(1, -1)) + c
-          : c + blank(segment.slice(1)),
+          ? c +
+              blank(segment.slice(1, -1)).replaceAll(/[\u2028\u2029]/g, ' ') +
+              c
+          : c + blank(segment.slice(1)).replaceAll(/[\u2028\u2029]/g, ' '),
       );
       i = stop - 1;
       regexAllowed = false;
       afterDot = false;
+      prev = 'value';
     } else if (c === '`') {
       out += stack.length > 0 ? ' ' : '`';
       stack.push({ kind: 'template' });
@@ -193,6 +236,7 @@ const stripComments = (content: string): string => {
       i = stop - 1;
       regexAllowed = false;
       afterDot = false;
+      prev = 'value';
     } else if (IDENTIFIER_START.test(c)) {
       let stop = i + 1;
       while (stop < content.length && IDENTIFIER_PART.test(content[stop])) {
@@ -203,6 +247,7 @@ const stripComments = (content: string): string => {
       i = stop - 1;
       regexAllowed = !afterDot && REGEX_AFTER_KEYWORD.has(word);
       afterDot = false;
+      prev = word;
     } else if (/[0-9]/.test(c)) {
       let stop = i + 1;
       while (stop < content.length && /[\w$.]/.test(content[stop])) stop++;
@@ -210,27 +255,79 @@ const stripComments = (content: string): string => {
       i = stop - 1;
       regexAllowed = false;
       afterDot = false;
+      prev = 'value';
     } else {
       emit(c);
-      if (top?.kind === 'expression' && (c === '{' || c === '}')) {
-        top.depth += c === '{' ? 1 : -1;
-        if (top.depth === 0) stack.pop();
-        // A slash after a closing brace divides, as in `${ { a: 1 }.a / 2 }`.
-        regexAllowed = c === '{';
+      if (c === '{') {
+        braces.push(classifyBrace());
+        if (top?.kind === 'expression') top.depth++;
+        regexAllowed = true;
+        afterDot = false;
+        prev = '{';
+      } else if (c === '}') {
+        if (top?.kind === 'expression' && top.depth === 1) {
+          // The brace closing a template expression; the template is a
+          // value, so a slash after it divides.
+          top.depth = 0;
+          stack.pop();
+          regexAllowed = false;
+          prev = 'value';
+        } else {
+          if (top?.kind === 'expression') top.depth--;
+          regexAllowed = braces.pop() === 'block';
+          prev = '}';
+        }
         afterDot = false;
       } else if (/\s/.test(c)) {
         // Whitespace changes nothing about what can follow.
+      } else if (c === '(') {
+        parens.push(
+          prev === 'if' ||
+            prev === 'for' ||
+            prev === 'while' ||
+            prev === 'with' ||
+            prev === 'switch' ||
+            prev === 'catch',
+        );
+        regexAllowed = true;
+        afterDot = false;
+        prev = '(';
+      } else if (c === ')') {
+        regexAllowed = parens.pop() ?? false;
+        afterDot = false;
+        prev = ')';
+      } else if (c === '=' && next === '>') {
+        emit(next);
+        i++;
+        regexAllowed = true;
+        afterDot = false;
+        prev = '=>';
+      } else if (c === '?' && next !== '.' && next !== '?') {
+        ternary.push(braces.length);
+        regexAllowed = true;
+        afterDot = false;
+        prev = '?';
+      } else if (c === ':') {
+        if (ternary.at(-1) === braces.length) {
+          ternary.pop();
+          prev = '?:';
+        } else prev = ':';
+        regexAllowed = true;
+        afterDot = false;
       } else if (c === '.' && next !== '.') {
         afterDot = true;
         regexAllowed = false;
+        prev = '.';
       } else if ((c === '+' && next === '+') || (c === '-' && next === '-')) {
         emit(next);
         i++;
         regexAllowed = false;
         afterDot = false;
+        prev = 'value';
       } else {
-        regexAllowed = c !== ')' && c !== ']';
+        regexAllowed = c !== ']';
         afterDot = false;
+        prev = c;
       }
     }
   }
