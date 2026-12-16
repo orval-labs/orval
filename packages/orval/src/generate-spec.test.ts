@@ -658,6 +658,40 @@ describe('formatType imports in a sibling schemas file (#4739)', () => {
       await rm(workspace, { recursive: true, force: true });
     }
   });
+
+  it('keeps relative imports stable in schemas-only single output', async () => {
+    const workspace = await createTempWorkspace();
+    try {
+      const options = await normalizeOptions(
+        {
+          input: { target: spec },
+          output: {
+            schemas: { path: './schemas/model.ts', mode: 'single' },
+            client: 'fetch',
+            override: {
+              formatType: {
+                'date-time': {
+                  type: 'DateTime',
+                  import: { name: 'DateTime', importPath: './datetime' },
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const code = await fs.promises.readFile(
+        path.join(workspace, 'schemas', 'model.ts'),
+        'utf8',
+      );
+      expect(code).toMatch(
+        /import type \{\s*DateTime\s*\} from '\.\/datetime'/,
+      );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('generateSpec - inline Fetch headers helper', () => {

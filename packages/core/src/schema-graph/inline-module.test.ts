@@ -117,6 +117,20 @@ describe('getModuleIdentifiers', () => {
     ]);
   });
 
+  it('reads indented imports and ignores imports in comments', () => {
+    const names = getModuleIdentifiers(
+      [
+        "  import type { Indented } from './a';",
+        '/*',
+        "import type { Blocked } from './b';",
+        '*/',
+        "// import { Lined } from './c';",
+        "import { Real } from './d'; // import { Trailing } from './e';",
+      ].join('\n'),
+    );
+    expect([...names].toSorted()).toEqual(['Indented', 'Real']);
+  });
+
   it('finds nothing in empty content', () => {
     expect(getModuleIdentifiers('').size).toBe(0);
   });

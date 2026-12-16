@@ -12,11 +12,11 @@ export const createImportCheck =
   (content: string) =>
   (name: string): boolean =>
     new RegExp(
-      String.raw`^import\s[^;]*?(?<![\w$])${escapeRegExp(name)}(?![\w$])[^;]*?\sfrom\s`,
+      String.raw`^[ \t]*import\s[^;]*?(?<![\w$])${escapeRegExp(name)}(?![\w$])[^;]*?\sfrom\s`,
       'm',
-    ).test(content);
+    ).test(stripComments(content));
 
-const IMPORT_CLAUSE = /^import\s+(?:type\s+)?([^;'"]+?)\s+from\s+['"]/gm;
+const IMPORT_CLAUSE = /^[ \t]*import\s+(?:type\s+)?([^;'"]+?)\s+from\s+['"]/gm;
 
 // A declaration at the start of a line, which is where the generators put
 // every constant, type and function of a module.
@@ -38,18 +38,52 @@ const getBoundNames = (clause: string): string[] =>
       return name ? [name] : [];
     });
 
+// Blank out comments so import-like text inside them binds nothing, while
+// leaving strings (and the // in a path) alone.
+const stripComments = (content: string): string => {
+  let out = '';
+  let quote: string | undefined;
+  for (let i = 0; i < content.length; i++) {
+    const c = content[i];
+    const next = content[i + 1];
+    if (quote) {
+      out += c;
+      if (c === '\\') {
+        out += next ?? '';
+        i++;
+      } else if (c === quote) quote = undefined;
+    } else if (c === "'" || c === '"' || c === '`') {
+      quote = c;
+      out += c;
+    } else if (c === '/' && next === '*') {
+      const end = content.indexOf('*/', i + 2);
+      const stop = end === -1 ? content.length : end + 2;
+      out += content.slice(i, stop).replaceAll(/[^\n]/g, ' ');
+      i = stop - 1;
+    } else if (c === '/' && next === '/') {
+      const end = content.indexOf('\n', i);
+      const stop = end === -1 ? content.length : end;
+      out += ' '.repeat(stop - i);
+      i = stop - 1;
+    } else out += c;
+  }
+  return out;
+};
+
 /**
  * The names the module scope of `content` holds: the ones its imports bind and
  * the ones it declares at the start of a line. A generator reads them to keep
  * the names it adds from clashing.
  */
-export const getModuleIdentifiers = (content: string): Set<string> =>
-  new Set([
-    ...[...content.matchAll(IMPORT_CLAUSE)].flatMap(([, clause]) =>
+export const getModuleIdentifiers = (content: string): Set<string> => {
+  const code = stripComments(content);
+  return new Set([
+    ...[...code.matchAll(IMPORT_CLAUSE)].flatMap(([, clause]) =>
       getBoundNames(clause),
     ),
-    ...[...content.matchAll(DECLARATION)].map(([, name]) => name),
+    ...[...code.matchAll(DECLARATION)].map(([, name]) => name),
   ]);
+};
 
 interface InlineModule {
   // The constants, which are scanned for the imports they need.

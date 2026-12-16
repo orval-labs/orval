@@ -986,7 +986,9 @@ async function writeSpecsInternal(
         const schemasFilePath = namesAFile(schemasPath)
           ? schemasPath
           : path.join(schemasPath, `index${fileExtension}`);
-        const { dirname } = getFileInfo(output.target, {
+        // Without a target, relative imports are relative to the schemas
+        // file itself, not the process working directory.
+        const { dirname } = getFileInfo(output.target || schemasFilePath, {
           extension: output.fileExtension,
         });
         await writeGeneratedFile(
