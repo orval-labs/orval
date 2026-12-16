@@ -1099,6 +1099,8 @@ Writes one file that describes every generated operation, for test helpers and t
 
 With `true`, the file is `<target>.operations.ts` next to the target. `path` writes it elsewhere, and `types: false` leaves out the `OperationTypes` type map.
 
+To generate models and a manifest without a client, set `schemas` and omit `target`. The manifest includes every operation that passes your filters. It defaults to `<apiTitle>.operations.ts` in the schemas directory, or `<filename>.operations.ts` next to a single schemas file. Relative `formatType` imports in the manifest resolve from the manifest file.
+
 ```ts title="orval.config.ts"
 export default defineConfig({
   petstore: {

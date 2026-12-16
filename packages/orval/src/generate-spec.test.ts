@@ -2529,6 +2529,20 @@ describe('generateSpec - schemas without target', () => {
     expect(withoutTarget.model).toEqual(withTarget.model);
   });
 
+  it('writes the manifest in the schemas directory when there is no target', async () => {
+    const { rootEntries, model } = await generateModel({
+      schemas: './model',
+      operationManifest: true,
+    });
+
+    expect(rootEntries).toEqual(['model']);
+    const manifest = model['taggedOperations.operations.ts'];
+    expect(manifest).toContain('"operationName": "createPet"');
+    expect(manifest).toContain('query: CreatePetParams;');
+    expect(manifest).toContain('body: NewPet;');
+    expect(manifest).toContain('response: Store;');
+  });
+
   it('assigns zod schemas to the tags whose operations use them', async () => {
     const { model } = await generateModel({
       client: 'zod',

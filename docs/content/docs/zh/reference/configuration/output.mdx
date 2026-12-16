@@ -857,6 +857,8 @@ import { getPetMock } from '@acme/data-layer/sdk/fakers';
 
 设为 `true` 时，文件为 target 旁边的 `<target>.operations.ts`。`path` 可以指定其他位置，`types: false` 则不生成 `OperationTypes` 类型映射。
 
+如果只需要模型和清单，请设置 `schemas` 并省略 `target`。清单包含所有通过筛选的操作，默认写入模型目录下的 `<apiTitle>.operations.ts`；如果模型生成在单个文件中，则写入同目录下的 `<filename>.operations.ts`。此时清单中 `formatType` 的相对导入路径以清单文件为基准。
+
 ```ts title="orval.config.ts"
 export default defineConfig({
   petstore: {

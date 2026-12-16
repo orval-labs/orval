@@ -291,6 +291,7 @@ const renderResponsesByStatus = (
 export function getOperationManifestTypes(
   verbOptions: GeneratorVerbOptions,
   useReadonly = false,
+  manifest?: { filePath: string; targetDir?: string },
 ): OperationManifestTypes {
   const { params, queryParams, body, response } = verbOptions;
   const headers = verbOptions.headers ?? verbOptions.manifestHeaders;
@@ -302,9 +303,24 @@ export function getOperationManifestTypes(
     ...body.imports,
     ...response.imports,
   ]
-    // Only component and operation types, which live with the schemas.
-    .filter((imp) => !imp.importPath)
-    .map((imp) => ({ ...imp, values: false }));
+    .filter((imp) => manifest || !imp.importPath)
+    .map((imp) => {
+      // Relative formatType imports are based at the client, or at the
+      // manifest itself when there is no client.
+      if (
+        manifest?.targetDir &&
+        imp.importPath &&
+        /^\.{1,2}(?:\/|$)/.test(imp.importPath)
+      ) {
+        const importPath = upath.getRelativeImportPath(
+          manifest.filePath,
+          upath.resolve(manifest.targetDir, imp.importPath),
+          true,
+        );
+        return { ...imp, importPath, values: false };
+      }
+      return { ...imp, values: false };
+    });
 
   return {
     pathParams:
@@ -323,7 +339,8 @@ export function getOperationManifestTypes(
 /**
  * The operations a client generated, sorted by name, each with its verb
  * options. A client can skip an operation, which then has no generated
- * function; a name used twice keeps its first operation.
+ * function; a name used twice keeps its first operation. A schemas-only
+ * manifest uses the filtered verb options directly, without client or mock code.
  *
  * @param label Prefixes the duplicate-name warning.
  */
@@ -333,6 +350,7 @@ export function getManifestOperations(
     'operations' | 'verbOptions' | 'operationVerbOptions'
   >,
   label: string,
+  schemasOnly = false,
 ): { verbOptions: GeneratorVerbOptions; operation: GeneratorOperation }[] {
   const operationsByName = new Map<string, GeneratorOperation>();
   for (const operation of Object.values(builder.operations)) {
@@ -352,7 +370,15 @@ export function getManifestOperations(
     a.operationName.localeCompare(b.operationName),
   );
   for (const verbOptions of sorted) {
-    const operation = operationsByName.get(verbOptions.operationName);
+    const operation = schemasOnly
+      ? {
+          operationName: verbOptions.operationName,
+          tags: verbOptions.tags,
+          imports: [],
+          implementation: '',
+          mockOutputs: [],
+        }
+      : operationsByName.get(verbOptions.operationName);
     if (!operation) continue;
     const first = seen.get(verbOptions.operationName);
     if (first !== undefined) {
@@ -424,16 +450,14 @@ export function buildOperationManifest(
     output,
   };
   const withTypes = supportsOperationManifestTypes(output);
-  const targetDir =
-    withTypes && output.operationManifest?.responsesByStatus
-      ? getFileInfo(output.target).dirname
-      : undefined;
+  const targetDir = output.target && getFileInfo(output.target).dirname;
 
   const entries: Record<string, OperationManifestEntry> = {};
   const types: Record<string, OperationManifestTypes> = {};
   for (const { verbOptions, operation } of getManifestOperations(
     builder,
     'Operation manifest',
+    !output.target && !!output.schemas,
   )) {
     entries[verbOptions.operationName] = getOperationManifestEntry(
       verbOptions,
@@ -445,23 +469,13 @@ export function buildOperationManifest(
     const operationTypes = getOperationManifestTypes(
       verbOptions,
       output.override.useReadonly,
+      { filePath, targetDir },
     );
-    if (targetDir !== undefined) {
+    if (output.operationManifest?.responsesByStatus) {
       operationTypes.responsesByStatus = renderResponsesByStatus(
         verbOptions,
         context,
       );
-      for (const imp of verbOptions.response.imports) {
-        if (!imp.importPath) continue;
-        const importPath = /^\.{1,2}(?:\/|$)/.test(imp.importPath)
-          ? upath.getRelativeImportPath(
-              filePath,
-              upath.resolve(targetDir, imp.importPath),
-              true,
-            )
-          : imp.importPath;
-        operationTypes.imports.push({ ...imp, importPath, values: false });
-      }
     }
     types[verbOptions.operationName] = operationTypes;
   }
@@ -499,12 +513,16 @@ export function buildOperationManifest(
   return `${header}${imports ? `${imports}\n\n` : ''}${implementation}`;
 }
 
-/** The target's file name, directory and extension, as the mode writers resolve them. */
+function getSchemasPath({ schemas }: NormalizedOutputOptions) {
+  return isString(schemas) ? schemas : schemas?.path;
+}
+
+/** Without a client target, name the manifest relative to the schemas output. */
 export function getTargetFileInfo(
   builder: Pick<WriteSpecBuilder, 'info'>,
   output: NormalizedOutputOptions,
 ) {
-  return getFileInfo(output.target, {
+  return getFileInfo(output.target || getSchemasPath(output), {
     backupFilename: conventionName(
       // oxlint-disable-next-line typescript/no-unnecessary-condition
       builder.info.title ?? 'filename',
@@ -534,13 +552,21 @@ export function getSchemasImportPathFrom(
   );
   if (contentMapperImportPath) return contentMapperImportPath;
 
-  const schemasDir = output.schemas
-    ? isString(output.schemas)
-      ? output.schemas
-      : output.schemas.path
-    : undefined;
+  const customImportPath = getSchemasImportPath(output.schemas);
+  if (customImportPath) return customImportPath;
+
+  const schemasPath = getSchemasPath(output);
+  if (
+    !output.target &&
+    output.indexFiles &&
+    schemasPath &&
+    path.relative(schemasPath, path.dirname(filePath)) === '' &&
+    (isString(output.schemas) || output.schemas?.mode !== 'single')
+  ) {
+    return `./index${getImportExtension('.ts', output.tsconfig)}`;
+  }
   const schemasTarget =
-    schemasDir ??
+    schemasPath ??
     (output.mode === OutputMode.SINGLE
       ? path.join(dirname, filename + extension)
       : path.join(
@@ -549,10 +575,7 @@ export function getSchemasImportPathFrom(
             '.schemas' +
             getImportExtension(output.schemaFileExtension, output.tsconfig),
         ));
-  return (
-    getSchemasImportPath(output.schemas) ??
-    resolveMockSchemasPath(filePath, schemasTarget)
-  );
+  return resolveMockSchemasPath(filePath, schemasTarget);
 }
 
 /**

@@ -26,8 +26,15 @@ it.each([
     exclude: ['text/markdown'],
     expected: 'Pet | PetPreview',
   },
+  {
+    variant: 'without a client target',
+    schemasOnly: true,
+    plainText: false,
+    exclude: ['text/markdown'],
+    expected: 'Pet | PetPreview',
+  },
 ])('generates a response lookup $variant', async (scenario) => {
-  const { plainText, exclude, expected } = scenario;
+  const { plainText, exclude, expected, schemasOnly } = scenario;
   const workspace = await mkdtemp(path.join(tmpdir(), 'orval-manifest-'));
   try {
     const petResponse = {
@@ -50,6 +57,17 @@ it.each([
             info: { title: 'Petstore', version: '1.0.0' },
             paths: {
               '/pet': {
+                post: {
+                  operationId: 'createPet',
+                  requestBody: {
+                    content: {
+                      'application/json': {
+                        schema: { type: 'string', format: 'pet-input' },
+                      },
+                    },
+                  },
+                  responses: { 204: { description: 'Created' } },
+                },
                 get: {
                   operationId: 'getPet',
                   responses: {
@@ -108,7 +126,7 @@ it.each([
         },
         output: {
           client: 'fetch',
-          target: './endpoints.ts',
+          target: schemasOnly ? undefined : './endpoints.ts',
           schemas: './models',
           operationManifest: {
             path: './metadata/operations.ts',
@@ -118,9 +136,16 @@ it.each([
             contentType: { exclude },
             fetch: { includeHttpResponseReturnType: false },
             formatType: {
+              'pet-input': {
+                type: 'PetInput',
+                import: { name: 'PetInput', importPath: 'pet-types' },
+              },
               'pet-error': {
                 type: 'PetError',
-                import: { name: 'PetError', importPath: './errors.js' },
+                import: {
+                  name: 'PetError',
+                  importPath: schemasOnly ? '../errors.js' : './errors.js',
+                },
               },
               'pet-conflict': {
                 type: 'PetConflict',
@@ -134,6 +159,12 @@ it.each([
       { throwOnError: true, logLevel: 'error' },
     );
 
+    if (schemasOnly) {
+      expect((await readdir(workspace)).toSorted()).toEqual([
+        'metadata',
+        'models',
+      ]);
+    }
     expect(
       await readFile(path.join(workspace, 'metadata/operations.ts'), 'utf8'),
     ).toContain("from '../errors.js'");
@@ -142,17 +173,19 @@ it.each([
       typeCheck(
         {
           'errors.ts': `export type PetError = 'PET_NOT_FOUND';`,
-          'pet-types.d.ts': `declare module 'pet-types' { export type PetConflict = 'PET_CONFLICT'; }`,
+          'pet-types.d.ts': `declare module 'pet-types' { export type PetConflict = 'PET_CONFLICT'; export type PetInput = 'NEW_PET'; }`,
           'assertions.ts': `
-            import type { OperationTypes } from './metadata/operations';
+            import { operations, type OperationTypes } from './metadata/operations';
             import type { Pet, PetPreview } from './models';
             import type { PetError } from './errors.js';
             import type { PetConflict } from 'pet-types';
 
+            export const method: 'GET' = operations.getPet.method;
             type Responses = OperationTypes['getPet']['responsesByStatus'];
             type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends
               (<T>() => T extends B ? 1 : 2) ? true : false;
             type Check<T extends true> = T;
+            export type Body = Check<Equal<OperationTypes['createPet']['body'], 'NEW_PET'>>;
             export type Keys = Check<Equal<keyof Responses, 200 | 201 | 203 | 204 | 404 | 409 | '4XX' | 'default'>>;
             export type Success = Check<Equal<Responses[200], ${expected}>>;
             export type NoSchema = Check<Equal<Responses[201], unknown>>;
