@@ -493,7 +493,13 @@ export function getMockObject({
   }
 
   if (itemAdditionalProperties) {
-    if (itemAdditionalProperties === true) {
+    // `additionalProperties: true` keeps its empty mock unless the key count
+    // is bounded; then its entries are generated like those of `{}`.
+    if (
+      itemAdditionalProperties === true &&
+      schemaItem.minProperties === undefined &&
+      schemaItem.maxProperties === undefined
+    ) {
       const { value: finalValue, nullWrapped } = wrapRootNullableObjectValue(
         `{}`,
         schemaItem,
@@ -508,7 +514,8 @@ export function getMockObject({
         name: schemaItem.name,
       };
     }
-    const additionalProperties = itemAdditionalProperties;
+    const additionalProperties =
+      itemAdditionalProperties === true ? {} : itemAdditionalProperties;
     if (
       !isInlineSchema(additionalProperties) &&
       existingReferencedProperties.includes(

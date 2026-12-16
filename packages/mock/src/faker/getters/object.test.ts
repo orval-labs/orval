@@ -118,6 +118,29 @@ describe('getMockObject', () => {
     });
   });
 
+  it('generates a bounded key count for additionalProperties: true', () => {
+    expect(
+      getObjectMock({
+        name: 'Labels',
+        type: 'object',
+        additionalProperties: true,
+        minProperties: 2,
+      }).value,
+    ).toBe(
+      `{...Object.fromEntries(Array.from({ length: faker.number.int({min: 2, max: 2}) }, (_, i) => [\`\${faker.string.alphanumeric(5)}\${i}\`, {}]))}`,
+    );
+  });
+
+  it('keeps an empty mock for unbounded additionalProperties: true', () => {
+    expect(
+      getObjectMock({
+        name: 'Labels',
+        type: 'object',
+        additionalProperties: true,
+      }).value,
+    ).toBe('{}');
+  });
+
   it('keeps the existing mock for a required-only anyOf', () => {
     const item = {
       name: 'Filter',
