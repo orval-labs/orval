@@ -437,6 +437,53 @@ describe('enums and literals', () => {
     );
   });
 
+  // A default that differs from the const is a value the literal rejects, so
+  // the generated default would not compile.
+  it.each([
+    { type: 'number', const: 5, default: 7 },
+    { type: 'integer', const: 0, default: 1 },
+    { type: 'boolean', const: true, default: false },
+  ] as const)('drops a default that differs from the const in %j', (schema) => {
+    const expected = `S.Literal(${schema.const})`;
+    expect(gen(schema)).toEqual({ effect: expected, consts: '' });
+    expect(genV4(schema)).toEqual({ effect: expected, consts: '' });
+  });
+
+  it('leaves a property optional when it drops the default of its const', () => {
+    const schema = {
+      type: 'object',
+      properties: { a: { type: 'number', const: 5, default: 7 } },
+    } satisfies OpenApiSchemaObject;
+    const expected = 'S.Struct({\n  "a": S.optional(S.Literal(5))\n})';
+    expect(gen(schema)).toEqual({ effect: expected, consts: '' });
+    expect(genV4(schema)).toEqual({ effect: expected, consts: '' });
+    expect(gen({ ...schema, required: ['a'] }).effect).toBe(
+      'S.Struct({\n  "a": S.Literal(5)\n})',
+    );
+  });
+
+  it('keeps a default that matches the const', () => {
+    const { effect, consts } = genV4({
+      type: 'object',
+      properties: { a: { type: 'number', const: 5, default: 5 } },
+    });
+    expect(effect).toContain(
+      '"a": S.Literal(5).pipe(S.withDecodingDefaultType(Effect.succeed(testADefault)))',
+    );
+    expect(consts).toContain('export const testADefault = 5;');
+  });
+
+  it('keeps a null default on a nullable const', () => {
+    const { effect, consts } = genV4({
+      type: 'object',
+      properties: { a: { type: ['number', 'null'], const: 5, default: null } },
+    });
+    expect(effect).toContain(
+      '"a": S.NullOr(S.Literal(5)).pipe(S.withDecodingDefaultType(Effect.succeed(testADefault)))',
+    );
+    expect(consts).toContain('export const testADefault = null;');
+  });
+
   it('skips length and pattern checks on a string const', () => {
     const { effect, consts } = gen({
       type: 'string',
