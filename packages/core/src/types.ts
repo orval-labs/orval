@@ -580,7 +580,8 @@ export interface OutputOptions {
   /**
    * Write a manifest of every operation: method, path, params, serialization,
    * mock factory and request/response types. `true` writes it to
-   * `<target>.operations<ext>`.
+   * `<target>.operations<ext>`. Omit `target` and set `schemas` to write
+   * the manifest and models without a client.
    */
   operationManifest?: boolean | OperationManifestOptions;
   /**
@@ -608,7 +609,7 @@ export interface ContentMapperOptions {
 }
 
 export interface OperationManifestOptions {
-  /** File to write. Defaults to `<target>.operations<ext>` next to the target. */
+  /** File to write. Defaults to `<target>.operations<ext>`, using the schemas path when there is no target. */
   path?: string;
   /** Emit the `OperationTypes` type map. Defaults to `true`. */
   types?: boolean;
