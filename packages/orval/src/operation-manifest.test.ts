@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -27,7 +27,7 @@ it.each([
     expected: 'Pet | PetPreview',
   },
   {
-    variant: 'without a client target',
+    variant: 'without a client target under NodeNext ESM',
     schemasOnly: true,
     plainText: false,
     exclude: ['text/markdown'],
@@ -35,6 +35,10 @@ it.each([
   },
 ])('generates a response lookup $variant', async (scenario) => {
   const { plainText, exclude, expected, schemasOnly } = scenario;
+  const compilerOptions = {
+    module: schemasOnly ? 'nodenext' : 'esnext',
+    moduleResolution: schemasOnly ? 'nodenext' : 'bundler',
+  } as const;
   const workspace = await mkdtemp(path.join(tmpdir(), 'orval-manifest-'));
   try {
     const petResponse = {
@@ -128,6 +132,7 @@ it.each([
           client: 'fetch',
           target: schemasOnly ? undefined : './endpoints.ts',
           schemas: './models',
+          tsconfig: { compilerOptions },
           operationManifest: {
             path: './metadata/operations.ts',
             responsesByStatus: true,
@@ -164,6 +169,10 @@ it.each([
         'metadata',
         'models',
       ]);
+      await writeFile(
+        path.join(workspace, 'package.json'),
+        '{"type":"module"}',
+      );
     }
     expect(
       await readFile(path.join(workspace, 'metadata/operations.ts'), 'utf8'),
@@ -175,8 +184,8 @@ it.each([
           'errors.ts': `export type PetError = 'PET_NOT_FOUND';`,
           'pet-types.d.ts': `declare module 'pet-types' { export type PetConflict = 'PET_CONFLICT'; export type PetInput = 'NEW_PET'; }`,
           'assertions.ts': `
-            import { operations, type OperationTypes } from './metadata/operations';
-            import type { Pet, PetPreview } from './models';
+            import { operations, type OperationTypes } from './metadata/operations.js';
+            import type { Pet, PetPreview } from './models/index.js';
             import type { PetError } from './errors.js';
             import type { PetConflict } from 'pet-types';
 
@@ -201,8 +210,7 @@ it.each([
           cwd: workspace,
           compilerOptions: {
             strict: true,
-            module: 'ESNext',
-            moduleResolution: 'Bundler',
+            ...compilerOptions,
             target: 'ES2022',
           },
         },

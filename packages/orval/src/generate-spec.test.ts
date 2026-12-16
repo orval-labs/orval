@@ -2531,16 +2531,29 @@ describe('generateSpec - schemas without target', () => {
 
   it('writes the manifest in the schemas directory when there is no target', async () => {
     const { rootEntries, model } = await generateModel({
-      schemas: './model',
+      schemas: './model/api.v1',
       operationManifest: true,
     });
 
     expect(rootEntries).toEqual(['model']);
-    const manifest = model['taggedOperations.operations.ts'];
+    const manifest = model['api.v1/taggedOperations.operations.ts'];
+    expect(manifest).toContain("from './index'");
     expect(manifest).toContain('"operationName": "createPet"');
     expect(manifest).toContain('query: CreatePetParams;');
     expect(manifest).toContain('body: NewPet;');
     expect(manifest).toContain('response: Store;');
+  });
+
+  it('names the manifest after a single schemas file without its extension', async () => {
+    const { model } = await generateModel({
+      schemas: { path: './model/pets.types.mts', mode: 'single' },
+      operationManifest: true,
+      tsconfig: { compilerOptions: { module: 'NodeNext' } },
+    });
+
+    expect(model['pets.types.operations.ts']).toContain(
+      "from './pets.types.mjs'",
+    );
   });
 
   it('assigns zod schemas to the tags whose operations use them', async () => {

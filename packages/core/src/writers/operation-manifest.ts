@@ -16,6 +16,7 @@ import {
   toColonRoutePath,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
+import { getModelsImportPath } from '../schema-graph/model-type-checks';
 import {
   type ContextSpec,
   type GeneratorImport,
@@ -41,6 +42,8 @@ import {
   isString,
   logger,
   pascal,
+  SOURCE_FILE_EXTENSIONS,
+  stripFileExtension,
   upath,
 } from '../utils';
 import { writeGeneratedFile } from './file';
@@ -522,14 +525,23 @@ export function getTargetFileInfo(
   builder: Pick<WriteSpecBuilder, 'info'>,
   output: NormalizedOutputOptions,
 ) {
-  return getFileInfo(output.target || getSchemasPath(output), {
-    backupFilename: conventionName(
-      // oxlint-disable-next-line typescript/no-unnecessary-condition
-      builder.info.title ?? 'filename',
-      output.namingConvention,
-    ),
-    extension: output.fileExtension,
-  });
+  const backupFilename = conventionName(
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    builder.info.title ?? 'filename',
+    output.namingConvention,
+  );
+  const extension = output.fileExtension;
+  const schemasPath = getSchemasPath(output);
+  if (!output.target && schemasPath) {
+    // A schemas directory may contain dots. Only a source extension names a file.
+    const stem = SOURCE_FILE_EXTENSIONS.has(
+      path.extname(schemasPath).toLowerCase(),
+    )
+      ? stripFileExtension(schemasPath, extension)
+      : path.join(schemasPath, backupFilename);
+    return getFileInfo(stem + extension, { extension });
+  }
+  return getFileInfo(output.target, { backupFilename, extension });
 }
 
 /**
@@ -560,10 +572,14 @@ export function getSchemasImportPathFrom(
     !output.target &&
     output.indexFiles &&
     schemasPath &&
-    path.relative(schemasPath, path.dirname(filePath)) === '' &&
     (isString(output.schemas) || output.schemas?.mode !== 'single')
   ) {
-    return `./index${getImportExtension('.ts', output.tsconfig)}`;
+    const modelsPath = getModelsImportPath(
+      filePath,
+      schemasPath,
+      output.tsconfig,
+    );
+    return modelsPath === './' ? './index' : modelsPath;
   }
   const schemasTarget =
     schemasPath ??
