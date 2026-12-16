@@ -1994,6 +1994,26 @@ void init;
     ).toEqual([]);
   });
 
+  it('keeps the custom options of an inferred mutator whose url has a default', async () => {
+    const { files } = await generateClient(false, { hasSecondArg: true });
+    files['/proj/src/custom-fetch.ts'] = `
+export const customFetch = async <T>(url: string = '', options?: RequestInit & { token?: string }): Promise<{ data: T }> => ({ data: await (await fetch(url, options)).json() as T });
+`;
+    files['/proj/src/consumer.ts'] = `
+import { listPets } from './api/endpoints';
+const request = listPets({ id: 1, name: 'Pet' }, { token: 'secret' });
+void request;
+`;
+
+    expect(
+      typeCheckFiles(files, [
+        'lib.es2022.d.ts',
+        'lib.dom.d.ts',
+        'lib.dom.iterable.d.ts',
+      ]),
+    ).toEqual([]);
+  });
+
   it('accepts a one-argument inferred mutator and uses RequestInit for options', async () => {
     const { files } = await generateClient(false, { hasSecondArg: false });
     files['/proj/src/custom-fetch.ts'] = `
