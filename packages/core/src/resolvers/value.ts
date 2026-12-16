@@ -8,6 +8,7 @@ import {
   isComponentRef,
 } from '../getters/ref';
 import { isBinaryScalarSchema } from '../getters/scalar';
+import { reachesDirection } from '../schema-graph/ref-policy';
 import type {
   ContextSpec,
   GeneratorImport,
@@ -18,7 +19,12 @@ import type {
   SchemaType,
 } from '../types';
 import { isDynamicReference, isInlineSchema } from '../utils';
-import { extractBoundAliasInfo, resolveDynamicRef, resolveRef } from './ref';
+import {
+  COMPONENT_SCHEMAS_PREFIX,
+  extractBoundAliasInfo,
+  resolveDynamicRef,
+  resolveRef,
+} from './ref';
 
 interface ResolveValueOptions {
   schema: OpenApiSchemaObject | OpenApiReferenceObject;
@@ -379,7 +385,15 @@ export function resolveValue({
       };
     }
 
-    if (!effectiveContext.parents?.includes(refName)) {
+    // For a named object we only need the read-only flag, not its rendered
+    // type. The per-spec index can rule it out; a reachable flag still
+    // needs getScalar to tell whether it affects the generated model.
+    if (
+      !effectiveContext.parents?.includes(refName) &&
+      (schemaObject.type !== 'object' ||
+        !refValue.startsWith(COMPONENT_SCHEMAS_PREFIX) ||
+        reachesDirection(refValue, effectiveContext, 'readOnly'))
+    ) {
       const scalar = getScalar({
         item: schemaObject,
         name: refName,
