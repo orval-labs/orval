@@ -493,12 +493,12 @@ export function getMockObject({
   }
 
   if (itemAdditionalProperties) {
-    // `additionalProperties: true` keeps its empty mock unless the key count
-    // is bounded; then its entries are generated like those of `{}`.
+    // `additionalProperties: true` keeps its empty mock, which already meets a
+    // `maxProperties`, unless `minProperties` requires entries; then they are
+    // generated like those of `{}`.
     if (
       itemAdditionalProperties === true &&
-      schemaItem.minProperties === undefined &&
-      schemaItem.maxProperties === undefined
+      schemaItem.minProperties === undefined
     ) {
       const { value: finalValue, nullWrapped } = wrapRootNullableObjectValue(
         `{}`,

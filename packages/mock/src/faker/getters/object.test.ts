@@ -131,15 +131,19 @@ describe('getMockObject', () => {
     );
   });
 
-  it('keeps an empty mock for unbounded additionalProperties: true', () => {
-    expect(
-      getObjectMock({
-        name: 'Labels',
-        type: 'object',
-        additionalProperties: true,
-      }).value,
-    ).toBe('{}');
-  });
+  it.each([[{}], [{ maxProperties: 1 }]])(
+    'keeps an empty mock for additionalProperties: true with %o',
+    (bounds) => {
+      expect(
+        getObjectMock({
+          name: 'Labels',
+          type: 'object',
+          additionalProperties: true,
+          ...bounds,
+        }).value,
+      ).toBe('{}');
+    },
+  );
 
   it('keeps the existing mock for a required-only anyOf', () => {
     const item = {
