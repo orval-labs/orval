@@ -658,11 +658,16 @@ export function getMockScalar({
       const arrLengthArg =
         arrParts.length > 0 ? `{${arrParts.join(', ')}}` : '';
 
-      // `uniqueArray` drops repeated values; a plain `map` can repeat
-      // primitives such as small integers or booleans.
+      // A plain `map` can repeat primitives such as small integers or
+      // booleans. Collect distinct values with a bounded number of attempts:
+      // `faker.helpers.uniqueArray` has no attempt limit before Faker 8.1, so
+      // it never returns when fewer distinct values exist than requested.
       if (item.uniqueItems === true) {
         return {
-          value: `faker.helpers.uniqueArray(() => (${mapValue}), faker.number.int(${arrLengthArg}))`,
+          value:
+            `(<T,>(length: number, next: () => T) => { const values = new Set<T>(); ` +
+            `for (let attempt = 0; values.size < length && attempt < length * 10; attempt++) { values.add(next()); } ` +
+            `return Array.from(values); })(faker.number.int(${arrLengthArg}), () => (${mapValue}))`,
           imports: resolvedImports,
           name: item.name,
         };

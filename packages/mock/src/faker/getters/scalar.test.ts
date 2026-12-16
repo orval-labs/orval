@@ -864,7 +864,7 @@ describe('getMockScalar (undefined filtering)', () => {
     });
 
     expect(result.value).toBe(
-      'faker.helpers.uniqueArray(() => (faker.number.int({min: 1, max: 4})), faker.number.int({min: 3, max: 3}))',
+      '(<T,>(length: number, next: () => T) => { const values = new Set<T>(); for (let attempt = 0; values.size < length && attempt < length * 10; attempt++) { values.add(next()); } return Array.from(values); })(faker.number.int({min: 3, max: 3}), () => (faker.number.int({min: 1, max: 4})))',
     );
   });
 
