@@ -1130,6 +1130,67 @@ describe('getMockScalar (exclusiveMinimum/exclusiveMaximum handling)', () => {
 
       expect(result.value).toBe('faker.number.int({min: 10, max: 10})');
     });
+
+    // faker rounds `int` bounds inward and throws when no integer is left, so
+    // a global bound is checked against the integers the schema allows.
+    it.each([
+      [
+        { minimum: 10.2, exclusiveMinimum: 5 },
+        { numberMax: 10.5 },
+        'faker.number.int({min: 11})',
+      ],
+      [
+        { maximum: 10.8, exclusiveMaximum: 15 },
+        { numberMin: 10.5 },
+        'faker.number.int({max: 10})',
+      ],
+    ] as const)(
+      'should drop a global bound that leaves no integer in %j',
+      (bounds, mockOptions, expected) => {
+        const result = getScalar({
+          ...baseArg,
+          mockOptions,
+          item: { type: 'integer', ...bounds, name: 'test-item' },
+        });
+
+        expect(result.value).toBe(expected);
+      },
+    );
+
+    it('should keep a global bound inside a fractional range of a number', () => {
+      const result = getScalar({
+        ...baseArg,
+        mockOptions: { numberMax: 10.5 },
+        item: {
+          type: 'number',
+          minimum: 10.2,
+          exclusiveMinimum: 5,
+          name: 'test-item',
+        },
+      });
+
+      expect(result.value).toBe('faker.number.float({min: 10.2, max: 10.5})');
+    });
+
+    // `faker.number.bigInt` passes its bounds to `BigInt()`, which throws on a
+    // fraction.
+    it('should round fractional inclusive bounds of a bigint inward', () => {
+      const result = getScalar({
+        ...baseArg,
+        context: scalarContext({ useBigInt: true }),
+        item: {
+          type: 'integer',
+          format: 'int64',
+          minimum: 10.2,
+          exclusiveMinimum: 5,
+          maximum: 20.8,
+          exclusiveMaximum: 25,
+          name: 'test-item',
+        },
+      });
+
+      expect(result.value).toBe('faker.number.bigInt({min: 11, max: 20})');
+    });
   });
 });
 

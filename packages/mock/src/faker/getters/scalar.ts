@@ -390,13 +390,38 @@ export function getMockScalar({
           ? numberMax
           : undefined);
       // faker's bounds are inclusive, so an integer starts at the first value
-      // past an exclusive bound.
+      // past an exclusive bound, and at the first whole value inside an
+      // inclusive one: `bigInt` hands its bounds to `BigInt()`, which throws on
+      // a fraction. The global bounds are checked against these integers, as
+      // `int` throws when rounding leaves none (`{min: 10.2, max: 10.5}`).
+      const specIntMin =
+        specMin === undefined
+          ? undefined
+          : isMinExclusive
+            ? Math.floor(specMin) + 1
+            : Math.ceil(specMin);
+      const specIntMax =
+        specMax === undefined
+          ? undefined
+          : isMaxExclusive
+            ? Math.ceil(specMax) - 1
+            : Math.floor(specMax);
+      const globalIntMin =
+        numberMin === undefined ? undefined : Math.ceil(numberMin);
+      const globalIntMax =
+        numberMax === undefined ? undefined : Math.floor(numberMax);
       const intMin =
-        isMinExclusive && numMin !== undefined
-          ? Math.floor(numMin) + 1
-          : numMin;
+        specIntMin ??
+        (globalIntMin !== undefined &&
+        (specIntMax === undefined || globalIntMin <= specIntMax)
+          ? globalIntMin
+          : undefined);
       const intMax =
-        isMaxExclusive && numMax !== undefined ? Math.ceil(numMax) - 1 : numMax;
+        specIntMax ??
+        (globalIntMax !== undefined &&
+        (specIntMin === undefined || globalIntMax >= specIntMin)
+          ? globalIntMax
+          : undefined);
       // faker fills a missing bound with its own default (`min: 0`, and
       // `max: 1` for floats) and throws when the spec's only bound is on the
       // wrong side of it, so derive the missing side from the given one.
