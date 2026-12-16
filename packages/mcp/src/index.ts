@@ -15,6 +15,7 @@ import {
   getContentMapperSchemasImportPath,
   getImportExtension,
   getFullRoute,
+  getOrvalGeneratedTypes,
   getParamsInPath,
   GetterPropType,
   isObject,
@@ -834,6 +835,9 @@ const generateHttpClientFiles = async (
     header,
     importImplementation,
     mutatorImports,
+    ...(clientImplementation.includes('NonReadonly<')
+      ? [getOrvalGeneratedTypes(output.override.useReadonlyArrays)]
+      : []),
     fetchHeader,
     typeof rawFetchHeader === 'string'
       ? clientImplementation

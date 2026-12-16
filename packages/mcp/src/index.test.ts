@@ -120,6 +120,53 @@ describe('MCP SDK v2 output', () => {
     );
   });
 
+  it('declares NonReadonly in http-client.ts when a body uses it', async () => {
+    const petContext = createTestContextSpec({
+      spec: {
+        paths: {
+          '/pets': {
+            post: { responses: { '201': { description: 'created' } } },
+          },
+        },
+      },
+      output: { target: '/project/src/handlers.ts' },
+    });
+    const createPet = createTestGeneratorVerbOptions({
+      verb: 'post',
+      operationName: 'createPet',
+      typeName: 'createPet',
+      route: '/pets',
+      pathRoute: '/pets',
+      body: {
+        definition: 'NonReadonly<Pet>',
+        implementation: 'pet',
+        imports: [{ name: 'Pet' }],
+        isOptional: false,
+      },
+      props: [
+        {
+          name: 'pet',
+          definition: 'pet: NonReadonly<Pet>',
+          implementation: 'pet: NonReadonly<Pet>',
+          default: undefined,
+          required: true,
+          type: GetterPropType.BODY,
+        },
+      ],
+    });
+    const files = await generateExtraFiles(
+      { createPet },
+      petContext.output,
+      petContext,
+    );
+    const httpClient = files.find((file) =>
+      file.path.endsWith('http-client.ts'),
+    );
+
+    expect(httpClient?.content).toContain('pet: NonReadonly<Pet>');
+    expect(httpClient?.content).toContain('type NonReadonly<T> =');
+  });
+
   it('types the custom handler context as ServerContext', () => {
     const handlerContext = createTestContextSpec({
       spec,
