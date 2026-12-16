@@ -292,6 +292,9 @@ export interface ZodValidationSchemaDefinition {
 
 const minAndMaxTypes = new Set(['number', 'integer', 'string', 'array']);
 
+const INT32_MIN = -2_147_483_648;
+const INT32_MAX = 2_147_483_647;
+
 /**
  * Whether a schema's default has to be emitted inline rather than hoisted into
  * a named const.
@@ -1538,8 +1541,37 @@ export const generateZodValidationSchemaDefinition = (
     type !== 'never' &&
     Array.isArray(schema.type) &&
     schema.type.includes('null');
+  // Strict mode promises the schema checks what the spec says, so `int32` also
+  // gets its range there. The default mode keeps checking an integer only. The
+  // range is added to an integer validator only, never to the union or
+  // intersection a composition renders as, which has no `.min()`.
+  const isInt32 =
+    isUnsupportedError(context) &&
+    type === 'integer' &&
+    schema.format === 'int32';
+  // An exclusive bound inside the range already limits that side.
+  const exclusiveMinWithin =
+    'exclusiveMinimum' in schema &&
+    typeof schema.exclusiveMinimum === 'number' &&
+    schema.exclusiveMinimum >= INT32_MIN;
+  const exclusiveMaxWithin =
+    'exclusiveMaximum' in schema &&
+    typeof schema.exclusiveMaximum === 'number' &&
+    schema.exclusiveMaximum <= INT32_MAX;
+  // A declared bound is kept as the spec states it. A side with none, or one
+  // outside the range, also gets the format's own limit, written inline.
   const min = schema.minimum ?? schema.minLength ?? schema.minItems;
   const max = schema.maximum ?? schema.maxLength ?? schema.maxItems;
+  // Written inline: the range comes from the format, not the spec, so no
+  // `Min`/`Max` const is exported for it.
+  const inlineInt32Min =
+    isInt32 &&
+    (min === undefined || (typeof min === 'number' && min < INT32_MIN)) &&
+    !exclusiveMinWithin;
+  const inlineInt32Max =
+    isInt32 &&
+    (max === undefined || (typeof max === 'number' && max > INT32_MAX)) &&
+    !exclusiveMaxWithin;
 
   // `exclusiveMinimum`/`exclusiveMaximum` are the bound itself, not a boolean
   // flag on `minimum`/`maximum`: `resolveSpec` rewrites the OpenAPI 3.0
@@ -1567,6 +1599,36 @@ export const generateZodValidationSchemaDefinition = (
       !Array.isArray(schema.const)
     ) {
       reportUnsupported(context, '`const` on a tuple is not validated.', path);
+    }
+  }
+
+  // A fixed value renders as a literal without the range, so one outside it
+  // is reported rather than accepted. A `type` array is checked here, not in
+  // its members, and not when it lists `number`, which takes the value.
+  const typeList: unknown[] =
+    isObject(type) && 'multiType' in type ? type.multiType : [type];
+  if (
+    isUnsupportedError(context) &&
+    schema.format === 'int32' &&
+    !rules?.formatChecked &&
+    typeList.includes('integer') &&
+    !typeList.includes('number')
+  ) {
+    const fixed: unknown[] = [
+      ...(Array.isArray(schema.enum) ? (schema.enum as unknown[]) : []),
+      ...(schema.const === undefined ? [] : [schema.const]),
+    ];
+    for (const value of fixed) {
+      if (
+        typeof value === 'number' &&
+        (value < INT32_MIN || value > INT32_MAX)
+      ) {
+        reportUnsupported(
+          context,
+          `\`${schema.const === value ? 'const' : 'enum'}\` value ${String(value)} is outside the int32 range.`,
+          path,
+        );
+      }
     }
   }
 
@@ -2792,6 +2854,12 @@ export const generateZodValidationSchemaDefinition = (
     hasNonArrayEnum ||
     functions.some(([fn]) => fn === 'literal' || fn === 'codec');
 
+  // An integer that also declares `properties` or `additionalProperties`
+  // renders as an object or record, which has no numeric bounds.
+  const hasNumberBase = functions.some(
+    ([fn]) => fn === 'int' || fn === 'number',
+  );
+
   if (!hasFixedValue && isString(type) && minAndMaxTypes.has(type)) {
     // Handle minimum constraints: exclusiveMinimum (>.gt()) and minimum (.min()).
     // In OpenAPI 3.1 both can be set and both apply; `resolveSpec` turns the
@@ -2817,6 +2885,9 @@ export const generateZodValidationSchemaDefinition = (
       consts.push(`export const ${name}Min${constsCounterValue} = ${safeMin};`);
       functions.push(['min', `${name}Min${constsCounterValue}`]);
     }
+    if (inlineInt32Min && hasNumberBase) {
+      functions.push(['min', `${INT32_MIN}`]);
+    }
 
     // Handle maximum constraints: exclusiveMaximum (<.lt()) and maximum (.max())
     // oxlint-disable-next-line typescript/no-unnecessary-condition
@@ -2835,6 +2906,9 @@ export const generateZodValidationSchemaDefinition = (
       const safeMax = assertSafeNumericConstraint(max, 'maximum');
       consts.push(`export const ${name}Max${constsCounterValue} = ${safeMax};`);
       functions.push(['max', `${name}Max${constsCounterValue}`]);
+    }
+    if (inlineInt32Max && hasNumberBase) {
+      functions.push(['max', `${INT32_MAX}`]);
     }
 
     if (multipleOf !== undefined) {
@@ -3081,7 +3155,15 @@ const mergeAllOfObjectParts = (
     ) {
       return null;
     }
-    Object.assign(properties, partProperties);
+    for (const [key, definition] of Object.entries(partProperties)) {
+      const earlier = Object.hasOwn(properties, key)
+        ? properties[key]
+        : undefined;
+      properties[key] =
+        earlier === undefined
+          ? definition
+          : mergedDefinition(earlier, definition);
+    }
 
     // Only `additionalProperties` on an object with properties renders open.
     if (!hasPartProperties) continue;
@@ -3093,7 +3175,9 @@ const mergeAllOfObjectParts = (
     }
     const catchallFunction = functions.find(([fn]) => fn === 'catchall');
     if (catchallFunction) {
-      catchall = catchallFunction[1] as ZodValidationSchemaDefinition;
+      const next = catchallFunction[1] as ZodValidationSchemaDefinition;
+      catchall =
+        catchall === undefined ? next : mergedDefinition(catchall, next);
     }
   }
 
@@ -3107,6 +3191,7 @@ const CONST_DECLARATION = /^export const (\w+) = ([\s\S]*);$/;
 
 // A definition without its generated names: each reference to a constant it
 // declares is replaced by the constant's value, so equal schemas compare equal.
+// A refinement is user data and is kept as it is.
 const withoutConstNames = (
   value: unknown,
   names: ReadonlyMap<string, string> = new Map(),
@@ -3116,8 +3201,10 @@ const withoutConstNames = (
     return value.map((item) => withoutConstNames(item, names));
   }
   if (!isObject(value)) return value;
+  // Only a definition has a constant list; a property may be named `consts`.
+  const isDefinition = Array.isArray(value.functions);
   const scope = new Map(names);
-  if (Array.isArray(value.consts)) {
+  if (isDefinition && Array.isArray(value.consts)) {
     for (const declaration of value.consts as unknown[]) {
       const match =
         typeof declaration === 'string'
@@ -3128,20 +3215,23 @@ const withoutConstNames = (
   }
   return Object.fromEntries(
     Object.entries(value)
-      .filter(([key]) => key !== 'consts')
+      .filter(([key]) => !isDefinition || key !== 'consts')
       .map(([key, item]) => [
         key,
-        withoutConstNames(
-          key === 'functions' && Array.isArray(item)
-            ? (item as unknown[]).filter(
+        key === 'functions' && Array.isArray(item)
+          ? (item as unknown[])
+              .filter(
                 (entry) =>
                   !Array.isArray(entry) ||
                   typeof entry[0] !== 'string' ||
                   !ANNOTATION_FUNCTIONS.has(entry[0]),
               )
-            : item,
-          scope,
-        ),
+              .map((entry: unknown) =>
+                isRefinementEntry(entry)
+                  ? entry
+                  : withoutConstNames(entry, scope),
+              )
+          : withoutConstNames(item, scope),
       ]),
   );
 };
@@ -3240,6 +3330,193 @@ const widensPresence = (
   (hasFunction(later, ['optional', 'nullish']) &&
     !hasFunction(earlier, ['optional', 'nullish']));
 
+const constraints = (
+  definition: ZodValidationSchemaDefinition,
+): ZodValidationSchemaDefinition['functions'] =>
+  definition.functions.filter(
+    ([fn]) => !ANNOTATION_FUNCTIONS.has(fn) && !PRESENCE_FUNCTIONS.has(fn),
+  );
+
+// The inline `int32` range is the format's own limit, written without a
+// constant, so it does not make a definition a different kind of schema.
+const isInt32Bound = ([fn, args]: readonly [string, unknown]): boolean =>
+  (fn === 'min' && args === `${INT32_MIN}`) ||
+  (fn === 'max' && args === `${INT32_MAX}`);
+
+const isBoundEntry = (entry: unknown): boolean =>
+  Array.isArray(entry) &&
+  typeof entry[0] === 'string' &&
+  isInt32Bound(entry as [string, unknown]);
+
+const isAnnotationEntry = (entry: unknown): boolean =>
+  Array.isArray(entry) && ANNOTATION_FUNCTIONS.has(String(entry[0]));
+
+// A refinement holds user data (a predicate, its options and the values it
+// captures), which is compared as it is, never read as a definition.
+const isRefinementEntry = (entry: unknown): boolean =>
+  Array.isArray(entry) && entry[0] === 'refine';
+
+// A value without the inline `int32` range at any depth: array items, tuple
+// members, object properties, record values and unions included.
+const withoutInt32Ranges = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(withoutInt32Ranges);
+  if (!isObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      key === 'functions' && Array.isArray(item)
+        ? item
+            .filter((entry) => !isBoundEntry(entry))
+            .map((entry: unknown) =>
+              isRefinementEntry(entry) || isAnnotationEntry(entry)
+                ? entry
+                : withoutInt32Ranges(entry),
+            )
+        : withoutInt32Ranges(item),
+    ]),
+  );
+};
+
+// Whether the inline `int32` range appears anywhere in a definition.
+const holdsInt32Range = (value: unknown): boolean => {
+  if (Array.isArray(value)) return value.some(holdsInt32Range);
+  if (!isObject(value)) return false;
+  return Object.entries(value).some(([key, item]) =>
+    key === 'functions' && Array.isArray(item)
+      ? item.some(
+          (entry) =>
+            isBoundEntry(entry) ||
+            (!isRefinementEntry(entry) &&
+              !isAnnotationEntry(entry) &&
+              holdsInt32Range(entry)),
+        )
+      : holdsInt32Range(item),
+  );
+};
+
+// Whether every inline `int32` bound of `b` also sits at the same position in
+// `a`. The two are already equal once the bounds are removed, so they are
+// walked side by side: each `functions` list must hold b's bounds, and its
+// other entries, descriptions aside, are matched one by one. Generated
+// constant names and lists differ between members and are skipped.
+const coversInt32Bounds = (a: unknown, b: unknown): boolean => {
+  // Refinements hold no range and already compared equal.
+  if (isRefinementEntry(a) && isRefinementEntry(b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    // An exclusive union rejects a value that matches several branches, so a
+    // bound that narrows one branch can let a value through; the branches have
+    // to match exactly, bounds included (one pass, whatever the nesting).
+    if (
+      a.length === 2 &&
+      b.length === 2 &&
+      a[0] === 'oneOf' &&
+      b[0] === 'oneOf'
+    ) {
+      return renderedForComparison(a[1]) === renderedForComparison(b[1]);
+    }
+    return (
+      a.length === b.length &&
+      a.every((item, index) => coversInt32Bounds(item, b[index]))
+    );
+  }
+  if (!isObject(a) || !isObject(b)) return true;
+  // `consts` is the constant list of a definition; a property of that name is
+  // an ordinary key.
+  const isDefinition = Array.isArray(b.functions);
+  return Object.keys(b)
+    .filter((key) => !isDefinition || key !== 'consts')
+    .every((key) => {
+      const left = a[key];
+      const right = b[key];
+      if (
+        key !== 'functions' ||
+        !Array.isArray(left) ||
+        !Array.isArray(right)
+      ) {
+        return coversInt32Bounds(left, right);
+      }
+      const rest = (list: unknown[]): unknown[] =>
+        list.filter(
+          (entry) => !isBoundEntry(entry) && !isAnnotationEntry(entry),
+        );
+      return (
+        right
+          .filter(isBoundEntry)
+          .every((bound) =>
+            left.some(
+              (entry) =>
+                isBoundEntry(entry) &&
+                JSON.stringify(entry) === JSON.stringify(bound),
+            ),
+          ) && coversInt32Bounds(rest(left), rest(right))
+      );
+    });
+};
+
+// A definition as it compares in an `allOf` merge: the same as on a schema
+// without the format's own range, so int32 and plain integers render alike.
+const comparable = (value: unknown): string =>
+  renderedForComparison(withoutInt32Ranges(value));
+
+// The earlier definition with the descriptions and metadata of the later one at
+// every aligned position, as the last description wins in any other merge. The
+// two are equal once bounds and annotations are dropped, so those entries line
+// up one by one.
+const withLaterAnnotations = (earlier: unknown, later: unknown): unknown => {
+  if (isRefinementEntry(earlier)) return earlier;
+  if (Array.isArray(earlier) && Array.isArray(later)) {
+    return earlier.map((item, index) =>
+      withLaterAnnotations(item, later[index]),
+    );
+  }
+  if (!isObject(earlier) || !isObject(later)) return earlier;
+  const isDefinition = Array.isArray(earlier.functions);
+  return Object.fromEntries(
+    Object.entries(earlier).map(([key, value]) => {
+      const other = later[key];
+      if (
+        key !== 'functions' ||
+        !Array.isArray(value) ||
+        !Array.isArray(other)
+      ) {
+        return [
+          key,
+          isDefinition && key === 'consts'
+            ? value
+            : withLaterAnnotations(value, other),
+        ];
+      }
+      const laterRest = other.filter(
+        (entry) => !isBoundEntry(entry) && !isAnnotationEntry(entry),
+      );
+      let position = 0;
+      const kept = (value as unknown[])
+        .filter((entry) => !isAnnotationEntry(entry))
+        .map((entry): unknown =>
+          isBoundEntry(entry)
+            ? entry
+            : withLaterAnnotations(entry, laterRest[position++]),
+        );
+      return [key, [...kept, ...other.filter(isAnnotationEntry)]];
+    }),
+  );
+};
+
+// The definition a merge keeps for a property or rule two members declare. The
+// later one wins, except that an earlier one equal to it that holds all of the
+// format's range at the same positions keeps it, with the later description.
+// Without the range, which only strict mode adds, the later one always wins.
+const mergedDefinition = (
+  earlier: ZodValidationSchemaDefinition,
+  later: ZodValidationSchemaDefinition,
+): ZodValidationSchemaDefinition =>
+  holdsInt32Range(earlier) &&
+  comparable(earlier) === comparable(later) &&
+  !coversInt32Bounds(later, earlier) &&
+  coversInt32Bounds(earlier, later)
+    ? (withLaterAnnotations(earlier, later) as ZodValidationSchemaDefinition)
+    : later;
+
 // A later literal or enum narrows the property when it allows only values of
 // the earlier one and no null or missing value the earlier one rejects, which
 // is what keeping the last definition does.
@@ -3247,12 +3524,8 @@ const isNarrowing = (
   earlier: ZodValidationSchemaDefinition,
   later: ZodValidationSchemaDefinition,
 ): boolean => {
-  const constraints = (definition: ZodValidationSchemaDefinition) =>
-    definition.functions.filter(
-      ([fn]) => !ANNOTATION_FUNCTIONS.has(fn) && !PRESENCE_FUNCTIONS.has(fn),
-    );
   if (widensPresence(earlier, later)) return false;
-  const before = constraints(earlier);
+  const before = constraints(earlier).filter((entry) => !isInt32Bound(entry));
   const after = literalValuesOf(constraints(later));
   if (!after) return false;
   const allowed = literalValuesOf(before);
@@ -3261,6 +3534,26 @@ const isNarrowing = (
     before.length === 1 &&
     PLAIN_TYPES.has(before[0][0]) &&
     after.every((value) => fitsType(before[0][0], value))
+  );
+};
+
+// An enum or const next to the int32 range has to fit it; a definition with
+// no literals or no range always does.
+const fitsInt32Range = (
+  earlier: ZodValidationSchemaDefinition,
+  later: ZodValidationSchemaDefinition,
+): boolean => {
+  const all = constraints(earlier);
+  if (!all.some((entry) => isInt32Bound(entry))) return true;
+  const values = literalValuesOf(constraints(later));
+  return (
+    !values ||
+    values.every((value) => {
+      const number = Number(value.slice(2));
+      return (
+        !value.startsWith('v:') || (number >= INT32_MIN && number <= INT32_MAX)
+      );
+    })
   );
 };
 
@@ -3276,8 +3569,20 @@ const withSortedKeys = (value: unknown): unknown => {
   );
 };
 
+// A refinement is a function, which JSON drops; its source takes part so
+// definitions that differ only in a predicate do not compare equal. A bigint it
+// captures, which JSON cannot write, is compared by its digits. Each of the
+// three is tagged with its type, so none can match a value of another type.
 const renderedForComparison = (value: unknown): string =>
-  JSON.stringify(withSortedKeys(withoutConstNames(value)));
+  JSON.stringify(
+    withSortedKeys(withoutConstNames(value)),
+    (_key, item: unknown) => {
+      if (typeof item === 'string') return `s:${item}`;
+      if (typeof item === 'function') return `f:${item.toString()}`;
+      if (typeof item === 'bigint') return `b:${item.toString()}`;
+      return item;
+    },
+  );
 
 // The definition without the functions that only describe it or let the key
 // be missing, as an extra-key rule never applies to a missing key. `nullish`
@@ -3306,6 +3611,8 @@ const lossyAllOfMerge = (
     string,
     { rendered: string; definition: ZodValidationSchemaDefinition }
   >();
+  // Every member's definition per property, checked once the merge is known.
+  const declared = new Map<string, ZodValidationSchemaDefinition[]>();
   const shapes: {
     keys: Set<string>;
     args: Record<string, ZodValidationSchemaDefinition>;
@@ -3323,16 +3630,42 @@ const lossyAllOfMerge = (
       catchall: catchall?.[1] as ZodValidationSchemaDefinition | undefined,
     });
     for (const [key, definition] of Object.entries(args)) {
-      const rendered = renderedForComparison(definition);
+      const rendered = comparable(definition);
       const previous = seen.get(key);
       if (
         previous !== undefined &&
         previous.rendered !== rendered &&
-        !isNarrowing(previous.definition, definition)
+        !(
+          isNarrowing(previous.definition, definition) &&
+          fitsInt32Range(previous.definition, definition)
+        )
       ) {
         return `Property \`${key}\` is declared differently by several \`allOf\` members, and merging them keeps only the last one.`;
       }
-      seen.set(key, { rendered, definition });
+      declared.set(key, [...(declared.get(key) ?? []), definition]);
+      // What a later member is compared with is what the merge keeps.
+      seen.set(key, {
+        rendered,
+        definition:
+          previous === undefined
+            ? definition
+            : mergedDefinition(previous.definition, definition),
+      });
+    }
+  }
+  // The merge keeps one definition per property, so every member's range has
+  // to be in it; strict mode refuses a merge that would lose one.
+  for (const [key, definitions] of declared) {
+    const final = seen.get(key)?.definition;
+    if (
+      final !== undefined &&
+      definitions.some(
+        (definition) =>
+          comparable(definition) === comparable(final) &&
+          !coversInt32Bounds(final, definition),
+      )
+    ) {
+      return `Property \`${key}\` has the int32 range in different places in several \`allOf\` members, and merging them keeps only one.`;
     }
   }
   // The merge keeps one rule for extra keys: open if any member is open,
@@ -3354,9 +3687,30 @@ const lossyAllOfMerge = (
         return ['any'];
       }
       const catchall = functions.find(([f]) => f === 'catchall');
-      return catchall ? [renderedForComparison(catchall[1])] : [];
+      return catchall ? [comparable(catchall[1])] : [];
     }),
   );
+  // Rules that are the same apart from the range, with the range in different
+  // places, would lose one of them.
+  let keptRule: ZodValidationSchemaDefinition | undefined;
+  const rules: ZodValidationSchemaDefinition[] = [];
+  for (const { catchall } of shapes) {
+    if (!catchall) continue;
+    rules.push(catchall);
+    keptRule =
+      keptRule === undefined ? catchall : mergedDefinition(keptRule, catchall);
+  }
+  const finalRule = keptRule;
+  if (
+    finalRule !== undefined &&
+    rules.some(
+      (rule) =>
+        comparable(rule) === comparable(finalRule) &&
+        !coversInt32Bounds(finalRule, rule),
+    )
+  ) {
+    return 'Several `allOf` members declare different `additionalProperties`, and merging them keeps only one.';
+  }
   if (extraKeyRules.size > 1) {
     return 'Several `allOf` members declare different `additionalProperties`, and merging them keeps only one.';
   }
@@ -3372,9 +3726,15 @@ const lossyAllOfMerge = (
       for (const [key, definition] of Object.entries(other.args)) {
         if (shape.keys.has(key)) continue;
         const declared = withoutOptional(definition);
+        // The merged object checks the property once, so a range the rule has
+        // but the kept declaration lacks would be dropped for it.
+        const kept = withoutOptional(seen.get(key)?.definition ?? definition);
         if (
-          renderedForComparison(declared) !== renderedForComparison(rule) &&
-          !isNarrowing(rule, declared)
+          (comparable(declared) !== comparable(rule) &&
+            !isNarrowing(rule, declared)) ||
+          !fitsInt32Range(rule, kept) ||
+          (comparable(kept) === comparable(rule) &&
+            !coversInt32Bounds(kept, rule))
         ) {
           return `The \`additionalProperties\` of an \`allOf\` member also applies to \`${key}\`, which another member declares differently, and the merge does not check it.`;
         }

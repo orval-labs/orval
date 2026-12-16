@@ -108,6 +108,8 @@ export type ChildGenerator = (
   isRequired?: boolean,
   // Names the member in the path of what is reported about it.
   segment?: string,
+  // Set on the members of a `type` array, whose parent checks fixed values.
+  typeListMember?: boolean,
 ) => ValibotNode;
 
 export const plainNode = (schema: ValibotSchema): ValibotNode => ({

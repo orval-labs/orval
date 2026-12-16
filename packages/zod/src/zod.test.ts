@@ -11,6 +11,7 @@ import type {
   OpenApiResponsesObject,
   OpenApiSchemaObject,
   OpenApiSchemasObject,
+  SchemaExtension,
 } from '@orval/core';
 import { EnumGeneration, OutputClient, PropertySortOrder } from '@orval/core';
 import { describe, expect, it, vi } from 'vite-plus/test';
@@ -5090,6 +5091,1609 @@ describe('generateZodValidationSchemaDefinition`', () => {
       );
       expect(parsed.zod).toBe('zod.number().optional()');
     });
+    describe('format: int32', () => {
+      const strictContext: ContextSpec = createTestContextSpec({
+        output: {
+          override: { useDates: false, zod: { unsupported: 'error' } },
+        },
+      });
+
+      const render = (
+        schema: OpenApiSchemaObject,
+        isZodV4 = false,
+        variant?: 'mini',
+      ): string =>
+        parseZodValidationSchemaDefinition(
+          generateZodValidationSchemaDefinition(
+            schema,
+            strictContext,
+            'testInt32',
+            false,
+            isZodV4,
+            { required: true },
+          ),
+          strictContext,
+          false,
+          false,
+          isZodV4,
+          undefined,
+          undefined,
+          variant,
+        ).zod;
+
+      it('checks the int32 range', () => {
+        expect(render({ type: 'integer', format: 'int32' })).toBe(
+          'zod.number().int().min(-2147483648).max(2147483647)',
+        );
+        expect(render({ type: 'integer', format: 'int32' }, true)).toBe(
+          'zod.int().min(-2147483648).max(2147483647)',
+        );
+      });
+
+      it('keeps the default mode checking an integer only', () => {
+        const result = generateZodValidationSchemaDefinition(
+          { type: 'integer', format: 'int32' },
+          context,
+          'testInt32',
+          false,
+          false,
+          { required: true },
+        );
+        expect(result.consts).toEqual([]);
+        expect(
+          parseZodValidationSchemaDefinition(
+            result,
+            context,
+            false,
+            false,
+            false,
+          ).zod,
+        ).toBe('zod.number().int()');
+      });
+
+      it('writes the range inline, without bound constants', () => {
+        const { consts } = generateZodValidationSchemaDefinition(
+          { type: 'integer', format: 'int32' },
+          strictContext,
+          'testInt32',
+          false,
+          false,
+          { required: true },
+        );
+        expect(consts).toEqual([]);
+        expect(render({ type: 'integer', format: 'int32' })).toContain(
+          '.min(-2147483648).max(2147483647)',
+        );
+      });
+
+      it('keeps a narrower bound and adds the range to a wider one', () => {
+        const { consts } = generateZodValidationSchemaDefinition(
+          {
+            type: 'integer',
+            format: 'int32',
+            minimum: 1,
+            maximum: 9_999_999_999,
+          },
+          strictContext,
+          'testInt32',
+          false,
+          false,
+          { required: true },
+        );
+        const text = consts.join('');
+        expect(text).toContain('testInt32Min = 1');
+        expect(text).toContain('testInt32Max = 9999999999');
+        expect(
+          render({
+            type: 'integer',
+            format: 'int32',
+            minimum: 1,
+            maximum: 9_999_999_999,
+          }),
+        ).toBe(
+          'zod.number().int().min(testInt32Min).max(testInt32Max).max(2147483647)',
+        );
+      });
+
+      it('leaves the side of an exclusive bound to it', () => {
+        expect(
+          render({ type: 'integer', format: 'int32', exclusiveMinimum: 0 }),
+        ).toBe('zod.number().int().gt(testInt32ExclusiveMin).max(2147483647)');
+      });
+
+      it('still bounds a side whose exclusive bound is out of range', () => {
+        expect(
+          render({
+            type: 'integer',
+            format: 'int32',
+            exclusiveMinimum: -9_999_999_999,
+          }),
+        ).toContain('.min(-2147483648)');
+      });
+
+      it('applies to a nullable integer', () => {
+        expect(
+          render({ type: ['integer', 'null'], format: 'int32' }),
+        ).toContain('.min(-2147483648).max(2147483647)');
+      });
+
+      it('keeps the range on a coerced query parameter', () => {
+        const parsed = parseZodValidationSchemaDefinition(
+          generateZodValidationSchemaDefinition(
+            { type: 'integer', format: 'int32' },
+            strictContext,
+            'testInt32',
+            false,
+            true,
+            { required: true },
+          ),
+          strictContext,
+          true,
+          false,
+          true,
+        );
+        expect(parsed.zod).toBe(
+          'zod.coerce.number().int().min(-2147483648).max(2147483647)',
+        );
+      });
+
+      it('leaves int64, a plain integer and an int32 number unbounded', () => {
+        expect(render({ type: 'integer', format: 'int64' })).toBe(
+          'zod.number().int()',
+        );
+        expect(render({ type: 'integer' })).toBe('zod.number().int()');
+        expect(render({ type: 'number', format: 'int32' })).toBe(
+          'zod.number()',
+        );
+      });
+
+      it.each([false, true])(
+        'does not add the range next to a composition (v4=%s)',
+        (isZodV4) => {
+          for (const key of ['allOf', 'oneOf', 'anyOf']) {
+            const out = render(
+              {
+                type: 'integer',
+                format: 'int32',
+                [key]:
+                  key === 'oneOf'
+                    ? [{ type: 'integer' }, { type: 'string' }]
+                    : [{ type: 'integer' }, { type: 'integer', minimum: 5 }],
+              } as OpenApiSchemaObject,
+              isZodV4,
+            );
+            expect(out).not.toContain('2147483647');
+          }
+        },
+      );
+
+      it('rejects a malformed bound like the default mode', () => {
+        expect(() =>
+          render({ type: 'integer', format: 'int32', maximum: '5' } as never),
+        ).toThrow();
+      });
+
+      describe('merged allOf members', () => {
+        const members = (values: number[]): OpenApiSchemaObject[] => [
+          {
+            type: 'object',
+            properties: { id: { type: 'integer', format: 'int32' } },
+          },
+          {
+            type: 'object',
+            properties: { id: { type: 'integer', enum: values } },
+          },
+        ];
+        const renderMerged = (
+          values: number[],
+          discriminated: boolean,
+          isZodV4 = true,
+        ): string => {
+          const context: ContextSpec = createTestContextSpec({
+            output: {
+              override: {
+                useDates: false,
+                zod: {
+                  unsupported: 'error',
+                  generateDiscriminatedUnion: discriminated,
+                },
+              },
+            },
+          });
+          const branch = (kind: string): OpenApiSchemaObject => ({
+            allOf: [
+              ...members(values),
+              {
+                type: 'object',
+                required: ['kind'],
+                properties: { kind: { type: 'string', enum: [kind] } },
+              },
+            ],
+          });
+          const schema: OpenApiSchemaObject = discriminated
+            ? {
+                oneOf: [branch('a'), branch('b')],
+                discriminator: { propertyName: 'kind' },
+              }
+            : { allOf: members(values) };
+          return parseZodValidationSchemaDefinition(
+            generateZodValidationSchemaDefinition(
+              schema,
+              context,
+              'merged',
+              true,
+              isZodV4,
+              { required: true },
+            ),
+            context,
+            false,
+            true,
+            isZodV4,
+          ).zod;
+        };
+
+        it.each([false, true])(
+          'accepts an enum inside the int32 range (discriminated=%s)',
+          (discriminated) => {
+            for (const isZodV4 of [true, false]) {
+              expect(renderMerged([1, 2], discriminated, isZodV4)).toMatch(
+                /literal\(1\)[\s\S]*literal\(2\)/,
+              );
+            }
+          },
+        );
+
+        it.each([false, true])(
+          'refuses an enum outside the int32 range (discriminated=%s)',
+          (discriminated) => {
+            expect(() => renderMerged([3_000_000_000], discriminated)).toThrow(
+              /declared differently/,
+            );
+          },
+        );
+      });
+
+      describe('integer members that differ only by the int32 range', () => {
+        const member = (
+          property: OpenApiSchemaObject,
+        ): OpenApiSchemaObject => ({
+          type: 'object',
+          properties: { p: property },
+        });
+        const plain = (extra: object): OpenApiSchemaObject =>
+          member({ type: 'integer', ...extra });
+        const int32 = (extra: object): OpenApiSchemaObject =>
+          member({ type: 'integer', format: 'int32', ...extra });
+        const renderMembers = (
+          members: OpenApiSchemaObject[],
+          discriminated: boolean,
+          isZodV4: boolean,
+          variant?: 'mini',
+          schemaExtension?: SchemaExtension,
+        ): string => {
+          const context: ContextSpec = createTestContextSpec({
+            output: {
+              override: {
+                useDates: false,
+                zod: {
+                  unsupported: 'error',
+                  generateDiscriminatedUnion: discriminated,
+                },
+              },
+            },
+          });
+          const branch = (kind: string): OpenApiSchemaObject => ({
+            allOf: [
+              ...members,
+              {
+                type: 'object',
+                required: ['kind'],
+                properties: { kind: { type: 'string', enum: [kind] } },
+              },
+            ],
+          });
+          const schema: OpenApiSchemaObject = discriminated
+            ? {
+                oneOf: [branch('a'), branch('b')],
+                discriminator: { propertyName: 'kind' },
+              }
+            : { allOf: members };
+          const rendered = parseZodValidationSchemaDefinition(
+            generateZodValidationSchemaDefinition(
+              schema,
+              context,
+              'merged',
+              true,
+              isZodV4,
+              { required: true, schemaExtension },
+            ),
+            context,
+            false,
+            true,
+            isZodV4,
+            undefined,
+            undefined,
+            variant,
+          ).zod;
+          // The branches have to render as a discriminated union, not as a
+          // plain union that happens to list the same literals.
+          if (discriminated) {
+            expect(rendered).toContain("discriminatedUnion('kind'");
+          }
+          return rendered;
+        };
+        const targets = [
+          [false, false, undefined],
+          [false, true, undefined],
+          [false, true, 'mini'],
+          [true, false, undefined],
+          [true, true, undefined],
+          [true, true, 'mini'],
+        ] as const;
+
+        describe.each([
+          ['without bounds', {}],
+          ['with a minimum on both', { minimum: 1 }],
+          [
+            'with a range wider than int32 on both',
+            { minimum: 0, maximum: 3_000_000_000 },
+          ],
+        ])('%s', (_name, extra) => {
+          it.each(targets)(
+            'merges a plain member then an int32 one (discriminated=%s, v4=%s, %s)',
+            (discriminated, isZodV4, variant) => {
+              expect(
+                renderMembers(
+                  [plain(extra), int32(extra)],
+                  discriminated,
+                  isZodV4,
+                  variant,
+                ),
+              ).toContain('2147483647');
+            },
+          );
+
+          it.each(targets)(
+            'keeps the int32 member before a plain one (discriminated=%s, v4=%s, %s)',
+            (discriminated, isZodV4, variant) => {
+              expect(
+                renderMembers(
+                  [int32(extra), plain(extra)],
+                  discriminated,
+                  isZodV4,
+                  variant,
+                ),
+              ).toContain('2147483647');
+            },
+          );
+        });
+
+        it.each(targets)(
+          'keeps the later description on the kept int32 member (discriminated=%s, v4=%s, %s)',
+          (discriminated, isZodV4, variant) => {
+            const out = renderMembers(
+              [int32({ description: 'early' }), plain({ description: 'late' })],
+              discriminated,
+              isZodV4,
+              variant,
+            );
+            expect(out).toContain('2147483647');
+            expect(out).toContain('late');
+            expect(out).not.toContain('early');
+          },
+        );
+
+        describe('members that must keep their own check', () => {
+          const withCatchall = (
+            catchall: OpenApiSchemaObject,
+          ): OpenApiSchemaObject => ({
+            type: 'object',
+            additionalProperties: catchall,
+            properties: { q: { type: 'string' } },
+          });
+
+          // Strict mode refuses a merge that would drop a range instead of
+          // dropping it.
+          it.each([
+            [false, false, undefined],
+            [false, true, undefined],
+            [false, true, 'mini'],
+          ] as const)(
+            'refuses an int32 catchall next to a plain declared property in any order (discriminated=%s, v4=%s, %s)',
+            (discriminated, isZodV4, variant) => {
+              const catchall = withCatchall({
+                type: 'integer',
+                format: 'int32',
+              });
+              for (const members of [
+                [catchall, plain({})],
+                [plain({}), catchall],
+              ]) {
+                expect(() =>
+                  renderMembers(members, discriminated, isZodV4, variant),
+                ).toThrow(/additionalProperties/);
+              }
+            },
+          );
+
+          it('generates an int32 catchall when a kept declaration has the range', () => {
+            const catchall = withCatchall({ type: 'integer', format: 'int32' });
+            expect(
+              renderMembers([catchall, plain({}), int32({})], false, true),
+            ).toContain('2147483647');
+          });
+
+          it('refuses an int32 catchall next to a property of a plain catchall member', () => {
+            const first: OpenApiSchemaObject = {
+              type: 'object',
+              properties: { a: { type: 'integer' } },
+              additionalProperties: { type: 'integer', format: 'int32' },
+            };
+            const second: OpenApiSchemaObject = {
+              type: 'object',
+              properties: { b: { type: 'integer' } },
+              additionalProperties: { type: 'integer' },
+            };
+            for (const members of [
+              [first, second],
+              [second, first],
+            ]) {
+              expect(() => renderMembers(members, false, true)).toThrow(
+                /additionalProperties.* applies to `b`/,
+              );
+            }
+          });
+
+          describe('an exclusive union', () => {
+            const renderUnion = (
+              members: OpenApiSchemaObject[],
+              generateXor: boolean,
+            ): string => {
+              const context: ContextSpec = createTestContextSpec({
+                output: {
+                  packageJson: { dependencies: { zod: '^4.2.0' } },
+                  override: {
+                    useDates: false,
+                    zod: { unsupported: 'error', generateXor },
+                  },
+                },
+              });
+              return parseZodValidationSchemaDefinition(
+                generateZodValidationSchemaDefinition(
+                  { allOf: members },
+                  context,
+                  'merged',
+                  true,
+                  true,
+                  { required: true },
+                ),
+                context,
+                false,
+                true,
+                true,
+                undefined,
+                undefined,
+                undefined,
+                false,
+                generateXor,
+              ).zod;
+            };
+            const union = (
+              fn: 'oneOf' | 'anyOf',
+              first: OpenApiSchemaObject,
+            ): OpenApiSchemaObject => ({
+              type: 'object',
+              properties: {
+                p: {
+                  [fn]: [first, { type: 'integer', minimum: 0 }],
+                } as OpenApiSchemaObject,
+              },
+            });
+            const int32Branch: OpenApiSchemaObject = {
+              type: 'integer',
+              format: 'int32',
+            };
+            const plainBranch: OpenApiSchemaObject = { type: 'integer' };
+
+            it('refuses the range in different branches in either order', () => {
+              const a = union('oneOf', int32Branch);
+              const b = union('oneOf', plainBranch);
+              for (const members of [
+                [a, b],
+                [b, a],
+              ]) {
+                expect(() => renderUnion(members, true)).toThrow(
+                  /different places/,
+                );
+              }
+            });
+
+            it('merges the same range in the same branch', () => {
+              const out = renderUnion(
+                [union('oneOf', int32Branch), union('oneOf', int32Branch)],
+                true,
+              );
+              expect(out).toContain('zod.xor([');
+              expect(out).toContain('2147483647');
+            });
+
+            it('handles deeply nested unions', () => {
+              const nested = (
+                depth: number,
+                leaf: OpenApiSchemaObject,
+              ): OpenApiSchemaObject =>
+                depth === 0
+                  ? leaf
+                  : ({
+                      oneOf: [
+                        { type: 'string', enum: [`d${depth}`] },
+                        nested(depth - 1, leaf),
+                      ],
+                    } as OpenApiSchemaObject);
+              const member = (
+                leaf: OpenApiSchemaObject,
+              ): OpenApiSchemaObject => ({
+                type: 'object',
+                properties: { p: nested(22, leaf) },
+              });
+              const started = performance.now();
+              expect(() =>
+                renderUnion([member(int32Branch), member(int32Branch)], true),
+              ).not.toThrow();
+              expect(() =>
+                renderUnion([member(int32Branch), member(plainBranch)], true),
+              ).toThrow(/different places/);
+              // Each union level is compared once, not once per direction.
+              expect(performance.now() - started).toBeLessThan(5000);
+            });
+
+            it('keeps the range of a plain union', () => {
+              for (const members of [
+                [union('anyOf', int32Branch), union('anyOf', plainBranch)],
+                [union('anyOf', plainBranch), union('anyOf', int32Branch)],
+              ]) {
+                const out = renderUnion(members, true);
+                expect(out).toContain('zod.union([');
+                expect(out).toContain('2147483647');
+              }
+            });
+          });
+
+          describe('refinements of integer members', () => {
+            const extension = (
+              format: string,
+              body: (value: number) => boolean,
+            ): SchemaExtension[number] => ({
+              type: 'integer',
+              format,
+              validatorsGenerator: () => ({
+                callable: body,
+                bindings: null,
+              }),
+            });
+            const even = extension('int32', (value) => value % 2 === 0);
+            const nonNegative = extension('', (value) => value >= 0);
+            const int32Member = int32({});
+            const plainMember = plain({});
+
+            it('refuses members whose refinements differ, in either order', () => {
+              for (const members of [
+                [int32Member, plainMember],
+                [plainMember, int32Member],
+              ]) {
+                expect(() =>
+                  renderMembers(members, false, true, undefined, [
+                    even,
+                    nonNegative,
+                  ]),
+                ).toThrow(/declared differently/);
+              }
+            });
+
+            it('merges members that carry the same refinement and keeps the range', () => {
+              const out = renderMembers(
+                [int32Member, int32Member],
+                false,
+                true,
+                undefined,
+                [even],
+              );
+              expect(out).toContain('2147483647');
+              expect(out).toContain('value % 2');
+            });
+
+            it('compares the values a refinement captures as data', () => {
+              const captured = (
+                functions: unknown[],
+              ): SchemaExtension[number] => ({
+                type: 'integer',
+                format: 'int32',
+                validatorsGenerator: (schema) => ({
+                  callable: (value: number) =>
+                    rules.functions.length > 0 || value <= 1,
+                  bindings: {
+                    rules: { functions: schema.description ? functions : [] },
+                  },
+                }),
+              });
+              const rules = { functions: [] as unknown[] };
+              for (const functions of [
+                [['max', '2147483647']],
+                [['describe', 'x']],
+              ]) {
+                expect(() =>
+                  renderMembers(
+                    [int32({}), int32({ description: 'later' })],
+                    false,
+                    true,
+                    undefined,
+                    [captured(functions)],
+                  ),
+                ).toThrow(/declared differently/);
+              }
+            });
+
+            describe('a captured bigint', () => {
+              const limited: SchemaExtension[number] = {
+                type: 'integer',
+                format: 'int32',
+                validatorsGenerator: (schema) => ({
+                  callable: (value: number) => BigInt(value) < limit,
+                  bindings: { limit: schema.description ? 2n : 1n },
+                }),
+              };
+              const limit = 1n;
+
+              it('is compared by its value', () => {
+                expect(
+                  renderMembers(
+                    [int32Member, int32Member],
+                    false,
+                    true,
+                    undefined,
+                    [limited],
+                  ),
+                ).toContain('limit = 1n');
+                expect(() =>
+                  renderMembers(
+                    [int32Member, int32({ description: 'later' })],
+                    false,
+                    true,
+                    undefined,
+                    [limited],
+                  ),
+                ).toThrow(/declared differently/);
+              });
+
+              it('is told apart from a string or a function', () => {
+                const source = (value: number) => BigInt(value) < limit;
+                for (const other of [
+                  '1',
+                  '1n',
+                  'bigint:1',
+                  'b:1',
+                  source,
+                  `fn:${source.toString()}`,
+                  `f:${source.toString()}`,
+                ]) {
+                  const mixed: SchemaExtension[number] = {
+                    ...limited,
+                    validatorsGenerator: (schema) => ({
+                      callable: source,
+                      bindings: {
+                        limit: schema.description
+                          ? (other as unknown as bigint)
+                          : 1n,
+                      },
+                    }),
+                  };
+                  expect(() =>
+                    renderMembers(
+                      [int32Member, int32({ description: 'later' })],
+                      false,
+                      true,
+                      undefined,
+                      [mixed],
+                    ),
+                  ).toThrow(/declared differently/);
+                }
+              });
+
+              it('keeps the later member in the default mode', () => {
+                const context = createTestContextSpec({
+                  output: { override: { useDates: false } },
+                });
+                // The default mode compares nothing, so the dropped member's
+                // captures are never read, even ones JSON cannot write.
+                const cyclic: Record<string, unknown> = {};
+                cyclic.self = cyclic;
+                const withCycle: SchemaExtension[number] = {
+                  ...limited,
+                  validatorsGenerator: (schema) => ({
+                    callable: (value: number) => BigInt(value) < limit,
+                    bindings: schema.description
+                      ? { limit: 2n }
+                      : { limit: 1n, cyclic },
+                  }),
+                };
+                const out = parseZodValidationSchemaDefinition(
+                  generateZodValidationSchemaDefinition(
+                    { allOf: [int32Member, int32({ description: 'later' })] },
+                    context,
+                    'merged',
+                    true,
+                    true,
+                    { required: true, schemaExtension: [withCycle] },
+                  ),
+                  context,
+                  false,
+                  true,
+                  true,
+                ).zod;
+                expect(out).toContain('limit = 2n');
+                expect(out).not.toContain('limit = 1n');
+              });
+            });
+
+            it('merges an internal refinement declared identically', () => {
+              const dependent = (): OpenApiSchemaObject => ({
+                type: 'object',
+                properties: {
+                  o: {
+                    type: 'object',
+                    properties: {
+                      a: { type: 'string' },
+                      b: { type: 'string' },
+                    },
+                    dependentRequired: { a: ['b'] },
+                  },
+                },
+              });
+              const tuple = (): OpenApiSchemaObject => ({
+                type: 'object',
+                properties: {
+                  t: {
+                    type: 'array',
+                    prefixItems: [{ type: 'integer' }, { type: 'string' }],
+                    minItems: 1,
+                    maxItems: 2,
+                  },
+                },
+              });
+              for (const make of [dependent, tuple]) {
+                expect(() =>
+                  renderMembers([make(), make()], false, true),
+                ).not.toThrow();
+              }
+            });
+          });
+
+          describe('an int32 enum or const', () => {
+            const render = (schema: OpenApiSchemaObject): string =>
+              renderMembers(
+                [{ type: 'object', properties: { n: schema } }],
+                false,
+                true,
+              );
+            const cases: [string, OpenApiSchemaObject][] = [
+              [
+                'const',
+                { type: 'integer', format: 'int32', const: 2_147_483_648 },
+              ],
+              [
+                'enum',
+                { type: 'integer', format: 'int32', enum: [0, 2_147_483_648] },
+              ],
+              [
+                'enum below the range',
+                { type: 'integer', format: 'int32', enum: [-2_147_483_649] },
+              ],
+              [
+                'nullable enum',
+                {
+                  type: ['integer', 'null'],
+                  format: 'int32',
+                  enum: [0, 2_147_483_648, null],
+                },
+              ],
+              [
+                'nullable const',
+                {
+                  type: ['integer', 'null'],
+                  format: 'int32',
+                  const: 3_000_000_000,
+                },
+              ],
+            ];
+
+            it.each(cases)(
+              'reports a %s outside the range',
+              (_name, schema) => {
+                expect(() => render(schema)).toThrow(/outside the int32 range/);
+              },
+            );
+
+            it('names the value', () => {
+              expect(() => render(cases[0][1])).toThrow(/2147483648/);
+            });
+
+            it('accepts a value that `number` in the type list takes', () => {
+              for (const schema of [
+                {
+                  type: ['integer', 'number'],
+                  format: 'int32',
+                  const: 3_000_000_000,
+                },
+                {
+                  type: ['integer', 'number', 'null'],
+                  format: 'int32',
+                  enum: [1, 3_000_000_000, null],
+                },
+              ]) {
+                expect(() =>
+                  render(schema as OpenApiSchemaObject),
+                ).not.toThrow();
+              }
+              for (const schema of [
+                {
+                  type: ['integer', 'string'],
+                  format: 'int32',
+                  enum: [1, 3_000_000_000],
+                },
+                {
+                  type: ['integer', 'number'],
+                  format: 'int32',
+                  allOf: [
+                    { type: 'integer', format: 'int32', const: 3_000_000_000 },
+                  ],
+                },
+              ]) {
+                expect(() => render(schema as OpenApiSchemaObject)).toThrow(
+                  /outside the int32 range/,
+                );
+              }
+            });
+
+            it('accepts values at the limits and null', () => {
+              expect(() =>
+                render({
+                  type: ['integer', 'null'],
+                  format: 'int32',
+                  enum: [-2_147_483_648, 2_147_483_647, null],
+                }),
+              ).not.toThrow();
+              expect(() =>
+                render({ type: 'integer', format: 'int32', const: 5 }),
+              ).not.toThrow();
+            });
+
+            it('leaves the default mode alone', () => {
+              const context = createTestContextSpec({
+                output: { override: { useDates: false } },
+              });
+              expect(() =>
+                generateZodValidationSchemaDefinition(
+                  { type: 'integer', format: 'int32', const: 2_147_483_648 },
+                  context,
+                  'n',
+                  false,
+                  true,
+                  { required: true },
+                ),
+              ).not.toThrow();
+            });
+          });
+
+          describe('a nested property named consts', () => {
+            const payload = (
+              consts: OpenApiSchemaObject,
+            ): OpenApiSchemaObject => ({
+              type: 'object',
+              properties: {
+                payload: { type: 'object', properties: { consts } },
+              },
+            });
+
+            it('is refused when members declare it differently', () => {
+              for (const members of [
+                [
+                  payload({ type: 'integer', format: 'int32', minimum: -1 }),
+                  payload({ type: 'integer', minimum: 0 }),
+                ],
+                [
+                  payload({ type: 'integer', minimum: 0 }),
+                  payload({ type: 'integer', format: 'int32', minimum: -1 }),
+                ],
+              ]) {
+                expect(() => renderMembers(members, false, true)).toThrow(
+                  /declared differently/,
+                );
+              }
+            });
+
+            it('still merges when members declare it the same', () => {
+              const same = (): OpenApiSchemaObject =>
+                payload({ type: 'integer', format: 'int32', minimum: -1 });
+              expect(() =>
+                renderMembers([same(), same()], false, true),
+              ).not.toThrow();
+            });
+
+            it('still compares the constants of a definition by value', () => {
+              const bounded = (): OpenApiSchemaObject =>
+                payload({ type: 'integer', minimum: 1, maximum: 9 });
+              expect(() =>
+                renderMembers([bounded(), bounded()], false, true),
+              ).not.toThrow();
+            });
+          });
+
+          describe('an int32 catchall next to literals', () => {
+            const rule: OpenApiSchemaObject = {
+              type: 'object',
+              properties: { tag: { type: 'string' } },
+              additionalProperties: { type: 'integer', format: 'int32' },
+            };
+            const x = (extra: object): OpenApiSchemaObject => ({
+              type: 'object',
+              properties: { x: { type: 'integer', ...extra } },
+            });
+
+            it('generates when the kept declaration fits the range', () => {
+              expect(
+                renderMembers(
+                  [rule, x({ enum: [1, 2_147_483_648] }), x({ const: 1 })],
+                  false,
+                  true,
+                ),
+              ).toContain('2147483647');
+            });
+
+            it('refuses when the kept declaration has a value outside it', () => {
+              expect(() =>
+                renderMembers(
+                  [rule, x({ enum: [1, 2_147_483_648] })],
+                  false,
+                  true,
+                ),
+              ).toThrow(/additionalProperties/);
+            });
+
+            it('generates for an enum inside the range', () => {
+              expect(
+                renderMembers([rule, x({ enum: [1, 2] })], false, true),
+              ).toContain('2147483647');
+            });
+          });
+
+          describe('a property named consts', () => {
+            const int32Schema: OpenApiSchemaObject = {
+              type: 'integer',
+              format: 'int32',
+            };
+            const plainSchema: OpenApiSchemaObject = { type: 'integer' };
+            const shape = (
+              named: OpenApiSchemaObject,
+              other: OpenApiSchemaObject,
+              description?: string,
+            ): OpenApiSchemaObject =>
+              member({
+                type: 'object',
+                properties: {
+                  consts:
+                    description === undefined
+                      ? named
+                      : ({
+                          ...(named as object),
+                          description,
+                        } as OpenApiSchemaObject),
+                  z: other,
+                },
+              });
+
+            it('is compared like any other property', () => {
+              expect(() =>
+                renderMembers(
+                  [
+                    shape(int32Schema, plainSchema),
+                    shape(plainSchema, int32Schema),
+                  ],
+                  false,
+                  true,
+                ),
+              ).toThrow(/different places/);
+            });
+
+            it('keeps the range when a later member covers both', () => {
+              const out = renderMembers(
+                [
+                  shape(int32Schema, plainSchema),
+                  shape(int32Schema, int32Schema),
+                ],
+                false,
+                true,
+              );
+              expect(out).toMatch(/"consts": zod\.int\(\)\.min\(-2147483648\)/);
+            });
+
+            it('takes the last description', () => {
+              const out = renderMembers(
+                [
+                  shape(int32Schema, int32Schema, 'a'),
+                  shape(plainSchema, plainSchema, 'c'),
+                ],
+                false,
+                true,
+              );
+              expect(out).toContain("'c'");
+              expect(out).not.toContain("'a'");
+              expect(out).toContain('2147483647');
+            });
+          });
+
+          it('refuses the range in different places of the same shape', () => {
+            const shape = (
+              a: OpenApiSchemaObject,
+              b: OpenApiSchemaObject,
+            ): OpenApiSchemaObject =>
+              member({
+                type: 'object',
+                properties: { a, b },
+              });
+            const int32Schema: OpenApiSchemaObject = {
+              type: 'integer',
+              format: 'int32',
+            };
+            const plainSchema: OpenApiSchemaObject = { type: 'integer' };
+            expect(() =>
+              renderMembers(
+                [
+                  shape(int32Schema, plainSchema),
+                  shape(plainSchema, int32Schema),
+                ],
+                false,
+                true,
+              ),
+            ).toThrow(/different places/);
+          });
+
+          describe('three members with crossed ranges', () => {
+            const int32Schema: OpenApiSchemaObject = {
+              type: 'integer',
+              format: 'int32',
+            };
+            const plainSchema: OpenApiSchemaObject = { type: 'integer' };
+            const pair = (
+              x: OpenApiSchemaObject,
+              y: OpenApiSchemaObject,
+            ): OpenApiSchemaObject =>
+              member({ type: 'object', properties: { x, y } });
+            const crossedA = pair(int32Schema, plainSchema);
+            const crossedB = pair(plainSchema, int32Schema);
+            const both = pair(int32Schema, int32Schema);
+            const orders = (
+              items: OpenApiSchemaObject[],
+            ): OpenApiSchemaObject[][] =>
+              items.length <= 1
+                ? [items]
+                : items.flatMap((item, index) =>
+                    orders([
+                      ...items.slice(0, index),
+                      ...items.slice(index + 1),
+                    ]).map((rest) => [item, ...rest]),
+                  );
+            const count = (text: string): number =>
+              text.split('2147483647').length - 1;
+
+            it.each([
+              [false, false, undefined],
+              [false, true, undefined],
+              [false, true, 'mini'],
+              [true, true, undefined],
+            ] as const)(
+              'keeps both ranges when a member covers them (discriminated=%s, v4=%s, %s)',
+              (discriminated, isZodV4, variant) => {
+                for (const members of orders([crossedA, crossedB, both])) {
+                  expect(
+                    count(
+                      renderMembers(members, discriminated, isZodV4, variant),
+                    ),
+                  ).toBe(discriminated ? 4 : 2);
+                }
+              },
+            );
+
+            it('still refuses two crossed members alone', () => {
+              expect(() =>
+                renderMembers([crossedA, crossedB], false, true),
+              ).toThrow(/different places/);
+            });
+
+            it.each([
+              [false, undefined],
+              [true, undefined],
+              [true, 'mini'],
+            ] as const)(
+              'refuses crossed members when the kept one matches only the first and last (v4=%s, %s)',
+              (isZodV4, variant) => {
+                for (const members of [
+                  [crossedA, crossedB, crossedA],
+                  [crossedB, crossedA, crossedB],
+                ]) {
+                  expect(() =>
+                    renderMembers(members, false, isZodV4, variant),
+                  ).toThrow(/different places/);
+                }
+              },
+            );
+
+            it.each([
+              [false, undefined],
+              [true, undefined],
+              [true, 'mini'],
+            ] as const)(
+              'refuses crossed catchalls when the kept rule matches only the first and last (v4=%s, %s)',
+              (isZodV4, variant) => {
+                const rule = (
+                  x: OpenApiSchemaObject,
+                  y: OpenApiSchemaObject,
+                ): OpenApiSchemaObject =>
+                  withCatchall({ type: 'object', properties: { x, y } });
+                const a = rule(int32Schema, plainSchema);
+                const b = rule(plainSchema, int32Schema);
+                for (const members of [
+                  [a, b, a],
+                  [b, a, b],
+                ]) {
+                  expect(() =>
+                    renderMembers(members, false, isZodV4, variant),
+                  ).toThrow(/different `additionalProperties`/);
+                }
+              },
+            );
+
+            it('keeps both ranges of catchalls when a rule covers them', () => {
+              const rule = (
+                x: OpenApiSchemaObject,
+                y: OpenApiSchemaObject,
+              ): OpenApiSchemaObject =>
+                withCatchall({ type: 'object', properties: { x, y } });
+              const rules = [
+                rule(int32Schema, plainSchema),
+                rule(plainSchema, int32Schema),
+                rule(int32Schema, int32Schema),
+              ];
+              for (const members of orders(rules)) {
+                expect(count(renderMembers(members, false, true))).toBe(2);
+              }
+              expect(() =>
+                renderMembers(rules.slice(0, 2), false, true),
+              ).toThrow(/different `additionalProperties`/);
+            });
+          });
+
+          it.each([
+            ['a nested object', (schema: object) => ({ x: schema })],
+            [
+              'array items',
+              (schema: object) => ({ x: { type: 'array', items: schema } }),
+            ],
+          ])('takes the last description at %s', (_name, wrap) => {
+            const withText = (extra: object, description: string) =>
+              member({
+                type: 'object',
+                properties: wrap({
+                  type: 'integer',
+                  description,
+                  ...extra,
+                }),
+              } as OpenApiSchemaObject);
+            const out = renderMembers(
+              [withText({ format: 'int32' }, 'a'), withText({}, 'c')],
+              false,
+              true,
+            );
+            expect(out).toContain('2147483647');
+            expect(out).toContain("'c'");
+            expect(out).not.toContain("'a'");
+          });
+
+          it('refuses catchalls with the range in different places', () => {
+            const rule = (
+              a: OpenApiSchemaObject,
+              b: OpenApiSchemaObject,
+            ): OpenApiSchemaObject =>
+              withCatchall({ type: 'object', properties: { a, b } });
+            const int32Schema: OpenApiSchemaObject = {
+              type: 'integer',
+              format: 'int32',
+            };
+            const plainSchema: OpenApiSchemaObject = { type: 'integer' };
+            expect(() =>
+              renderMembers(
+                [
+                  rule(int32Schema, plainSchema),
+                  rule(plainSchema, int32Schema),
+                ],
+                false,
+                true,
+              ),
+            ).toThrow(/different `additionalProperties`/);
+          });
+
+          it('still merges members that differ only by a description', () => {
+            const described = (extra: object): OpenApiSchemaObject =>
+              member({ type: 'integer', description: 'The id', ...extra });
+            for (const members of [
+              [described({}), int32({})],
+              [int32({}), described({})],
+            ]) {
+              expect(renderMembers(members, false, true)).toContain(
+                '2147483647',
+              );
+            }
+          });
+
+          it.each([
+            [false, undefined],
+            [true, undefined],
+            [true, 'mini'],
+          ] as const)(
+            'accepts an unbounded catchall next to an int32 property (v4=%s, %s)',
+            (isZodV4, variant) => {
+              for (const members of [
+                [withCatchall({ type: 'integer' }), int32({})],
+                [int32({}), withCatchall({ type: 'integer' })],
+              ]) {
+                expect(
+                  renderMembers(members, false, isZodV4, variant),
+                ).toContain('2147483647');
+              }
+            },
+          );
+
+          describe('catchalls that differ only by the int32 range', () => {
+            const target = [
+              [false, undefined],
+              [true, undefined],
+              [true, 'mini'],
+            ] as const;
+
+            it.each(target)(
+              'merges them in both orders and keeps the range (v4=%s, %s)',
+              (isZodV4, variant) => {
+                const rule = withCatchall({ type: 'integer' });
+                const ruleInt32 = withCatchall({
+                  type: 'integer',
+                  format: 'int32',
+                });
+                for (const members of [
+                  [rule, ruleInt32],
+                  [ruleInt32, rule],
+                ]) {
+                  expect(
+                    renderMembers(members, false, isZodV4, variant),
+                  ).toContain('2147483647');
+                }
+              },
+            );
+
+            it('still refuses catchalls that differ by something else', () => {
+              expect(() =>
+                renderMembers(
+                  [
+                    withCatchall({ type: 'integer', format: 'int32' }),
+                    withCatchall({ type: 'integer', minimum: 1 }),
+                  ],
+                  false,
+                  true,
+                ),
+              ).toThrow(/different `additionalProperties`/);
+            });
+          });
+
+          describe.each([
+            ['array items', { type: 'array', items: { type: 'integer' } }],
+            ['a tuple', { type: 'array', prefixItems: [{ type: 'integer' }] }],
+            [
+              'a nested object',
+              {
+                type: 'object',
+                properties: { n: { type: 'integer' } },
+              },
+            ],
+            [
+              'record values',
+              { type: 'object', additionalProperties: { type: 'integer' } },
+            ],
+            [
+              'deep nesting',
+              {
+                type: 'object',
+                properties: {
+                  list: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: { c: { type: 'integer' } },
+                    },
+                  },
+                },
+              },
+            ],
+          ] as const)('%s', (_name, plainShape) => {
+            const withInt32 = (shape: unknown): unknown =>
+              JSON.parse(
+                JSON.stringify(shape).replaceAll(
+                  '{"type":"integer"}',
+                  '{"type":"integer","format":"int32"}',
+                ),
+              );
+            const targets = [
+              [false, false, undefined],
+              [false, true, undefined],
+              [false, true, 'mini'],
+              [true, true, undefined],
+            ] as const;
+
+            it.each(targets)(
+              'keeps the range in either order (discriminated=%s, v4=%s, %s)',
+              (discriminated, isZodV4, variant) => {
+                const plainMember = member(plainShape as OpenApiSchemaObject);
+                const int32Member = member(
+                  withInt32(plainShape) as OpenApiSchemaObject,
+                );
+                for (const members of [
+                  [plainMember, int32Member],
+                  [int32Member, plainMember],
+                  [int32Member, plainMember, plainMember],
+                ]) {
+                  expect(
+                    renderMembers(members, discriminated, isZodV4, variant),
+                  ).toContain('2147483647');
+                }
+              },
+            );
+          });
+
+          it('keeps the range on a catchall of arrays in either order', () => {
+            const rule = (shape: object) =>
+              withCatchall({
+                type: 'array',
+                items: shape,
+              } as OpenApiSchemaObject);
+            for (const members of [
+              [
+                rule({ type: 'integer' }),
+                rule({ type: 'integer', format: 'int32' }),
+              ],
+              [
+                rule({ type: 'integer', format: 'int32' }),
+                rule({ type: 'integer' }),
+              ],
+            ]) {
+              expect(renderMembers(members, false, true)).toContain(
+                '2147483647',
+              );
+            }
+          });
+
+          it('refuses a nullable int32 member next to a plain one, in both orders', () => {
+            const nullable = member({
+              type: ['integer', 'null'],
+              format: 'int32',
+            });
+            for (const members of [
+              [nullable, plain({})],
+              [plain({}), nullable],
+            ]) {
+              expect(() => renderMembers(members, false, true)).toThrow(
+                /declared differently/,
+              );
+            }
+          });
+
+          it('keeps the range through several plain members', () => {
+            expect(
+              renderMembers([int32({}), plain({}), plain({})], false, true),
+            ).toContain('2147483647');
+          });
+
+          it('checks a later enum against the kept int32 member', () => {
+            const enumMember = (values: number[]) =>
+              member({ type: 'integer', enum: values });
+            expect(
+              renderMembers(
+                [int32({}), plain({}), enumMember([1, 2])],
+                false,
+                true,
+              ),
+            ).toMatch(/literal\(1\)[\s\S]*literal\(2\)/);
+            expect(() =>
+              renderMembers(
+                [int32({}), enumMember([-2_147_483_649])],
+                false,
+                true,
+              ),
+            ).toThrow(/declared differently/);
+            expect(
+              renderMembers(
+                [int32({}), enumMember([-2_147_483_648])],
+                false,
+                true,
+              ),
+            ).toContain('literal(-2147483648)');
+            expect(() =>
+              renderMembers(
+                [int32({}), plain({}), enumMember([3_000_000_000])],
+                false,
+                true,
+              ),
+            ).toThrow(/declared differently/);
+          });
+        });
+      });
+
+      it('does not add the range to an enum', () => {
+        expect(
+          render({ type: 'integer', format: 'int32', enum: [1, 2] }),
+        ).not.toContain('2147483647');
+      });
+
+      it('adds the range to a minimum below it', () => {
+        const { consts } = generateZodValidationSchemaDefinition(
+          { type: 'integer', format: 'int32', minimum: -9_999_999_999 },
+          strictContext,
+          'testInt32',
+          false,
+          false,
+          { required: true },
+        );
+        expect(consts.join('')).toContain('testInt32Min = -9999999999');
+        expect(
+          render({ type: 'integer', format: 'int32', minimum: -9_999_999_999 }),
+        ).toContain('.min(testInt32Min).min(-2147483648)');
+      });
+
+      it('accepts nothing for a bound entirely outside the range', () => {
+        expect(
+          render({ type: 'integer', format: 'int32', minimum: 3_000_000_000 }),
+        ).toBe('zod.number().int().min(testInt32Min).max(2147483647)');
+      });
+
+      it.each([false, true])(
+        'adds no range to an integer that renders as an object or record (v4=%s)',
+        (isZodV4) => {
+          for (const extra of [
+            { properties: { x: { type: 'string' } } },
+            { additionalProperties: true },
+          ]) {
+            const out = render(
+              {
+                type: 'integer',
+                format: 'int32',
+                ...extra,
+              } as OpenApiSchemaObject,
+              isZodV4,
+            );
+            expect(out).not.toContain('2147483647');
+            expect(out).not.toContain('2147483648');
+            expect(out).toMatch(/object|record/);
+          }
+        },
+      );
+
+      it('still bounds a side whose exclusive maximum is out of range', () => {
+        expect(
+          render({
+            type: 'integer',
+            format: 'int32',
+            exclusiveMaximum: 9_999_999_999,
+          }),
+        ).toContain('.max(2147483647)');
+      });
+
+      it('leaves both sides to exclusive bounds at the exact limits', () => {
+        expect(
+          render({
+            type: 'integer',
+            format: 'int32',
+            exclusiveMinimum: -2_147_483_648,
+            exclusiveMaximum: 2_147_483_647,
+          }),
+        ).toBe(
+          'zod.number().int().gt(testInt32ExclusiveMin).lt(testInt32ExclusiveMax)',
+        );
+      });
+
+      it('bounds the minimum side of an exclusive maximum', () => {
+        expect(
+          render({ type: 'integer', format: 'int32', exclusiveMaximum: 10 }),
+        ).toBe('zod.number().int().min(-2147483648).lt(testInt32ExclusiveMax)');
+      });
+
+      it('uses gte and lte for a mini number', () => {
+        expect(render({ type: 'integer', format: 'int32' }, true, 'mini')).toBe(
+          '/*#__PURE__*/ zod.int().check(/*#__PURE__*/ zod.gte(-2147483648)).check(/*#__PURE__*/ zod.lte(2147483647))',
+        );
+        expect(
+          render({ type: ['integer', 'null'], format: 'int32' }, true, 'mini'),
+        ).not.toContain('Length');
+      });
+
+      it('renders a mini composition as the default mode does', () => {
+        const defaultContext: ContextSpec = createTestContextSpec({
+          output: { override: { useDates: false } },
+        });
+        const renderDefault = (schema: OpenApiSchemaObject): string =>
+          parseZodValidationSchemaDefinition(
+            generateZodValidationSchemaDefinition(
+              schema,
+              defaultContext,
+              'testInt32',
+              false,
+              true,
+              { required: true },
+            ),
+            defaultContext,
+            false,
+            false,
+            true,
+            undefined,
+            undefined,
+            'mini',
+          ).zod;
+        const schemas: OpenApiSchemaObject[] = [
+          {
+            type: 'integer',
+            format: 'int32',
+            allOf: [{ type: 'integer', minimum: 1 }],
+          },
+          {
+            type: ['integer', 'null'],
+            format: 'int32',
+            allOf: [{ type: 'integer', minimum: 1 }],
+          },
+          {
+            type: 'integer',
+            format: 'int32',
+            anyOf: [
+              { type: 'integer', minimum: 1 },
+              { type: 'integer', maximum: -1 },
+            ],
+          },
+        ];
+        for (const schema of schemas) {
+          const out = render(schema, true, 'mini');
+          expect(out).toBe(renderDefault(schema));
+          expect(out).not.toContain('Length');
+        }
+      });
+
+      it('does not refuse an infinite bound next to an enum', () => {
+        expect(() =>
+          render({
+            type: 'integer',
+            format: 'int32',
+            enum: [1, 2],
+            maximum: Infinity,
+          }),
+        ).not.toThrow();
+      });
+
+      it('refuses an infinite bound', () => {
+        for (const key of ['minimum', 'maximum']) {
+          expect(() =>
+            render({
+              type: 'integer',
+              format: 'int32',
+              [key]: key === 'minimum' ? -Infinity : Infinity,
+            }),
+          ).toThrow(/finite/);
+        }
+      });
+    });
+
     it('generates native integer schemas for each supported Zod target', () => {
       const schema: OpenApiSchemaObject = {
         type: 'integer',

@@ -24,6 +24,331 @@ describe('scalars', () => {
     expect(ok(1.5)).toBe(false);
   });
 
+  describe('format: int32', () => {
+    const strictGen = (schema: OpenApiSchemaObject) =>
+      gen(schema, { unsupported: 'error' });
+
+    it('checks an integer only in the default mode', () => {
+      const { valibot, ok } = gen({ type: 'integer', format: 'int32' });
+      expect(valibot).toBe('v.pipe(v.number(), v.integer())');
+      expect(ok(5_000_000_000)).toBe(true);
+    });
+
+    it('checks the int32 range', () => {
+      const { valibot, ok } = strictGen({ type: 'integer', format: 'int32' });
+      expect(valibot).toBe(
+        'v.pipe(v.number(), v.integer(), v.minValue(-2147483648), v.maxValue(2147483647))',
+      );
+      expect(ok(2_147_483_647)).toBe(true);
+      expect(ok(-2_147_483_648)).toBe(true);
+      expect(ok(5_000_000_000)).toBe(false);
+      expect(ok(-2_147_483_649)).toBe(false);
+    });
+
+    it('keeps a narrower bound and tightens a wider one', () => {
+      expect(
+        strictGen({ type: 'integer', format: 'int32', minimum: 1, maximum: 10 })
+          .valibot,
+      ).toBe('v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(10))');
+      expect(
+        strictGen({ type: 'integer', format: 'int32', maximum: 9_999_999_999 })
+          .valibot,
+      ).toContain('v.maxValue(2147483647)');
+    });
+
+    it('leaves the side of an exclusive bound to it', () => {
+      const { valibot, ok } = strictGen({
+        type: 'integer',
+        format: 'int32',
+        exclusiveMinimum: 0,
+      });
+      expect(valibot).toBe(
+        'v.pipe(v.number(), v.integer(), v.gtValue(0), v.maxValue(2147483647))',
+      );
+      expect(ok(0)).toBe(false);
+      expect(ok(1)).toBe(true);
+    });
+
+    it('still bounds a side whose exclusive bound is out of range', () => {
+      expect(
+        strictGen({
+          type: 'integer',
+          format: 'int32',
+          exclusiveMinimum: -9_999_999_999,
+        }).valibot,
+      ).toContain('v.minValue(-2147483648)');
+    });
+
+    it('applies to a nullable integer and array items', () => {
+      const nullable = strictGen({
+        type: ['integer', 'null'],
+        format: 'int32',
+      });
+      expect(nullable.ok(null)).toBe(true);
+      expect(nullable.ok(5_000_000_000)).toBe(false);
+      const list = strictGen({
+        type: 'array',
+        items: { type: 'integer', format: 'int32' },
+      });
+      expect(list.ok([1, 2])).toBe(true);
+      expect(list.ok([5_000_000_000])).toBe(false);
+    });
+
+    it('does not add the range to an enum or const', () => {
+      expect(
+        strictGen({ type: 'integer', format: 'int32', enum: [1, 2] }).valibot,
+      ).not.toContain('minValue');
+      expect(
+        strictGen({ type: 'integer', format: 'int32', const: 1 }).valibot,
+      ).not.toContain('minValue');
+    });
+
+    describe('an enum or const outside the range', () => {
+      const cases: [string, OpenApiSchemaObject][] = [
+        ['const', { type: 'integer', format: 'int32', const: 2_147_483_648 }],
+        [
+          'enum',
+          { type: 'integer', format: 'int32', enum: [0, 2_147_483_648] },
+        ],
+        [
+          'enum below the range',
+          { type: 'integer', format: 'int32', enum: [-2_147_483_649] },
+        ],
+        [
+          'nullable enum',
+          {
+            type: ['integer', 'null'],
+            format: 'int32',
+            enum: [0, 2_147_483_648, null],
+          },
+        ],
+        [
+          'nullable const',
+          { type: ['integer', 'null'], format: 'int32', const: 3_000_000_000 },
+        ],
+      ];
+
+      it.each(cases)('reports a %s', (_name, schema) => {
+        expect(() => strictGen(schema)).toThrow(/outside the int32 range/);
+      });
+
+      it('reports a value of a type list that includes integer', () => {
+        expect(() =>
+          strictGen({
+            type: ['integer', 'string'],
+            format: 'int32',
+            const: 3_000_000_000,
+          } as unknown as OpenApiSchemaObject),
+        ).toThrow(/outside the int32 range/);
+        for (const value of ['abc', 5]) {
+          expect(() =>
+            strictGen({
+              type: ['integer', 'string'],
+              format: 'int32',
+              const: value,
+            } as unknown as OpenApiSchemaObject),
+          ).not.toThrow();
+        }
+        expect(() =>
+          gen({
+            type: ['integer', 'string'],
+            format: 'int32',
+            const: 3_000_000_000,
+          } as unknown as OpenApiSchemaObject),
+        ).not.toThrow();
+      });
+
+      it('accepts a value that `number` in the type list takes', () => {
+        for (const schema of [
+          {
+            type: ['integer', 'number'],
+            format: 'int32',
+            const: 3_000_000_000,
+          },
+          {
+            type: ['integer', 'number'],
+            format: 'int32',
+            const: 3_000_000_000.5,
+          },
+          {
+            type: ['integer', 'number', 'null'],
+            format: 'int32',
+            enum: [1, 3_000_000_000, null],
+          },
+        ]) {
+          expect(() =>
+            strictGen(schema as unknown as OpenApiSchemaObject),
+          ).not.toThrow();
+        }
+        for (const schema of [
+          {
+            type: ['integer', 'string'],
+            format: 'int32',
+            enum: [1, 3_000_000_000],
+          },
+          {
+            type: ['integer', 'number'],
+            format: 'int32',
+            allOf: [{ type: 'integer', format: 'int32', const: 3_000_000_000 }],
+          },
+        ]) {
+          expect(() =>
+            strictGen(schema as unknown as OpenApiSchemaObject),
+          ).toThrow(/outside the int32 range/);
+        }
+      });
+
+      it('names the value', () => {
+        expect(() => strictGen(cases[0][1])).toThrow(/2147483648/);
+      });
+
+      it('accepts the limits and null', () => {
+        expect(() =>
+          strictGen({
+            type: ['integer', 'null'],
+            format: 'int32',
+            enum: [-2_147_483_648, 2_147_483_647, null],
+          }),
+        ).not.toThrow();
+      });
+
+      it('leaves the default mode alone', () => {
+        expect(() =>
+          gen({ type: 'integer', format: 'int32', const: 2_147_483_648 }),
+        ).not.toThrow();
+        expect(() =>
+          gen({ type: 'integer', format: 'int32', enum: [0, 2_147_483_648] }),
+        ).not.toThrow();
+      });
+    });
+
+    it('rejects a null or non-numeric bound instead of clamping it', () => {
+      for (const bound of [null, '5', true]) {
+        for (const key of ['minimum', 'maximum']) {
+          expect(() =>
+            strictGen({
+              type: 'integer',
+              format: 'int32',
+              [key]: bound,
+            } as unknown as OpenApiSchemaObject),
+          ).toThrow();
+        }
+      }
+    });
+
+    it('refuses an infinite bound', () => {
+      for (const key of ['minimum', 'maximum']) {
+        expect(() =>
+          strictGen({
+            type: 'integer',
+            format: 'int32',
+            [key]: key === 'minimum' ? -Infinity : Infinity,
+          }),
+        ).toThrow(/finite/);
+      }
+    });
+
+    it('leaves both sides to exclusive bounds at the exact limits', () => {
+      const { valibot } = strictGen({
+        type: 'integer',
+        format: 'int32',
+        exclusiveMinimum: -2_147_483_648,
+        exclusiveMaximum: 2_147_483_647,
+      });
+      expect(valibot).toBe(
+        'v.pipe(v.number(), v.integer(), v.gtValue(-2147483648), v.ltValue(2147483647))',
+      );
+    });
+
+    it('leaves out a default outside the int32 range', () => {
+      for (const value of [2_147_483_648, -2_147_483_649, '3000000000']) {
+        const { valibot, ok, output } = strictGen({
+          type: 'object',
+          properties: {
+            n: { type: 'integer', format: 'int32', default: value },
+          },
+        });
+        expect(valibot).not.toContain(`), ${Number(value)})`);
+        expect(ok({})).toBe(true);
+        // An omitted default leaves the key out; a clamped one would add it.
+        expect(output({})).toEqual({});
+      }
+    });
+
+    it('keeps a default at the int32 limits and in default mode', () => {
+      for (const value of [2_147_483_647, -2_147_483_648]) {
+        const { valibot, ok } = strictGen({
+          type: 'object',
+          properties: {
+            n: { type: 'integer', format: 'int32', default: value },
+          },
+        });
+        expect(valibot).toContain(`), ${value})`);
+        expect(ok({})).toBe(true);
+      }
+      expect(
+        gen({
+          type: 'object',
+          properties: {
+            n: { type: 'integer', format: 'int32', default: 3_000_000_000 },
+          },
+        }).valibot,
+      ).toContain('3000000000');
+    });
+
+    it('leaves out an out-of-range default of a nullable integer', () => {
+      const { valibot, ok, output } = strictGen({
+        type: 'object',
+        properties: {
+          n: {
+            type: ['integer', 'null'],
+            format: 'int32',
+            default: 3_000_000_000,
+          },
+        },
+      } as unknown as OpenApiSchemaObject);
+      expect(valibot).toContain('v.maxValue(2147483647)');
+      expect(valibot).not.toContain('), 3000000000)');
+      expect(ok({})).toBe(true);
+      expect(output({})).toEqual({});
+    });
+
+    it('intersects an int32 with an enum member', () => {
+      const { valibot } = strictGen({
+        allOf: [
+          {
+            type: 'object',
+            properties: { id: { type: 'integer', format: 'int32' } },
+          },
+          {
+            type: 'object',
+            properties: { id: { type: 'integer', enum: [1, 2] } },
+          },
+        ],
+      });
+      expect(valibot).toContain('v.maxValue(2147483647)');
+      expect(valibot).toContain('v.picklist([1, 2])');
+    });
+
+    it('bounds the minimum side of an exclusive maximum', () => {
+      expect(
+        strictGen({ type: 'integer', format: 'int32', exclusiveMaximum: 10 })
+          .valibot,
+      ).toBe(
+        'v.pipe(v.number(), v.integer(), v.minValue(-2147483648), v.ltValue(10))',
+      );
+    });
+
+    it('leaves int64 and a plain number unbounded', () => {
+      expect(strictGen({ type: 'integer', format: 'int64' }).valibot).toBe(
+        'v.pipe(v.number(), v.integer())',
+      );
+      expect(strictGen({ type: 'number', format: 'int32' }).valibot).toBe(
+        'v.number()',
+      );
+    });
+  });
+
   it('renders true and false schemas', () => {
     expect(gen(true).valibot).toBe('v.unknown()');
     expect(gen(false).valibot).toBe('v.never()');
