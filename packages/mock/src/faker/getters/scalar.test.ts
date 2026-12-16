@@ -850,6 +850,40 @@ describe('getMockScalar (undefined filtering)', () => {
     expect(result.value).toBe('faker.string.alpha({length: {min: 0, max: 0}})');
   });
 
+  it('keeps the items of a uniqueItems array distinct', () => {
+    const result = getScalar({
+      ...baseArg,
+      item: {
+        type: 'array' as const,
+        uniqueItems: true,
+        minItems: 3,
+        maxItems: 3,
+        name: 'test-item',
+        items: { type: 'integer', minimum: 1, maximum: 4 },
+      },
+    });
+
+    expect(result.value).toBe(
+      'faker.helpers.uniqueArray(() => (faker.number.int({min: 1, max: 4})), faker.number.int({min: 3, max: 3}))',
+    );
+  });
+
+  it('keeps the map for an array without uniqueItems', () => {
+    const result = getScalar({
+      ...baseArg,
+      item: {
+        type: 'array' as const,
+        uniqueItems: false,
+        minItems: 3,
+        maxItems: 3,
+        name: 'test-item',
+        items: { type: 'integer', minimum: 1, maximum: 4 },
+      },
+    });
+
+    expect(result.value).toContain('.map(() => (');
+  });
+
   it('should clamp min to maxItems when only maxItems is specified and no global arrayMin is set', () => {
     const result = getScalar({
       ...baseArg,

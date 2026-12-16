@@ -658,6 +658,16 @@ export function getMockScalar({
       const arrLengthArg =
         arrParts.length > 0 ? `{${arrParts.join(', ')}}` : '';
 
+      // `uniqueArray` drops repeated values; a plain `map` can repeat
+      // primitives such as small integers or booleans.
+      if (item.uniqueItems === true) {
+        return {
+          value: `faker.helpers.uniqueArray(() => (${mapValue}), faker.number.int(${arrLengthArg}))`,
+          imports: resolvedImports,
+          name: item.name,
+        };
+      }
+
       return {
         value:
           `Array.from({ length: faker.number.int(` +
