@@ -498,7 +498,7 @@ export function getMockObject({
     // generated like those of `{}`.
     if (
       itemAdditionalProperties === true &&
-      schemaItem.minProperties === undefined
+      (schemaItem.minProperties === undefined || schemaItem.minProperties === 0)
     ) {
       const { value: finalValue, nullWrapped } = wrapRootNullableObjectValue(
         `{}`,

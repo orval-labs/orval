@@ -131,7 +131,7 @@ describe('getMockObject', () => {
     );
   });
 
-  it.each([[{}], [{ maxProperties: 1 }]])(
+  it.each([[{}], [{ maxProperties: 1 }], [{ minProperties: 0 }]])(
     'keeps an empty mock for additionalProperties: true with %o',
     (bounds) => {
       expect(
