@@ -1529,9 +1529,12 @@ const buildMappedUnionStatements = ({
  * walk: it reads properties off the union accessor, which an array or
  * scalar variant has none of. An `allOf` variant reaches here already
  * flattened by `flattenAllOf` when its branches are plain objects; one it
- * could not flatten would be silently under-converted (its inherited
- * properties contribute no keys at all), so requiring own `properties`
- * disqualifies the whole union instead.
+ * could not flatten still has its `allOf` and disqualifies the whole union,
+ * even with own `properties`: its branches may allow a value the `in` guard
+ * throws on, or hide inherited properties the walk would never convert.
+ *
+ * A `type` allowing anything but an object or null disqualifies the variant
+ * too, since the `in` guard throws on a string or number.
  *
  * `items` (or `type: 'array'`) is checked first and disqualifies the variant
  * outright, even when it also declares `properties`: `needsObjectCopy`
@@ -1546,9 +1549,16 @@ const buildMappedUnionStatements = ({
  * properties of its own.
  */
 const isObjectVariant = (schema: OpenApiNonBooleanSchemaObject): boolean => {
-  if (schema.items || schema.type === 'array') return false;
+  if (schema.items || schema.allOf?.length || allowsNonObject(schema)) {
+    return false;
+  }
   return hasOwnProperties(schema);
 };
+
+const allowsNonObject = (schema: OpenApiNonBooleanSchemaObject): boolean =>
+  [schema.type ?? []]
+    .flat()
+    .some((type) => type !== 'object' && type !== 'null');
 
 /**
  * How a variant was judged *before* any variant of the union was walked.
@@ -1606,10 +1616,7 @@ const flattenAllOf = (
     level: OpenApiNonBooleanSchemaObject,
     path: string[],
   ): boolean => {
-    const types = [level.type ?? []].flat();
-    if (types.some((type) => type !== 'object' && type !== 'null')) {
-      return false;
-    }
+    if (allowsNonObject(level)) return false;
     for (const branch of level.allOf ?? []) {
       const { schema: branchSchema, ref } = normalizeSchema(branch, context);
       if (ref) {
