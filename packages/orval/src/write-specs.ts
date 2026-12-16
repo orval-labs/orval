@@ -993,6 +993,7 @@ async function writeSpecsInternal(
           schemasFilePath,
           header +
             generateInlineModelsWithImports(schemas, {
+              precedingContent: header,
               rebase: (imports) =>
                 rebaseRelativeImportPaths(imports, {
                   dirname,
