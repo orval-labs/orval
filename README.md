@@ -66,7 +66,7 @@ Try Orval out for yourself using our [Playground](https://orval.dev/playground) 
 
 ### Docker
 
-Orval 8+ requires Node.js 22.18 or newer. Projects on an older Node LTS can run code generation with the official Docker image.
+Orval 8+ requires Node.js 22.19 or newer. Projects on an older Node LTS can run code generation with the official Docker image.
 
 **Basic usage**
 

@@ -14,7 +14,7 @@ v8 带来了多项重要改进，重点聚焦于现代 JavaScript 生态支持�
 **关键变化：**
 - 所有 package 都在 `package.json` 中使用 `"type": "module"`
 - 使用 `import`/`export` 语法，而不是 `require()`
-- **要求 Node.js 22.18 或更高版本**
+- **要求 Node.js 22.19 或更高版本**
 
 ```bash
 # 将配置文件重命名为 .mjs
@@ -145,7 +145,7 @@ export default defineConfig({
 项目现已完全从 CommonJS 转换为 ESM。
 
 **关键变化：**
-- 要求 Node.js 22.18+
+- 要求 Node.js 22.19+
 - 所有 package 现在都在 `package.json` 中使用 `"type": "module"`
 - 使用 `import`/`export` 语法，而不是 `require()`
 
@@ -153,7 +153,7 @@ export default defineConfig({
 
 ```bash
 # 检查 Node.js 版本
-node --version  # 应该 >= 22.18.0
+node --version  # 应该 >= 22.19.0
 ```
 
 更新配置文件（重命名或添加 type 均可）：

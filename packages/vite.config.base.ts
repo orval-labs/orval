@@ -11,7 +11,7 @@ export const definePackage = (
   defineConfig({
     pack: {
       entry: ['src/index.ts'],
-      target: 'node22.18',
+      target: 'node22.19',
       platform: 'node',
       format: 'esm',
       tsconfig: 'tsconfig.build.json',
