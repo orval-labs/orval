@@ -38,34 +38,123 @@ const getBoundNames = (clause: string): string[] =>
       return name ? [name] : [];
     });
 
+const LINE_TERMINATORS = new Set(['\n', '\r', '\u2028', '\u2029']);
+
+// Keywords an expression, and so a regex literal, can follow.
+const REGEX_AFTER_KEYWORD = new Set([
+  'await',
+  'case',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'in',
+  'instanceof',
+  'return',
+  'throw',
+  'typeof',
+  'void',
+  'yield',
+]);
+
+const IDENTIFIER_START = /[\p{L}_$]/u;
+const IDENTIFIER_PART = /[\p{L}\p{N}_$]/u;
+
 // Blank out comments so import-like text inside them binds nothing, while
-// leaving strings (and the // in a path) alone.
+// leaving strings and regex literals (and the // in a path) alone. A slash
+// opens a regex only where an expression can start, so division is not
+// mistaken for one.
 const stripComments = (content: string): string => {
   let out = '';
   let quote: string | undefined;
+  let regexAllowed = true;
+  let afterDot = false;
   for (let i = 0; i < content.length; i++) {
     const c = content[i];
     const next = content[i + 1];
     if (quote) {
       out += c;
-      if (c === '\\') {
+      if (c === '\\' && next) {
         out += next;
         i++;
-      } else if (c === quote) quote = undefined;
+      } else if (c === quote || (quote !== '`' && LINE_TERMINATORS.has(c))) {
+        quote = undefined;
+        regexAllowed = false;
+      }
     } else if (c === "'" || c === '"' || c === '`') {
       quote = c;
+      afterDot = false;
       out += c;
     } else if (c === '/' && next === '*') {
       const end = content.indexOf('*/', i + 2);
       const stop = end === -1 ? content.length : end + 2;
-      out += content.slice(i, stop).replaceAll(/[^\n]/g, ' ');
+      out += content.slice(i, stop).replaceAll(/[^\n\r\u2028\u2029]/g, ' ');
       i = stop - 1;
     } else if (c === '/' && next === '/') {
-      const end = content.indexOf('\n', i);
-      const stop = end === -1 ? content.length : end;
+      let stop = i;
+      while (stop < content.length && !LINE_TERMINATORS.has(content[stop])) {
+        stop++;
+      }
       out += ' '.repeat(stop - i);
       i = stop - 1;
-    } else out += c;
+    } else if (c === '/' && regexAllowed) {
+      let stop = i + 1;
+      let inClass = false;
+      let classChars = 0;
+      while (stop < content.length && !LINE_TERMINATORS.has(content[stop])) {
+        const ch = content[stop];
+        if (ch === '\\') stop++;
+        else if (ch === '[' && !inClass) {
+          inClass = true;
+          classChars = 0;
+          if (content[stop + 1] === '^') stop++;
+        } else if (ch === ']' && inClass && classChars > 0) inClass = false;
+        else if (ch === '/' && !inClass) break;
+        else if (inClass) classChars++;
+        stop++;
+      }
+      if (content[stop] === '/') {
+        stop++;
+        while (stop < content.length && /[a-z]/i.test(content[stop])) stop++;
+      }
+      out += content.slice(i, stop);
+      i = stop - 1;
+      regexAllowed = false;
+      afterDot = false;
+    } else if (IDENTIFIER_START.test(c)) {
+      let stop = i + 1;
+      while (stop < content.length && IDENTIFIER_PART.test(content[stop])) {
+        stop++;
+      }
+      const word = content.slice(i, stop);
+      out += word;
+      i = stop - 1;
+      regexAllowed = !afterDot && REGEX_AFTER_KEYWORD.has(word);
+      afterDot = false;
+    } else if (/[0-9]/.test(c)) {
+      let stop = i + 1;
+      while (stop < content.length && /[\w$.]/.test(content[stop])) stop++;
+      out += content.slice(i, stop);
+      i = stop - 1;
+      regexAllowed = false;
+      afterDot = false;
+    } else {
+      out += c;
+      if (/\s/.test(c)) {
+        // Whitespace changes nothing about what can follow.
+      } else if (c === '.' && next !== '.') {
+        afterDot = true;
+        regexAllowed = false;
+      } else if ((c === '+' && next === '+') || (c === '-' && next === '-')) {
+        out += next;
+        i++;
+        regexAllowed = false;
+        afterDot = false;
+      } else {
+        regexAllowed = c !== ')' && c !== ']';
+        afterDot = false;
+      }
+    }
   }
   return out;
 };

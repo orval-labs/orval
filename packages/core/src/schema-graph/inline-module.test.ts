@@ -131,6 +131,34 @@ describe('getModuleIdentifiers', () => {
     expect([...names].toSorted()).toEqual(['Indented', 'Real']);
   });
 
+  it('does not mistake regex literals or division for comments', () => {
+    const names = getModuleIdentifiers(
+      [
+        String.raw`const star = /[/*]/;`,
+        String.raw`const quote = /'/;`,
+        String.raw`const slash = /\//;`,
+        "const half = total / count; // import { Fake } from './b';",
+        "import { Real } from './a';",
+      ].join('\n'),
+    );
+    expect([...names].toSorted()).toEqual([
+      'Real',
+      'half',
+      'quote',
+      'slash',
+      'star',
+    ]);
+  });
+
+  it('ends line comments at every line terminator', () => {
+    const names = getModuleIdentifiers(
+      "// import { Lined } from './a';\rimport { AfterCR } from './b';\n" +
+        "// import { Sep } from './c';\u2028import { AfterSep } from './d';\n" +
+        "// import { Para } from './e';\u2029import { AfterPara } from './f';",
+    );
+    expect([...names].toSorted()).toEqual(['AfterCR', 'AfterPara', 'AfterSep']);
+  });
+
   it('finds nothing in empty content', () => {
     expect(getModuleIdentifiers('').size).toBe(0);
   });
