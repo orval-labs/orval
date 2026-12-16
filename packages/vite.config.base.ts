@@ -26,7 +26,7 @@ export const definePackage = (
       tasks: {
         'build:release': {
           command: 'vp pack',
-          dependsOn: ['clean'],
+          dependsOn: ['clean', { task: 'build:release', from: 'dependencies' }],
           cache: {
             input: [
               'src/**',
