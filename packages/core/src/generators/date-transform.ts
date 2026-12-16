@@ -855,6 +855,7 @@ const buildResolvedStatements = ({
           depth,
           mode,
           typePath: typePath && `NonNullable<${typePath}>[number]`,
+          seenStringLeaves: scopedSeenStringLeaves,
         })
       : emptyResult();
 
@@ -868,6 +869,7 @@ const buildResolvedStatements = ({
           depth,
           mode,
           typePath: typePath && `NonNullable<${typePath}>[string]`,
+          seenStringLeaves: scopedSeenStringLeaves,
         })
       : emptyResult();
 
@@ -1061,6 +1063,7 @@ interface ArrayStatementsParams {
   mode: DateTransformMode;
   /** The type of an element, see `BuildParams.typePath`. */
   typePath?: string;
+  seenStringLeaves: Set<string>;
 }
 
 interface MapStatementsParams {
@@ -1074,7 +1077,40 @@ interface MapStatementsParams {
   mode: DateTransformMode;
   /** The type of a value, see `BuildParams.typePath`. */
   typePath?: string;
+  seenStringLeaves: Set<string>;
 }
+
+/**
+ * Walks a container's elements under a loop-local name with the string
+ * leaves the caller's tracker holds for that container. Unrelated containers
+ * share loop-local names, so the tracker keys each leaf by the container's
+ * own path instead, and a second walk of the same container skips the leaves
+ * the first one converted.
+ */
+const walkElements = (
+  container: string,
+  local: string,
+  seenStringLeaves: Set<string>,
+  walk: (elementLeaves: Set<string>) => BuildResult,
+): BuildResult => {
+  const elementLeaves = new Set<string>();
+  for (const leaf of seenStringLeaves) {
+    if (leaf.startsWith(container)) {
+      elementLeaves.add(local + leaf.slice(container.length));
+    }
+  }
+  const result = walk(elementLeaves);
+  for (const leaf of elementLeaves) {
+    if (
+      leaf === local ||
+      leaf.startsWith(`${local}.`) ||
+      leaf.startsWith(`${local}[`)
+    ) {
+      seenStringLeaves.add(container + leaf.slice(local.length));
+    }
+  }
+  return result;
+};
 
 const buildInPlaceItemsStatements = ({
   items,
@@ -1084,27 +1120,37 @@ const buildInPlaceItemsStatements = ({
   depth,
   mode,
   typePath,
+  seenStringLeaves,
 }: ArrayStatementsParams): BuildResult => {
   const index = `i${depth}`;
+  const elements = `${accessor}[*]`;
   const { nullable } = normalizeSchema(items, context);
   const loopHeader = `for (let ${index} = 0; ${index} < ${accessor}.length; ${index}++) {`;
 
   if (writesToAccessorItself(items, context)) {
     const element = `${accessor}[${index}]`;
-    const inner = buildStatements({
-      schema: items,
-      // The loop bound keeps the index in range, so the read is asserted
-      // non-null for `noUncheckedIndexedAccess`; the write stays unasserted.
-      accessor: `${element}!`,
-      writeAccessor: context.output.override.useReadonlyArrays
-        ? `${mutableCast(accessor)}[${index}]`
-        : element,
-      context,
-      visitedRefs,
-      depth: depth + 1,
-      mode,
-      typePath,
-    });
+    const inner = walkElements(
+      elements,
+      `${element}!`,
+      seenStringLeaves,
+      (elementLeaves) =>
+        buildStatements({
+          schema: items,
+          // The loop bound keeps the index in range, so the read is asserted
+          // non-null for `noUncheckedIndexedAccess`; the write stays
+          // unasserted.
+          accessor: `${element}!`,
+          writeAccessor: context.output.override.useReadonlyArrays
+            ? `${mutableCast(accessor)}[${index}]`
+            : element,
+          context,
+          visitedRefs,
+          depth: depth + 1,
+          mode,
+          typePath,
+          seenStringLeaves: elementLeaves,
+        }),
+    );
     if (inner.statements.length === 0) return inner;
 
     const body = nullable
@@ -1123,15 +1169,22 @@ const buildInPlaceItemsStatements = ({
   // local's properties mutates the same object, so in-place semantics
   // are unchanged.
   const item = `item${depth}`;
-  const inner = buildStatements({
-    schema: items,
-    accessor: item,
-    context,
-    visitedRefs,
-    depth: depth + 1,
-    mode,
-    typePath,
-  });
+  const inner = walkElements(
+    elements,
+    item,
+    seenStringLeaves,
+    (elementLeaves) =>
+      buildStatements({
+        schema: items,
+        accessor: item,
+        context,
+        visitedRefs,
+        depth: depth + 1,
+        mode,
+        typePath,
+        seenStringLeaves: elementLeaves,
+      }),
+  );
   if (inner.statements.length === 0) return inner;
 
   const body = nullable
@@ -1166,27 +1219,36 @@ const buildInPlaceMapStatements = ({
   depth,
   mode,
   typePath,
+  seenStringLeaves,
 }: MapStatementsParams): BuildResult => {
   const key = `key${depth}`;
+  const entries = `${accessor}{*}`;
   const { nullable } = normalizeSchema(values, context);
   const loopHeader = `for (const ${key} of Object.keys(${accessor})) {`;
 
   if (writesToAccessorItself(values, context)) {
     const element = `${accessor}[${key}]`;
-    const inner = buildStatements({
-      schema: values,
-      // `key` comes from `Object.keys`, so the read is asserted non-null for
-      // `noUncheckedIndexedAccess`; the write stays unasserted.
-      accessor: `${element}!`,
-      writeAccessor: context.output.override.useReadonly
-        ? `${mutableCast(accessor)}[${key}]`
-        : element,
-      context,
-      visitedRefs,
-      depth: depth + 1,
-      mode,
-      typePath,
-    });
+    const inner = walkElements(
+      entries,
+      `${element}!`,
+      seenStringLeaves,
+      (elementLeaves) =>
+        buildStatements({
+          schema: values,
+          // `key` comes from `Object.keys`, so the read is asserted non-null
+          // for `noUncheckedIndexedAccess`; the write stays unasserted.
+          accessor: `${element}!`,
+          writeAccessor: context.output.override.useReadonly
+            ? `${mutableCast(accessor)}[${key}]`
+            : element,
+          context,
+          visitedRefs,
+          depth: depth + 1,
+          mode,
+          typePath,
+          seenStringLeaves: elementLeaves,
+        }),
+    );
     if (inner.statements.length === 0) return inner;
 
     const body = nullable
@@ -1200,15 +1262,18 @@ const buildInPlaceMapStatements = ({
   }
 
   const item = `item${depth}`;
-  const inner = buildStatements({
-    schema: values,
-    accessor: item,
-    context,
-    visitedRefs,
-    depth: depth + 1,
-    mode,
-    typePath,
-  });
+  const inner = walkElements(entries, item, seenStringLeaves, (elementLeaves) =>
+    buildStatements({
+      schema: values,
+      accessor: item,
+      context,
+      visitedRefs,
+      depth: depth + 1,
+      mode,
+      typePath,
+      seenStringLeaves: elementLeaves,
+    }),
+  );
   if (inner.statements.length === 0) return inner;
 
   const body = nullable
@@ -2338,21 +2403,29 @@ const buildCopyingItemsStatements = ({
   depth,
   mode,
   typePath,
+  seenStringLeaves,
 }: ArrayStatementsParams): BuildResult => {
   const element = `item${depth}`;
   const value = `value${depth}`;
   const { nullable } = normalizeSchema(items, context);
 
-  const inner = buildStatements({
-    schema: items,
-    accessor: value,
-    context,
-    visitedRefs,
-    depth: depth + 1,
-    mode,
-    typePath,
-    nullGuarded: nullable,
-  });
+  const inner = walkElements(
+    `${accessor}[*]`,
+    value,
+    seenStringLeaves,
+    (elementLeaves) =>
+      buildStatements({
+        schema: items,
+        accessor: value,
+        context,
+        visitedRefs,
+        depth: depth + 1,
+        mode,
+        typePath,
+        nullGuarded: nullable,
+        seenStringLeaves: elementLeaves,
+      }),
+  );
   if (inner.statements.length === 0) return inner;
   if (inner.converter && !nullable) {
     return {
@@ -2413,21 +2486,29 @@ const buildCopyingMapStatements = ({
   depth,
   mode,
   typePath,
+  seenStringLeaves,
 }: MapStatementsParams): BuildResult => {
   const key = `key${depth}`;
   const value = `value${depth}`;
   const { nullable } = normalizeSchema(values, context);
 
-  const inner = buildStatements({
-    schema: values,
-    accessor: value,
-    context,
-    visitedRefs,
-    depth: depth + 1,
-    mode,
-    typePath,
-    nullGuarded: nullable,
-  });
+  const inner = walkElements(
+    `${accessor}{*}`,
+    value,
+    seenStringLeaves,
+    (elementLeaves) =>
+      buildStatements({
+        schema: values,
+        accessor: value,
+        context,
+        visitedRefs,
+        depth: depth + 1,
+        mode,
+        typePath,
+        nullGuarded: nullable,
+        seenStringLeaves: elementLeaves,
+      }),
+  );
   if (inner.statements.length === 0) return inner;
 
   const body = [

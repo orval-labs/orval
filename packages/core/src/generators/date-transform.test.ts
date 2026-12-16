@@ -7624,6 +7624,58 @@ describe('formatType values', () => {
     expect(serialize(schema, context).match(/formatDay\(/g)).toHaveLength(1);
   });
 
+  it.each([
+    ['an array', { type: 'array', items: { type: 'string', format: 'date' } }],
+    [
+      'a map',
+      {
+        type: 'object',
+        additionalProperties: { type: 'string', format: 'date' },
+      },
+    ],
+  ] satisfies [string, OpenApiSchemaObject][])(
+    'applies a plain string hook once to the elements of %s two allOf branches declare',
+    (_, days) => {
+      const context = contextWith({
+        date: { type: 'string', decode: 'normalizeDate', encode: 'formatDay' },
+      });
+      const withDays: OpenApiSchemaObject = {
+        type: 'object',
+        properties: { days },
+      };
+      for (const schema of [
+        { allOf: [withDays, withDays] },
+        { allOf: [{ anyOf: [{ allOf: [withDays] }, withDays] }, withDays] },
+      ] satisfies OpenApiSchemaObject[]) {
+        expect(
+          deserialize(schema, context).match(/normalizeDate\(/g),
+        ).toHaveLength(1);
+        expect(serialize(schema, context).match(/formatDay\(/g)).toHaveLength(
+          1,
+        );
+      }
+    },
+  );
+
+  it('applies a plain string hook to the elements of each of two arrays', () => {
+    const context = contextWith({
+      date: { type: 'string', decode: 'normalizeDate', encode: 'formatDay' },
+    });
+    const days: OpenApiSchemaObject = {
+      type: 'array',
+      items: { type: 'string', format: 'date' },
+    };
+    const schema: OpenApiSchemaObject = {
+      type: 'object',
+      properties: { from: days, to: days },
+    };
+
+    expect(deserialize(schema, context).match(/normalizeDate\(/g)).toHaveLength(
+      2,
+    );
+    expect(serialize(schema, context).match(/formatDay\(/g)).toHaveLength(2);
+  });
+
   it('skips plain string formatType without decode or encode under useDatesTransform', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     const context = contextWith({ date: { type: 'string' } });
