@@ -26,6 +26,22 @@ describe('getEnumImplementation', () => {
     expect(result).toContain("'-created_at'");
   });
 
+  it('applies UPPER_SNAKE_CASE only to derived enum keys', () => {
+    const members = getEnumMembers({
+      enum: ['available', 'on-hold', 'pendingReview', 'sold'],
+      'x-enumNames': { sold: 'SoldOut' },
+    });
+    const result = getEnumImplementation(members, {
+      enumGenerationType: EnumGeneration.CONST,
+      enumNamingConvention: 'UPPER_SNAKE_CASE',
+    });
+
+    expect(result).toContain("AVAILABLE: 'available'");
+    expect(result).toContain("ON_HOLD: 'on-hold'");
+    expect(result).toContain("PENDING_REVIEW: 'pendingReview'");
+    expect(result).toContain("SoldOut: 'sold'");
+  });
+
   describe('PascalCase naming convention', () => {
     it('should disambiguate keys that would collide after PascalCase transform', () => {
       const result = getEnumImplementation(

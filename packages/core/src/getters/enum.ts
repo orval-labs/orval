@@ -1,14 +1,18 @@
 import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 import { keyword } from 'esutils';
 
-import type { NamingConvention } from '../types';
-import { EnumGeneration, type OpenApiSchemaObject } from '../types';
+import {
+  EnumGeneration,
+  type EnumNamingConvention,
+  type OpenApiSchemaObject,
+} from '../types';
 import {
   conventionName,
   isNumeric,
   jsStringEscape,
   jsStringLiteralEscape,
   sanitize,
+  snake,
   toJsLiteral,
 } from '../utils';
 
@@ -189,7 +193,7 @@ export function getEnumImplementation(
   members: EnumMember[],
   options: {
     enumGenerationType: EnumGeneration;
-    enumNamingConvention?: NamingConvention | undefined;
+    enumNamingConvention?: EnumNamingConvention | undefined;
   },
 ): string {
   if (options.enumGenerationType === EnumGeneration.UNION) {
@@ -301,7 +305,7 @@ export function getEnum(
   enumName: string,
   nullable: boolean,
   enumGenerationType: EnumGeneration,
-  enumNamingConvention?: NamingConvention,
+  enumNamingConvention?: EnumNamingConvention,
 ) {
   if (enumGenerationType === EnumGeneration.CONST) {
     return getTypeConstEnum(
@@ -631,7 +635,7 @@ const getTypeConstEnum = (
   enumMembers: EnumMember[],
   enumName: string,
   nullable: boolean,
-  enumNamingConvention?: NamingConvention,
+  enumNamingConvention?: EnumNamingConvention,
 ) => {
   let enumValue = `export type ${enumName} = typeof ${enumName}[keyof typeof ${enumName}]`;
 
@@ -655,7 +659,7 @@ const getTypeConstEnum = (
 const getNativeEnum = (
   enumMembers: EnumMember[],
   enumName: string,
-  enumNamingConvention?: NamingConvention,
+  enumNamingConvention?: EnumNamingConvention,
 ) => {
   const membersWithoutNull = getEnumMembersWithoutNull(enumMembers);
 
@@ -743,7 +747,7 @@ const toNumberKey = (value: string) => {
  */
 function deriveEnumKey(
   val: string | number | boolean | null,
-  enumNamingConvention?: NamingConvention,
+  enumNamingConvention?: EnumNamingConvention,
   disambiguate = false,
   keepDecimalPoint = false,
 ): string {
@@ -769,7 +773,10 @@ function deriveEnumKey(
       key = replaceSpecialCharacters(key);
     }
 
-    key = conventionName(key, enumNamingConvention);
+    key =
+      enumNamingConvention === 'UPPER_SNAKE_CASE'
+        ? snake(key).toUpperCase()
+        : conventionName(key, enumNamingConvention);
   }
 
   return key;

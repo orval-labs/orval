@@ -183,7 +183,7 @@ export interface NormalizedOverrideOutput {
   paramsSerializerOptions?: NormalizedParamsSerializerOptions;
   paramsFilter?: NormalizedMutator;
   namingConvention: {
-    enum?: NamingConvention;
+    enum?: EnumNamingConvention;
     properties?: NamingConvention;
   };
   components: {
@@ -449,6 +449,8 @@ export const NamingConvention = {
 
 export type NamingConvention =
   (typeof NamingConvention)[keyof typeof NamingConvention];
+
+export type EnumNamingConvention = NamingConvention | 'UPPER_SNAKE_CASE';
 
 export const EnumGeneration = {
   CONST: 'const',
@@ -1010,7 +1012,7 @@ export interface OverrideOutput {
   paramsSerializerOptions?: ParamsSerializerOptions;
   paramsFilter?: Mutator;
   namingConvention?: {
-    enum?: NamingConvention;
+    enum?: EnumNamingConvention;
     /**
      * Naming convention applied to schema property names in generated
      * TypeScript types. The original spec key is still used for `required`
