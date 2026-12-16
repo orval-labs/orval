@@ -113,7 +113,7 @@ describe('getMockObject', () => {
       [{ maxProperties: 0 }, 'min: 0, max: 0'],
     ])('generates a key count within %o', (bounds, range) => {
       expect(dictionary(bounds)).toBe(
-        `Object.fromEntries(Array.from({ length: faker.number.int({${range}}) }, (_, i) => [\`\${faker.string.alphanumeric(5)}\${i}\`, faker.string.alpha()]))`,
+        `{...Object.fromEntries(Array.from({ length: faker.number.int({${range}}) }, (_, i) => [\`\${faker.string.alphanumeric(5)}\${i}\`, faker.string.alpha()]))}`,
       );
     });
   });

@@ -566,7 +566,8 @@ export function getMockObject({
     if (minProperties !== undefined || maxProperties !== undefined) {
       const min = minProperties ?? Math.min(1, maxProperties ?? 1);
       const max = maxProperties ?? Math.max(1, minProperties ?? 1);
-      objectValue = `Object.fromEntries(Array.from({ length: faker.number.int({min: ${min}, max: ${max}}) }, (_, i) => [\`\${${DEFAULT_OBJECT_KEY_MOCK}}\${i}\`, ${resolvedValue.value}]))`;
+      // Spread into an object literal, so an allOf member can spread it too.
+      objectValue = `{...Object.fromEntries(Array.from({ length: faker.number.int({min: ${min}, max: ${max}}) }, (_, i) => [\`\${${DEFAULT_OBJECT_KEY_MOCK}}\${i}\`, ${resolvedValue.value}]))}`;
     }
     const { value: finalValue, nullWrapped } = wrapRootNullableObjectValue(
       objectValue,
