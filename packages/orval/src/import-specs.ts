@@ -176,6 +176,13 @@ async function resolveSpec(
     transformedData,
   ) as typeof transformedData;
 
+  // Keep nullable unions flat and nullable enums nullable through the upgrade
+  // (#4785). Also runs *before* `upgrade()`, which otherwise rewrites both
+  // shapes itself, nesting the one and dropping the null from the other.
+  transformedData = normalizeUntypedNullables(
+    transformedData,
+  ) as typeof transformedData;
+
   const upgraded = upgrade(transformedData);
 
   // As of @scalar/openapi-parser@0.29.2 `specification` is typed nullable. It
@@ -810,8 +817,67 @@ export function normalizeToOpenApi31(
   spec: unknown,
   kind: NodeKind = 'oas',
 ): unknown {
-  return normalizeNode(spec, { kind });
+  return normalizeNode(spec, { kind }, normalizeSchemaNode);
 }
+
+/**
+ * Attach `nullable: true` to an untyped `anyOf`, `oneOf` or `enum` before
+ * `upgrade()` sees it (#4785).
+ *
+ * From @scalar/openapi-upgrader@0.5.7 the upgrader no longer leaves these to
+ * {@link normalizeToOpenApi31}: it wraps a nullable union in a second one,
+ * `anyOf: [{ oneOf: [...] }, { type: 'null' }]`, which turns zod `xor`s into
+ * `union([xor(...), null])` and nests mocks a level deeper, and it deletes
+ * `nullable` from an untyped `enum` without adding the `null` member, so the
+ * `| null` the author asked for is lost. Resolving them here first keeps the
+ * flat `anyOf: [..., { type: 'null' }]` / `enum: [..., null]` shapes and leaves
+ * the upgrader nothing to rewrite. A nullable `allOf`, `$ref` or typed schema
+ * is still left to the upgrader, whose rewrite of those matches ours.
+ *
+ * Only OpenAPI 3.0 documents are touched: the upgrader skips a 3.1 document,
+ * whose residual `nullable` {@link normalizeToOpenApi31} still resolves, and
+ * Swagger 2.0 has no `nullable` keyword.
+ *
+ * @param spec - The document to normalize, mutated in place.
+ */
+export function normalizeUntypedNullables(spec: unknown): unknown {
+  if (!isObject(spec) || !isString(spec.openapi)) {
+    return spec;
+  }
+  if (!spec.openapi.startsWith('3.0')) {
+    return spec;
+  }
+  return normalizeNode(spec, { kind: 'oas' }, resolveUntypedNullable);
+}
+
+/** The {@link normalizeUntypedNullables} rule for one schema. */
+function resolveUntypedNullable(
+  obj: Record<string, unknown>,
+): Record<string, unknown> {
+  if (
+    obj.nullable !== true ||
+    obj.type !== undefined ||
+    isString(obj.$ref) ||
+    isString(obj.$dynamicRef) ||
+    Array.isArray(obj.allOf)
+  ) {
+    return obj;
+  }
+  if (
+    !Array.isArray(obj.anyOf) &&
+    !Array.isArray(obj.oneOf) &&
+    !Array.isArray(obj.enum)
+  ) {
+    return obj;
+  }
+  return resolveNullable(obj);
+}
+
+/** A rule applied to every Schema Object {@link normalizeNode} reaches. */
+type SchemaRule = (
+  obj: Record<string, unknown>,
+  mediaType: string | undefined,
+) => Record<string, unknown>;
 
 interface NodeContext {
   kind: NodeKind;
@@ -821,10 +887,14 @@ interface NodeContext {
   mediaType?: string;
 }
 
-function normalizeNode(node: unknown, context: NodeContext): unknown {
+function normalizeNode(
+  node: unknown,
+  context: NodeContext,
+  rule: SchemaRule,
+): unknown {
   if (Array.isArray(node)) {
     const memberContext = arrayMemberContext(context);
-    return node.map((item) => normalizeNode(item, memberContext));
+    return node.map((item) => normalizeNode(item, memberContext, rule));
   }
 
   if (!isObject(node)) {
@@ -834,16 +904,13 @@ function normalizeNode(node: unknown, context: NodeContext): unknown {
   // The rules are Schema Object keywords, so they run on a schema and nowhere
   // else. On a map of names they would consume member names: a property called
   // `nullable` is a field the API has, not a keyword to resolve.
-  const obj =
-    context.kind === 'schema'
-      ? normalizeSchemaNode(node, context.mediaType)
-      : node;
+  const obj = context.kind === 'schema' ? rule(node, context.mediaType) : node;
 
   for (const [key, value] of Object.entries(obj)) {
     if (holdsData(context.kind, key)) {
       continue;
     }
-    obj[key] = normalizeNode(value, childContext(context, key));
+    obj[key] = normalizeNode(value, childContext(context, key), rule);
   }
 
   return obj;

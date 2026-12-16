@@ -18,6 +18,7 @@ import {
   importSpecs,
   normalizeNullableRefs,
   normalizeToOpenApi31,
+  normalizeUntypedNullables,
   preserveBinarySchemas,
   validateComponentKeys,
 } from './import-specs';
@@ -4829,6 +4830,72 @@ describe('preserveBinarySchemas', () => {
   });
 });
 
+describe('normalizeUntypedNullables', () => {
+  const doc = (schema: Record<string, unknown>, openapi = '3.0.3') => ({
+    openapi,
+    info: { title: 'T', version: '1' },
+    paths: {},
+    components: { schemas: { S: schema } },
+  });
+  const schemaOf = (input: unknown) =>
+    (input as { components: { schemas: Record<string, unknown> } }).components
+      .schemas.S;
+
+  it('appends the null branch to a nullable anyOf or oneOf instead of wrapping it', () => {
+    for (const key of ['anyOf', 'oneOf']) {
+      const result = normalizeUntypedNullables(
+        doc({
+          [key]: [{ type: 'string' }, { type: 'number' }],
+          nullable: true,
+        }),
+      );
+
+      expect(schemaOf(result)).toEqual({
+        [key]: [{ type: 'string' }, { type: 'number' }, { type: 'null' }],
+      });
+    }
+  });
+
+  it('adds null to a nullable untyped enum', () => {
+    const result = normalizeUntypedNullables(
+      doc({ enum: ['a', 'b'], nullable: true }),
+    );
+
+    expect(schemaOf(result)).toEqual({ enum: ['a', 'b', null] });
+  });
+
+  it('leaves typed, referenced and allOf schemas to the upgrader', () => {
+    for (const schema of [
+      { type: 'string', enum: ['a'], nullable: true },
+      { $ref: '#/components/schemas/Other', nullable: true },
+      { allOf: [{ type: 'string' }], nullable: true },
+    ]) {
+      const result = normalizeUntypedNullables(doc(structuredClone(schema)));
+
+      expect(schemaOf(result)).toEqual(schema);
+    }
+  });
+
+  it('leaves a property named nullable alone', () => {
+    const schema = {
+      type: 'object',
+      properties: { nullable: { type: 'boolean' } },
+    };
+    const result = normalizeUntypedNullables(doc(structuredClone(schema)));
+
+    expect(schemaOf(result)).toEqual(schema);
+  });
+
+  it('only touches OpenAPI 3.0 documents', () => {
+    const schema = { enum: ['a'], nullable: true };
+    const result = normalizeUntypedNullables(
+      doc(structuredClone(schema), '3.1.0'),
+    );
+
+    expect(schemaOf(result)).toEqual(schema);
+  });
+});
+
 describe('normalizeToOpenApi31', () => {
   const normalize = (input: unknown) =>
     normalizeToOpenApi31(input, 'schema') as Record<string, unknown>;
@@ -5333,6 +5400,7 @@ describe('normalizeToOpenApi31', () => {
         schemas: {
           Base: { type: 'object', properties: { id: { type: 'string' } } },
           UntypedEnum: { enum: ['foo', null], nullable: true },
+          UntypedEnumWithoutNull: { enum: ['foo', 'bar'], nullable: true },
           TypedEnum: { type: 'string', enum: ['a', 'b'], nullable: true },
           AnyOfNullable: {
             anyOf: [{ type: 'string' }, { type: 'number' }],
@@ -5460,6 +5528,9 @@ describe('normalizeToOpenApi31', () => {
       const schemas = spec.components?.schemas as Record<string, unknown>;
 
       expect(schemas.UntypedEnum).toEqual({ enum: ['foo', null] });
+      expect(schemas.UntypedEnumWithoutNull).toEqual({
+        enum: ['foo', 'bar', null],
+      });
       expect(schemas.TypedEnum).toEqual({
         type: ['string', 'null'],
         enum: ['a', 'b', null],
