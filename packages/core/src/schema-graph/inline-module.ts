@@ -49,7 +49,7 @@ const stripComments = (content: string): string => {
     if (quote) {
       out += c;
       if (c === '\\') {
-        out += next ?? '';
+        out += next;
         i++;
       } else if (c === quote) quote = undefined;
     } else if (c === "'" || c === '"' || c === '`') {
