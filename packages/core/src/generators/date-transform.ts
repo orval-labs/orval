@@ -439,6 +439,7 @@ const COMPONENT_SCHEMA_REF_REGEX = /^#\/components\/schemas\/[^/]+$/;
 const getSubschemas = (schema: OpenApiNonBooleanSchemaObject): unknown[] => [
   ...Object.values(schema.properties ?? {}),
   ...(Array.isArray(schema.items) ? schema.items : [schema.items]),
+  ...(schema.prefixItems ?? []),
   schema.additionalProperties ?? schema.unevaluatedProperties,
   ...(schema.allOf ?? []),
   ...(schema.oneOf ?? []),
@@ -845,6 +846,25 @@ const buildResolvedStatements = ({
       seenStringLeaves: scopedSeenStringLeaves,
     });
 
+    // A tuple's `prefixItems` positions are typed one by one, and `items`
+    // only types the elements after them.
+    const prefixItems: SchemaOrRef[] = mode.prefixItemsStatements
+      ? (schema.prefixItems ?? [])
+      : [];
+    const prefixItemsResult =
+      prefixItems.length > 0 && mode.prefixItemsStatements
+        ? mode.prefixItemsStatements({
+            prefixItems,
+            accessor,
+            context,
+            visitedRefs,
+            depth,
+            mode,
+            typePath,
+            seenStringLeaves: scopedSeenStringLeaves,
+          })
+        : emptyResult();
+
     const itemsResult = schema.items
       ? mode.arrayStatements({
           items: schema.items,
@@ -856,6 +876,7 @@ const buildResolvedStatements = ({
           mode,
           typePath: typePath && `NonNullable<${typePath}>[number]`,
           seenStringLeaves: scopedSeenStringLeaves,
+          start: prefixItems.length,
         })
       : emptyResult();
 
@@ -876,6 +897,7 @@ const buildResolvedStatements = ({
     result = mergeResults([
       ...allOfResults,
       unionResult,
+      prefixItemsResult,
       itemsResult,
       mapResult,
       propertiesResult,
@@ -990,6 +1012,11 @@ interface DateTransformMode {
   ) => string[];
   /** Traversal of an array container. */
   arrayStatements: (params: ArrayStatementsParams) => BuildResult;
+  /**
+   * Traversal of a tuple's `prefixItems` positions. Unset in a direction
+   * that does not walk them.
+   */
+  prefixItemsStatements?: (params: PrefixItemsStatementsParams) => BuildResult;
   /** Traversal of an `additionalProperties` map container. */
   mapStatements: (params: MapStatementsParams) => BuildResult;
   /** Assignment target for a property when it differs from the read accessor. */
@@ -1064,6 +1091,23 @@ interface ArrayStatementsParams {
   /** The type of an element, see `BuildParams.typePath`. */
   typePath?: string;
   seenStringLeaves: Set<string>;
+  /**
+   * Index of the first element `items` applies to: the number of the tuple's
+   * `prefixItems`, which type the elements before it.
+   */
+  start?: number;
+}
+
+interface PrefixItemsStatementsParams {
+  prefixItems: SchemaOrRef[];
+  accessor: string;
+  context: ContextSpec;
+  visitedRefs: Set<string>;
+  depth: number;
+  mode: DateTransformMode;
+  /** The type of the tuple, see `BuildParams.typePath`. */
+  typePath?: string;
+  seenStringLeaves: Set<string>;
 }
 
 interface MapStatementsParams {
@@ -1122,11 +1166,12 @@ const buildInPlaceItemsStatements = ({
   mode,
   typePath,
   seenStringLeaves,
+  start = 0,
 }: ArrayStatementsParams): BuildResult => {
   const index = `i${depth}`;
   const elements = `${accessor}[*]`;
   const { nullable } = normalizeSchema(items, context);
-  const loopHeader = `for (let ${index} = 0; ${index} < ${accessor}.length; ${index}++) {`;
+  const loopHeader = `for (let ${index} = ${start}; ${index} < ${accessor}.length; ${index}++) {`;
 
   if (writesToAccessorItself(items, context)) {
     const element = `${accessor}[${index}]`;
@@ -1202,6 +1247,50 @@ const buildInPlaceItemsStatements = ({
     cyclicRefs: inner.cyclicRefs,
   };
 };
+
+/**
+ * The response direction's tuple traversal: each `prefixItems` position is
+ * converted in place through its own index, guarded so that a tuple shorter
+ * than its `prefixItems` is not padded with `undefined`.
+ */
+const buildInPlacePrefixItemsStatements = ({
+  prefixItems,
+  accessor,
+  context,
+  visitedRefs,
+  depth,
+  mode,
+  typePath,
+  seenStringLeaves,
+}: PrefixItemsStatementsParams): BuildResult =>
+  mergeResults(
+    prefixItems.map((item, position) => {
+      const element = `${accessor}[${position}]`;
+      const inner = buildStatements({
+        schema: item,
+        accessor: element,
+        writeAccessor: context.output.override.useReadonlyArrays
+          ? `${mutableCast(accessor)}[${position}]`
+          : element,
+        context,
+        visitedRefs,
+        depth,
+        mode,
+        typePath: typePath && `NonNullable<${typePath}>[${position}]`,
+        nullGuarded: true,
+        seenStringLeaves,
+      });
+      if (inner.statements.length === 0) return inner;
+      return {
+        statements: [
+          `if (${element} != null) {`,
+          ...indent(inner.statements),
+          '}',
+        ],
+        cyclicRefs: inner.cyclicRefs,
+      };
+    }),
+  );
 
 /**
  * The response direction's map traversal: an in-place `for...of` loop over
@@ -1329,6 +1418,7 @@ const responseMode: DateTransformMode = {
   },
   objectPrelude: () => [],
   arrayStatements: buildInPlaceItemsStatements,
+  prefixItemsStatements: buildInPlacePrefixItemsStatements,
   mapStatements: buildInPlaceMapStatements,
   propertyWriteAccessor: (accessor, key, propertySchema) =>
     !isBooleanJsonSchema(propertySchema) && propertySchema.readOnly
