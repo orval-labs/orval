@@ -17,6 +17,14 @@ describe('createImportCheck', () => {
     expect(isImported('Effect')).toBe(true);
   });
 
+  it('reads indented imports and ignores commented ones', () => {
+    const check = createImportCheck(
+      "  import type { Indented } from './a';\n/* import { Blocked } from './b'; */",
+    );
+    expect(check('Indented')).toBe(true);
+    expect(check('Blocked')).toBe(false);
+  });
+
   it('ignores a name outside the import, or only part of one', () => {
     expect(isImported('Date')).toBe(false);
     expect(isImported('Schema')).toBe(true);
@@ -147,6 +155,51 @@ describe('getModuleIdentifiers', () => {
       'quote',
       'slash',
       'star',
+    ]);
+  });
+
+  it('ignores imports and declarations inside strings and templates', () => {
+    const names = getModuleIdentifiers(
+      [
+        'const quoted = "/*";',
+        "const lined = '//';",
+        'const fake = `',
+        "import { Fake } from './a';",
+        'const alsoFake = 1;',
+        '`;',
+        "const nested = `${`inner /*`} tail ${'}'} ${ { a: 1 }.a / 2 }`;",
+        "import { Real } from './b';",
+      ].join('\n'),
+    );
+    expect([...names].toSorted()).toEqual([
+      'Real',
+      'fake',
+      'lined',
+      'nested',
+      'quoted',
+    ]);
+    expect(
+      createImportCheck('const s = `import { Fake } from "./a";`;')('Fake'),
+    ).toBe(false);
+  });
+
+  it('reads string-named imports and regex classes with braces', () => {
+    const names = getModuleIdentifiers(
+      [
+        String.raw`const closeFirst = /[]]/;`,
+        String.raw`const negated = /[^]]/;`,
+        String.raw`const slash = /[/]/;`,
+        String.raw`const braces = /\{a,b\}/;`,
+        "import { \"some-name\" as Renamed, 'a,b' as Comma } from './a';",
+      ].join('\n'),
+    );
+    expect([...names].toSorted()).toEqual([
+      'Comma',
+      'Renamed',
+      'braces',
+      'closeFirst',
+      'negated',
+      'slash',
     ]);
   });
 
