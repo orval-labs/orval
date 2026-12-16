@@ -332,6 +332,36 @@ describe('combineSchemasMock', () => {
     expect(result.name).toBe('User');
   });
 
+  it('spreads a bounded dictionary member of allOf', () => {
+    const item: MockSchemaObject = {
+      name: 'Labels',
+      allOf: [
+        {
+          type: 'object',
+          additionalProperties: { type: 'string' },
+          minProperties: 2,
+          maxProperties: 2,
+        },
+      ],
+    };
+
+    const result = combineSchemasMock({
+      item,
+      separator: 'allOf',
+      operationId: 'testOp',
+      tags: ['test'],
+      context: createMockContext(),
+      imports: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+    });
+
+    // A call expression is not an object member, so it is spread from a literal.
+    expect(result.value).toBe(
+      '{...{...Object.fromEntries(Array.from({ length: faker.number.int({min: 2, max: 2}) }, (_, i) => [`${faker.string.alphanumeric(5)}${i}`, faker.string.alpha()]))},}',
+    );
+  });
+
   it('should combine oneOf schemas', () => {
     const item: MockSchemaObject = {
       name: 'Response',

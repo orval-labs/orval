@@ -89,6 +89,62 @@ describe('getMockObject', () => {
     },
   );
 
+  describe('dictionary bounds', () => {
+    const dictionary = (bounds: Record<string, number>) =>
+      getObjectMock({
+        name: 'Labels',
+        type: 'object',
+        additionalProperties: { type: 'string' },
+        ...bounds,
+      }).value;
+
+    it('keeps one generated entry without bounds', () => {
+      expect(dictionary({})).toBe(
+        `{
+        [faker.string.alphanumeric(5)]: faker.string.alpha()
+      }`,
+      );
+    });
+
+    it.each([
+      [{ minProperties: 3, maxProperties: 5 }, 'min: 3, max: 5'],
+      [{ minProperties: 2 }, 'min: 2, max: 2'],
+      [{ maxProperties: 4 }, 'min: 1, max: 4'],
+      [{ maxProperties: 0 }, 'min: 0, max: 0'],
+    ])('generates a key count within %o', (bounds, range) => {
+      expect(dictionary(bounds)).toBe(
+        `{...Object.fromEntries(Array.from({ length: faker.number.int({${range}}) }, (_, i) => [\`\${faker.string.alphanumeric(5)}\${i}\`, faker.string.alpha()]))}`,
+      );
+    });
+  });
+
+  it('generates a bounded key count for additionalProperties: true', () => {
+    expect(
+      getObjectMock({
+        name: 'Labels',
+        type: 'object',
+        additionalProperties: true,
+        minProperties: 2,
+      }).value,
+    ).toBe(
+      `{...Object.fromEntries(Array.from({ length: faker.number.int({min: 2, max: 2}) }, (_, i) => [\`\${faker.string.alphanumeric(5)}\${i}\`, {}]))}`,
+    );
+  });
+
+  it.each([[{}], [{ maxProperties: 1 }]])(
+    'keeps an empty mock for additionalProperties: true with %o',
+    (bounds) => {
+      expect(
+        getObjectMock({
+          name: 'Labels',
+          type: 'object',
+          additionalProperties: true,
+          ...bounds,
+        }).value,
+      ).toBe('{}');
+    },
+  );
+
   it('keeps the existing mock for a required-only anyOf', () => {
     const item = {
       name: 'Filter',
