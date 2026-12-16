@@ -1379,6 +1379,28 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
     ).toEqual([]);
   });
 
+  it('disqualifies the union when no level of an allOf variant declares an object type', () => {
+    expect(
+      buildDateTransformStatements({
+        schema: {
+          anyOf: [
+            {
+              allOf: [
+                { properties: { at: { type: 'string', format: 'date-time' } } },
+              ],
+            },
+            {
+              type: 'object',
+              properties: { on: { type: 'string', format: 'date' } },
+            },
+          ],
+        },
+        accessor: 'data',
+        context: makeContext({}),
+      }),
+    ).toEqual([]);
+  });
+
   it('walks the own properties of an object-typed variant whose allOf cannot be flattened', () => {
     expect(
       buildDateTransformStatements({
