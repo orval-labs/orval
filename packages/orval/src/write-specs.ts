@@ -11,7 +11,8 @@ import {
   fixCrossDirectoryImports,
   fixRegularSchemaImports,
   generateDependencyImports,
-  generateModelsInline,
+  generateInlineModelsWithImports,
+  rebaseRelativeImportPaths,
   generateMutator,
   getContentMapperSchemasImportPath,
   getFileInfo,
@@ -982,11 +983,25 @@ async function writeSpecsInternal(
       if (singleSchemasFile) {
         // Every model in one module, like the `<target>.schemas` file written
         // without `output.schemas`, but at `schemas.path` (#4235).
+        const schemasFilePath = namesAFile(schemasPath)
+          ? schemasPath
+          : path.join(schemasPath, `index${fileExtension}`);
+        // Without a target, relative imports are relative to the schemas
+        // file itself, not the process working directory.
+        const { dirname } = getFileInfo(output.target || schemasFilePath, {
+          extension: output.fileExtension,
+        });
         await writeGeneratedFile(
-          namesAFile(schemasPath)
-            ? schemasPath
-            : path.join(schemasPath, `index${fileExtension}`),
-          header + generateModelsInline(schemas),
+          schemasFilePath,
+          header +
+            generateInlineModelsWithImports(schemas, {
+              precedingContent: header,
+              rebase: (imports) =>
+                rebaseRelativeImportPaths(imports, {
+                  dirname,
+                  importerPath: schemasFilePath,
+                }),
+            }),
         );
       } else if (schemaOutputPlan) {
         await writeRoutedSchemas({

@@ -17,6 +17,14 @@ describe('createImportCheck', () => {
     expect(isImported('Effect')).toBe(true);
   });
 
+  it('reads indented imports and ignores commented ones', () => {
+    const check = createImportCheck(
+      "  import type { Indented } from './a';\n/* import { Blocked } from './b'; */",
+    );
+    expect(check('Indented')).toBe(true);
+    expect(check('Blocked')).toBe(false);
+  });
+
   it('ignores a name outside the import, or only part of one', () => {
     expect(isImported('Date')).toBe(false);
     expect(isImported('Schema')).toBe(true);
@@ -115,6 +123,146 @@ describe('getModuleIdentifiers', () => {
       'load',
       'used',
     ]);
+  });
+
+  it('reads indented imports and ignores imports in comments', () => {
+    const names = getModuleIdentifiers(
+      [
+        "  import type { Indented } from './a';",
+        '/*',
+        "import type { Blocked } from './b';",
+        '*/',
+        "// import { Lined } from './c';",
+        "import { Real } from './d'; // import { Trailing } from './e';",
+      ].join('\n'),
+    );
+    expect([...names].toSorted()).toEqual(['Indented', 'Real']);
+  });
+
+  it('does not mistake regex literals or division for comments', () => {
+    const names = getModuleIdentifiers(
+      [
+        String.raw`const star = /[/*]/;`,
+        String.raw`const quote = /'/;`,
+        String.raw`const slash = /\//;`,
+        "const half = total / count; // import { Fake } from './b';",
+        "import { Real } from './a';",
+      ].join('\n'),
+    );
+    expect([...names].toSorted()).toEqual([
+      'Real',
+      'half',
+      'quote',
+      'slash',
+      'star',
+    ]);
+  });
+
+  it('ignores imports and declarations inside strings and templates', () => {
+    const names = getModuleIdentifiers(
+      [
+        'const quoted = "/*";',
+        "const lined = '//';",
+        'const fake = `',
+        "import { Fake } from './a';",
+        'const alsoFake = 1;',
+        '`;',
+        "const nested = `${`inner /*`} tail ${'}'} ${ { a: 1 }.a / 2 }`;",
+        "import { Real } from './b';",
+      ].join('\n'),
+    );
+    expect([...names].toSorted()).toEqual([
+      'Real',
+      'fake',
+      'lined',
+      'nested',
+      'quoted',
+    ]);
+    expect(
+      createImportCheck('const s = `import { Fake } from "./a";`;')('Fake'),
+    ).toBe(false);
+  });
+
+  it('reads string-named imports and regex classes with braces', () => {
+    const names = getModuleIdentifiers(
+      [
+        String.raw`const closeFirst = /[]]/;`,
+        String.raw`const negated = /[^]]/;`,
+        String.raw`const slash = /[/]/;`,
+        String.raw`const braces = /\{a,b\}/;`,
+        "import { \"some-name\" as Renamed, 'a,b' as Comma } from './a';",
+      ].join('\n'),
+    );
+    expect([...names].toSorted()).toEqual([
+      'Comma',
+      'Renamed',
+      'braces',
+      'closeFirst',
+      'negated',
+      'slash',
+    ]);
+  });
+
+  it('ends line comments at every line terminator', () => {
+    const names = getModuleIdentifiers(
+      "// import { Lined } from './a';\rimport { AfterCR } from './b';\n" +
+        "// import { Sep } from './c';\u2028import { AfterSep } from './d';\n" +
+        "// import { Para } from './e';\u2029import { AfterPara } from './f';",
+    );
+    expect([...names].toSorted()).toEqual(['AfterCR', 'AfterPara', 'AfterSep']);
+  });
+
+  it('keeps raw line separators inside quoted strings', () => {
+    const names = getModuleIdentifiers(
+      "const sep = 'a\u2028/*';\n" +
+        'const para = "b\u2029/*";\n' +
+        "const joined = 'c\\\r\n/*';\n" +
+        "import { Real } from './a';\n/* end */",
+    );
+    expect([...names].toSorted()).toEqual(['Real', 'joined', 'para', 'sep']);
+    expect(
+      createImportCheck(
+        "const sep = 'a\u2028/*';\nimport { Real } from './a';",
+      )('Real'),
+    ).toBe(true);
+  });
+
+  it('closes regex classes at the first unescaped bracket', () => {
+    const names = getModuleIdentifiers(
+      [
+        String.raw`const empty = /[]/; /* import { Fake1 } from './x'; */`,
+        String.raw`const any = /[^]/; /* import { Fake2 } from './x'; */`,
+        String.raw`const digit = /[\d]/; /* import { Fake3 } from './x'; */`,
+        String.raw`const letter = /[x]/; /* import { Fake4 } from './x'; */`,
+        "import { Real } from './a';",
+      ].join('\n'),
+    );
+    expect([...names].toSorted()).toEqual([
+      'Real',
+      'any',
+      'digit',
+      'empty',
+      'letter',
+    ]);
+  });
+
+  it('tells object braces from block braces', () => {
+    const names = getModuleIdentifiers(
+      [
+        'const ratio = <number>{} / 2; /*',
+        "import { Fake1 } from './x';",
+        '*/',
+        'const picked = flag ? {} : {} / 2; /*',
+        "import { Fake2 } from './x';",
+        '*/',
+        "if (flag) {} /[/*]/.test('x');",
+        "if (flag) /[/*]/.test('y');",
+        'function run() {}',
+        "/[/*]/.test('z');",
+        "import { Real } from './a';",
+      ].join('\n'),
+    );
+    expect([...names].toSorted()).toEqual(['Real', 'picked', 'ratio', 'run']);
   });
 
   it('finds nothing in empty content', () => {
