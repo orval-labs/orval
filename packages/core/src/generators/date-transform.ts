@@ -142,6 +142,27 @@ const declaresProperties = (
 };
 
 /**
+ * Whether the schema types tuple positions with `prefixItems`, directly or
+ * through `allOf`.
+ */
+const declaresPrefixItems = (
+  schemaOrRef: SchemaOrRef,
+  context: ContextSpec,
+  seenRefs: Set<string> = new Set(),
+): boolean => {
+  const { schema, ref } = normalizeSchema(schemaOrRef, context);
+  if (ref) {
+    if (seenRefs.has(ref)) return false;
+    seenRefs.add(ref);
+  }
+  if (isBooleanJsonSchema(schema)) return false;
+  if ((schema.prefixItems ?? []).length > 0) return true;
+  return (schema.allOf ?? []).some((branch: SchemaOrRef) =>
+    declaresPrefixItems(branch, context, seenRefs),
+  );
+};
+
+/**
  * The effective extra-property schema when this level of the object is a map
  * of same-shaped values, or undefined when it is not.
  *
@@ -805,7 +826,7 @@ const buildResolvedStatements = ({
       allOf.length > 1 ||
       hasOwnProperties(schema) ||
       !!(schema.items ?? schema.oneOf ?? schema.anyOf ?? mapValue);
-    const allOfResults = allOf.map((branch) =>
+    const buildBranch = (branch: SchemaOrRef) =>
       buildStatements({
         schema: branch,
         accessor,
@@ -819,7 +840,15 @@ const buildResolvedStatements = ({
         castConverterResult: castConverterResult || shared,
         nullGuarded,
         seenStringLeaves: scopedSeenStringLeaves,
-      }),
+      });
+    // Tuple walks are generated after every `items` walk at this level, so a
+    // position an items loop also converts is left to the loop whichever
+    // branch comes first. The statements keep their schema order.
+    const tupleBranches = allOf.map((branch) =>
+      declaresPrefixItems(branch, context),
+    );
+    const allOfResults = allOf.map((branch, index) =>
+      tupleBranches[index] ? emptyResult() : buildBranch(branch),
     );
 
     const propertiesResult = schema.properties
@@ -851,20 +880,6 @@ const buildResolvedStatements = ({
     const prefixItems: SchemaOrRef[] = mode.prefixItemsStatements
       ? (schema.prefixItems ?? [])
       : [];
-    const prefixItemsResult =
-      prefixItems.length > 0 && mode.prefixItemsStatements
-        ? mode.prefixItemsStatements({
-            prefixItems,
-            accessor,
-            context,
-            visitedRefs,
-            depth,
-            mode,
-            typePath,
-            seenStringLeaves: scopedSeenStringLeaves,
-          })
-        : emptyResult();
-
     const itemsResult = schema.items
       ? mode.arrayStatements({
           items: schema.items,
@@ -879,6 +894,23 @@ const buildResolvedStatements = ({
           start: prefixItems.length,
         })
       : emptyResult();
+
+    allOf.forEach((branch, index) => {
+      if (tupleBranches[index]) allOfResults[index] = buildBranch(branch);
+    });
+    const prefixItemsResult =
+      prefixItems.length > 0 && mode.prefixItemsStatements
+        ? mode.prefixItemsStatements({
+            prefixItems,
+            accessor,
+            context,
+            visitedRefs,
+            depth,
+            mode,
+            typePath,
+            seenStringLeaves: scopedSeenStringLeaves,
+          })
+        : emptyResult();
 
     const mapResult = mapValue
       ? mode.mapStatements({
@@ -1266,6 +1298,15 @@ const buildInPlacePrefixItemsStatements = ({
   mergeResults(
     prefixItems.map((item, position) => {
       const element = `${accessor}[${position}]`;
+      // An `items` loop over the same array records its leaves as
+      // `accessor[*]…`; those count as converted at this position too.
+      const elements = `${accessor}[*]`;
+      const positionLeaves = new Set(seenStringLeaves);
+      for (const leaf of seenStringLeaves) {
+        if (leaf.startsWith(elements)) {
+          positionLeaves.add(element + leaf.slice(elements.length));
+        }
+      }
       const inner = buildStatements({
         schema: item,
         accessor: element,
@@ -1278,8 +1319,20 @@ const buildInPlacePrefixItemsStatements = ({
         mode,
         typePath: typePath && `NonNullable<${typePath}>[${position}]`,
         nullGuarded: true,
-        seenStringLeaves,
+        seenStringLeaves: positionLeaves,
       });
+      // Only this position's own leaves are recorded: a later tuple walk
+      // must still convert the other positions.
+      for (const leaf of positionLeaves) {
+        if (
+          leaf === element ||
+          leaf.startsWith(`${element}.`) ||
+          leaf.startsWith(`${element}[`) ||
+          leaf.startsWith(`${element}{`)
+        ) {
+          seenStringLeaves.add(leaf);
+        }
+      }
       if (inner.statements.length === 0) return inner;
       return {
         statements: [

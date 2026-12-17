@@ -8013,6 +8013,38 @@ describe('formatType values', () => {
       queryCode.match(/encodeDay\(encodedParams\.filter\.anniversary\)/g),
     ).toHaveLength(1);
 
+    // A tuple position that an overlapping `items` branch also covers is
+    // decoded once, by the items loop, whichever branch comes first; the
+    // items loop still decodes every element.
+    const day = dateSchema;
+    for (const allOf of [
+      [{ items: day }, { prefixItems: [day] }],
+      [{ prefixItems: [day] }, { items: day }],
+    ] as OpenApiSchemaObject[][]) {
+      const tuple = deserialize({ type: 'array', allOf }, both);
+      expect(tuple.match(/normalizeDate\(/g)).toHaveLength(1);
+      expect(tuple).toMatch(/normalizeDate\(data\[i0\]!?\)/);
+    }
+    const nestedTuple = deserialize(
+      {
+        type: 'array',
+        items: day,
+        allOf: [{ allOf: [{ prefixItems: [day] }] }],
+      },
+      both,
+    );
+    expect(nestedTuple.match(/normalizeDate\(/g)).toHaveLength(1);
+    // Overlapping tuples still convert every position, each once.
+    const tuples = deserialize(
+      {
+        type: 'array',
+        allOf: [{ prefixItems: [day] }, { prefixItems: [day, day] }],
+      },
+      both,
+    );
+    expect(tuples.match(/normalizeDate\(data\[0\]\)/g)).toHaveLength(1);
+    expect(tuples.match(/normalizeDate\(data\[1\]\)/g)).toHaveLength(1);
+
     // Distinct array loops at the same depth must still both encode their items
     const siblingArrays = serialize(
       {
