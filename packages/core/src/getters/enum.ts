@@ -400,7 +400,7 @@ export function getCombinedEnumValue(
   if (hasAnnotatedInlineEnum) {
     return {
       value: `{
-${getEnumImplementation(members, {
+${getEnumImplementation(dedupeEnumMembersByValueAndName(members), {
   enumGenerationType: EnumGeneration.CONST,
 })}} as const`,
       valueImports: [],
@@ -801,6 +801,27 @@ function dedupeEnumMembersByValue<T extends RawEnumMember>(members: T[]): T[] {
       return false;
     }
     seen.add(member.value);
+    return true;
+  });
+}
+
+/**
+ * Drops members that repeat an earlier member's value and name, as an enum
+ * repeated across branches does. Two names for one value are two keys, so
+ * both are kept.
+ */
+function dedupeEnumMembersByValueAndName(members: EnumMember[]): EnumMember[] {
+  const namesByValue = new Map<unknown, Set<string | undefined>>();
+  return members.filter((member) => {
+    const names = namesByValue.get(member.value);
+    if (names?.has(member.name)) {
+      return false;
+    }
+    if (names) {
+      names.add(member.name);
+    } else {
+      namesByValue.set(member.value, new Set([member.name]));
+    }
     return true;
   });
 }
