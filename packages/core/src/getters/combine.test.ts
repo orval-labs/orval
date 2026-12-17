@@ -8,6 +8,7 @@ import type {
   OpenApiSchemaObject,
 } from '../types';
 import { combineSchemas } from './combine';
+import { getObject } from './object';
 
 const petSchema = {
   type: 'object',
@@ -2057,5 +2058,82 @@ describe('combineSchemas — annotated const branches (#4239)', () => {
     expect(result.schemas.map((schema) => schema.model).join('\n')).toContain(
       '/** all */',
     );
+  });
+});
+
+describe('combineSchemas — inline enum branches that share values or keys', () => {
+  const getModel = (schema: OpenApiSchemaObject, name: string) =>
+    combineSchemas({ schema, name, separator: 'anyOf', context, nullable: '' })
+      .schemas.map((item) => item.model)
+      .join('\n');
+
+  it('writes each value once when every type of a type array has the enum', () => {
+    // `type: ['string', 'integer']` reaches combineSchemas as one branch per
+    // type, each carrying the whole enum.
+    const result = getObject({
+      item: { type: ['string', 'integer'], enum: ['auto', 1, 2] },
+      name: 'Size',
+      context,
+      nullable: '',
+    });
+
+    expect(result.value).toBe('typeof Size[keyof typeof Size]');
+    expect(result.schemas.map((schema) => schema.model)).toEqual([
+      `export const Size = {  auto: 'auto',
+  NUMBER_1: 1,
+  NUMBER_2: 2,
+} as const`,
+    ]);
+  });
+
+  it('writes a value shared by two branches once', () => {
+    expect(
+      getModel(
+        {
+          anyOf: [
+            { type: 'string', enum: ['a', 'b'] },
+            { type: 'string', enum: ['b', 'c'] },
+          ],
+        },
+        'Letter',
+      ),
+    ).toBe(`export const Letter = {  a: 'a',
+  b: 'b',
+  c: 'c',
+} as const`);
+  });
+
+  it('keeps the keys of distinct values from different branches apart', () => {
+    expect(
+      getModel(
+        {
+          anyOf: [
+            { type: 'string', enum: ['1'] },
+            { type: 'integer', enum: [1] },
+          ],
+        },
+        'Level',
+      ),
+    ).toBe(`export const Level = {  STRING_1: '1',
+  NUMBER_1: 1,
+} as const`);
+  });
+
+  it('keeps the output of branches without shared values or keys', () => {
+    expect(
+      getModel(
+        {
+          anyOf: [
+            { type: 'string', enum: ['a', 'b'] },
+            { type: 'integer', enum: [1, 2] },
+          ],
+        },
+        'Mixed',
+      ),
+    ).toBe(`export const Mixed = {  a: 'a',
+  b: 'b',
+  NUMBER_1: 1,
+  NUMBER_2: 2,
+} as const`);
   });
 });

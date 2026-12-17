@@ -446,6 +446,19 @@ ${getEnumImplementation(members, {
     };
   }
 
+  // Inline branches can repeat a value (`type: ['string', 'integer']` gives
+  // each type the whole enum) or derive the same key (`'1'` and `1`), so key
+  // their members together, once per value, instead of branch by branch.
+  if (inputs.every((input) => !input.isRef)) {
+    return {
+      value: `{${getEnumImplementation(dedupeEnumMembersByValue(members), {
+        enumGenerationType: EnumGeneration.CONST,
+      })}} as const`,
+      valueImports,
+      hasNull,
+    };
+  }
+
   const enums = inputs
     .map((input) => {
       if (input.isRef) {
