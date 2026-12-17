@@ -409,6 +409,113 @@ describe('enums and literals', () => {
     expect(effect).toContain('S.Literal("fixed")');
   });
 
+  it.each([
+    [{ type: 'number', const: 5 }, 'S.Literal(5)'],
+    [{ type: 'number', const: -0.5 }, 'S.Literal(-0.5)'],
+    [{ type: 'integer', const: 0 }, 'S.Literal(0)'],
+    [{ type: 'boolean', const: false }, 'S.Literal(false)'],
+    [{ type: 'boolean', const: true }, 'S.Literal(true)'],
+  ] as const)('emits S.Literal for %j', (schema, expected) => {
+    expect(gen(schema).effect).toBe(expected);
+    expect(genV4(schema).effect).toBe(expected);
+  });
+
+  it('skips range checks on a number const', () => {
+    const { effect, consts } = gen({
+      type: 'integer',
+      const: 5,
+      minimum: 1,
+      maximum: 10,
+    });
+    expect(effect).toBe('S.Literal(5)');
+    expect(consts).toBe('');
+  });
+
+  it('keeps a nullable number const nullable', () => {
+    expect(gen({ type: ['number', 'null'], const: 5 }).effect).toBe(
+      'S.NullOr(S.Literal(5))',
+    );
+  });
+
+  // A default that differs from the const is a value the literal rejects, so
+  // the generated default would not compile.
+  it.each([
+    { type: 'number', const: 5, default: 7 },
+    { type: 'integer', const: 0, default: 1 },
+    { type: 'boolean', const: true, default: false },
+  ] as const)('drops a default that differs from the const in %j', (schema) => {
+    const expected = `S.Literal(${schema.const})`;
+    expect(gen(schema)).toEqual({ effect: expected, consts: '' });
+    expect(genV4(schema)).toEqual({ effect: expected, consts: '' });
+  });
+
+  it('leaves a property optional when it drops the default of its const', () => {
+    const schema = {
+      type: 'object',
+      properties: { a: { type: 'number', const: 5, default: 7 } },
+    } satisfies OpenApiSchemaObject;
+    const expected = 'S.Struct({\n  "a": S.optional(S.Literal(5))\n})';
+    expect(gen(schema)).toEqual({ effect: expected, consts: '' });
+    expect(genV4(schema)).toEqual({ effect: expected, consts: '' });
+    expect(gen({ ...schema, required: ['a'] }).effect).toBe(
+      'S.Struct({\n  "a": S.Literal(5)\n})',
+    );
+  });
+
+  it('keeps a default that matches the const', () => {
+    const { effect, consts } = genV4({
+      type: 'object',
+      properties: { a: { type: 'number', const: 5, default: 5 } },
+    });
+    expect(effect).toContain(
+      '"a": S.Literal(5).pipe(S.withDecodingDefaultType(Effect.succeed(testADefault)))',
+    );
+    expect(consts).toContain('export const testADefault = 5;');
+  });
+
+  it('keeps a null default on a nullable const', () => {
+    const { effect, consts } = genV4({
+      type: 'object',
+      properties: { a: { type: ['number', 'null'], const: 5, default: null } },
+    });
+    expect(effect).toContain(
+      '"a": S.NullOr(S.Literal(5)).pipe(S.withDecodingDefaultType(Effect.succeed(testADefault)))',
+    );
+    expect(consts).toContain('export const testADefault = null;');
+  });
+
+  // Without `as const` the default widens to `number` or `boolean`, which is not
+  // assignable to the literal of the const or enum.
+  it.each([
+    [
+      {
+        type: 'object',
+        properties: { a: { type: 'number', const: 5 } },
+        default: { a: 5 },
+      },
+      '{ "a": 5 as const }',
+    ],
+    [
+      {
+        type: 'object',
+        properties: { a: { type: 'boolean', const: true } },
+        default: { a: true },
+      },
+      '{ "a": true as const }',
+    ],
+    [
+      { type: 'array', items: { type: 'integer', enum: [1, 2] }, default: [1] },
+      '[1 as const]',
+    ],
+  ] as [OpenApiSchemaObject, string][])(
+    'keeps the literal type of numbers and booleans in the default of %j',
+    (schema, expected) => {
+      const consts = `export const testDefault = ${expected};`;
+      expect(gen(schema).consts).toContain(consts);
+      expect(genV4(schema).consts).toContain(consts);
+    },
+  );
+
   it('skips length and pattern checks on a string const', () => {
     const { effect, consts } = gen({
       type: 'string',
@@ -513,7 +620,9 @@ describe('defaults', () => {
       },
     });
     expect(consts).not.toContain('[object Object]');
-    expect(consts).toContain('"items": [{ "id": 1 }, { "id": 2 }]');
+    expect(consts).toContain(
+      '"items": [{ "id": 1 as const }, { "id": 2 as const }]',
+    );
   });
 
   it('keeps literal types in objects inside array defaults', () => {
@@ -577,7 +686,7 @@ describe('defaults', () => {
       },
     });
     expect(consts).toContain(
-      'export const testConfigDefault = { ["__proto__"]: 1, "nested": { ["__proto__"]: 2 }, "items": [{ ["__proto__"]: 3 }] };',
+      'export const testConfigDefault = { ["__proto__"]: 1 as const, "nested": { ["__proto__"]: 2 as const }, "items": [{ ["__proto__"]: 3 as const }] };',
     );
   });
 

@@ -529,6 +529,7 @@ export const generateEffectValidationSchemaDefinition = (
   }
 
   let defaultVarName: string | undefined;
+  let defaultConst: string | undefined;
   if (schema.default !== undefined) {
     defaultVarName = `${name}Default${constsCounterValue}`;
     let defaultValue: string | undefined;
@@ -562,13 +563,14 @@ export const generateEffectValidationSchemaDefinition = (
             .join(', ');
           return entries.length === 0 ? `{}` : `{ ${entries} }`;
         }
-        if (
-          value === null ||
-          value === undefined ||
-          isNumber(value) ||
-          isBoolean(value)
-        )
+        // A const or enum renders as literals, which a widened `number` or
+        // `boolean` is not assignable to.
+        if (isBoolean(value) || (isNumber(value) && Number.isFinite(value))) {
+          return `${value} as const`;
+        }
+        if (value === null || value === undefined || isNumber(value)) {
           return `${value}`;
+        }
         return;
       };
       defaultValue = toLiteral(schema.default);
@@ -583,7 +585,8 @@ export const generateEffectValidationSchemaDefinition = (
       defaultValue = rawStringified === undefined ? 'null' : rawStringified;
     }
     if (defaultValue) {
-      consts.push(`export const ${defaultVarName} = ${defaultValue};`);
+      defaultConst = `export const ${defaultVarName} = ${defaultValue};`;
+      consts.push(defaultConst);
     }
   }
 
@@ -627,6 +630,9 @@ export const generateEffectValidationSchemaDefinition = (
 
     return { functions, consts };
   }
+
+  // Set when a number or boolean const renders as its literal.
+  let isConstLiteral = false;
 
   if (!skipSwitchStatement) {
     switch (type) {
@@ -836,6 +842,18 @@ export const generateEffectValidationSchemaDefinition = (
           break;
         }
 
+        // A number or boolean const allows that one value, like a string const.
+        // `NaN` and `Infinity` have no literal, so they keep the plain type.
+        if (
+          'const' in schema &&
+          ((isNumber(schema.const) && Number.isFinite(schema.const)) ||
+            isBoolean(schema.const))
+        ) {
+          functions.push(['literal', toJsLiteral(schema.const)]);
+          isConstLiteral = true;
+          break;
+        }
+
         // A closed object without properties has no fields to declare. An empty
         // struct accepts any value but `null` and `undefined`.
         functions.push([type, type === 'object' ? {} : undefined]);
@@ -986,15 +1004,27 @@ export const generateEffectValidationSchemaDefinition = (
     }
   }
 
+  // The literal accepts the const alone, so a default that differs from it
+  // could never decode, and the default it renders does not compile: drop it,
+  // and the property is optional like one without a default.
+  const keepsDefault =
+    hasDefault &&
+    (!isConstLiteral ||
+      schema.default === schema.const ||
+      (nullable && schema.default === null));
+  if (!keepsDefault && defaultConst !== undefined) {
+    consts.splice(consts.indexOf(defaultConst), 1);
+  }
+
   if (!required && nullable) {
     functions.push(['nullish', undefined]);
   } else if (nullable) {
     functions.push(['nullable', undefined]);
-  } else if (!required && !hasDefault) {
+  } else if (!required && !keepsDefault) {
     functions.push(['optional', undefined]);
   }
 
-  if (hasDefault) {
+  if (keepsDefault) {
     // The spec default is wire-shaped: one that holds a mapped format is
     // decoded through the schema instead of being taken as the decoded value.
     functions.push([
