@@ -228,4 +228,49 @@ export const handlePayload = (payload: NonReadonly<Blob | Meta>) => {
       ).toEqual([]);
     },
   );
+  it.each([false, true])(
+    'strips readOnly properties behind optional and nullable properties (useReadonlyArrays: %s)',
+    (useReadonlyArrays) => {
+      const boardArrayType = useReadonlyArrays ? 'readonly Board[]' : 'Board[]';
+      const source = `${getOrvalGeneratedTypes(useReadonlyArrays)}
+export interface Board {
+  id: number;
+  readonly deleted: boolean;
+}
+
+export interface Alert {
+  boards?: ${boardArrayType};
+  owner?: Board;
+  fallback: Board | null;
+}
+
+export const valid: NonReadonly<Alert> = {
+  boards: [{ id: 1 }],
+  owner: { id: 2 },
+  fallback: null,
+};
+
+export const omitted: NonReadonly<Alert> = { fallback: { id: 3 } };
+
+export const invalid: NonReadonly<Alert> = {
+  // @ts-expect-error readOnly property behind an optional object must be stripped
+  owner: { id: 2, deleted: false },
+  fallback: null,
+};
+`;
+      expect(
+        typeCheck(
+          { 'index.ts': source },
+          {
+            compilerOptions: {
+              strict: true,
+              target: 'es2022',
+              lib: ['es2022', 'dom'],
+              skipLibCheck: true,
+            },
+          },
+        ),
+      ).toEqual([]);
+    },
+  );
 });
