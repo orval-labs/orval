@@ -155,7 +155,10 @@ export const collectReferencedComponents = (
 ): Record<ComponentType, string[]> => {
   const filters = { tags, mode, operationIds };
   const httpMethods = new Set<string>(OPERATION_METHODS);
-  const refs = Object.values(spec.paths ?? {})
+  // A spec may still hold an empty path item, though the type rules it out.
+  const refs = Object.values<OpenApiPathItemObject | undefined>(
+    spec.paths ?? {},
+  )
     .filter((pathItem): pathItem is OpenApiPathItemObject => !!pathItem)
     // Resolve `$ref` path items the same way `getApiBuilder` does, so the
     // schemas their operations use are kept. Output overrides only affect

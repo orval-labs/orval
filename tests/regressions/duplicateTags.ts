@@ -6,8 +6,10 @@ import {
   getEndpointE,
 } from '../generated/default/regressions/dup-tag/dup-tag';
 
-void getEndpointA;
-void getEndpointB;
-void getEndpointC;
-void getEndpointD;
-void getEndpointE;
+[
+  getEndpointA,
+  getEndpointB,
+  getEndpointC,
+  getEndpointD,
+  getEndpointE,
+] satisfies ((...args: never[]) => unknown)[];

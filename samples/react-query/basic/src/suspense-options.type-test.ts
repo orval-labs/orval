@@ -70,12 +70,12 @@ export function useSuspenseOptionsTypeRegression() {
   const exactError: Equal<typeof multiple.error, CustomError | null> = true;
   const exactData: Equal<typeof multiple.data, string[]> = true;
   // @ts-expect-error Suspense options must not expose enabled.
-  void options.enabled;
+  options.enabled satisfies unknown;
   // @ts-expect-error The inference-only member cannot configure throwOnError.
   void (options.throwOnError = () => true);
   // @ts-expect-error The inference-only member cannot be called.
   void options.throwOnError?.(new CustomError());
   // @ts-expect-error Suspense options must not expose placeholderData.
-  void options.placeholderData;
+  options.placeholderData satisfies unknown;
   return { data, singleData, error, hookKey, exactError, exactData };
 }

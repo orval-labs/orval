@@ -9,21 +9,16 @@ import {
 
 // Zod 4
 const componentValue = GetApiPetTrainingResponse.enum;
-const expert: 4 = componentValue.Expert;
+componentValue.Expert satisfies 4;
 
 const pet = GetApiRequiredCatResponse.shape.petsRequested.unwrap().element;
 const color = pet.shape.colours.element;
-const inlineColor: 'BLACK' = color.enum.Black;
+color.enum.Black satisfies 'BLACK';
 
 // Zod 3
 const componentValueV3 = GetApiPetTrainingResponseV3.enum;
-const expertV3: 4 = componentValueV3.Expert;
+componentValueV3.Expert satisfies 4;
 
 const petV3 = GetApiRequiredCatResponseV3.shape.petsRequested.unwrap().element;
 const colorV3 = petV3.shape.colours.element;
-const inlineColorV3: 'BLACK' = colorV3.enum.Black;
-
-void expert;
-void inlineColor;
-void expertV3;
-void inlineColorV3;
+colorV3.enum.Black satisfies 'BLACK';

@@ -16,11 +16,12 @@ import type {
 type WidgetIn = zod.input<typeof GetWidgetResponse>;
 type WidgetOut = zod.output<typeof GetWidgetResponse>;
 
-const wire: WidgetIn = {
+// The input keeps the wire keys.
+({
   widget_id: 'w1',
   display_name: 'Widget',
   tag_list: [{ tag_name: 'a' }],
-};
+}) satisfies WidgetIn;
 const out: WidgetOut = {
   widgetId: 'w1',
   displayName: 'Widget',
@@ -29,35 +30,28 @@ const out: WidgetOut = {
   class: 'x',
 };
 // @ts-expect-error the output no longer has the wire key
-const wireKeyInOutput: WidgetOut['widget_id'] = 'w1';
+'w1' satisfies WidgetOut['widget_id'];
 
-const miniOut: zod.output<typeof GetWidgetResponseMini> = out;
+// The Zod Mini schema has the same output.
+out satisfies zod.output<typeof GetWidgetResponseMini>;
 
 // Optional keys stay optional in the output.
-const minimal: WidgetOut = { widgetId: 'w1', displayName: 'Widget' };
+({ widgetId: 'w1', displayName: 'Widget' }) satisfies WidgetOut;
 
 // Each discriminated union branch is renamed too.
-const circle: zod.output<typeof GetShapesResponseItem> = {
+({
   shapeType: 'circle',
   radiusPx: 1,
-};
+}) satisfies zod.output<typeof GetShapesResponseItem>;
 
 // The fetch client sends the wire-shaped input and returns the output.
-const body: WidgetDetails = {
+({
   widget_id: 'w1',
   display_name: 'Widget',
   owner_id: 'o1',
-};
-const details: WidgetDetailsOutput = {
+}) satisfies WidgetDetails;
+({
   widgetId: 'w1',
   displayName: 'Widget',
   ownerId: 'o1',
-};
-
-void wire;
-void wireKeyInOutput;
-void miniOut;
-void minimal;
-void circle;
-void body;
-void details;
+}) satisfies WidgetDetailsOutput;
