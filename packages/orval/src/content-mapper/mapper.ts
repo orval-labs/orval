@@ -7,16 +7,13 @@ import { type Config, isObject, isString, withReporter } from '@orval/core';
 import pkg from '../../package.json';
 import { findConfigFile, loadConfigFile } from '../utils/config';
 import { stderrReporter } from '../utils/stderr-reporter';
-import {
-  generateContentMapperOutput,
-  type ProjectForSpec,
-  selectProjectForSpec,
-} from './generate-content-mapper-output';
+import { generateContentMapperOutput } from './generate-types';
 import {
   collectReferencedFiles,
   getMappedSpecFiles,
   getMapperExtensions,
 } from './referenced-files';
+import { type ProjectForSpec, selectProjectForSpec } from './select-project';
 
 // The protocol types follow `typescript/schemas/contentmapper.schema.json`.
 

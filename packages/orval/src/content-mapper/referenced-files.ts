@@ -11,7 +11,7 @@ import { parseTsconfig } from 'get-tsconfig';
 
 import { getConfigProjects } from '../utils/config';
 import { DEFAULT_CONTENT_MAPPER_EXTENSIONS } from './extensions';
-import { getInputTargets } from './generate-content-mapper-output';
+import { getInputTargets } from './select-project';
 
 /**
  * The value of each `$ref` in JSON or YAML text, up to its fragment. Matching
