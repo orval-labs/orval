@@ -1,6 +1,6 @@
 [![npm version](https://badge.fury.io/js/orval.svg)](https://badge.fury.io/js/orval)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![tests](https://github.com/orval-labs/orval/actions/workflows/tests.yaml/badge.svg)](https://github.com/orval-labs/orval/actions/workflows/tests.yaml)
+[![tests](https://github.com/orval-labs/orval/actions/workflows/pr-checks.yaml/badge.svg)](https://github.com/orval-labs/orval/actions/workflows/pr-checks.yaml)
 
 <p align="center">
   <img src="../../logo/orval-logo-horizontal.svg?raw=true" width="500" height="160" alt="orval - Restfull Client Generator" />
@@ -24,7 +24,6 @@ You can find below some samples
 - [svelte query](https://github.com/orval-labs/orval/tree/master/samples/svelte-query)
 - [vue query](https://github.com/orval-labs/orval/tree/master/samples/vue-query)
 - [react app with swr](https://github.com/orval-labs/orval/tree/master/samples/react-app-with-swr)
-- [nx fastify react](https://github.com/orval-labs/orval/tree/master/samples/nx-fastify-react)
 - [angular app](https://github.com/orval-labs/orval/tree/master/samples/angular-app)
 - [hono](https://github.com/orval-labs/orval/tree/master/samples/hono)
 - [next app with fetch](https://github.com/orval-labs/orval/tree/master/samples/fetch-app/next-app-with-fetch)

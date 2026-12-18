@@ -45,7 +45,7 @@ export const ListPetsQueryParams = S.Struct({
 });
 ```
 
-See the [Effect guide](https://orval.dev/guides/effect) and the [`swr-with-effect` sample](https://github.com/orval-labs/orval/tree/master/samples/swr-with-effect) for more.
+See the [Effect guide](https://orval.dev/docs/guides/effect) and the [`swr-with-effect` sample](https://github.com/orval-labs/orval/tree/master/samples/swr-with-effect) for more.
 
 ## Why Effect alongside Zod?
 
