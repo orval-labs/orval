@@ -111,6 +111,7 @@ describe('createContentMapper', () => {
 
       expect(result.watchedFiles).toEqual([
         path.join(workspace, 'orval.config.mjs'),
+        path.join(workspace, 'tag.yaml'),
       ]);
       expect(result.configIdentity).not.toBe('');
       expect(result.optionDiagnostics).toBeUndefined();
@@ -126,6 +127,35 @@ describe('createContentMapper', () => {
       expect(after.configIdentity).not.toBe(before.configIdentity);
     });
 
+    it('changes the config identity when a referenced file changes', async () => {
+      await writeConfig({ pets: petsProject() });
+      const before = await open();
+
+      await writeFile(
+        path.join(workspace, 'tag.yaml'),
+        'type: string\nenum: [cat, dog, bird]\n',
+      );
+      const after = await open(undefined, 'p2');
+
+      expect(after.configIdentity).not.toBe(before.configIdentity);
+    });
+
+    it('does not watch the references of a spec it does not map', async () => {
+      await writeConfig({
+        pets: petsProject({
+          input: {
+            target: './pets.yaml',
+            parserOptions: { externalRefs: { allow: ['./tag.yaml'] } },
+          },
+        }),
+      });
+      await writeFile(path.join(workspace, 'pets.yaml'), SPEC);
+
+      expect((await open()).watchedFiles).toEqual([
+        path.join(workspace, 'orval.config.mjs'),
+      ]);
+    });
+
     it('resolves the `config` option from the tsconfig folder', async () => {
       await writeConfig({ pets: petsProject() }, 'api.config.mjs');
 
@@ -133,6 +163,7 @@ describe('createContentMapper', () => {
 
       expect(result.watchedFiles).toEqual([
         path.join(workspace, 'api.config.mjs'),
+        path.join(workspace, 'tag.yaml'),
       ]);
       expect((await transform()).diagnostics).toBeUndefined();
     });

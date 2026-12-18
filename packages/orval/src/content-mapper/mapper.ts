@@ -12,6 +12,11 @@ import {
 } from '../generate-content-mapper-output';
 import { findConfigFile, loadConfigFile } from '../utils/config';
 import { stderrReporter } from '../utils/stderr-reporter';
+import {
+  collectReferencedFiles,
+  getMappedSpecFiles,
+  getMapperExtensions,
+} from './referenced-files';
 
 // The protocol types follow `typescript/schemas/contentmapper.schema.json`.
 
@@ -158,6 +163,28 @@ function hash(parts: string[]): string {
 }
 
 /**
+ * The files the mapped specs of a config reference, sorted so the config
+ * identity does not depend on the reading order. A failure only leaves them
+ * unwatched, as the transforms report the errors themselves.
+ */
+async function getReferencedFiles(
+  config: Config,
+  workspace: string,
+  tsconfigFile: string,
+): Promise<[string, string][]> {
+  try {
+    const specFiles = await withReporter(stderrReporter, () =>
+      getMappedSpecFiles(config, workspace, getMapperExtensions(tsconfigFile)),
+    );
+    return [...(await collectReferencedFiles(specFiles))].toSorted(([a], [b]) =>
+      a.localeCompare(b),
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
  * The position of a YAML syntax error in `content`, when the error comes from
  * parsing `content` itself rather than a file it references.
  */
@@ -261,14 +288,12 @@ export function createContentMapper() {
         };
       }
 
-      const result = {
-        configIdentity: hash([
-          ...identityParts,
-          configFilePath,
-          readFileOrEmpty(configFilePath),
-        ]),
-        watchedFiles: [configFilePath],
-      };
+      const identity = [
+        ...identityParts,
+        configFilePath,
+        readFileOrEmpty(configFilePath),
+      ];
+      const watchedFiles = [configFilePath];
       try {
         const config = await withReporter(stderrReporter, () =>
           loadConfigFile(configFilePath),
@@ -279,12 +304,23 @@ export function createContentMapper() {
           project: options.project,
           selected: new Map(),
         });
+
+        // TypeScript only knows the spec it maps, so watch the files it
+        // references too, or their changes would not reach the types.
+        for (const [file, content] of await getReferencedFiles(
+          config,
+          path.dirname(configFilePath),
+          configFileName,
+        )) {
+          watchedFiles.push(file);
+          identity.push(file, content);
+        }
       } catch (error) {
         projects.set(projectHandle, {
           error: `Failed to load ${configFilePath}: ${getErrorMessage(error)}`,
         });
       }
-      return result;
+      return { configIdentity: hash(identity), watchedFiles };
     },
 
     async transform({

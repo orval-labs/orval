@@ -8,6 +8,7 @@ import {
   isString,
   isUrl,
   type NormalizedOptions,
+  type Options,
   withMutatorSourceCache,
 } from '@orval/core';
 
@@ -27,6 +28,18 @@ export interface ProjectForSpec {
   options: NormalizedOptions;
   /** The config file level `failOnWarnings` setting, when set. */
   failOnWarnings?: boolean;
+}
+
+/**
+ * The spec files and URLs a project reads, before normalizing: an array input
+ * lists fallbacks, and an inline document is left out.
+ */
+export function getInputTargets(options: Options): string[] {
+  const target =
+    isString(options.input) || Array.isArray(options.input)
+      ? options.input
+      : options.input?.target;
+  return (Array.isArray(target) ? target : [target]).filter(isString);
 }
 
 /**
@@ -76,15 +89,8 @@ export async function selectProjectForSpec(
     const options = await (isFunction(optionsExport)
       ? optionsExport()
       : optionsExport);
-    const target =
-      isString(options.input) || Array.isArray(options.input)
-        ? options.input
-        : options.input?.target;
-    const targets = (Array.isArray(target) ? target : [target]).filter(
-      isString,
-    );
     if (
-      !targets.some(
+      !getInputTargets(options).some(
         (entry) => !isUrl(entry) && path.resolve(workspace, entry) === specFile,
       )
     ) {
