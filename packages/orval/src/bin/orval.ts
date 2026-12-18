@@ -26,7 +26,7 @@ import pkg from '../../package.json';
 import {
   generateContentMapperOutput,
   loadProjectForSpec,
-} from '../generate-content-mapper-output';
+} from '../content-mapper/generate-content-mapper-output';
 import { generateSpec } from '../generate-spec';
 import { logger } from '../logger';
 import {

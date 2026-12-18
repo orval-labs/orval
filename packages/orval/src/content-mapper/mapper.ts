@@ -5,13 +5,13 @@ import path from 'node:path';
 import { type Config, isObject, isString, withReporter } from '@orval/core';
 
 import pkg from '../../package.json';
+import { findConfigFile, loadConfigFile } from '../utils/config';
+import { stderrReporter } from '../utils/stderr-reporter';
 import {
   generateContentMapperOutput,
   type ProjectForSpec,
   selectProjectForSpec,
-} from '../generate-content-mapper-output';
-import { findConfigFile, loadConfigFile } from '../utils/config';
-import { stderrReporter } from '../utils/stderr-reporter';
+} from './generate-content-mapper-output';
 import {
   collectReferencedFiles,
   getMappedSpecFiles,

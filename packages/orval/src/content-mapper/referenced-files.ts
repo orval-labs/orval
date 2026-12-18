@@ -9,9 +9,9 @@ import {
 } from '@orval/core';
 import { parseTsconfig } from 'get-tsconfig';
 
-import { getInputTargets } from '../generate-content-mapper-output';
 import { getConfigProjects } from '../utils/config';
 import { DEFAULT_CONTENT_MAPPER_EXTENSIONS } from './extensions';
+import { getInputTargets } from './generate-content-mapper-output';
 
 /**
  * The value of each `$ref` in JSON or YAML text, up to its fragment. Matching

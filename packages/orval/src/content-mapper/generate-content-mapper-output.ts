@@ -12,14 +12,14 @@ import {
   withMutatorSourceCache,
 } from '@orval/core';
 
-import { importSpecs } from './import-specs';
+import { importSpecs } from '../import-specs';
 import {
   findConfigFile,
   getConfigProjects,
   loadConfigFile,
-} from './utils/config';
-import { normalizeOptions } from './utils/options';
-import { getHeader } from './write-specs';
+} from '../utils/config';
+import { normalizeOptions } from '../utils/options';
+import { getHeader } from '../write-specs';
 
 export interface ProjectForSpec {
   /** The directory of the config file, which relative paths resolve from. */

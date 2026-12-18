@@ -12,11 +12,11 @@ import path from 'node:path';
 import type { OpenApiDocument, OutputOptions } from '@orval/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
+import { normalizeOptions } from '../utils';
 import {
   generateContentMapperOutput,
   loadProjectForSpec,
 } from './generate-content-mapper-output';
-import { normalizeOptions } from './utils';
 
 const SPEC: OpenApiDocument = {
   openapi: '3.1.0',
