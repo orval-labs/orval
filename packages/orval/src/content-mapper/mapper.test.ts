@@ -1,0 +1,291 @@
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vite-plus/test';
+
+import pkg from '../../package.json';
+import { DEFAULT_CONTENT_MAPPER_EXTENSIONS } from './extensions';
+import { createContentMapper } from './mapper';
+
+const SPEC = `openapi: 3.1.0
+info: { title: Pets, version: 1.0.0 }
+paths: {}
+components:
+  schemas:
+    Pet:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        tag: { $ref: './tag.yaml' }
+`;
+
+describe('createContentMapper', () => {
+  let workspace: string;
+  let tsconfig: string;
+  let specFile: string;
+  let mapper: ReturnType<typeof createContentMapper>;
+
+  const writeConfig = (
+    projects: Record<string, unknown>,
+    file = 'orval.config.mjs',
+  ) =>
+    writeFile(
+      path.join(workspace, file),
+      `export default ${JSON.stringify(projects)};\n`,
+    );
+
+  const petsProject = (overrides: Record<string, unknown> = {}) => ({
+    input: {
+      target: './pets.openapi.yaml',
+      parserOptions: { externalRefs: { allow: ['./tag.yaml'] } },
+    },
+    output: './pets.ts',
+    ...overrides,
+  });
+
+  const open = (options?: unknown, handle = 'p1') =>
+    mapper.openProject({
+      configFileName: tsconfig,
+      projectHandle: handle,
+      options,
+      compilerOptions: {},
+    });
+
+  const transform = (content = SPEC, handle = 'p1') =>
+    mapper.transform({ fileName: specFile, content, projectHandle: handle });
+
+  beforeEach(async () => {
+    workspace = await realpath(
+      await mkdtemp(path.join(os.tmpdir(), 'orval-content-mapper-')),
+    );
+    tsconfig = path.join(workspace, 'tsconfig.json');
+    specFile = path.join(workspace, 'pets.openapi.yaml');
+    await writeFile(tsconfig, '{}\n');
+    await writeFile(specFile, SPEC);
+    await writeFile(
+      path.join(workspace, 'tag.yaml'),
+      'type: string\nenum: [cat, dog]\n',
+    );
+    mapper = createContentMapper();
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(workspace, { recursive: true, force: true });
+  });
+
+  it('declares the default extensions in the package.json', () => {
+    expect(pkg.typescript.contentMapper.extensions).toEqual(
+      DEFAULT_CONTENT_MAPPER_EXTENSIONS,
+    );
+  });
+
+  describe('initialize', () => {
+    it('uses utf-16 positions and the orval diagnostic source', () => {
+      expect(
+        mapper.initialize({ positionEncodings: ['utf-8', 'utf-16'] }),
+      ).toEqual({ positionEncoding: 'utf-16', diagnosticSource: 'orval' });
+    });
+
+    it('rejects a host without utf-16 positions', () => {
+      expect(() => mapper.initialize({ positionEncodings: ['utf-8'] })).toThrow(
+        'utf-16',
+      );
+    });
+  });
+
+  describe('openProject', () => {
+    it('watches the config found next to the tsconfig', async () => {
+      await writeConfig({ pets: petsProject() });
+
+      const result = await open();
+
+      expect(result.watchedFiles).toEqual([
+        path.join(workspace, 'orval.config.mjs'),
+      ]);
+      expect(result.configIdentity).not.toBe('');
+      expect(result.optionDiagnostics).toBeUndefined();
+    });
+
+    it('changes the config identity when the config changes', async () => {
+      await writeConfig({ pets: petsProject() });
+      const before = await open();
+
+      await writeConfig({ pets: petsProject({ output: './other.ts' }) });
+      const after = await open(undefined, 'p2');
+
+      expect(after.configIdentity).not.toBe(before.configIdentity);
+    });
+
+    it('resolves the `config` option from the tsconfig folder', async () => {
+      await writeConfig({ pets: petsProject() }, 'api.config.mjs');
+
+      const result = await open({ config: './api.config.mjs' });
+
+      expect(result.watchedFiles).toEqual([
+        path.join(workspace, 'api.config.mjs'),
+      ]);
+      expect((await transform()).diagnostics).toBeUndefined();
+    });
+
+    it('reports invalid options', async () => {
+      await writeConfig({ pets: petsProject() });
+
+      const result = await open({ config: 1, unknown: true });
+
+      expect(result.optionDiagnostics).toEqual([
+        expect.objectContaining({ path: ['config'] }),
+        expect.objectContaining({ path: ['unknown'] }),
+      ]);
+      // tsc does not print option diagnostics, so the spec reports them too.
+      expect((await transform()).diagnostics).toEqual([
+        {
+          messageText: `The options of the orval content mapper in ${tsconfig} are invalid.`,
+          start: 0,
+          length: 0,
+          code: 1002,
+        },
+      ]);
+    });
+
+    it('watches where a missing config would be', async () => {
+      const result = await open();
+
+      expect(result.watchedFiles).toContain(
+        path.join(workspace, 'orval.config.ts'),
+      );
+      expect((await transform()).diagnostics).toEqual([
+        expect.objectContaining({
+          messageText: `No config file found in ${workspace}`,
+          start: 0,
+        }),
+      ]);
+    });
+  });
+
+  describe('transform', () => {
+    it('returns the types of the spec', async () => {
+      await writeConfig({ pets: petsProject() });
+      await open();
+
+      const result = await transform();
+
+      expect(result.diagnostics).toBeUndefined();
+      expect(result.extension).toBe('.ts');
+      expect(result.text).toContain('export interface Pet {');
+      expect(result.text).toContain("export type PetTag = 'cat' | 'dog';");
+    });
+
+    it('reads the content it is given rather than the file', async () => {
+      await writeConfig({ pets: petsProject() });
+      await open();
+
+      const result = await transform(
+        SPEC.replace('name: { type: string }', 'nickname: { type: string }'),
+      );
+
+      expect(result.text).toContain('nickname?: string;');
+    });
+
+    it('serves a project without `contentMapper.schemas`', async () => {
+      await writeConfig({
+        pets: petsProject({ output: { target: './pets.ts', client: 'fetch' } }),
+      });
+      await open();
+
+      expect((await transform()).text).toContain('export interface Pet {');
+    });
+
+    it('picks the project named by the `project` option', async () => {
+      await writeConfig({
+        a: petsProject({ output: './a.ts' }),
+        b: petsProject({
+          output: { target: './b.ts', override: { header: false } },
+        }),
+      });
+
+      await open();
+      expect((await transform()).diagnostics?.[0]?.messageText).toContain(
+        'Several projects',
+      );
+
+      await open({ project: 'b' }, 'p2');
+      const result = await transform(SPEC, 'p2');
+      expect(result.diagnostics).toBeUndefined();
+      expect(result.text).toContain('export interface Pet {');
+      expect(result.text).not.toContain('Generated by orval');
+    });
+
+    it('reports a spec that no project reads', async () => {
+      await writeConfig({
+        other: { input: './other.yaml', output: './other.ts' },
+      });
+      await open();
+
+      expect((await transform()).diagnostics).toEqual([
+        {
+          messageText: `No project in ${path.join(workspace, 'orval.config.mjs')} has ${specFile} as its input`,
+          start: 0,
+          length: 0,
+          code: 1003,
+        },
+      ]);
+    });
+
+    it('reports a YAML syntax error where it is', async () => {
+      await writeConfig({ pets: petsProject() });
+      await open();
+      const content = 'openapi: 3.1.0\ninfo: [\n  a: b: c\n';
+
+      const result = await transform(content);
+
+      expect(result.text).toBe('');
+      expect(result.diagnostics).toEqual([
+        {
+          messageText: 'missed comma between flow collection entries',
+          start: content.indexOf('a: b: c') + 4,
+          length: 1,
+          code: 1003,
+        },
+      ]);
+    });
+
+    it('logs to stderr, not stdout', async () => {
+      await writeConfig({
+        pets: petsProject({
+          input: {
+            target: './pets.openapi.yaml',
+            parserOptions: { externalRefs: { allow: ['*'] } },
+          },
+        }),
+      });
+      await open();
+      const log = vi.spyOn(console, 'log');
+      const error = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+
+      await transform();
+
+      expect(log).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining('External $ref documents being resolved'),
+      );
+    });
+
+    it('rejects an unknown project handle', async () => {
+      await expect(transform(SPEC, 'missing')).rejects.toThrow(
+        'Unknown project handle',
+      );
+    });
+  });
+});

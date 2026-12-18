@@ -34,6 +34,8 @@ interface ResolveSpecOptions {
   transformer?: OverrideInput['transformer'];
   workspace: string;
   unsafeDisableValidation?: boolean;
+  /** The text of the spec file, read in place of the file itself. */
+  specContent?: string;
 }
 
 async function resolveSpec(
@@ -43,6 +45,7 @@ async function resolveSpec(
     transformer,
     workspace,
     unsafeDisableValidation = false,
+    specContent,
   }: ResolveSpecOptions,
 ): Promise<OpenApiDocument> {
   const allowedRefs = parserOptions?.externalRefs?.allow ?? [];
@@ -54,6 +57,7 @@ async function resolveSpec(
   const { data: specData, origin } = await loadSpec(
     input,
     parserOptions?.headers,
+    specContent,
   );
 
   const refScan = scanRefs(specData);
@@ -1659,6 +1663,7 @@ function parseSpecText(text: string): unknown {
 async function loadSpec(
   input: string | Record<string, unknown>,
   headers?: NonNullable<ResolveSpecOptions['parserOptions']>['headers'],
+  specContent?: string,
 ): Promise<{ data: Record<string, unknown>; origin?: string }> {
   if (!isString(input)) {
     // An in-memory spec belongs to the caller, and everything downstream
@@ -1678,7 +1683,11 @@ async function loadSpec(
     }
     return { data: parseSpec(await response.text()), origin: input };
   }
-  return { data: parseSpec(await readFile(input, 'utf-8')), origin: input };
+  // The file stays the origin, so relative `$ref`s resolve from its folder.
+  return {
+    data: parseSpec(specContent ?? (await readFile(input, 'utf-8'))),
+    origin: input,
+  };
 }
 
 /**
@@ -1989,6 +1998,7 @@ export async function importSpecs(
   workspace: string,
   options: NormalizedOptions,
   projectName?: string,
+  { specContent }: { specContent?: string } = {},
 ): Promise<WriteSpecBuilder> {
   const { input, output } = options;
 
@@ -1997,6 +2007,7 @@ export async function importSpecs(
     transformer: input.override.transformer,
     workspace,
     unsafeDisableValidation: input.unsafeDisableValidation,
+    specContent,
   });
 
   return importOpenApi({

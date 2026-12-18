@@ -33,6 +33,7 @@ export default defineConfig({
             'valibot-schemas-runtime.spec.ts',
             'valibot-model-type-checks.spec.ts',
             'zod-model-type-checks.spec.ts',
+            'content-mapper.spec.ts',
           ],
         },
       },

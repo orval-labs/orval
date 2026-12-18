@@ -88,6 +88,7 @@ import {
 } from '@orval/core';
 
 import pkg from '../../package.json';
+import { DEFAULT_CONTENT_MAPPER_EXTENSIONS } from '../content-mapper/extensions';
 import { logger } from '../logger';
 import { loadPackageJson } from './package-json';
 import {
@@ -795,7 +796,10 @@ function validateContentMapper(
     );
     return;
   }
-  const extensions = mappers.flatMap((mapper) => mapper.extensions ?? []);
+  // An entry without `extensions` maps those of the package.json.
+  const extensions = mappers.flatMap(
+    (mapper) => mapper.extensions ?? DEFAULT_CONTENT_MAPPER_EXTENSIONS,
+  );
   if (
     !extensions.some((extension) => contentMapper.specPath.endsWith(extension))
   ) {

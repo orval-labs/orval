@@ -5,6 +5,7 @@ dist
 
 # Scratch directories of the tests that typecheck what they write
 tests/.tmp-model-checks-*
+tests/.tmp-content-mapper-*
 
 ### macOS ###
 *.DS_Store

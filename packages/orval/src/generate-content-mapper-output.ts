@@ -1,6 +1,7 @@
 import path from 'node:path';
 
 import {
+  type Config,
   generateImports,
   generateModelsInline,
   isFunction,
@@ -41,10 +42,28 @@ export async function loadProjectForSpec(
   { config, project }: { config?: string; project?: string } = {},
 ): Promise<ProjectForSpec> {
   const configFilePath = findConfigFile(config);
+  const configFile = await loadConfigFile(configFilePath);
+  return selectProjectForSpec(configFile, configFilePath, specPath, project);
+}
+
+/**
+ * Select the project of a loaded Orval config whose input is `specPath`.
+ *
+ * @param configFile - The loaded config.
+ * @param configFilePath - The absolute path of the config file.
+ * @param specPath - The spec file, relative to the current directory.
+ * @param project - The project to use when several read `specPath`.
+ * @throws When no project, or more than one without `project`, reads `specPath`.
+ */
+export async function selectProjectForSpec(
+  configFile: Config,
+  configFilePath: string,
+  specPath: string,
+  project?: string,
+): Promise<ProjectForSpec> {
   const workspace = path.dirname(configFilePath);
   const specFile = path.resolve(specPath);
 
-  const configFile = await loadConfigFile(configFilePath);
   const projects = getConfigProjects(configFile).filter(
     ([name]) => project === undefined || name === project,
   );
@@ -116,6 +135,9 @@ export async function loadProjectForSpec(
  * @param workspace - Absolute or relative workspace path used to resolve imports.
  * @param options - Normalized generation options for this project.
  * @param projectName - Optional project name used in generation.
+ * @param specContent - The text of the spec file, read in place of the file
+ *   itself, such as an unsaved edit. Relative `$ref`s still resolve from the
+ *   file's folder.
  * @returns The generated content.
  *
  * @example
@@ -125,6 +147,7 @@ export async function generateContentMapperOutput(
   workspace: string,
   options: NormalizedOptions,
   projectName?: string,
+  { specContent }: { specContent?: string } = {},
 ): Promise<string> {
   // Without `output.target` the API builder takes its schemas-only path: it
   // collects the types derived from the operations but generates no client.
@@ -146,7 +169,12 @@ export async function generateContentMapperOutput(
   };
 
   return withMutatorSourceCache(async () => {
-    const builder = await importSpecs(workspace, typesOnlyOptions, projectName);
+    const builder = await importSpecs(
+      workspace,
+      typesOnlyOptions,
+      projectName,
+      { specContent },
+    );
 
     // The models are written together, so only the imports of other packages,
     // such as an `override.formatType` type, are kept.
