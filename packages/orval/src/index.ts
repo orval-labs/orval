@@ -11,11 +11,11 @@ export const generate = (
 
 export const generateContentMapperOutput = (
   ...args: Parameters<
-    typeof import('./content-mapper/generate-types').generateContentMapperOutput
+    typeof import('./content-mapper/generate').generateContentMapperOutput
   >
 ) =>
-  import('./content-mapper/generate-types').then(
-    ({ generateContentMapperOutput }) => generateContentMapperOutput(...args),
+  import('./content-mapper/generate').then(({ generateContentMapperOutput }) =>
+    generateContentMapperOutput(...args),
   );
 
 export default generate;

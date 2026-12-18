@@ -17,7 +17,7 @@ import {
   withMutatorSourceCache,
 } from '@orval/core';
 
-import { generateContentMapperOutput } from './content-mapper/generate-types';
+import { generateContentMapperOutput } from './content-mapper/generate';
 import { importSpecs } from './import-specs';
 import { logger } from './logger';
 import { namesAFile } from './utils/options';

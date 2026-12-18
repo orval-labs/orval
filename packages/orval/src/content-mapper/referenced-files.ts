@@ -9,9 +9,12 @@ import {
 } from '@orval/core';
 import { parseTsconfig } from 'get-tsconfig';
 
+import pkg from '../../package.json';
 import { getConfigProjects } from '../utils/config';
-import { DEFAULT_CONTENT_MAPPER_EXTENSIONS } from './extensions';
-import { getInputTargets } from './select-project';
+import { getInputTargets } from './generate';
+
+// What TypeScript maps when a tsconfig entry sets no `extensions`.
+const DEFAULT_EXTENSIONS = pkg.typescript.contentMapper.extensions;
 
 /**
  * The value of each `$ref` in JSON or YAML text, up to its fragment. Matching
@@ -29,14 +32,10 @@ export function getMapperExtensions(tsconfigFile: string): readonly string[] {
     };
     const extensions = (contentMappers ?? [])
       .filter((mapper) => mapper.package === 'orval')
-      .flatMap(
-        (mapper) => mapper.extensions ?? DEFAULT_CONTENT_MAPPER_EXTENSIONS,
-      );
-    return extensions.length > 0
-      ? extensions
-      : DEFAULT_CONTENT_MAPPER_EXTENSIONS;
+      .flatMap((mapper) => mapper.extensions ?? DEFAULT_EXTENSIONS);
+    return extensions.length > 0 ? extensions : DEFAULT_EXTENSIONS;
   } catch {
-    return DEFAULT_CONTENT_MAPPER_EXTENSIONS;
+    return DEFAULT_EXTENSIONS;
   }
 }
 

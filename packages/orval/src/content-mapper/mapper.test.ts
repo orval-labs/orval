@@ -11,8 +11,6 @@ import {
   vi,
 } from 'vite-plus/test';
 
-import pkg from '../../package.json';
-import { DEFAULT_CONTENT_MAPPER_EXTENSIONS } from './extensions';
 import { createContentMapper } from './mapper';
 
 const SPEC = `openapi: 3.1.0
@@ -81,12 +79,6 @@ describe('createContentMapper', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     await rm(workspace, { recursive: true, force: true });
-  });
-
-  it('declares the default extensions in the package.json', () => {
-    expect(pkg.typescript.contentMapper.extensions).toEqual(
-      DEFAULT_CONTENT_MAPPER_EXTENSIONS,
-    );
   });
 
   describe('initialize', () => {

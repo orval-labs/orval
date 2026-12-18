@@ -23,8 +23,10 @@ import {
 } from '@orval/core';
 
 import pkg from '../../package.json';
-import { generateContentMapperOutput } from '../content-mapper/generate-types';
-import { loadProjectForSpec } from '../content-mapper/select-project';
+import {
+  generateContentMapperOutput,
+  loadProjectForSpec,
+} from '../content-mapper/generate';
 import { generateSpec } from '../generate-spec';
 import { logger } from '../logger';
 import {
