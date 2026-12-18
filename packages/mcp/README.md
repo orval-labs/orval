@@ -1,6 +1,6 @@
 [![npm version](https://badge.fury.io/js/orval.svg)](https://badge.fury.io/js/orval)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![tests](https://github.com/orval-labs/orval/actions/workflows/tests.yaml/badge.svg)](https://github.com/orval-labs/orval/actions/workflows/tests.yaml)
+[![tests](https://github.com/orval-labs/orval/actions/workflows/pr-checks.yaml/badge.svg)](https://github.com/orval-labs/orval/actions/workflows/pr-checks.yaml)
 
 <p align="center">
   <img src="../../logo/orval-logo-horizontal.svg?raw=true" width="500" height="160" alt="orval - Restfull Client Generator" />
