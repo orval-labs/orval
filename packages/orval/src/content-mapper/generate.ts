@@ -43,12 +43,7 @@ export function getInputTargets(options: Options): string[] {
 }
 
 /**
- * Load the project of an Orval config whose input is `specPath`.
- *
- * @param specPath - The spec file, relative to the current directory.
- * @param config - The config file. Defaults to `orval.config.*` in the current directory.
- * @param project - The project to use when several read `specPath`.
- * @throws When no project, or more than one without `project`, reads `specPath`.
+ * Load the Orval config and select the project whose input is `specPath`.
  */
 export async function loadProjectForSpec(
   specPath: string,
@@ -60,13 +55,8 @@ export async function loadProjectForSpec(
 }
 
 /**
- * Select the project of a loaded Orval config whose input is `specPath`.
- *
- * @param configFile - The loaded config.
- * @param configFilePath - The absolute path of the config file.
- * @param specPath - The spec file, relative to the current directory.
- * @param project - The project to use when several read `specPath`.
- * @throws When no project, or more than one without `project`, reads `specPath`.
+ * Select the project of a loaded Orval config whose input is `specPath`. It
+ * throws when no project reads it, or several do and `project` is not given.
  */
 export async function selectProjectForSpec(
   configFile: Config,
@@ -138,16 +128,7 @@ export async function selectProjectForSpec(
  * or post-process files (`output.target`, `mode`, `schemas`, `workspace`,
  * `mock`, `clean`, formatter, hooks, docs) have no effect.
  *
- * @param workspace - Absolute or relative workspace path used to resolve imports.
- * @param options - Normalized generation options for this project.
- * @param projectName - Optional project name used in generation.
- * @param specContent - The text of the spec file, read in place of the file
- *   itself, such as an unsaved edit. Relative `$ref`s still resolve from the
- *   file's folder.
- * @returns The generated content.
- *
- * @example
- * const content = await generateContentMapperOutput(process.cwd(), normalizedOptions);
+ * `specContent` is read in place of the spec file, such as an unsaved edit.
  */
 export async function generateContentMapperOutput(
   workspace: string,
