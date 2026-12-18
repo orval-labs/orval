@@ -2136,4 +2136,92 @@ describe('combineSchemas — inline enum branches that share values or keys', ()
   NUMBER_2: 2,
 } as const`);
   });
+
+  it('writes each named value once when every type of a type array has the enum', () => {
+    const result = getObject({
+      item: {
+        type: ['string', 'integer'],
+        enum: ['auto', 1, 2],
+        'x-enumNames': ['Auto', 'One', 'Two'],
+      },
+      name: 'Size',
+      context,
+      nullable: '',
+    });
+
+    expect(result.schemas.map((schema) => schema.model)).toEqual([
+      `export const Size = {
+  Auto: 'auto',
+  One: 1,
+  Two: 2,
+} as const`,
+    ]);
+  });
+
+  it('writes each described value once when every type of a type array has the enum', () => {
+    const result = getObject({
+      item: {
+        type: ['string', 'integer'],
+        enum: ['low', 5],
+        'x-enum-descriptions': ['Low level', 'Five'],
+      },
+      name: 'Level',
+      context,
+      nullable: '',
+    });
+
+    expect(result.schemas.map((schema) => schema.model)).toEqual([
+      `export const Level = {
+  /** Low level */
+  low: 'low',
+  /** Five */
+  NUMBER_5: 5,
+} as const`,
+    ]);
+  });
+
+  it('writes a value two branches share under one name once', () => {
+    expect(
+      getModel(
+        {
+          anyOf: [
+            {
+              type: 'string',
+              enum: ['a', 'b'],
+              'x-enumNames': ['Alpha', 'Bravo'],
+            },
+            {
+              type: 'string',
+              enum: ['b', 'c'],
+              'x-enumNames': ['Bravo', 'Charlie'],
+            },
+          ],
+        },
+        'Letter',
+      ),
+    ).toBe(`export const Letter = {
+  Alpha: 'a',
+  Bravo: 'b',
+  Charlie: 'c',
+} as const`);
+  });
+
+  it('keeps both names of a value two branches name differently', () => {
+    expect(
+      getModel(
+        {
+          anyOf: [
+            { type: 'string', enum: ['a', 'b'], 'x-enumNames': ['A', 'B'] },
+            { type: 'string', enum: ['b', 'c'], 'x-enumNames': ['Bee', 'C'] },
+          ],
+        },
+        'Letter',
+      ),
+    ).toBe(`export const Letter = {
+  A: 'a',
+  B: 'b',
+  Bee: 'b',
+  C: 'c',
+} as const`);
+  });
 });
