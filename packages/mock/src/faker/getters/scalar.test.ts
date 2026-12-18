@@ -677,6 +677,11 @@ describe('getMockScalar (tuple minimum length)', () => {
     const value: unknown = runInNewContext(toScript(`(${result.value})`));
 
     expect(value).toEqual([0, 2, 1, 3]);
+
+    const shadowed: unknown = runInNewContext(
+      toScript(`const Set = {}; (${result.value})`),
+    );
+    expect(shadowed).toEqual([0, 2, 1, 3]);
   });
 
   it('types inline enum rest values after the tuple prefix', () => {
