@@ -526,7 +526,7 @@ export function getMockScalar({
             .join(', ');
           return {
             value: `(() => {
-              const prefixItems = new Set<unknown>();
+              const prefixItems = new globalThis.Set<unknown>();
               const rememberPrefixItem = <T,>(value: T): T => {
                 prefixItems.add(value);
                 return value;
