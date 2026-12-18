@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import {
   collectReferencedFiles,
-  getMappedSpecFiles,
+  getMappedSpecs,
   getMapperExtensions,
 } from './referenced-files';
 
@@ -42,14 +42,20 @@ describe('referenced files', () => {
       );
       const name = await write('common/name.json', '{ "type": "string" }');
 
-      const files = await collectReferencedFiles([spec]);
+      const files = await collectReferencedFiles([
+        {
+          file: spec,
+          allowedRefs: ['./schemas/tag.yaml', './common/name.json'],
+        },
+      ]);
 
-      expect(files).toEqual(
-        new Map([
+      expect(files).toEqual({
+        contents: new Map([
           [tag, 'Tag:\n  $ref: ../common/name.json\n'],
           [name, '{ "type": "string" }'],
         ]),
-      );
+        missing: new Set(),
+      });
     });
 
     it('reads JSON and flow mappings, and stops at cycles', async () => {
@@ -60,27 +66,71 @@ describe('referenced files', () => {
       const a = await write('a.yaml', "a: { $ref: './b.yaml' }\n");
       const b = await write('b.yaml', 'b:\n  $ref: "./a.yaml"\n');
 
-      const files = await collectReferencedFiles([spec]);
+      const { contents } = await collectReferencedFiles([
+        { file: spec, allowedRefs: ['*'] },
+      ]);
 
-      expect([...files.keys()].toSorted()).toEqual([a, b]);
+      expect([...contents.keys()].toSorted()).toEqual([a, b]);
     });
 
     it('watches a spec that another file references', async () => {
       const spec = await write('pets.openapi.yaml', '$ref: ./shared.yaml\n');
       const shared = await write('shared.yaml', '$ref: ./pets.openapi.yaml\n');
 
-      const files = await collectReferencedFiles([spec]);
+      const { contents } = await collectReferencedFiles([
+        { file: spec, allowedRefs: ['./shared.yaml'] },
+      ]);
 
-      expect([...files.keys()].toSorted()).toEqual([spec, shared].toSorted());
+      expect([...contents.keys()].toSorted()).toEqual(
+        [spec, shared].toSorted(),
+      );
     });
 
-    it('skips URLs and missing files', async () => {
+    it('does not read a target that `externalRefs.allow` refuses', async () => {
+      const spec = await write(
+        'pets.openapi.yaml',
+        'a:\n  $ref: ./allowed.yaml\nb:\n  $ref: ./refused.yaml\n',
+      );
+      const allowed = await write('allowed.yaml', '$ref: ./nested.yaml\n');
+      await write('refused.yaml', 'type: string\n');
+      await write('nested.yaml', 'type: string\n');
+
+      const { contents, missing } = await collectReferencedFiles([
+        { file: spec, allowedRefs: ['./allowed.yaml'] },
+      ]);
+
+      expect([...contents.keys()]).toEqual([allowed]);
+      expect(missing).toEqual(new Set());
+    });
+
+    it('refuses every target by default', async () => {
+      const spec = await write('pets.openapi.yaml', '$ref: /dev/zero\n');
+
+      expect(
+        await collectReferencedFiles([{ file: spec, allowedRefs: [] }]),
+      ).toEqual({ contents: new Map(), missing: new Set() });
+    });
+
+    it('does not read what is not a regular file', async () => {
+      const spec = await write('pets.openapi.yaml', '$ref: /dev/zero\n');
+
+      expect(
+        await collectReferencedFiles([{ file: spec, allowedRefs: ['*'] }]),
+      ).toEqual({ contents: new Map(), missing: new Set() });
+    });
+
+    it('lists missing targets apart, and skips URLs', async () => {
       const spec = await write(
         'pets.openapi.yaml',
         '$ref: https://example.com/pet.yaml\nother:\n  $ref: ./missing.yaml\n',
       );
 
-      expect(await collectReferencedFiles([spec])).toEqual(new Map());
+      expect(
+        await collectReferencedFiles([{ file: spec, allowedRefs: ['*'] }]),
+      ).toEqual({
+        contents: new Map(),
+        missing: new Set([path.join(workspace, 'missing.yaml')]),
+      });
     });
   });
 
@@ -112,13 +162,16 @@ describe('referenced files', () => {
     });
   });
 
-  describe('getMappedSpecFiles', () => {
+  describe('getMappedSpecs', () => {
     it('lists the local inputs with a mapped extension', async () => {
-      const files = await getMappedSpecFiles(
+      const specs = await getMappedSpecs(
         {
           pets: { input: './pets.openapi.yaml', output: './pets.ts' },
           users: async () => ({
-            input: { target: ['./users.openapi.yml', './users.json'] },
+            input: {
+              target: ['./users.openapi.yml', './users.json'],
+              parserOptions: { externalRefs: { allow: ['./user.yaml'] } },
+            },
             output: './users.ts',
           }),
           remote: {
@@ -130,9 +183,12 @@ describe('referenced files', () => {
         ['.openapi.yaml', '.openapi.yml'],
       );
 
-      expect(files).toEqual([
-        path.join(workspace, 'pets.openapi.yaml'),
-        path.join(workspace, 'users.openapi.yml'),
+      expect(specs).toEqual([
+        { file: path.join(workspace, 'pets.openapi.yaml'), allowedRefs: [] },
+        {
+          file: path.join(workspace, 'users.openapi.yml'),
+          allowedRefs: ['./user.yaml'],
+        },
       ]);
     });
   });

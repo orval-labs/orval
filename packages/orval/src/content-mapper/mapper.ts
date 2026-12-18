@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { type Config, isObject, isString, withReporter } from '@orval/core';
@@ -14,7 +14,7 @@ import {
 } from './generate';
 import {
   collectReferencedFiles,
-  getMappedSpecFiles,
+  getMappedSpecs,
   getMapperExtensions,
 } from './referenced-files';
 
@@ -99,7 +99,7 @@ type ProjectState =
       config: Config;
       configFilePath: string;
       project?: string;
-      /** The selected project of each spec, which only a config change alters. */
+      /** The selected project of each spec, reused while it still holds. */
       selected: Map<string, ProjectForSpec>;
     };
 
@@ -171,16 +171,18 @@ async function getReferencedFiles(
   config: Config,
   workspace: string,
   tsconfigFile: string,
-): Promise<[string, string][]> {
+): Promise<{ contents: [string, string][]; missing: string[] }> {
   try {
-    const specFiles = await withReporter(stderrReporter, () =>
-      getMappedSpecFiles(config, workspace, getMapperExtensions(tsconfigFile)),
+    const specs = await withReporter(stderrReporter, () =>
+      getMappedSpecs(config, workspace, getMapperExtensions(tsconfigFile)),
     );
-    return [...(await collectReferencedFiles(specFiles))].toSorted(([a], [b]) =>
-      a.localeCompare(b),
-    );
+    const { contents, missing } = await collectReferencedFiles(specs);
+    return {
+      contents: [...contents].toSorted(([a], [b]) => a.localeCompare(b)),
+      missing: [...missing].toSorted((a, b) => a.localeCompare(b)),
+    };
   } catch {
-    return [];
+    return { contents: [], missing: [] };
   }
 }
 
@@ -307,14 +309,17 @@ export function createContentMapper() {
 
         // TypeScript only knows the spec it maps, so watch the files it
         // references too, or their changes would not reach the types.
-        for (const [file, content] of await getReferencedFiles(
+        const referenced = await getReferencedFiles(
           config,
           path.dirname(configFilePath),
           configFileName,
-        )) {
+        );
+        for (const [file, content] of referenced.contents) {
           watchedFiles.push(file);
           identity.push(file, content);
         }
+        // A missing file is watched so creating it reopens the project.
+        watchedFiles.push(...referenced.missing);
       } catch (error) {
         projects.set(projectHandle, {
           error: `Failed to load ${configFilePath}: ${getErrorMessage(error)}`,
@@ -339,7 +344,13 @@ export function createContentMapper() {
       return withReporter(stderrReporter, async () => {
         try {
           let project = state.selected.get(fileName);
-          if (!project) {
+          // A fallback input that has since appeared takes the spec's place,
+          // so select the project again.
+          if (
+            !project ||
+            project.skippedInputs.some((file) => existsSync(file))
+          ) {
+            state.selected.delete(fileName);
             project = await selectProjectForSpec(
               state.config,
               state.configFilePath,

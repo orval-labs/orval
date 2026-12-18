@@ -28,6 +28,11 @@ export interface ProjectForSpec {
   options: NormalizedOptions;
   /** The config file level `failOnWarnings` setting, when set. */
   failOnWarnings?: boolean;
+  /**
+   * The fallback inputs listed before the spec, which were skipped as they did
+   * not exist. The selection holds only while none of them exists.
+   */
+  skippedInputs: string[];
 }
 
 /**
@@ -79,11 +84,11 @@ export async function selectProjectForSpec(
     const options = await (isFunction(optionsExport)
       ? optionsExport()
       : optionsExport);
-    if (
-      !getInputTargets(options).some(
-        (entry) => !isUrl(entry) && path.resolve(workspace, entry) === specFile,
-      )
-    ) {
+    const targets = getInputTargets(options).map((entry) =>
+      isUrl(entry) ? entry : path.resolve(workspace, entry),
+    );
+    const index = targets.indexOf(specFile);
+    if (index === -1) {
       continue;
     }
 
@@ -96,6 +101,7 @@ export async function selectProjectForSpec(
         projectName,
         options: normalizedOptions,
         failOnWarnings: configFile.failOnWarnings,
+        skippedInputs: targets.slice(0, index),
       });
     }
   }

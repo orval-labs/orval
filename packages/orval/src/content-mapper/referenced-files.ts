@@ -1,15 +1,17 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
   type Config,
   isFunction,
+  isString,
   isUrl,
   type TsconfigContentMapper,
 } from '@orval/core';
 import { parseTsconfig } from 'get-tsconfig';
 
 import pkg from '../../package.json';
+import { isAllowedRef } from '../import-specs';
 import { getConfigProjects } from '../utils/config';
 import { getInputTargets } from './generate';
 
@@ -39,77 +41,127 @@ export function getMapperExtensions(tsconfigFile: string): readonly string[] {
   }
 }
 
+/** A local spec the mapper serves, with the `$ref` targets it may read. */
+export interface MappedSpec {
+  file: string;
+  /** `input.parserOptions.externalRefs.allow` of its project. */
+  allowedRefs: string[];
+}
+
 /** The local specs of the config's projects that the mapper serves. */
-export async function getMappedSpecFiles(
+export async function getMappedSpecs(
   config: Config,
   workspace: string,
   extensions: readonly string[],
-): Promise<string[]> {
-  const files = new Set<string>();
+): Promise<MappedSpec[]> {
+  const specs: MappedSpec[] = [];
   for (const [, optionsExport] of getConfigProjects(config)) {
     const options = await (isFunction(optionsExport)
       ? optionsExport()
       : optionsExport);
+    const allowedRefs =
+      isString(options.input) || Array.isArray(options.input)
+        ? []
+        : (options.input?.parserOptions?.externalRefs?.allow ?? []);
     for (const target of getInputTargets(options)) {
       if (
         !isUrl(target) &&
         extensions.some((extension) => target.endsWith(extension))
       ) {
-        files.add(path.resolve(workspace, target));
+        specs.push({ file: path.resolve(workspace, target), allowedRefs });
       }
     }
   }
-  return [...files];
+  return specs;
+}
+
+export interface ReferencedFiles {
+  /** The referenced files that could be read, with their content. */
+  contents: Map<string, string>;
+  /** The referenced files that do not exist, so creating one is noticed. */
+  missing: Set<string>;
+}
+
+type ReadResult = { content: string } | 'missing' | 'skipped';
+
+/**
+ * Read a regular file. Anything else, such as a FIFO or `/dev/zero`, is
+ * skipped, as reading it could block or never end.
+ */
+async function readRegularFile(file: string): Promise<ReadResult> {
+  try {
+    if (!(await stat(file)).isFile()) return 'skipped';
+    return { content: await readFile(file, 'utf8') };
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+      ? 'missing'
+      : 'skipped';
+  }
 }
 
 /**
- * The local files that `specFiles` reference with `$ref`, directly or through
- * other referenced files, with their content. The specs themselves are left
- * out unless another file references them, and so are files that do not
- * exist.
+ * The local files that `specs` reference with `$ref`, directly or through
+ * other referenced files. Only the targets that `externalRefs.allow` permits
+ * are followed and read, as when generating. A spec itself is included when
+ * another file references it.
  */
 export async function collectReferencedFiles(
-  specFiles: string[],
-): Promise<Map<string, string>> {
-  const contents = new Map<string, string>();
-  const visited = new Set(specFiles);
+  specs: MappedSpec[],
+): Promise<ReferencedFiles> {
+  const reads = new Map<string, Promise<ReadResult>>();
+  const read = (file: string) => {
+    let result = reads.get(file);
+    if (!result) {
+      result = readRegularFile(file);
+      reads.set(file, result);
+    }
+    return result;
+  };
   const referenced = new Set<string>();
 
-  let frontier = specFiles;
-  while (frontier.length > 0) {
-    // Read each level of references in parallel.
-    const entries = await Promise.all(
-      frontier.map((file) =>
-        readFile(file, 'utf8').then(
-          (content) => ({ file, content }),
-          () => undefined,
-        ),
-      ),
-    );
+  await Promise.all(
+    specs.map(async ({ file: spec, allowedRefs }) => {
+      const isAllowed = (file: string) =>
+        file === spec ||
+        allowedRefs.includes('*') ||
+        isAllowedRef(file, allowedRefs, spec);
 
-    const next: string[] = [];
-    for (const entry of entries) {
-      if (!entry) continue;
-      contents.set(entry.file, entry.content);
-      for (const [, target] of entry.content.matchAll(REF_PATTERN)) {
-        if (isUrl(target)) continue;
-        const file = path.resolve(path.dirname(entry.file), target);
-        referenced.add(file);
-        if (!visited.has(file)) {
-          visited.add(file);
-          next.push(file);
+      const visited = new Set([spec]);
+      let frontier = [spec];
+      while (frontier.length > 0) {
+        // Read each level of references in parallel.
+        const results = await Promise.all(
+          frontier.map(async (file) => ({ file, result: await read(file) })),
+        );
+
+        const next: string[] = [];
+        for (const { file, result } of results) {
+          if (typeof result === 'string') continue;
+          for (const [, target] of result.content.matchAll(REF_PATTERN)) {
+            if (isUrl(target)) continue;
+            const refFile = path.resolve(path.dirname(file), target);
+            if (!isAllowed(refFile)) continue;
+            referenced.add(refFile);
+            if (!visited.has(refFile)) {
+              visited.add(refFile);
+              next.push(refFile);
+            }
+          }
         }
+        frontier = next;
       }
-    }
-    frontier = next;
-  }
+    }),
+  );
 
-  const result = new Map<string, string>();
+  const contents = new Map<string, string>();
+  const missing = new Set<string>();
   for (const file of referenced) {
-    const content = contents.get(file);
-    if (content !== undefined) {
-      result.set(file, content);
+    const result = await read(file);
+    if (result === 'missing') {
+      missing.add(file);
+    } else if (result !== 'skipped') {
+      contents.set(file, result.content);
     }
   }
-  return result;
+  return { contents, missing };
 }

@@ -1765,7 +1765,7 @@ function resolveRefTarget(ref: string, origin?: string): string {
  * the allow-list entries are resolved against the spec origin so that
  * `./schemas/pet.yaml` in the spec matches `./schemas/pet.yaml` in the config.
  */
-function isAllowedRef(
+export function isAllowedRef(
   ref: string,
   allowedExternalRefs: string[],
   origin?: string,
