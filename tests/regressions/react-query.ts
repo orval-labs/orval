@@ -55,10 +55,10 @@ export const useCreatePetsWithOnMutate = () =>
     mutation: {
       onMutate: (variables) => {
         // `variables` must be the typed mutation input, not `any`.
-        void variables.data;
+        variables.data satisfies unknown;
         // @ts-expect-error - a key absent from the mutation input must error;
         // this proves `variables` is strongly typed (not `any`).
-        void variables.notAField;
+        variables.notAField satisfies unknown;
       },
     },
   });

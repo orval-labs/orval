@@ -5,55 +5,45 @@ import type { RefNullableItemDetail } from '../generated/default/issue-3750/mode
 
 declare const item: ItemDetail;
 
-const id: string = item.id;
-const name: string = item.name;
+// Both properties are required strings.
+item.id satisfies string;
+item.name satisfies string;
 
 // The constraint-only allOf member makes both parent properties required.
 // @ts-expect-error - id must not silently become optional.
-const itemWithoutId: ItemDetail = { name: 'name' };
+({ name: 'name' }) satisfies ItemDetail;
 
 // @ts-expect-error - name must not silently become optional.
-const itemWithoutName: ItemDetail = { id: 'id' };
+({ id: 'id' }) satisfies ItemDetail;
 
 declare const nullableItem: NullableItemDetail;
 
 if (nullableItem !== null) {
-  const nullableItemId: string = nullableItem.id;
-  void nullableItemId;
+  nullableItem.id satisfies string;
 }
 
 // The non-null object allOf member removes the parent's null branch and still
 // requires id on the surviving object type.
 // @ts-expect-error - id must not silently become optional.
-const nullableItemWithoutId: NullableItemDetail = {};
+({}) satisfies NullableItemDetail;
 
 declare const nestedNullableItem: NestedNullableItemDetail;
 
 if (nestedNullableItem !== null) {
-  const nestedNullableItemId: string = nestedNullableItem.id;
-  void nestedNullableItemId;
+  nestedNullableItem.id satisfies string;
 }
 
 // A non-null object constraint nested behind a component ref removes the
 // parent's null branch before the required overlay is applied.
 // @ts-expect-error - id must not silently become optional.
-const nestedNullableItemWithoutId: NestedNullableItemDetail = {};
+({}) satisfies NestedNullableItemDetail;
 
 // The referenced wrapper propagates null outside its own allOf intersection.
 // This declaration also guards against generating a Pick key constrained by
 // `never`, which makes the generated model fail TypeScript compilation.
-const refNullableItem: RefNullableItemDetail = null;
-const refNullableItemWithId: RefNullableItemDetail = { id: 'id' };
+null satisfies RefNullableItemDetail;
+// An item with id is accepted.
+({ id: 'id' }) satisfies RefNullableItemDetail;
 
 // @ts-expect-error - id remains required on the non-null branch.
-const refNullableItemWithoutId: RefNullableItemDetail = {};
-
-void id;
-void name;
-void itemWithoutId;
-void itemWithoutName;
-void nullableItemWithoutId;
-void nestedNullableItemWithoutId;
-void refNullableItem;
-void refNullableItemWithId;
-void refNullableItemWithoutId;
+({}) satisfies RefNullableItemDetail;

@@ -1712,10 +1712,6 @@ export const parseEffectValidationSchemaDefinition = (
     consts = consts.replaceAll(',export', '\nexport');
   }
 
-  // Silence the unused-strict warning — strict is consumed inside the tree
-  // generator and threaded through here for future use.
-  void strict;
-
   return { effect, consts };
 };
 

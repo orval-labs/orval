@@ -1,15 +1,19 @@
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describeApiGenerationSnapshots } from '../../../test-utils/snapshot-testing';
 
+// The sample's tsconfig has Workers types only, which lack `import.meta.dirname`.
+const dirname = path.dirname(fileURLToPath(import.meta.url));
+
 await describeApiGenerationSnapshots({
-  dirs: [path.resolve(import.meta.dirname, 'src', 'handlers')],
+  dirs: [path.resolve(dirname, 'src', 'handlers')],
   files: [
-    path.resolve(import.meta.dirname, 'src', 'petstore.ts'),
-    path.resolve(import.meta.dirname, 'src', 'petstore.context.ts'),
-    path.resolve(import.meta.dirname, 'src', 'petstore.schemas.ts'),
-    path.resolve(import.meta.dirname, 'src', 'petstore.validator.ts'),
-    path.resolve(import.meta.dirname, 'src', 'petstore.zod.ts'),
+    path.resolve(dirname, 'src', 'petstore.ts'),
+    path.resolve(dirname, 'src', 'petstore.context.ts'),
+    path.resolve(dirname, 'src', 'petstore.schemas.ts'),
+    path.resolve(dirname, 'src', 'petstore.validator.ts'),
+    path.resolve(dirname, 'src', 'petstore.zod.ts'),
   ],
-  snapshotsDir: path.resolve(import.meta.dirname, '__snapshots__'),
-  rootDir: path.resolve(import.meta.dirname, '..', '..', '..'),
+  snapshotsDir: path.resolve(dirname, '__snapshots__'),
+  rootDir: path.resolve(dirname, '..', '..', '..'),
 });

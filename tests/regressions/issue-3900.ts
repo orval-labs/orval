@@ -6,13 +6,8 @@ import type { TestExampleNullableEnum } from '../generated/default/example-v3-1/
 // Dropping the null branch from the named type breaks the generated faker mock,
 // which still produces null, and every consumer that handles the null the API
 // actually sends.
-const namedEnum: NullableEnumAnyOf = null;
-const propertyEnum: TestExampleNullableEnum = null;
-
-void namedEnum;
-void propertyEnum;
+null satisfies NullableEnumAnyOf;
+null satisfies TestExampleNullableEnum;
 
 // @ts-expect-error - an enum without a null branch must not gain one.
-const plainEnum: TestExampleEnum = null;
-
-void plainEnum;
+null satisfies TestExampleEnum;

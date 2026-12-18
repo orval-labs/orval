@@ -108,7 +108,9 @@ export interface GenerateFakerForSchemasResult {
 export function generateFakerForSchemas(
   schemas: GeneratorSchema[],
   context: ContextSpec,
-  options: GlobalMockOptions,
+  // Unused for now; schema-specific behavior (e.g. naming convention) will
+  // read from it.
+  _options: GlobalMockOptions,
 ): GenerateFakerForSchemasResult {
   const factories: string[] = [];
   const strictMockTypeNames = new Set<string>();
@@ -241,10 +243,6 @@ export function generateFakerForSchemas(
     }
   }
   const uniqueImports = [...mergedImports.values()];
-
-  // Reference `options` so unused-parameter rules don't complain; future
-  // schema-specific behavior (e.g. naming convention) will read from it.
-  void options;
 
   // Helper factories from union/discriminator handling (`splitMockImplementations`)
   // are emitted before the public `get<Schema>Mock` factories so call sites

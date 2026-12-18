@@ -60,9 +60,9 @@
     "prettier": "3.8.1",
     "rimraf": "6.1.2",
     "tslib": "2.8.1",
-    "typescript": "7.0.2",
-    "vite-plus": "1.8.0",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
+    "typescript": "7.1.2",
+    "vite-plus": "1.10.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
   },
   "catalogs": {
     "ts6": {
