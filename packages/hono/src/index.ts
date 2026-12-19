@@ -84,9 +84,7 @@ const getFormatTypeImportStatements = (
   return imports ? `${imports}\n` : '';
 };
 
-const ZVALIDATOR_SOURCE = fs
-  .readFileSync(nodePath.join(import.meta.dirname, 'zValidator.ts'))
-  .toString('utf8');
+declare const ZVALIDATOR_SOURCE: string;
 
 const HONO_DEPENDENCIES: GeneratorDependency[] = [
   {

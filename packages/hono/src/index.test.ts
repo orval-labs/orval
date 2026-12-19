@@ -1,6 +1,7 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import {
   type GeneratorClient,
@@ -31,6 +32,27 @@ const verb = (operationName: string) =>
     operationName,
     typeName: operationName,
   });
+
+it('generates the validator without a separate TypeScript template', async () => {
+  const dir = await mkdtemp(path.join(import.meta.dirname, '../.bundle-'));
+  try {
+    await cp(new URL('../dist', import.meta.url), dir, {
+      recursive: true,
+      filter: (file) => !file.endsWith('.ts'),
+    });
+    const entry = pathToFileURL(path.join(dir, 'index.mjs'));
+    const bundled = (await import(entry.href)) as typeof import('./index');
+    const context = createTestContextSpec({
+      output: { target: 'api.ts', override: { hono: { validator: true } } },
+    });
+    const files = await bundled.generateExtraFiles({}, context.output, context);
+    const validator = files.find((file) => file.path.endsWith('.validator.ts'));
+    const template = new URL('./zValidator.ts', import.meta.url);
+    expect(validator?.content).toContain(await readFile(template, 'utf8'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 // A handler the user has filled in: a custom import, middleware in the chain, a
 // distinctive body marker, and a top-level helper — none of which orval owns.
