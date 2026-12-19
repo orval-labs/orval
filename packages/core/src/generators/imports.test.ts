@@ -230,6 +230,59 @@ export type MyError = Error;
       }
     });
 
+    it('writes one value and one type import per module', () => {
+      const result = generateDependencyImports(
+        'const a: HttpContext = c; new HttpClient(); x instanceof HttpHeaders; let r: AngularHttpResponse<T>; let p: Pet;',
+        [
+          {
+            dependency: '@angular/common/http',
+            exports: [
+              { name: 'HttpClient', values: true },
+              { name: 'HttpContext' },
+            ],
+          },
+          { dependency: '../model', exports: [{ name: 'Pet' }] },
+          {
+            dependency: '@angular/common/http',
+            exports: [
+              { name: 'HttpHeaders', values: true },
+              { name: 'HttpResponse', alias: 'AngularHttpResponse' },
+            ],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result.match(/from '@angular\/common\/http'/g)).toHaveLength(2);
+      expect(result).toContain(
+        "import {\n  HttpClient,\n  HttpHeaders\n} from '@angular/common/http';\nimport type {\n  HttpContext,\n  HttpResponse as AngularHttpResponse\n} from '@angular/common/http';",
+      );
+    });
+
+    it('keeps a second default import of a module in its own statement', () => {
+      const result = generateDependencyImports(
+        'Foo(); Bar();',
+        [
+          {
+            dependency: 'lib',
+            exports: [{ name: 'Foo', default: true, values: true }],
+          },
+          {
+            dependency: 'lib',
+            exports: [{ name: 'Bar', default: true, values: true }],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("import Foo from 'lib';");
+      expect(result).toContain("import Bar from 'lib';");
+    });
+
     // A name after a dot is a property of the object on its left, never the
     // imported binding: code that really uses an import names it bare
     // somewhere. Reading a member name as a reference kept imports alive that

@@ -413,6 +413,45 @@ function getLibName(code: string) {
   return (splitString.at(-1) ?? '').split(';')[0].trim();
 }
 
+/** Whether an export renders as a default or namespace binding, not a named one. */
+const isWholeModuleBinding = (e: GeneratorImport) =>
+  !!e.default || !!e.namespaceImport || !!e.syntheticDefaultImport;
+
+/**
+ * Folds entries that target the same module into the first one, so a file
+ * gets at most one value import and one `import type` per module. A client's
+ * static dependencies and the per-operation imports that carry an
+ * `importPath` (e.g. `HttpHeaders` from `@angular/common/http`) otherwise
+ * render as separate statements. Entries that would bring a second default
+ * or namespace binding stay separate, since one statement can hold only one.
+ */
+function mergeDependenciesByModule(
+  imports: readonly {
+    exports: readonly GeneratorImport[];
+    dependency: string;
+  }[],
+): { exports: readonly GeneratorImport[]; dependency: string }[] {
+  const merged: { exports: GeneratorImport[]; dependency: string }[] = [];
+  const byModule = new Map<string, { exports: GeneratorImport[] }>();
+  for (const dep of imports) {
+    const target = byModule.get(dep.dependency);
+    if (
+      target &&
+      !(
+        target.exports.some(isWholeModuleBinding) &&
+        dep.exports.some(isWholeModuleBinding)
+      )
+    ) {
+      target.exports.push(...dep.exports);
+      continue;
+    }
+    const entry = { exports: [...dep.exports], dependency: dep.dependency };
+    merged.push(entry);
+    if (!target) byModule.set(dep.dependency, entry);
+  }
+  return merged;
+}
+
 export function generateDependencyImports(
   implementation: string,
   imports: {
@@ -428,7 +467,7 @@ export function generateDependencyImports(
   }
 
   const referencedIdentifiers = getReferencedIdentifiers(implementation);
-  const dependencies = imports
+  const dependencies = mergeDependenciesByModule(imports)
     .map((dep) =>
       addDependencyFromIdentifiers({
         ...dep,

@@ -13,6 +13,7 @@ import type {
   HttpResourceOptions,
   HttpResourceRef,
   HttpResourceRequest,
+  HttpResponse as AngularHttpResponse,
 } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
@@ -21,8 +22,6 @@ import type { ResourceStatus, Signal } from '@angular/core';
 import type { Observable } from 'rxjs';
 
 import type { CreateUploadBody, Item, SubmitFormBody } from './model';
-
-import type { HttpResponse as AngularHttpResponse } from '@angular/common/http';
 
 export interface OrvalHttpResourceRequestExtension {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
@@ -125,9 +124,6 @@ export const GetNotesAccept = {
   text_plain_charset_utf_8: 'text/plain; charset=UTF-8',
 } as const;
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemResource(
   id: Signal<string>,
   accept: 'application/json',
@@ -221,9 +217,6 @@ export function getItemResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getNotesResource(
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<Item[], unknown>,
@@ -274,9 +267,6 @@ export function getNotesResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getReadmeResource(
   options: OrvalHttpResourceOptions<string, string> & {
     defaultValue: NoInfer<string>;
@@ -436,7 +426,6 @@ export type SubmitFormClientResult = NonNullable<void>;
 
 /**
  * Utility type for httpResource results with status tracking.
- * Inspired by @angular-architects/ngrx-toolkit withResource pattern.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */
@@ -456,7 +445,6 @@ export interface ResolvedResourceState<T> extends ResourceState<T> {
 
 /**
  * Wraps an HttpResourceRef to expose a consistent ResourceState interface.
- * Useful when integrating with NgRx SignalStore via withResource().
  */
 export function toResourceState<T>(ref: HttpResourceRef<T>): ResourceState<T> {
   return {

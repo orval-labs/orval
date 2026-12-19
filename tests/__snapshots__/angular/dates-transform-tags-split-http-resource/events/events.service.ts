@@ -4,7 +4,12 @@
  * Dates Transform Tags
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient, HttpHeaders, httpResource } from '@angular/common/http';
+import {
+  HttpClient,
+  HttpHeaders,
+  HttpResponse as AngularHttpResponse,
+  httpResource,
+} from '@angular/common/http';
 import type {
   HttpContext,
   HttpEvent,
@@ -14,20 +19,17 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import { HttpResponse as AngularHttpResponse } from '@angular/common/http';
-
 import { Injectable, inject } from '@angular/core';
 import type { ResourceStatus, Signal } from '@angular/core';
 
-import dayjs from 'dayjs';
-
+import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
-
-import { encodeDayjs } from '../../../../mutators/dayjs-encode';
 
 import type { Event, ListEventsParams } from '../model';
 
-import { map } from 'rxjs';
+import dayjs from 'dayjs';
+
+import { encodeDayjs } from '../../../../mutators/dayjs-encode';
 
 export interface OrvalHttpResourceRequestExtension {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
@@ -174,11 +176,11 @@ function filterParams(
       // With a paramsSerializer (preserveRequiredNullables) the literal null
       // is passed through for it to consume; without one, emit an empty
       // string so the required key still reaches the wire as `?key=`
-      // instead of being silently dropped. See #3712.
+      // instead of being silently dropped.
       filteredParams[key] = preserveRequiredNullables ? null : '';
     } else if (value instanceof Date && !Number.isNaN(value.getTime())) {
       // useDates produces Date query params; serialize to ISO so they reach
-      // the wire instead of being dropped by the primitive check below. See #3856.
+      // the wire instead of being dropped by the primitive check below.
       filteredParams[key] = value.toISOString();
     } else if (
       value != null &&
@@ -191,9 +193,6 @@ function filterParams(
   }
   return filteredParams;
 }
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function listEventsResource(
   params: Signal<ListEventsParams | undefined> | undefined,
   options: OrvalHttpResourceOptions<Event[], unknown, true> & {
@@ -389,7 +388,6 @@ export type CreateEventClientResult = NonNullable<Event>;
 
 /**
  * Utility type for httpResource results with status tracking.
- * Inspired by @angular-architects/ngrx-toolkit withResource pattern.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */
@@ -409,7 +407,6 @@ export interface ResolvedResourceState<T> extends ResourceState<T> {
 
 /**
  * Wraps an HttpResourceRef to expose a consistent ResourceState interface.
- * Useful when integrating with NgRx SignalStore via withResource().
  */
 export function toResourceState<T>(ref: HttpResourceRef<T>): ResourceState<T> {
   return {

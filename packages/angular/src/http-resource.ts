@@ -1396,10 +1396,7 @@ const buildHttpResourceFunction = (
     const acceptExpression = getAcceptExpression(uniqueContentTypes);
 
     return {
-      implementation: `/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
-${branchOverloads}
+      implementation: `${branchOverloads}
 export function ${resourceName}(
     ${implementationArgsWithDefault}
 ): HttpResourceRef<${unionReturnType} | undefined> {
@@ -1507,10 +1504,7 @@ export function ${resourceName}(
         ? `(${idleInputs.map((input) => buildIdleCondition(input)).join(' || ')} ? undefined : ${extendedRequest})`
         : extendedRequest;
     return {
-      implementation: `/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
-${functionSignatures};
+      implementation: `${functionSignatures};
 export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resourceValueType}> {
   ${baseUrlDeclaration}return ${resourceFactory}<${parsedDataType}>(() => ${urlOnlyFactory}${resourceCallOptions});
 }
@@ -1527,10 +1521,7 @@ export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resour
     .join('\n    ');
 
   return {
-    implementation: `/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
-${functionSignatures};
+    implementation: `${functionSignatures};
 export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resourceValueType}> {
   ${baseUrlDeclaration}return ${resourceFactory}<${parsedDataType}>(() => {
     ${factoryPrelude}
@@ -1676,7 +1667,6 @@ const buildBranchOptionsType = (
 const buildResourceStateUtilities = (): string => `
 /**
  * Utility type for httpResource results with status tracking.
- * Inspired by @angular-architects/ngrx-toolkit withResource pattern.
  *
  * Uses \`globalThis.Error\` to avoid collision with API model types named \`Error\`.
  */
@@ -1696,7 +1686,6 @@ export interface ${RESOLVED_RESOURCE_STATE_TYPE_NAME}<T> extends ${RESOURCE_STAT
 
 /**
  * Wraps an HttpResourceRef to expose a consistent ResourceState interface.
- * Useful when integrating with NgRx SignalStore via withResource().
  */
 export function ${TO_RESOURCE_STATE_FUNCTION_NAME}<T>(ref: HttpResourceRef<T>): ${RESOURCE_STATE_TYPE_NAME}<T> {
   return {

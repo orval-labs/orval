@@ -5,7 +5,12 @@
  * Media types declared with uppercase letters. Media type names are case-insensitive (RFC 9110 §8.3.1), so each one has to be classified like its lowercase spelling, while the declared spelling is kept.
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient, HttpHeaders, httpResource } from '@angular/common/http';
+import {
+  HttpClient,
+  HttpHeaders,
+  HttpResponse as AngularHttpResponse,
+  httpResource,
+} from '@angular/common/http';
 import type {
   HttpContext,
   HttpEvent,
@@ -18,14 +23,11 @@ import type {
 import { Injectable, inject } from '@angular/core';
 import type { ResourceStatus, Signal } from '@angular/core';
 
+import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
 
 import { Item } from './model';
 import type { CreateUploadBody, ItemOutput, SubmitFormBody } from './model';
-
-import { HttpResponse as AngularHttpResponse } from '@angular/common/http';
-
-import { map } from 'rxjs';
 
 import * as zod from 'zod';
 
@@ -130,9 +132,6 @@ export const GetNotesAccept = {
   text_plain_charset_utf_8: 'text/plain; charset=UTF-8',
 } as const;
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemResource(
   id: Signal<string>,
   accept: 'application/json',
@@ -230,9 +229,6 @@ export function getItemResource(
   } as unknown as OrvalHttpResourceOptions<ItemOutput, unknown, true>);
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getNotesResource(
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<ItemOutput[], unknown, true>,
@@ -283,9 +279,6 @@ export function getNotesResource(
   } as unknown as OrvalHttpResourceOptions<ItemOutput[], unknown, true>);
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getReadmeResource(
   options: OrvalHttpResourceOptions<string, string, true> & {
     defaultValue: NoInfer<string>;
@@ -463,7 +456,6 @@ export type SubmitFormClientResult = NonNullable<void>;
 
 /**
  * Utility type for httpResource results with status tracking.
- * Inspired by @angular-architects/ngrx-toolkit withResource pattern.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */
@@ -483,7 +475,6 @@ export interface ResolvedResourceState<T> extends ResourceState<T> {
 
 /**
  * Wraps an HttpResourceRef to expose a consistent ResourceState interface.
- * Useful when integrating with NgRx SignalStore via withResource().
  */
 export function toResourceState<T>(ref: HttpResourceRef<T>): ResourceState<T> {
   return {

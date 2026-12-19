@@ -15,7 +15,8 @@ import type {
   HttpParams,
   HttpResourceOptions,
   HttpResourceRef,
-  HttpResourceRequest
+  HttpResourceRequest,
+  HttpResponse as AngularHttpResponse
 } from '@angular/common/http';
 
 import {
@@ -39,10 +40,6 @@ import type {
   PetWithTag,
   Pets
 } from './model';
-
-import type {
-  HttpResponse as AngularHttpResponse
-} from '@angular/common/http';
 
 export interface OrvalHttpResourceRequestExtension {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
@@ -174,11 +171,11 @@ function filterParams(
       // With a paramsSerializer (preserveRequiredNullables) the literal null
       // is passed through for it to consume; without one, emit an empty
       // string so the required key still reaches the wire as `?key=`
-      // instead of being silently dropped. See #3712.
+      // instead of being silently dropped.
       filteredParams[key] = preserveRequiredNullables ? null : '';
     } else if (value instanceof Date && !Number.isNaN(value.getTime())) {
       // useDates produces Date query params; serialize to ISO so they reach
-      // the wire instead of being dropped by the primitive check below. See #3856.
+      // the wire instead of being dropped by the primitive check below.
       filteredParams[key] = value.toISOString();
     } else if (
       value != null &&
@@ -191,9 +188,6 @@ function filterParams(
   }
   return filteredParams;
 }
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function listPetsResource(params: Signal<ListPetsParams | undefined>,
   options: OrvalHttpResourceOptions<Pets, unknown, true> & { defaultValue: NoInfer<Pets> }): HttpResourceRef<Pets>;
 export function listPetsResource(params: Signal<ListPetsParams | undefined>,
@@ -210,9 +204,6 @@ export function listPetsResource(params: Signal<ListPetsParams | undefined>,
   }, options);
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function showPetByIdResource(petId: Signal<string | undefined>,
   options: OrvalHttpResourceOptions<Pet, unknown, true> & { defaultValue: NoInfer<Pet> }): HttpResourceRef<Pet>;
 export function showPetByIdResource(petId: Signal<string | undefined>,
@@ -222,18 +213,12 @@ export function showPetByIdResource(petId: Signal<string | undefined>,
   return httpResource<Pet>(() => (petId() === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId()}`, options)), options);
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function healthCheckResource(options: OrvalHttpResourceOptions<string, string, true> & { defaultValue: NoInfer<string> }): HttpResourceRef<string>;
 export function healthCheckResource(options?: OrvalHttpResourceOptions<string, string, true>): HttpResourceRef<string | undefined>;
 export function healthCheckResource(options?: OrvalHttpResourceOptions<string, string, true>): HttpResourceRef<string | undefined> {
   return httpResource.text<string>(() => applyOrvalRequestExtension(`/health`, options), options);
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function showPetWithOwnerResource(petId: Signal<string | undefined>,
   options: OrvalHttpResourceOptions<PetWithTag, unknown, true> & { defaultValue: NoInfer<PetWithTag> }): HttpResourceRef<PetWithTag>;
 export function showPetWithOwnerResource(petId: Signal<string | undefined>,
@@ -396,7 +381,6 @@ export type DeletePetByIdClientResult = NonNullable<void>
 
 /**
  * Utility type for httpResource results with status tracking.
- * Inspired by @angular-architects/ngrx-toolkit withResource pattern.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */
@@ -416,7 +400,6 @@ export interface ResolvedResourceState<T> extends ResourceState<T> {
 
 /**
  * Wraps an HttpResourceRef to expose a consistent ResourceState interface.
- * Useful when integrating with NgRx SignalStore via withResource().
  */
 export function toResourceState<T>(ref: HttpResourceRef<T>): ResourceState<T> {
   return {

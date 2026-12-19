@@ -656,7 +656,7 @@ describe('angular httpResource generator', () => {
       expect(functionSection).not.toContain('url:');
     });
 
-    it('includes the Angular availability JSDoc annotation', () => {
+    it('omits version remarks and experimental tags from resource JSDoc', () => {
       const verbOption = createVerbOption();
       routeRegistry.set('getPetById', '/api/pets/${petId}');
 
@@ -672,10 +672,9 @@ describe('angular httpResource generator', () => {
         clientImplementation: '',
       } as never);
 
-      expect(header).toContain(
-        '@remarks httpResource is available in Angular 19.2 and later.',
-      );
-      expect(header).not.toContain('@experimental');
+      const headerString = asHeaderString(header);
+      expect(headerString).not.toContain('@remarks');
+      expect(headerString).not.toContain('@experimental');
     });
 
     it('scopes generated resources by tag when tag is provided', () => {
