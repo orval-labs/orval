@@ -52,6 +52,7 @@
   "exports": {
     ".": "./dist/index.mjs",
     "./bin/orval": "./dist/bin/orval.mjs",
+    "./content-mapper/server": "./dist/content-mapper/server.mjs",
     "./nuxt": "./dist/nuxt.mjs",
     "./package.json": "./package.json"
   },
@@ -81,7 +82,8 @@
     "jiti": "^2.6.1",
     "js-yaml": "4.3.2",
     "json5": "2.2.3",
-    "string-argv": "^0.3.2"
+    "string-argv": "^0.3.2",
+    "vscode-jsonrpc": "^10.0.2"
   },
   "devDependencies": {
     "@nuxt/kit": "^4.7.1",
@@ -116,6 +118,19 @@
     },
     "typedoc-plugin-markdown": {
       "optional": true
+    }
+  },
+  "typescript": {
+    "contentMapper": {
+      "dynamicConfig": true,
+      "exec": [
+        "node",
+        "dist/content-mapper/server.mjs"
+      ],
+      "extensions": [
+        ".openapi.yaml",
+        ".openapi.yml"
+      ]
     }
   },
   "engines": {

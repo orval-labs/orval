@@ -12,7 +12,7 @@ import type { OpenApiDocument, OutputOptions } from '@orval/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import { typeCheck } from '../../core/src/test-utils/typescript';
-import { generateContentMapperOutput } from './generate-content-mapper-output';
+import { generateContentMapperOutput } from './content-mapper/generate';
 import { generateSpec } from './generate-spec';
 import { normalizeOptions } from './utils/options';
 

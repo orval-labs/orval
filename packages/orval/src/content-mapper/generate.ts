@@ -1,23 +1,25 @@
 import path from 'node:path';
 
 import {
+  type Config,
   generateImports,
   generateModelsInline,
   isFunction,
   isString,
   isUrl,
   type NormalizedOptions,
+  type Options,
   withMutatorSourceCache,
 } from '@orval/core';
 
-import { importSpecs } from './import-specs';
+import { importSpecs } from '../import-specs';
 import {
   findConfigFile,
   getConfigProjects,
   loadConfigFile,
-} from './utils/config';
-import { normalizeOptions } from './utils/options';
-import { getHeader } from './write-specs';
+} from '../utils/config';
+import { normalizeOptions } from '../utils/options';
+import { getHeader } from '../write-specs';
 
 export interface ProjectForSpec {
   /** The directory of the config file, which relative paths resolve from. */
@@ -26,25 +28,50 @@ export interface ProjectForSpec {
   options: NormalizedOptions;
   /** The config file level `failOnWarnings` setting, when set. */
   failOnWarnings?: boolean;
+  /**
+   * The fallback inputs listed before the spec, which were skipped as they did
+   * not exist. The selection holds only while none of them exists.
+   */
+  skippedInputs: string[];
 }
 
 /**
- * Load the project of an Orval config whose input is `specPath`.
- *
- * @param specPath - The spec file, relative to the current directory.
- * @param config - The config file. Defaults to `orval.config.*` in the current directory.
- * @param project - The project to use when several read `specPath`.
- * @throws When no project, or more than one without `project`, reads `specPath`.
+ * The spec files and URLs a project reads, before normalizing: an array input
+ * lists fallbacks, and an inline document is left out.
+ */
+export function getInputTargets(options: Options): string[] {
+  const target =
+    isString(options.input) || Array.isArray(options.input)
+      ? options.input
+      : options.input?.target;
+  return (Array.isArray(target) ? target : [target]).filter(isString);
+}
+
+/**
+ * Load the Orval config and select the project whose input is `specPath`.
  */
 export async function loadProjectForSpec(
   specPath: string,
   { config, project }: { config?: string; project?: string } = {},
 ): Promise<ProjectForSpec> {
   const configFilePath = findConfigFile(config);
+  const configFile = await loadConfigFile(configFilePath);
+  return selectProjectForSpec(configFile, configFilePath, specPath, project);
+}
+
+/**
+ * Select the project of a loaded Orval config whose input is `specPath`. It
+ * throws when no project reads it, or several do and `project` is not given.
+ */
+export async function selectProjectForSpec(
+  configFile: Config,
+  configFilePath: string,
+  specPath: string,
+  project?: string,
+): Promise<ProjectForSpec> {
   const workspace = path.dirname(configFilePath);
   const specFile = path.resolve(specPath);
 
-  const configFile = await loadConfigFile(configFilePath);
   const projects = getConfigProjects(configFile).filter(
     ([name]) => project === undefined || name === project,
   );
@@ -57,18 +84,11 @@ export async function loadProjectForSpec(
     const options = await (isFunction(optionsExport)
       ? optionsExport()
       : optionsExport);
-    const target =
-      isString(options.input) || Array.isArray(options.input)
-        ? options.input
-        : options.input?.target;
-    const targets = (Array.isArray(target) ? target : [target]).filter(
-      isString,
+    const targets = getInputTargets(options).map((entry) =>
+      isUrl(entry) ? entry : path.resolve(workspace, entry),
     );
-    if (
-      !targets.some(
-        (entry) => !isUrl(entry) && path.resolve(workspace, entry) === specFile,
-      )
-    ) {
+    const index = targets.indexOf(specFile);
+    if (index === -1) {
       continue;
     }
 
@@ -81,6 +101,7 @@ export async function loadProjectForSpec(
         projectName,
         options: normalizedOptions,
         failOnWarnings: configFile.failOnWarnings,
+        skippedInputs: targets.slice(0, index),
       });
     }
   }
@@ -113,18 +134,13 @@ export async function loadProjectForSpec(
  * or post-process files (`output.target`, `mode`, `schemas`, `workspace`,
  * `mock`, `clean`, formatter, hooks, docs) have no effect.
  *
- * @param workspace - Absolute or relative workspace path used to resolve imports.
- * @param options - Normalized generation options for this project.
- * @param projectName - Optional project name used in generation.
- * @returns The generated content.
- *
- * @example
- * const content = await generateContentMapperOutput(process.cwd(), normalizedOptions);
+ * `specContent` is read in place of the spec file, such as an unsaved edit.
  */
 export async function generateContentMapperOutput(
   workspace: string,
   options: NormalizedOptions,
   projectName?: string,
+  { specContent }: { specContent?: string } = {},
 ): Promise<string> {
   // Without `output.target` the API builder takes its schemas-only path: it
   // collects the types derived from the operations but generates no client.
@@ -146,7 +162,12 @@ export async function generateContentMapperOutput(
   };
 
   return withMutatorSourceCache(async () => {
-    const builder = await importSpecs(workspace, typesOnlyOptions, projectName);
+    const builder = await importSpecs(
+      workspace,
+      typesOnlyOptions,
+      projectName,
+      { specContent },
+    );
 
     // The models are written together, so only the imports of other packages,
     // such as an `override.formatType` type, are kept.

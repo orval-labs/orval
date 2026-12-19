@@ -795,7 +795,10 @@ function validateContentMapper(
     );
     return;
   }
-  const extensions = mappers.flatMap((mapper) => mapper.extensions ?? []);
+  // An entry without `extensions` maps those of the package.json.
+  const extensions = mappers.flatMap(
+    (mapper) => mapper.extensions ?? pkg.typescript.contentMapper.extensions,
+  );
   if (
     !extensions.some((extension) => contentMapper.specPath.endsWith(extension))
   ) {

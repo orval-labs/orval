@@ -12,7 +12,6 @@ import {
   type LogLevel,
   OutputClient,
   OutputMode,
-  type OrvalReporter,
   resetWarnings,
   resolveLogLevel,
   setLogLevel,
@@ -27,7 +26,7 @@ import pkg from '../../package.json';
 import {
   generateContentMapperOutput,
   loadProjectForSpec,
-} from '../generate-content-mapper-output';
+} from '../content-mapper/generate';
 import { generateSpec } from '../generate-spec';
 import { logger } from '../logger';
 import {
@@ -36,20 +35,13 @@ import {
   loadConfigFile,
 } from '../utils/config';
 import { normalizeOptions } from '../utils/options';
+import { stderrReporter } from '../utils/stderr-reporter';
 import { startWatcher } from '../utils/watcher';
 const orvalMessage = startMessage({
   name: pkg.name,
   version: pkg.version,
   description: pkg.description,
 });
-// `--print-content-mapper` writes the code to stdout, so diagnostics go to stderr.
-const stderrReporter: OrvalReporter = {
-  info: (event) => console.error(event.message),
-  warn: (event) => console.error(event.message),
-  error: (event) => console.error(event.message),
-  verbose: (event) => console.error(event.message),
-  debug: (event) => console.error(event.message),
-};
 
 async function printContentMapperOutput(
   specPath: string,
