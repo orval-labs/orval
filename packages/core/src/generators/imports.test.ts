@@ -347,6 +347,23 @@ export type MyError = Error;
       expect(result).not.toMatch(/import (type )?Foo/);
     });
 
+    it('binds a default import with an empty alias under its name', () => {
+      const result = generateDependencyImports(
+        'new Foo();',
+        [
+          {
+            dependency: 'lib',
+            exports: [{ name: 'Foo', alias: '', default: true, values: true }],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("import Foo from 'lib';");
+    });
+
     // A name after a dot is a property of the object on its left, never the
     // imported binding: code that really uses an import names it bare
     // somewhere. Reading a member name as a reference kept imports alive that

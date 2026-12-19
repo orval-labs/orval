@@ -231,9 +231,12 @@ function generateDependency({
   }
 
   // A default import binds whatever local name it is given, so an aliased
-  // default is bound under its alias, the name the implementation uses.
+  // default is bound under its alias, the name the implementation uses. An
+  // empty alias counts as none, as in `addDependencyFromIdentifiers`.
   const defaultBinding = defaultDep
-    ? (defaultDep.alias ?? defaultDep.name)
+    ? defaultDep.alias?.length
+      ? defaultDep.alias
+      : defaultDep.name
     : '';
   const from = `from '${dependency}${
     key !== 'default' && projectName ? `/${projectName}` : ''
