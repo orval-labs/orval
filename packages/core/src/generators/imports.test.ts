@@ -319,6 +319,34 @@ export type MyError = Error;
       );
     });
 
+    it('binds an aliased default import under its alias', () => {
+      const result = generateDependencyImports(
+        'new Client(); let b: Bar;',
+        [
+          {
+            dependency: 'lib',
+            exports: [
+              { name: 'Foo', alias: 'Client', default: true, values: true },
+            ],
+          },
+          {
+            dependency: 'types-lib',
+            exports: [
+              { name: 'Foo', alias: 'Bar', default: true },
+              { name: 'Baz' },
+            ],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("import Client from 'lib';");
+      expect(result).toContain("import type Bar from 'types-lib';");
+      expect(result).not.toMatch(/import (type )?Foo/);
+    });
+
     // A name after a dot is a property of the object on its left, never the
     // imported binding: code that really uses an import names it bare
     // somewhere. Reading a member name as a reference kept imports alive that

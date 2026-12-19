@@ -230,6 +230,11 @@ function generateDependency({
     importString += `${namespaceImportString}\n`;
   }
 
+  // A default import binds whatever local name it is given, so an aliased
+  // default is bound under its alias, the name the implementation uses.
+  const defaultBinding = defaultDep
+    ? (defaultDep.alias ?? defaultDep.name)
+    : '';
   const from = `from '${dependency}${
     key !== 'default' && projectName ? `/${projectName}` : ''
   }';`;
@@ -237,11 +242,11 @@ function generateDependency({
   // `import type Foo, { Bar }` is a TypeScript error (TS1363): a type-only
   // import can name a default binding or named bindings, not both.
   if (onlyTypes && defaultDep && depsString) {
-    return `${importString}import type ${defaultDep.name} ${from}\nimport type {\n  ${depsString}\n} ${from}`;
+    return `${importString}import type ${defaultBinding} ${from}\nimport type {\n  ${depsString}\n} ${from}`;
   }
 
   importString += `import ${onlyTypes ? 'type ' : ''}${
-    defaultDep ? `${defaultDep.name}${depsString ? ',' : ''}` : ''
+    defaultDep ? `${defaultBinding}${depsString ? ',' : ''}` : ''
   }${depsString ? `{\n  ${depsString}\n}` : ''} ${from}`;
 
   return importString;
