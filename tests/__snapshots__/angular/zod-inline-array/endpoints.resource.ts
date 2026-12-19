@@ -104,9 +104,6 @@ export function applyOrvalRequestExtension(
   }
   return options.request ? options.request(next) : next;
 }
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function listItemsResource(
   options: OrvalHttpResourceOptions<ItemOutput[], unknown, true> & {
     defaultValue: NoInfer<ItemOutput[]>;
@@ -127,9 +124,6 @@ export function listItemsResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function listNamedItemsResource(
   options: OrvalHttpResourceOptions<ItemsOutput, unknown, true> & {
     defaultValue: NoInfer<ItemsOutput>;
@@ -150,9 +144,6 @@ export function listNamedItemsResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function listStringsResource(
   options: OrvalHttpResourceOptions<string[], unknown, true> & {
     defaultValue: NoInfer<string[]>;
@@ -170,9 +161,6 @@ export function listStringsResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemResource(
   options: OrvalHttpResourceOptions<ItemOutput, unknown, true> & {
     defaultValue: NoInfer<ItemOutput>;
@@ -193,9 +181,6 @@ export function getItemResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function listMultiContentResource(
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<ItemOutput[], unknown, true>,
@@ -254,7 +239,6 @@ export type ListMultiContentResourceResult = NonNullable<ItemOutput[] | string>;
 
 /**
  * Utility type for httpResource results with status tracking.
- * Inspired by @angular-architects/ngrx-toolkit withResource pattern.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */
@@ -274,7 +258,6 @@ export interface ResolvedResourceState<T> extends ResourceState<T> {
 
 /**
  * Wraps an HttpResourceRef to expose a consistent ResourceState interface.
- * Useful when integrating with NgRx SignalStore via withResource().
  */
 export function toResourceState<T>(ref: HttpResourceRef<T>): ResourceState<T> {
   return {

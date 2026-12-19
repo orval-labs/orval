@@ -169,11 +169,11 @@ function filterParams(
       // With a paramsSerializer (preserveRequiredNullables) the literal null
       // is passed through for it to consume; without one, emit an empty
       // string so the required key still reaches the wire as `?key=`
-      // instead of being silently dropped. See #3712.
+      // instead of being silently dropped.
       filteredParams[key] = preserveRequiredNullables ? null : '';
     } else if (value instanceof Date && !Number.isNaN(value.getTime())) {
       // useDates produces Date query params; serialize to ISO so they reach
-      // the wire instead of being dropped by the primitive check below. See #3856.
+      // the wire instead of being dropped by the primitive check below.
       filteredParams[key] = value.toISOString();
     } else if (
       value != null &&
@@ -186,9 +186,6 @@ function filterParams(
   }
   return filteredParams;
 }
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function searchPetsResource(
   params: Signal<SearchPetsParams | undefined>,
   version: Signal<number> | undefined,
@@ -228,9 +225,6 @@ export function searchPetsResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function listPetsResource(
   accept: 'application/json',
   params?: Signal<ListPetsParams>,
@@ -290,9 +284,6 @@ export function listPetsResource(
   } as unknown as OrvalHttpResourceOptions<PetsOutput, unknown, true>);
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function showPetByIdResource(
   petId: Signal<string>,
   accept: 'text/plain',
@@ -355,9 +346,6 @@ export function showPetByIdResource(
   } as unknown as OrvalHttpResourceOptions<PetOutput, unknown, true>);
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function showPetTextResource(
   petId: Signal<string | undefined>,
   version: Signal<number> | undefined,
@@ -387,9 +375,6 @@ export function showPetTextResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function downloadFileResource(
   petId: Signal<number | undefined>,
   version: Signal<number> | undefined,
@@ -427,7 +412,6 @@ export type DownloadFileResourceResult = NonNullable<Blob>;
 
 /**
  * Utility type for httpResource results with status tracking.
- * Inspired by @angular-architects/ngrx-toolkit withResource pattern.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */
@@ -447,7 +431,6 @@ export interface ResolvedResourceState<T> extends ResourceState<T> {
 
 /**
  * Wraps an HttpResourceRef to expose a consistent ResourceState interface.
- * Useful when integrating with NgRx SignalStore via withResource().
  */
 export function toResourceState<T>(ref: HttpResourceRef<T>): ResourceState<T> {
   return {

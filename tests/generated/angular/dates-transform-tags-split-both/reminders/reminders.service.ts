@@ -4,21 +4,25 @@
  * Dates Transform Tags
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient } from '@angular/common/http';
-import type { HttpContext, HttpEvent, HttpParams } from '@angular/common/http';
+import {
+  HttpClient,
+  HttpResponse as AngularHttpResponse,
+} from '@angular/common/http';
+import type {
+  HttpContext,
+  HttpEvent,
+  HttpHeaders,
+  HttpParams,
+} from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
 
+import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
 
 import type { Reminder } from '../model';
 
-import { HttpResponse as AngularHttpResponse } from '@angular/common/http';
-import type { HttpHeaders } from '@angular/common/http';
-
 import dayjs from 'dayjs';
-
-import { map } from 'rxjs';
 
 import { encodeDayjs } from '../../../../mutators/dayjs-encode';
 

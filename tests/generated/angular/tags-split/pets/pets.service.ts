@@ -5,7 +5,13 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient } from '@angular/common/http';
-import type { HttpContext, HttpEvent, HttpParams } from '@angular/common/http';
+import type {
+  HttpContext,
+  HttpEvent,
+  HttpHeaders,
+  HttpParams,
+  HttpResponse as AngularHttpResponse,
+} from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
 
@@ -19,11 +25,6 @@ import type {
   PetWithTag,
   Pets,
 } from '../model';
-
-import type {
-  HttpHeaders,
-  HttpResponse as AngularHttpResponse,
-} from '@angular/common/http';
 
 interface HttpClientOptions {
   readonly headers?: HttpHeaders | Record<string, string | string[]>;
@@ -126,11 +127,11 @@ function filterParams(
       // With a paramsSerializer (preserveRequiredNullables) the literal null
       // is passed through for it to consume; without one, emit an empty
       // string so the required key still reaches the wire as `?key=`
-      // instead of being silently dropped. See #3712.
+      // instead of being silently dropped.
       filteredParams[key] = preserveRequiredNullables ? null : '';
     } else if (value instanceof Date && !Number.isNaN(value.getTime())) {
       // useDates produces Date query params; serialize to ISO so they reach
-      // the wire instead of being dropped by the primitive check below. See #3856.
+      // the wire instead of being dropped by the primitive check below.
       filteredParams[key] = value.toISOString();
     } else if (
       value != null &&

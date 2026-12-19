@@ -97,9 +97,6 @@ export function applyOrvalRequestExtension(
   }
   return options.request ? options.request(next) : next;
 }
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function healthCheckResource(
   options: OrvalHttpResourceOptions<string, string> & {
     defaultValue: NoInfer<string>;
@@ -121,7 +118,6 @@ export type HealthCheckResourceResult = NonNullable<string>;
 
 /**
  * Utility type for httpResource results with status tracking.
- * Inspired by @angular-architects/ngrx-toolkit withResource pattern.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */
@@ -141,7 +137,6 @@ export interface ResolvedResourceState<T> extends ResourceState<T> {
 
 /**
  * Wraps an HttpResourceRef to expose a consistent ResourceState interface.
- * Useful when integrating with NgRx SignalStore via withResource().
  */
 export function toResourceState<T>(ref: HttpResourceRef<T>): ResourceState<T> {
   return {

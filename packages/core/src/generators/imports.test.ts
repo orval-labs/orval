@@ -230,6 +230,140 @@ export type MyError = Error;
       }
     });
 
+    it('writes one value and one type import per module', () => {
+      const result = generateDependencyImports(
+        'const a: HttpContext = c; new HttpClient(); x instanceof HttpHeaders; let r: AngularHttpResponse<T>; let p: Pet;',
+        [
+          {
+            dependency: '@angular/common/http',
+            exports: [
+              { name: 'HttpClient', values: true },
+              { name: 'HttpContext' },
+            ],
+          },
+          { dependency: '../model', exports: [{ name: 'Pet' }] },
+          {
+            dependency: '@angular/common/http',
+            exports: [
+              { name: 'HttpHeaders', values: true },
+              { name: 'HttpResponse', alias: 'AngularHttpResponse' },
+            ],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result.match(/from '@angular\/common\/http'/g)).toHaveLength(2);
+      expect(result).toContain(
+        "import {\n  HttpClient,\n  HttpHeaders\n} from '@angular/common/http';\nimport type {\n  HttpContext,\n  HttpResponse as AngularHttpResponse\n} from '@angular/common/http';",
+      );
+    });
+
+    it('keeps a second default import of a module in its own statement', () => {
+      const result = generateDependencyImports(
+        'Foo(); Bar();',
+        [
+          {
+            dependency: 'lib',
+            exports: [{ name: 'Foo', default: true, values: true }],
+          },
+          {
+            dependency: 'lib',
+            exports: [{ name: 'Bar', default: true, values: true }],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("import Foo from 'lib';");
+      expect(result).toContain("import Bar from 'lib';");
+    });
+
+    it('keeps a type-only default import apart from named type imports', () => {
+      const result = generateDependencyImports(
+        'let a: Foo; let b: Bar;',
+        [
+          { dependency: 'lib', exports: [{ name: 'Foo', default: true }] },
+          { dependency: 'lib', exports: [{ name: 'Bar' }] },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("import type Foo from 'lib';");
+      expect(result).toContain("import type {\n  Bar\n} from 'lib';");
+      expect(result).not.toContain('Foo,');
+    });
+
+    it('splits a type-only default and named types from one entry', () => {
+      const result = generateDependencyImports(
+        'let a: Foo; let b: Bar;',
+        [
+          {
+            dependency: 'lib',
+            exports: [{ name: 'Foo', default: true }, { name: 'Bar' }],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result.trimEnd()).toBe(
+        "import type Foo from 'lib';\nimport type {\n  Bar\n} from 'lib';",
+      );
+    });
+
+    it('binds an aliased default import under its alias', () => {
+      const result = generateDependencyImports(
+        'new Client(); let b: Bar;',
+        [
+          {
+            dependency: 'lib',
+            exports: [
+              { name: 'Foo', alias: 'Client', default: true, values: true },
+            ],
+          },
+          {
+            dependency: 'types-lib',
+            exports: [
+              { name: 'Foo', alias: 'Bar', default: true },
+              { name: 'Baz' },
+            ],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("import Client from 'lib';");
+      expect(result).toContain("import type Bar from 'types-lib';");
+      expect(result).not.toMatch(/import (type )?Foo/);
+    });
+
+    it('binds a default import with an empty alias under its name', () => {
+      const result = generateDependencyImports(
+        'new Foo();',
+        [
+          {
+            dependency: 'lib',
+            exports: [{ name: 'Foo', alias: '', default: true, values: true }],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("import Foo from 'lib';");
+    });
+
     // A name after a dot is a property of the object on its left, never the
     // imported binding: code that really uses an import names it bare
     // somewhere. Reading a member name as a reference kept imports alive that

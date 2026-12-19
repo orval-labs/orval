@@ -4,22 +4,20 @@
  * Angular zod inline array responses
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient } from '@angular/common/http';
+import {
+  HttpClient,
+  HttpHeaders,
+  HttpResponse as AngularHttpResponse,
+} from '@angular/common/http';
 import type { HttpContext, HttpEvent, HttpParams } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
 
+import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
 
 import { Item, Items } from './model';
 import type { ItemOutput, ItemsOutput } from './model';
-
-import {
-  HttpHeaders,
-  HttpResponse as AngularHttpResponse,
-} from '@angular/common/http';
-
-import { map } from 'rxjs';
 
 import * as zod from 'zod';
 

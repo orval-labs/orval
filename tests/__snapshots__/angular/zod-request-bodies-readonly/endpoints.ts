@@ -4,20 +4,24 @@
  * Readonly request body
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient } from '@angular/common/http';
-import type { HttpContext, HttpEvent, HttpParams } from '@angular/common/http';
+import {
+  HttpClient,
+  HttpResponse as AngularHttpResponse,
+} from '@angular/common/http';
+import type {
+  HttpContext,
+  HttpEvent,
+  HttpHeaders,
+  HttpParams,
+} from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
 
+import { defer, map } from 'rxjs';
 import type { Observable } from 'rxjs';
 
 import { Pet } from './model';
 import type { PetOutput } from './model';
-
-import { HttpResponse as AngularHttpResponse } from '@angular/common/http';
-import type { HttpHeaders } from '@angular/common/http';
-
-import { defer, map } from 'rxjs';
 
 // https://stackoverflow.com/questions/49579094/typescript-conditional-types-filter-out-readonly-properties-pick-only-requir/49579497#49579497
 type IfEquals<X, Y, A = X, B = never> =

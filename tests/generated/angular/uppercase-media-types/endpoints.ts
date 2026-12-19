@@ -5,7 +5,7 @@
  * Multi-content response whose JSON media types use uppercase letters
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import type { HttpContext, HttpParams } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
@@ -13,8 +13,6 @@ import { Injectable, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
 
 import type { Item } from './model';
-
-import { HttpHeaders } from '@angular/common/http';
 
 interface HttpClientOptions {
   readonly headers?: HttpHeaders | Record<string, string | string[]>;

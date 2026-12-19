@@ -171,9 +171,6 @@ export const GetItemReportAccept = {
   application_x_pdf: 'application/x-pdf',
 } as const;
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemResource(
   id: Signal<string>,
   accept: 'application/json',
@@ -218,9 +215,6 @@ export function getItemResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemImageResource(
   id: Signal<string>,
   accept: 'application/json',
@@ -274,9 +268,6 @@ export function getItemImageResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemFileResource(
   id: Signal<string>,
   accept: 'application/json',
@@ -330,9 +321,6 @@ export function getItemFileResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemPreviewResource(
   id: Signal<string>,
   accept: 'text/plain',
@@ -393,9 +381,6 @@ export function getItemPreviewResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemNameResource(
   id: Signal<string>,
   accept: 'application/json',
@@ -442,9 +427,6 @@ export function getItemNameResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemLabelResource(
   id: Signal<string>,
   accept: 'application/json',
@@ -498,9 +480,6 @@ export function getItemLabelResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemArchiveResource(
   id: Signal<string>,
   accept: 'application/json',
@@ -547,9 +526,6 @@ export function getItemArchiveResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemDocumentResource(
   id: Signal<string>,
   accept: 'application/json',
@@ -596,9 +572,6 @@ export function getItemDocumentResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemReportResource(
   id: Signal<string>,
   accept: 'application/json',
@@ -652,9 +625,6 @@ export function getItemReportResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemScanResource(
   id: Signal<string | undefined>,
   options: OrvalHttpResourceOptions<Blob, Blob> & {
@@ -678,9 +648,6 @@ export function getItemScanResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getItemSettingsResource(
   id: Signal<string | undefined>,
   options: OrvalHttpResourceOptions<Item, unknown> & {
@@ -704,9 +671,6 @@ export function getItemSettingsResource(
   );
 }
 
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getLatestItemResource(
   id: Signal<string | undefined>,
   options: OrvalHttpResourceOptions<Item | void, unknown> & {
@@ -745,7 +709,6 @@ export type GetLatestItemResourceResult = NonNullable<Item | void>;
 
 /**
  * Utility type for httpResource results with status tracking.
- * Inspired by @angular-architects/ngrx-toolkit withResource pattern.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */
@@ -765,7 +728,6 @@ export interface ResolvedResourceState<T> extends ResourceState<T> {
 
 /**
  * Wraps an HttpResourceRef to expose a consistent ResourceState interface.
- * Useful when integrating with NgRx SignalStore via withResource().
  */
 export function toResourceState<T>(ref: HttpResourceRef<T>): ResourceState<T> {
   return {

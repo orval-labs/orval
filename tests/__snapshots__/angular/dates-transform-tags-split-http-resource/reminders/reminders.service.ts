@@ -12,9 +12,8 @@ import type {
   HttpResourceOptions,
   HttpResourceRef,
   HttpResourceRequest,
+  HttpResponse as AngularHttpResponse,
 } from '@angular/common/http';
-
-import type { HttpResponse as AngularHttpResponse } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
 import type { ResourceStatus, Signal } from '@angular/core';
@@ -110,9 +109,6 @@ export function applyOrvalRequestExtension(
   }
   return options.request ? options.request(next) : next;
 }
-/**
- * @remarks httpResource is available in Angular 19.2 and later.
- */
 export function getReminderResource(
   reminderId: Signal<string | undefined>,
   options: OrvalHttpResourceOptions<Reminder, unknown, true> & {
@@ -287,7 +283,6 @@ export type UpdateReminderClientResult = NonNullable<void>;
 
 /**
  * Utility type for httpResource results with status tracking.
- * Inspired by @angular-architects/ngrx-toolkit withResource pattern.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */
@@ -307,7 +302,6 @@ export interface ResolvedResourceState<T> extends ResourceState<T> {
 
 /**
  * Wraps an HttpResourceRef to expose a consistent ResourceState interface.
- * Useful when integrating with NgRx SignalStore via withResource().
  */
 export function toResourceState<T>(ref: HttpResourceRef<T>): ResourceState<T> {
   return {

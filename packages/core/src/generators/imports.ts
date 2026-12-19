@@ -230,11 +230,27 @@ function generateDependency({
     importString += `${namespaceImportString}\n`;
   }
 
-  importString += `import ${onlyTypes ? 'type ' : ''}${
-    defaultDep ? `${defaultDep.name}${depsString ? ',' : ''}` : ''
-  }${depsString ? `{\n  ${depsString}\n}` : ''} from '${dependency}${
+  // A default import binds whatever local name it is given, so an aliased
+  // default is bound under its alias, the name the implementation uses. An
+  // empty alias counts as none, as in `addDependencyFromIdentifiers`.
+  const defaultBinding = defaultDep
+    ? defaultDep.alias?.length
+      ? defaultDep.alias
+      : defaultDep.name
+    : '';
+  const from = `from '${dependency}${
     key !== 'default' && projectName ? `/${projectName}` : ''
   }';`;
+
+  // `import type Foo, { Bar }` is a TypeScript error (TS1363): a type-only
+  // import can name a default binding or named bindings, not both.
+  if (onlyTypes && defaultDep && depsString) {
+    return `${importString}import type ${defaultBinding} ${from}\nimport type {\n  ${depsString}\n} ${from}`;
+  }
+
+  importString += `import ${onlyTypes ? 'type ' : ''}${
+    defaultDep ? `${defaultBinding}${depsString ? ',' : ''}` : ''
+  }${depsString ? `{\n  ${depsString}\n}` : ''} ${from}`;
 
   return importString;
 }
@@ -413,6 +429,41 @@ function getLibName(code: string) {
   return (splitString.at(-1) ?? '').split(';')[0].trim();
 }
 
+/** Whether an export renders as a default or namespace binding, not a named one. */
+const isWholeModuleBinding = (e: GeneratorImport) =>
+  !!e.default || !!e.namespaceImport || !!e.syntheticDefaultImport;
+
+/**
+ * Folds entries that target the same module into the first one, so a file
+ * gets at most one value import and one `import type` per module. A client's
+ * static dependencies and the per-operation imports that carry an
+ * `importPath` (e.g. `HttpHeaders` from `@angular/common/http`) otherwise
+ * render as separate statements. Only entries made solely of named imports
+ * merge: a default or namespace binding stays in its own entry, since
+ * `import type Foo, { Bar }` is invalid and a statement holds one default.
+ */
+function mergeDependenciesByModule(
+  imports: readonly {
+    exports: readonly GeneratorImport[];
+    dependency: string;
+  }[],
+): { exports: readonly GeneratorImport[]; dependency: string }[] {
+  const merged: { exports: GeneratorImport[]; dependency: string }[] = [];
+  const byModule = new Map<string, { exports: GeneratorImport[] }>();
+  for (const dep of imports) {
+    const namedOnly = !dep.exports.some(isWholeModuleBinding);
+    const target = namedOnly ? byModule.get(dep.dependency) : undefined;
+    if (target) {
+      target.exports.push(...dep.exports);
+      continue;
+    }
+    const entry = { exports: [...dep.exports], dependency: dep.dependency };
+    merged.push(entry);
+    if (namedOnly) byModule.set(dep.dependency, entry);
+  }
+  return merged;
+}
+
 export function generateDependencyImports(
   implementation: string,
   imports: {
@@ -428,7 +479,7 @@ export function generateDependencyImports(
   }
 
   const referencedIdentifiers = getReferencedIdentifiers(implementation);
-  const dependencies = imports
+  const dependencies = mergeDependenciesByModule(imports)
     .map((dep) =>
       addDependencyFromIdentifiers({
         ...dep,
