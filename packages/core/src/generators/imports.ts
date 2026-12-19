@@ -230,11 +230,19 @@ function generateDependency({
     importString += `${namespaceImportString}\n`;
   }
 
-  importString += `import ${onlyTypes ? 'type ' : ''}${
-    defaultDep ? `${defaultDep.name}${depsString ? ',' : ''}` : ''
-  }${depsString ? `{\n  ${depsString}\n}` : ''} from '${dependency}${
+  const from = `from '${dependency}${
     key !== 'default' && projectName ? `/${projectName}` : ''
   }';`;
+
+  // `import type Foo, { Bar }` is a TypeScript error (TS1363): a type-only
+  // import can name a default binding or named bindings, not both.
+  if (onlyTypes && defaultDep && depsString) {
+    return `${importString}import type ${defaultDep.name} ${from}\nimport type {\n  ${depsString}\n} ${from}`;
+  }
+
+  importString += `import ${onlyTypes ? 'type ' : ''}${
+    defaultDep ? `${defaultDep.name}${depsString ? ',' : ''}` : ''
+  }${depsString ? `{\n  ${depsString}\n}` : ''} ${from}`;
 
   return importString;
 }
