@@ -551,14 +551,42 @@ export function getMockScalar({
         );
         const minItems = safeNumericConstraint(item.minItems, 'minItems') ?? 0;
         const restLength = minItems - prefixItems.length;
-        // Keep each rest item in the tuple literal so TypeScript contextually
-        // types literal properties (such as a const discriminator).
-        const restValues =
-          restLength > 0 && item.items && typeof item.items === 'object'
-            ? `, ${resolveTupleItem(item.items as MockSchema, '[]', prefixItems.length)}`.repeat(
+        if (restLength > 0 && item.items === true && item.uniqueItems) {
+          // The generated rest numbers must also differ from the evaluated prefix.
+          const prefix = tupleValues
+            .map((value) => `rememberPrefixItem(${value})`)
+            .join(', ');
+          return {
+            value: `(() => {
+              const prefixItems = new globalThis.Set<unknown>();
+              const rememberPrefixItem = <T,>(value: T): T => {
+                prefixItems.add(value);
+                return value;
+              };
+              let next = 0;
+              return [${prefix}, ...Array.from({ length: ${restLength} }, () => {
+                while (prefixItems.has(next)) next++;
+                return next++;
+              })];
+            })()`,
+            imports: tupleImports,
+            name: item.name,
+          };
+        }
+
+        let restValues = '';
+        if (restLength > 0) {
+          if (item.items === true) {
+            restValues = `, ...Array.from({ length: ${restLength} }, (_, i) => i)`;
+          } else if (item.items && typeof item.items === 'object') {
+            // Keep each typed rest item in the tuple literal so TypeScript
+            // contextually types literal properties such as discriminators.
+            restValues =
+              `, ${resolveTupleItem(item.items as MockSchema, '[]', prefixItems.length)}`.repeat(
                 restLength,
-              )
-            : '';
+              );
+          }
+        }
         return {
           value: `[${tupleValues.join(', ')}${restValues}]`,
           imports: tupleImports,

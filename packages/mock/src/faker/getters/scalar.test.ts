@@ -1,9 +1,14 @@
+import { runInNewContext } from 'node:vm';
+
 import type { ContextSpec, OpenApiPrimitiveSchemaType } from '@orval/core';
 import { EnumGeneration, getKey } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { createTestContextSpec } from '../../../../core/src/test-utils';
-import { parseTypeScript } from '../../../../core/src/test-utils/typescript';
+import {
+  parseTypeScript,
+  toScript,
+} from '../../../../core/src/test-utils/typescript';
 import type { MockSchemaObject } from '../../types';
 import { getMockScalar } from './scalar';
 
@@ -624,6 +629,59 @@ describe('getMockScalar (tuple minimum length)', () => {
     });
 
     expect(result.value).toBe(expected);
+  });
+
+  it('fills the minimum length when items is true', () => {
+    const result = getScalar({
+      item: {
+        type: 'array',
+        name: 'tuple',
+        prefixItems: [{ type: 'string', const: 'header' }],
+        items: true,
+        minItems: 3,
+      },
+      imports: [],
+      operationId: 'test',
+      tags: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+      context: scalarContext(),
+    });
+
+    expect(result.value).toBe(
+      '["header", ...Array.from({ length: 2 }, (_, i) => i)]',
+    );
+  });
+
+  it('keeps unconstrained rest items distinct from numeric prefix items', () => {
+    const result = getScalar({
+      item: {
+        type: 'array',
+        name: 'tuple',
+        prefixItems: [
+          { type: 'integer', const: 0 },
+          { type: 'integer', const: 2 },
+        ],
+        items: true,
+        minItems: 4,
+        uniqueItems: true,
+      },
+      imports: [],
+      operationId: 'test',
+      tags: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+      context: scalarContext(),
+    });
+
+    const value: unknown = runInNewContext(toScript(`(${result.value})`));
+
+    expect(value).toEqual([0, 2, 1, 3]);
+
+    const shadowed: unknown = runInNewContext(
+      toScript(`const Set = {}; (${result.value})`),
+    );
+    expect(shadowed).toEqual([0, 2, 1, 3]);
   });
 
   it('types inline enum rest values after the tuple prefix', () => {
