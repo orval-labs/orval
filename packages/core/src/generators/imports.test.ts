@@ -283,6 +283,23 @@ export type MyError = Error;
       expect(result).toContain("import Bar from 'lib';");
     });
 
+    it('keeps a type-only default import apart from named type imports', () => {
+      const result = generateDependencyImports(
+        'let a: Foo; let b: Bar;',
+        [
+          { dependency: 'lib', exports: [{ name: 'Foo', default: true }] },
+          { dependency: 'lib', exports: [{ name: 'Bar' }] },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("import type Foo from 'lib';");
+      expect(result).toContain("import type {\n  Bar\n} from 'lib';");
+      expect(result).not.toContain('Foo,');
+    });
+
     // A name after a dot is a property of the object on its left, never the
     // imported binding: code that really uses an import names it bare
     // somewhere. Reading a member name as a reference kept imports alive that

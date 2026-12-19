@@ -422,8 +422,9 @@ const isWholeModuleBinding = (e: GeneratorImport) =>
  * gets at most one value import and one `import type` per module. A client's
  * static dependencies and the per-operation imports that carry an
  * `importPath` (e.g. `HttpHeaders` from `@angular/common/http`) otherwise
- * render as separate statements. Entries that would bring a second default
- * or namespace binding stay separate, since one statement can hold only one.
+ * render as separate statements. Only entries made solely of named imports
+ * merge: a default or namespace binding stays in its own entry, since
+ * `import type Foo, { Bar }` is invalid and a statement holds one default.
  */
 function mergeDependenciesByModule(
   imports: readonly {
@@ -434,20 +435,15 @@ function mergeDependenciesByModule(
   const merged: { exports: GeneratorImport[]; dependency: string }[] = [];
   const byModule = new Map<string, { exports: GeneratorImport[] }>();
   for (const dep of imports) {
-    const target = byModule.get(dep.dependency);
-    if (
-      target &&
-      !(
-        target.exports.some(isWholeModuleBinding) &&
-        dep.exports.some(isWholeModuleBinding)
-      )
-    ) {
+    const namedOnly = !dep.exports.some(isWholeModuleBinding);
+    const target = namedOnly ? byModule.get(dep.dependency) : undefined;
+    if (target) {
       target.exports.push(...dep.exports);
       continue;
     }
     const entry = { exports: [...dep.exports], dependency: dep.dependency };
     merged.push(entry);
-    if (!target) byModule.set(dep.dependency, entry);
+    if (namedOnly) byModule.set(dep.dependency, entry);
   }
   return merged;
 }
