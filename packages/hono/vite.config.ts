@@ -1,15 +1,18 @@
-import { readFileSync } from 'node:fs';
-
-import { mergeConfig } from 'vite-plus';
+import { readFile } from 'node:fs/promises';
 
 import { definePackage } from '../vite.config.base';
 
-// Keep the TypeScript template with the generator when consumers bundle it.
-const define = {
-  ZVALIDATOR_SOURCE: JSON.stringify(
-    readFileSync(new URL('./src/zValidator.ts', import.meta.url), 'utf8'),
-  ),
-};
-
-// Pack builds the package; Vitest runs the source through Vite.
-export default mergeConfig(definePackage({ define }), { define });
+export default definePackage({
+  // vp pack runs Rolldown without Vite's ?raw loader.
+  plugins: [
+    {
+      name: 'hono-raw',
+      async load(id) {
+        const [file, query] = id.split('?');
+        if (query !== 'raw') return;
+        this.addWatchFile(file);
+        return { code: await readFile(file, 'utf8'), moduleType: 'text' };
+      },
+    },
+  ],
+});
