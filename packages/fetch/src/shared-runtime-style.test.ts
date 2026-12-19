@@ -2731,3 +2731,105 @@ void response; void overridden; void url; void sameUrl;
     expect(callFetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ClientConfig.fetch in shared runtime (#4749)', () => {
+  it('routes requests through config.fetch while preserving response decoding and letting per-call options.fetch win', async () => {
+    const program = toCommonJsScript(RUNTIME_TEMPLATE);
+    const exports: Record<string, unknown> = {};
+    runInNewContext(program, {
+      exports,
+      Headers,
+      Response,
+      URLSearchParams,
+      fetch: () => {
+        throw new Error('global fetch must not be used');
+      },
+    });
+    const execute = exports.execute as (
+      args: {
+        url: string;
+        method: string;
+        responseType?: string;
+        options?: { fetch?: typeof fetch };
+      },
+      config?: { fetch?: typeof fetch },
+    ) => Promise<{ data: unknown; status: number }>;
+    const configFetch = vi.fn(
+      async () =>
+        new Response('[{"id":1}]', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    const callFetch = vi.fn(
+      async () =>
+        new Response('[{"id":2}]', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+
+    await expect(
+      execute({ url: '/pets', method: 'GET' }, { fetch: configFetch }),
+    ).resolves.toMatchObject({ data: [{ id: 1 }], status: 200 });
+    await expect(
+      execute(
+        { url: '/pets', method: 'GET', options: { fetch: callFetch } },
+        { fetch: configFetch },
+      ),
+    ).resolves.toMatchObject({ data: [{ id: 2 }], status: 200 });
+    expect(configFetch).toHaveBeenCalledTimes(1);
+    expect(callFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps config.mutator taking precedence over config.fetch', async () => {
+    const program = toCommonJsScript(RUNTIME_TEMPLATE);
+    const exports: Record<string, unknown> = {};
+    runInNewContext(program, {
+      exports,
+      Headers,
+      Response,
+      URLSearchParams,
+      fetch: () => {
+        throw new Error('global fetch must not be used');
+      },
+    });
+    const execute = exports.execute as (
+      args: { url: string; method: string },
+      config?: {
+        mutator?: (url: string, init: RequestInit) => Promise<unknown>;
+        fetch?: typeof fetch;
+      },
+    ) => Promise<unknown>;
+    const configFetch = vi.fn(async () => new Response('{}', { status: 200 }));
+    const mutator = vi.fn(async () => ({ ok: true }));
+
+    await expect(
+      execute({ url: '/pets', method: 'GET' }, { mutator, fetch: configFetch }),
+    ).resolves.toEqual({ ok: true });
+    expect(mutator).toHaveBeenCalledTimes(1);
+    expect(configFetch).not.toHaveBeenCalled();
+  });
+
+  it('type-checks config.fetch on ClientConfig', () => {
+    const files: Record<string, string> = {
+      '/proj/runtime.ts': RUNTIME_TEMPLATE,
+      '/proj/consumer.ts': `
+import { execute, type ClientConfig } from './runtime';
+const config: ClientConfig = { fetch: globalThis.fetch };
+void execute<{ data: unknown; status: number; headers: Headers }>(
+  { url: '/pets', method: 'GET' },
+  config,
+);
+`,
+    };
+
+    expect(
+      typeCheckFiles(files, [
+        'lib.es2022.d.ts',
+        'lib.dom.d.ts',
+        'lib.dom.iterable.d.ts',
+      ]),
+    ).toEqual([]);
+  });
+});
