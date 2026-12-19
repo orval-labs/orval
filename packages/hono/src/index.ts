@@ -66,6 +66,8 @@ import {
   reconcileHandlerFile,
 } from './handler-merge';
 import { getRoute } from './route';
+// oxlint-disable-next-line import/default -- ?raw exports the TypeScript source.
+import zValidatorSource from './zValidator.ts?raw';
 
 // Always a namespace import: `import { z as zod }` pulls in zod's assembled `z` object,
 // which transitively references every locale table and cannot be tree-shaken. Matches
@@ -83,10 +85,6 @@ const getFormatTypeImportStatements = (
   });
   return imports ? `${imports}\n` : '';
 };
-
-const ZVALIDATOR_SOURCE = fs
-  .readFileSync(nodePath.join(import.meta.dirname, 'zValidator.ts'))
-  .toString('utf8');
 
 const HONO_DEPENDENCIES: GeneratorDependency[] = [
   {
@@ -1224,7 +1222,7 @@ const generateZvalidator = (
   }
 
   return {
-    content: `${header}${ZVALIDATOR_SOURCE}`,
+    content: `${header}${zValidatorSource}`,
     path: validatorPath,
   };
 };
