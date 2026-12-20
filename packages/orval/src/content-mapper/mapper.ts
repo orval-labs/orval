@@ -275,30 +275,26 @@ const OUTPUT_CACHE_SIZE = 32;
 /**
  * The latest outputs by what they depend on. TypeScript caches outputs by the
  * project's config identity, which changes for every spec when a file one of
- * them references changes. This lets the others skip generating again.
+ * them references changes. This lets the others skip generating again. The
+ * entries are kept in order of use, so the oldest goes first.
  */
-class OutputCache {
-  readonly #entries = new Map<string, string>();
+type OutputCache = Map<string, string>;
 
-  constructor(readonly size: number) {}
-
-  get(key: string): string | undefined {
-    const text = this.#entries.get(key);
-    if (text !== undefined) {
-      // Keep the entries in order of use, so the oldest goes first.
-      this.#entries.delete(key);
-      this.#entries.set(key, text);
-    }
-    return text;
+function getOutput(cache: OutputCache, key: string): string | undefined {
+  const text = cache.get(key);
+  if (text !== undefined) {
+    cache.delete(key);
+    cache.set(key, text);
   }
+  return text;
+}
 
-  set(key: string, text: string): void {
-    this.#entries.delete(key);
-    this.#entries.set(key, text);
-    for (const oldest of this.#entries.keys()) {
-      if (this.#entries.size <= this.size) break;
-      this.#entries.delete(oldest);
-    }
+function setOutput(cache: OutputCache, key: string, text: string): void {
+  cache.delete(key);
+  cache.set(key, text);
+  for (const oldest of cache.keys()) {
+    if (cache.size <= OUTPUT_CACHE_SIZE) break;
+    cache.delete(oldest);
   }
 }
 
@@ -312,7 +308,7 @@ class OutputCache {
  */
 export function createContentMapper() {
   const projects = new Map<string, ProjectState>();
-  const outputs = new OutputCache(OUTPUT_CACHE_SIZE);
+  const outputs: OutputCache = new Map();
 
   return {
     initialize({ positionEncodings }: InitializeParams): InitializeResult {
@@ -462,7 +458,7 @@ export function createContentMapper() {
                   content,
                 ]);
           const cached =
-            outputKey === undefined ? undefined : outputs.get(outputKey);
+            outputKey === undefined ? undefined : getOutput(outputs, outputKey);
           if (cached !== undefined) {
             return { text: cached, extension: '.ts' };
           }
@@ -474,7 +470,7 @@ export function createContentMapper() {
             { specContent: content },
           );
           if (outputKey !== undefined) {
-            outputs.set(outputKey, text);
+            setOutput(outputs, outputKey, text);
           }
           return { text, extension: '.ts' };
         } catch (error) {
