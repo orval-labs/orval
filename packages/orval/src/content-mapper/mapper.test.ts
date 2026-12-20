@@ -154,6 +154,25 @@ describe('createContentMapper', () => {
       ]);
     });
 
+    it('watches a fallback input listed before the spec', async () => {
+      const primary = path.join(workspace, 'primary.openapi.yaml');
+      await writeConfig({
+        pets: petsProject({
+          input: {
+            target: ['./primary.openapi.yaml', './pets.openapi.yaml'],
+            parserOptions: { externalRefs: { allow: ['./tag.yaml'] } },
+          },
+        }),
+      });
+      const before = await open();
+      expect(before.watchedFiles).toContain(primary);
+
+      await writeFile(primary, SPEC);
+      const after = await open(undefined, 'p2');
+
+      expect(after.configIdentity).not.toBe(before.configIdentity);
+    });
+
     it('does not watch the references of a spec it does not map', async () => {
       await writeConfig({
         pets: petsProject({

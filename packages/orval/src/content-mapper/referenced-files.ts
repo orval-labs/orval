@@ -19,12 +19,34 @@ import { getInputTargets } from './generate';
 const DEFAULT_EXTENSIONS = pkg.typescript.contentMapper.extensions;
 
 /**
- * The value of each `$ref` in JSON or YAML text, up to its fragment. Matching
- * the text rather than parsing it keeps opening a project fast on large specs.
- * A reference it misses, such as one through a YAML alias, is only left
- * unwatched.
+ * Each `$ref` in JSON or YAML text that points to another document: a quoted
+ * value up to its closing quote, or a plain value up to a space. Local
+ * pointers, such as `#/components/...`, do not match, so the many of a large
+ * spec cost nothing. Matching the text rather than parsing it keeps opening a
+ * project fast. A reference it misses, such as one through a YAML alias, is
+ * only left unwatched.
  */
-const REF_PATTERN = /["']?\$ref["']?\s*:\s*["']?([^\s"'#,{}[\]]+)/g;
+const REF_PATTERN =
+  /["']?\$ref["']?\s*:\s*(?:"(?!#)([^"\n]*)"|'(?!#)([^'\n]*)'|([^\s"'#,{}[\]]+))/g;
+
+/** The documents the `$ref`s of `content` point to, without fragments. */
+function getRefDocuments(content: string): string[] {
+  const documents: string[] = [];
+  for (const match of content.matchAll(REF_PATTERN)) {
+    // Only the group of the value's quoting takes part in the match.
+    const [, doubleQuoted, singleQuoted, plain] = match as (
+      | string
+      | undefined
+    )[];
+    const document = (doubleQuoted ?? singleQuoted ?? plain ?? '').split(
+      '#',
+    )[0];
+    if (document) {
+      documents.push(document);
+    }
+  }
+  return documents;
+}
 
 /** The extensions the tsconfig maps with Orval's content mapper. */
 export function getMapperExtensions(tsconfigFile: string): readonly string[] {
@@ -48,13 +70,24 @@ export interface MappedSpec {
   allowedRefs: string[];
 }
 
-/** The local specs of the config's projects that the mapper serves. */
-export async function getMappedSpecs(
+export interface MappedInputs {
+  /** The local specs of the config's projects that the mapper serves. */
+  specs: MappedSpec[];
+  /**
+   * The local fallback inputs whose existence decides which spec a project
+   * reads: all but the last of a list that holds a served spec.
+   */
+  fallbacks: string[];
+}
+
+/** The inputs of the config's projects that matter to the mapper. */
+export async function getMappedInputs(
   config: Config,
   workspace: string,
   extensions: readonly string[],
-): Promise<MappedSpec[]> {
+): Promise<MappedInputs> {
   const specs: MappedSpec[] = [];
+  const fallbacks = new Set<string>();
   for (const [, optionsExport] of getConfigProjects(config)) {
     const options = await (isFunction(optionsExport)
       ? optionsExport()
@@ -63,16 +96,24 @@ export async function getMappedSpecs(
       isString(options.input) || Array.isArray(options.input)
         ? []
         : (options.input?.parserOptions?.externalRefs?.allow ?? []);
-    for (const target of getInputTargets(options)) {
-      if (
+    const targets = getInputTargets(options);
+    const served = targets.filter(
+      (target) =>
         !isUrl(target) &&
-        extensions.some((extension) => target.endsWith(extension))
-      ) {
-        specs.push({ file: path.resolve(workspace, target), allowedRefs });
+        extensions.some((extension) => target.endsWith(extension)),
+    );
+    for (const target of served) {
+      specs.push({ file: path.resolve(workspace, target), allowedRefs });
+    }
+    if (served.length > 0) {
+      for (const target of targets.slice(0, -1)) {
+        if (!isUrl(target)) {
+          fallbacks.add(path.resolve(workspace, target));
+        }
       }
     }
   }
-  return specs;
+  return { specs, fallbacks: [...fallbacks] };
 }
 
 export interface ReferencedFiles {
@@ -137,7 +178,7 @@ export async function collectReferencedFiles(
         const next: string[] = [];
         for (const { file, result } of results) {
           if (typeof result === 'string') continue;
-          for (const [, target] of result.content.matchAll(REF_PATTERN)) {
+          for (const target of getRefDocuments(result.content)) {
             if (isUrl(target)) continue;
             const refFile = path.resolve(path.dirname(file), target);
             if (!isAllowed(refFile)) continue;

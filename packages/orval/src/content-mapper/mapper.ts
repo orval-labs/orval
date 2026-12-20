@@ -14,7 +14,7 @@ import {
 } from './generate';
 import {
   collectReferencedFiles,
-  getMappedSpecs,
+  getMappedInputs,
   getMapperExtensions,
 } from './referenced-files';
 
@@ -163,26 +163,33 @@ function hash(parts: string[]): string {
 }
 
 /**
- * The files the mapped specs of a config reference, sorted so the config
- * identity does not depend on the reading order. A failure only leaves them
- * unwatched, as the transforms report the errors themselves.
+ * The files whose changes alter what the mapper returns, besides the config:
+ * the files the served specs reference and the fallback inputs. They are
+ * sorted so the config identity does not depend on the reading order. A
+ * failure only leaves them unwatched, as the transforms report the errors.
  */
-async function getReferencedFiles(
+async function getDependencies(
   config: Config,
   workspace: string,
   tsconfigFile: string,
-): Promise<{ contents: [string, string][]; missing: string[] }> {
+): Promise<{
+  contents: [string, string][];
+  missing: string[];
+  fallbacks: string[];
+}> {
   try {
-    const specs = await withReporter(stderrReporter, () =>
-      getMappedSpecs(config, workspace, getMapperExtensions(tsconfigFile)),
+    const { specs, fallbacks } = await withReporter(stderrReporter, () =>
+      getMappedInputs(config, workspace, getMapperExtensions(tsconfigFile)),
     );
     const { contents, missing } = await collectReferencedFiles(specs);
+    const byName = (a: string, b: string) => a.localeCompare(b);
     return {
-      contents: [...contents].toSorted(([a], [b]) => a.localeCompare(b)),
-      missing: [...missing].toSorted((a, b) => a.localeCompare(b)),
+      contents: [...contents].toSorted(([a], [b]) => byName(a, b)),
+      missing: [...missing].toSorted(byName),
+      fallbacks: fallbacks.toSorted(byName),
     };
   } catch {
-    return { contents: [], missing: [] };
+    return { contents: [], missing: [], fallbacks: [] };
   }
 }
 
@@ -309,23 +316,31 @@ export function createContentMapper() {
 
         // TypeScript only knows the spec it maps, so watch the files it
         // references too, or their changes would not reach the types.
-        const referenced = await getReferencedFiles(
+        const dependencies = await getDependencies(
           config,
           path.dirname(configFilePath),
           configFileName,
         );
-        for (const [file, content] of referenced.contents) {
+        for (const [file, content] of dependencies.contents) {
           watchedFiles.push(file);
           identity.push(file, content);
         }
         // A missing file is watched so creating it reopens the project.
-        watchedFiles.push(...referenced.missing);
+        watchedFiles.push(...dependencies.missing);
+        // Which fallback input exists decides the spec a project reads.
+        for (const file of dependencies.fallbacks) {
+          watchedFiles.push(file);
+          identity.push(file, existsSync(file) ? 'exists' : 'missing');
+        }
       } catch (error) {
         projects.set(projectHandle, {
           error: `Failed to load ${configFilePath}: ${getErrorMessage(error)}`,
         });
       }
-      return { configIdentity: hash(identity), watchedFiles };
+      return {
+        configIdentity: hash(identity),
+        watchedFiles: [...new Set(watchedFiles)],
+      };
     },
 
     async transform({

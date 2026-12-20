@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import {
   collectReferencedFiles,
-  getMappedSpecs,
+  getMappedInputs,
   getMapperExtensions,
 } from './referenced-files';
 
@@ -86,6 +86,21 @@ describe('referenced files', () => {
       );
     });
 
+    it('reads quoted values up to their closing quote', async () => {
+      const spec = await write(
+        'pets.openapi.json',
+        '{ "a": { "$ref": "./my schemas.yaml#/Name" } }',
+      );
+      const name = await write('my schemas.yaml', "$ref: './my tag.yaml'\n");
+      const tag = await write('my tag.yaml', 'type: string\n');
+
+      const { contents } = await collectReferencedFiles([
+        { file: spec, allowedRefs: ['./my schemas.yaml', './my tag.yaml'] },
+      ]);
+
+      expect([...contents.keys()]).toEqual([name, tag]);
+    });
+
     it('does not read a target that `externalRefs.allow` refuses', async () => {
       const spec = await write(
         'pets.openapi.yaml',
@@ -162,9 +177,9 @@ describe('referenced files', () => {
     });
   });
 
-  describe('getMappedSpecs', () => {
-    it('lists the local inputs with a mapped extension', async () => {
-      const specs = await getMappedSpecs(
+  describe('getMappedInputs', () => {
+    it('lists the served specs and the fallbacks before them', async () => {
+      const inputs = await getMappedInputs(
         {
           pets: { input: './pets.openapi.yaml', output: './pets.ts' },
           users: async () => ({
@@ -183,13 +198,16 @@ describe('referenced files', () => {
         ['.openapi.yaml', '.openapi.yml'],
       );
 
-      expect(specs).toEqual([
-        { file: path.join(workspace, 'pets.openapi.yaml'), allowedRefs: [] },
-        {
-          file: path.join(workspace, 'users.openapi.yml'),
-          allowedRefs: ['./user.yaml'],
-        },
-      ]);
+      expect(inputs).toEqual({
+        specs: [
+          { file: path.join(workspace, 'pets.openapi.yaml'), allowedRefs: [] },
+          {
+            file: path.join(workspace, 'users.openapi.yml'),
+            allowedRefs: ['./user.yaml'],
+          },
+        ],
+        fallbacks: [path.join(workspace, 'users.openapi.yml')],
+      });
     });
   });
 });
