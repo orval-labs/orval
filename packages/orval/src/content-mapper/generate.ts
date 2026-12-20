@@ -18,8 +18,8 @@ import {
   getConfigProjects,
   loadConfigFile,
 } from '../utils/config';
+import { getHeader } from '../utils/header';
 import { normalizeOptions } from '../utils/options';
-import { getHeader } from '../write-specs';
 
 export interface ProjectForSpec {
   /** The directory of the config file, which relative paths resolve from. */
