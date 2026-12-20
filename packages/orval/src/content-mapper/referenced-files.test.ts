@@ -56,6 +56,7 @@ describe('referenced files', () => {
         ]),
         missing: new Set(),
         bySpec: new Map([[spec, [name, tag]]]),
+        directRefs: new Map([[spec, './schemas/tag.yaml']]),
       });
     });
 
@@ -128,6 +129,7 @@ describe('referenced files', () => {
         contents: new Map(),
         missing: new Set(),
         bySpec: new Map([[spec, []]]),
+        directRefs: new Map([[spec, '/dev/zero']]),
       });
     });
 
@@ -143,6 +145,7 @@ describe('referenced files', () => {
         contents: new Map(),
         missing: new Set(),
         bySpec: new Map([[spec, [path.join(workspace, 'folder')]]]),
+        directRefs: new Map([[spec, './folder']]),
       });
     });
 
@@ -158,7 +161,26 @@ describe('referenced files', () => {
         contents: new Map(),
         missing: new Set([path.join(workspace, 'missing.yaml')]),
         bySpec: new Map([[spec, [path.join(workspace, 'missing.yaml')]]]),
+        directRefs: new Map([
+          [spec, './missing.yaml\nhttps://example.com/pet.yaml'],
+        ]),
       });
+    });
+
+    it('keeps the files of every project that reads a spec', async () => {
+      const spec = await write(
+        'pets.openapi.yaml',
+        "a:\n  $ref: './a.yaml'\nb:\n  $ref: './b.yaml'\n",
+      );
+      const a = await write('a.yaml', 'type: string\n');
+      const b = await write('b.yaml', 'type: string\n');
+
+      const { bySpec } = await collectReferencedFiles([
+        { file: spec, allowedRefs: ['./a.yaml'] },
+        { file: spec, allowedRefs: ['./b.yaml'] },
+      ]);
+
+      expect(bySpec).toEqual(new Map([[spec, [a, b]]]));
     });
   });
 

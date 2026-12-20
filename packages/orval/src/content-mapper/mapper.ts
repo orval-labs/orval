@@ -14,6 +14,7 @@ import {
 } from './generate';
 import {
   collectReferencedFiles,
+  getDirectRefs,
   getMappedInputs,
   getMapperExtensions,
 } from './referenced-files';
@@ -108,6 +109,12 @@ type ProjectState =
        * references and its fallback inputs. A spec missing here is not cached.
        */
       dependencyKeys: Map<string, string>;
+      /**
+       * What each served spec on disk references directly. Content that
+       * references other documents is not cached, as its dependencies are
+       * not in the key.
+       */
+      directRefs: Map<string, string>;
     };
 
 function getErrorMessage(error: unknown): string {
@@ -184,12 +191,14 @@ async function getDependencies(
   missing: string[];
   fallbacks: string[];
   dependencyKeys: Map<string, string>;
+  directRefs: Map<string, string>;
 }> {
   try {
     const { specs, fallbacks } = await withReporter(stderrReporter, () =>
       getMappedInputs(config, workspace, getMapperExtensions(tsconfigFile)),
     );
-    const { contents, missing, bySpec } = await collectReferencedFiles(specs);
+    const { contents, missing, bySpec, directRefs } =
+      await collectReferencedFiles(specs);
 
     // Each spec's own dependencies, so a change that only another spec
     // depends on leaves its cached output valid.
@@ -216,6 +225,7 @@ async function getDependencies(
       missing: [...missing].toSorted(byName),
       fallbacks: fallbacks.toSorted(byName),
       dependencyKeys,
+      directRefs,
     };
   } catch {
     return {
@@ -223,6 +233,7 @@ async function getDependencies(
       missing: [],
       fallbacks: [],
       dependencyKeys: new Map(),
+      directRefs: new Map(),
     };
   }
 }
@@ -381,6 +392,7 @@ export function createContentMapper() {
           selected: new Map<string, ProjectForSpec>(),
           outputKey: hash(identity),
           dependencyKeys: new Map<string, string>(),
+          directRefs: new Map<string, string>(),
         };
         projects.set(projectHandle, state);
 
@@ -392,6 +404,7 @@ export function createContentMapper() {
           configFileName,
         );
         state.dependencyKeys = dependencies.dependencyKeys;
+        state.directRefs = dependencies.directRefs;
         for (const [file, content] of dependencies.contents) {
           watchedFiles.push(file);
           identity.push(file, content);
@@ -446,7 +459,10 @@ export function createContentMapper() {
             state.selected.set(fileName, project);
           }
 
-          const dependencyKey = state.dependencyKeys.get(fileName);
+          const dependencyKey =
+            state.directRefs.get(fileName) === getDirectRefs(content)
+              ? state.dependencyKeys.get(fileName)
+              : undefined;
           const outputKey =
             dependencyKey === undefined
               ? undefined

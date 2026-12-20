@@ -48,6 +48,14 @@ function getRefDocuments(content: string): string[] {
   return documents;
 }
 
+/**
+ * The documents `content` references directly, in a form to compare: an
+ * unsaved edit that keeps them has the dependencies of the spec on disk.
+ */
+export function getDirectRefs(content: string): string {
+  return [...new Set(getRefDocuments(content))].toSorted().join('\n');
+}
+
 /** The extensions the tsconfig maps with Orval's content mapper. */
 export function getMapperExtensions(tsconfigFile: string): readonly string[] {
   try {
@@ -130,8 +138,13 @@ export interface ReferencedFiles {
   contents: Map<string, string>;
   /** The referenced files that do not exist, so creating one is noticed. */
   missing: Set<string>;
-  /** The files each spec references, directly or not, sorted. */
+  /**
+   * The files each spec references, directly or not, sorted. A spec that
+   * several projects read gets the files of them all.
+   */
   bySpec: Map<string, string[]>;
+  /** What each spec on disk references directly, as `getDirectRefs` gives. */
+  directRefs: Map<string, string>;
 }
 
 type ReadResult = { content: string } | 'missing' | 'skipped';
@@ -170,11 +183,15 @@ export async function collectReferencedFiles(
     return result;
   };
   const referenced = new Set<string>();
-  const bySpec = new Map<string, string[]>();
+  const referencedBySpec = new Map<string, Set<string>>();
 
   await Promise.all(
     specs.map(async ({ file: spec, allowedRefs }) => {
-      const ownReferenced = new Set<string>();
+      let ownReferenced = referencedBySpec.get(spec);
+      if (!ownReferenced) {
+        ownReferenced = new Set();
+        referencedBySpec.set(spec, ownReferenced);
+      }
       const isAllowed = (file: string) =>
         file === spec ||
         allowedRefs.includes('*') ||
@@ -205,12 +222,22 @@ export async function collectReferencedFiles(
         }
         frontier = next;
       }
-      bySpec.set(
-        spec,
-        [...ownReferenced].toSorted((a, b) => a.localeCompare(b)),
-      );
     }),
   );
+
+  const bySpec = new Map<string, string[]>();
+  const directRefs = new Map<string, string>();
+  for (const [spec, files] of referencedBySpec) {
+    bySpec.set(
+      spec,
+      [...files].toSorted((a, b) => a.localeCompare(b)),
+    );
+    const result = await read(spec);
+    directRefs.set(
+      spec,
+      typeof result === 'string' ? '' : getDirectRefs(result.content),
+    );
+  }
 
   const contents = new Map<string, string>();
   const missing = new Set<string>();
@@ -222,5 +249,5 @@ export async function collectReferencedFiles(
       contents.set(file, result.content);
     }
   }
-  return { contents, missing, bySpec };
+  return { contents, missing, bySpec, directRefs };
 }

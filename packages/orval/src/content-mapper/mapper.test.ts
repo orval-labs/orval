@@ -282,6 +282,30 @@ export default {
       expect((await transform(SPEC, 'p2')).text).toContain('second');
     });
 
+    it('generates again when the content references other files', async () => {
+      await writeFile(path.join(workspace, 'header.txt'), 'first');
+      await writeConfigWithHeader();
+      // The spec on disk does not reference tag.yaml, but the unsaved content
+      // does.
+      await writeFile(
+        specFile,
+        SPEC.replace("        tag: { $ref: './tag.yaml' }\n", ''),
+      );
+      await open();
+      expect((await transform()).text).toContain('first');
+
+      await writeFile(path.join(workspace, 'header.txt'), 'second');
+      await writeFile(
+        path.join(workspace, 'tag.yaml'),
+        'type: string\nenum: [cat, dog, bird]\n',
+      );
+      await open(undefined, 'p2');
+
+      const result = await transform(SPEC, 'p2');
+      expect(result.text).toContain('second');
+      expect(result.text).toContain("'bird'");
+    });
+
     it('generates again when the content changes', async () => {
       await writeFile(path.join(workspace, 'header.txt'), 'first');
       await writeConfigWithHeader();
