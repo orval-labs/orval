@@ -335,7 +335,10 @@ export default {
       const mapped = async (content: string, overrides = {}) => {
         await writeConfig({ pets: petsProject(overrides) });
         await open();
-        const { text, mappings = [] } = await transform(content);
+        const { text, mappings, diagnostics } = await transform(content);
+        // A failed transform has no mappings either.
+        expect(diagnostics).toBeUndefined();
+        if (!mappings) throw new Error('No mappings');
         return {
           mappings,
           pairs: mappings.map(([vStart, vLength, oStart, oLength]) => [
