@@ -2643,6 +2643,8 @@ export interface GeneratorSchema {
   factory?: string;
   factoryImports?: GeneratorImport[];
   factoryMode?: FactoryMethodsMode;
+  /** The key under `components.schemas` this declaration is generated from. */
+  componentName?: string;
 }
 
 export interface GeneratorImport {

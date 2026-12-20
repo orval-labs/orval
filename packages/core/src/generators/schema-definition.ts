@@ -110,17 +110,25 @@ export function generateSchemasDefinition(
           declarations: new Map<string, { name: string; members: string }>(),
         }
       : undefined;
-  const models = generateSchemas.flatMap(([schemaName, schema]) =>
-    generateSchemaDefinitions(
+  const models = generateSchemas.flatMap(([schemaName, schema]) => {
+    const sanitizedSchemaName = getComponentModelName(
+      getComponentBaseName(modelContext.spec.components?.schemas, schemaName),
+      prefix,
+      suffix,
+    );
+    return generateSchemaDefinitions(
       schemaName,
+      sanitizedSchemaName,
       schema,
       modelContext,
-      suffix,
-      prefix,
       formDataContexts.get(schemaName),
       nativeEnums,
-    ),
-  );
+    ).map((model) =>
+      model.name === sanitizedSchemaName
+        ? { ...model, componentName: schemaName }
+        : model,
+    );
+  });
 
   // Deduplicate exact names only. Distinct identifiers that normalize to
   // the same file key (UserDTO and UserDto in kebab-case) must both reach
@@ -282,22 +290,15 @@ function collectGenericParams(
 
 function generateSchemaDefinitions(
   schemaName: string,
+  sanitizedSchemaName: string,
   schema: OpenApiSchemaObject,
   context: ContextSpec,
-  suffix: string,
-  prefix = '',
   formDataContext?: FormDataContext,
   nativeEnums?: {
     spec: ContextSpec['spec'];
     declarations: NonNullable<ContextSpec['requestEnums']>['declarations'];
   },
 ): GeneratorSchema[] {
-  const sanitizedSchemaName = getComponentModelName(
-    getComponentBaseName(context.spec.components?.schemas, schemaName),
-    prefix,
-    suffix,
-  );
-
   if (nativeEnums) {
     const sourceName = getOriginalRequestSchemaName(
       sanitizedSchemaName,

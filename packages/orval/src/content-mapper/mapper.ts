@@ -8,7 +8,8 @@ import pkg from '../../package.json';
 import { findConfigFile, loadConfigFile } from '../utils/config';
 import { stderrReporter } from '../utils/stderr-reporter';
 import {
-  generateContentMapperOutput,
+  type ComponentDeclaration,
+  generateContentMapperModule,
   type ProjectForSpec,
   selectProjectForSpec,
 } from './generate';
@@ -69,10 +70,169 @@ export interface Diagnostic {
   code: number;
 }
 
+/**
+ * A range of the generated text and the range of the spec it stands for, in
+ * UTF-16 code units.
+ */
+export type SpanMapSegment = [
+  virtualStart: number,
+  virtualLength: number,
+  originalStart: number,
+  originalLength: number,
+  kind: number,
+  features: number,
+];
+
 export interface TransformResult {
   text: string;
   extension: '.ts';
+  mappings?: SpanMapSegment[];
   diagnostics?: Diagnostic[];
+}
+
+/** The virtual and original texts name the same type. */
+const SPAN_MAP_KIND_ALIAS = 2;
+
+/**
+ * Hover, Definition, TypeDefinition, References and DocumentHighlights. Not
+ * Rename, as renaming a schema key breaks the `$ref`s to it.
+ */
+const SPAN_MAP_FEATURES = 1 | 8 | 16 | 64 | 128;
+
+const YAML_KEY_PATTERN =
+  /^( *)(?:'((?:[^']|'')*)'|"([^"\\]*)"|([^\s#'"{[\]}&*!|>%@`-][^:#]*?|-[^\s:#][^:#]*?))[ \t]*:(?:[ \t]|$)/;
+
+interface YamlKey {
+  name: string;
+  /** Where the key starts in its line, without a quote. */
+  column: number;
+  length: number;
+}
+
+function readYamlKey(line: string): YamlKey | undefined {
+  const match = YAML_KEY_PATTERN.exec(line);
+  if (!match) return undefined;
+  // A group that did not match is undefined.
+  const [, indent = '', singleQuoted, doubleQuoted, plain] = match as (
+    | string
+    | undefined
+  )[];
+  if (singleQuoted !== undefined) {
+    return {
+      name: singleQuoted.replaceAll("''", "'"),
+      column: indent.length + 1,
+      length: singleQuoted.length,
+    };
+  }
+  if (doubleQuoted !== undefined) {
+    return {
+      name: doubleQuoted,
+      column: indent.length + 1,
+      length: doubleQuoted.length,
+    };
+  }
+  return plain === undefined
+    ? undefined
+    : { name: plain, column: indent.length, length: plain.length };
+}
+
+interface KeyRange {
+  start: number;
+  length: number;
+}
+
+interface YamlLine {
+  line: string;
+  indent: number;
+  start: number;
+}
+
+/** The index of the first line after the block that `lines[at]` starts. */
+function getBlockEnd(lines: YamlLine[], at: number): number {
+  const end = lines.findIndex(
+    (line, index) => index > at && line.indent <= lines[at].indent,
+  );
+  return end === -1 ? lines.length : end;
+}
+
+/**
+ * Where the keys under `components.schemas` are, read from the lines of block
+ * style YAML. A key written otherwise, such as in a flow mapping, is not
+ * found.
+ */
+function findSchemaKeys(content: string): Map<string, KeyRange> {
+  // The lines that are neither blank nor comments.
+  const lines = Array.from(
+    content.matchAll(/^ *[^\s#][^\r\n]*/gm),
+    (match): YamlLine => {
+      const line = match[0];
+      return {
+        line,
+        indent: line.length - line.trimStart().length,
+        start: match.index,
+      };
+    },
+  );
+
+  const componentsAt = lines.findIndex(
+    ({ line, indent }) =>
+      indent === 0 && readYamlKey(line)?.name === 'components',
+  );
+  if (componentsAt === -1) return new Map();
+  const components = lines.slice(
+    componentsAt + 1,
+    getBlockEnd(lines, componentsAt),
+  );
+
+  const componentsIndent = components.at(0)?.indent;
+  const schemasAt = components.findIndex(
+    ({ line, indent }) =>
+      indent === componentsIndent && readYamlKey(line)?.name === 'schemas',
+  );
+  if (schemasAt === -1) return new Map();
+  const schemas = components.slice(
+    schemasAt + 1,
+    getBlockEnd(components, schemasAt),
+  );
+
+  const keyIndent = schemas.at(0)?.indent;
+  const keys = schemas
+    .filter(({ indent }) => indent === keyIndent)
+    .flatMap(({ line, start }): [string, KeyRange][] => {
+      const key = readYamlKey(line);
+      return key
+        ? [[key.name, { start: start + key.column, length: key.length }]]
+        : [];
+    });
+  // A key written twice keeps its first place.
+  return new Map(keys.toReversed());
+}
+
+/**
+ * Map each type generated from a key under `components.schemas` to that key
+ * in the spec, so Go to Definition reaches it.
+ */
+function getMappings(
+  declarations: ComponentDeclaration[],
+  content: string,
+): SpanMapSegment[] {
+  if (declarations.length === 0) return [];
+  const keys = findSchemaKeys(content);
+  const mappings: SpanMapSegment[] = [];
+  for (const { componentName, start, length } of declarations) {
+    const key = keys.get(componentName);
+    if (key) {
+      mappings.push([
+        start,
+        length,
+        key.start,
+        key.length,
+        SPAN_MAP_KIND_ALIAS,
+        SPAN_MAP_FEATURES,
+      ]);
+    }
+  }
+  return mappings;
 }
 
 /** Shown after the `orval` source, such as `orval1002`. */
@@ -289,20 +449,27 @@ const OUTPUT_CACHE_SIZE = 32;
  * them references changes. This lets the others skip generating again. The
  * entries are kept in order of use, so the oldest goes first.
  */
-type OutputCache = Map<string, string>;
+type OutputCache = Map<string, TransformResult>;
 
-function getOutput(cache: OutputCache, key: string): string | undefined {
-  const text = cache.get(key);
-  if (text !== undefined) {
+function getOutput(
+  cache: OutputCache,
+  key: string,
+): TransformResult | undefined {
+  const output = cache.get(key);
+  if (output !== undefined) {
     cache.delete(key);
-    cache.set(key, text);
+    cache.set(key, output);
   }
-  return text;
+  return output;
 }
 
-function setOutput(cache: OutputCache, key: string, text: string): void {
+function setOutput(
+  cache: OutputCache,
+  key: string,
+  output: TransformResult,
+): void {
   cache.delete(key);
-  cache.set(key, text);
+  cache.set(key, output);
   for (const oldest of cache.keys()) {
     if (cache.size <= OUTPUT_CACHE_SIZE) break;
     cache.delete(oldest);
@@ -476,19 +643,24 @@ export function createContentMapper() {
           const cached =
             outputKey === undefined ? undefined : getOutput(outputs, outputKey);
           if (cached !== undefined) {
-            return { text: cached, extension: '.ts' };
+            return cached;
           }
 
-          const text = await generateContentMapperOutput(
+          const { text, declarations } = await generateContentMapperModule(
             project.workspace,
             project.options,
             project.projectName,
             { specContent: content },
           );
+          const output: TransformResult = {
+            text,
+            extension: '.ts',
+            mappings: getMappings(declarations, content),
+          };
           if (outputKey !== undefined) {
-            setOutput(outputs, outputKey, text);
+            setOutput(outputs, outputKey, output);
           }
-          return { text, extension: '.ts' };
+          return output;
         } catch (error) {
           const yamlError = getYamlErrorPosition(error, content);
           return yamlError

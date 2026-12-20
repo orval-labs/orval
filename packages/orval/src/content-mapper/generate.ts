@@ -122,6 +122,23 @@ export async function selectProjectForSpec(
   return matches[0];
 }
 
+/** A type declaration generated from a key under `components.schemas`. */
+export interface ComponentDeclaration {
+  /** The key under `components.schemas`. */
+  componentName: string;
+  /** Where the declared name starts in the text. */
+  start: number;
+  /** The length of the declared name. */
+  length: number;
+}
+
+export interface ContentMapperModule {
+  text: string;
+  declarations: ComponentDeclaration[];
+}
+
+const DECLARATION_PATTERN = /^export (?:interface|type) ([A-Za-z_$][\w$]*)/gm;
+
 /**
  * Generate what the content mapper returns for a single Orval project, without
  * writing any file. It differs from the files a normal run writes: it holds
@@ -142,6 +159,25 @@ export async function generateContentMapperOutput(
   projectName?: string,
   { specContent }: { specContent?: string } = {},
 ): Promise<string> {
+  const { text } = await generateContentMapperModule(
+    workspace,
+    options,
+    projectName,
+    { specContent },
+  );
+  return text;
+}
+
+/**
+ * The output of `generateContentMapperOutput`, with where the types generated
+ * from `components.schemas` are declared in it.
+ */
+export async function generateContentMapperModule(
+  workspace: string,
+  options: NormalizedOptions,
+  projectName?: string,
+  { specContent }: { specContent?: string } = {},
+): Promise<ContentMapperModule> {
   // Without `output.target` the API builder takes its schemas-only path: it
   // collects the types derived from the operations but generates no client.
   // The field is typed as a string, and the builder tests it for truthiness.
@@ -175,11 +211,30 @@ export async function generateContentMapperOutput(
       .flatMap((schema) => schema.imports)
       .filter((imp) => imp.importPath !== undefined);
 
-    return (
+    const text =
       getHeader(typesOnlyOptions.output.override.header, builder.info) +
       generateImports({ imports: packageImports }) +
       (packageImports.length > 0 ? '\n\n' : '') +
-      generateModelsInline(builder.schemas)
-    );
+      generateModelsInline(builder.schemas);
+
+    // One scan of the text, rather than a search per schema.
+    const starts = new Map<string, number>();
+    for (const match of text.matchAll(DECLARATION_PATTERN)) {
+      const name = match[1];
+      if (!starts.has(name)) {
+        starts.set(name, match.index + match[0].length - name.length);
+      }
+    }
+
+    const declarations: ComponentDeclaration[] = [];
+    for (const { name, componentName } of builder.schemas) {
+      const start = starts.get(name);
+      if (componentName !== undefined && start !== undefined) {
+        declarations.push({ componentName, start, length: name.length });
+      }
+    }
+    declarations.sort((a, b) => a.start - b.start);
+
+    return { text, declarations };
   });
 }
