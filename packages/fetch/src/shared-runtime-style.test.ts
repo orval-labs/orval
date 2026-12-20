@@ -482,6 +482,24 @@ describe('generateSharedRequestFunction', () => {
     );
   });
 
+  it('serializes bigint query values like the inline builder at runtime', () => {
+    const outputText = toCommonJsScript(RUNTIME_TEMPLATE);
+    const exports: { serializeQuery?: SerializeQuery } = {};
+    runInNewContext(outputText, { exports, URLSearchParams, Date });
+
+    expect(
+      exports.serializeQuery?.(
+        {
+          limit: 9007199254740993n,
+          ids: [1n, 2n],
+          page: { offset: 3n },
+          filter: { id: 4n },
+        },
+        { explode: ['ids'], flattenObject: ['page'], deepObject: ['filter'] },
+      ),
+    ).toBe('limit=9007199254740993&ids=1&ids=2&offset=3&filter[id]=4');
+  });
+
   it('serializes an encoded copy of formatType query values', () => {
     const implementation = generateSharedRequestFunction(
       makeVerbOptions({
