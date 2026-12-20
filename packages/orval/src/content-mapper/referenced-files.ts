@@ -68,6 +68,8 @@ export interface MappedSpec {
   file: string;
   /** `input.parserOptions.externalRefs.allow` of its project. */
   allowedRefs: string[];
+  /** The local fallback inputs listed before it, which must not exist. */
+  fallbacks: string[];
 }
 
 export interface MappedInputs {
@@ -102,14 +104,21 @@ export async function getMappedInputs(
         !isUrl(target) &&
         extensions.some((extension) => target.endsWith(extension)),
     );
+    const localTargets = targets.map((target) =>
+      isUrl(target) ? undefined : path.resolve(workspace, target),
+    );
     for (const target of served) {
-      specs.push({ file: path.resolve(workspace, target), allowedRefs });
-    }
-    if (served.length > 0) {
-      for (const target of targets.slice(0, -1)) {
-        if (!isUrl(target)) {
-          fallbacks.add(path.resolve(workspace, target));
-        }
+      const index = targets.indexOf(target);
+      const before = localTargets
+        .slice(0, index)
+        .filter((file) => file !== undefined);
+      specs.push({
+        file: path.resolve(workspace, target),
+        allowedRefs,
+        fallbacks: before,
+      });
+      for (const file of before) {
+        fallbacks.add(file);
       }
     }
   }
@@ -121,6 +130,8 @@ export interface ReferencedFiles {
   contents: Map<string, string>;
   /** The referenced files that do not exist, so creating one is noticed. */
   missing: Set<string>;
+  /** The files each spec references, directly or not, sorted. */
+  bySpec: Map<string, string[]>;
 }
 
 type ReadResult = { content: string } | 'missing' | 'skipped';
@@ -147,7 +158,7 @@ async function readRegularFile(file: string): Promise<ReadResult> {
  * another file references it.
  */
 export async function collectReferencedFiles(
-  specs: MappedSpec[],
+  specs: Pick<MappedSpec, 'file' | 'allowedRefs'>[],
 ): Promise<ReferencedFiles> {
   const reads = new Map<string, Promise<ReadResult>>();
   const read = (file: string) => {
@@ -159,9 +170,11 @@ export async function collectReferencedFiles(
     return result;
   };
   const referenced = new Set<string>();
+  const bySpec = new Map<string, string[]>();
 
   await Promise.all(
     specs.map(async ({ file: spec, allowedRefs }) => {
+      const ownReferenced = new Set<string>();
       const isAllowed = (file: string) =>
         file === spec ||
         allowedRefs.includes('*') ||
@@ -183,6 +196,7 @@ export async function collectReferencedFiles(
             const refFile = path.resolve(path.dirname(file), target);
             if (!isAllowed(refFile)) continue;
             referenced.add(refFile);
+            ownReferenced.add(refFile);
             if (!visited.has(refFile)) {
               visited.add(refFile);
               next.push(refFile);
@@ -191,6 +205,10 @@ export async function collectReferencedFiles(
         }
         frontier = next;
       }
+      bySpec.set(
+        spec,
+        [...ownReferenced].toSorted((a, b) => a.localeCompare(b)),
+      );
     }),
   );
 
@@ -204,5 +222,5 @@ export async function collectReferencedFiles(
       contents.set(file, result.content);
     }
   }
-  return { contents, missing };
+  return { contents, missing, bySpec };
 }

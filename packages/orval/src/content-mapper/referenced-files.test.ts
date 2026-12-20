@@ -55,6 +55,7 @@ describe('referenced files', () => {
           [name, '{ "type": "string" }'],
         ]),
         missing: new Set(),
+        bySpec: new Map([[spec, [name, tag]]]),
       });
     });
 
@@ -123,7 +124,11 @@ describe('referenced files', () => {
 
       expect(
         await collectReferencedFiles([{ file: spec, allowedRefs: [] }]),
-      ).toEqual({ contents: new Map(), missing: new Set() });
+      ).toEqual({
+        contents: new Map(),
+        missing: new Set(),
+        bySpec: new Map([[spec, []]]),
+      });
     });
 
     it('does not read what is not a regular file', async () => {
@@ -134,7 +139,11 @@ describe('referenced files', () => {
 
       expect(
         await collectReferencedFiles([{ file: spec, allowedRefs: ['*'] }]),
-      ).toEqual({ contents: new Map(), missing: new Set() });
+      ).toEqual({
+        contents: new Map(),
+        missing: new Set(),
+        bySpec: new Map([[spec, [path.join(workspace, 'folder')]]]),
+      });
     });
 
     it('lists missing targets apart, and skips URLs', async () => {
@@ -148,6 +157,7 @@ describe('referenced files', () => {
       ).toEqual({
         contents: new Map(),
         missing: new Set([path.join(workspace, 'missing.yaml')]),
+        bySpec: new Map([[spec, [path.join(workspace, 'missing.yaml')]]]),
       });
     });
   });
@@ -187,7 +197,7 @@ describe('referenced files', () => {
           pets: { input: './pets.openapi.yaml', output: './pets.ts' },
           users: async () => ({
             input: {
-              target: ['./users.openapi.yml', './users.json'],
+              target: ['./users.json', './users.openapi.yml'],
               parserOptions: { externalRefs: { allow: ['./user.yaml'] } },
             },
             output: './users.ts',
@@ -203,13 +213,18 @@ describe('referenced files', () => {
 
       expect(inputs).toEqual({
         specs: [
-          { file: path.join(workspace, 'pets.openapi.yaml'), allowedRefs: [] },
+          {
+            file: path.join(workspace, 'pets.openapi.yaml'),
+            allowedRefs: [],
+            fallbacks: [],
+          },
           {
             file: path.join(workspace, 'users.openapi.yml'),
             allowedRefs: ['./user.yaml'],
+            fallbacks: [path.join(workspace, 'users.json')],
           },
         ],
-        fallbacks: [path.join(workspace, 'users.openapi.yml')],
+        fallbacks: [path.join(workspace, 'users.json')],
       });
     });
   });

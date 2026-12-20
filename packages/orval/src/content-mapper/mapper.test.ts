@@ -237,6 +237,64 @@ describe('createContentMapper', () => {
   });
 
   describe('transform', () => {
+    // The header reads a file that the outputs do not depend on, so a stale
+    // header shows that the output came from the cache.
+    const writeConfigWithHeader = () =>
+      writeFile(
+        path.join(workspace, 'orval.config.mjs'),
+        `import { readFileSync } from 'node:fs';
+const header = () => [readFileSync(new URL('./header.txt', import.meta.url), 'utf8')];
+const project = (target, allow) => ({
+  input: { target, parserOptions: { externalRefs: { allow } } },
+  output: { target: './out.ts', override: { header } },
+});
+export default {
+  pets: project('./pets.openapi.yaml', ['./tag.yaml']),
+  users: project('./users.openapi.yaml', []),
+};
+`,
+      );
+
+    it('reuses the output of a spec whose dependencies did not change', async () => {
+      const usersFile = path.join(workspace, 'users.openapi.yaml');
+      const users = SPEC.replace("        tag: { $ref: './tag.yaml' }\n", '');
+      await writeFile(usersFile, users);
+      await writeFile(path.join(workspace, 'header.txt'), 'first');
+      await writeConfigWithHeader();
+      await open();
+      const transformUsers = (handle: string) =>
+        mapper.transform({
+          fileName: usersFile,
+          content: users,
+          projectHandle: handle,
+        });
+      expect((await transformUsers('p1')).text).toContain('first');
+
+      // Only the pets spec references tag.yaml.
+      await writeFile(path.join(workspace, 'header.txt'), 'second');
+      await writeFile(
+        path.join(workspace, 'tag.yaml'),
+        'type: string\nenum: [cat, dog, bird]\n',
+      );
+      await open(undefined, 'p2');
+
+      expect((await transformUsers('p2')).text).toContain('first');
+      expect((await transform(SPEC, 'p2')).text).toContain('second');
+    });
+
+    it('generates again when the content changes', async () => {
+      await writeFile(path.join(workspace, 'header.txt'), 'first');
+      await writeConfigWithHeader();
+      await writeFile(path.join(workspace, 'users.openapi.yaml'), SPEC);
+      await open();
+      expect((await transform()).text).toContain('first');
+
+      await writeFile(path.join(workspace, 'header.txt'), 'second');
+
+      expect((await transform()).text).toContain('first');
+      expect((await transform(`${SPEC}\n`)).text).toContain('second');
+    });
+
     it('returns the types of the spec', async () => {
       await writeConfig({ pets: petsProject() });
       await open();

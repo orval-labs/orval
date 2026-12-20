@@ -101,6 +101,13 @@ type ProjectState =
       project?: string;
       /** The selected project of each spec, reused while it still holds. */
       selected: Map<string, ProjectForSpec>;
+      /** What every spec's output depends on: the config and the options. */
+      outputKey: string;
+      /**
+       * What each served spec's output also depends on: the files it
+       * references and its fallback inputs. A spec missing here is not cached.
+       */
+      dependencyKeys: Map<string, string>;
     };
 
 function getErrorMessage(error: unknown): string {
@@ -176,20 +183,47 @@ async function getDependencies(
   contents: [string, string][];
   missing: string[];
   fallbacks: string[];
+  dependencyKeys: Map<string, string>;
 }> {
   try {
     const { specs, fallbacks } = await withReporter(stderrReporter, () =>
       getMappedInputs(config, workspace, getMapperExtensions(tsconfigFile)),
     );
-    const { contents, missing } = await collectReferencedFiles(specs);
+    const { contents, missing, bySpec } = await collectReferencedFiles(specs);
+
+    // Each spec's own dependencies, so a change that only another spec
+    // depends on leaves its cached output valid.
+    const dependencyKeys = new Map<string, string>();
+    for (const spec of specs) {
+      const key = hash([
+        ...(bySpec.get(spec.file) ?? []).flatMap((file) => [
+          file,
+          contents.get(file) ??
+            (missing.has(file) ? '\0missing' : '\0unreadable'),
+        ]),
+        ...spec.fallbacks.flatMap((file) => [
+          file,
+          existsSync(file) ? '\0exists' : '\0missing',
+        ]),
+      ]);
+      const other = dependencyKeys.get(spec.file);
+      dependencyKeys.set(spec.file, other ? hash([other, key]) : key);
+    }
+
     const byName = (a: string, b: string) => a.localeCompare(b);
     return {
       contents: [...contents].toSorted(([a], [b]) => byName(a, b)),
       missing: [...missing].toSorted(byName),
       fallbacks: fallbacks.toSorted(byName),
+      dependencyKeys,
     };
   } catch {
-    return { contents: [], missing: [], fallbacks: [] };
+    return {
+      contents: [],
+      missing: [],
+      fallbacks: [],
+      dependencyKeys: new Map(),
+    };
   }
 }
 
@@ -233,6 +267,42 @@ function toFailure(
 }
 
 /**
+ * The outputs kept, enough for the specs of a project and a few undone
+ * edits without holding much memory.
+ */
+const OUTPUT_CACHE_SIZE = 32;
+
+/**
+ * The latest outputs by what they depend on. TypeScript caches outputs by the
+ * project's config identity, which changes for every spec when a file one of
+ * them references changes. This lets the others skip generating again.
+ */
+class OutputCache {
+  readonly #entries = new Map<string, string>();
+
+  constructor(readonly size: number) {}
+
+  get(key: string): string | undefined {
+    const text = this.#entries.get(key);
+    if (text !== undefined) {
+      // Keep the entries in order of use, so the oldest goes first.
+      this.#entries.delete(key);
+      this.#entries.set(key, text);
+    }
+    return text;
+  }
+
+  set(key: string, text: string): void {
+    this.#entries.delete(key);
+    this.#entries.set(key, text);
+    for (const oldest of this.#entries.keys()) {
+      if (this.#entries.size <= this.size) break;
+      this.#entries.delete(oldest);
+    }
+  }
+}
+
+/**
  * The handlers of Orval's TypeScript content mapper. Each tsconfig project
  * that registers the mapper is opened with its `contentMappers` options, then
  * each spec of the project is transformed into the types Orval generates for
@@ -242,6 +312,7 @@ function toFailure(
  */
 export function createContentMapper() {
   const projects = new Map<string, ProjectState>();
+  const outputs = new OutputCache(OUTPUT_CACHE_SIZE);
 
   return {
     initialize({ positionEncodings }: InitializeParams): InitializeResult {
@@ -307,12 +378,15 @@ export function createContentMapper() {
         const config = await withReporter(stderrReporter, () =>
           loadConfigFile(configFilePath),
         );
-        projects.set(projectHandle, {
+        const state = {
           config,
           configFilePath,
           project: options.project,
-          selected: new Map(),
-        });
+          selected: new Map<string, ProjectForSpec>(),
+          outputKey: hash(identity),
+          dependencyKeys: new Map<string, string>(),
+        };
+        projects.set(projectHandle, state);
 
         // TypeScript only knows the spec it maps, so watch the files it
         // references too, or their changes would not reach the types.
@@ -321,6 +395,7 @@ export function createContentMapper() {
           path.dirname(configFilePath),
           configFileName,
         );
+        state.dependencyKeys = dependencies.dependencyKeys;
         for (const [file, content] of dependencies.contents) {
           watchedFiles.push(file);
           identity.push(file, content);
@@ -375,12 +450,32 @@ export function createContentMapper() {
             state.selected.set(fileName, project);
           }
 
+          const dependencyKey = state.dependencyKeys.get(fileName);
+          const outputKey =
+            dependencyKey === undefined
+              ? undefined
+              : hash([
+                  state.outputKey,
+                  dependencyKey,
+                  project.projectName,
+                  fileName,
+                  content,
+                ]);
+          const cached =
+            outputKey === undefined ? undefined : outputs.get(outputKey);
+          if (cached !== undefined) {
+            return { text: cached, extension: '.ts' };
+          }
+
           const text = await generateContentMapperOutput(
             project.workspace,
             project.options,
             project.projectName,
             { specContent: content },
           );
+          if (outputKey !== undefined) {
+            outputs.set(outputKey, text);
+          }
           return { text, extension: '.ts' };
         } catch (error) {
           const yamlError = getYamlErrorPosition(error, content);
