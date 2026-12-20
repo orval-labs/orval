@@ -783,6 +783,7 @@ export interface ClientConfig {
     init: RequestInit & { schema?: never },
     meta: MutatorMeta,
   ) => Promise<T>;
+  fetch?: typeof globalThis.fetch;
 }
 
 export interface TypedResponse<T> extends Response {
@@ -1016,10 +1017,13 @@ const decodeResponseBody = async (
   return body ? parseJson(body) : {};
 };
 
-export const prepareRequest = <Options extends object = CallOptions>(args: ExecuteArgs<Options>) => {
+export const prepareRequest = <Options extends object = CallOptions>(
+  args: ExecuteArgs<Options>,
+  defaultFetch: typeof globalThis.fetch = globalThis.fetch,
+) => {
   const callOptions: SseCallOptions = args.options ?? {};
   const {
-    fetch: fetchFn = globalThis.fetch,
+    fetch: fetchFn = defaultFetch,
     retryDelay: _retryDelay,
     maxRetryDelay: _maxRetryDelay,
     reconnect: _reconnect,
@@ -1089,7 +1093,7 @@ export const execute = async <R>(
   args: ExecuteArgs,
   config?: ClientConfig,
 ): Promise<R> => {
-  const prepared = prepareRequest(args);
+  const prepared = prepareRequest(args, config?.fetch);
   const { init } = prepared;
   const mutator = config?.mutator;
 
