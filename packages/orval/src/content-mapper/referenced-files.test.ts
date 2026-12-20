@@ -127,7 +127,10 @@ describe('referenced files', () => {
     });
 
     it('does not read what is not a regular file', async () => {
-      const spec = await write('pets.openapi.yaml', '$ref: /dev/zero\n');
+      // A folder stands for a FIFO or a device such as `/dev/zero`, on every
+      // platform.
+      await mkdir(path.join(workspace, 'folder'));
+      const spec = await write('pets.openapi.yaml', '$ref: ./folder\n');
 
       expect(
         await collectReferencedFiles([{ file: spec, allowedRefs: ['*'] }]),
