@@ -410,10 +410,11 @@ export default {
         await writeConfig({ pets: petsProject() });
         await open();
 
-        expect((await transform()).mappings).toEqual(
-          (await transform()).mappings,
-        );
-        expect((await transform()).mappings).toHaveLength(1);
+        const first = await transform();
+        const second = await transform();
+
+        expect(second).toBe(first);
+        expect(second.mappings).toHaveLength(1);
       });
     });
 
