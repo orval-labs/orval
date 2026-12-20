@@ -26,9 +26,7 @@ import {
   isFunction,
   isObject,
   isString,
-  jsDoc,
   type NormalizedOptions,
-  type OpenApiInfoObject,
   OutputMockType,
   OutputMode,
   pascal,
@@ -71,6 +69,7 @@ import {
   readReExportSpecifiers,
   reconcileWorkspaceBarrel,
 } from './utils';
+import { getHeader } from './utils/header';
 import { namesAFile } from './utils/options';
 
 // The Zod writers form a self-contained chunk. Load them only for Zod schema
@@ -290,18 +289,6 @@ function excludeFilePath(
   return comparableFilePaths
     .filter(({ comparablePath }) => comparablePath !== comparablePathToExclude)
     .map(({ filePath }) => filePath);
-}
-
-export function getHeader(
-  option: false | ((info: OpenApiInfoObject) => string | string[]),
-  info: OpenApiInfoObject,
-): string {
-  if (!option) {
-    return '';
-  }
-
-  const header = option(info);
-  return Array.isArray(header) ? jsDoc({ description: header }) : header;
 }
 
 /**

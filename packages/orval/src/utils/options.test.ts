@@ -5854,6 +5854,13 @@ describe('output.contentMapper', () => {
       expect(logWarningSpy).not.toHaveBeenCalled();
     });
 
+    it('checks an entry without extensions against the default ones', async () => {
+      await writeTsconfig([{ package: 'orval' }]);
+
+      await expect(normalize()).resolves.toBeDefined();
+      expect(logWarningSpy).not.toHaveBeenCalled();
+    });
+
     it('rejects a spec that Orval content mapper does not serve', async () => {
       await writeTsconfig([{ package: 'orval', extensions: ['.api.yaml'] }]);
 
