@@ -1407,14 +1407,14 @@ export const getReport = async (
 
   const data: getReportResponse['data'] = body
     ? contentType.includes('json') &&
-      !/^application[/](x-ndjson|nd-?json) *(;|$)/i.test(contentType)
+      !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
       ? JSON.parse(body)
       : body
     : body !== null &&
         contentType &&
         !(
           contentType.includes('json') &&
-          !/^application[/](x-ndjson|nd-?json) *(;|$)/i.test(contentType)
+          !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
         )
       ? body
       : {};
@@ -1546,7 +1546,7 @@ export const getGetReportQueryData = (queryClient: QueryClient) =>
   );
 
 export type getDefaultResponseDefault = {
-  stream: TypedResponse<LogEntry>;
+  stream: TypedResponse<LogEntry> & AsyncIterable<LogEntry>;
   status: number;
 };
 export type getDefaultResponseError = getDefaultResponseDefault & {
@@ -1574,10 +1574,130 @@ export const getDefault = async (
 
   return {
     status: stream.status,
-    stream,
+    stream: toNdJsonStream<LogEntry>(stream),
     headers: stream.headers,
   } as getDefaultResponse;
 };
+
+export const getGetDefaultQueryKey = (context: MaybeRefOrGetter<string>) => {
+  const queryKey = ['default', context] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    $StreamedQueryData<typeof getDefault>,
+    globalThis.Error & { info?: LogEntry; status?: number }
+  >;
+};
+
+export const getGetDefaultQueryOptions = <
+  TData = $StreamedQueryData<typeof getDefault>,
+  TError = globalThis.Error & { info?: LogEntry; status?: number },
+>(
+  context: MaybeRefOrGetter<string>,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<$StreamedQueryData<typeof getDefault>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = getGetDefaultQueryKey(context);
+
+  const queryFn: QueryFunction<$StreamedQueryData<typeof getDefault>> = async (
+    $context,
+  ) =>
+    (await experimental_streamedQuery({
+      streamFn: ({ signal }) =>
+        $toQueryStream(
+          getDefault(toValue(context), { signal, ...fetchOptions }),
+        ),
+    })($context)) ?? [];
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: computed(
+      () => toValue(context) !== null && toValue(context) !== undefined,
+    ),
+    ...queryOptions,
+  } as UseQueryOptions<$StreamedQueryData<typeof getDefault>, TError, TData> & {
+    queryKey: DataTag<QueryKey, $StreamedQueryData<typeof getDefault>, TError>;
+  };
+};
+
+export type GetDefaultQueryResult = NonNullable<
+  $StreamedQueryData<typeof getDefault>
+>;
+export type GetDefaultQueryError = globalThis.Error & {
+  info?: LogEntry;
+  status?: number;
+};
+
+/** @summary The default response is the success when no 2xx is declared */
+export function useGetDefault<
+  TData = $StreamedQueryData<typeof getDefault>,
+  TError = globalThis.Error & { info?: LogEntry; status?: number },
+>(
+  context: MaybeRefOrGetter<string>,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<$StreamedQueryData<typeof getDefault>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryReturnType<TData, TError> & {
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof getDefault>, TError>;
+} {
+  const queryOptions = getGetDefaultQueryOptions(context, options);
+
+  const query = useQuery(
+    queryOptions as UseQueryOptions<
+      $StreamedQueryData<typeof getDefault>,
+      TError,
+      TData
+    >,
+    queryClient,
+  ) as UseQueryReturnType<TData, TError> & {
+    queryKey: DataTag<QueryKey, $StreamedQueryData<typeof getDefault>, TError>;
+  };
+
+  query.queryKey = unref(queryOptions).queryKey as DataTag<
+    QueryKey,
+    $StreamedQueryData<typeof getDefault>,
+    TError
+  >;
+
+  return query;
+}
+
+/** @summary The default response is the success when no 2xx is declared */
+export const setGetDefaultQueryData = (
+  queryClient: QueryClient,
+  context: MaybeRefOrGetter<string>,
+  updater:
+    | $StreamedQueryData<typeof getDefault>
+    | undefined
+    | ((
+        old: $StreamedQueryData<typeof getDefault> | undefined,
+      ) => $StreamedQueryData<typeof getDefault> | undefined),
+  $exactMatch: boolean = true,
+) => {
+  queryClient.setQueriesData<$StreamedQueryData<typeof getDefault>>(
+    { exact: $exactMatch, queryKey: getGetDefaultQueryKey(context) },
+    updater,
+  );
+};
+
+/** @summary The default response is the success when no 2xx is declared */
+export const getGetDefaultQueryData = (
+  queryClient: QueryClient,
+  context: MaybeRefOrGetter<string>,
+) =>
+  queryClient.getQueryData<$StreamedQueryData<typeof getDefault>>(
+    getGetDefaultQueryKey(context),
+  );
 
 export type listContextResponse200 = {
   stream: TypedResponse<LogEntry> & AsyncIterable<LogEntry>;
@@ -1782,7 +1902,7 @@ export const getMixed = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json) *(;|$)/i.test(
+    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1840,7 +1960,7 @@ export const getMixedSame = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json) *(;|$)/i.test(
+    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {

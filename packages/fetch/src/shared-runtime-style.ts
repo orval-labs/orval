@@ -70,6 +70,7 @@ import {
   getNdJsonEntryType,
   getNdJsonMode,
   isNdJsonStreamEntry,
+  isSuccessResponseEntry,
   isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
@@ -161,14 +162,14 @@ export const getSharedRuntimeImports = (
   const isIterableNdJson =
     getNdJsonEntryType({ response, mutator: effectiveMutator }) !== undefined;
   const ndJsonOptions = { response, mutator: effectiveMutator };
-  const hasPlainNdJson =
-    response.types.errors.some((entry) =>
-      isNdJsonStreamEntry(ndJsonOptions, entry),
-    ) ||
-    (!isIterableNdJson &&
-      response.types.success.some((entry) =>
-        isNdJsonStreamEntry(ndJsonOptions, entry),
-      ));
+  const hasPlainNdJson = [
+    ...response.types.success,
+    ...response.types.errors,
+  ].some(
+    (entry) =>
+      isNdJsonStreamEntry(ndJsonOptions, entry) &&
+      !(isIterableNdJson && isSuccessResponseEntry(response, entry)),
+  );
   const inferredMutator = mutator?.inferred && hasClientMutator;
 
   return [
@@ -384,7 +385,7 @@ const getResponseTypes = (
     const dataType =
       !isEventStream && isContentTypeNdJson(contentType)
         ? isNdJsonStreamEntry({ response, mutator }, entry)
-          ? `${ndJsonEntryType && isSuccessEntry ? 'NdJsonStream' : 'Stream'}<${value || 'unknown'}>`
+          ? `${ndJsonEntryType && isSuccessResponseEntry(response, entry) ? 'NdJsonStream' : 'Stream'}<${value || 'unknown'}>`
           : 'string'
         : isEventStream &&
             isSuccessEntry &&

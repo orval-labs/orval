@@ -32,7 +32,7 @@ export const isContentTypeNdJson = (contentType: string) =>
  * `isContentTypeNdJson`, so a parameter naming ndjson doesn't count.
  */
 export const NDJSON_CONTENT_TYPE_REGEX =
-  '/^application[/](x-ndjson|nd-?json) *(;|$)/i';
+  '/^application[/](x-ndjson|nd-?json)\\s*(;|$)/i';
 
 /**
  * Whether a response media type is a Server-Sent Events stream, in any letter
@@ -253,6 +253,21 @@ const isBodylessNoContentEntry = ({
   (key === '204' || key === '205') && value === 'void';
 
 /**
+ * The responses describing a successful body: `default` is the success response
+ * when no `2xx` one is declared.
+ */
+const getSuccessEntries = ({
+  types: { success, errors },
+}: Pick<GeneratorVerbOptions['response'], 'types'>): ResReqTypesValue[] =>
+  success.length > 0 ? success : errors.filter(({ key }) => key === 'default');
+
+/** Whether an entry of the response type describes a successful body. */
+export const isSuccessResponseEntry = (
+  response: Pick<GeneratorVerbOptions['response'], 'types'>,
+  { key }: Pick<ResReqTypesValue, 'key'>,
+): boolean => getSuccessEntries(response).some((entry) => entry.key === key);
+
+/**
  * Whether every success content type of an operation satisfies `matches`.
  *
  * Inspects declared `originalSchema` success responses when available so that:
@@ -265,8 +280,9 @@ const everySuccessContentType = (
   response: GeneratorVerbOptions['response'],
   context?: ContextSpec,
   override?: GeneratorVerbOptions['override'],
+  successEntries = response.types.success,
 ): boolean => {
-  const successKeys = new Set(response.types.success.map(({ key }) => key));
+  const successKeys = new Set(successEntries.map(({ key }) => key));
   const originalEntries = Object.entries(response.originalSchema ?? {}).filter(
     ([key]) => /^2(?:[0-9]{2}|xx)$/i.test(key) || successKeys.has(key),
   );
@@ -315,7 +331,7 @@ const everySuccessContentType = (
     }
   }
 
-  const successContentTypes = response.types.success
+  const successContentTypes = successEntries
     .filter((entry) => !isBodylessNoContentEntry(entry))
     .flatMap((entry) => [
       entry.contentType,
@@ -360,15 +376,6 @@ export const isStreamingEventStream = (
   !mutator?.inferred && isEventStreamResponse(response, context, override);
 
 /**
- * The responses describing a successful body: `default` is the success response
- * when no `2xx` one is declared.
- */
-const getSuccessEntries = ({
-  types: { success, errors },
-}: Pick<GeneratorVerbOptions['response'], 'types'>): ResReqTypesValue[] =>
-  success.length > 0 ? success : errors.filter(({ key }) => key === 'default');
-
-/**
  * How an operation returns ndjson, decided by its success responses alone:
  * `stream` when all of them with a body are ndjson, so the response is returned
  * unread; `mixed` when only some are, so the response's own media type decides;
@@ -400,7 +407,7 @@ export const isNdJsonStreamEntry = (
   isContentTypeNdJson(contentType) &&
   (!!mutator ||
     getNdJsonMode(response) === 'stream' ||
-    getSuccessEntries(response).some((entry) => entry.key === key));
+    isSuccessResponseEntry(response, { key }));
 
 /** The declared type of an operation returning its body without an envelope. */
 export const getNdJsonBareType = ({
@@ -431,7 +438,7 @@ export const getNdJsonEntryType = ({
 }: Pick<GeneratorVerbOptions, 'response' | 'mutator'>): string | undefined => {
   if (mutator) return undefined;
   const entryTypes = new Set(
-    response.types.success
+    getSuccessEntries(response)
       .filter(({ contentType }) => isContentTypeNdJson(contentType))
       .map(({ value }) => value || 'unknown'),
   );
@@ -454,6 +461,7 @@ export const isIterableStream = (
       verbOptions.response,
       context,
       verbOptions.override,
+      getSuccessEntries(verbOptions.response),
     ));
 
 export const isContentTypeJson = (contentType: string) =>

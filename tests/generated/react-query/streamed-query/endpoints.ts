@@ -1167,14 +1167,14 @@ export const getReport = async (
 
   const data: getReportResponse['data'] = body
     ? contentType.includes('json') &&
-      !/^application[/](x-ndjson|nd-?json) *(;|$)/i.test(contentType)
+      !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
       ? JSON.parse(body)
       : body
     : body !== null &&
         contentType &&
         !(
           contentType.includes('json') &&
-          !/^application[/](x-ndjson|nd-?json) *(;|$)/i.test(contentType)
+          !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
         )
       ? body
       : {};
@@ -1314,7 +1314,7 @@ export function useGetReport<
 }
 
 export type getDefaultResponseDefault = {
-  stream: TypedResponse<LogEntry>;
+  stream: TypedResponse<LogEntry> & AsyncIterable<LogEntry>;
   status: number;
 };
 export type getDefaultResponseError = getDefaultResponseDefault & {
@@ -1342,7 +1342,7 @@ export const getDefault = async (
 
   return {
     status: stream.status,
-    stream,
+    stream: toNdJsonStream<LogEntry>(stream),
     headers: stream.headers,
   } as getDefaultResponse;
 };
@@ -1426,7 +1426,7 @@ export const getMixed = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json) *(;|$)/i.test(
+    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1484,7 +1484,7 @@ export const getMixedSame = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json) *(;|$)/i.test(
+    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {

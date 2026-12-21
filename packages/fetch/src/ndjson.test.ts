@@ -226,6 +226,7 @@ describe('NDJSON_CONTENT_TYPE_REGEX', () => {
     'application/x-ndjson',
     'application/ndjson; charset=utf-8',
     'Application/ND-JSON ;charset=utf-8',
+    'application/x-ndjson\t;charset=utf-8',
     'application/json; profile="https://example.test/ndjson"',
     'application/vnd.ndjson+json',
     'application/x-ndjson-seq',
@@ -269,5 +270,22 @@ describe('ndjson response detection', () => {
     expect(isIterableStream(ndjson, context)).toBe(true);
     expect(isIterableStream(mixed, context)).toBe(false);
     expect(isIterableStream(mutated, context)).toBe(false);
+  });
+
+  it('reads the entry type of a default response without a 2xx one', () => {
+    const fallback = responseType({ key: 'default' });
+    const withErrors = (success: ResReqTypesValue[]) =>
+      createTestGeneratorVerbOptions({
+        response: { types: { success, errors: [fallback] } },
+      });
+    const defaultOnly = withErrors([]);
+    const withJson = withErrors([
+      responseType({ contentType: 'application/json' }),
+    ]);
+
+    expect(getNdJsonEntryType(defaultOnly)).toBe('LogEntry');
+    expect(isIterableStream(defaultOnly)).toBe(true);
+    expect(getNdJsonEntryType(withJson)).toBeUndefined();
+    expect(isIterableStream(withJson)).toBe(false);
   });
 });

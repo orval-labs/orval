@@ -94,6 +94,7 @@ import {
   getNdJsonMode,
   NDJSON_CONTENT_TYPE_REGEX,
   isNdJsonStreamEntry,
+  isSuccessResponseEntry,
   isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
@@ -707,7 +708,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
         value: `export type ${name} = {
   ${readonly}${
     !isEventStream && isNdJsonStreamEntry({ response, mutator }, r)
-      ? `stream: TypedResponse<${dataType}>${ndJsonEntryType && isSuccessEntry ? ` & AsyncIterable<${dataType}>` : ''}`
+      ? `stream: TypedResponse<${dataType}>${ndJsonEntryType && isSuccessResponseEntry(response, r) ? ` & AsyncIterable<${dataType}>` : ''}`
       : isEventStream &&
           isSuccessEntry &&
           isContentTypeEventStream(r.contentType)

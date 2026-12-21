@@ -1252,6 +1252,9 @@ const generateQueryImplementation = ({
     httpFunctionProps ? ', ' : ''
   }${queryOptions})`;
 
+  // No generated parameter name contains `$`, but an `operationName` override can.
+  const streamedQueryContext =
+    operationName === '$context' ? '$queryContext' : '$context';
   const queryOptionsFn = `export const ${queryOptionsFnName} = <TData = ${TData}, TError = ${errorType}>(${httpFirstParam}${queryPropsBeforeRequiredOptions} ${queryArgumentsForOptions}) => {
 
 ${hookOptions}
@@ -1291,8 +1294,8 @@ ${hookOptions}
     }> = ${
       isStreamedQuery
         ? // In 5.86.0, a stream without entries resolves to `undefined`, which
-          // TanStack Query rejects. No generated parameter name contains `$`.
-          `async ($context) => (await experimental_streamedQuery({ streamFn: (${queryFnArguments}) => ${STREAMED_QUERY_HELPER_NAME}(${requestCall}) })($context)) ?? []`
+          // TanStack Query rejects.
+          `async (${streamedQueryContext}) => (await experimental_streamedQuery({ streamFn: (${queryFnArguments}) => ${STREAMED_QUERY_HELPER_NAME}(${requestCall}) })(${streamedQueryContext})) ?? []`
         : `(${queryFnArguments}) => ${requestCall}`
     };
 

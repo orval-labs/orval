@@ -31,7 +31,6 @@ import type {
   NdJsonStream,
   ResponseOf,
   SseCallOptions,
-  Stream,
 } from './runtime';
 
 type $StreamedQueryChunk<T> =
@@ -511,7 +510,9 @@ export function useGetReport<
   return query;
 }
 
-export type getDefaultResponse = ResponseOf<{ default: Stream<LogEntry> }>;
+export type getDefaultResponse = ResponseOf<{
+  default: NdJsonStream<LogEntry>;
+}>;
 
 export const getGetDefaultUrl = (context: string) => {
   return `/default/${context}`;
@@ -528,6 +529,99 @@ export const getDefault = (context: string, options?: CallOptions) =>
     responseType: 'stream',
     ...(options !== undefined ? { options } : {}),
   });
+
+export const getGetDefaultQueryKey = (context: MaybeRefOrGetter<string>) => {
+  const queryKey = ['default', context] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    $StreamedQueryData<typeof getDefault>,
+    globalThis.Error & { info?: LogEntry; status?: number }
+  >;
+};
+
+export const getGetDefaultQueryOptions = <
+  TData = $StreamedQueryData<typeof getDefault>,
+  TError = globalThis.Error & { info?: LogEntry; status?: number },
+>(
+  context: MaybeRefOrGetter<string>,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<$StreamedQueryData<typeof getDefault>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = getGetDefaultQueryKey(context);
+
+  const queryFn: QueryFunction<$StreamedQueryData<typeof getDefault>> = async (
+    $context,
+  ) =>
+    (await experimental_streamedQuery({
+      streamFn: ({ signal }) =>
+        $toQueryStream(
+          getDefault(toValue(context), { signal, ...fetchOptions }),
+        ),
+    })($context)) ?? [];
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: computed(
+      () => toValue(context) !== null && toValue(context) !== undefined,
+    ),
+    ...queryOptions,
+  } as UseQueryOptions<$StreamedQueryData<typeof getDefault>, TError, TData> & {
+    queryKey: DataTag<QueryKey, $StreamedQueryData<typeof getDefault>, TError>;
+  };
+};
+
+export type GetDefaultQueryResult = NonNullable<
+  $StreamedQueryData<typeof getDefault>
+>;
+export type GetDefaultQueryError = globalThis.Error & {
+  info?: LogEntry;
+  status?: number;
+};
+
+/** @summary The default response is the success when no 2xx is declared */
+export function useGetDefault<
+  TData = $StreamedQueryData<typeof getDefault>,
+  TError = globalThis.Error & { info?: LogEntry; status?: number },
+>(
+  context: MaybeRefOrGetter<string>,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<$StreamedQueryData<typeof getDefault>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryReturnType<TData, TError> & {
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof getDefault>, TError>;
+} {
+  const queryOptions = getGetDefaultQueryOptions(context, options);
+
+  const query = useQuery(
+    queryOptions as UseQueryOptions<
+      $StreamedQueryData<typeof getDefault>,
+      TError,
+      TData
+    >,
+    queryClient,
+  ) as UseQueryReturnType<TData, TError> & {
+    queryKey: DataTag<QueryKey, $StreamedQueryData<typeof getDefault>, TError>;
+  };
+
+  query.queryKey = unref(queryOptions).queryKey as DataTag<
+    QueryKey,
+    $StreamedQueryData<typeof getDefault>,
+    TError
+  >;
+
+  return query;
+}
 
 export type listContextResponse = ResponseOf<{
   200: NdJsonStream<LogEntry>;

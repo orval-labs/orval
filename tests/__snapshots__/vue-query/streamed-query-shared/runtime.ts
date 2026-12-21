@@ -1023,7 +1023,7 @@ const decodeResponseBody = async (
     const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
     if (
       !contentType.includes('json') ||
-      /^application[/](x-ndjson|nd-?json) *(;|$)/i.test(contentType)
+      /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
     ) {
       if (body) return body;
       // An empty body declared as non-JSON (e.g. text/plain) is a string.
@@ -1209,7 +1209,7 @@ export const execute = async <R>(
     args.responseType === 'stream' ||
     (args.streamsNdJson &&
       res.ok &&
-      /^application[/](x-ndjson|nd-?json) *(;|$)/i.test(
+      /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
         res.headers.get('content-type') ?? '',
       ))
   ) {

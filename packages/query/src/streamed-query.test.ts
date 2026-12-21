@@ -35,9 +35,11 @@ const makeVerbOptions = (
   {
     verb = 'get',
     query,
+    operationName = 'watch',
   }: {
     verb?: GeneratorVerbOptions['verb'];
     query?: GeneratorVerbOptions['override']['query'];
+    operationName?: string;
   } = {},
 ) => {
   const success: ResReqTypesValue = {
@@ -56,9 +58,9 @@ const makeVerbOptions = (
     verb,
     route: '/events',
     pathRoute: '/events',
-    ...(query ? { override: { query } } : {}),
+    override: { query: { useQuery: true, ...query } },
     operationId: 'watch',
-    operationName: 'watch',
+    operationName,
     typeName: 'watch',
     response: {
       definition: { success: 'Entry', errors: '' },
@@ -122,6 +124,18 @@ describe('generateQuery — streamed queries', () => {
     },
   );
 
+  it('does not shadow an operation named like the query context', async () => {
+    const { implementation } = await generateQuery(
+      makeVerbOptions('application/x-ndjson', { operationName: '$context' }),
+      makeOptions('5.86.0'),
+      'react-query',
+    );
+
+    expect(implementation).toContain('async ($queryContext) => (await');
+    expect(implementation).toContain('$toQueryStream($context(');
+    expect(implementation).toContain(')($queryContext)) ?? []');
+  });
+
   it.each([
     ['an older TanStack Query', makeOptions('5.85.9')],
     ['axios', makeOptions('5.86.0', OutputHttpClient.AXIOS)],
@@ -136,11 +150,7 @@ describe('generateQuery — streamed queries', () => {
   });
 
   it.each([
-    ['a POST', { verb: 'post' as const }],
-    [
-      'a POST with useQuery',
-      { verb: 'post' as const, query: { useQuery: true } },
-    ],
+    ['a POST with useQuery', { verb: 'post' as const }],
     ['useQuery: false', { query: { useQuery: false } }],
     ['version: 4', { query: { version: 4 as const } }],
   ])('emits no hook for %s', async (_name, overrides) => {
