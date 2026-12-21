@@ -5170,6 +5170,54 @@ describe('normalizeOptions', () => {
     },
   );
 
+  it.each([
+    ['./reviver.ts', { default: true }],
+    [{ path: './reviver.ts', name: 'revive' }, { name: 'revive' }],
+  ])(
+    'resolves an operation and tag fetch.jsonReviver of %o from the workspace',
+    async (jsonReviver, expected) => {
+      const workspace = await createTempWorkspace();
+      try {
+        const entry = { fetch: { jsonReviver, runtimeValidation: true } };
+        const { output } = await normalizeOptions(
+          {
+            input: {
+              target: {
+                openapi: '3.1.0',
+                info: { title: 'Test', version: '1.0.0' },
+                paths: {},
+              },
+            },
+            output: {
+              target: './generated.ts',
+              client: 'fetch',
+              override: {
+                operations: { getPet: entry },
+                tags: { pets: entry },
+              },
+            },
+          },
+          workspace,
+        );
+
+        for (const level of [
+          output.override.operations.getPet,
+          output.override.tags.pets,
+        ]) {
+          expect(level?.fetch).toMatchObject({
+            jsonReviver: {
+              path: path.resolve(workspace, 'reviver.ts'),
+              ...expected,
+            },
+            runtimeValidation: { enabled: true },
+          });
+        }
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
   describe('runtimeValidation settings', () => {
     const zod = { path: './model', type: 'zod' } as const;
     const valibot = { path: './model', type: 'valibot' } as const;
@@ -5231,6 +5279,30 @@ describe('normalizeOptions', () => {
 
       expect(logWarningSpy).not.toHaveBeenCalled();
     });
+
+    it.each([
+      [true, { enabled: true }],
+      [false, { enabled: false }],
+      [{ standardSchema: true }, { enabled: true, standardSchema: true }],
+      [{ strategy: undefined }, { enabled: true }],
+    ])(
+      'normalizes the operation and tag fetch setting %o, leaving the strategy to the output',
+      async (runtimeValidation, expected) => {
+        const entry = { fetch: { runtimeValidation } };
+        const { output } = await normalizeRuntimeValidation({
+          client: 'fetch',
+          schemas: zod,
+          override: { operations: { getPet: entry }, tags: { pets: entry } },
+        });
+
+        expect(output.override.operations.getPet?.fetch).toStrictEqual({
+          runtimeValidation: expected,
+        });
+        expect(output.override.tags.pets?.fetch).toStrictEqual({
+          runtimeValidation: expected,
+        });
+      },
+    );
 
     it('accepts a disabled setting without schemas', async () => {
       await normalizeRuntimeValidation({

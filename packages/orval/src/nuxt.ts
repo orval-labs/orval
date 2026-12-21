@@ -22,21 +22,12 @@ import {
   getConfigProjects,
   loadConfigFile,
 } from './utils/config';
-import { projectFolder, withNuxtDefaults } from './utils/nuxt';
+import { fetchSource, projectFolder, withNuxtDefaults } from './utils/nuxt';
 import { normalizeOptions } from './utils/options';
 
 export interface ModuleOptions {
   config?: string | OptionsExport;
 }
-
-const fetchSource = `import { useRequestFetch } from '#app';
-
-export type ErrorType<E> = Error & { data?: E; status?: number };
-
-type ApiFetch = <T>(url: string, options: RequestInit) => Promise<T>;
-
-export const useApiFetch = (): ApiFetch => useRequestFetch();
-`;
 
 const module: NuxtModule<ModuleOptions, ModuleOptions, false> =
   defineNuxtModule<ModuleOptions>({

@@ -33,7 +33,7 @@
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "@pinia/colada": "^1.4.4"
+    "@pinia/colada": "^1.4.4 || ^2.0.0"
   },
   "peerDependenciesMeta": {
     "@pinia/colada": {

@@ -2,12 +2,34 @@ import {
   filterByContentType,
   mergeDeep,
   type MutatorOperation,
+  normalizeRuntimeValidation,
   type OperationOptions,
   type Options,
   type OutputOptions,
 } from '@orval/core';
 
+import { normalizeOperationFetchOptions } from './options';
+
+// The returned function declares its parameters so that Orval sees it accepts
+// request options.
+export const fetchSource = `import { useRequestFetch } from '#app';
+
+export type ErrorType<E> = Error & { data?: E; status?: number };
+
+type ApiFetch = <T>(url: string, options: RequestInit) => Promise<T>;
+
+export const useApiFetch = (): ApiFetch => {
+  const requestFetch: ApiFetch = useRequestFetch();
+  return (url, options) => requestFetch(url, options);
+};
+`;
+
 type Override = NonNullable<OutputOptions['override']>;
+
+const normalizeLevel = ({ fetch, ...rest }: OperationOptions) => ({
+  ...rest,
+  ...(fetch ? { fetch: normalizeOperationFetchOptions(fetch) } : {}),
+});
 
 // Project, tag and operation options, merged as the generator merges them.
 const operationOverride = (
@@ -16,11 +38,13 @@ const operationOverride = (
 ): Override => {
   let tagOverride: OperationOptions = {};
   for (const [tag, options] of Object.entries(override.tags ?? {})) {
-    if (tags.includes(tag)) tagOverride = mergeDeep(tagOverride, options);
+    if (tags.includes(tag)) {
+      tagOverride = mergeDeep(tagOverride, normalizeLevel(options));
+    }
   }
   return mergeDeep(
     mergeDeep(override, tagOverride),
-    override.operations?.[operationId] ?? {},
+    normalizeLevel(override.operations?.[operationId] ?? {}),
   );
 };
 
@@ -43,11 +67,20 @@ const mediaTypes = (
       contentType.split(';', 1)[0].trim().toLowerCase(),
     );
 
-// The fetch generator returns the raw response for these.
-const keepsDefaultFetch = (override: Override, operation: MutatorOperation) => {
+const keepsDefaultFetch = (
+  client: OutputOptions['client'],
+  override: Override,
+  operation: MutatorOperation,
+) => {
   const options = operationOverride(override, operation);
   const success = mediaTypes(operation, options, true);
   return (
+    // Only the default fetch applies these.
+    (client === 'pinia-colada' &&
+      (normalizeRuntimeValidation(options.fetch?.runtimeValidation).enabled ||
+        !!options.fetch?.jsonReviver ||
+        options.fetch?.useRuntimeFetcher === true)) ||
+    // The fetch generator returns the raw response for these.
     options.fetch?.includeHttpResponseReturnType === true ||
     (success.length > 0 &&
       success.every((type) => type === 'text/event-stream')) ||
@@ -79,7 +112,7 @@ export const withNuxtDefaults = (
 
   const override = output.override ?? {};
   if (
-    output.client === 'vue-query' &&
+    (output.client === 'vue-query' || output.client === 'pinia-colada') &&
     output.httpClient !== 'axios' &&
     !override.mutator &&
     !override.mutatorForOperation &&
@@ -90,7 +123,9 @@ export const withNuxtDefaults = (
     output.override = {
       ...override,
       mutatorForOperation: (operation) =>
-        keepsDefaultFetch(override, operation) ? undefined : mutator,
+        keepsDefaultFetch(output.client, override, operation)
+          ? undefined
+          : mutator,
       fetch: { ...override.fetch, includeHttpResponseReturnType: false },
     };
   }

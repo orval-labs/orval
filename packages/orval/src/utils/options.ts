@@ -19,6 +19,7 @@ import {
   getFileInfo,
   getSchemaLibrary,
   getTagKey,
+  type FetchOptions,
   type GlobalOptions,
   type HonoOptions,
   type Hook,
@@ -2239,6 +2240,24 @@ function isReusableSchemasFlagSet(options: object): boolean {
   );
 }
 
+/**
+ * Expands the `runtimeValidation` shorthand of an operation or tag. An omitted
+ * strategy stays unset, so the deep merge keeps the output-level one.
+ */
+export function normalizeOperationFetchOptions({
+  runtimeValidation,
+  ...rest
+}: FetchOptions): NormalizedOperationOptions['fetch'] {
+  if (runtimeValidation === undefined) return rest;
+  return {
+    ...rest,
+    runtimeValidation:
+      typeof runtimeValidation === 'boolean'
+        ? { enabled: runtimeValidation }
+        : { enabled: true, ...withoutUndefined(runtimeValidation) },
+  };
+}
+
 function normalizeOperationsAndTags(
   operationsOrTags: Record<string, OperationOptions>,
   workspace: string,
@@ -2266,6 +2285,7 @@ function normalizeOperationsAndTags(
           effect,
           valibot,
           hono,
+          fetch,
           ...operationRest
         },
       ]) => {
@@ -2364,6 +2384,22 @@ function normalizeOperationsAndTags(
           key,
           {
             ...rest,
+            ...(fetch
+              ? {
+                  fetch: {
+                    ...normalizeOperationFetchOptions(fetch),
+                    ...(fetch.jsonReviver
+                      ? {
+                          jsonReviver: normalizeMutator(
+                            workspace,
+                            fetch.jsonReviver,
+                            resolveTsconfigPath,
+                          ),
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
             ...(angular
               ? {
                   angular: {

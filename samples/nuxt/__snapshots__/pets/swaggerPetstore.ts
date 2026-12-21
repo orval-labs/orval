@@ -58,6 +58,8 @@ export type CreatePetsBody = {
   tag: string;
 };
 
+type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
 const getHeaders = (
   ...sources: (
     | RequestInit['headers']
@@ -115,10 +117,13 @@ export const getListPetsUrl = (params?: ListPetsParams) => {
  */
 export const useListPetsHook = (): ((
   params?: ListPetsParams,
-  options?: RequestInit,
+  options?: Parameters<ReturnType<typeof useApiFetch>>[1],
 ) => Promise<Pets>) => {
   const customFetcher = useApiFetch();
-  return (params?: ListPetsParams, options?: RequestInit) => {
+  return (
+    params?: ListPetsParams,
+    options?: Parameters<ReturnType<typeof useApiFetch>>[1],
+  ) => {
     return customFetcher(getListPetsUrl(params), {
       ...options,
       method: 'GET',
@@ -150,9 +155,10 @@ export const useListPetsQueryOptions = <
         TData
       >
     >;
+    request?: SecondParameter<ReturnType<typeof useApiFetch>>;
   },
 ) => {
-  const { query: queryOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = getListPetsQueryKey(params);
 
@@ -160,7 +166,7 @@ export const useListPetsQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<ReturnType<typeof useListPetsHook>>>
-  > = ({ signal }) => listPets(toValue(params), { signal });
+  > = ({ signal }) => listPets(toValue(params), { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<ReturnType<typeof useListPetsHook>>>,
@@ -194,6 +200,7 @@ export function useListPets<
         TData
       >
     >;
+    request?: SecondParameter<ReturnType<typeof useApiFetch>>;
   },
   queryClient?: QueryClient,
 ): UseQueryReturnType<TData, TError> & {
@@ -238,10 +245,13 @@ export const getCreatePetsUrl = () => {
  */
 export const useCreatePetsHook = (): ((
   createPetsBody: CreatePetsBody,
-  options?: RequestInit,
+  options?: Parameters<ReturnType<typeof useApiFetch>>[1],
 ) => Promise<Pet>) => {
   const customFetcher = useApiFetch();
-  return (createPetsBody: CreatePetsBody, options?: RequestInit) => {
+  return (
+    createPetsBody: CreatePetsBody,
+    options?: Parameters<ReturnType<typeof useApiFetch>>[1],
+  ) => {
     return customFetcher(getCreatePetsUrl(), {
       ...options,
       method: 'POST',
@@ -266,6 +276,7 @@ export const useCreatePetsMutationOptions = <
     CreatePetsMutationVariables,
     TContext
   >;
+  request?: SecondParameter<ReturnType<typeof useApiFetch>>;
 }): UseMutationOptions<
   Awaited<ReturnType<ReturnType<typeof useCreatePetsHook>>>,
   TError,
@@ -273,13 +284,13 @@ export const useCreatePetsMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreatePetsMutationKey();
-  const { mutation: mutationOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } };
+    : { mutation: { mutationKey }, request: undefined };
 
   const createPets = useCreatePetsHook();
 
@@ -289,7 +300,7 @@ export const useCreatePetsMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return createPets(data);
+    return createPets(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -311,6 +322,7 @@ export const useCreatePets = <TError = ErrorType<Error>, TContext = unknown>(
       CreatePetsMutationVariables,
       TContext
     >;
+    request?: SecondParameter<ReturnType<typeof useApiFetch>>;
   },
   queryClient?: QueryClient,
 ): UseMutationReturnType<
@@ -331,10 +343,13 @@ export const getShowPetByIdUrl = (petId: string) => {
  */
 export const useShowPetByIdHook = (): ((
   petId: string,
-  options?: RequestInit,
+  options?: Parameters<ReturnType<typeof useApiFetch>>[1],
 ) => Promise<Pet>) => {
   const customFetcher = useApiFetch();
-  return (petId: string, options?: RequestInit) => {
+  return (
+    petId: string,
+    options?: Parameters<ReturnType<typeof useApiFetch>>[1],
+  ) => {
     return customFetcher(getShowPetByIdUrl(petId), {
       ...options,
       method: 'GET',
@@ -364,9 +379,10 @@ export const useShowPetByIdQueryOptions = <
         TData
       >
     >;
+    request?: SecondParameter<ReturnType<typeof useApiFetch>>;
   },
 ) => {
-  const { query: queryOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = getShowPetByIdQueryKey(petId);
 
@@ -374,7 +390,8 @@ export const useShowPetByIdQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<ReturnType<typeof useShowPetByIdHook>>>
-  > = ({ signal }) => showPetById(toValue(petId), { signal });
+  > = ({ signal }) =>
+    showPetById(toValue(petId), { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -415,6 +432,7 @@ export function useShowPetById<
         TData
       >
     >;
+    request?: SecondParameter<ReturnType<typeof useApiFetch>>;
   },
   queryClient?: QueryClient,
 ): UseQueryReturnType<TData, TError> & {
@@ -458,10 +476,10 @@ export const getPostApiV1UserLogoutUrl = () => {
  * @summary This is required to test case when there are no parameters (this path is ignored in add-version transformer), see https://github.com/orval-labs/orval/issues/857#issuecomment-1835317990
  */
 export const usePostApiV1UserLogoutHook = (): ((
-  options?: RequestInit,
+  options?: Parameters<ReturnType<typeof useApiFetch>>[1],
 ) => Promise<void>) => {
   const customFetcher = useApiFetch();
-  return (options?: RequestInit) => {
+  return (options?: Parameters<ReturnType<typeof useApiFetch>>[1]) => {
     return customFetcher(getPostApiV1UserLogoutUrl(), {
       ...options,
       method: 'POST',
@@ -482,6 +500,7 @@ export const usePostApiV1UserLogoutMutationOptions = <
     void,
     TContext
   >;
+  request?: SecondParameter<ReturnType<typeof useApiFetch>>;
 }): UseMutationOptions<
   Awaited<ReturnType<ReturnType<typeof usePostApiV1UserLogoutHook>>>,
   TError,
@@ -489,13 +508,13 @@ export const usePostApiV1UserLogoutMutationOptions = <
   TContext
 > => {
   const mutationKey = getPostApiV1UserLogoutMutationKey();
-  const { mutation: mutationOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } };
+    : { mutation: { mutationKey }, request: undefined };
 
   const postApiV1UserLogout = usePostApiV1UserLogoutHook();
 
@@ -503,7 +522,7 @@ export const usePostApiV1UserLogoutMutationOptions = <
     Awaited<ReturnType<ReturnType<typeof usePostApiV1UserLogoutHook>>>,
     void
   > = () => {
-    return postApiV1UserLogout();
+    return postApiV1UserLogout(requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -527,6 +546,7 @@ export const usePostApiV1UserLogout = <
       void,
       TContext
     >;
+    request?: SecondParameter<ReturnType<typeof useApiFetch>>;
   },
   queryClient?: QueryClient,
 ): UseMutationReturnType<

@@ -1,7 +1,12 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
 import type { MutatorOperation, OutputOptions } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
-import { projectFolder, withNuxtDefaults } from './nuxt';
+import { generateSpec } from '../generate-spec';
+import { fetchSource, projectFolder, withNuxtDefaults } from './nuxt';
+import { normalizeOptions } from './options';
 
 const mutator = { path: '/build/orval/fetch.ts', name: 'useApiFetch' };
 
@@ -31,12 +36,23 @@ const resolve = (
 };
 
 describe('withNuxtDefaults', () => {
-  it('defaults the target and routes vue-query through useApiFetch', () => {
-    const { output, mutator: used } = resolve({ client: 'vue-query' });
-    expect(output.target).toBe('/app/gen');
-    expect(used).toEqual(mutator);
-    expect(output.override?.fetch?.includeHttpResponseReturnType).toBe(false);
-  });
+  it.each(['vue-query', 'pinia-colada'] as const)(
+    'defaults the target and routes %s through useApiFetch',
+    (client) => {
+      const { output, mutator: used } = resolve({ client });
+      expect(output.target).toBe('/app/gen');
+      expect(used).toEqual(mutator);
+      expect(output.override?.fetch?.includeHttpResponseReturnType).toBe(false);
+    },
+  );
+
+  it.each(['vue-query', 'pinia-colada'] as const)(
+    'leaves %s on axios alone',
+    (client) => {
+      const { output } = resolve({ client, httpClient: 'axios' });
+      expect(output.override).toBeUndefined();
+    },
+  );
 
   it('keeps the default fetch for event streams with media type parameters', () => {
     const { mutator: used } = resolve(
@@ -133,6 +149,48 @@ describe('withNuxtDefaults', () => {
     ).toEqual(mutator);
   });
 
+  it.each([
+    { runtimeValidation: true },
+    { runtimeValidation: { strategy: 'both' as const } },
+    { jsonReviver: { path: './reviver.ts', name: 'reviver' } },
+    { useRuntimeFetcher: true },
+  ])('keeps the default fetch for pinia-colada with %o', (fetch) => {
+    const client = 'pinia-colada';
+    expect(resolve({ client, override: { fetch } }).mutator).toBeUndefined();
+    expect(
+      resolve({ client, override: { operations: { getPet: { fetch } } } })
+        .mutator,
+    ).toBeUndefined();
+  });
+
+  it.each([
+    [undefined, undefined],
+    [false, mutator],
+  ])(
+    'resolves an operation or tag runtimeValidation of %s over a global true',
+    (runtimeValidation, expected) => {
+      const entry = { fetch: { runtimeValidation } };
+      for (const levels of [
+        { operations: { getPet: entry } },
+        { tags: { pets: entry } },
+      ]) {
+        const { mutator: used } = resolve({
+          client: 'pinia-colada',
+          override: { fetch: { runtimeValidation: true }, ...levels },
+        });
+        expect(used).toEqual(expected);
+      }
+    },
+  );
+
+  it('uses useApiFetch for pinia-colada with validation turned off', () => {
+    const { mutator: used } = resolve({
+      client: 'pinia-colada',
+      override: { fetch: { runtimeValidation: false } },
+    });
+    expect(used).toEqual(mutator);
+  });
+
   it('leaves the shared runtime and own mutators alone', () => {
     for (const override of [
       { fetch: { runtimeImplementationStyle: 'shared' as const } },
@@ -143,6 +201,47 @@ describe('withNuxtDefaults', () => {
       expect(output.override).toEqual(override);
     }
   });
+});
+
+describe('fetchSource', () => {
+  it.each(['vue-query', 'pinia-colada'] as const)(
+    'keeps lockedRequestOptions with %s',
+    async (client) => {
+      const workspace = await mkdtemp(
+        path.join(import.meta.dirname, '.orval-nuxt-'),
+      );
+      try {
+        const fetchPath = path.join(workspace, 'fetch.ts');
+        await writeFile(fetchPath, fetchSource);
+        const options = await normalizeOptions(
+          withNuxtDefaults(
+            {
+              input: path.resolve(
+                import.meta.dirname,
+                '../../../../samples/pinia-colada/openapi.json',
+              ),
+              output: {
+                client,
+                override: { lockedRequestOptions: { cache: 'no-store' } },
+              },
+            },
+            './client.ts',
+            fetchPath,
+          ),
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        const source = await readFile(
+          path.join(workspace, 'client.ts'),
+          'utf8',
+        );
+        expect(source).toContain('useApiFetch()');
+        expect(source).toMatch(/cache: ['"`]no-store['"`]/);
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe('projectFolder', () => {

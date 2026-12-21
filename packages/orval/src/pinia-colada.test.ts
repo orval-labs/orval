@@ -266,4 +266,150 @@ describe('pinia-colada generation', () => {
       }
     },
   );
+
+  const generateWithHookMutator = async (
+    httpClient: 'fetch' | 'axios',
+    runtimeImplementationStyle: 'inline' | 'shared' = 'inline',
+  ) => {
+    const workspace = await mkdtemp(
+      path.join(import.meta.dirname, '.orval-colada-hook-'),
+    );
+    try {
+      await writeFile(
+        path.join(workspace, 'use-api-fetch.ts'),
+        `export type ErrorType<E> = Error & { data?: E };
+export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise<T> =>
+  fetch(url, options).then((res) => res.json());
+`,
+      );
+      const problem = {
+        description: 'Problem',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/Problem' },
+          },
+        },
+      };
+      await writeFile(
+        path.join(workspace, 'openapi.json'),
+        JSON.stringify({
+          openapi: '3.1.0',
+          info: { title: 'Pets', version: '1.0.0' },
+          paths: {
+            '/pets/{petId}': {
+              parameters: [
+                {
+                  name: 'petId',
+                  in: 'path',
+                  required: true,
+                  schema: { type: 'integer' },
+                },
+              ],
+              get: {
+                operationId: 'getPet',
+                responses: { '204': { description: 'OK' }, '404': problem },
+              },
+              delete: {
+                operationId: 'deletePet',
+                responses: { '204': { description: 'OK' }, '404': problem },
+              },
+            },
+          },
+          components: {
+            schemas: {
+              Problem: {
+                type: 'object',
+                properties: { code: { type: 'string' } },
+              },
+            },
+          },
+        }),
+      );
+      const options = await normalizeOptions(
+        {
+          input: path.join(workspace, 'openapi.json'),
+          output: {
+            target: './client.ts',
+            client: 'pinia-colada',
+            httpClient,
+            override: {
+              mutator: { path: './use-api-fetch.ts', name: 'useApiFetch' },
+              fetch: {
+                includeHttpResponseReturnType: false,
+                runtimeImplementationStyle,
+              },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      return await readFile(path.join(workspace, 'client.ts'), 'utf8');
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  };
+
+  it('calls a hook mutator in setup, outside the reactive options getter', async () => {
+    const source = await generateWithHookMutator('fetch');
+
+    expect(source).toMatch(
+      /export function useGetPetQueryOptions\(\) \{\s+const coladaRequest = useGetPetHook\(\);\s+return </,
+    );
+    expect(source).toMatch(
+      /const coladaQueryOptions = useGetPetQueryOptions\(\);\s+return useColadaQuery\(\(\) => coladaQueryOptions\(toColadaValue\(petId\)/,
+    );
+    expect(source).toMatch(
+      /export function useDeletePetMutationOptions<[^{]+\{[\s\S]+?const coladaRequest = useDeletePetHook\(\);/,
+    );
+    expect(source).toContain(
+      'useColadaMutation(useDeletePetMutationOptions(coladaOptions))',
+    );
+    expect(source).toContain('ReturnType<typeof useGetPetHook>');
+    expect(source).not.toMatch(/typeof (getPet|deletePet)\b/);
+    expect(source).toContain('TError = ErrorType<Problem>');
+    expect(source).toMatch(/import type \{ ErrorType \}/);
+  });
+
+  it('rejects a hook mutator with axios', async () => {
+    await expect(generateWithHookMutator('axios')).rejects.toThrow(
+      'pinia-colada supports hook mutators only with the fetch HTTP client.',
+    );
+  });
+
+  it('rejects a hook mutator with the shared fetch runtime', async () => {
+    await expect(generateWithHookMutator('fetch', 'shared')).rejects.toThrow(
+      "pinia-colada does not support hook mutators with `runtimeImplementationStyle: 'shared'`.",
+    );
+  });
+
+  it('validates responses with an operation-level runtimeValidation', async () => {
+    const workspace = await mkdtemp(
+      path.join(import.meta.dirname, '.orval-colada-validation-'),
+    );
+    try {
+      const options = await normalizeOptions(
+        {
+          input: path.resolve(
+            import.meta.dirname,
+            '../../../samples/pinia-colada/openapi.json',
+          ),
+          output: {
+            target: './client.ts',
+            schemas: { path: './model', type: 'zod' },
+            client: 'pinia-colada',
+            override: {
+              operations: { getPet: { fetch: { runtimeValidation: true } } },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const source = await readFile(path.join(workspace, 'client.ts'), 'utf8');
+      expect(source.match(/\bPet\.parse\(/g)).toHaveLength(1);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
 });

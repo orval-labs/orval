@@ -3,7 +3,7 @@ title: Pinia Colada
 description: 使用 Pinia Colada 生成 Vue 查询和 mutation。
 ---
 
-将 `client` 设置为 `'pinia-colada'`，即可生成请求函数、query key、query/mutation options 和 Vue composables。请在应用中安装 `@pinia/colada` 1.x（1.4.4 或更高版本）以及 Vue/Pinia peer dependencies。
+将 `client` 设置为 `'pinia-colada'`，即可生成请求函数、query key、query/mutation options 和 Vue composables。请在应用中安装 `@pinia/colada`（1.4.4 或更高版本，或 2.x）以及 Vue/Pinia peer dependencies。
 
 ## 配置
 
@@ -142,7 +142,7 @@ useGetPet(petId, () => ({
 
 ## Compatibility
 
-该 client 使用 Orval 现有的 Fetch/Axios serializer，并支持普通函数形式的 mutator。自定义 mutator 必须自行拒绝失败请求；不支持 hook mutator。JSON、multipart 和 URL-encoded body 遵循请求生成器已有的配置。
+该 client 使用 Orval 现有的 Fetch/Axios serializer，并支持普通函数形式的 mutator。使用 `httpClient: 'fetch'` 时也支持 hook mutator，它会在 composable 的 setup 中调用一次。自定义 mutator 必须自行拒绝失败请求。JSON、multipart 和 URL-encoded body 遵循请求生成器已有的配置。
 
 内置 Fetch transport 会拒绝失败的 HTTP 响应，使 Colada 能通过 error state 接收失败。Axios 保留其正常的 response shape。普通 Fetch mutator 应自行拒绝失败响应，普通 Axios mutator 则应返回生成 operation 所期望的值。
 
@@ -175,7 +175,7 @@ export const customAxios = <T>(
 
 `requestOptions: false` 时不会生成 `options.request`。与 `optionsParamRequired: true` 一起使用时，支持 request options 的操作会要求该参数。`useNamedParameters` 会改变生成的操作参数形式，Pinia Colada wrapper 会遵循该形式。
 
-该 client 支持 `single`、`split`、`tags` 和 `tags-split` mode。不会生成专用的 infinite query helper，也不会生成 Nuxt 集成。生成的 query 会在可用时转发 AbortSignal，因此响应式输入变化时，之前的请求可能被 query library 取消。
+该 client 支持 `single`、`split`、`tags` 和 `tags-split` mode。不会生成专用的 infinite query helper。Nuxt 集成请参阅 [Nuxt 指南](/docs/guides/nuxt)。生成的 query 会在可用时转发 AbortSignal，因此响应式输入变化时，之前的请求可能被 query library 取消。
 
 请将生成的 options 和 key 与 Colada cache API 一起使用。`samples/pinia-colada` 展示了 query、CRUD mutation、cache invalidation、Fetch/Axios transport、错误恢复和类型检查。
 
