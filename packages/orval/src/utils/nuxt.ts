@@ -8,7 +8,28 @@ import {
   type OutputOptions,
 } from '@orval/core';
 
+import { normalizeOperationFetchOptions } from './options';
+
+// The returned function declares its parameters so that Orval sees it accepts
+// request options.
+export const fetchSource = `import { useRequestFetch } from '#app';
+
+export type ErrorType<E> = Error & { data?: E; status?: number };
+
+type ApiFetch = <T>(url: string, options: RequestInit) => Promise<T>;
+
+export const useApiFetch = (): ApiFetch => {
+  const requestFetch: ApiFetch = useRequestFetch();
+  return (url, options) => requestFetch(url, options);
+};
+`;
+
 type Override = NonNullable<OutputOptions['override']>;
+
+const normalizeLevel = ({ fetch, ...rest }: OperationOptions) => ({
+  ...rest,
+  ...(fetch ? { fetch: normalizeOperationFetchOptions(fetch) } : {}),
+});
 
 // Project, tag and operation options, merged as the generator merges them.
 const operationOverride = (
@@ -17,11 +38,13 @@ const operationOverride = (
 ): Override => {
   let tagOverride: OperationOptions = {};
   for (const [tag, options] of Object.entries(override.tags ?? {})) {
-    if (tags.includes(tag)) tagOverride = mergeDeep(tagOverride, options);
+    if (tags.includes(tag)) {
+      tagOverride = mergeDeep(tagOverride, normalizeLevel(options));
+    }
   }
   return mergeDeep(
     mergeDeep(override, tagOverride),
-    override.operations?.[operationId] ?? {},
+    normalizeLevel(override.operations?.[operationId] ?? {}),
   );
 };
 

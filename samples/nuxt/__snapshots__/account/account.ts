@@ -27,13 +27,17 @@ export interface Problem {
   code: string;
 }
 
+type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
 export const getGetMeUrl = () => {
   return `/me`;
 };
 
-export const useGetMeHook = (): ((options?: RequestInit) => Promise<User>) => {
+export const useGetMeHook = (): ((
+  options?: Parameters<ReturnType<typeof useApiFetch>>[1],
+) => Promise<User>) => {
   const customFetcher = useApiFetch();
-  return (options?: RequestInit) => {
+  return (options?: Parameters<ReturnType<typeof useApiFetch>>[1]) => {
     return customFetcher(getGetMeUrl(), {
       ...options,
       method: 'GET',
@@ -61,8 +65,9 @@ export const useGetMeQueryOptions = <
       TData
     >
   >;
+  request?: SecondParameter<ReturnType<typeof useApiFetch>>;
 }) => {
-  const { query: queryOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = getGetMeQueryKey();
 
@@ -70,7 +75,7 @@ export const useGetMeQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<ReturnType<typeof useGetMeHook>>>
-  > = ({ signal }) => getMe({ signal });
+  > = ({ signal }) => getMe({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<ReturnType<typeof useGetMeHook>>>,
@@ -102,6 +107,7 @@ export function useGetMe<
         TData
       >
     >;
+    request?: SecondParameter<ReturnType<typeof useApiFetch>>;
   },
   queryClient?: QueryClient,
 ): UseQueryReturnType<TData, TError> & {

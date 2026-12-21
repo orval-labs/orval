@@ -5236,6 +5236,7 @@ describe('normalizeOptions', () => {
       [true, { enabled: true }],
       [false, { enabled: false }],
       [{ standardSchema: true }, { enabled: true, standardSchema: true }],
+      [{ strategy: undefined }, { enabled: true }],
     ])(
       'normalizes the operation and tag fetch setting %o, leaving the strategy to the output',
       async (runtimeValidation, expected) => {
@@ -5246,10 +5247,10 @@ describe('normalizeOptions', () => {
           override: { operations: { getPet: entry }, tags: { pets: entry } },
         });
 
-        expect(output.override.operations.getPet?.fetch).toEqual({
+        expect(output.override.operations.getPet?.fetch).toStrictEqual({
           runtimeValidation: expected,
         });
-        expect(output.override.tags.pets?.fetch).toEqual({
+        expect(output.override.tags.pets?.fetch).toStrictEqual({
           runtimeValidation: expected,
         });
       },

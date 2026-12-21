@@ -2244,7 +2244,7 @@ function isReusableSchemasFlagSet(options: object): boolean {
  * Expands the `runtimeValidation` shorthand of an operation or tag. An omitted
  * strategy stays unset, so the deep merge keeps the output-level one.
  */
-function normalizeOperationFetchOptions({
+export function normalizeOperationFetchOptions({
   runtimeValidation,
   ...rest
 }: FetchOptions): NormalizedOperationOptions['fetch'] {
@@ -2254,7 +2254,7 @@ function normalizeOperationFetchOptions({
     runtimeValidation:
       typeof runtimeValidation === 'boolean'
         ? { enabled: runtimeValidation }
-        : { enabled: true, ...runtimeValidation },
+        : { enabled: true, ...withoutUndefined(runtimeValidation) },
   };
 }
 
