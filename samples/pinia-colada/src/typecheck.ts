@@ -9,6 +9,11 @@ import {
   usePing,
   useUploadPet,
 } from './gen/fetch-single/client';
+import {
+  useCreatePet as useCreatePetWithHook,
+  useGetPet as useGetPetWithHook,
+  useGetPetQueryOptions,
+} from './gen/custom-hook/client';
 
 // Compile-only assertions; composables must be called from a component in runtime code.
 export function checkGeneratedTypes() {
@@ -46,4 +51,17 @@ export function checkGeneratedTypes() {
   // @ts-expect-error Required path parameters cannot be omitted.
   useDeletePet().mutate({});
   return { id, name, created, query, options };
+}
+
+export function checkHookMutatorTypes() {
+  const detail = useGetPetWithHook(ref(1), { query: { staleTime: 1000 } });
+  const id: number | undefined = detail.data.value?.id;
+  const errorData: unknown = detail.error.value?.data;
+  const getPetOptions = useGetPetQueryOptions();
+  const query = getPetOptions(1);
+  const created: Promise<{ id: number; name: string }> =
+    useCreatePetWithHook().mutateAsync({ createPetBody: { name: 'Luna' } });
+  // @ts-expect-error Path parameters retain their OpenAPI types.
+  useGetPetWithHook('not-a-number');
+  return { id, errorData, query, created };
 }

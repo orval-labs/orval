@@ -31,12 +31,23 @@ const resolve = (
 };
 
 describe('withNuxtDefaults', () => {
-  it('defaults the target and routes vue-query through useApiFetch', () => {
-    const { output, mutator: used } = resolve({ client: 'vue-query' });
-    expect(output.target).toBe('/app/gen');
-    expect(used).toEqual(mutator);
-    expect(output.override?.fetch?.includeHttpResponseReturnType).toBe(false);
-  });
+  it.each(['vue-query', 'pinia-colada'] as const)(
+    'defaults the target and routes %s through useApiFetch',
+    (client) => {
+      const { output, mutator: used } = resolve({ client });
+      expect(output.target).toBe('/app/gen');
+      expect(used).toEqual(mutator);
+      expect(output.override?.fetch?.includeHttpResponseReturnType).toBe(false);
+    },
+  );
+
+  it.each(['vue-query', 'pinia-colada'] as const)(
+    'leaves %s on axios alone',
+    (client) => {
+      const { output } = resolve({ client, httpClient: 'axios' });
+      expect(output.override).toBeUndefined();
+    },
+  );
 
   it('keeps the default fetch for event streams with media type parameters', () => {
     const { mutator: used } = resolve(

@@ -79,7 +79,7 @@ export const withNuxtDefaults = (
 
   const override = output.override ?? {};
   if (
-    output.client === 'vue-query' &&
+    (output.client === 'vue-query' || output.client === 'pinia-colada') &&
     output.httpClient !== 'axios' &&
     !override.mutator &&
     !override.mutatorForOperation &&

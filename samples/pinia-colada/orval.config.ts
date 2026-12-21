@@ -54,6 +54,19 @@ export default defineConfig({
       },
     },
   },
+  customHook: {
+    input: './openapi.json',
+    output: {
+      target: 'src/gen/custom-hook/client.ts',
+      client: 'pinia-colada',
+      httpClient: 'fetch',
+      baseUrl: '/api',
+      override: {
+        mutator: { path: './src/use-custom-fetch.ts', name: 'useCustomFetch' },
+        fetch: { includeHttpResponseReturnType: false },
+      },
+    },
+  },
   customAxios: {
     input: './openapi.json',
     output: {

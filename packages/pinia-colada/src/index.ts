@@ -47,9 +47,10 @@ export const builder =
           'pinia-colada supports the fetch and axios HTTP clients.',
         );
       }
-      if (verb.mutator?.isHook) {
+      const hookMutator = verb.mutator?.isHook ? verb.mutator : undefined;
+      if (hookMutator && !isFetch) {
         throw new Error(
-          'pinia-colada requires a plain function mutator, not a hook mutator.',
+          'pinia-colada supports hook mutators only with the fetch HTTP client.',
         );
       }
       const requestVerb = isFetch
@@ -69,7 +70,16 @@ export const builder =
       );
       const name = verb.operationName;
       const title = pascal(name);
-      const data = `Awaited<ReturnType<typeof ${name}>>`;
+      // With a hook mutator, the fetch client emits `use<Operation>Hook`, which
+      // returns the request function and must be called in setup.
+      const requestSource = hookMutator ? `use${title}Hook()` : name;
+      const requestType = hookMutator
+        ? `ReturnType<typeof use${title}Hook>`
+        : `typeof ${name}`;
+      const data = `Awaited<ReturnType<${requestType}>>`;
+      const error = hookMutator?.hasErrorType
+        ? `${hookMutator.errorTypeName}<${verb.response.definition.errors || 'unknown'}>`
+        : 'globalThis.Error';
       const names = new Set([name, ...verb.props.map((prop) => prop.name)]);
       const local = (candidate: string) => {
         while (names.has(candidate)) candidate += '_';
@@ -86,10 +96,10 @@ export const builder =
       const requiredRequest = hasRequestOptions && output.optionsParamRequired;
       const optionalConfig = requiredRequest ? '' : '?';
       const requestOption = hasRequestOptions
-        ? `request${optionalConfig}: Parameters<typeof ${name}>[${verb.props.length}];`
+        ? `request${optionalConfig}: Parameters<${requestType}>[${verb.props.length}];`
         : '';
       const args = verb.props.map((prop) => prop.name);
-      const typeAt = (index: number) => `Parameters<typeof ${name}>[${index}]`;
+      const typeAt = (index: number) => `Parameters<${requestType}>[${index}]`;
       // A path parameter with a schema default is required but can be omitted.
       const optional = (prop: GetterProp) =>
         prop.required && prop.default === undefined ? '' : '?';
@@ -104,13 +114,14 @@ export const builder =
         requiredRequest
           ? parameters.map((parameter) => parameter.replace('?:', ':'))
           : parameters;
+      const optionsPrefix = hookMutator ? 'use' : 'get';
       const query = verb.verb === 'get' || verb.verb === 'head';
       let wrapper: string;
 
       if (query) {
         const key = `get${title}QueryKey`;
-        const getOptions = `get${title}QueryOptions`;
-        const generic = `<TError = globalThis.Error, TInitial extends ${data} | undefined = undefined>`;
+        const getOptions = `${optionsPrefix}${title}QueryOptions`;
+        const generic = `<TError = ${error}, TInitial extends ${data} | undefined = undefined>`;
         const optionType = `DefineQueryOptions<${data}, TError, TInitial>`;
         const configType = `{ query?: Partial<Omit<${optionType}, 'query'>>; ${requestOption} }`;
         const requestArgs = [
@@ -119,6 +130,27 @@ export const builder =
             ? [`{ ...${config}?.request, signal: ${signal} }`]
             : []),
         ];
+        const queryParameters = [
+          ...withRequiredConfig(plain),
+          `${config}${optionalConfig}: ${configType}`,
+        ].join(', ');
+        const queryOptions = `{
+    key: ${key}(${args.join(', ')}),
+    ...${config}?.query,
+    query: (${hasRequestOptions ? `{ signal: ${signal} }` : ''}) => ${request}(${requestArgs.join(', ')}),
+  }`;
+        // The composable's options getter re-runs outside setup, so the hook is
+        // called once, before it.
+        const optionsFactory = hookMutator
+          ? `export function ${getOptions}() {
+  const ${request} = ${requestSource};
+  return ${generic}(${queryParameters}): ${optionType} => (${queryOptions});
+}`
+          : `export function ${getOptions}${generic}(${queryParameters}): ${optionType} {
+  const ${request} = ${requestSource};
+  return ${queryOptions};
+}`;
+        const factory = hookMutator ? local('coladaQueryOptions') : getOptions;
         wrapper = `
 export const ${key} = (${plain.join(', ')}) => [${[
           JSON.stringify(verb.verb),
@@ -126,20 +158,13 @@ export const ${key} = (${plain.join(', ')}) => [${[
           ...args.map((arg) => `${arg} ?? null`),
         ].join(', ')}] as const;
 
-export function ${getOptions}${generic}(${[...withRequiredConfig(plain), `${config}${optionalConfig}: ${configType}`].join(', ')}): ${optionType} {
-  const ${request} = ${name};
-  return {
-    key: ${key}(${args.join(', ')}),
-    ...${config}?.query,
-    query: (${hasRequestOptions ? `{ signal: ${signal} }` : ''}) => ${request}(${requestArgs.join(', ')}),
-  };
-}
+${optionsFactory}
 
 export function use${title}${generic}(${[...withRequiredConfig(reactive), `${config}${optionalConfig}: MaybeRefOrGetter<${configType}>`].join(', ')}) {
-  return useColadaQuery(() => ${getOptions}(${[
-    ...args.map((arg) => `toColadaValue(${arg})`),
-    `toColadaValue(${config})`,
-  ].join(', ')}));
+${hookMutator ? `  const ${factory} = ${getOptions}();\n` : ''}  return useColadaQuery(() => ${factory}(${[
+          ...args.map((arg) => `toColadaValue(${arg})`),
+          `toColadaValue(${config})`,
+        ].join(', ')}));
 }
 `;
       } else {
@@ -147,8 +172,7 @@ export function use${title}${generic}(${[...withRequiredConfig(reactive), `${con
         const props = verb.props.map(
           (prop, index) => `${prop.name}${optional(prop)}: ${typeAt(index)}`,
         );
-        const generic =
-          '<TError = globalThis.Error, TContext extends Record<string, unknown> = Record<string, never>>';
+        const generic = `<TError = ${error}, TContext extends Record<string, unknown> = Record<string, never>>`;
         const optionType = `UseMutationOptions<${data}, ${varsType}, TError, TContext>`;
         const configType = `{ mutation?: Omit<${optionType}, 'mutation'>; ${requestOption} }`;
         const requestArgs = [
@@ -160,8 +184,8 @@ export function use${title}${generic}(${[...withRequiredConfig(reactive), `${con
         wrapper = `
 export type ${varsType} = ${props.length ? `{ ${props.join('; ')} }` : 'void'};
 
-export function get${title}MutationOptions${generic}(${config}${optionalConfig}: ${configType}): ${optionType} {
-  const ${request} = ${name};
+export function ${optionsPrefix}${title}MutationOptions${generic}(${config}${optionalConfig}: ${configType}): ${optionType} {
+  const ${request} = ${requestSource};
   return {
     ...${config}?.mutation,
     mutation: (${props.length ? `${variables}: ${varsType}` : ''}) => ${request}(${requestArgs.join(', ')}),
@@ -169,7 +193,7 @@ export function get${title}MutationOptions${generic}(${config}${optionalConfig}:
 }
 
 export function use${title}${generic}(${config}${optionalConfig}: ${configType}) {
-  return useColadaMutation(get${title}MutationOptions(${config}));
+  return useColadaMutation(${optionsPrefix}${title}MutationOptions(${config}));
 }
 `;
       }
