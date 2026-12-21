@@ -226,7 +226,7 @@ modes. It does not generate dedicated infinite-query helpers. For Nuxt, see the
 
 ### Hook mutators
 
-With `httpClient: 'fetch'`, a mutator named `use*` that takes no arguments and
+With `httpClient: 'fetch'` and the default inline runtime, a mutator named `use*` that takes no arguments and
 returns the request function is called once in the composable's setup, so it can
 use `inject` or other composables. The options helpers then become composables
 too: `useGetPetQueryOptions()` returns the options factory, and

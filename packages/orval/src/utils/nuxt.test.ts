@@ -144,6 +144,27 @@ describe('withNuxtDefaults', () => {
     ).toEqual(mutator);
   });
 
+  it.each([
+    { runtimeValidation: true },
+    { runtimeValidation: { strategy: 'both' as const } },
+    { jsonReviver: { path: './reviver.ts', name: 'reviver' } },
+  ])('keeps the default fetch for pinia-colada with %o', (fetch) => {
+    const client = 'pinia-colada';
+    expect(resolve({ client, override: { fetch } }).mutator).toBeUndefined();
+    expect(
+      resolve({ client, override: { operations: { getPet: { fetch } } } })
+        .mutator,
+    ).toBeUndefined();
+  });
+
+  it('uses useApiFetch for pinia-colada with validation turned off', () => {
+    const { mutator: used } = resolve({
+      client: 'pinia-colada',
+      override: { fetch: { runtimeValidation: false } },
+    });
+    expect(used).toEqual(mutator);
+  });
+
   it('leaves the shared runtime and own mutators alone', () => {
     for (const override of [
       { fetch: { runtimeImplementationStyle: 'shared' as const } },

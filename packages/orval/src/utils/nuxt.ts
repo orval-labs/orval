@@ -2,6 +2,7 @@ import {
   filterByContentType,
   mergeDeep,
   type MutatorOperation,
+  normalizeRuntimeValidation,
   type OperationOptions,
   type Options,
   type OutputOptions,
@@ -43,11 +44,19 @@ const mediaTypes = (
       contentType.split(';', 1)[0].trim().toLowerCase(),
     );
 
-// The fetch generator returns the raw response for these.
-const keepsDefaultFetch = (override: Override, operation: MutatorOperation) => {
+const keepsDefaultFetch = (
+  client: OutputOptions['client'],
+  override: Override,
+  operation: MutatorOperation,
+) => {
   const options = operationOverride(override, operation);
   const success = mediaTypes(operation, options, true);
   return (
+    // Only the default fetch validates and revives responses.
+    (client === 'pinia-colada' &&
+      (normalizeRuntimeValidation(options.fetch?.runtimeValidation).enabled ||
+        !!options.fetch?.jsonReviver)) ||
+    // The fetch generator returns the raw response for these.
     options.fetch?.includeHttpResponseReturnType === true ||
     (success.length > 0 &&
       success.every((type) => type === 'text/event-stream')) ||
@@ -90,7 +99,9 @@ export const withNuxtDefaults = (
     output.override = {
       ...override,
       mutatorForOperation: (operation) =>
-        keepsDefaultFetch(override, operation) ? undefined : mutator,
+        keepsDefaultFetch(output.client, override, operation)
+          ? undefined
+          : mutator,
       fetch: { ...override.fetch, includeHttpResponseReturnType: false },
     };
   }

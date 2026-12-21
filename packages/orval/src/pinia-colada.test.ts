@@ -267,7 +267,10 @@ describe('pinia-colada generation', () => {
     },
   );
 
-  const generateWithHookMutator = async (httpClient: 'fetch' | 'axios') => {
+  const generateWithHookMutator = async (
+    httpClient: 'fetch' | 'axios',
+    runtimeImplementationStyle: 'inline' | 'shared' = 'inline',
+  ) => {
     const workspace = await mkdtemp(
       path.join(import.meta.dirname, '.orval-colada-hook-'),
     );
@@ -331,7 +334,10 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
             httpClient,
             override: {
               mutator: { path: './use-api-fetch.ts', name: 'useApiFetch' },
-              fetch: { includeHttpResponseReturnType: false },
+              fetch: {
+                includeHttpResponseReturnType: false,
+                runtimeImplementationStyle,
+              },
             },
           },
         },
@@ -368,6 +374,12 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
   it('rejects a hook mutator with axios', async () => {
     await expect(generateWithHookMutator('axios')).rejects.toThrow(
       'pinia-colada supports hook mutators only with the fetch HTTP client.',
+    );
+  });
+
+  it('rejects a hook mutator with the shared fetch runtime', async () => {
+    await expect(generateWithHookMutator('fetch', 'shared')).rejects.toThrow(
+      "pinia-colada does not support hook mutators with `runtimeImplementationStyle: 'shared'`.",
     );
   });
 });

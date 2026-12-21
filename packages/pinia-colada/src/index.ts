@@ -8,7 +8,7 @@ import {
   OutputHttpClient,
   pascal,
 } from '@orval/core';
-import fetch from '@orval/fetch';
+import fetch, { isSharedRuntimeStyle } from '@orval/fetch';
 
 const dependencies: GeneratorDependency[] = [
   {
@@ -51,6 +51,11 @@ export const builder =
       if (hookMutator && !isFetch) {
         throw new Error(
           'pinia-colada supports hook mutators only with the fetch HTTP client.',
+        );
+      }
+      if (hookMutator && isSharedRuntimeStyle(output)) {
+        throw new Error(
+          "pinia-colada does not support hook mutators with `runtimeImplementationStyle: 'shared'`.",
         );
       }
       const requestVerb = isFetch
