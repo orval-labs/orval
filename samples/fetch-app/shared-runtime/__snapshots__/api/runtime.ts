@@ -170,7 +170,8 @@ const stringifyValue = (value: unknown) =>
       ? value.join(',')
       : typeof value === 'string' ||
           typeof value === 'number' ||
-          typeof value === 'boolean'
+          typeof value === 'boolean' ||
+          typeof value === 'bigint'
         ? String(value)
         : JSON.stringify(value);
 
