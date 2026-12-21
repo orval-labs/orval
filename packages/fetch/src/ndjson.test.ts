@@ -10,6 +10,7 @@ import {
 import { toCommonJsScript } from '../../core/src/test-utils/typescript';
 import {
   getNdJsonEntryType,
+  getNdJsonMode,
   isContentTypeNdJson,
   isIterableStream,
 } from './response-helpers';
@@ -135,6 +136,25 @@ describe('toNdJsonStream', () => {
       break;
     }
     expect(cancel).toHaveBeenCalledOnce();
+  });
+});
+
+describe('getNdJsonMode', () => {
+  const ndjson = responseType();
+  const json = responseType({ contentType: 'application/json' });
+  const empty = responseType({ key: '204', value: 'void', contentType: '' });
+
+  it.each([
+    ['ndjson only', [ndjson], [], 'stream'],
+    ['ndjson and a bodyless success', [ndjson, empty], [], 'stream'],
+    ['ndjson with a JSON error', [ndjson], [json], 'stream'],
+    ['both as success', [ndjson, json], [], 'mixed'],
+    ['ndjson only as an error', [json], [ndjson], undefined],
+  ])('%s', (_name, success, errors, expected) => {
+    const { response } = createTestGeneratorVerbOptions({
+      response: { types: { success, errors } },
+    });
+    expect(getNdJsonMode(response)).toBe(expected);
   });
 });
 

@@ -111,11 +111,11 @@ describe('generateQuery — streamed queries', () => {
       );
 
       expect(implementation).toContain(
-        'experimental_streamedQuery({ streamFn: ({ signal }) => $toQueryStream(watch(',
+        'async (context) => (await experimental_streamedQuery({ streamFn: ({ signal }) => $toQueryStream(watch(',
       );
       expect(implementation).toContain('export function useWatch<');
       expect(implementation).toContain('export function useWatchSuspense<');
-      expect(implementation).toContain('StreamedQueryData<typeof watch>');
+      expect(implementation).toContain('$StreamedQueryData<typeof watch>');
       expect(implementation).not.toContain('Awaited<ReturnType<typeof watch>>');
       expect(implementation).not.toContain('useWatchInfinite');
       expect(implementation).not.toContain('prefetchWatch');
@@ -137,6 +137,10 @@ describe('generateQuery — streamed queries', () => {
 
   it.each([
     ['a POST', { verb: 'post' as const }],
+    [
+      'a POST with useQuery',
+      { verb: 'post' as const, query: { useQuery: true } },
+    ],
     ['useQuery: false', { query: { useQuery: false } }],
     ['version: 4', { query: { version: 4 as const } }],
   ])('emits no hook for %s', async (_name, overrides) => {

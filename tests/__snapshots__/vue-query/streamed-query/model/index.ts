@@ -8,3 +8,4 @@
 export * from './listLogsParams';
 export * from './logEntry';
 export * from './problem';
+export * from './streamedQueryData';

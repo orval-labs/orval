@@ -42,7 +42,7 @@ paths:
           content:
             text/event-stream:
               schema:
-                $ref: '#/components/schemas/LogEntry'
+                $ref: '#/components/schemas/StreamedQueryData'
         '204':
           description: Nothing to watch.
   /export:
@@ -71,8 +71,48 @@ paths:
                 type: array
                 items:
                   type: string
+  /report:
+    get:
+      operationId: getReport
+      tags: [logs]
+      summary: Only the error is ndjson, so the success is a regular query
+      responses:
+        '200':
+          description: The report.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+        '500':
+          description: One problem per line.
+          content:
+            application/ndjson:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /mixed:
+    get:
+      operationId: getMixed
+      tags: [logs]
+      summary: The media type of the response decides how it is read
+      responses:
+        '200':
+          description: One entry or one entry per line.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
 components:
   schemas:
+    StreamedQueryData:
+      type: object
+      description: Named like a generated helper type.
+      required: [message]
+      properties:
+        message:
+          type: string
     LogEntry:
       type: object
       required: [message]

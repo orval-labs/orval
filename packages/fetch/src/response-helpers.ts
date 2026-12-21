@@ -353,6 +353,58 @@ export const isStreamingEventStream = (
   !mutator?.inferred && isEventStreamResponse(response, context, override);
 
 /**
+ * How an operation returns ndjson, decided by its success responses alone:
+ * `stream` when all of them with a body are ndjson, so the response is returned
+ * unread; `mixed` when only some are, so the response's own media type decides;
+ * `undefined` when none is. An ndjson error of an operation that is not a
+ * `stream` is read as text, since it is not one JSON document.
+ */
+export const getNdJsonMode = ({
+  types: { success },
+}: Pick<GeneratorVerbOptions['response'], 'types'>):
+  | 'stream'
+  | 'mixed'
+  | undefined => {
+  const withBody = success.filter((entry) => !isBodylessNoContentEntry(entry));
+  if (!withBody.some(({ contentType }) => isContentTypeNdJson(contentType))) {
+    return undefined;
+  }
+  return withBody.every(({ contentType }) => isContentTypeNdJson(contentType))
+    ? 'stream'
+    : 'mixed';
+};
+
+/**
+ * Whether an ndjson entry of the response type is an unread `stream`, rather
+ * than the text of an error. A custom mutator's result is typed as a stream.
+ */
+export const isNdJsonStreamEntry = (
+  { response, mutator }: Pick<GeneratorVerbOptions, 'response' | 'mutator'>,
+  { contentType }: Pick<ResReqTypesValue, 'contentType'>,
+  isSuccess: boolean,
+): boolean =>
+  isContentTypeNdJson(contentType) &&
+  (isSuccess || !!mutator || getNdJsonMode(response) === 'stream');
+
+/** The declared type of an operation returning its body without an envelope. */
+export const getNdJsonBareType = ({
+  response,
+  mutator,
+}: Pick<GeneratorVerbOptions, 'response' | 'mutator'>): string => {
+  const entryType = getNdJsonEntryType({ response, mutator });
+  const streamType = entryType
+    ? `Response & AsyncIterable<${entryType}>`
+    : 'Response';
+  if (getNdJsonMode(response) === 'stream') return streamType;
+  const bodyTypes = new Set(
+    response.types.success
+      .filter(({ contentType }) => !isContentTypeNdJson(contentType))
+      .map(({ value }) => value || 'unknown'),
+  );
+  return [...bodyTypes, `(${streamType})`].join(' | ');
+};
+
+/**
  * The type of one line of an operation's ndjson success stream, or `undefined`
  * when the generated client returns no iterable one. A custom mutator issues
  * the request itself, so what it resolves to is not made iterable.
@@ -389,7 +441,8 @@ export const isIterableStream = (
     ));
 
 export const isContentTypeJson = (contentType: string) =>
-  contentType.toLowerCase().includes('json');
+  contentType.toLowerCase().includes('json') &&
+  !isContentTypeNdJson(contentType);
 
 export const getNoContentSuccessStatuses = (
   response: GeneratorVerbOptions['response'],

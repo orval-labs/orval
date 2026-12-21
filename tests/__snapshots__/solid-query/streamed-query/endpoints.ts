@@ -19,7 +19,12 @@ import type {
 
 import { mergeProps } from 'solid-js';
 
-import type { ListLogsParams, LogEntry, Problem } from './model';
+import type {
+  ListLogsParams,
+  LogEntry,
+  Problem,
+  StreamedQueryData,
+} from './model';
 
 interface TypedResponse<T> extends Response {
   json(): Promise<T>;
@@ -722,33 +727,33 @@ type MaybeAccessor<T> = T | (() => T);
 const resolveAccessor = <T>(value: MaybeAccessor<T>): T =>
   typeof value === 'function' ? (value as () => T)() : value;
 
-type StreamedQueryChunk<T> =
+type $StreamedQueryChunk<T> =
   T extends AsyncIterable<infer U>
     ? U
     : T extends { stream: AsyncIterable<infer U> }
       ? U
       : never;
 
-type StreamedQueryData<T extends (...args: never) => unknown> =
-  StreamedQueryChunk<Awaited<ReturnType<T>>>[];
+type $StreamedQueryData<T extends (...args: never) => unknown> =
+  $StreamedQueryChunk<Awaited<ReturnType<T>>>[];
 
 const $toQueryStream = async <T>(
   request: Promise<T>,
-): Promise<AsyncIterable<StreamedQueryChunk<T>>> => {
+): Promise<AsyncIterable<$StreamedQueryChunk<T>>> => {
   const response: unknown = await request;
   if (typeof response === 'object' && response !== null) {
     if (Symbol.asyncIterator in response) {
-      return response as AsyncIterable<StreamedQueryChunk<T>>;
+      return response as AsyncIterable<$StreamedQueryChunk<T>>;
     }
     if ('stream' in response) {
-      return response.stream as AsyncIterable<StreamedQueryChunk<T>>;
+      return response.stream as AsyncIterable<$StreamedQueryChunk<T>>;
     }
     const { status, data } = response as { status?: number; data?: unknown };
     if (status !== undefined && (status < 200 || status > 299)) {
       throw Object.assign(new globalThis.Error(), { status, info: data });
     }
   }
-  return (async function* (): AsyncGenerator<StreamedQueryChunk<T>> {})();
+  return (async function* (): AsyncGenerator<$StreamedQueryChunk<T>> {})();
 };
 
 export type listLogsResponse200 = {
@@ -813,13 +818,13 @@ export const getListLogsQueryKey = (
   const queryKey = [`/logs/${serviceId}`, ...(params ? [params] : [])] as const;
   return queryKey as DataTag<
     typeof queryKey,
-    StreamedQueryData<typeof listLogs>,
+    $StreamedQueryData<typeof listLogs>,
     globalThis.Error & { info?: Problem; status?: number }
   >;
 };
 
 export const getListLogsQueryOptions = <
-  TData = StreamedQueryData<typeof listLogs>,
+  TData = $StreamedQueryData<typeof listLogs>,
   TError = globalThis.Error & { info?: Problem; status?: number },
 >(
   serviceId: string,
@@ -827,7 +832,7 @@ export const getListLogsQueryOptions = <
   options?: {
     query?: Omit<
       Partial<
-        SolidQueryOptions<StreamedQueryData<typeof listLogs>, TError, TData>
+        SolidQueryOptions<$StreamedQueryData<typeof listLogs>, TError, TData>
       >,
       'initialData'
     >;
@@ -838,13 +843,15 @@ export const getListLogsQueryOptions = <
 
   const queryKey = getListLogsQueryKey(serviceId, params);
 
-  const queryFn: QueryFunction<StreamedQueryData<typeof listLogs>> =
-    experimental_streamedQuery({
+  const queryFn: QueryFunction<$StreamedQueryData<typeof listLogs>> = async (
+    context,
+  ) =>
+    (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(
           listLogs(serviceId, params, { signal, ...fetchOptions }),
         ),
-    });
+    })(context)) ?? [];
 
   return {
     queryKey,
@@ -855,7 +862,7 @@ export const getListLogsQueryOptions = <
 };
 
 export type ListLogsQueryResult = NonNullable<
-  StreamedQueryData<typeof listLogs>
+  $StreamedQueryData<typeof listLogs>
 >;
 export type ListLogsQueryError = globalThis.Error & {
   info?: Problem;
@@ -864,7 +871,7 @@ export type ListLogsQueryError = globalThis.Error & {
 
 /** @summary Finite ndjson stream with path and query parameters */
 export function useListLogs<
-  TData = StreamedQueryData<typeof listLogs>,
+  TData = $StreamedQueryData<typeof listLogs>,
   TError = globalThis.Error & { info?: Problem; status?: number },
 >(
   serviceId: MaybeAccessor<string>,
@@ -872,14 +879,14 @@ export function useListLogs<
   options: MaybeAccessor<{
     query: Omit<
       Partial<
-        SolidQueryOptions<StreamedQueryData<typeof listLogs>, TError, TData>
+        SolidQueryOptions<$StreamedQueryData<typeof listLogs>, TError, TData>
       >,
       'initialData'
     > &
       Pick<
         ReturnType<
           DefinedInitialDataOptions<
-            StreamedQueryData<typeof listLogs>,
+            $StreamedQueryData<typeof listLogs>,
             TError,
             TData
           >
@@ -890,11 +897,11 @@ export function useListLogs<
   }>,
   queryClient?: () => QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, StreamedQueryData<typeof listLogs>, TError>;
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof listLogs>, TError>;
 };
 /** @summary Finite ndjson stream with path and query parameters */
 export function useListLogs<
-  TData = StreamedQueryData<typeof listLogs>,
+  TData = $StreamedQueryData<typeof listLogs>,
   TError = globalThis.Error & { info?: Problem; status?: number },
 >(
   serviceId: MaybeAccessor<string>,
@@ -902,14 +909,14 @@ export function useListLogs<
   options?: MaybeAccessor<{
     query?: Omit<
       Partial<
-        SolidQueryOptions<StreamedQueryData<typeof listLogs>, TError, TData>
+        SolidQueryOptions<$StreamedQueryData<typeof listLogs>, TError, TData>
       >,
       'initialData'
     > &
       Pick<
         ReturnType<
           UndefinedInitialDataOptions<
-            StreamedQueryData<typeof listLogs>,
+            $StreamedQueryData<typeof listLogs>,
             TError,
             TData
           >
@@ -920,11 +927,11 @@ export function useListLogs<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, StreamedQueryData<typeof listLogs>, TError>;
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof listLogs>, TError>;
 };
 /** @summary Finite ndjson stream with path and query parameters */
 export function useListLogs<
-  TData = StreamedQueryData<typeof listLogs>,
+  TData = $StreamedQueryData<typeof listLogs>,
   TError = globalThis.Error & { info?: Problem; status?: number },
 >(
   serviceId: MaybeAccessor<string>,
@@ -932,7 +939,7 @@ export function useListLogs<
   options?: MaybeAccessor<{
     query?: Omit<
       Partial<
-        SolidQueryOptions<StreamedQueryData<typeof listLogs>, TError, TData>
+        SolidQueryOptions<$StreamedQueryData<typeof listLogs>, TError, TData>
       >,
       'initialData'
     >;
@@ -940,11 +947,11 @@ export function useListLogs<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, StreamedQueryData<typeof listLogs>, TError>;
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof listLogs>, TError>;
 };
 /** @summary Finite ndjson stream with path and query parameters */
 export function useListLogs<
-  TData = StreamedQueryData<typeof listLogs>,
+  TData = $StreamedQueryData<typeof listLogs>,
   TError = globalThis.Error & { info?: Problem; status?: number },
 >(
   serviceId: MaybeAccessor<string>,
@@ -952,7 +959,7 @@ export function useListLogs<
   options?: MaybeAccessor<{
     query?: Omit<
       Partial<
-        SolidQueryOptions<StreamedQueryData<typeof listLogs>, TError, TData>
+        SolidQueryOptions<$StreamedQueryData<typeof listLogs>, TError, TData>
       >,
       'initialData'
     >;
@@ -960,7 +967,7 @@ export function useListLogs<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, StreamedQueryData<typeof listLogs>, TError>;
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof listLogs>, TError>;
 } {
   const queryOptions = () =>
     getListLogsQueryOptions(
@@ -979,7 +986,7 @@ export function useListLogs<
 }
 
 export type watchEventsResponse200 = {
-  stream: AsyncIterable<LogEntry>;
+  stream: AsyncIterable<StreamedQueryData>;
   status: 200;
 };
 
@@ -1091,7 +1098,7 @@ export const watchEvents = async (
       headers: res.headers,
     } as watchEventsResponse;
   }
-  const _sseStream = createEventStream<LogEntry>(
+  const _sseStream = createEventStream<StreamedQueryData>(
     res,
     fetch,
     _sseUrl,
@@ -1111,18 +1118,18 @@ export const getWatchEventsQueryKey = () => {
   const queryKey = [`/events`] as const;
   return queryKey as DataTag<
     typeof queryKey,
-    StreamedQueryData<typeof watchEvents>,
+    $StreamedQueryData<typeof watchEvents>,
     globalThis.Error & { info?: unknown; status?: number }
   >;
 };
 
 export const getWatchEventsQueryOptions = <
-  TData = StreamedQueryData<typeof watchEvents>,
+  TData = $StreamedQueryData<typeof watchEvents>,
   TError = globalThis.Error & { info?: unknown; status?: number },
 >(options?: {
   query?: Omit<
     Partial<
-      SolidQueryOptions<StreamedQueryData<typeof watchEvents>, TError, TData>
+      SolidQueryOptions<$StreamedQueryData<typeof watchEvents>, TError, TData>
     >,
     'initialData'
   >;
@@ -1132,17 +1139,19 @@ export const getWatchEventsQueryOptions = <
 
   const queryKey = getWatchEventsQueryKey();
 
-  const queryFn: QueryFunction<StreamedQueryData<typeof watchEvents>> =
-    experimental_streamedQuery({
+  const queryFn: QueryFunction<$StreamedQueryData<typeof watchEvents>> = async (
+    context,
+  ) =>
+    (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(watchEvents({ signal, ...fetchOptions })),
-    });
+    })(context)) ?? [];
 
   return { queryKey, queryFn, ...queryOptions };
 };
 
 export type WatchEventsQueryResult = NonNullable<
-  StreamedQueryData<typeof watchEvents>
+  $StreamedQueryData<typeof watchEvents>
 >;
 export type WatchEventsQueryError = globalThis.Error & {
   info?: unknown;
@@ -1151,20 +1160,20 @@ export type WatchEventsQueryError = globalThis.Error & {
 
 /** @summary Server-sent events */
 export function useWatchEvents<
-  TData = StreamedQueryData<typeof watchEvents>,
+  TData = $StreamedQueryData<typeof watchEvents>,
   TError = globalThis.Error & { info?: unknown; status?: number },
 >(
   options: MaybeAccessor<{
     query: Omit<
       Partial<
-        SolidQueryOptions<StreamedQueryData<typeof watchEvents>, TError, TData>
+        SolidQueryOptions<$StreamedQueryData<typeof watchEvents>, TError, TData>
       >,
       'initialData'
     > &
       Pick<
         ReturnType<
           DefinedInitialDataOptions<
-            StreamedQueryData<typeof watchEvents>,
+            $StreamedQueryData<typeof watchEvents>,
             TError,
             TData
           >
@@ -1175,24 +1184,24 @@ export function useWatchEvents<
   }>,
   queryClient?: () => QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, StreamedQueryData<typeof watchEvents>, TError>;
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof watchEvents>, TError>;
 };
 /** @summary Server-sent events */
 export function useWatchEvents<
-  TData = StreamedQueryData<typeof watchEvents>,
+  TData = $StreamedQueryData<typeof watchEvents>,
   TError = globalThis.Error & { info?: unknown; status?: number },
 >(
   options?: MaybeAccessor<{
     query?: Omit<
       Partial<
-        SolidQueryOptions<StreamedQueryData<typeof watchEvents>, TError, TData>
+        SolidQueryOptions<$StreamedQueryData<typeof watchEvents>, TError, TData>
       >,
       'initialData'
     > &
       Pick<
         ReturnType<
           UndefinedInitialDataOptions<
-            StreamedQueryData<typeof watchEvents>,
+            $StreamedQueryData<typeof watchEvents>,
             TError,
             TData
           >
@@ -1203,17 +1212,17 @@ export function useWatchEvents<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, StreamedQueryData<typeof watchEvents>, TError>;
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof watchEvents>, TError>;
 };
 /** @summary Server-sent events */
 export function useWatchEvents<
-  TData = StreamedQueryData<typeof watchEvents>,
+  TData = $StreamedQueryData<typeof watchEvents>,
   TError = globalThis.Error & { info?: unknown; status?: number },
 >(
   options?: MaybeAccessor<{
     query?: Omit<
       Partial<
-        SolidQueryOptions<StreamedQueryData<typeof watchEvents>, TError, TData>
+        SolidQueryOptions<$StreamedQueryData<typeof watchEvents>, TError, TData>
       >,
       'initialData'
     >;
@@ -1221,17 +1230,17 @@ export function useWatchEvents<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, StreamedQueryData<typeof watchEvents>, TError>;
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof watchEvents>, TError>;
 };
 /** @summary Server-sent events */
 export function useWatchEvents<
-  TData = StreamedQueryData<typeof watchEvents>,
+  TData = $StreamedQueryData<typeof watchEvents>,
   TError = globalThis.Error & { info?: unknown; status?: number },
 >(
   options?: MaybeAccessor<{
     query?: Omit<
       Partial<
-        SolidQueryOptions<StreamedQueryData<typeof watchEvents>, TError, TData>
+        SolidQueryOptions<$StreamedQueryData<typeof watchEvents>, TError, TData>
       >,
       'initialData'
     >;
@@ -1239,7 +1248,7 @@ export function useWatchEvents<
   }>,
   queryClient?: () => QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, StreamedQueryData<typeof watchEvents>, TError>;
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof watchEvents>, TError>;
 } {
   const queryOptions = () =>
     getWatchEventsQueryOptions(resolveAccessor(options));
@@ -1477,3 +1486,251 @@ export function useListServices<
     },
   }) as any;
 }
+
+export type getReportResponse200 = {
+  data: LogEntry;
+  status: 200;
+};
+
+export type getReportResponse500 = {
+  data: string;
+  status: 500;
+};
+
+export type getReportResponseSuccess = getReportResponse200 & {
+  headers: Headers;
+};
+export type getReportResponseError = getReportResponse500 & {
+  headers: Headers;
+};
+
+export type getReportResponse =
+  | getReportResponseSuccess
+  | getReportResponseError;
+
+export const getGetReportUrl = () => {
+  return `/report`;
+};
+
+/**
+ * @summary Only the error is ndjson, so the success is a regular query
+ */
+export const getReport = async (
+  options?: RequestInit,
+): Promise<getReportResponse> => {
+  const res = await fetch(getGetReportUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getReportResponse['data'] = body
+    ? contentType.includes('json') && !/nd-?json/.test(contentType)
+      ? JSON.parse(body)
+      : body
+    : body !== null &&
+        contentType &&
+        !(contentType.includes('json') && !/nd-?json/.test(contentType))
+      ? body
+      : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as getReportResponse;
+};
+
+export const getGetReportQueryKey = () => {
+  const queryKey = [`/report`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getReport>>,
+    Problem
+  >;
+};
+
+export const getGetReportQueryOptions = <
+  TData = Awaited<ReturnType<typeof getReport>>,
+  TError = Problem,
+>(options?: {
+  query?: Omit<
+    Partial<
+      SolidQueryOptions<Awaited<ReturnType<typeof getReport>>, TError, TData>
+    >,
+    'initialData'
+  >;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = getGetReportQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getReport>>> = ({
+    signal,
+  }) => getReport({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions };
+};
+
+export type GetReportQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getReport>>
+>;
+export type GetReportQueryError = Problem;
+
+/** @summary Only the error is ndjson, so the success is a regular query */
+export function useGetReport<
+  TData = Awaited<ReturnType<typeof getReport>>,
+  TError = Problem,
+>(
+  options: MaybeAccessor<{
+    query: Omit<
+      Partial<
+        SolidQueryOptions<Awaited<ReturnType<typeof getReport>>, TError, TData>
+      >,
+      'initialData'
+    > &
+      Pick<
+        ReturnType<
+          DefinedInitialDataOptions<
+            Awaited<ReturnType<typeof getReport>>,
+            TError,
+            TData
+          >
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  }>,
+  queryClient?: () => QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReport>>, TError>;
+};
+/** @summary Only the error is ndjson, so the success is a regular query */
+export function useGetReport<
+  TData = Awaited<ReturnType<typeof getReport>>,
+  TError = Problem,
+>(
+  options?: MaybeAccessor<{
+    query?: Omit<
+      Partial<
+        SolidQueryOptions<Awaited<ReturnType<typeof getReport>>, TError, TData>
+      >,
+      'initialData'
+    > &
+      Pick<
+        ReturnType<
+          UndefinedInitialDataOptions<
+            Awaited<ReturnType<typeof getReport>>,
+            TError,
+            TData
+          >
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  }>,
+  queryClient?: () => QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReport>>, TError>;
+};
+/** @summary Only the error is ndjson, so the success is a regular query */
+export function useGetReport<
+  TData = Awaited<ReturnType<typeof getReport>>,
+  TError = Problem,
+>(
+  options?: MaybeAccessor<{
+    query?: Omit<
+      Partial<
+        SolidQueryOptions<Awaited<ReturnType<typeof getReport>>, TError, TData>
+      >,
+      'initialData'
+    >;
+    fetch?: RequestInit;
+  }>,
+  queryClient?: () => QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReport>>, TError>;
+};
+/** @summary Only the error is ndjson, so the success is a regular query */
+export function useGetReport<
+  TData = Awaited<ReturnType<typeof getReport>>,
+  TError = Problem,
+>(
+  options?: MaybeAccessor<{
+    query?: Omit<
+      Partial<
+        SolidQueryOptions<Awaited<ReturnType<typeof getReport>>, TError, TData>
+      >,
+      'initialData'
+    >;
+    fetch?: RequestInit;
+  }>,
+  queryClient?: () => QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReport>>, TError>;
+} {
+  const queryOptions = () => getGetReportQueryOptions(resolveAccessor(options));
+
+  const query = useQuery(queryOptions, queryClient);
+
+  return mergeProps(query, {
+    get queryKey() {
+      return queryOptions().queryKey;
+    },
+  }) as any;
+}
+
+export type getMixedResponse200ApplicationJson = {
+  data: Problem;
+  status: 200;
+};
+
+export type getMixedResponse200ApplicationXNdjson = {
+  stream: TypedResponse<LogEntry> & AsyncIterable<LogEntry>;
+  status: 200;
+};
+
+export type getMixedResponseSuccess = (
+  | getMixedResponse200ApplicationJson
+  | getMixedResponse200ApplicationXNdjson
+) & {
+  headers: Headers;
+};
+export type getMixedResponse = getMixedResponseSuccess;
+
+export const getGetMixedUrl = () => {
+  return `/mixed`;
+};
+
+/**
+ * @summary The media type of the response decides how it is read
+ */
+export const getMixed = async (
+  options?: RequestInit,
+): Promise<getMixedResponse> => {
+  const res = await fetch(getGetMixedUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  if (res.ok && /nd-?json/i.test(res.headers.get('content-type') ?? '')) {
+    return {
+      status: res.status,
+      stream: toNdJsonStream<LogEntry>(res),
+      headers: res.headers,
+    } as getMixedResponse;
+  }
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: Extract<getMixedResponse, { data: unknown }>['data'] = body
+    ? contentType.includes('json')
+      ? JSON.parse(body)
+      : body
+    : body !== null && contentType && !contentType.includes('json')
+      ? body
+      : {};
+  return { data, status: res.status, headers: res.headers } as getMixedResponse;
+};

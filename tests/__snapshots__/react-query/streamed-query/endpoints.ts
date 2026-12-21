@@ -17,7 +17,12 @@ import type {
   UseQueryResult,
 } from '@tanstack/react-query';
 
-import type { ListLogsParams, LogEntry, Problem } from './model';
+import type {
+  ListLogsParams,
+  LogEntry,
+  Problem,
+  StreamedQueryData,
+} from './model';
 
 interface TypedResponse<T> extends Response {
   json(): Promise<T>;
@@ -789,7 +794,7 @@ export const listLogs = async (
 };
 
 export type watchEventsResponse200 = {
-  stream: AsyncIterable<LogEntry>;
+  stream: AsyncIterable<StreamedQueryData>;
   status: 200;
 };
 
@@ -901,7 +906,7 @@ export const watchEvents = async (
       headers: res.headers,
     } as watchEventsResponse;
   }
-  const _sseStream = createEventStream<LogEntry>(
+  const _sseStream = createEventStream<StreamedQueryData>(
     res,
     fetch,
     _sseUrl,
@@ -1120,3 +1125,239 @@ export function useListServices<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export type getReportResponse200 = {
+  data: LogEntry;
+  status: 200;
+};
+
+export type getReportResponse500 = {
+  data: string;
+  status: 500;
+};
+
+export type getReportResponseSuccess = getReportResponse200 & {
+  headers: Headers;
+};
+export type getReportResponseError = getReportResponse500 & {
+  headers: Headers;
+};
+
+export type getReportResponse =
+  | getReportResponseSuccess
+  | getReportResponseError;
+
+export const getGetReportUrl = () => {
+  return `/report`;
+};
+
+/**
+ * @summary Only the error is ndjson, so the success is a regular query
+ */
+export const getReport = async (
+  options?: RequestInit,
+): Promise<getReportResponse> => {
+  const res = await fetch(getGetReportUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getReportResponse['data'] = body
+    ? contentType.includes('json') && !/nd-?json/.test(contentType)
+      ? JSON.parse(body)
+      : body
+    : body !== null &&
+        contentType &&
+        !(contentType.includes('json') && !/nd-?json/.test(contentType))
+      ? body
+      : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as getReportResponse;
+};
+
+export const getGetReportQueryKey = () => {
+  const queryKey = [`/report`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getReport>>,
+    Problem
+  >;
+};
+
+export const getGetReportQueryOptions = <
+  TData = Awaited<ReturnType<typeof getReport>>,
+  TError = Problem,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof getReport>>, TError, TData>
+  >;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetReportQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getReport>>> = ({
+    signal,
+  }) => getReport({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getReport>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReport>>, TError>;
+  };
+};
+
+export type GetReportQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getReport>>
+>;
+export type GetReportQueryError = Problem;
+
+/** @summary Only the error is ndjson, so the success is a regular query */
+export function useGetReport<
+  TData = Awaited<ReturnType<typeof getReport>>,
+  TError = Problem,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getReport>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getReport>>,
+          TError,
+          Awaited<ReturnType<typeof getReport>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReport>>, TError>;
+};
+/** @summary Only the error is ndjson, so the success is a regular query */
+export function useGetReport<
+  TData = Awaited<ReturnType<typeof getReport>>,
+  TError = Problem,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getReport>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getReport>>,
+          TError,
+          Awaited<ReturnType<typeof getReport>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReport>>, TError>;
+};
+/** @summary Only the error is ndjson, so the success is a regular query */
+export function useGetReport<
+  TData = Awaited<ReturnType<typeof getReport>>,
+  TError = Problem,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getReport>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReport>>, TError>;
+};
+/** @summary Only the error is ndjson, so the success is a regular query */
+export function useGetReport<
+  TData = Awaited<ReturnType<typeof getReport>>,
+  TError = Problem,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getReport>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReport>>, TError>;
+} {
+  const queryOptions = getGetReportQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReport>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export type getMixedResponse200ApplicationJson = {
+  data: Problem;
+  status: 200;
+};
+
+export type getMixedResponse200ApplicationXNdjson = {
+  stream: TypedResponse<LogEntry> & AsyncIterable<LogEntry>;
+  status: 200;
+};
+
+export type getMixedResponseSuccess = (
+  | getMixedResponse200ApplicationJson
+  | getMixedResponse200ApplicationXNdjson
+) & {
+  headers: Headers;
+};
+export type getMixedResponse = getMixedResponseSuccess;
+
+export const getGetMixedUrl = () => {
+  return `/mixed`;
+};
+
+/**
+ * @summary The media type of the response decides how it is read
+ */
+export const getMixed = async (
+  options?: RequestInit,
+): Promise<getMixedResponse> => {
+  const res = await fetch(getGetMixedUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  if (res.ok && /nd-?json/i.test(res.headers.get('content-type') ?? '')) {
+    return {
+      status: res.status,
+      stream: toNdJsonStream<LogEntry>(res),
+      headers: res.headers,
+    } as getMixedResponse;
+  }
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: Extract<getMixedResponse, { data: unknown }>['data'] = body
+    ? contentType.includes('json')
+      ? JSON.parse(body)
+      : body
+    : body !== null && contentType && !contentType.includes('json')
+      ? body
+      : {};
+  return { data, status: res.status, headers: res.headers } as getMixedResponse;
+};

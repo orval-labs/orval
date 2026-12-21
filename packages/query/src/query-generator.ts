@@ -1290,7 +1290,9 @@ ${hookOptions}
           : ''
     }> = ${
       isStreamedQuery
-        ? `experimental_streamedQuery({ streamFn: (${queryFnArguments}) => ${STREAMED_QUERY_HELPER_NAME}(${requestCall}) })`
+        ? // In 5.86.0, a stream without entries resolves to `undefined`, which
+          // TanStack Query rejects.
+          `async (context) => (await experimental_streamedQuery({ streamFn: (${queryFnArguments}) => ${STREAMED_QUERY_HELPER_NAME}(${requestCall}) })(context)) ?? []`
         : `(${queryFnArguments}) => ${requestCall}`
     };
 

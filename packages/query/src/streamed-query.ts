@@ -5,6 +5,7 @@ import {
   type OutputClientFunc,
   OutputHttpClient,
   STREAMED_QUERY_HELPER_NAME,
+  Verbs,
 } from '@orval/core';
 import {
   isIterableStream,
@@ -14,10 +15,11 @@ import {
 
 import { isQueryV5WithStreamedQuery } from './dependencies';
 
-const STREAMED_QUERY_DATA_TYPE_NAME = 'StreamedQueryData';
+// `$` cannot appear in a schema's type name, so neither type can clash with one.
+const STREAMED_QUERY_DATA_TYPE_NAME = '$StreamedQueryData';
 
 /**
- * Whether an operation's queries are built on TanStack Query's
+ * Whether a `GET` operation's queries are built on TanStack Query's
  * `experimental_streamedQuery`: the installed version ships it, and the
  * generated request function resolves to an `AsyncIterable`. That is only the
  * fetch client's: axios and Angular's `HttpClient` buffer the body. A hook
@@ -31,6 +33,7 @@ export const isStreamedQueryOperation = (
   const { output } = context;
   const { version } = verbOptions.override.query;
   if (
+    verbOptions.verb !== Verbs.GET ||
     (output.httpClient !== OutputHttpClient.FETCH &&
       !isSharedRuntimeStyle(output)) ||
     (version !== undefined && version < 5) ||
@@ -50,7 +53,7 @@ export const withStreamedQueryDataType = (
 ): string =>
   implementation.replaceAll(
     `Awaited<ReturnType<typeof ${operationName}>>`,
-    `${STREAMED_QUERY_DATA_TYPE_NAME}<typeof ${operationName}>`,
+    () => `${STREAMED_QUERY_DATA_TYPE_NAME}<typeof ${operationName}>`,
   );
 
 /**
@@ -60,27 +63,27 @@ export const withStreamedQueryDataType = (
  * stream is an error response, which has to fail the query, or a bodyless
  * success, which is an empty stream.
  */
-export const STREAMED_QUERY_HELPER = `type StreamedQueryChunk<T> = T extends AsyncIterable<infer U>
+export const STREAMED_QUERY_HELPER = `type $StreamedQueryChunk<T> = T extends AsyncIterable<infer U>
   ? U
   : T extends { stream: AsyncIterable<infer U> }
     ? U
     : never;
 
-type ${STREAMED_QUERY_DATA_TYPE_NAME}<T extends (...args: never) => unknown> = StreamedQueryChunk<Awaited<ReturnType<T>>>[];
+type ${STREAMED_QUERY_DATA_TYPE_NAME}<T extends (...args: never) => unknown> = $StreamedQueryChunk<Awaited<ReturnType<T>>>[];
 
-const ${STREAMED_QUERY_HELPER_NAME} = async <T,>(request: Promise<T>): Promise<AsyncIterable<StreamedQueryChunk<T>>> => {
+const ${STREAMED_QUERY_HELPER_NAME} = async <T,>(request: Promise<T>): Promise<AsyncIterable<$StreamedQueryChunk<T>>> => {
   const response: unknown = await request;
   if (typeof response === 'object' && response !== null) {
     if (Symbol.asyncIterator in response) {
-      return response as AsyncIterable<StreamedQueryChunk<T>>;
+      return response as AsyncIterable<$StreamedQueryChunk<T>>;
     }
     if ('stream' in response) {
-      return response.stream as AsyncIterable<StreamedQueryChunk<T>>;
+      return response.stream as AsyncIterable<$StreamedQueryChunk<T>>;
     }
     const { status, data } = response as { status?: number; data?: unknown };
     if (status !== undefined && (status < 200 || status > 299)) {
       throw Object.assign(new globalThis.Error(), { status, info: data });
     }
   }
-  return (async function* (): AsyncGenerator<StreamedQueryChunk<T>> {})();
+  return (async function* (): AsyncGenerator<$StreamedQueryChunk<T>> {})();
 };`;

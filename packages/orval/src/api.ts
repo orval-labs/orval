@@ -250,6 +250,13 @@ export async function getApiBuilder({
       ),
     });
     // With a `queryKey` mutator, key functions are only emitted when exported.
+    // An SSE stream may never end. Its refetch would keep the mutation that
+    // invalidates it pending, so it is not offered as a target.
+    const isEventStream =
+      hasStreamingSuccessResponse(response, override.contentType) &&
+      response.contentTypes.some((contentType) =>
+        contentType.toLowerCase().startsWith('text/event-stream'),
+      );
     const hasKeyFns =
       !override.query.queryKey || !!override.query.shouldExportKeys;
     const kind: MutationInvalidatesOperationKind = isMutation
@@ -257,7 +264,9 @@ export async function getApiBuilder({
       : isQuery
         ? {
             plainKey:
-              hasKeyFns && (effectiveUseQuery || effectiveUseSuspenseQuery),
+              hasKeyFns &&
+              !isEventStream &&
+              (effectiveUseQuery || effectiveUseSuspenseQuery),
             infiniteKey:
               hasKeyFns &&
               (effectiveUseInfinite || effectiveUseSuspenseInfiniteQuery),
@@ -319,9 +328,9 @@ export async function getApiBuilder({
     }),
     output,
   });
-  // A streaming operation without a streamed query emits no hook and so no
-  // query key function, and none has an infinite one, so a local target naming
-  // it would call a function that does not exist. A target with a `file` points
+  // Only an ndjson operation with a streamed query can be a local target. The
+  // other streaming operations have no query key function, or are SSE streams
+  // (see `kindOf`), and none has an infinite key. A target with a `file` points
   // at another output's key and is kept.
   const streamingTargetNames = new Set(
     allVerbOptions
@@ -359,7 +368,7 @@ export async function getApiBuilder({
           warnedStreamingTargets.add(query);
           logger.warn(
             `mutationInvalidates target '${query}' is a streaming operation, ` +
-              'which has no query hook or query key to invalidate. Skipping it.',
+              'which cannot be invalidated after a mutation. Skipping it.',
           );
         }
         return false;

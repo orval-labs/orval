@@ -271,7 +271,7 @@ describe('function-valued mutationInvalidates', () => {
     ]);
   });
 
-  it('keeps a target that names a streamed query', async () => {
+  it('keeps an ndjson streamed query as a target, but not an SSE one', async () => {
     await writeFile(
       path.join(workspace, 'package.json'),
       JSON.stringify({ dependencies: { '@tanstack/react-query': '5.90.0' } }),
@@ -280,7 +280,11 @@ describe('function-valued mutationInvalidates', () => {
       [
         {
           onMutations: ['createThing'],
-          invalidates: ['streamThings', { query: 'streamThingsInfinite' }],
+          invalidates: [
+            'streamThings',
+            { query: 'streamThingsInfinite' },
+            'watchThings',
+          ],
         },
       ],
       {
@@ -288,6 +292,20 @@ describe('function-valued mutationInvalidates', () => {
           ...spec,
           paths: {
             ...spec.paths,
+            '/things/watch': {
+              get: {
+                operationId: 'watchThings',
+                tags: ['things'],
+                responses: {
+                  200: {
+                    description: 'events',
+                    content: {
+                      'text/event-stream': { schema: { type: 'object' } },
+                    },
+                  },
+                },
+              },
+            },
             '/things/events': {
               get: {
                 operationId: 'streamThings',
@@ -309,10 +327,13 @@ describe('function-valued mutationInvalidates', () => {
 
     expect(things).toContain('getStreamThingsQueryKey()');
     expect(things).not.toContain('getStreamThingsInfiniteQueryKey');
+    expect(things).toContain('export function useWatchThings<');
+    expect(things.match(/getWatchThingsQueryKey\(/g)).toHaveLength(1);
     expect(warnings).toStrictEqual([
       expect.stringContaining(
         "target 'streamThingsInfinite' is a streaming operation",
       ),
+      expect.stringContaining("target 'watchThings' is a streaming operation"),
     ]);
   });
 

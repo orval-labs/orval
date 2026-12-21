@@ -65,6 +65,7 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
   isNoContentStatus?: (status: number) => boolean;
   isJsonResponse?: (res: Response) => boolean;
   isBodylessTextResponse?: (status: number) => boolean;
+  streamsNdJson?: boolean;
   encodeBody?: (body: never) => NonNullable<RequestInit['body']>;
   reviver?: (key: string, value: unknown) => unknown;
   deserializeResponseDates?: (data: unknown, status: number) => unknown;
@@ -1020,7 +1021,7 @@ const decodeResponseBody = async (
   if (responseType === 'auto' || responseType === 'void' || validateResponse) {
     const empty = responseType === 'void' ? undefined : {};
     const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-    if (!contentType.includes('json')) {
+    if (!contentType.includes('json') || /nd-?json/.test(contentType)) {
       if (body) return body;
       // An empty body declared as non-JSON (e.g. text/plain) is a string.
       return (body !== null || isBodylessTextResponse?.(res.status)) &&
@@ -1201,7 +1202,12 @@ export const execute = async <R>(
   }
 
   const headers = getResponseHeaders(res, args);
-  if (args.responseType === 'stream') {
+  if (
+    args.responseType === 'stream' ||
+    (args.streamsNdJson &&
+      res.ok &&
+      /nd-?json/i.test(res.headers.get('content-type') ?? ''))
+  ) {
     const stream = toNdJsonStream(res, args.reviver);
     return (
       args.returnData ? stream : { status: res.status, stream, headers }

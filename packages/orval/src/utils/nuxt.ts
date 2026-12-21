@@ -52,9 +52,14 @@ const mediaTypes = (
   { responses }: MutatorOperation,
   { contentType }: Override,
   successOnly: boolean,
-) =>
-  Object.entries(responses)
-    .filter(([status]) => !successOnly || status.startsWith('2'))
+) => {
+  const statuses = Object.keys(responses);
+  // `default` is the success response when no `2xx` one is declared.
+  const hasSuccess = statuses.some((status) => status.startsWith('2'));
+  const isSuccess = (status: string) =>
+    hasSuccess ? status.startsWith('2') : status === 'default';
+  return Object.entries(responses)
+    .filter(([status]) => !successOnly || isSuccess(status))
     .flatMap(([, response]) =>
       filterByContentType(
         Object.keys(response?.content ?? {}).map((type) => ({
@@ -66,6 +71,7 @@ const mediaTypes = (
     .map(({ contentType }) =>
       contentType.split(';', 1)[0].trim().toLowerCase(),
     );
+};
 
 const keepsDefaultFetch = (
   client: OutputOptions['client'],
@@ -84,7 +90,7 @@ const keepsDefaultFetch = (
     options.fetch?.includeHttpResponseReturnType === true ||
     (success.length > 0 &&
       success.every((type) => type === 'text/event-stream')) ||
-    mediaTypes(operation, options, false).some(
+    success.some(
       (type) =>
         type === 'application/x-ndjson' ||
         type === 'application/ndjson' ||

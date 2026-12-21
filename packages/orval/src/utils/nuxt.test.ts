@@ -124,6 +124,31 @@ describe('withNuxtDefaults', () => {
     expect(used).toBeUndefined();
   });
 
+  it('ignores ndjson on error responses', () => {
+    const { mutator: used } = resolve(
+      { client: 'vue-query' },
+      {
+        responses: {
+          200: { description: '', content: { 'application/json': {} } },
+          500: { description: '', content: { 'application/ndjson': {} } },
+        },
+      },
+    );
+    expect(used).toEqual(mutator);
+  });
+
+  it('keeps the default fetch for an ndjson default response', () => {
+    const { mutator: used } = resolve(
+      { client: 'vue-query' },
+      {
+        responses: {
+          default: { description: '', content: { 'application/ndjson': {} } },
+        },
+      },
+    );
+    expect(used).toBeUndefined();
+  });
+
   it('honors operation and tag includeHttpResponseReturnType', () => {
     const full = { fetch: { includeHttpResponseReturnType: true } };
     expect(
