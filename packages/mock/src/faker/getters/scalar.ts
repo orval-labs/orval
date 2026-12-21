@@ -551,14 +551,83 @@ export function getMockScalar({
         );
         const minItems = safeNumericConstraint(item.minItems, 'minItems') ?? 0;
         const restLength = minItems - prefixItems.length;
-        // Keep each rest item in the tuple literal so TypeScript contextually
-        // types literal properties (such as a const discriminator).
-        const restValues =
-          restLength > 0 && item.items && typeof item.items === 'object'
-            ? `, ${resolveTupleItem(item.items as MockSchema, '[]', prefixItems.length)}`.repeat(
+        if (restLength > 0 && item.items === true && item.uniqueItems) {
+          // The generated rest numbers must also differ from the evaluated
+          // prefix. The prefix stays inside the returned tuple literal so it
+          // keeps its contextual type. The helper's locals take names that
+          // no prefix expression mentions, so they cannot shadow a binding
+          // those expressions use. The helper references no globals such as
+          // `Array`, `Set` or `globalThis`, which an imported schema could
+          // shadow.
+          // Decode Unicode escapes so raw override code that spells an
+          // identifier as `\u0073eenTupleItems` still counts as a use.
+          const prefixSource = tupleValues
+            .join('\n')
+            .replaceAll(
+              /\\u\{([\da-f]+)\}|\\u([\da-f]{4})/gi,
+              (escape, braced?: string, fixed?: string) => {
+                const codePoint = Number.parseInt(braced ?? fixed ?? '', 16);
+                return codePoint <= 0x10_ff_ff
+                  ? String.fromCodePoint(codePoint)
+                  : escape;
+              },
+            );
+          const unusedName = (base: string) => {
+            let name = base;
+            for (
+              let suffix = 1;
+              new RegExp(String.raw`\b${name}\b`).test(prefixSource);
+              suffix++
+            ) {
+              name = `${base}${suffix}`;
+            }
+            return name;
+          };
+          const seen = unusedName('seenTupleItems');
+          const remember = unusedName('rememberTupleItem');
+          const next = unusedName('nextTupleItem');
+          const take = unusedName('takeTupleItem');
+          const prefix = tupleValues
+            .map((value) => `${remember}(${value})`)
+            .join(', ');
+          const rest = `, ${take}()`.repeat(restLength);
+          return {
+            value: `(() => {
+              const ${seen}: unknown[] = [];
+              const ${remember} = <T,>(value: T): T => {
+                ${seen}.push(value);
+                return value;
+              };
+              let ${next} = 0;
+              const ${take} = (): number => {
+                while (${seen}.includes(${next})) ${next}++;
+                return ${next}++;
+              };
+              return [${prefix}${rest}];
+            })()`,
+            imports: tupleImports,
+            name: item.name,
+          };
+        }
+
+        let restValues = '';
+        if (restLength > 0) {
+          if (item.items === true) {
+            // Emit literal indices rather than `Array.from`, which an imported
+            // schema named `Array` could shadow.
+            restValues = Array.from(
+              { length: restLength },
+              (_, index) => `, ${index}`,
+            ).join('');
+          } else if (item.items && typeof item.items === 'object') {
+            // Keep each typed rest item in the tuple literal so TypeScript
+            // contextually types literal properties such as discriminators.
+            restValues =
+              `, ${resolveTupleItem(item.items as MockSchema, '[]', prefixItems.length)}`.repeat(
                 restLength,
-              )
-            : '';
+              );
+          }
+        }
         return {
           value: `[${tupleValues.join(', ')}${restValues}]`,
           imports: tupleImports,
