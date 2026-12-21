@@ -648,9 +648,7 @@ describe('getMockScalar (tuple minimum length)', () => {
       context: scalarContext(),
     });
 
-    expect(result.value).toBe(
-      '["header", ...Array.from({ length: 2 }, (_, i) => i)]',
-    );
+    expect(result.value).toBe('["header", 0, 1]');
   });
 
   it('keeps unconstrained rest items distinct from numeric prefix items', () => {
@@ -678,10 +676,52 @@ describe('getMockScalar (tuple minimum length)', () => {
 
     expect(value).toEqual([0, 2, 1, 3]);
 
+    // Globals an imported schema could shadow must not change the result.
     const shadowed: unknown = runInNewContext(
-      toScript(`const Set = {}; (${result.value})`),
+      toScript(
+        `const Set = {}; const Array = {}; const globalThis = () => 0; (${result.value})`,
+      ),
     );
     expect(shadowed).toEqual([0, 2, 1, 3]);
+  });
+
+  it('keeps tuple helper locals from shadowing names in prefix expressions', () => {
+    const helperNames = [
+      'seenTupleItems',
+      'rememberTupleItem',
+      'nextTupleItem',
+      'takeTupleItem',
+    ];
+    const result = getScalar({
+      item: {
+        type: 'array',
+        name: 'tuple',
+        prefixItems: helperNames.map((name) => ({
+          type: 'string',
+          const: name,
+        })),
+        items: true,
+        minItems: 6,
+        uniqueItems: true,
+      },
+      imports: [],
+      operationId: 'test',
+      tags: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+      context: scalarContext(),
+    });
+
+    for (const name of helperNames) {
+      expect(result.value).not.toMatch(
+        new RegExp(String.raw`(const|let) ${name}\b`),
+      );
+      expect(result.value).toMatch(
+        new RegExp(String.raw`(const|let) ${name}1\b`),
+      );
+    }
+    const value: unknown = runInNewContext(toScript(`(${result.value})`));
+    expect(value).toEqual([...helperNames, 0, 1]);
   });
 
   it('types inline enum rest values after the tuple prefix', () => {
