@@ -889,7 +889,7 @@ manifest 不会从 workspace 的 `index.ts` 重新导出。
 **类型：** `{ schemas?: Boolean; debugOutputPath?: String }`
 **默认值：** `undefined`
 
-通过 Orval 的 TypeScript 7.1 content mapper 提供输出，而不是将其写入文件。
+通过 Orval 的 TypeScript 7.1 content mapper 提供输出，而不是将其写入文件。content mapper 的配置方法请参阅 [TypeScript Content Mapper](/docs/guides/content-mapper) 指南。
 
 设为 `schemas: true` 时，不会写入模型类型文件。所有生成的文件（客户端、mock、operation manifest 和 workspace 的 `index.ts`）都使用 `import type` 从输入的 spec 导入模型，由 content mapper 将 spec 作为模块提供。由于 `import type` 在运行时会被移除，因此无需配置打包工具。
 

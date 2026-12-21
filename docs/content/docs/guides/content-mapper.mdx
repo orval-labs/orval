@@ -1,0 +1,114 @@
+---
+title: TypeScript Content Mapper
+description: Import types straight from an OpenAPI spec
+---
+
+With the content mappers of TypeScript 7.1, you can import types straight from an OpenAPI spec file.
+
+```ts
+import type { Pet } from './petstore.openapi.yaml';
+```
+
+Orval generates the types when TypeScript reads the spec, so there are no type files to generate and commit. Editing the spec updates the types, even before you save it.
+
+<video
+  src="https://github.com/user-attachments/assets/f4e0bbe2-5fdc-4a04-89b0-9f0e3020051a"
+  controls
+  muted
+  playsInline
+/>
+
+## Requirements
+
+- TypeScript 7.1 or later.
+- The `--runExternalCode` flag when you type-check with `tsc`. A content mapper runs a program from your dependencies, so TypeScript doesn't run it without this flag.
+- In VS Code, the TypeScript 7 extension ([TypeScript (Native Preview)](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview)). It works once you trust the workspace and allow content mappers to run. The `js/ts.contentMappers.enabled` setting turns them off.
+
+## Setup
+
+Register Orval in `contentMappers` in your tsconfig.
+
+```json title="tsconfig.json"
+{
+  "compilerOptions": { "strict": true },
+  "contentMappers": [{ "package": "orval" }]
+}
+```
+
+Files ending in `.openapi.yaml` or `.openapi.yml` are mapped. To use other extensions, set `extensions`. Names ending in `.json` are reserved by TypeScript and can't be used.
+
+```json title="tsconfig.json"
+{
+  "contentMappers": [{ "package": "orval", "extensions": [".api.yaml"] }]
+}
+```
+
+The types are generated with the settings of the Orval project whose `input` is the spec. The config file (`orval.config.ts`, `.js`, `.mjs` or `.mts`) is looked up in the tsconfig's directory.
+
+```ts title="orval.config.ts"
+import { defineConfig } from 'orval';
+
+export default defineConfig({
+  petstore: {
+    input: './petstore.openapi.yaml',
+    output: './src/api/endpoints.ts',
+  },
+});
+```
+
+The `output` settings that decide how files are written (`target`, `mode`, `clean`, the formatter, `hooks` and so on) don't affect the types. The types are generated as one module that follows settings such as `override`. Enums are union types.
+
+### Options
+
+You can set these values in `options`.
+
+| Option    | Description                                                                          |
+| --------- | ------------------------------------------------------------------------------------ |
+| `config`  | The path of the Orval config file, relative to the tsconfig's directory.             |
+| `project` | The name of the project to use when several projects have the spec as their `input`. |
+
+```json title="tsconfig.json"
+{
+  "contentMappers": [
+    {
+      "package": "orval",
+      "options": { "config": "./config/orval.config.ts", "project": "petstore" }
+    }
+  ]
+}
+```
+
+## Use with generated clients
+
+With [`output.contentMapper.schemas`](/docs/reference/configuration/output#contentmapper) set to `true`, Orval writes no model type files. The generated clients import both the types of `components.schemas` and the types derived from operations (such as `ListPetsParams`) from the spec with `import type`. The types are defined only in the spec, not in the generated code.
+
+```ts title="src/api/endpoints.ts"
+import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
+```
+
+## Check the generated types
+
+The code a content mapper returns isn't kept as a file. To see it:
+
+- Print it with `orval --print-content-mapper ./petstore.openapi.yaml`.
+- Write it to a file with [`output.contentMapper.debugOutputPath`](/docs/reference/configuration/output#debugoutputpath).
+
+## Go to Definition
+
+Go to Definition on a type name opens its key under `components.schemas` in the spec. Hover and Find All References use the same mapping. Rename is left out, because renaming a key breaks the `$ref`s that point to it.
+
+## Errors
+
+Problems with the settings or the spec are reported on the spec file.
+
+- `orval1001`: the `options` in the tsconfig are invalid.
+- `orval1002`: the Orval config file can't be loaded.
+- `orval1003`: the types can't be generated, for example when no project reads the spec or the spec has a syntax error.
+
+## Limitations
+
+- Only types are served (`import type`). Client functions and mocks are not.
+- Changes to files the config imports, such as a mutator, don't update the types. Restart the editor to update them.
+- Files the spec references with `$ref` are watched, except references that can't be found in the text, such as one through a YAML alias.
+- Go to Definition works only for types generated from `components.schemas` keys in the spec file itself. Schemas pulled in from other files with `$ref`, types generated from nested schemas, and keys written in flow style (`{ ... }`) are not mapped.
+- For the settings that can't be combined with `output.contentMapper.schemas`, see the [reference](/docs/reference/configuration/output#contentmapper).

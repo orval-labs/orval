@@ -1169,7 +1169,7 @@ The manifest isn't re-exported from the workspace `index.ts`.
 **Type:** `{ schemas?: Boolean; debugOutputPath?: String }`
 **Default:** `undefined`
 
-Delivers outputs through Orval's TypeScript 7.1 content mapper instead of writing them as files.
+Delivers outputs through Orval's TypeScript 7.1 content mapper instead of writing them as files. To set up the content mapper, see the [TypeScript Content Mapper](/docs/guides/content-mapper) guide.
 
 With `schemas: true`, no model type files are written. Every generated file (clients, mocks, the operation manifest and the workspace `index.ts`) imports the models with `import type` from the input spec, which the content mapper serves as a module. Since `import type` is erased at runtime, no bundler setup is needed.
 
