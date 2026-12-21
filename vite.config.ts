@@ -49,6 +49,11 @@ export default defineConfig({
       'samples/react-app/docs-html-plugin/assets',
       'samples/**/.svelte-kit/**',
       'samples/**/*.test-d.ts',
+      // Type-aware linting fails on a tsconfig with `contentMappers`, as it
+      // cannot run content mappers yet
+      // (https://github.com/oxc-project/oxc/issues/30721). The sample's
+      // `test` script type-checks it with `tsc --runExternalCode`.
+      'samples/content-mapper',
     ],
     rules: {
       'eslint/no-array-constructor': 'error',
