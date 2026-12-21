@@ -1152,6 +1152,7 @@ export function useListPetsNestedArray<
 
 /**
  * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
  */
 export const showPetById = (
   petId: string,
@@ -1222,7 +1223,10 @@ export type ShowPetByIdQueryResult = NonNullable<
 >;
 export type ShowPetByIdQueryError = ErrorType<Error>;
 
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = ErrorType<Error>,
@@ -1246,7 +1250,10 @@ export function useShowPetById<
 ): DefinedUseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = ErrorType<Error>,
@@ -1270,7 +1277,10 @@ export function useShowPetById<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = ErrorType<Error>,
@@ -1286,7 +1296,10 @@ export function useShowPetById<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = ErrorType<Error>,

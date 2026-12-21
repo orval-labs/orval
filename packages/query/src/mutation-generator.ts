@@ -13,6 +13,7 @@ import {
   type InvalidateTarget,
   type InvalidateTargetParam,
   isString,
+  jsDoc,
   type NormalizedOutputOptions,
   type OpenApiServerObject,
   OPERATION_METHODS,
@@ -629,13 +630,23 @@ export const generateMutationHook = async ({
     : undefined;
 
   const bodyOptionalMark = body.isOptional ? '?' : '';
-  const definitions = props
-    .map(({ definition, type }) =>
-      type === GetterPropType.BODY
+  const variables = props.map((prop) => {
+    const definition =
+      prop.type === GetterPropType.BODY
         ? mutator?.bodyTypeName
           ? `data${bodyOptionalMark}: ${mutator.bodyTypeName}<${body.definition}>`
           : `data${bodyOptionalMark}: ${body.definition}`
-        : definition,
+        : prop.definition;
+    const comment =
+      prop.type === GetterPropType.PARAM && prop.description
+        ? jsDoc({ description: prop.description }, true, context)
+        : '';
+    return { definition, comment };
+  });
+  const definitions = variables.map(({ definition }) => definition).join(';');
+  const documentedDefinitions = variables
+    .map(({ definition, comment }) =>
+      comment ? `\n${comment}${definition}` : definition,
     )
     .join(';');
 
@@ -899,7 +910,7 @@ ${mutationOptionsFn}
     export type ${pascal(typeName)}MutationError = ${errorType}
     ${
       variablesTypeName
-        ? `export type ${variablesTypeName} = {${definitions}}`
+        ? `export type ${variablesTypeName} = {${documentedDefinitions}}`
         : ''
     }
 

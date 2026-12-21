@@ -56,6 +56,7 @@ interface GetParamsOptions {
   /** The OpenAPI path (`/pets/{petId}`), not the generated route. */
   pathRoute: string;
   pathParams?: GetterParameters['query'];
+  includeDescriptions?: boolean;
   operationId: string;
   context: ContextSpec;
   output: NormalizedOutputOptions;
@@ -148,6 +149,7 @@ function getFormatTypeEncoding(
 export function getParams({
   pathRoute,
   pathParams = [],
+  includeDescriptions = false,
   operationId,
   context,
   output,
@@ -163,6 +165,7 @@ export function getParams({
     );
 
     const parameter = pathParam.parameter;
+    const description = includeDescriptions ? parameter.description : undefined;
     const nameWithoutSanitize = parameter.name;
     const required = parameter.required ?? false;
     const schema = 'schema' in parameter ? parameter.schema : undefined;
@@ -175,6 +178,7 @@ export function getParams({
     if (!schema) {
       return {
         name,
+        ...(description && { description }),
         definition: `${name}${required ? '' : '?'}: unknown`,
         implementation: `${name}${required ? '' : '?'}: unknown`,
         default: undefined,
@@ -242,6 +246,7 @@ export function getParams({
 
     return {
       name,
+      ...(description && { description }),
       definition,
       implementation,
       default: schemaDefault,

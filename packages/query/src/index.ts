@@ -13,6 +13,7 @@ import {
   OutputHttpClient,
   type QueryOptions,
   rewriteImportsForResponseValidation,
+  stripComments,
 } from '@orval/core';
 import {
   generateFetchExtraFiles,
@@ -82,19 +83,18 @@ const ${SOLID_RESOLVE_ACCESSOR} = <T,>(value: ${SOLID_MAYBE_ACCESSOR}<T>): T =>
   typeof value === 'function' ? (value as () => T)() : value;`;
 
 export const generateQueryHeader: ClientHeaderBuilder = (params) => {
-  const needsWithQueryKey =
-    params.clientImplementation.includes('withQueryKey(');
-  const needsSolidAccessor = params.clientImplementation.includes(
-    `${SOLID_RESOLVE_ACCESSOR}(`,
-  );
-  const needsDateStructuralSharing = params.clientImplementation.includes(
+  // Descriptions in generated JSDoc can mention helper names without calling them.
+  const code = stripComments(params.clientImplementation);
+  const needsWithQueryKey = code.includes('withQueryKey(');
+  const needsSolidAccessor = code.includes(`${SOLID_RESOLVE_ACCESSOR}(`);
+  const needsDateStructuralSharing = code.includes(
     `structuralSharing: ${DATE_STRUCTURAL_SHARING_HELPER_NAME},`,
   );
   // An operation-level `requestOptions` override can reference the helper
   // even when the global default is `false` (#4388).
   const needsSecondParameter =
     (params.isRequestOptions && params.isMutator) ||
-    params.clientImplementation.includes('SecondParameter<');
+    code.includes('SecondParameter<');
 
   const innerHeader = getQueryHeader(params);
   const innerImpl =

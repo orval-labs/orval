@@ -314,6 +314,7 @@ export const getShowPetByIdUrl = (petId: string) => {
 
 /**
  * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
  */
 export const showPetById = async (
   petId: string,
@@ -361,6 +362,7 @@ export const getDeletePetByIdUrl = (petId: string) => {
 
 /**
  * @summary Deletes a specific pet
+ * @param petId The id of the pet to delete
  */
 export const deletePetById = async (
   petId: string,
@@ -428,7 +430,10 @@ export type DeletePetByIdMutationResult = NonNullable<
 >;
 
 export type DeletePetByIdMutationError = Error;
-export type DeletePetByIdMutationVariables = { petId: string };
+export type DeletePetByIdMutationVariables = {
+  /** The id of the pet to delete */
+  petId: string;
+};
 
 /** @summary Deletes a specific pet */
 export const useDeletePetById = <TError = Error, TContext = unknown>(
@@ -531,6 +536,7 @@ export const getShowPetWithOwnerUrl = (petId: string) => {
 
 /**
  * @summary combinate nullable and $ref
+ * @param petId The id of the pet
  */
 export const showPetWithOwner = async (
   petId: string,

@@ -42,6 +42,7 @@ export const getDeletePetByIdUrl = (petId: string) => {
 
 /**
  * @summary Deletes a specific pet
+ * @param petId The id of the pet to delete
  */
 export const deletePetById = async (
   petId: string,
@@ -109,7 +110,10 @@ export type DeletePetByIdMutationResult = NonNullable<
 >;
 
 export type DeletePetByIdMutationError = Error;
-export type DeletePetByIdMutationVariables = { petId: string };
+export type DeletePetByIdMutationVariables = {
+  /** The id of the pet to delete */
+  petId: string;
+};
 
 /** @summary Deletes a specific pet */
 export const useDeletePetById = <TError = Error, TContext = unknown>(

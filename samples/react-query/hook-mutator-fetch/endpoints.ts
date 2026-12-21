@@ -513,6 +513,7 @@ export const getShowPetByIdUrl = (petId: string) => {
 
 /**
  * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
  */
 export const useShowPetByIdHook = (): ((
   petId: string,
@@ -575,7 +576,10 @@ export type ShowPetByIdQueryResult = NonNullable<
 >;
 export type ShowPetByIdQueryError = Error;
 
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<ReturnType<typeof useShowPetByIdHook>>>,
   TError = Error,

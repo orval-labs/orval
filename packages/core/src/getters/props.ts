@@ -6,7 +6,7 @@ import {
   GetterPropType,
   type GetterQueryParam,
 } from '../types';
-import { isNullish, pascal, sortByPriority, stringify } from '../utils';
+import { isNullish, jsDoc, pascal, sortByPriority, stringify } from '../utils';
 
 interface GetPropsOptions {
   body: GetterBody;
@@ -70,7 +70,10 @@ export function getProps({
     // needs a special model
     const readonly = context.output.override.useReadonly ? 'readonly ' : '';
     const namedParametersTypeDefinition = `export type ${parameterTypeName} = {\n ${params
-      .map((property) => `${readonly}${property.definition}`)
+      .map(({ definition, description }) => {
+        const doc = description ? jsDoc({ description }, true, context) : '';
+        return `${doc}${readonly}${definition}`;
+      })
       .join(',\n    ')},\n }`;
 
     const isOptional =

@@ -73,6 +73,7 @@ export const getListHouseCatsUrl = (
 
 /**
  * @summary List all cats of a house
+ * @param houseId The id of the house to which the cats belong
  */
 export const listHouseCats = async (
   houseId: number | undefined | null,
@@ -198,7 +199,10 @@ export type ListHouseCatsInfiniteQueryResult = NonNullable<
 >;
 export type ListHouseCatsInfiniteQueryError = unknown;
 
-/** @summary List all cats of a house */
+/**
+ * @summary List all cats of a house
+ * @param houseId The id of the house to which the cats belong
+ */
 export function useListHouseCatsInfinite<
   TData = InfiniteData<
     Awaited<ReturnType<typeof listHouseCats>>,
@@ -241,7 +245,10 @@ export function useListHouseCatsInfinite<
     TError
   >;
 };
-/** @summary List all cats of a house */
+/**
+ * @summary List all cats of a house
+ * @param houseId The id of the house to which the cats belong
+ */
 export function useListHouseCatsInfinite<
   TData = InfiniteData<
     Awaited<ReturnType<typeof listHouseCats>>,
@@ -284,7 +291,10 @@ export function useListHouseCatsInfinite<
     TError
   >;
 };
-/** @summary List all cats of a house */
+/**
+ * @summary List all cats of a house
+ * @param houseId The id of the house to which the cats belong
+ */
 export function useListHouseCatsInfinite<
   TData = InfiniteData<
     Awaited<ReturnType<typeof listHouseCats>>,
@@ -318,7 +328,10 @@ export function useListHouseCatsInfinite<
     TError
   >;
 };
-/** @summary List all cats of a house */
+/**
+ * @summary List all cats of a house
+ * @param houseId The id of the house to which the cats belong
+ */
 export function useListHouseCatsInfinite<
   TData = InfiniteData<
     Awaited<ReturnType<typeof listHouseCats>>,
@@ -422,7 +435,10 @@ export type ListHouseCatsQueryResult = NonNullable<
 >;
 export type ListHouseCatsQueryError = unknown;
 
-/** @summary List all cats of a house */
+/**
+ * @summary List all cats of a house
+ * @param houseId The id of the house to which the cats belong
+ */
 export function useListHouseCats<
   TData = Awaited<ReturnType<typeof listHouseCats>>,
   TError = unknown,
@@ -451,7 +467,10 @@ export function useListHouseCats<
     TError
   >;
 };
-/** @summary List all cats of a house */
+/**
+ * @summary List all cats of a house
+ * @param houseId The id of the house to which the cats belong
+ */
 export function useListHouseCats<
   TData = Awaited<ReturnType<typeof listHouseCats>>,
   TError = unknown,
@@ -480,7 +499,10 @@ export function useListHouseCats<
     TError
   >;
 };
-/** @summary List all cats of a house */
+/**
+ * @summary List all cats of a house
+ * @param houseId The id of the house to which the cats belong
+ */
 export function useListHouseCats<
   TData = Awaited<ReturnType<typeof listHouseCats>>,
   TError = unknown,
@@ -501,7 +523,10 @@ export function useListHouseCats<
     TError
   >;
 };
-/** @summary List all cats of a house */
+/**
+ * @summary List all cats of a house
+ * @param houseId The id of the house to which the cats belong
+ */
 export function useListHouseCats<
   TData = Awaited<ReturnType<typeof listHouseCats>>,
   TError = unknown,

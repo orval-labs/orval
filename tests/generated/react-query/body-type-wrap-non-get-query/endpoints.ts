@@ -396,6 +396,7 @@ export const useGetCreatePetsQueryData = () => {
 
 /**
  * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
  */
 export const showPetById = (petId: string, signal?: AbortSignal) => {
   return customClientStrictBody<Pet>({
@@ -456,7 +457,10 @@ export type ShowPetByIdQueryResult = NonNullable<
 >;
 export type ShowPetByIdQueryError = ErrorType<Error>;
 
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = ErrorType<Error>,
@@ -479,7 +483,10 @@ export function useShowPetById<
 ): DefinedUseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = ErrorType<Error>,
@@ -502,7 +509,10 @@ export function useShowPetById<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = ErrorType<Error>,
@@ -517,7 +527,10 @@ export function useShowPetById<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = ErrorType<Error>,
@@ -550,6 +563,7 @@ export function useShowPetById<
 
 /**
  * @summary Deletes a specific pet
+ * @param petId The id of the pet to delete
  */
 export const deletePetById = (petId: string, signal?: AbortSignal) => {
   return customClientStrictBody<void>({
@@ -603,7 +617,10 @@ export type DeletePetByIdMutationResult = NonNullable<
 >;
 
 export type DeletePetByIdMutationError = ErrorType<Error>;
-export type DeletePetByIdMutationVariables = { petId: string };
+export type DeletePetByIdMutationVariables = {
+  /** The id of the pet to delete */
+  petId: string;
+};
 
 /** @summary Deletes a specific pet */
 export const useDeletePetById = <TError = ErrorType<Error>, TContext = unknown>(
@@ -769,6 +786,7 @@ export function useHealthCheck<
 
 /**
  * @summary combinate nullable and $ref
+ * @param petId The id of the pet
  */
 export const showPetWithOwner = (petId: string, signal?: AbortSignal) => {
   return customClientStrictBody<PetWithTag>({
@@ -833,7 +851,10 @@ export type ShowPetWithOwnerQueryResult = NonNullable<
 >;
 export type ShowPetWithOwnerQueryError = ErrorType<Error>;
 
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = ErrorType<Error>,
@@ -864,7 +885,10 @@ export function useShowPetWithOwner<
     TError
   >;
 };
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = ErrorType<Error>,
@@ -895,7 +919,10 @@ export function useShowPetWithOwner<
     TError
   >;
 };
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = ErrorType<Error>,
@@ -918,7 +945,10 @@ export function useShowPetWithOwner<
     TError
   >;
 };
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = ErrorType<Error>,

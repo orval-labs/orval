@@ -275,6 +275,7 @@ export function useListPetsNestedArray<
 
 /**
  * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
  */
 export const showPetById = (petId: string, signal?: AbortSignal) => {
   return customInstance<Pet>({ url: `/pets/${petId}`, method: 'GET', signal });
@@ -322,7 +323,10 @@ export type ShowPetByIdQueryResult = NonNullable<
 >;
 export type ShowPetByIdQueryError = Error;
 
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = Error,

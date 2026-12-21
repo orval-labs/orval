@@ -7,5 +7,6 @@
 
 export type ShowPetByIdPathParameters = {
   version?: number;
+  /** The id of the pet to retrieve */
   petId: string;
 };

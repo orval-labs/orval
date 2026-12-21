@@ -14,6 +14,7 @@ export {
 export {
   createImportCheck,
   getModuleIdentifiers,
+  stripComments,
   withInlineImports,
 } from './inline-module';
 export {

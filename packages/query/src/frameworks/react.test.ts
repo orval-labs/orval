@@ -67,6 +67,22 @@ describe('generateQueryHeader withQueryKey emission (issue #3573)', () => {
     expect(header.match(/const withQueryKey =/g)).toHaveLength(1);
   });
 
+  it('ignores helper references in path parameter documentation', () => {
+    const rawHeader = generateQueryHeader({
+      ...baseParams,
+      clientImplementation: `/**
+ * @param id See withQueryKey(value) and SecondParameter<T>.
+ */
+export const deletePet = (id: string) => useMutation(id);`,
+    } as Parameters<typeof generateQueryHeader>[0]);
+
+    const header =
+      typeof rawHeader === 'string' ? rawHeader : rawHeader.implementation;
+
+    expect(header).not.toContain('const withQueryKey =');
+    expect(header).not.toContain('type SecondParameter<');
+  });
+
   it('omits the helper for mutation-only output that never calls it', () => {
     // oxlint-disable-next-line typescript/no-unsafe-argument
     const rawHeader = generateQueryHeader({

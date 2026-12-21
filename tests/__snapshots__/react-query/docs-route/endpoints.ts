@@ -733,6 +733,7 @@ export const getShowPetByIdUrl = (petId: string) => {
 
 /**
  * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
  */
 export const showPetById = async (
   petId: string,
@@ -808,6 +809,7 @@ export type ShowPetByIdQueryError = Error;
 /**
  * @summary Info for a specific pet
  * @route GET /pets/{petId}
+ * @param petId The id of the pet to retrieve
  */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
@@ -835,6 +837,7 @@ export function useShowPetById<
 /**
  * @summary Info for a specific pet
  * @route GET /pets/{petId}
+ * @param petId The id of the pet to retrieve
  */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
@@ -862,6 +865,7 @@ export function useShowPetById<
 /**
  * @summary Info for a specific pet
  * @route GET /pets/{petId}
+ * @param petId The id of the pet to retrieve
  */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
@@ -881,6 +885,7 @@ export function useShowPetById<
 /**
  * @summary Info for a specific pet
  * @route GET /pets/{petId}
+ * @param petId The id of the pet to retrieve
  */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
@@ -940,6 +945,7 @@ export const getDeletePetByIdUrl = (petId: string) => {
 
 /**
  * @summary Deletes a specific pet
+ * @param petId The id of the pet to delete
  */
 export const deletePetById = async (
   petId: string,
@@ -1007,7 +1013,10 @@ export type DeletePetByIdMutationResult = NonNullable<
 >;
 
 export type DeletePetByIdMutationError = Error;
-export type DeletePetByIdMutationVariables = { petId: string };
+export type DeletePetByIdMutationVariables = {
+  /** The id of the pet to delete */
+  petId: string;
+};
 
 /**
  * @summary Deletes a specific pet
@@ -1261,6 +1270,7 @@ export const getShowPetWithOwnerUrl = (petId: string) => {
 
 /**
  * @summary combinate nullable and $ref
+ * @param petId The id of the pet
  */
 export const showPetWithOwner = async (
   petId: string,
@@ -1340,6 +1350,7 @@ export type ShowPetWithOwnerQueryError = Error;
 /**
  * @summary combinate nullable and $ref
  * @route GET /pets/{petId}/owner
+ * @param petId The id of the pet
  */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
@@ -1375,6 +1386,7 @@ export function useShowPetWithOwner<
 /**
  * @summary combinate nullable and $ref
  * @route GET /pets/{petId}/owner
+ * @param petId The id of the pet
  */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
@@ -1410,6 +1422,7 @@ export function useShowPetWithOwner<
 /**
  * @summary combinate nullable and $ref
  * @route GET /pets/{petId}/owner
+ * @param petId The id of the pet
  */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
@@ -1437,6 +1450,7 @@ export function useShowPetWithOwner<
 /**
  * @summary combinate nullable and $ref
  * @route GET /pets/{petId}/owner
+ * @param petId The id of the pet
  */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,

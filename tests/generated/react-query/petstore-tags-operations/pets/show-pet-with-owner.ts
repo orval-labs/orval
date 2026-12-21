@@ -48,6 +48,7 @@ export const getShowPetWithOwnerUrl = (petId: string) => {
 
 /**
  * @summary combinate nullable and $ref
+ * @param petId The id of the pet
  */
 export const showPetWithOwner = async (
   petId: string,
@@ -124,7 +125,10 @@ export type ShowPetWithOwnerQueryResult = NonNullable<
 >;
 export type ShowPetWithOwnerQueryError = Error;
 
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = Error,
@@ -156,7 +160,10 @@ export function useShowPetWithOwner<
     TError
   >;
 };
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = Error,
@@ -188,7 +195,10 @@ export function useShowPetWithOwner<
     TError
   >;
 };
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = Error,
@@ -212,7 +222,10 @@ export function useShowPetWithOwner<
     TError
   >;
 };
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = Error,
