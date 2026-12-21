@@ -520,6 +520,10 @@ export default defineConfig({
 This is especially useful when your API uses `POST` for retrieval-style
 endpoints.
 
+An operation-level `angular` override does not inherit the output-level
+`runtimeValidation`. If you use it, repeat it in the override, otherwise that
+operation is no longer validated.
+
 ### Consume generated resources safely
 
 Guard `value()` reads with `hasValue()`. Angular resources throw if you read
