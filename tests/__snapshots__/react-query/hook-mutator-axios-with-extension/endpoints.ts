@@ -339,6 +339,7 @@ export const useCreatePets = <TError = Error, TContext = unknown>(
 
 /**
  * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
  */
 export const useShowPetByIdHook = () => {
   const showPetById = useCustomInstance<Pet>();
@@ -408,7 +409,10 @@ export type ShowPetByIdQueryResult = NonNullable<
 >;
 export type ShowPetByIdQueryError = Error;
 
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<ReturnType<typeof useShowPetByIdHook>>>,
   TError = Error,
@@ -439,7 +443,10 @@ export function useShowPetById<
     TError
   >;
 };
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<ReturnType<typeof useShowPetByIdHook>>>,
   TError = Error,
@@ -470,7 +477,10 @@ export function useShowPetById<
     TError
   >;
 };
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<ReturnType<typeof useShowPetByIdHook>>>,
   TError = Error,
@@ -493,7 +503,10 @@ export function useShowPetById<
     TError
   >;
 };
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<ReturnType<typeof useShowPetByIdHook>>>,
   TError = Error,
@@ -534,6 +547,7 @@ export function useShowPetById<
 
 /**
  * @summary Deletes a specific pet
+ * @param petId The id of the pet to delete
  */
 export const useDeletePetByIdHook = () => {
   const deletePetById = useCustomInstance<void>();
@@ -592,7 +606,10 @@ export type DeletePetByIdMutationResult = NonNullable<
 >;
 
 export type DeletePetByIdMutationError = Error;
-export type DeletePetByIdMutationVariables = { petId: string };
+export type DeletePetByIdMutationVariables = {
+  /** The id of the pet to delete */
+  petId: string;
+};
 
 /** @summary Deletes a specific pet */
 export const useDeletePetById = <TError = Error, TContext = unknown>(
@@ -799,6 +816,7 @@ export function useHealthCheck<
 
 /**
  * @summary combinate nullable and $ref
+ * @param petId The id of the pet
  */
 export const useShowPetWithOwnerHook = () => {
   const showPetWithOwner = useCustomInstance<PetWithTag>();
@@ -872,7 +890,10 @@ export type ShowPetWithOwnerQueryResult = NonNullable<
 >;
 export type ShowPetWithOwnerQueryError = Error;
 
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<ReturnType<typeof useShowPetWithOwnerHook>>>,
   TError = Error,
@@ -903,7 +924,10 @@ export function useShowPetWithOwner<
     TError
   >;
 };
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<ReturnType<typeof useShowPetWithOwnerHook>>>,
   TError = Error,
@@ -934,7 +958,10 @@ export function useShowPetWithOwner<
     TError
   >;
 };
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<ReturnType<typeof useShowPetWithOwnerHook>>>,
   TError = Error,
@@ -957,7 +984,10 @@ export function useShowPetWithOwner<
     TError
   >;
 };
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<ReturnType<typeof useShowPetWithOwnerHook>>>,
   TError = Error,

@@ -70,6 +70,7 @@ export const getGetUsersUserIdOrdersUrl = (
 /**
  * Retrieves a list of orders for a specific user with optional filtering
  * @summary Get user orders
+ * @param userId The unique identifier of the user
  */
 export const getUsersUserIdOrders = async (
   userId: number,
@@ -161,6 +162,7 @@ export type GetUsersUserIdOrdersQueryError = unknown;
 /**
  * Retrieves a list of orders for a specific user with optional filtering
  * @summary Get user orders
+ * @param userId The unique identifier of the user
  */
 export function useGetUsersUserIdOrders<
   TData = Awaited<ReturnType<typeof getUsersUserIdOrders>>,
@@ -197,6 +199,7 @@ export function useGetUsersUserIdOrders<
 /**
  * Retrieves a list of orders for a specific user with optional filtering
  * @summary Get user orders
+ * @param userId The unique identifier of the user
  */
 export function useGetUsersUserIdOrders<
   TData = Awaited<ReturnType<typeof getUsersUserIdOrders>>,
@@ -233,6 +236,7 @@ export function useGetUsersUserIdOrders<
 /**
  * Retrieves a list of orders for a specific user with optional filtering
  * @summary Get user orders
+ * @param userId The unique identifier of the user
  */
 export function useGetUsersUserIdOrders<
   TData = Awaited<ReturnType<typeof getUsersUserIdOrders>>,
@@ -261,6 +265,7 @@ export function useGetUsersUserIdOrders<
 /**
  * Retrieves a list of orders for a specific user with optional filtering
  * @summary Get user orders
+ * @param userId The unique identifier of the user
  */
 export function useGetUsersUserIdOrders<
   TData = Awaited<ReturnType<typeof getUsersUserIdOrders>>,
@@ -309,6 +314,7 @@ export function useGetUsersUserIdOrders<
 /**
  * Retrieves a list of orders for a specific user with optional filtering
  * @summary Get user orders
+ * @param userId The unique identifier of the user
  */
 export const useSetGetUsersUserIdOrdersQueryData = () => {
   const queryClient = useQueryClient();

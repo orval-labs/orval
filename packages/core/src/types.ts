@@ -3079,6 +3079,7 @@ export interface GetterParameters {
 
 export interface GetterParam {
   name: string;
+  description?: string;
   definition: string;
   implementation: string;
   default: unknown;
@@ -3169,7 +3170,8 @@ interface GetterPropBase {
 export type GetterProp = GetterPropBase &
   (
     | { type: 'namedPathParams'; destructured: string; schema: GeneratorSchema }
-    | { type: Exclude<GetterPropType, 'namedPathParams'> }
+    | ({ type: 'param' } & Pick<GetterParam, 'description'>)
+    | { type: Exclude<GetterPropType, 'namedPathParams' | 'param'> }
   );
 
 export type GetterProps = GetterProp[];

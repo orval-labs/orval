@@ -633,6 +633,7 @@ export function useCreatePets<
 
 /**
  * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
  */
 export const showPetById = (
   petId: string,
@@ -703,7 +704,10 @@ export type ShowPetByIdQueryResult = NonNullable<
 >;
 export type ShowPetByIdQueryError = ErrorType<Error>;
 
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = ErrorType<Error>,
@@ -727,7 +731,10 @@ export function useShowPetById<
 ): DefinedUseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = ErrorType<Error>,
@@ -751,7 +758,10 @@ export function useShowPetById<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = ErrorType<Error>,
@@ -767,7 +777,10 @@ export function useShowPetById<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof showPetById>>, TError>;
 };
-/** @summary Info for a specific pet */
+/**
+ * @summary Info for a specific pet
+ * @param petId The id of the pet to retrieve
+ */
 export function useShowPetById<
   TData = Awaited<ReturnType<typeof showPetById>>,
   TError = ErrorType<Error>,
@@ -801,6 +814,7 @@ export function useShowPetById<
 
 /**
  * @summary Deletes a specific pet
+ * @param petId The id of the pet to delete
  */
 export const deletePetById = (
   petId: string,
@@ -874,7 +888,10 @@ export type DeletePetByIdQueryResult = NonNullable<
 >;
 export type DeletePetByIdQueryError = ErrorType<Error>;
 
-/** @summary Deletes a specific pet */
+/**
+ * @summary Deletes a specific pet
+ * @param petId The id of the pet to delete
+ */
 export function useDeletePetById<
   TData = Awaited<ReturnType<typeof deletePetById>>,
   TError = ErrorType<Error>,
@@ -902,7 +919,10 @@ export function useDeletePetById<
     TError
   >;
 };
-/** @summary Deletes a specific pet */
+/**
+ * @summary Deletes a specific pet
+ * @param petId The id of the pet to delete
+ */
 export function useDeletePetById<
   TData = Awaited<ReturnType<typeof deletePetById>>,
   TError = ErrorType<Error>,
@@ -930,7 +950,10 @@ export function useDeletePetById<
     TError
   >;
 };
-/** @summary Deletes a specific pet */
+/**
+ * @summary Deletes a specific pet
+ * @param petId The id of the pet to delete
+ */
 export function useDeletePetById<
   TData = Awaited<ReturnType<typeof deletePetById>>,
   TError = ErrorType<Error>,
@@ -950,7 +973,10 @@ export function useDeletePetById<
     TError
   >;
 };
-/** @summary Deletes a specific pet */
+/**
+ * @summary Deletes a specific pet
+ * @param petId The id of the pet to delete
+ */
 export function useDeletePetById<
   TData = Awaited<ReturnType<typeof deletePetById>>,
   TError = ErrorType<Error>,
@@ -1142,6 +1168,7 @@ export function useHealthCheck<
 
 /**
  * @summary combinate nullable and $ref
+ * @param petId The id of the pet
  */
 export const showPetWithOwner = (
   petId: string,
@@ -1219,7 +1246,10 @@ export type ShowPetWithOwnerQueryResult = NonNullable<
 >;
 export type ShowPetWithOwnerQueryError = ErrorType<Error>;
 
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = ErrorType<Error>,
@@ -1251,7 +1281,10 @@ export function useShowPetWithOwner<
     TError
   >;
 };
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = ErrorType<Error>,
@@ -1283,7 +1316,10 @@ export function useShowPetWithOwner<
     TError
   >;
 };
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = ErrorType<Error>,
@@ -1307,7 +1343,10 @@ export function useShowPetWithOwner<
     TError
   >;
 };
-/** @summary combinate nullable and $ref */
+/**
+ * @summary combinate nullable and $ref
+ * @param petId The id of the pet
+ */
 export function useShowPetWithOwner<
   TData = Awaited<ReturnType<typeof showPetWithOwner>>,
   TError = ErrorType<Error>,

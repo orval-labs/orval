@@ -21,6 +21,7 @@ import {
   isObject,
   hasStreamingSuccessResponse,
   jsDoc,
+  operationJsDoc,
   type OpenApiOperationObject,
   type OpenApiReferenceObject,
   type OpenApiRequestBodyObject,
@@ -63,29 +64,10 @@ import {
  * `@summary` and `@deprecated` (the same block the plain request function
  * gets), plus an optional `@route METHOD /path` line.
  */
-export const getHookDoc = ({
-  description,
-  summary,
-  deprecated,
-  route,
-}: {
-  description?: string;
-  summary?: string;
-  deprecated?: boolean;
-  route?: string;
-}): string => {
-  const baseDoc = jsDoc({ description, summary, deprecated });
-  const routeLine = route
-    ? ` * @route ${route.replaceAll('*/', String.raw`*\/`)}\n`
-    : '';
-
-  let doc = baseDoc;
-  if (routeLine) {
-    doc = baseDoc
-      ? // A callback keeps `$&`-style patterns in the path literal.
-        baseDoc.replace(/ \*\/\n$/, () => `${routeLine} */\n`)
-      : `/**\n${routeLine} */\n`;
-  }
+export const getHookDoc = (
+  options: Parameters<typeof operationJsDoc>[0],
+): string => {
+  const doc = operationJsDoc(options);
 
   // A block with a single line reads better as `/** ... */`.
   const singleLine = /^\/\*\*\n \* (.*)\n \*\/\n$/.exec(doc);
@@ -1694,14 +1676,14 @@ export const generateQueryHook = async (
     !!context.output.tsconfig?.compilerOptions?.exactOptionalPropertyTypes;
 
   const httpClient = context.output.httpClient;
-  const doc = getHookDoc({
+  const hookDocOptions = {
     description,
     summary,
     deprecated,
     route: override.query.docs?.route
       ? `${verb.toUpperCase()} ${pathRoute}`
       : undefined,
-  });
+  };
 
   let implementation = '';
   let mutators: GeneratorMutator[] | undefined;
@@ -1769,6 +1751,10 @@ export const generateQueryHook = async (
   }
 
   if (isQuery) {
+    const doc = getHookDoc({
+      ...hookDocOptions,
+      params: context.output.override.useNamedParameters ? undefined : params,
+    });
     const queryKeyMutator = query.queryKey
       ? await generateMutator({
           output,
@@ -2062,7 +2048,7 @@ ${queryKeyFns}`;
       options,
       isRequestOptions,
       httpClient,
-      doc,
+      doc: getHookDoc(hookDocOptions),
       adapter,
     });
 

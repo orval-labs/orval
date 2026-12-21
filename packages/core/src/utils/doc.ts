@@ -1,6 +1,6 @@
 import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
-import type { ContextSpec } from '../types';
+import type { ContextSpec, GetterParam } from '../types';
 
 const search = String.raw`\*/`; // Find '*/'
 const replacement = String.raw`*\/`; // Replace With '*\/'
@@ -207,6 +207,36 @@ export function jsDoc(
   const doc = renderJsDocBlock(lines, tryOneLine);
 
   return `${eslintDisable ? `/* ${escapeJsDoc(eslintDisable)} */\n` : ''}${doc}`;
+}
+
+export function operationJsDoc({
+  description,
+  deprecated,
+  summary,
+  params = [],
+  route,
+}: {
+  description?: string;
+  deprecated?: boolean;
+  summary?: string;
+  params?: Pick<GetterParam, 'name' | 'description'>[];
+  route?: string;
+}): string {
+  return renderJsDocBlock([
+    ...getDescriptionLines(description),
+    ...[
+      ...toJsDocEntry('deprecated', deprecated),
+      ...toJsDocEntry('summary', summary),
+      ...toJsDocEntry('route', route),
+    ].map(formatJsDocEntry),
+    ...params.flatMap(({ name, description }) => {
+      const lines = getDescriptionLines(description);
+      if (lines.length === 0) return [];
+
+      const [firstLine, ...remainingLines] = lines;
+      return [`@param ${name} ${firstLine}`, ...remainingLines];
+    }),
+  ]);
 }
 
 export function keyValuePairsToJsDoc(

@@ -41,7 +41,7 @@ import {
   isObject,
   isString,
   isVerb,
-  jsDoc,
+  operationJsDoc,
   logger,
   mergeDeep,
   sanitize,
@@ -223,6 +223,7 @@ async function buildVerbOption({
   const params = getParams({
     pathRoute,
     pathParams: parameters.path,
+    includeDescriptions: output.client === 'react-query',
     operationId,
     context,
     output,
@@ -319,7 +320,12 @@ async function buildVerbOption({
           tsconfig: context.output.tsconfig,
         })
       : undefined;
-  const doc = jsDoc({ description, deprecated, summary });
+  const doc = operationJsDoc({
+    description,
+    deprecated,
+    summary,
+    params: output.override.useNamedParameters ? undefined : params,
+  });
 
   const verbOption: GeneratorVerbOptions = {
     verb,

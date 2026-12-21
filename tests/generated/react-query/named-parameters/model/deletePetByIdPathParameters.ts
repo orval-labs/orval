@@ -7,5 +7,6 @@
 
 export type DeletePetByIdPathParameters = {
   version?: number;
+  /** The id of the pet to delete */
   petId: string;
 };
