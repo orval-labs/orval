@@ -685,6 +685,32 @@ describe('getMockScalar (tuple minimum length)', () => {
     expect(shadowed).toEqual([0, 2, 1, 3]);
   });
 
+  it('treats Unicode-escaped prefix identifiers as helper name uses', () => {
+    const result = getScalar({
+      item: {
+        type: 'array',
+        name: 'tuple',
+        prefixItems: [
+          { type: 'string', const: String.raw`\u0073eenTupleItems` },
+          { type: 'string', const: String.raw`\u{6E}extTupleItem` },
+        ],
+        items: true,
+        minItems: 3,
+        uniqueItems: true,
+      },
+      imports: [],
+      operationId: 'test',
+      tags: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+      context: scalarContext(),
+    });
+
+    expect(result.value).toMatch(/const seenTupleItems1\b/);
+    expect(result.value).toMatch(/let nextTupleItem1\b/);
+    expect(result.value).toMatch(/const rememberTupleItem\b/);
+  });
+
   it('keeps tuple helper locals from shadowing names in prefix expressions', () => {
     const helperNames = [
       'seenTupleItems',

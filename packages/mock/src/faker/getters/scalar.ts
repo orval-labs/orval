@@ -559,7 +559,19 @@ export function getMockScalar({
           // those expressions use. The helper references no globals such as
           // `Array`, `Set` or `globalThis`, which an imported schema could
           // shadow.
-          const prefixSource = tupleValues.join('\n');
+          // Decode Unicode escapes so raw override code that spells an
+          // identifier as `\u0073eenTupleItems` still counts as a use.
+          const prefixSource = tupleValues
+            .join('\n')
+            .replaceAll(
+              /\\u\{([\da-f]+)\}|\\u([\da-f]{4})/gi,
+              (escape, braced?: string, fixed?: string) => {
+                const codePoint = Number.parseInt(braced ?? fixed ?? '', 16);
+                return codePoint <= 0x10_ff_ff
+                  ? String.fromCodePoint(codePoint)
+                  : escape;
+              },
+            );
           const unusedName = (base: string) => {
             let name = base;
             for (
