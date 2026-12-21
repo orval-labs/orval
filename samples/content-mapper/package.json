@@ -1,6 +1,6 @@
 {
   "name": "content-mapper",
-  "version": "8.54.0",
+  "version": "8.55.0",
   "type": "module",
   "private": true,
   "scripts": {
