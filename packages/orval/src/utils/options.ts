@@ -2384,7 +2384,22 @@ function normalizeOperationsAndTags(
           key,
           {
             ...rest,
-            ...(fetch ? { fetch: normalizeOperationFetchOptions(fetch) } : {}),
+            ...(fetch
+              ? {
+                  fetch: {
+                    ...normalizeOperationFetchOptions(fetch),
+                    ...(fetch.jsonReviver
+                      ? {
+                          jsonReviver: normalizeMutator(
+                            workspace,
+                            fetch.jsonReviver,
+                            resolveTsconfigPath,
+                          ),
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
             ...(angular
               ? {
                   angular: {

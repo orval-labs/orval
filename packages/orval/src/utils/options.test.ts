@@ -5170,6 +5170,54 @@ describe('normalizeOptions', () => {
     },
   );
 
+  it.each([
+    ['./reviver.ts', { default: true }],
+    [{ path: './reviver.ts', name: 'revive' }, { name: 'revive' }],
+  ])(
+    'resolves an operation and tag fetch.jsonReviver of %o from the workspace',
+    async (jsonReviver, expected) => {
+      const workspace = await createTempWorkspace();
+      try {
+        const entry = { fetch: { jsonReviver, runtimeValidation: true } };
+        const { output } = await normalizeOptions(
+          {
+            input: {
+              target: {
+                openapi: '3.1.0',
+                info: { title: 'Test', version: '1.0.0' },
+                paths: {},
+              },
+            },
+            output: {
+              target: './generated.ts',
+              client: 'fetch',
+              override: {
+                operations: { getPet: entry },
+                tags: { pets: entry },
+              },
+            },
+          },
+          workspace,
+        );
+
+        for (const level of [
+          output.override.operations.getPet,
+          output.override.tags.pets,
+        ]) {
+          expect(level?.fetch).toMatchObject({
+            jsonReviver: {
+              path: path.resolve(workspace, 'reviver.ts'),
+              ...expected,
+            },
+            runtimeValidation: { enabled: true },
+          });
+        }
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
   describe('runtimeValidation settings', () => {
     const zod = { path: './model', type: 'zod' } as const;
     const valibot = { path: './model', type: 'valibot' } as const;
