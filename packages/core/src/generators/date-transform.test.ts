@@ -8170,6 +8170,53 @@ describe('formatType values', () => {
         '2026-01-03!',
       ]);
     }
+    // An `items` loop that starts at a position a tuple walk already
+    // converted skips that position only.
+    expect(
+      run(
+        deserialize(
+          {
+            type: 'array',
+            allOf: [
+              { prefixItems: [day, day] },
+              { prefixItems: [day], items: day },
+            ],
+          },
+          both,
+        ),
+      ),
+    ).toEqual(['label!', '2026-01-01!', '2026-01-02!', '2026-01-03!']);
+    // A loop split at another loop's start does not take that loop's
+    // coverage for its own: each branch's own field is still decoded.
+    const withField = (key: string): OpenApiSchemaObject => ({
+      type: 'object',
+      properties: { [key]: day },
+    });
+    const pairs = (
+      vm.runInThisContext(
+        `((data) => { const normalizeDate = (x) => x + '!';\n${deserialize(
+          {
+            type: 'array',
+            allOf: [
+              { prefixItems: [{}, {}], items: withField('a') },
+              { prefixItems: [{}], items: withField('b') },
+            ],
+          },
+          both,
+        ).replaceAll(']!', ']')}\nreturn data; })`,
+      ) as (data: unknown) => unknown
+    )([
+      { a: 'x', b: 'x' },
+      { a: 'x', b: 'x' },
+      { a: 'x', b: 'x' },
+      { a: 'x', b: 'x' },
+    ]);
+    expect(pairs).toEqual([
+      { a: 'x', b: 'x' },
+      { a: 'x', b: 'x!' },
+      { a: 'x!', b: 'x!' },
+      { a: 'x!', b: 'x!' },
+    ]);
 
     // Distinct array loops at the same depth must still both encode their items
     const siblingArrays = serialize(
@@ -8618,6 +8665,49 @@ describe('recursive schemas', () => {
         }),
       ),
     ).toBe('{"a":"2026-07-01","b":"2026-07-02"}');
+  });
+
+  it('decodes a field once when a converter and an inline tuple position both reach it', () => {
+    const context = makeContext({
+      Node: {
+        type: 'object',
+        properties: { at: day, child: ref('Node') },
+      },
+    });
+    context.output.override.formatType = {
+      date: { type: 'string', decode: 'normalizeDate' },
+    };
+    const result = generateResponseDateDeserializer({
+      operationName: 'listNodes',
+      response: makeResponse({
+        successTypes: [
+          {
+            originalSchema: {
+              type: 'array',
+              allOf: [
+                { items: ref('Node') },
+                {
+                  prefixItems: [{ type: 'object', properties: { at: day } }],
+                },
+              ],
+            } as OpenApiSchemaObject,
+            isRef: false,
+            imports: [{ name: 'Node' }],
+          },
+        ],
+      }),
+      context,
+    });
+    if (!result) throw new Error('Expected a response deserializer');
+    expect(
+      run(result, { normalizeDate: (x: string) => `${x}!` })([
+        { at: '2026-01-01', child: { at: '2026-01-02' } },
+        { at: '2026-01-03' },
+      ]),
+    ).toEqual([
+      { at: '2026-01-01!', child: { at: '2026-01-02!' } },
+      { at: '2026-01-03!' },
+    ]);
   });
 
   it('keeps the null check of nullable items handed to a converter', () => {

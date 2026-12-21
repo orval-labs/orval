@@ -442,8 +442,14 @@ interface RecursionScope {
   aliases: Map<string, string>;
   /** Converters without a type, whose schemas are expanded in place. */
   untyped: Set<string>;
-  /** The converters built by the current walk, by ref. */
-  built: Map<string, { name: string; implementation: string }>;
+  /**
+   * The converters built by the current walk, by ref, with the leaves each
+   * converts relative to the value it is called on (`.at`, `.child{=>…}`).
+   */
+  built: Map<
+    string,
+    { name: string; implementation: string; leaves: Set<string> }
+  >;
   /** Refs whose converter is being built. */
   building: Set<string>;
   /** Refs whose converter was assumed empty while it was being built. */
@@ -607,6 +613,7 @@ const useConverter = (
     recursion.building.add(ref);
     try {
       const type = recursion.types.get(ref);
+      const bodyLeaves = new Set<string>();
       const body = buildStatements({
         schema: { $ref: ref },
         accessor: mode.converterAccessor,
@@ -616,10 +623,17 @@ const useConverter = (
         mode,
         typePath: type,
         inlineRef: true,
+        seenStringLeaves: bodyLeaves,
       });
       if (body.statements.length > 0) recursion.nonEmpty.set(ref, true);
+      const root = mode.converterAccessor;
       recursion.built.set(ref, {
         name,
+        leaves: new Set(
+          [...bodyLeaves]
+            .filter((leaf) => isWithin(leaf, root))
+            .map((leaf) => leaf.slice(root.length)),
+        ),
         implementation: mode.converterDeclaration({
           name,
           type: type ?? 'never',
@@ -634,6 +648,15 @@ const useConverter = (
   }
   return recursion.nonEmpty.get(ref) ? name : undefined;
 };
+
+/**
+ * Whether the tracker key `leaf` is `accessor` itself or a leaf below it.
+ */
+const isWithin = (leaf: string, accessor: string) =>
+  leaf === accessor ||
+  leaf.startsWith(`${accessor}.`) ||
+  leaf.startsWith(`${accessor}[`) ||
+  leaf.startsWith(`${accessor}{`);
 
 /**
  * The tracker key of a converter call on `accessor`. It extends the accessor
@@ -678,6 +701,11 @@ const buildStatements = ({
     const converterKey = converterLeaf(accessor, name);
     if (seenStringLeaves.has(converterKey)) return emptyResult();
     seenStringLeaves.add(converterKey);
+    // The leaves the converter converts are recorded too, so an inline walk
+    // of the same value (a tuple position typed apart) skips them.
+    for (const leaf of recursion.built.get(ref)?.leaves ?? []) {
+      seenStringLeaves.add(accessor + leaf);
+    }
     return {
       statements: mode.converterStatements({
         read: accessor,
@@ -1176,6 +1204,11 @@ interface MapStatementsParams {
 interface ElementRange {
   accessor: string;
   start: number;
+  /**
+   * Set when the loop visits the single element `start`: the leaves a tuple
+   * walk recorded at that position (`accessor[N]`) are converted already.
+   */
+  single?: boolean;
 }
 
 /**
@@ -1224,18 +1257,17 @@ const walkElements = (
     if (range) {
       const covered = coveredElementLeaf(range.accessor, range.start, leaf);
       if (covered !== undefined) elementLeaves.add(local + covered);
+      const position = `${range.accessor}[${range.start}]`;
+      if (range.single && isWithin(leaf, position)) {
+        elementLeaves.add(local + leaf.slice(position.length));
+      }
     } else if (leaf.startsWith(container)) {
       elementLeaves.add(local + leaf.slice(container.length));
     }
   }
   const result = walk(elementLeaves);
   for (const leaf of elementLeaves) {
-    if (
-      leaf === local ||
-      leaf.startsWith(`${local}.`) ||
-      leaf.startsWith(`${local}[`) ||
-      leaf.startsWith(`${local}{`)
-    ) {
+    if (isWithin(leaf, local)) {
       seenStringLeaves.add(container + leaf.slice(local.length));
     }
   }
@@ -1243,41 +1275,53 @@ const walkElements = (
 };
 
 /**
- * The starts after `start` of the other `items` loops over `accessor` whose
- * leaves the tracker holds (`accessor[N..]`), in ascending order.
+ * Where an `items` loop over `accessor` from `start` on must be split, in
+ * ascending order: the start of each other loop over the same array that
+ * starts later (`accessor[N..]`), which has converted its leaves from there
+ * on only, and both sides of each position a tuple walk converted
+ * (`accessor[N]`), whose leaves hold at that position only.
  */
-const laterElementStarts = (
+const elementBounds = (
   accessor: string,
   start: number,
   seenStringLeaves: Set<string>,
 ): number[] => {
   const open = `${accessor}[`;
-  const starts = new Set<number>();
+  const bounds = new Set<number>([start]);
   for (const leaf of seenStringLeaves) {
     if (!leaf.startsWith(open)) continue;
-    const match = /^(\d+)\.\.\]/.exec(leaf.slice(open.length));
-    if (match && Number(match[1]) > start) starts.add(Number(match[1]));
+    const tail = leaf.slice(open.length);
+    const later = /^(\d+)\.\.\]/.exec(tail);
+    if (later && Number(later[1]) > start) bounds.add(Number(later[1]));
+    const position = /^(\d+)\](?=$|[.[{])/.exec(tail);
+    if (position && Number(position[1]) >= start) {
+      bounds.add(Number(position[1]));
+      bounds.add(Number(position[1]) + 1);
+    }
   }
-  return [...starts].toSorted((a, b) => a - b);
+  return [...bounds].toSorted((a, b) => a - b);
 };
 
 const buildInPlaceItemsStatements = (
   params: ArrayStatementsParams,
 ): BuildResult => {
   const { accessor, seenStringLeaves, start = 0 } = params;
-  // A loop over the same array that starts later has converted its leaves
-  // from its start on only, so the elements before it are walked apart:
-  // one loop per range, each skipping what the loops reaching it converted.
-  const bounds = [
-    start,
-    ...laterElementStarts(accessor, start, seenStringLeaves),
-  ];
+  // The elements a loop over the same array converted only in part are
+  // walked apart: one loop per range, each skipping what reached all of it.
+  const bounds = elementBounds(accessor, start, seenStringLeaves);
   if (bounds.length === 1) return buildInPlaceItemsLoop(params, start);
-  return mergeResults(
-    bounds.map((from, segment) =>
-      buildInPlaceItemsLoop(params, from, bounds[segment + 1]),
-    ),
-  );
+  // Built from the last range back: each range records its leaves from its
+  // start on, which holds once the ranges after it are walked, and must not
+  // be read by them.
+  const results: BuildResult[] = [];
+  for (let segment = bounds.length - 1; segment >= 0; segment--) {
+    results[segment] = buildInPlaceItemsLoop(
+      params,
+      bounds[segment],
+      bounds[segment + 1],
+    );
+  }
+  return mergeResults(results);
 };
 
 /**
@@ -1300,7 +1344,11 @@ const buildInPlaceItemsLoop = (
 ): BuildResult => {
   const index = `i${depth}`;
   const elements = elementsKey(accessor, from);
-  const range = { accessor, start: from };
+  const range = {
+    accessor,
+    start: from,
+    single: to !== undefined && to === from + 1,
+  };
   const { nullable } = normalizeSchema(items, context);
   const bound =
     to === undefined
@@ -1427,14 +1475,7 @@ const buildInPlacePrefixItemsStatements = ({
       // Only this position's own leaves are recorded: a later tuple walk
       // must still convert the other positions.
       for (const leaf of positionLeaves) {
-        if (
-          leaf === element ||
-          leaf.startsWith(`${element}.`) ||
-          leaf.startsWith(`${element}[`) ||
-          leaf.startsWith(`${element}{`)
-        ) {
-          seenStringLeaves.add(leaf);
-        }
+        if (isWithin(leaf, element)) seenStringLeaves.add(leaf);
       }
       if (inner.statements.length === 0) return inner;
       return {
