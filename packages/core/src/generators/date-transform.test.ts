@@ -4538,6 +4538,55 @@ describe('generateResponseDateDeserializer — tuples (prefixItems)', () => {
     ]);
   });
 
+  it('calls a recursive converter once for a tuple position an items loop also covers', () => {
+    const day: OpenApiSchemaObject = { type: 'string', format: 'date' };
+    const recursive = makeContext({
+      Node: {
+        type: 'object',
+        properties: { at: day, child: ref('Node') },
+      },
+    });
+    recursive.output.override.formatType = {
+      date: { type: 'string', decode: 'normalizeDate' },
+    };
+    const implementation = (schema: OpenApiSchemaObject) =>
+      generateResponseDateDeserializer({
+        operationName: 'listNodes',
+        response: makeResponse({
+          successTypes: [
+            {
+              originalSchema: schema,
+              isRef: false,
+              imports: [{ name: 'Node' }],
+            },
+          ],
+        }),
+        context: recursive,
+      })?.implementation ?? '';
+    const calls = (code: string) =>
+      (code.match(/convertNode\((?!data\.child)/g) ?? []).length;
+
+    for (const allOf of [
+      [{ items: ref('Node') }, { prefixItems: [ref('Node')] }],
+      [{ prefixItems: [ref('Node')] }, { items: ref('Node') }],
+      [{ items: ref('Node') }, { items: ref('Node') }],
+    ] as OpenApiSchemaObject[][]) {
+      const code = implementation({ type: 'array', allOf });
+      expect(code).toContain('convertNode(item0);');
+      expect(code).not.toContain('convertNode(data[0])');
+      expect(calls(code)).toBe(1);
+    }
+    // A loop that starts after the tuple position leaves it to the tuple.
+    const tuple = implementation({
+      type: 'array',
+      prefixItems: [ref('Node')],
+      items: ref('Node'),
+    });
+    expect(tuple).toContain('convertNode(data[0]);');
+    expect(tuple).toContain('for (let i0 = 1;');
+    expect(calls(tuple)).toBe(2);
+  });
+
   it('leaves a tuple shorter than its prefixItems at its length', () => {
     if (!result) throw new Error('Expected a response deserializer');
     const deserialize = vm.runInThisContext(
@@ -8044,6 +8093,56 @@ describe('formatType values', () => {
     );
     expect(tuples.match(/normalizeDate\(data\[0\]\)/g)).toHaveLength(1);
     expect(tuples.match(/normalizeDate\(data\[1\]\)/g)).toHaveLength(1);
+    // An `items` loop that starts after the tuple's positions does not cover
+    // them: each prefix position is still decoded, once.
+    const prefixThenItems = deserialize(
+      { type: 'array', prefixItems: [day], items: day },
+      both,
+    );
+    expect(prefixThenItems.match(/normalizeDate\(data\[0\]\)/g)).toHaveLength(
+      1,
+    );
+    expect(prefixThenItems).toContain('for (let i0 = 1;');
+    expect(prefixThenItems.match(/normalizeDate\(/g)).toHaveLength(2);
+    const stamp: OpenApiSchemaObject = {
+      type: 'object',
+      properties: { at: day },
+    };
+    const objectTuple = deserialize(
+      { type: 'array', prefixItems: [stamp], items: stamp },
+      both,
+    );
+    expect(objectTuple.match(/normalizeDate\(data\[0\]\.at\)/g)).toHaveLength(
+      1,
+    );
+    expect(objectTuple.match(/normalizeDate\(item0\.at\)/g)).toHaveLength(1);
+    // A later tuple branch skips only the positions an earlier branch's
+    // `items` loop reaches.
+    const laterTuple = deserialize(
+      {
+        type: 'array',
+        allOf: [
+          { prefixItems: [day], items: day },
+          { prefixItems: [day, day] },
+        ],
+      },
+      both,
+    );
+    expect(laterTuple.match(/normalizeDate\(data\[0\]\)/g)).toHaveLength(1);
+    expect(laterTuple).not.toContain('normalizeDate(data[1])');
+    expect(laterTuple.match(/normalizeDate\(/g)).toHaveLength(2);
+    // An `items` loop over every element still covers the tuple's positions.
+    const coveredTuple = deserialize(
+      {
+        type: 'array',
+        allOf: [{ items: day }],
+        prefixItems: [day],
+        items: day,
+      },
+      both,
+    );
+    expect(coveredTuple.match(/normalizeDate\(/g)).toHaveLength(1);
+    expect(coveredTuple).toContain('for (let i0 = 0;');
 
     // Distinct array loops at the same depth must still both encode their items
     const siblingArrays = serialize(

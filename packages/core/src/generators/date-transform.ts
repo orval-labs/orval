@@ -660,8 +660,13 @@ const buildStatements = ({
     !(mapSuppressed && walksOwnMap(schemaOrRef, context)) &&
     callsConverter(recursion, schemaOrRef, schema, ref, context)
   ) {
+    // A converter converts the whole value, so an overlapping walk that
+    // reaches the same value (an `items` loop and a tuple position, or two
+    // `items` branches) calls it once; the tracker records it like a leaf.
+    if (seenStringLeaves.has(accessor)) return emptyResult();
     const name = useConverter(recursion, ref, typePath, context, mode);
     if (!name) return emptyResult();
+    seenStringLeaves.add(accessor);
     return {
       statements: mode.converterStatements({
         read: accessor,
@@ -1156,6 +1161,39 @@ interface MapStatementsParams {
   seenStringLeaves: Set<string>;
 }
 
+/** The elements an `items` loop over `accessor` visits: those from `start` on. */
+interface ElementRange {
+  accessor: string;
+  start: number;
+}
+
+/**
+ * The key an `items` loop records its string leaves under: `accessor[*]` for
+ * a loop over every element, `accessor[N..]` for one that starts after a
+ * tuple's `N` `prefixItems`.
+ */
+const elementsKey = (accessor: string, start: number) =>
+  start === 0 ? `${accessor}[*]` : `${accessor}[${start}..]`;
+
+/**
+ * If `leaf` was recorded by an `items` loop over `accessor` whose elements
+ * include every element from `from` on, returns the rest of the leaf after
+ * the loop's key. A loop that starts later does not cover `from`.
+ */
+const coveredElementLeaf = (
+  accessor: string,
+  from: number,
+  leaf: string,
+): string | undefined => {
+  const open = `${accessor}[`;
+  if (!leaf.startsWith(open)) return undefined;
+  const tail = leaf.slice(open.length);
+  if (tail.startsWith('*]')) return tail.slice(2);
+  const match = /^(\d+)\.\.\]/.exec(tail);
+  if (!match || Number(match[1]) > from) return undefined;
+  return tail.slice(match[0].length);
+};
+
 /**
  * Walks a container's elements under a loop-local name with the string
  * leaves the caller's tracker holds for that container. Unrelated containers
@@ -1168,10 +1206,14 @@ const walkElements = (
   local: string,
   seenStringLeaves: Set<string>,
   walk: (elementLeaves: Set<string>) => BuildResult,
+  range?: ElementRange,
 ): BuildResult => {
   const elementLeaves = new Set<string>();
   for (const leaf of seenStringLeaves) {
-    if (leaf.startsWith(container)) {
+    if (range) {
+      const covered = coveredElementLeaf(range.accessor, range.start, leaf);
+      if (covered !== undefined) elementLeaves.add(local + covered);
+    } else if (leaf.startsWith(container)) {
       elementLeaves.add(local + leaf.slice(container.length));
     }
   }
@@ -1201,7 +1243,8 @@ const buildInPlaceItemsStatements = ({
   start = 0,
 }: ArrayStatementsParams): BuildResult => {
   const index = `i${depth}`;
-  const elements = `${accessor}[*]`;
+  const elements = elementsKey(accessor, start);
+  const range = { accessor, start };
   const { nullable } = normalizeSchema(items, context);
   const loopHeader = `for (let ${index} = ${start}; ${index} < ${accessor}.length; ${index}++) {`;
 
@@ -1228,6 +1271,7 @@ const buildInPlaceItemsStatements = ({
           typePath,
           seenStringLeaves: elementLeaves,
         }),
+      range,
     );
     if (inner.statements.length === 0) return inner;
 
@@ -1262,6 +1306,7 @@ const buildInPlaceItemsStatements = ({
         typePath,
         seenStringLeaves: elementLeaves,
       }),
+    range,
   );
   if (inner.statements.length === 0) return inner;
 
@@ -1298,14 +1343,12 @@ const buildInPlacePrefixItemsStatements = ({
   mergeResults(
     prefixItems.map((item, position) => {
       const element = `${accessor}[${position}]`;
-      // An `items` loop over the same array records its leaves as
-      // `accessor[*]…`; those count as converted at this position too.
-      const elements = `${accessor}[*]`;
+      // An `items` loop over the same array that reaches this position
+      // (see `elementsKey`) has converted its leaves here too.
       const positionLeaves = new Set(seenStringLeaves);
       for (const leaf of seenStringLeaves) {
-        if (leaf.startsWith(elements)) {
-          positionLeaves.add(element + leaf.slice(elements.length));
-        }
+        const covered = coveredElementLeaf(accessor, position, leaf);
+        if (covered !== undefined) positionLeaves.add(element + covered);
       }
       const inner = buildStatements({
         schema: item,
