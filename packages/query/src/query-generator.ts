@@ -907,6 +907,7 @@ const generateQueryImplementation = ({
   includeHttpErrorResponse,
   route,
   doc,
+  cacheHelperDoc,
   deprecated,
   usePrefetch,
   useQuery,
@@ -951,6 +952,7 @@ const generateQueryImplementation = ({
   includeHttpErrorResponse?: boolean;
   route: string;
   doc?: string;
+  cacheHelperDoc: string;
   deprecated?: boolean;
   usePrefetch?: boolean;
   useQuery?: boolean;
@@ -1519,7 +1521,7 @@ ${
 ${
   shouldGenerateSetQueryData
     ? renderSetQueryDataHelper({
-        doc,
+        doc: isReactQuery ? cacheHelperDoc : doc,
         isReactQuery,
         fnName: setQueryDataFnName,
         propsSig: `${setQueryDataProps}updater: ${TData} | undefined | ((old: ${TData} | undefined) => ${TData} | undefined)`,
@@ -1530,7 +1532,7 @@ ${
 ${
   shouldGenerateGetQueryData
     ? isReactQuery
-      ? `${doc}export const ${getQueryDataFnName} = () => {
+      ? `${cacheHelperDoc}export const ${getQueryDataFnName} = () => {
   const queryClient = useQueryClient();
   return (${getQueryDataProps}) =>
     queryClient.getQueryData<${TData}>(${setQueryDataKeyExpr});
@@ -1684,6 +1686,7 @@ export const generateQueryHook = async (
       ? `${verb.toUpperCase()} ${pathRoute}`
       : undefined,
   };
+  const baseHookDoc = getHookDoc(hookDocOptions);
 
   let implementation = '';
   let mutators: GeneratorMutator[] | undefined;
@@ -2012,6 +2015,7 @@ ${queryKeyFns}`;
         queryKeyMutator,
         route,
         doc,
+        cacheHelperDoc: baseHookDoc,
         deprecated,
         usePrefetch: query.usePrefetch,
         useQuery: effectiveUseQuery,
@@ -2048,7 +2052,7 @@ ${queryKeyFns}`;
       options,
       isRequestOptions,
       httpClient,
-      doc: getHookDoc(hookDocOptions),
+      doc: baseHookDoc,
       adapter,
     });
 

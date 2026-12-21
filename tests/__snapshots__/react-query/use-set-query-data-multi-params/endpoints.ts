@@ -314,7 +314,6 @@ export function useGetUsersUserIdOrders<
 /**
  * Retrieves a list of orders for a specific user with optional filtering
  * @summary Get user orders
- * @param userId The unique identifier of the user
  */
 export const useSetGetUsersUserIdOrdersQueryData = () => {
   const queryClient = useQueryClient();

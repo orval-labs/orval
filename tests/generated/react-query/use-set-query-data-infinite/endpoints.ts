@@ -950,10 +950,7 @@ export function useShowPetById<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-/**
- * @summary Info for a specific pet
- * @param petId The id of the pet to retrieve
- */
+/** @summary Info for a specific pet */
 export const useSetShowPetByIdQueryData = () => {
   const queryClient = useQueryClient();
   return (
@@ -1546,10 +1543,7 @@ export function useShowPetWithOwner<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-/**
- * @summary combinate nullable and $ref
- * @param petId The id of the pet
- */
+/** @summary combinate nullable and $ref */
 export const useSetShowPetWithOwnerQueryData = () => {
   const queryClient = useQueryClient();
   return (

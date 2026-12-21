@@ -130,7 +130,8 @@ const scanRegex = (content: string, start: number): number => {
 
 type Frame = { kind: 'template' } | { kind: 'expression'; depth: number };
 
-const stripComments = (content: string): string => {
+/** Blank comments and literal contents when looking for generated code references. */
+export const stripComments = (content: string): string => {
   let out = '';
   const stack: Frame[] = [];
   // Whether each open brace is an object literal or a statement block.

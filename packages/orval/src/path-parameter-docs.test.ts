@@ -81,7 +81,11 @@ it.each([
             httpClient,
             override: {
               header: false,
-              query: { version: 5 },
+              query: {
+                version: 5,
+                useGetQueryData: true,
+                useSetQueryData: true,
+              },
               useNamedParameters,
             },
           },
@@ -94,6 +98,12 @@ it.each([
       expect(client).toContain('@summary Get a pet');
       expect(client).toContain('/** Include history */');
       expect(client).not.toContain('@param tenant');
+      expect(client).toMatch(
+        /\/\*\* @summary Get a pet \*\/\s*export const useGetGetPetQueryData = \(\) =>/,
+      );
+      expect(client).toMatch(
+        /\/\*\* @summary Get a pet \*\/\s*export const useSetGetPetQueryData = \(\) =>/,
+      );
       if (useNamedParameters) {
         expect(client).toMatch(
           /GetPetPathParameters\s*=\s*\{\s*\/\*\* ID of the pet to get \*\/\s*petId/,
