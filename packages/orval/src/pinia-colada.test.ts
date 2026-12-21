@@ -382,4 +382,34 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
       "pinia-colada does not support hook mutators with `runtimeImplementationStyle: 'shared'`.",
     );
   });
+
+  it('validates responses with an operation-level runtimeValidation', async () => {
+    const workspace = await mkdtemp(
+      path.join(import.meta.dirname, '.orval-colada-validation-'),
+    );
+    try {
+      const options = await normalizeOptions(
+        {
+          input: path.resolve(
+            import.meta.dirname,
+            '../../../samples/pinia-colada/openapi.json',
+          ),
+          output: {
+            target: './client.ts',
+            schemas: { path: './model', type: 'zod' },
+            client: 'pinia-colada',
+            override: {
+              operations: { getPet: { fetch: { runtimeValidation: true } } },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const source = await readFile(path.join(workspace, 'client.ts'), 'utf8');
+      expect(source.match(/\bPet\.parse\(/g)).toHaveLength(1);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
 });

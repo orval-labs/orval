@@ -5232,6 +5232,29 @@ describe('normalizeOptions', () => {
       expect(logWarningSpy).not.toHaveBeenCalled();
     });
 
+    it.each([
+      [true, { enabled: true }],
+      [false, { enabled: false }],
+      [{ standardSchema: true }, { enabled: true, standardSchema: true }],
+    ])(
+      'normalizes the operation and tag fetch setting %o, leaving the strategy to the output',
+      async (runtimeValidation, expected) => {
+        const entry = { fetch: { runtimeValidation } };
+        const { output } = await normalizeRuntimeValidation({
+          client: 'fetch',
+          schemas: zod,
+          override: { operations: { getPet: entry }, tags: { pets: entry } },
+        });
+
+        expect(output.override.operations.getPet?.fetch).toEqual({
+          runtimeValidation: expected,
+        });
+        expect(output.override.tags.pets?.fetch).toEqual({
+          runtimeValidation: expected,
+        });
+      },
+    );
+
     it('accepts a disabled setting without schemas', async () => {
       await normalizeRuntimeValidation({
         client: 'fetch',

@@ -323,7 +323,10 @@ export interface NormalizedOperationOptions {
     verb: Verbs,
   ) => string | [string, string];
   axios?: AxiosOptions;
-  fetch?: FetchOptions;
+  fetch?: Omit<FetchOptions, 'runtimeValidation'> & {
+    // Partial: the deep merge fills the rest from the output-level value.
+    runtimeValidation?: Partial<NormalizedRuntimeValidation>;
+  };
   formData?: NormalizedFormDataType<NormalizedMutator>;
   formUrlEncoded?: boolean | NormalizedMutator;
   paramsSerializer?: NormalizedMutator;

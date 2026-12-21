@@ -148,6 +148,7 @@ describe('withNuxtDefaults', () => {
     { runtimeValidation: true },
     { runtimeValidation: { strategy: 'both' as const } },
     { jsonReviver: { path: './reviver.ts', name: 'reviver' } },
+    { useRuntimeFetcher: true },
   ])('keeps the default fetch for pinia-colada with %o', (fetch) => {
     const client = 'pinia-colada';
     expect(resolve({ client, override: { fetch } }).mutator).toBeUndefined();

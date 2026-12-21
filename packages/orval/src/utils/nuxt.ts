@@ -52,10 +52,11 @@ const keepsDefaultFetch = (
   const options = operationOverride(override, operation);
   const success = mediaTypes(operation, options, true);
   return (
-    // Only the default fetch validates and revives responses.
+    // Only the default fetch applies these.
     (client === 'pinia-colada' &&
       (normalizeRuntimeValidation(options.fetch?.runtimeValidation).enabled ||
-        !!options.fetch?.jsonReviver)) ||
+        !!options.fetch?.jsonReviver ||
+        options.fetch?.useRuntimeFetcher === true)) ||
     // The fetch generator returns the raw response for these.
     options.fetch?.includeHttpResponseReturnType === true ||
     (success.length > 0 &&
