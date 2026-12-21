@@ -424,9 +424,9 @@ export default defineConfig({
 });
 ```
 
-operation 级别的 `angular` override 不会继承 output 级别的 `runtimeValidation`。如果你使用了它，请在 override 中重复设置，否则该 operation 将不再进行校验。
-
 当你的 API 使用 `POST` 来表示检索型 endpoint 时，这尤其有用。
+
+operation 级别的 `angular` override 不会继承 output 级别的 `runtimeValidation`。如果你使用了它，请在 override 中重复设置，否则该 operation 将不再进行校验。
 
 ### 安全消费生成的资源
 
