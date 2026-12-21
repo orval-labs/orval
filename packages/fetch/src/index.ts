@@ -95,6 +95,7 @@ import {
   NDJSON_CONTENT_TYPE_REGEX,
   isNdJsonStreamEntry,
   isSuccessResponseEntry,
+  splitNdJsonEntries,
   isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
@@ -653,7 +654,10 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     errorResponseSchemas.map(({ status, name }) => [String(status), name]),
   );
 
-  const allResponses = [...response.types.success, ...response.types.errors];
+  const allResponses = splitNdJsonEntries([
+    ...response.types.success,
+    ...response.types.errors,
+  ]);
   if (allResponses.length === 0) {
     allResponses.push({
       contentType: '',
@@ -1169,9 +1173,15 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     const body = [204, 205, 304].includes(res.status) ? null : await res.text();`
           : 'const body = [204, 205, 304].includes(res.status) ? null : await res.text();';
 
+  // A streamed response's envelope has no `data` to take the type from.
+  const errorEnvelopeInfoType = splitNdJsonEntries(response.types.errors).some(
+    (entry) => isNdJsonStreamEntry({ response, mutator }, entry),
+  )
+    ? response.definition.errors
+    : `${errorName}['data']`;
   const throwOnErrorImplementation = `if (!${isNdJson ? 'stream' : 'res'}.ok) {
     ${throwOnErrorInnerDeclarations}
-    const err: globalThis.Error & {info?: ${hasError ? `${override.fetch.includeHttpResponseReturnType ? `${errorName}['data']` : responseTypeName}` : 'any'}, status?: number} = new globalThis.Error();
+    const err: globalThis.Error & {info?: ${hasError ? `${override.fetch.includeHttpResponseReturnType ? errorEnvelopeInfoType : responseTypeName}` : 'any'}, status?: number} = new globalThis.Error();
     err.status = ${isNdJson ? 'stream' : 'res'}.status;
     try {
       err.info = ${throwOnErrorDataExpression};
@@ -1392,7 +1402,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const readsNdJsonText =
     !isNdJson &&
     !isEventStream &&
-    response.types.errors.some(({ contentType }) =>
+    splitNdJsonEntries(response.types.errors).some(({ contentType }) =>
       isContentTypeNdJson(contentType),
     );
   const excludeNdJson = (implementation: string) =>

@@ -18,8 +18,10 @@ import { computed, toValue, unref } from 'vue';
 import type { MaybeRefOrGetter } from 'vue';
 
 import type {
+  JsonOrNdJsonResponse,
   ListLogsParams,
   LogEntry,
+  NdJsonOrJsonResponse,
   Problem,
   StreamedQueryData,
 } from './model';
@@ -243,7 +245,13 @@ export const getWatchEventsQueryOptions = <
         $toQueryStream(watchEvents({ signal, ...fetchOptions })),
     })($context)) ?? [];
 
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+  return {
+    queryKey,
+    queryFn,
+    staleTime: (query: { state: { fetchStatus: string } }) =>
+      query.state.fetchStatus === 'fetching' ? ('static' as const) : 0,
+    ...queryOptions,
+  } as UseQueryOptions<
     $StreamedQueryData<typeof watchEvents>,
     TError,
     TData
@@ -777,5 +785,47 @@ export const getMixedSame = (options?: CallOptions) =>
     method: 'GET',
     responseType: 'auto',
     streamsNdJson: true,
+    ...(options !== undefined ? { options } : {}),
+  });
+
+export type getMixedRefResponse = ResponseOf<{
+  200: NdJsonStream<NdJsonOrJsonResponse> | NdJsonOrJsonResponse;
+}>;
+
+export const getGetMixedRefUrl = () => {
+  return `/mixed-ref`;
+};
+
+/**
+ * @summary A referenced response with ndjson first
+ */
+export const getMixedRef = (options?: CallOptions) =>
+  execute<getMixedRefResponse>({
+    url: getGetMixedRefUrl(),
+    method: 'GET',
+    responseType: 'auto',
+    streamsNdJson: true,
+    isBodylessTextResponse: (status) => status === 200,
+    ...(options !== undefined ? { options } : {}),
+  });
+
+export type getMixedRefJsonResponse = ResponseOf<{
+  200: JsonOrNdJsonResponse | NdJsonStream<JsonOrNdJsonResponse>;
+}>;
+
+export const getGetMixedRefJsonUrl = () => {
+  return `/mixed-ref-json`;
+};
+
+/**
+ * @summary A referenced response with JSON first
+ */
+export const getMixedRefJson = (options?: CallOptions) =>
+  execute<getMixedRefJsonResponse>({
+    url: getGetMixedRefJsonUrl(),
+    method: 'GET',
+    responseType: 'auto',
+    streamsNdJson: true,
+    isBodylessTextResponse: (status) => status === 200,
     ...(options !== undefined ? { options } : {}),
   });

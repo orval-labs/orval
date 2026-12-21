@@ -153,7 +153,42 @@ paths:
             application/x-ndjson:
               schema:
                 $ref: '#/components/schemas/LogEntry'
+  /mixed-ref:
+    get:
+      operationId: getMixedRef
+      tags: [logs]
+      summary: A referenced response with ndjson first
+      responses:
+        '200':
+          $ref: '#/components/responses/NdJsonOrJson'
+  /mixed-ref-json:
+    get:
+      operationId: getMixedRefJson
+      tags: [logs]
+      summary: A referenced response with JSON first
+      responses:
+        '200':
+          $ref: '#/components/responses/JsonOrNdJson'
 components:
+  responses:
+    NdJsonOrJson:
+      description: One entry per line, or one problem.
+      content:
+        application/x-ndjson:
+          schema:
+            $ref: '#/components/schemas/LogEntry'
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    JsonOrNdJson:
+      description: One problem, or one entry per line.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+        application/x-ndjson:
+          schema:
+            $ref: '#/components/schemas/LogEntry'
   parameters:
     Context:
       name: context

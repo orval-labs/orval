@@ -71,6 +71,7 @@ import {
   getNdJsonMode,
   isNdJsonStreamEntry,
   isSuccessResponseEntry,
+  splitNdJsonEntries,
   isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
@@ -162,10 +163,10 @@ export const getSharedRuntimeImports = (
   const isIterableNdJson =
     getNdJsonEntryType({ response, mutator: effectiveMutator }) !== undefined;
   const ndJsonOptions = { response, mutator: effectiveMutator };
-  const hasPlainNdJson = [
+  const hasPlainNdJson = splitNdJsonEntries([
     ...response.types.success,
     ...response.types.errors,
-  ].some(
+  ]).some(
     (entry) =>
       isNdJsonStreamEntry(ndJsonOptions, entry) &&
       !(isIterableNdJson && isSuccessResponseEntry(response, entry)),
@@ -367,7 +368,10 @@ const getResponseTypes = (
     };
   }
 
-  const allResponses = [...response.types.success, ...response.types.errors];
+  const allResponses = splitNdJsonEntries([
+    ...response.types.success,
+    ...response.types.errors,
+  ]);
   const entries = new Map<string, string[]>();
   for (const entry of allResponses) {
     const { key, value, contentType } = entry;

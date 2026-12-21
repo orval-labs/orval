@@ -46,6 +46,14 @@ export const isStreamedQueryOperation = (
   return !normalized.mutator?.isHook && isIterableStream(normalized, context);
 };
 
+/**
+ * `staleTime` of an SSE query. Invalidating a query refetches it and waits for
+ * the result, which an open stream may never give: a mutation that invalidates
+ * a key prefix would stay pending. A `static` query is not refetched, and once
+ * the stream closes the query behaves like any other.
+ */
+export const SSE_STALE_TIME = `(query: { state: { fetchStatus: string } }) => query.state.fetchStatus === 'fetching' ? ('static' as const) : 0`;
+
 /** Types a streamed query's cached data as the chunks received so far. */
 export const withStreamedQueryDataType = (
   implementation: string,

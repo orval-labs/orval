@@ -151,7 +151,23 @@ export type ResponseOf<R, H = Headers, Keys extends keyof R = keyof R> = {
         }
       : R[K] extends EventStream<infer T>
         ? { stream: AsyncIterable<T>; status: StatusFor<R, K>; headers: H }
-        : { data: R[K]; status: StatusFor<R, K>; headers: H };
+        : [Extract<R[K], NdJsonStream<unknown>>] extends [never]
+          ? { data: R[K]; status: StatusFor<R, K>; headers: H }
+          :
+              | {
+                  data: Exclude<R[K], NdJsonStream<unknown>>;
+                  status: StatusFor<R, K>;
+                  headers: H;
+                }
+              | (Extract<R[K], NdJsonStream<unknown>> extends NdJsonStream<
+                  infer T
+                >
+                  ? {
+                      stream: TypedResponse<T> & AsyncIterable<T>;
+                      status: StatusFor<R, K>;
+                      headers: H;
+                    }
+                  : never);
 }[Keys];
 
 export type StatusOf<Res, S extends number> = Res extends {

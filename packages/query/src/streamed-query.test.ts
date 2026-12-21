@@ -124,6 +124,21 @@ describe('generateQuery — streamed queries', () => {
     },
   );
 
+  it.each([
+    ['text/event-stream', undefined, 1],
+    ['text/event-stream', { staleTime: 5000 }, 0],
+    ['application/x-ndjson', undefined, 0],
+  ])('keeps an open %s query with %o static', async (type, options, count) => {
+    const { implementation } = await generateQuery(
+      makeVerbOptions(type, { query: options ? { options } : {} }),
+      makeOptions('5.86.0'),
+      'react-query',
+    );
+
+    expect(implementation).toContain('useWatch<');
+    expect(implementation.split("'static' as const")).toHaveLength(count + 1);
+  });
+
   it('does not shadow an operation named like the query context', async () => {
     const { implementation } = await generateQuery(
       makeVerbOptions('application/x-ndjson', { operationName: '$context' }),

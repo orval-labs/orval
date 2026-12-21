@@ -5,7 +5,9 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './jsonOrNdJsonResponse';
 export * from './listLogsParams';
 export * from './logEntry';
+export * from './ndJsonOrJsonResponse';
 export * from './problem';
 export * from './streamedQueryData';

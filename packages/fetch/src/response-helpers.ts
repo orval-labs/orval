@@ -253,17 +253,58 @@ const isBodylessNoContentEntry = ({
   (key === '204' || key === '205') && value === 'void';
 
 /**
+ * A referenced response is one entry whose alias covers all its media types.
+ * Splits off the ndjson ones, which are read and typed unlike the others.
+ */
+export const splitNdJsonEntries = (
+  entries: ResReqTypesValue[],
+): ResReqTypesValue[] =>
+  entries.flatMap((entry) => {
+    const { additionalRepresentations = [], ...primary } = entry;
+    const isNdJson = isContentTypeNdJson(entry.contentType);
+    const others = additionalRepresentations.filter(
+      ({ contentType }) => isContentTypeNdJson(contentType) !== isNdJson,
+    );
+    if (others.length === 0) return [entry];
+    const same = additionalRepresentations.filter(
+      (representation) => !others.includes(representation),
+    );
+    const [first, ...rest] = others;
+    return [
+      {
+        ...primary,
+        ...(same.length > 0 ? { additionalRepresentations: same } : {}),
+      },
+      {
+        ...primary,
+        ...first,
+        ...(rest.length > 0 ? { additionalRepresentations: rest } : {}),
+      },
+    ];
+  });
+
+type ResponseTypes = Pick<GeneratorVerbOptions['response'], 'types'> &
+  Partial<Pick<GeneratorVerbOptions['response'], 'originalSchema'>>;
+
+/**
  * The responses describing a successful body: `default` is the success response
- * when no `2xx` one is declared.
+ * when no `2xx` one is declared. A declared one without a schema is missing
+ * from `types.success`.
  */
 const getSuccessEntries = ({
   types: { success, errors },
-}: Pick<GeneratorVerbOptions['response'], 'types'>): ResReqTypesValue[] =>
-  success.length > 0 ? success : errors.filter(({ key }) => key === 'default');
+  originalSchema,
+}: ResponseTypes): ResReqTypesValue[] =>
+  splitNdJsonEntries(
+    success.length > 0 ||
+      Object.keys(originalSchema ?? {}).some((key) => key.startsWith('2'))
+      ? success
+      : errors.filter(({ key }) => key === 'default'),
+  );
 
 /** Whether an entry of the response type describes a successful body. */
 export const isSuccessResponseEntry = (
-  response: Pick<GeneratorVerbOptions['response'], 'types'>,
+  response: ResponseTypes,
   { key }: Pick<ResReqTypesValue, 'key'>,
 ): boolean => getSuccessEntries(response).some((entry) => entry.key === key);
 
@@ -383,7 +424,7 @@ export const isStreamingEventStream = (
  * `stream` is read as text, since it is not one JSON document.
  */
 export const getNdJsonMode = (
-  response: Pick<GeneratorVerbOptions['response'], 'types'>,
+  response: ResponseTypes,
 ): 'stream' | 'mixed' | undefined => {
   const withBody = getSuccessEntries(response).filter(
     (entry) => !isBodylessNoContentEntry(entry),

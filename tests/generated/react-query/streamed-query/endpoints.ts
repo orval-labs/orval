@@ -18,8 +18,10 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  JsonOrNdJsonResponse,
   ListLogsParams,
   LogEntry,
+  NdJsonOrJsonResponse,
   Problem,
   StreamedQueryData,
 } from './model';
@@ -1509,4 +1511,134 @@ export const getMixedSame = async (
     status: res.status,
     headers: res.headers,
   } as getMixedSameResponse;
+};
+
+export type getMixedRefResponse200ApplicationXNdjson = {
+  stream: TypedResponse<NdJsonOrJsonResponse> &
+    AsyncIterable<NdJsonOrJsonResponse>;
+  status: 200;
+};
+
+export type getMixedRefResponse200ApplicationJson = {
+  data: NdJsonOrJsonResponse;
+  status: 200;
+};
+
+export type getMixedRefResponseSuccess = (
+  | getMixedRefResponse200ApplicationXNdjson
+  | getMixedRefResponse200ApplicationJson
+) & {
+  headers: Headers;
+};
+export type getMixedRefResponse = getMixedRefResponseSuccess;
+
+export const getGetMixedRefUrl = () => {
+  return `/mixed-ref`;
+};
+
+/**
+ * @summary A referenced response with ndjson first
+ */
+export const getMixedRef = async (
+  options?: RequestInit,
+): Promise<getMixedRefResponse> => {
+  const res = await fetch(getGetMixedRefUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  if (
+    res.ok &&
+    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+      res.headers.get('content-type') ?? '',
+    )
+  ) {
+    return {
+      status: res.status,
+      stream: toNdJsonStream<NdJsonOrJsonResponse>(res),
+      headers: res.headers,
+    } as getMixedRefResponse;
+  }
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: Extract<getMixedRefResponse, { data: unknown }>['data'] = body
+    ? contentType.includes('json')
+      ? JSON.parse(body)
+      : body
+    : (body !== null || res.status === 200) &&
+        contentType &&
+        !contentType.includes('json')
+      ? (body ?? '')
+      : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as getMixedRefResponse;
+};
+
+export type getMixedRefJsonResponse200ApplicationJson = {
+  data: JsonOrNdJsonResponse;
+  status: 200;
+};
+
+export type getMixedRefJsonResponse200ApplicationXNdjson = {
+  stream: TypedResponse<JsonOrNdJsonResponse> &
+    AsyncIterable<JsonOrNdJsonResponse>;
+  status: 200;
+};
+
+export type getMixedRefJsonResponseSuccess = (
+  | getMixedRefJsonResponse200ApplicationJson
+  | getMixedRefJsonResponse200ApplicationXNdjson
+) & {
+  headers: Headers;
+};
+export type getMixedRefJsonResponse = getMixedRefJsonResponseSuccess;
+
+export const getGetMixedRefJsonUrl = () => {
+  return `/mixed-ref-json`;
+};
+
+/**
+ * @summary A referenced response with JSON first
+ */
+export const getMixedRefJson = async (
+  options?: RequestInit,
+): Promise<getMixedRefJsonResponse> => {
+  const res = await fetch(getGetMixedRefJsonUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  if (
+    res.ok &&
+    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+      res.headers.get('content-type') ?? '',
+    )
+  ) {
+    return {
+      status: res.status,
+      stream: toNdJsonStream<JsonOrNdJsonResponse>(res),
+      headers: res.headers,
+    } as getMixedRefJsonResponse;
+  }
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: Extract<getMixedRefJsonResponse, { data: unknown }>['data'] = body
+    ? contentType.includes('json')
+      ? JSON.parse(body)
+      : body
+    : (body !== null || res.status === 200) &&
+        contentType &&
+        !contentType.includes('json')
+      ? (body ?? '')
+      : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as getMixedRefJsonResponse;
 };

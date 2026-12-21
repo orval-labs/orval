@@ -38,7 +38,7 @@ import {
   getMutationInvalidatesRules,
   type MutationInvalidatesConfig,
 } from '@orval/core';
-import { isSharedRuntimeStyle } from '@orval/fetch';
+import { isEventStreamResponse, isSharedRuntimeStyle } from '@orval/fetch';
 
 import { getHookOptions, getQueryErrorType, getQueryOptions } from './client';
 import type { FrameworkAdapter } from './framework-adapter';
@@ -54,6 +54,7 @@ import {
 } from './query-options';
 import {
   isStreamedQueryOperation,
+  SSE_STALE_TIME,
   withStreamedQueryDataType,
 } from './streamed-query';
 import {
@@ -928,6 +929,7 @@ const generateQueryImplementation = ({
   useSkipToken,
   useDateStructuralSharing,
   isStreamedQuery,
+  isStreamedEventStream,
   adapter,
 }: {
   queryOption: {
@@ -976,6 +978,8 @@ const generateQueryImplementation = ({
   useDateStructuralSharing?: boolean;
   /** See {@link isStreamedQueryOperation}. */
   isStreamedQuery: boolean;
+  /** Whether the streamed query reads Server-Sent Events. */
+  isStreamedEventStream: boolean;
   adapter: FrameworkAdapter;
 }) => {
   const {
@@ -1206,6 +1210,7 @@ const generateQueryImplementation = ({
     structuralSharing: useDateStructuralSharing
       ? DATE_STRUCTURAL_SHARING_HELPER_NAME
       : undefined,
+    staleTime: isStreamedEventStream ? SSE_STALE_TIME : undefined,
   });
 
   const queryFnProperty = getQueryFnProperty({ useSkipToken, params, type });
@@ -2062,6 +2067,8 @@ ${queryKeyFns}`;
         useSkipToken,
         useDateStructuralSharing,
         isStreamedQuery,
+        isStreamedEventStream:
+          isStreamedQuery && isEventStreamResponse(response, context, override),
         adapter,
       });
     }

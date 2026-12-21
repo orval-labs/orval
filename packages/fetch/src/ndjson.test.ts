@@ -145,6 +145,17 @@ describe('getNdJsonMode', () => {
   const ndjson = responseType();
   const json = responseType({ contentType: 'application/json' });
   const defaultNdjson = responseType({ key: 'default' });
+  const ndjsonWithJson = responseType({
+    additionalRepresentations: [
+      { contentType: 'application/json', originalSchema: undefined },
+    ],
+  });
+  const jsonWithNdjson = responseType({
+    contentType: 'application/json',
+    additionalRepresentations: [
+      { contentType: 'application/x-ndjson', originalSchema: undefined },
+    ],
+  });
   const defaultJson = responseType({
     key: 'default',
     contentType: 'application/json',
@@ -160,12 +171,27 @@ describe('getNdJsonMode', () => {
     ['an ndjson default only', [], [defaultNdjson], 'stream'],
     ['a default with both', [], [defaultNdjson, defaultJson], 'mixed'],
     ['a JSON success and ndjson default', [json], [defaultNdjson], undefined],
+    ['a reference with ndjson first', [ndjsonWithJson], [], 'mixed'],
+    ['a reference with JSON first', [jsonWithNdjson], [], 'mixed'],
   ])('%s', (_name, success, errors, expected) => {
     const { response } = createTestGeneratorVerbOptions({
       response: { types: { success, errors } },
     });
     expect(getNdJsonMode(response)).toBe(expected);
   });
+});
+
+it('ignores an ndjson default when a declared 2xx has no schema', () => {
+  const { response } = createTestGeneratorVerbOptions({
+    response: {
+      types: { success: [], errors: [responseType({ key: 'default' })] },
+      originalSchema: {
+        200: { description: '', content: { 'application/json': {} } },
+        default: { description: '' },
+      },
+    },
+  });
+  expect(getNdJsonMode(response)).toBeUndefined();
 });
 
 describe('getResponseDateDeserializer', () => {
