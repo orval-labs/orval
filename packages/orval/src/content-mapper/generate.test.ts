@@ -13,7 +13,11 @@ import type { OpenApiDocument, OutputOptions } from '@orval/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import { normalizeOptions } from '../utils';
-import { generateContentMapperOutput, loadProjectForSpec } from './generate';
+import {
+  generateContentMapperModule,
+  generateContentMapperOutput,
+  loadProjectForSpec,
+} from './generate';
 
 const SPEC: OpenApiDocument = {
   openapi: '3.1.0',
@@ -90,6 +94,32 @@ describe('generateContentMapperOutput', () => {
     expect(content).not.toContain('listPets =');
     expect(content).not.toMatch(/^import /m);
     expect(content).not.toContain('axios');
+  });
+
+  it('locates the types generated from component schemas', async () => {
+    const options = await normalizeOptions(
+      {
+        input: { target: SPEC },
+        output: {
+          target: './api.ts',
+          override: { components: { schemas: { suffix: 'Dto' } } },
+        },
+      },
+      workspace,
+    );
+    const { text, declarations } = await generateContentMapperModule(
+      workspace,
+      options,
+    );
+
+    // `PetDtoStatus` and `ListPetsParams` come from no component key.
+    expect(
+      declarations.map(({ componentName, start, length }) => [
+        componentName,
+        text.slice(start, start + length),
+      ]),
+    ).toEqual([['Pet', 'PetDto']]);
+    expect(text).toBe(await generateContentMapperOutput(workspace, options));
   });
 
   it('generates one module of type definitions', async () => {

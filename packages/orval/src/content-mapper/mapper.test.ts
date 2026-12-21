@@ -331,6 +331,96 @@ export default {
       expect(result.text).toContain("export type PetTag = 'cat' | 'dog';");
     });
 
+    describe('mappings', () => {
+      const mapped = async (content: string, overrides = {}) => {
+        await writeConfig({ pets: petsProject(overrides) });
+        await open();
+        const { text, mappings, diagnostics } = await transform(content);
+        // A failed transform has no mappings either.
+        expect(diagnostics).toBeUndefined();
+        if (!mappings) throw new Error('No mappings');
+        return {
+          mappings,
+          pairs: mappings.map(([vStart, vLength, oStart, oLength]) => [
+            text.slice(vStart, vStart + vLength),
+            content.slice(oStart, oStart + oLength),
+          ]),
+        };
+      };
+
+      const OWNER = `\n    Owner:\n      type: object\n      properties:\n        pet: { $ref: '#/components/schemas/Pet' }`;
+
+      it('maps each type to its schema key, for every feature but Rename', async () => {
+        const { mappings, pairs } = await mapped(SPEC);
+
+        // PetTag comes from a property, not a key.
+        expect(pairs).toEqual([['Pet', 'Pet']]);
+        expect(mappings[0].slice(4)).toEqual([2, 1 | 8 | 16 | 64 | 128]);
+      });
+
+      it('maps a type whose name differs from its key', async () => {
+        const { pairs } = await mapped(SPEC, {
+          output: {
+            target: './pets.ts',
+            override: { components: { schemas: { suffix: 'Dto' } } },
+          },
+        });
+
+        expect(pairs).toEqual([['PetDto', 'Pet']]);
+      });
+
+      it('orders the mappings by the types, not by the keys', async () => {
+        // Owner comes first in the spec, but after Pet, which it uses, in the
+        // output.
+        const content = SPEC.replace('  schemas:', `  schemas:${OWNER}`);
+        const { mappings, pairs } = await mapped(content);
+
+        expect(pairs).toEqual([
+          ['Pet', 'Pet'],
+          ['Owner', 'Owner'],
+        ]);
+        expect(mappings[0][0]).toBeLessThan(mappings[1][0]);
+        expect(mappings[0][2]).toBeGreaterThan(mappings[1][2]);
+      });
+
+      it('reads quoted keys past comments and blank lines', async () => {
+        const content = SPEC.replace('    Pet:', "    # pets\n\n    'Pet':")
+          .replace('\n', '\r\n')
+          .concat(
+            OWNER.replace('    Owner:', '    "Owner":').slice(1),
+            '\n  responses: {}\n',
+          );
+        const { pairs } = await mapped(content);
+
+        expect(pairs).toEqual([
+          ['Pet', 'Pet'],
+          ['Owner', 'Owner'],
+        ]);
+      });
+
+      it('maps no schema written in a flow mapping', async () => {
+        const { mappings } = await mapped(
+          SPEC.replace(
+            /components:[\s\S]*/,
+            'components: { schemas: { Pet: { type: object } } }\n',
+          ),
+        );
+
+        expect(mappings).toEqual([]);
+      });
+
+      it('returns the mappings from the cache too', async () => {
+        await writeConfig({ pets: petsProject() });
+        await open();
+
+        const first = await transform();
+        const second = await transform();
+
+        expect(second).toBe(first);
+        expect(second.mappings).toHaveLength(1);
+      });
+    });
+
     it('reads the content it is given rather than the file', async () => {
       await writeConfig({ pets: petsProject() });
       await open();

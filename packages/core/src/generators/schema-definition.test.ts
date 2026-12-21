@@ -39,6 +39,29 @@ describe('generateSchemasDefinition', () => {
     expect(result).toEqual([]);
   });
 
+  it('records the key each declaration is generated from', () => {
+    const schemas: OpenApiSchemasObject = {
+      'pet-item': {
+        type: 'object',
+        properties: { tag: { type: 'string', enum: ['cat', 'dog'] } },
+      },
+    };
+    const result = generateSchemasDefinition(
+      schemas,
+      withContext({ spec: { openapi: '3.1.0', components: { schemas } } }),
+      'Dto',
+      undefined,
+      'Api',
+    );
+
+    expect(
+      result.map(({ name, componentName }) => ({ name, componentName })),
+    ).toEqual([
+      { name: 'ApiPetItemDtoTag', componentName: undefined },
+      { name: 'ApiPetItemDto', componentName: 'pet-item' },
+    ]);
+  });
+
   it.each([
     ['object', 'null'],
     ['null', 'object'],
