@@ -108,7 +108,7 @@ Problems with the settings or the spec are reported on the spec file.
 ## Limitations
 
 - Only types are served (`import type`). Client functions and mocks are not.
-- Changes to files the config imports, such as a mutator, don't update the types. Restart the editor or save the spec to update them.
+- Changes to files the config imports, such as a mutator, don't update the types. Restart the editor to update them.
 - Files the spec references with `$ref` are watched, except references that can't be found in the text, such as one through a YAML alias.
 - Go to Definition works only for types generated from `components.schemas` keys in the spec file itself. Schemas pulled in from other files with `$ref`, types generated from nested schemas, and keys written in flow style (`{ ... }`) are not mapped.
 - For the settings that can't be combined with `output.contentMapper.schemas`, see the [reference](/docs/reference/configuration/output#contentmapper).

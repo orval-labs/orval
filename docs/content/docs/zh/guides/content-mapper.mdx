@@ -108,7 +108,7 @@ content mapper 返回的代码不会保存为文件。可以通过以下方式�
 ## 限制
 
 - 只提供类型（`import type`），不提供客户端函数和 mock。
-- 修改配置文件导入的文件（例如 mutator）不会更新类型。重启编辑器或保存 spec 即可更新。
+- 修改配置文件导入的文件（例如 mutator）不会更新类型。重启编辑器即可更新。
 - spec 通过 `$ref` 引用的文件会被监视，但无法从文本中找到的引用（例如经由 YAML 别名的引用）不会被监视。
 - 只有由 spec 文件自身 `components.schemas` 的键生成的类型才能转到定义。通过 `$ref` 从其他文件引入的 schema、由嵌套 schema 生成的类型，以及以 flow 形式（`{ ... }`）书写的键都不会被映射。
 - 无法与 `output.contentMapper.schemas` 组合使用的设置，请参阅 [reference](/docs/reference/configuration/output#contentmapper)。
