@@ -11,8 +11,10 @@ import { toCommonJsScript } from '../../core/src/test-utils/typescript';
 import {
   getNdJsonEntryType,
   getNdJsonMode,
+  getResponseDateDeserializer,
   isContentTypeNdJson,
   isIterableStream,
+  NDJSON_CONTENT_TYPE_REGEX,
 } from './response-helpers';
 import { NDJSON_STREAM_HELPER } from './runtime';
 
@@ -142,6 +144,11 @@ describe('toNdJsonStream', () => {
 describe('getNdJsonMode', () => {
   const ndjson = responseType();
   const json = responseType({ contentType: 'application/json' });
+  const defaultNdjson = responseType({ key: 'default' });
+  const defaultJson = responseType({
+    key: 'default',
+    contentType: 'application/json',
+  });
   const empty = responseType({ key: '204', value: 'void', contentType: '' });
 
   it.each([
@@ -150,11 +157,81 @@ describe('getNdJsonMode', () => {
     ['ndjson with a JSON error', [ndjson], [json], 'stream'],
     ['both as success', [ndjson, json], [], 'mixed'],
     ['ndjson only as an error', [json], [ndjson], undefined],
+    ['an ndjson default only', [], [defaultNdjson], 'stream'],
+    ['a default with both', [], [defaultNdjson, defaultJson], 'mixed'],
+    ['a JSON success and ndjson default', [json], [defaultNdjson], undefined],
   ])('%s', (_name, success, errors, expected) => {
     const { response } = createTestGeneratorVerbOptions({
       response: { types: { success, errors } },
     });
     expect(getNdJsonMode(response)).toBe(expected);
+  });
+});
+
+describe('getResponseDateDeserializer', () => {
+  const dated = (contentType: string, key = '200') =>
+    responseType({
+      key,
+      contentType,
+      value: 'Dated',
+      isRef: false,
+      originalSchema: {
+        type: 'object',
+        properties: { at: { type: 'string', format: 'date-time' } },
+      },
+    });
+  const context = createTestContextSpec({
+    output: { override: { useDatesTransform: true } },
+  });
+  const deserializer = (
+    success: ResReqTypesValue[],
+    errors: ResReqTypesValue[] = [],
+  ) => {
+    const verbOptions = createTestGeneratorVerbOptions({
+      response: {
+        contentTypes: [...success, ...errors].map((entry) => entry.contentType),
+        definition: { success: 'Dated', errors: 'Dated' },
+        types: { success, errors },
+      },
+    });
+    return getResponseDateDeserializer(
+      {
+        ...verbOptions,
+        override: { ...verbOptions.override, useDatesTransform: true },
+      },
+      context,
+    );
+  };
+
+  it('converts the dates of a JSON success beside an ndjson error', () => {
+    expect(
+      deserializer(
+        [dated('application/json')],
+        [dated('application/ndjson', '500')],
+      )?.implementation,
+    ).toContain('new Date(');
+  });
+
+  it('leaves an ndjson stream alone', () => {
+    expect(deserializer([dated('application/ndjson')])).toBeUndefined();
+  });
+});
+
+describe('NDJSON_CONTENT_TYPE_REGEX', () => {
+  const [, source, flags] =
+    /^\/(.*)\/(\w*)$/.exec(NDJSON_CONTENT_TYPE_REGEX) ?? [];
+  const regex = new RegExp(source, flags);
+
+  it.each([
+    'application/x-ndjson',
+    'application/ndjson; charset=utf-8',
+    'Application/ND-JSON ;charset=utf-8',
+    'application/json; profile="https://example.test/ndjson"',
+    'application/vnd.ndjson+json',
+    'application/x-ndjson-seq',
+    'application/json',
+  ])('agrees with isContentTypeNdJson on %s', (contentType) => {
+    expect(regex.test(contentType)).toBe(isContentTypeNdJson(contentType));
   });
 });
 

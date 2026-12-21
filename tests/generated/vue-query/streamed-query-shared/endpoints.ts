@@ -31,6 +31,7 @@ import type {
   NdJsonStream,
   ResponseOf,
   SseCallOptions,
+  Stream,
 } from './runtime';
 
 type $StreamedQueryChunk<T> =
@@ -120,7 +121,7 @@ export const getListLogsQueryOptions = <
   const queryKey = getListLogsQueryKey(serviceId, params);
 
   const queryFn: QueryFunction<$StreamedQueryData<typeof listLogs>> = async (
-    context,
+    $context,
   ) =>
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
@@ -130,7 +131,7 @@ export const getListLogsQueryOptions = <
             ...fetchOptions,
           }),
         ),
-    })(context)) ?? [];
+    })($context)) ?? [];
 
   return {
     queryKey,
@@ -236,12 +237,12 @@ export const getWatchEventsQueryOptions = <
   const queryKey = getWatchEventsQueryKey();
 
   const queryFn: QueryFunction<$StreamedQueryData<typeof watchEvents>> = async (
-    context,
+    $context,
   ) =>
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(watchEvents({ signal, ...fetchOptions })),
-    })(context)) ?? [];
+    })($context)) ?? [];
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     $StreamedQueryData<typeof watchEvents>,
@@ -510,6 +511,141 @@ export function useGetReport<
   return query;
 }
 
+export type getDefaultResponse = ResponseOf<{ default: Stream<LogEntry> }>;
+
+export const getGetDefaultUrl = (context: string) => {
+  return `/default/${context}`;
+};
+
+/**
+ * @summary The default response is the success when no 2xx is declared
+ */
+export const getDefault = (context: string, options?: CallOptions) =>
+  execute<getDefaultResponse>({
+    url: getGetDefaultUrl(context),
+    method: 'GET',
+    accept: 'application/x-ndjson',
+    responseType: 'stream',
+    ...(options !== undefined ? { options } : {}),
+  });
+
+export type listContextResponse = ResponseOf<{
+  200: NdJsonStream<LogEntry>;
+  500: Problem;
+}>;
+
+export const getListContextUrl = (context: string) => {
+  return `/contexts/${context}`;
+};
+
+/**
+ * @summary The path parameter is named like a query function's argument
+ */
+export const listContext = (context: string, options?: CallOptions) =>
+  execute<listContextResponse>({
+    url: getListContextUrl(context),
+    method: 'GET',
+    responseType: 'stream',
+    ...(options !== undefined ? { options } : {}),
+  });
+
+export const getListContextQueryKey = (context: MaybeRefOrGetter<string>) => {
+  const queryKey = ['contexts', context] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    $StreamedQueryData<typeof listContext>,
+    globalThis.Error & { info?: Problem; status?: number }
+  >;
+};
+
+export const getListContextQueryOptions = <
+  TData = $StreamedQueryData<typeof listContext>,
+  TError = globalThis.Error & { info?: Problem; status?: number },
+>(
+  context: MaybeRefOrGetter<string>,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<$StreamedQueryData<typeof listContext>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = getListContextQueryKey(context);
+
+  const queryFn: QueryFunction<$StreamedQueryData<typeof listContext>> = async (
+    $context,
+  ) =>
+    (await experimental_streamedQuery({
+      streamFn: ({ signal }) =>
+        $toQueryStream(
+          listContext(toValue(context), { signal, ...fetchOptions }),
+        ),
+    })($context)) ?? [];
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: computed(
+      () => toValue(context) !== null && toValue(context) !== undefined,
+    ),
+    ...queryOptions,
+  } as UseQueryOptions<
+    $StreamedQueryData<typeof listContext>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<QueryKey, $StreamedQueryData<typeof listContext>, TError>;
+  };
+};
+
+export type ListContextQueryResult = NonNullable<
+  $StreamedQueryData<typeof listContext>
+>;
+export type ListContextQueryError = globalThis.Error & {
+  info?: Problem;
+  status?: number;
+};
+
+/** @summary The path parameter is named like a query function's argument */
+export function useListContext<
+  TData = $StreamedQueryData<typeof listContext>,
+  TError = globalThis.Error & { info?: Problem; status?: number },
+>(
+  context: MaybeRefOrGetter<string>,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<$StreamedQueryData<typeof listContext>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryReturnType<TData, TError> & {
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof listContext>, TError>;
+} {
+  const queryOptions = getListContextQueryOptions(context, options);
+
+  const query = useQuery(
+    queryOptions as UseQueryOptions<
+      $StreamedQueryData<typeof listContext>,
+      TError,
+      TData
+    >,
+    queryClient,
+  ) as UseQueryReturnType<TData, TError> & {
+    queryKey: DataTag<QueryKey, $StreamedQueryData<typeof listContext>, TError>;
+  };
+
+  query.queryKey = unref(queryOptions).queryKey as DataTag<
+    QueryKey,
+    $StreamedQueryData<typeof listContext>,
+    TError
+  >;
+
+  return query;
+}
+
 export type getMixedResponse = ResponseOf<{
   200: Problem | NdJsonStream<LogEntry>;
 }>;
@@ -524,6 +660,26 @@ export const getGetMixedUrl = () => {
 export const getMixed = (options?: CallOptions) =>
   execute<getMixedResponse>({
     url: getGetMixedUrl(),
+    method: 'GET',
+    responseType: 'auto',
+    streamsNdJson: true,
+    ...(options !== undefined ? { options } : {}),
+  });
+
+export type getMixedSameResponse = ResponseOf<{
+  200: LogEntry | NdJsonStream<LogEntry>;
+}>;
+
+export const getGetMixedSameUrl = () => {
+  return `/mixed-same`;
+};
+
+/**
+ * @summary Both representations share a schema
+ */
+export const getMixedSame = (options?: CallOptions) =>
+  execute<getMixedSameResponse>({
+    url: getGetMixedSameUrl(),
     method: 'GET',
     responseType: 'auto',
     streamsNdJson: true,

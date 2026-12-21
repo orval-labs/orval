@@ -38,6 +38,7 @@ import {
   supportsOperationManifestTypes,
   getUnknownMutationInvalidatesWarnings,
 } from '@orval/core';
+import { isEventStreamResponse } from '@orval/fetch';
 
 import {
   generateClientFooter,
@@ -252,11 +253,7 @@ export async function getApiBuilder({
     // With a `queryKey` mutator, key functions are only emitted when exported.
     // An SSE stream may never end. Its refetch would keep the mutation that
     // invalidates it pending, so it is not offered as a target.
-    const isEventStream =
-      hasStreamingSuccessResponse(response, override.contentType) &&
-      response.contentTypes.some((contentType) =>
-        contentType.toLowerCase().startsWith('text/event-stream'),
-      );
+    const isEventStream = isEventStreamResponse(response, context, override);
     const hasKeyFns =
       !override.query.queryKey || !!override.query.shouldExportKeys;
     const kind: MutationInvalidatesOperationKind = isMutation

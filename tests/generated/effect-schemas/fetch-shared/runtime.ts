@@ -1021,7 +1021,10 @@ const decodeResponseBody = async (
   if (responseType === 'auto' || responseType === 'void' || validateResponse) {
     const empty = responseType === 'void' ? undefined : {};
     const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-    if (!contentType.includes('json') || /nd-?json/.test(contentType)) {
+    if (
+      !contentType.includes('json') ||
+      /^application[/](x-ndjson|nd-?json) *(;|$)/i.test(contentType)
+    ) {
       if (body) return body;
       // An empty body declared as non-JSON (e.g. text/plain) is a string.
       return (body !== null || isBodylessTextResponse?.(res.status)) &&
@@ -1206,7 +1209,9 @@ export const execute = async <R>(
     args.responseType === 'stream' ||
     (args.streamsNdJson &&
       res.ok &&
-      /nd-?json/i.test(res.headers.get('content-type') ?? ''))
+      /^application[/](x-ndjson|nd-?json) *(;|$)/i.test(
+        res.headers.get('content-type') ?? '',
+      ))
   ) {
     const stream = toNdJsonStream(res, args.reviver);
     return (

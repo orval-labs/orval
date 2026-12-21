@@ -317,6 +317,13 @@ describe('function-valued mutationInvalidates', () => {
                       'application/x-ndjson': { schema: { type: 'object' } },
                     },
                   },
+                  // An SSE error doesn't make the operation an SSE stream.
+                  500: {
+                    description: 'errors',
+                    content: {
+                      'text/event-stream': { schema: { type: 'object' } },
+                    },
+                  },
                 },
               },
             },

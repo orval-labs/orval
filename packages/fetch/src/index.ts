@@ -92,6 +92,7 @@ import {
   getNdJsonBareType,
   getNdJsonEntryType,
   getNdJsonMode,
+  NDJSON_CONTENT_TYPE_REGEX,
   isNdJsonStreamEntry,
   isContentTypeEventStream,
   isContentTypeJson,
@@ -128,7 +129,7 @@ const FETCH_JSON_OPTIONS_CANDIDATE = new RegExp(
   'g',
 );
 
-export { isIterableStream } from './response-helpers';
+export { isEventStreamResponse, isIterableStream } from './response-helpers';
 export {
   generateFetchExtraFiles,
   generateSharedClient,
@@ -705,8 +706,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
         success: isSuccessEntry,
         value: `export type ${name} = {
   ${readonly}${
-    !isEventStream &&
-    isNdJsonStreamEntry({ response, mutator }, r, isSuccessEntry)
+    !isEventStream && isNdJsonStreamEntry({ response, mutator }, r)
       ? `stream: TypedResponse<${dataType}>${ndJsonEntryType && isSuccessEntry ? ` & AsyncIterable<${dataType}>` : ''}`
       : isEventStream &&
           isSuccessEntry &&
@@ -1381,7 +1381,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   // Inserted right after the request, before anything reads the body.
   const mixedNdJsonReturn =
     ndJsonMode === 'mixed'
-      ? `if (res.ok && /nd-?json/i.test(res.headers.get('content-type') ?? '')) {
+      ? `if (res.ok && ${NDJSON_CONTENT_TYPE_REGEX}.test(res.headers.get('content-type') ?? '')) {
     ${getNdJsonReturn('res')};
   }
 `
@@ -1398,7 +1398,8 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     readsNdJsonText
       ? implementation.replaceAll(
           /\b(contentType|errorContentType)\.includes\('json'\)/g,
-          (check, name: string) => `(${check} && !/nd-?json/.test(${name}))`,
+          (check, name: string) =>
+            `(${check} && !${NDJSON_CONTENT_TYPE_REGEX}.test(${name}))`,
         )
       : implementation;
   const fetchResponseImplementation = isEventStream

@@ -111,7 +111,7 @@ describe('generateQuery — streamed queries', () => {
       );
 
       expect(implementation).toContain(
-        'async (context) => (await experimental_streamedQuery({ streamFn: ({ signal }) => $toQueryStream(watch(',
+        'async ($context) => (await experimental_streamedQuery({ streamFn: ({ signal }) => $toQueryStream(watch(',
       );
       expect(implementation).toContain('export function useWatch<');
       expect(implementation).toContain('export function useWatchSuspense<');

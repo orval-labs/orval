@@ -89,6 +89,40 @@ paths:
             application/ndjson:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /default/{context}:
+    get:
+      operationId: getDefault
+      tags: [logs]
+      summary: The default response is the success when no 2xx is declared
+      parameters:
+        - $ref: '#/components/parameters/Context'
+      responses:
+        default:
+          description: One entry per line.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+  /contexts/{context}:
+    get:
+      operationId: listContext
+      tags: [logs]
+      summary: The path parameter is named like a query function's argument
+      parameters:
+        - $ref: '#/components/parameters/Context'
+      responses:
+        '200':
+          description: One entry per line.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+        '500':
+          description: One problem per event.
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /mixed:
     get:
       operationId: getMixed
@@ -104,7 +138,29 @@ paths:
             application/x-ndjson:
               schema:
                 $ref: '#/components/schemas/LogEntry'
+  /mixed-same:
+    get:
+      operationId: getMixedSame
+      tags: [logs]
+      summary: Both representations share a schema
+      responses:
+        '200':
+          description: One entry or one entry per line.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
 components:
+  parameters:
+    Context:
+      name: context
+      in: path
+      required: true
+      schema:
+        type: string
   schemas:
     StreamedQueryData:
       type: object

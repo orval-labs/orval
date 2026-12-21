@@ -163,11 +163,11 @@ export const getSharedRuntimeImports = (
   const ndJsonOptions = { response, mutator: effectiveMutator };
   const hasPlainNdJson =
     response.types.errors.some((entry) =>
-      isNdJsonStreamEntry(ndJsonOptions, entry, false),
+      isNdJsonStreamEntry(ndJsonOptions, entry),
     ) ||
     (!isIterableNdJson &&
       response.types.success.some((entry) =>
-        isNdJsonStreamEntry(ndJsonOptions, entry, true),
+        isNdJsonStreamEntry(ndJsonOptions, entry),
       ));
   const inferredMutator = mutator?.inferred && hasClientMutator;
 
@@ -383,7 +383,7 @@ const getResponseTypes = (
       validatedError.get(key) === value && isContentTypeJson(contentType);
     const dataType =
       !isEventStream && isContentTypeNdJson(contentType)
-        ? isNdJsonStreamEntry({ response, mutator }, entry, isSuccessEntry)
+        ? isNdJsonStreamEntry({ response, mutator }, entry)
           ? `${ndJsonEntryType && isSuccessEntry ? 'NdJsonStream' : 'Stream'}<${value || 'unknown'}>`
           : 'string'
         : isEventStream &&

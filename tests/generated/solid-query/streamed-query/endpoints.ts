@@ -844,14 +844,14 @@ export const getListLogsQueryOptions = <
   const queryKey = getListLogsQueryKey(serviceId, params);
 
   const queryFn: QueryFunction<$StreamedQueryData<typeof listLogs>> = async (
-    context,
+    $context,
   ) =>
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(
           listLogs(serviceId, params, { signal, ...fetchOptions }),
         ),
-    })(context)) ?? [];
+    })($context)) ?? [];
 
   return {
     queryKey,
@@ -1140,12 +1140,12 @@ export const getWatchEventsQueryOptions = <
   const queryKey = getWatchEventsQueryKey();
 
   const queryFn: QueryFunction<$StreamedQueryData<typeof watchEvents>> = async (
-    context,
+    $context,
   ) =>
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(watchEvents({ signal, ...fetchOptions })),
-    })(context)) ?? [];
+    })($context)) ?? [];
 
   return { queryKey, queryFn, ...queryOptions };
 };
@@ -1527,12 +1527,16 @@ export const getReport = async (
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
 
   const data: getReportResponse['data'] = body
-    ? contentType.includes('json') && !/nd-?json/.test(contentType)
+    ? contentType.includes('json') &&
+      !/^application[/](x-ndjson|nd-?json) *(;|$)/i.test(contentType)
       ? JSON.parse(body)
       : body
     : body !== null &&
         contentType &&
-        !(contentType.includes('json') && !/nd-?json/.test(contentType))
+        !(
+          contentType.includes('json') &&
+          !/^application[/](x-ndjson|nd-?json) *(;|$)/i.test(contentType)
+        )
       ? body
       : {};
   return {
@@ -1682,6 +1686,247 @@ export function useGetReport<
   }) as any;
 }
 
+export type getDefaultResponseDefault = {
+  stream: TypedResponse<LogEntry>;
+  status: number;
+};
+export type getDefaultResponseError = getDefaultResponseDefault & {
+  headers: Headers;
+};
+
+export type getDefaultResponse = getDefaultResponseError;
+
+export const getGetDefaultUrl = (context: string) => {
+  return `/default/${context}`;
+};
+
+/**
+ * @summary The default response is the success when no 2xx is declared
+ */
+export const getDefault = async (
+  context: string,
+  options?: RequestInit,
+): Promise<getDefaultResponse> => {
+  const stream = await fetch(getGetDefaultUrl(context), {
+    ...options,
+    method: 'GET',
+    headers: getHeaders({ Accept: 'application/x-ndjson' }, options?.headers),
+  });
+
+  return {
+    status: stream.status,
+    stream,
+    headers: stream.headers,
+  } as getDefaultResponse;
+};
+
+export type listContextResponse200 = {
+  stream: TypedResponse<LogEntry> & AsyncIterable<LogEntry>;
+  status: 200;
+};
+
+export type listContextResponse500 = {
+  data: Problem;
+  status: 500;
+};
+
+export type listContextResponseSuccess = listContextResponse200 & {
+  headers: Headers;
+};
+export type listContextResponseError = listContextResponse500 & {
+  headers: Headers;
+};
+
+export type listContextResponse =
+  | listContextResponseSuccess
+  | listContextResponseError;
+
+export const getListContextUrl = (context: string) => {
+  return `/contexts/${context}`;
+};
+
+/**
+ * @summary The path parameter is named like a query function's argument
+ */
+export const listContext = async (
+  context: string,
+  options?: RequestInit,
+): Promise<listContextResponse> => {
+  const stream = await fetch(getListContextUrl(context), {
+    ...options,
+    method: 'GET',
+  });
+
+  return {
+    status: stream.status,
+    stream: toNdJsonStream<LogEntry>(stream),
+    headers: stream.headers,
+  } as listContextResponse;
+};
+
+export const getListContextQueryKey = (context: string) => {
+  const queryKey = [`/contexts/${context}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    $StreamedQueryData<typeof listContext>,
+    globalThis.Error & { info?: Problem; status?: number }
+  >;
+};
+
+export const getListContextQueryOptions = <
+  TData = $StreamedQueryData<typeof listContext>,
+  TError = globalThis.Error & { info?: Problem; status?: number },
+>(
+  context: string,
+  options?: {
+    query?: Omit<
+      Partial<
+        SolidQueryOptions<$StreamedQueryData<typeof listContext>, TError, TData>
+      >,
+      'initialData'
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = getListContextQueryKey(context);
+
+  const queryFn: QueryFunction<$StreamedQueryData<typeof listContext>> = async (
+    $context,
+  ) =>
+    (await experimental_streamedQuery({
+      streamFn: ({ signal }) =>
+        $toQueryStream(listContext(context, { signal, ...fetchOptions })),
+    })($context)) ?? [];
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: context !== null && context !== undefined,
+    ...queryOptions,
+  };
+};
+
+export type ListContextQueryResult = NonNullable<
+  $StreamedQueryData<typeof listContext>
+>;
+export type ListContextQueryError = globalThis.Error & {
+  info?: Problem;
+  status?: number;
+};
+
+/** @summary The path parameter is named like a query function's argument */
+export function useListContext<
+  TData = $StreamedQueryData<typeof listContext>,
+  TError = globalThis.Error & { info?: Problem; status?: number },
+>(
+  context: MaybeAccessor<string>,
+  options: MaybeAccessor<{
+    query: Omit<
+      Partial<
+        SolidQueryOptions<$StreamedQueryData<typeof listContext>, TError, TData>
+      >,
+      'initialData'
+    > &
+      Pick<
+        ReturnType<
+          DefinedInitialDataOptions<
+            $StreamedQueryData<typeof listContext>,
+            TError,
+            TData
+          >
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  }>,
+  queryClient?: () => QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof listContext>, TError>;
+};
+/** @summary The path parameter is named like a query function's argument */
+export function useListContext<
+  TData = $StreamedQueryData<typeof listContext>,
+  TError = globalThis.Error & { info?: Problem; status?: number },
+>(
+  context: MaybeAccessor<string>,
+  options?: MaybeAccessor<{
+    query?: Omit<
+      Partial<
+        SolidQueryOptions<$StreamedQueryData<typeof listContext>, TError, TData>
+      >,
+      'initialData'
+    > &
+      Pick<
+        ReturnType<
+          UndefinedInitialDataOptions<
+            $StreamedQueryData<typeof listContext>,
+            TError,
+            TData
+          >
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  }>,
+  queryClient?: () => QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof listContext>, TError>;
+};
+/** @summary The path parameter is named like a query function's argument */
+export function useListContext<
+  TData = $StreamedQueryData<typeof listContext>,
+  TError = globalThis.Error & { info?: Problem; status?: number },
+>(
+  context: MaybeAccessor<string>,
+  options?: MaybeAccessor<{
+    query?: Omit<
+      Partial<
+        SolidQueryOptions<$StreamedQueryData<typeof listContext>, TError, TData>
+      >,
+      'initialData'
+    >;
+    fetch?: RequestInit;
+  }>,
+  queryClient?: () => QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof listContext>, TError>;
+};
+/** @summary The path parameter is named like a query function's argument */
+export function useListContext<
+  TData = $StreamedQueryData<typeof listContext>,
+  TError = globalThis.Error & { info?: Problem; status?: number },
+>(
+  context: MaybeAccessor<string>,
+  options?: MaybeAccessor<{
+    query?: Omit<
+      Partial<
+        SolidQueryOptions<$StreamedQueryData<typeof listContext>, TError, TData>
+      >,
+      'initialData'
+    >;
+    fetch?: RequestInit;
+  }>,
+  queryClient?: () => QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof listContext>, TError>;
+} {
+  const queryOptions = () =>
+    getListContextQueryOptions(
+      resolveAccessor(context),
+      resolveAccessor(options),
+    );
+
+  const query = useQuery(queryOptions, queryClient);
+
+  return mergeProps(query, {
+    get queryKey() {
+      return queryOptions().queryKey;
+    },
+  }) as any;
+}
+
 export type getMixedResponse200ApplicationJson = {
   data: Problem;
   status: 200;
@@ -1715,7 +1960,12 @@ export const getMixed = async (
     method: 'GET',
   });
 
-  if (res.ok && /nd-?json/i.test(res.headers.get('content-type') ?? '')) {
+  if (
+    res.ok &&
+    /^application[/](x-ndjson|nd-?json) *(;|$)/i.test(
+      res.headers.get('content-type') ?? '',
+    )
+  ) {
     return {
       status: res.status,
       stream: toNdJsonStream<LogEntry>(res),
@@ -1733,4 +1983,66 @@ export const getMixed = async (
       ? body
       : {};
   return { data, status: res.status, headers: res.headers } as getMixedResponse;
+};
+
+export type getMixedSameResponse200ApplicationJson = {
+  data: LogEntry;
+  status: 200;
+};
+
+export type getMixedSameResponse200ApplicationXNdjson = {
+  stream: TypedResponse<LogEntry> & AsyncIterable<LogEntry>;
+  status: 200;
+};
+
+export type getMixedSameResponseSuccess = (
+  | getMixedSameResponse200ApplicationJson
+  | getMixedSameResponse200ApplicationXNdjson
+) & {
+  headers: Headers;
+};
+export type getMixedSameResponse = getMixedSameResponseSuccess;
+
+export const getGetMixedSameUrl = () => {
+  return `/mixed-same`;
+};
+
+/**
+ * @summary Both representations share a schema
+ */
+export const getMixedSame = async (
+  options?: RequestInit,
+): Promise<getMixedSameResponse> => {
+  const res = await fetch(getGetMixedSameUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  if (
+    res.ok &&
+    /^application[/](x-ndjson|nd-?json) *(;|$)/i.test(
+      res.headers.get('content-type') ?? '',
+    )
+  ) {
+    return {
+      status: res.status,
+      stream: toNdJsonStream<LogEntry>(res),
+      headers: res.headers,
+    } as getMixedSameResponse;
+  }
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: Extract<getMixedSameResponse, { data: unknown }>['data'] = body
+    ? contentType.includes('json')
+      ? JSON.parse(body)
+      : body
+    : body !== null && contentType && !contentType.includes('json')
+      ? body
+      : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as getMixedSameResponse;
 };

@@ -1,5 +1,7 @@
 import { HTTP_STATUS_CODE_SHARED_TYPES } from '@orval/core';
 
+import { NDJSON_CONTENT_TYPE_REGEX } from './response-helpers';
+
 // `RequestInit['headers']` is declared per runtime, and the old narrowing
 // chain only fitted the DOM's declaration, leaving `return h` unsound in two
 // separate ways:
@@ -1080,7 +1082,7 @@ const decodeResponseBody = async (
   if (responseType === 'auto' || responseType === 'void' || validateResponse) {
     const empty = responseType === 'void' ? undefined : {};
     const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-    if (!contentType.includes('json') || /nd-?json/.test(contentType)) {
+    if (!contentType.includes('json') || ${NDJSON_CONTENT_TYPE_REGEX}.test(contentType)) {
       if (body) return body;
       // An empty body declared as non-JSON (e.g. text/plain) is a string.
       return (body !== null || isBodylessTextResponse?.(res.status)) &&
@@ -1247,7 +1249,7 @@ export const execute = async <R>(
     args.responseType === 'stream' ||
     (args.streamsNdJson &&
       res.ok &&
-      /nd-?json/i.test(res.headers.get('content-type') ?? ''))
+      ${NDJSON_CONTENT_TYPE_REGEX}.test(res.headers.get('content-type') ?? ''))
   ) {
     const stream = toNdJsonStream(res, args.reviver);
     return (
