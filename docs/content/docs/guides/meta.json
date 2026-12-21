@@ -34,6 +34,7 @@
     "enums",
     "stream-ndjson",
     "stream-sse",
-    "mcp"
+    "mcp",
+    "content-mapper"
   ]
 }

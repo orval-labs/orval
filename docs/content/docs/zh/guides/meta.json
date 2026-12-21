@@ -32,6 +32,7 @@
     "---高级---",
     "enums",
     "stream-ndjson",
-    "mcp"
+    "mcp",
+    "content-mapper"
   ]
 }
