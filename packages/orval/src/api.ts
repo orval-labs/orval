@@ -17,6 +17,7 @@ import {
   getRoute,
   GetterPropType,
   hasStreamingSuccessResponse,
+  STREAMED_QUERY_HELPER_NAME,
   isObject,
   isString,
   createMutationInvalidatesFileFiller,
@@ -140,6 +141,7 @@ export async function getApiBuilder({
   // operations; an `operationName` override could otherwise return one.
   const reservedOperationNames = new Set<string>([
     DATE_STRUCTURAL_SHARING_HELPER_NAME,
+    STREAMED_QUERY_HELPER_NAME,
   ]);
   const reservedTypeNames = new Set<string>();
   // Angular in `tags`/`tags-split` mode renders one service class per tag, so
@@ -241,6 +243,11 @@ export async function getApiBuilder({
       props,
       context,
       contentType: override.contentType,
+      isStreamedQuery: queryModule.isStreamedQueryOperation(
+        verbOption,
+        context,
+        output.client,
+      ),
     });
     // With a `queryKey` mutator, key functions are only emitted when exported.
     const hasKeyFns =
@@ -312,18 +319,24 @@ export async function getApiBuilder({
     }),
     output,
   });
-  // A streaming operation emits no hook and so no query key function, so a
-  // local target naming it would call a function that does not exist. A target
-  // with a `file` points at another output's key and is kept.
+  // A streaming operation without a streamed query emits no hook and so no
+  // query key function, and none has an infinite one, so a local target naming
+  // it would call a function that does not exist. A target with a `file` points
+  // at another output's key and is kept.
   const streamingTargetNames = new Set(
     allVerbOptions
       .filter(({ response, override }) =>
         hasStreamingSuccessResponse(response, override.contentType),
       )
-      .flatMap(({ operationName }) => [
-        operationName,
-        `${operationName}Infinite`,
-      ]),
+      .flatMap((verbOption) => {
+        const { operationName } = verbOption;
+        const kind = kindOf(verbOption);
+        const hasQueryKey = typeof kind === 'object' && kind.plainKey;
+        return [
+          ...(hasQueryKey ? [] : [operationName]),
+          `${operationName}Infinite`,
+        ];
+      }),
   );
   const warnedStreamingTargets = new Set<string>();
   const strippedRules = new WeakMap<

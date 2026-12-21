@@ -49,6 +49,78 @@ export const GET_HEADERS_HELPER = `  const getHeaders = (...sources: (RequestIni
   };
 `;
 
+// Makes an ndjson `Response` iterable by its parsed lines. The response itself
+// is returned, so callers can still read `body` on their own. A non-ok response
+// throws `{ status, info }` once iterated, and an abort or a malformed line
+// rejects: a stream cut short must not look like a complete one. Structural
+// types keep the helper compiling in non-DOM runtimes, as in the SSE helper.
+export const NDJSON_STREAM_HELPER = `  const toNdJsonStream = <T>(
+    response: Response,
+    reviver?: (key: string, value: unknown) => unknown,
+  ): Response & AsyncIterable<T> =>
+    globalThis.Object.assign(response, {
+      async *[Symbol.asyncIterator](): AsyncGenerator<T, void, undefined> {
+        if (!response.ok) {
+          const text = await response.text();
+          let info: unknown = text;
+          try {
+            info = JSON.parse(text, reviver);
+          } catch {
+            // Not JSON: keep the raw text.
+          }
+          throw globalThis.Object.assign(new globalThis.Error(), {
+            status: response.status,
+            info,
+          });
+        }
+        const { body } = response as {
+          body?: {
+            getReader(): {
+              read(): Promise<{ done: boolean; value?: Uint8Array }>;
+              cancel(): Promise<unknown>;
+              releaseLock(): void;
+            };
+          } | null;
+        };
+        if (!body) return;
+        const { TextDecoder } = globalThis as unknown as {
+          TextDecoder: new () => {
+            decode(input?: Uint8Array, options?: { stream?: boolean }): string;
+          };
+        };
+        const reader = body.getReader();
+        const decoder = new TextDecoder();
+        let pending: string[] = [];
+        let isDone = false;
+        try {
+          while (!isDone) {
+            const chunk = await reader.read();
+            isDone = chunk.done;
+            const lines = (
+              isDone
+                ? decoder.decode()
+                : decoder.decode(chunk.value, { stream: true })
+            ).split('\\n');
+            const rest = lines.pop() ?? '';
+            for (const end of lines) {
+              const line = [...pending, end].join('');
+              pending = [];
+              if (line.trim()) yield JSON.parse(line, reviver) as T;
+            }
+            if (rest) pending.push(rest);
+          }
+          const line = pending.join('');
+          if (line.trim()) yield JSON.parse(line, reviver) as T;
+        } finally {
+          // Not awaited: a cloned body settles its cancel only once the
+          // sibling is cancelled too.
+          if (!isDone) void reader.cancel().catch(() => {});
+          reader.releaseLock();
+        }
+      },
+    });
+`;
+
 // WHATWG Server-Sent Events parser and reconnect loop shared by the inline and
 // shared-runtime fetch clients. Structural global/body/signal types keep the
 // emitted helper compiling in non-DOM runtimes (Bun, Node, Workers) as well as
@@ -794,6 +866,10 @@ export interface Stream<T> {
   readonly __orvalStream: T;
 }
 
+export interface NdJsonStream<T> {
+  readonly __orvalNdJsonStream: T;
+}
+
 export interface EventStream<T> {
   readonly __orvalEventStream: T;
 }
@@ -823,9 +899,11 @@ type StatusFor<R, K extends keyof R> = K extends number
 export type ResponseOf<R, H = Headers, Keys extends keyof R = keyof R> = {
   [K in Keys]: R[K] extends Stream<infer T>
     ? { stream: TypedResponse<T>; status: StatusFor<R, K>; headers: H }
-    : R[K] extends EventStream<infer T>
-      ? { stream: AsyncIterable<T>; status: StatusFor<R, K>; headers: H }
-      : { data: R[K]; status: StatusFor<R, K>; headers: H };
+    : R[K] extends NdJsonStream<infer T>
+      ? { stream: TypedResponse<T> & AsyncIterable<T>; status: StatusFor<R, K>; headers: H }
+      : R[K] extends EventStream<infer T>
+        ? { stream: AsyncIterable<T>; status: StatusFor<R, K>; headers: H }
+        : { data: R[K]; status: StatusFor<R, K>; headers: H };
 }[Keys];
 
 export type StatusOf<Res, S extends number> = Res extends {
@@ -946,6 +1024,7 @@ export const serializeQuery = (
 
 ${GET_HEADERS_HELPER.replace(/^ {2}/gm, '')}
 ${SSE_STREAM_HELPER.replace(/^ {2}/gm, '')}
+${NDJSON_STREAM_HELPER.replace(/^ {2}/gm, '')}
 const encodeRequestBody = (args: ExecuteArgs): RequestInit['body'] => {
   if (args.body === undefined) return undefined;
   if (args.encodeBody) return args.encodeBody(args.body as never);
@@ -1164,8 +1243,9 @@ export const execute = async <R>(
 
   const headers = getResponseHeaders(res, args);
   if (args.responseType === 'stream') {
+    const stream = toNdJsonStream(res, args.reviver);
     return (
-      args.returnData ? res : { status: res.status, stream: res, headers }
+      args.returnData ? stream : { status: res.status, stream, headers }
     ) as R;
   }
 

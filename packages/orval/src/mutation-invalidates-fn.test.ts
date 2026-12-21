@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -265,6 +265,51 @@ describe('function-valued mutationInvalidates', () => {
     expect(things).toContain('getListThingsQueryKey()');
     expect(warnings).toStrictEqual([
       expect.stringContaining("target 'streamThings' is a streaming operation"),
+      expect.stringContaining(
+        "target 'streamThingsInfinite' is a streaming operation",
+      ),
+    ]);
+  });
+
+  it('keeps a target that names a streamed query', async () => {
+    await writeFile(
+      path.join(workspace, 'package.json'),
+      JSON.stringify({ dependencies: { '@tanstack/react-query': '5.90.0' } }),
+    );
+    const { things, warnings } = await generate(
+      [
+        {
+          onMutations: ['createThing'],
+          invalidates: ['streamThings', { query: 'streamThingsInfinite' }],
+        },
+      ],
+      {
+        inputSpec: {
+          ...spec,
+          paths: {
+            ...spec.paths,
+            '/things/events': {
+              get: {
+                operationId: 'streamThings',
+                tags: ['things'],
+                responses: {
+                  200: {
+                    description: 'events',
+                    content: {
+                      'application/x-ndjson': { schema: { type: 'object' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    );
+
+    expect(things).toContain('getStreamThingsQueryKey()');
+    expect(things).not.toContain('getStreamThingsInfiniteQueryKey');
+    expect(warnings).toStrictEqual([
       expect.stringContaining(
         "target 'streamThingsInfinite' is a streaming operation",
       ),

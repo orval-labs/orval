@@ -32,6 +32,7 @@ import {
   type OutputHttpClient,
   pascal,
   resolveRef,
+  STREAMED_QUERY_HELPER_NAME,
   toObjectString,
   Verbs,
   getMutationInvalidatesRules,
@@ -51,6 +52,10 @@ import {
   QueryType,
   requiresUserSuppliedQueryOptions,
 } from './query-options';
+import {
+  isStreamedQueryOperation,
+  withStreamedQueryDataType,
+} from './streamed-query';
 import {
   escapeRegExpMetaChars,
   getHasSignal,
@@ -248,6 +253,7 @@ export const resolveQueryHookKinds = ({
   props,
   context,
   contentType,
+  isStreamedQuery = false,
 }: {
   verb: Verbs;
   operation: OpenApiOperationObject;
@@ -260,8 +266,11 @@ export const resolveQueryHookKinds = ({
   context: ContextSpec;
   /** The operation's `override.contentType`, as the response getter applied it. */
   contentType?: OverrideOutputContentType;
+  /** See {@link isStreamedQueryOperation}. */
+  isStreamedQuery?: boolean;
 }): QueryHookKinds => {
-  // Streaming responses have no snapshot to cache, so no hook can own them.
+  // Streaming responses have no snapshot to cache, so no hook can own them,
+  // except a plain or suspense query that collects the chunks as they arrive.
   // Only success media types count: an error stream does not change the value
   // that a hook would cache.
   const isStreamingResponse = hasStreamingSuccessResponse(
@@ -278,8 +287,9 @@ export const resolveQueryHookKinds = ({
       ((operationQueryOptions?.isQuery ?? query.isQuery)?.(operation, verb) ??
         false));
   // Precedence: per-operation override > global > predicate/verb default.
+  const allowsQuery = !isStreamingResponse || isStreamedQuery;
   const effectiveUseQuery =
-    !isStreamingResponse &&
+    allowsQuery &&
     (operationQueryOptions?.useQuery ?? query.useQuery ?? isReadStyle);
   const effectiveUseMutation =
     !isStreamingResponse &&
@@ -289,7 +299,7 @@ export const resolveQueryHookKinds = ({
   const globalReadOnlyHook = (flag: boolean | undefined): boolean =>
     flag === true && isReadStyle;
   const effectiveUseSuspenseQuery =
-    !isStreamingResponse &&
+    allowsQuery &&
     (operationQueryOptions?.useSuspenseQuery ??
       globalReadOnlyHook(query.useSuspenseQuery));
   // Read per-operation first: `mergeDeep` would append the op array after the global one.
@@ -917,6 +927,7 @@ const generateQueryImplementation = ({
   useGetQueryData,
   useSkipToken,
   useDateStructuralSharing,
+  isStreamedQuery,
   adapter,
 }: {
   queryOption: {
@@ -963,6 +974,8 @@ const generateQueryImplementation = ({
   useSkipToken?: boolean;
   /** See {@link shouldUseDateStructuralSharing}. */
   useDateStructuralSharing?: boolean;
+  /** See {@link isStreamedQueryOperation}. */
+  isStreamedQuery: boolean;
   adapter: FrameworkAdapter;
 }) => {
   const {
@@ -1235,6 +1248,10 @@ const generateQueryImplementation = ({
   // This avoids TS1016 "required param cannot follow optional param"
   const httpFirstParam = adapter.getHttpFirstParam(mutator);
 
+  const requestCall = `${operationName}(${httpFunctionProps}${
+    httpFunctionProps ? ', ' : ''
+  }${queryOptions})`;
+
   const queryOptionsFn = `export const ${queryOptionsFnName} = <TData = ${TData}, TError = ${errorType}>(${httpFirstParam}${queryPropsBeforeRequiredOptions} ${queryArgumentsForOptions}) => {
 
 ${hookOptions}
@@ -1271,9 +1288,11 @@ ${hookOptions}
             adapter.shouldCastQueryOptions?.() === false
           ? `, QueryKey, unknown`
           : ''
-    }> = (${queryFnArguments}) => ${operationName}(${httpFunctionProps}${
-      httpFunctionProps ? ', ' : ''
-    }${queryOptions});
+    }> = ${
+      isStreamedQuery
+        ? `experimental_streamedQuery({ streamFn: (${queryFnArguments}) => ${STREAMED_QUERY_HELPER_NAME}(${requestCall}) })`
+        : `(${queryFnArguments}) => ${requestCall}`
+    };
 
       ${adapter.getQueryOptionsUnrefStatements(props)}
 
@@ -1688,6 +1707,12 @@ export const generateQueryHook = async (
   };
   const baseHookDoc = getHookDoc(hookDocOptions);
 
+  const isStreamedQuery = isStreamedQueryOperation(
+    verbOptions,
+    context,
+    outputClient,
+  );
+
   let implementation = '';
   let mutators: GeneratorMutator[] | undefined;
 
@@ -1704,6 +1729,7 @@ export const generateQueryHook = async (
     isQuery,
     isMutation,
   } = resolveQueryHookKinds({
+    isStreamedQuery,
     verb,
     operation: originalOperation,
     response,
@@ -1861,7 +1887,7 @@ export const generateQueryHook = async (
         response,
         httpClient,
         mutator,
-        override.fetch.forceSuccessResponse,
+        isStreamedQuery || override.fetch.forceSuccessResponse,
         override.fetch.includeHttpErrorResponse,
       );
       for (const queryOption of uniqueQueryOptionsByKeys) {
@@ -2009,7 +2035,9 @@ ${queryKeyFns}`;
         useRuntimeFetcher: override.fetch.useRuntimeFetcher,
         lockedRequestOptions: override.lockedRequestOptions,
         fetcherInOptions: isSharedRuntimeStyle(context.output),
-        forceSuccessResponse: override.fetch.forceSuccessResponse,
+        // A streamed query always throws on an error response.
+        forceSuccessResponse:
+          isStreamedQuery || override.fetch.forceSuccessResponse,
         includeHttpErrorResponse: override.fetch.includeHttpErrorResponse,
         queryOptionsMutator,
         queryKeyMutator,
@@ -2017,7 +2045,8 @@ ${queryKeyFns}`;
         doc,
         cacheHelperDoc: baseHookDoc,
         deprecated,
-        usePrefetch: query.usePrefetch,
+        // Prefetching would wait for the stream to end, which SSE may never do.
+        usePrefetch: query.usePrefetch && !isStreamedQuery,
         useQuery: effectiveUseQuery,
         useInfinite: effectiveUseInfinite,
         useInvalidate: query.useInvalidate,
@@ -2027,6 +2056,7 @@ ${queryKeyFns}`;
           operationQueryOptions?.useGetQueryData ?? query.useGetQueryData,
         useSkipToken,
         useDateStructuralSharing,
+        isStreamedQuery,
         adapter,
       });
     }
@@ -2034,6 +2064,9 @@ ${queryKeyFns}`;
     implementation += `
     ${queryImplementations}
 `;
+    if (isStreamedQuery) {
+      implementation = withStreamedQueryDataType(implementation, operationName);
+    }
 
     mutators =
       queryOptionsMutator || queryKeyMutator

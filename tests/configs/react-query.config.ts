@@ -2233,4 +2233,18 @@ export default defineConfig({
       target: '../specifications/petstore.yaml',
     },
   },
+  // The installed TanStack Query predates `streamFn`, so streams get no hook.
+  streamedQuery: {
+    output: {
+      target: '../generated/react-query/streamed-query/endpoints.ts',
+      schemas: '../generated/react-query/streamed-query/model',
+      client: 'react-query',
+      httpClient: 'fetch',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/streamed-query.yaml',
+    },
+  },
 });

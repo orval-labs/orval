@@ -3232,6 +3232,12 @@ export const DATE_STRUCTURAL_SHARING_HELPER_NAME =
   '$dateAwareStructuralSharing';
 
 /**
+ * The module-level helper the TanStack Query clients emit for a streamed query
+ * (`experimental_streamedQuery`), named and reserved like the one above.
+ */
+export const STREAMED_QUERY_HELPER_NAME = '$toQueryStream';
+
+/**
  * The names of an operation's date helpers. A parameter of the operation
  * function would shadow a helper of the same name where the function calls
  * it, so such a name is numbered past the parameters in `props`.

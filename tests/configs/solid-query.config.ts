@@ -294,4 +294,17 @@ export default defineConfig({
       target: '../specifications/petstore.yaml',
     },
   },
+  streamedQuery: {
+    output: {
+      target: '../generated/solid-query/streamed-query/endpoints.ts',
+      schemas: '../generated/solid-query/streamed-query/model',
+      client: 'solid-query',
+      httpClient: 'fetch',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/streamed-query.yaml',
+    },
+  },
 });

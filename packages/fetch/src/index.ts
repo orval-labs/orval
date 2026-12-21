@@ -89,6 +89,7 @@ import {
   getParseTimeContentTypes,
   getResponseContentTypes,
   getResponseDateDeserializer,
+  getNdJsonEntryType,
   isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
@@ -101,6 +102,7 @@ import {
 } from './response-helpers';
 import {
   GET_HEADERS_HELPER,
+  NDJSON_STREAM_HELPER,
   getSseResponseContractCheck,
   SSE_STREAM_HELPER,
 } from './runtime';
@@ -113,6 +115,7 @@ import {
 
 const FETCH_HEADERS_REFERENCE = '/* orval:fetch-headers */ getHeaders(';
 const FETCH_SSE_REFERENCE = '/* orval:fetch-sse */ createEventStream';
+const FETCH_NDJSON_REFERENCE = '/* orval:fetch-ndjson */ toNdJsonStream';
 const JSON_REQUEST_HEADERS = "{ 'Content-Type': 'application/json' }";
 // Carry only the operands of an eligible initializer until its module is
 // assembled. Match a standalone marker line so JSDoc text is left intact.
@@ -122,6 +125,7 @@ const FETCH_JSON_OPTIONS_CANDIDATE = new RegExp(
   'g',
 );
 
+export { isIterableStream } from './response-helpers';
 export {
   generateFetchExtraFiles,
   generateSharedClient,
@@ -470,6 +474,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const isNdJson = response.contentTypes.some((contentType) =>
     isContentTypeNdJson(contentType),
   );
+  const ndJsonEntryType = getNdJsonEntryType({ response, mutator });
   const isEventStream = isStreamingEventStream(
     { response, mutator, override },
     context,
@@ -593,7 +598,9 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     isEventStream
       ? sseBareResultType
       : isNdJson
-        ? 'Response'
+        ? ndJsonEntryType
+          ? `Response & AsyncIterable<${ndJsonEntryType}>`
+          : 'Response'
         : response.definition.success,
     typeName,
   );
@@ -699,7 +706,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
         value: `export type ${name} = {
   ${readonly}${
     !isEventStream && isContentTypeNdJson(r.contentType)
-      ? `stream: TypedResponse<${dataType}>`
+      ? `stream: TypedResponse<${dataType}>${ndJsonEntryType && isSuccessEntry ? ` & AsyncIterable<${dataType}>` : ''}`
       : isEventStream &&
           isSuccessEntry &&
           isContentTypeEventStream(r.contentType)
@@ -914,6 +921,24 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
             'const createEventStream =',
             `const ${localSseHelperName} =`,
           )
+      : '';
+  const localNdJsonHelperName = getUniqueName(
+    'toNdJsonStream',
+    new Set(
+      `${args} ${getUrlFnName} ${formData?.name} ${formUrlEncoded?.name} ${fetchReviver?.name}`.match(
+        /\btoNdJsonStream\d*\b/g,
+      ),
+    ),
+  );
+  const ndJsonCall = hoistHeadersHelper
+    ? FETCH_NDJSON_REFERENCE
+    : localNdJsonHelperName;
+  const inlineNdJsonHelper =
+    ndJsonEntryType && !hoistHeadersHelper
+      ? NDJSON_STREAM_HELPER.replace(
+          'const toNdJsonStream',
+          `const ${localNdJsonHelperName}`,
+        )
       : '';
   const fetchHeadersOption = usesHeadersHelper
     ? `headers: ${headersCall}${[
@@ -1335,6 +1360,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : `return ${sseStreamName};`
   }
 `;
+  const ndJsonStreamExpression = ndJsonEntryType
+    ? `${ndJsonCall}<${ndJsonEntryType}>(stream${reviver})`
+    : 'stream';
   const fetchResponseImplementation = isEventStream
     ? sseFetchResponseImplementation
     : isNdJson
@@ -1342,8 +1370,8 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   ${override.fetch.forceSuccessResponse ? throwOnErrorImplementation : ''}
   ${
     override.fetch.includeHttpResponseReturnType
-      ? `return { status: stream.status, stream, headers: ${responseHeadersValue('stream')} } as ${fetchResponseType}`
-      : `return stream`
+      ? `return { status: stream.status, stream${ndJsonEntryType ? `: ${ndJsonStreamExpression}` : ''}, headers: ${responseHeadersValue('stream')} } as ${fetchResponseType}`
+      : `return ${ndJsonStreamExpression}`
   }
   `
       : isBlob
@@ -1448,7 +1476,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const exportKeyword = isFactoryMode ? 'const' : 'export const';
   let fetchImplementation = `${exportKeyword} ${operationName} = ${!mutator?.inferred || asyncInferredMutator ? 'async ' : ''}(${args})${mutator?.inferred ? '' : `: ${returnType}`} => {
   ${bodyForm ? `  ${bodyForm}` : ''}
-  ${inlineHeadersHelper}${inlineSseHelper}${sseOptionsDeclaration}${requestInitImplementation}${fetchImplementationBody}}
+  ${inlineHeadersHelper}${inlineSseHelper}${inlineNdJsonHelper}${sseOptionsDeclaration}${requestInitImplementation}${fetchImplementationBody}}
   `;
   if (mutator?.isHook) {
     fetchImplementation = `${exportKeyword} use${pascal(operationName)}Hook = ${mutator.inferred ? '() => {' : `(): (${args}) => ${returnType} => {`}
@@ -1731,7 +1759,10 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
     jsonRequestCount > 0 ||
     clientImplementation.includes(FETCH_HEADERS_REFERENCE);
   const usesSseHelper = clientImplementation.includes(FETCH_SSE_REFERENCE);
-  if (!usesHeadersHelper && !usesSseHelper) {
+  const usesNdJsonHelper = clientImplementation.includes(
+    FETCH_NDJSON_REFERENCE,
+  );
+  if (!usesHeadersHelper && !usesSseHelper && !usesNdJsonHelper) {
     return needsStatusCodeTypes
       ? { implementation, sharedTypes: HTTP_STATUS_CODE_SHARED_TYPES }
       : implementation;
@@ -1739,10 +1770,11 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
 
   const withoutReferences = clientImplementation
     .replaceAll(FETCH_HEADERS_REFERENCE, '')
-    .replaceAll(FETCH_SSE_REFERENCE, '');
+    .replaceAll(FETCH_SSE_REFERENCE, '')
+    .replaceAll(FETCH_NDJSON_REFERENCE, '');
   const reservedNames = new Set(
     withoutReferences.match(
-      /\b(?:getHeaders|jsonRequestOptions|createEventStream)\d*\b/g,
+      /\b(?:getHeaders|jsonRequestOptions|createEventStream|toNdJsonStream)\d*\b/g,
     ),
   );
   // The writer selects mutator imports by name after the helpers are added.
@@ -1778,6 +1810,15 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
         `const ${sseHelperName}`,
       ).replace(/^ {2}/gm, '')}\n`
     : '';
+  const ndJsonHelperName = usesNdJsonHelper
+    ? getUniqueName('toNdJsonStream', reservedNames)
+    : undefined;
+  const ndJsonHelper = ndJsonHelperName
+    ? `${NDJSON_STREAM_HELPER.replace(
+        'const toNdJsonStream',
+        `const ${ndJsonHelperName}`,
+      ).replace(/^ {2}/gm, '')}\n`
+    : '';
   const jsonRequestOptionsName =
     jsonRequestCount > 1 && helperName
       ? getUniqueName('jsonRequestOptions', reservedNames)
@@ -1792,7 +1833,7 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
       : '';
 
   return {
-    implementation: `${helper}${sseHelper}${jsonRequestOptionsHelper}${implementation}`,
+    implementation: `${helper}${sseHelper}${ndJsonHelper}${jsonRequestOptionsHelper}${implementation}`,
     transformClientImplementation: (source) => {
       let transformed = source;
       if (helperName) {
@@ -1812,6 +1853,12 @@ ${indent}body: JSON.stringify(${body})`,
         transformed = transformed.replaceAll(
           FETCH_SSE_REFERENCE,
           sseHelperName,
+        );
+      }
+      if (ndJsonHelperName) {
+        transformed = transformed.replaceAll(
+          FETCH_NDJSON_REFERENCE,
+          ndJsonHelperName,
         );
       }
       return transformed;

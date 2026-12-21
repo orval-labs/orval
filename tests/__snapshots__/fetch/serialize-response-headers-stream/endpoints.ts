@@ -48,8 +48,74 @@ const getHeaders = (
   >;
 };
 
+const toNdJsonStream = <T>(
+  response: Response,
+  reviver?: (key: string, value: unknown) => unknown,
+): Response & AsyncIterable<T> =>
+  globalThis.Object.assign(response, {
+    async *[Symbol.asyncIterator](): AsyncGenerator<T, void, undefined> {
+      if (!response.ok) {
+        const text = await response.text();
+        let info: unknown = text;
+        try {
+          info = JSON.parse(text, reviver);
+        } catch {
+          // Not JSON: keep the raw text.
+        }
+        throw globalThis.Object.assign(new globalThis.Error(), {
+          status: response.status,
+          info,
+        });
+      }
+      const { body } = response as {
+        body?: {
+          getReader(): {
+            read(): Promise<{ done: boolean; value?: Uint8Array }>;
+            cancel(): Promise<unknown>;
+            releaseLock(): void;
+          };
+        } | null;
+      };
+      if (!body) return;
+      const { TextDecoder } = globalThis as unknown as {
+        TextDecoder: new () => {
+          decode(input?: Uint8Array, options?: { stream?: boolean }): string;
+        };
+      };
+      const reader = body.getReader();
+      const decoder = new TextDecoder();
+      let pending: string[] = [];
+      let isDone = false;
+      try {
+        while (!isDone) {
+          const chunk = await reader.read();
+          isDone = chunk.done;
+          const lines = (
+            isDone
+              ? decoder.decode()
+              : decoder.decode(chunk.value, { stream: true })
+          ).split('\n');
+          const rest = lines.pop() ?? '';
+          for (const end of lines) {
+            const line = [...pending, end].join('');
+            pending = [];
+            if (line.trim()) yield JSON.parse(line, reviver) as T;
+          }
+          if (rest) pending.push(rest);
+        }
+        const line = pending.join('');
+        if (line.trim()) yield JSON.parse(line, reviver) as T;
+      } finally {
+        // Not awaited: a cloned body settles its cancel only once the
+        // sibling is cancelled too.
+        if (!isDone) void reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
+    },
+  });
+
 export type streamResponse200 = {
-  stream: TypedResponse<StreamEntry>;
+  stream: TypedResponse<StreamEntry> & AsyncIterable<StreamEntry>;
   status: 200;
 };
 
@@ -76,7 +142,7 @@ export const stream = async (
 
   return {
     status: stream.status,
-    stream,
+    stream: toNdJsonStream<StreamEntry>(stream),
     headers: Object.fromEntries(
       [...stream.headers.entries()].filter(([name]) => name !== 'set-cookie'),
     ),

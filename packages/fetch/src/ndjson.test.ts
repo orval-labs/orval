@@ -1,0 +1,176 @@
+import { runInNewContext } from 'node:vm';
+
+import type { ResReqTypesValue } from '@orval/core';
+import { describe, expect, it, vi } from 'vite-plus/test';
+
+import {
+  createTestContextSpec,
+  createTestGeneratorVerbOptions,
+} from '../../core/src/test-utils';
+import { toCommonJsScript } from '../../core/src/test-utils/typescript';
+import {
+  getNdJsonEntryType,
+  isContentTypeNdJson,
+  isIterableStream,
+} from './response-helpers';
+import { NDJSON_STREAM_HELPER } from './runtime';
+
+const responseType = (
+  overrides: Partial<ResReqTypesValue> = {},
+): ResReqTypesValue => ({
+  key: '200',
+  value: 'LogEntry',
+  contentType: 'application/x-ndjson',
+  hasReadonlyProps: false,
+  imports: [],
+  isEnum: false,
+  isRef: true,
+  schemas: [],
+  type: 'object',
+  dependencies: [],
+  ...overrides,
+});
+
+const makeVerbOptions = (
+  success: ResReqTypesValue[],
+  overrides: Parameters<typeof createTestGeneratorVerbOptions>[0] = {},
+) =>
+  createTestGeneratorVerbOptions({
+    response: {
+      contentTypes: success.map(({ contentType }) => contentType),
+      types: { success },
+    },
+    ...overrides,
+  });
+
+const toNdJsonStream = (() => {
+  const exports: { toNdJsonStream?: unknown } = {};
+  const script = toCommonJsScript(
+    NDJSON_STREAM_HELPER.replace('const ', 'export const '),
+  );
+  runInNewContext(script, {
+    exports,
+    module: { exports },
+    Error,
+    JSON,
+    Object,
+    TextDecoder,
+  });
+  return exports.toNdJsonStream as <T>(
+    response: Response,
+    reviver?: (key: string, value: unknown) => unknown,
+  ) => Response & AsyncIterable<T>;
+})();
+
+const collect = async (stream: AsyncIterable<unknown>) => {
+  const entries: unknown[] = [];
+  for await (const entry of stream) entries.push(entry);
+  return entries;
+};
+
+const streamOf = (chunks: Uint8Array[], cancel?: () => void) =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      if (!cancel) controller.close();
+    },
+    ...(cancel ? { cancel } : {}),
+  });
+
+describe('toNdJsonStream', () => {
+  it('parses lines split anywhere, even inside a character', async () => {
+    const bytes = new TextEncoder().encode(
+      '{"a":"é"}\r\n\n{"a":"2"}\n  \n{"a":"3"}',
+    );
+    const chunks = [...bytes].map((byte) => Uint8Array.of(byte));
+
+    await expect(
+      collect(toNdJsonStream(new Response(streamOf(chunks)))),
+    ).resolves.toEqual([{ a: 'é' }, { a: '2' }, { a: '3' }]);
+  });
+
+  it('applies the reviver and yields nothing for an empty body', async () => {
+    const reviver = (key: string, value: unknown) =>
+      key === 'n' ? Number(value) : value;
+
+    await expect(
+      collect(toNdJsonStream(new Response('{"n":"1"}\n'), reviver)),
+    ).resolves.toEqual([{ n: 1 }]);
+    await expect(
+      collect(toNdJsonStream(new Response(null, { status: 204 }))),
+    ).resolves.toEqual([]);
+  });
+
+  it('keeps the response readable without iterating it', async () => {
+    const response = new Response('{"a":1}\n');
+    const stream = toNdJsonStream(response);
+
+    expect(stream).toBe(response);
+    await expect(stream.text()).resolves.toBe('{"a":1}\n');
+  });
+
+  it.each([
+    ['{"title":"no"}', { title: 'no' }],
+    ['plain', 'plain'],
+  ])('throws status and info for an error body %s', async (body, info) => {
+    await expect(
+      collect(toNdJsonStream(new Response(body, { status: 500 }))),
+    ).rejects.toMatchObject({ status: 500, info });
+  });
+
+  it('rejects on a malformed line', async () => {
+    await expect(
+      collect(toNdJsonStream(new Response('{"a":1}\n{oops\n'))),
+    ).rejects.toThrow(SyntaxError);
+  });
+
+  it('cancels the body when the consumer stops early', async () => {
+    const cancel = vi.fn();
+    const chunk = new TextEncoder().encode('{"a":1}\n{"a":2}\n');
+
+    for await (const entry of toNdJsonStream(
+      new Response(streamOf([chunk], cancel)),
+    )) {
+      expect(entry).toEqual({ a: 1 });
+      break;
+    }
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+});
+
+describe('ndjson response detection', () => {
+  it.each([
+    ['application/x-ndjson', true],
+    ['application/ndjson', true],
+    ['Application/ND-JSON; charset=utf-8', true],
+    ['application/json', false],
+  ])('%s -> %s', (contentType, expected) => {
+    expect(isContentTypeNdJson(contentType)).toBe(expected);
+  });
+
+  it('is iterable only without a mutator and other success types', () => {
+    const context = createTestContextSpec();
+    const mutator = {
+      name: 'mutator',
+      path: './mutator',
+      default: false,
+      hasErrorType: false,
+      errorTypeName: '',
+      hasSecondArg: false,
+      hasThirdArg: false,
+      isHook: false,
+    };
+    const ndjson = makeVerbOptions([responseType()]);
+    const mixed = makeVerbOptions([
+      responseType(),
+      responseType({ contentType: 'application/json' }),
+    ]);
+    const mutated = makeVerbOptions([responseType()], { mutator });
+
+    expect(getNdJsonEntryType(ndjson)).toBe('LogEntry');
+    expect(getNdJsonEntryType(mutated)).toBeUndefined();
+    expect(isIterableStream(ndjson, context)).toBe(true);
+    expect(isIterableStream(mixed, context)).toBe(false);
+    expect(isIterableStream(mutated, context)).toBe(false);
+  });
+});

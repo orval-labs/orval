@@ -1,0 +1,151 @@
+import {
+  type GeneratorVerbOptions,
+  OutputClient,
+  OutputHttpClient,
+  type ResReqTypesValue,
+} from '@orval/core';
+import { describe, expect, it } from 'vite-plus/test';
+
+import {
+  createTestGeneratorOptions,
+  createTestGeneratorVerbOptions,
+} from '../../core/src/test-utils';
+import { isQueryV5WithStreamedQuery } from './dependencies';
+import { generateQuery } from './index';
+
+const makeOptions = (
+  version: string,
+  httpClient: OutputHttpClient = OutputHttpClient.FETCH,
+  client: OutputClient = OutputClient.REACT_QUERY,
+) =>
+  createTestGeneratorOptions({
+    route: '/events',
+    pathRoute: '/events',
+    context: {
+      output: {
+        client,
+        httpClient,
+        packageJson: { dependencies: { [`@tanstack/${client}`]: version } },
+      },
+    },
+  });
+
+const makeVerbOptions = (
+  contentType: string,
+  {
+    verb = 'get',
+    query,
+  }: {
+    verb?: GeneratorVerbOptions['verb'];
+    query?: GeneratorVerbOptions['override']['query'];
+  } = {},
+) => {
+  const success: ResReqTypesValue = {
+    key: '200',
+    value: 'Entry',
+    contentType,
+    hasReadonlyProps: false,
+    imports: [],
+    isEnum: false,
+    isRef: true,
+    schemas: [],
+    type: 'object',
+    dependencies: [],
+  };
+  return createTestGeneratorVerbOptions({
+    verb,
+    route: '/events',
+    pathRoute: '/events',
+    ...(query ? { override: { query } } : {}),
+    operationId: 'watch',
+    operationName: 'watch',
+    typeName: 'watch',
+    response: {
+      definition: { success: 'Entry', errors: '' },
+      contentTypes: [contentType],
+      types: { success: [success] },
+    },
+  });
+};
+
+describe('isQueryV5WithStreamedQuery', () => {
+  it.each([
+    ['react-query', '5.85.9', false],
+    ['react-query', '5.86.0', true],
+    ['react-query', '^5.90.0', true],
+    ['vue-query', '5.92.7', true],
+    ['solid-query', '5.86.0', true],
+    ['svelte-query', '6.1.0', true],
+    ['angular-query', '5.108.0', false],
+    ['swr', '5.90.0', false],
+  ] as const)('%s %s -> %s', (client, version, expected) => {
+    expect(
+      isQueryV5WithStreamedQuery(
+        { dependencies: { [`@tanstack/${client}`]: version } },
+        client,
+      ),
+    ).toBe(expected);
+  });
+
+  it('is false when the version is not detected', () => {
+    expect(isQueryV5WithStreamedQuery(undefined, 'react-query')).toBe(false);
+  });
+});
+
+describe('generateQuery — streamed queries', () => {
+  it.each(['application/x-ndjson', 'application/ndjson', 'text/event-stream'])(
+    'collects the chunks of a %s GET',
+    async (contentType) => {
+      const { implementation } = await generateQuery(
+        makeVerbOptions(contentType, {
+          query: {
+            signal: true,
+            useQuery: true,
+            useSuspenseQuery: true,
+            useInfinite: true,
+            usePrefetch: true,
+          },
+        }),
+        makeOptions('5.86.0'),
+        'react-query',
+      );
+
+      expect(implementation).toContain(
+        'experimental_streamedQuery({ streamFn: ({ signal }) => $toQueryStream(watch(',
+      );
+      expect(implementation).toContain('export function useWatch<');
+      expect(implementation).toContain('export function useWatchSuspense<');
+      expect(implementation).toContain('StreamedQueryData<typeof watch>');
+      expect(implementation).not.toContain('Awaited<ReturnType<typeof watch>>');
+      expect(implementation).not.toContain('useWatchInfinite');
+      expect(implementation).not.toContain('prefetchWatch');
+    },
+  );
+
+  it.each([
+    ['an older TanStack Query', makeOptions('5.85.9')],
+    ['axios', makeOptions('5.86.0', OutputHttpClient.AXIOS)],
+  ])('emits no hook with %s', async (_name, options) => {
+    const { implementation } = await generateQuery(
+      makeVerbOptions('application/x-ndjson'),
+      options,
+      'react-query',
+    );
+
+    expect(implementation).not.toContain('useWatch');
+  });
+
+  it.each([
+    ['a POST', { verb: 'post' as const }],
+    ['useQuery: false', { query: { useQuery: false } }],
+    ['version: 4', { query: { version: 4 as const } }],
+  ])('emits no hook for %s', async (_name, overrides) => {
+    const { implementation } = await generateQuery(
+      makeVerbOptions('application/x-ndjson', overrides),
+      makeOptions('5.86.0'),
+      'react-query',
+    );
+
+    expect(implementation).not.toContain('useWatch');
+  });
+});

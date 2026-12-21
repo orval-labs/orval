@@ -86,7 +86,9 @@ const keepsDefaultFetch = (
       success.every((type) => type === 'text/event-stream')) ||
     mediaTypes(operation, options, false).some(
       (type) =>
-        type === 'application/x-ndjson' || type === 'application/nd-json',
+        type === 'application/x-ndjson' ||
+        type === 'application/ndjson' ||
+        type === 'application/nd-json',
     )
   );
 };

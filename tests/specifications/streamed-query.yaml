@@ -1,0 +1,89 @@
+openapi: 3.1.0
+info:
+  version: 1.0.0
+  title: Streamed query
+paths:
+  /logs/{serviceId}:
+    get:
+      operationId: listLogs
+      tags: [logs]
+      summary: Finite ndjson stream with path and query parameters
+      parameters:
+        - name: serviceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: level
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One log entry per line.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+        '404':
+          description: Unknown service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /events:
+    get:
+      operationId: watchEvents
+      tags: [events]
+      summary: Server-sent events
+      responses:
+        '200':
+          description: One event per message.
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+        '204':
+          description: Nothing to watch.
+  /export:
+    post:
+      operationId: exportLogs
+      tags: [logs]
+      summary: A non-GET stream gets no hook
+      responses:
+        '200':
+          description: One log entry per line.
+          content:
+            application/ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+  /services:
+    get:
+      operationId: listServices
+      tags: [logs]
+      summary: A regular query next to the streamed ones
+      responses:
+        '200':
+          description: Service names.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+components:
+  schemas:
+    LogEntry:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        level:
+          type: string
+    Problem:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string

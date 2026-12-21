@@ -61,7 +61,7 @@ interface TypedResponse<T> extends Response {
 }
 
 export type streamResponse200 = {
-  stream: TypedResponse<StreamEntry>;
+  stream: TypedResponse<StreamEntry> & AsyncIterable<StreamEntry>;
   status: 200;
 };
 
@@ -76,7 +76,7 @@ export const stream = async (
 
   return {
     status: stream.status,
-    stream,
+    stream: toNdJsonStream<StreamEntry>(stream),
     headers: stream.headers,
   } as streamResponse;
 };
@@ -84,59 +84,45 @@ export const stream = async (
 
 ## Reading the Stream
 
-Orval provides type safety; implement stream parsing yourself:
+`stream` is the raw `Response`, and also an `AsyncIterable` that yields one parsed, typed entry per line:
 
 ```ts
-export const readStream = <T extends object>(
-  response: Response & { json(): Promise<T> },
-  processLine: (value: T) => void,
-): Promise<void> => {
-  if (!response.body) return Promise.resolve();
+const response = await stream();
 
-  const stream = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  const loop = (): Promise<void> =>
-    stream.read().then(({ done, value }) => {
-      if (done) {
-        if (buffer.length > 0) processLine(JSON.parse(buffer));
-        return;
-      }
-
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split(/\r?\n/);
-      buffer = parts.pop() ?? '';
-
-      for (const part of parts.filter(Boolean)) {
-        processLine(JSON.parse(part) as T);
-      }
-
-      return loop();
-    });
-
-  return loop();
-};
+for await (const entry of response.stream) {
+  // entry is typed as StreamEntry
+  console.log(entry.foo, entry.bar);
+}
 ```
 
-## Usage Example
+- Iterating a response with an error status throws an `Error` with `status` and `info` (the parsed body).
+- A line that isn't valid JSON, a dropped connection or an aborted `signal` rejects the iteration, so an incomplete stream never looks like a complete one.
+- Leaving the loop early cancels the request body.
+- Lines are parsed with your [`jsonReviver`](/docs/reference/configuration/output#jsonreviver), if any. They aren't validated against a schema.
 
-```ts
-export const getResults = async (): Promise<StreamEntry[]> => {
-  const results: StreamEntry[] = [];
+The body can be read only once: either iterate `stream`, or read `stream.body` yourself.
 
-  const response = await stream();
-  if (response.status !== 200) return results;
+With a [custom mutator](/docs/guides/fetch-client#custom-fetch-client), the mutator decides what the call resolves to, so `stream` isn't made iterable.
 
-  await readStream(response.stream, (obj) => {
-    // obj is typed as StreamEntry
-    results.push(obj);
-  });
+## TanStack Query
 
-  return results;
-};
+With `httpClient: 'fetch'` and TanStack Query 5.86.0 or later, the React Query, Vue Query, Svelte Query and Solid Query clients generate a query hook for streaming `GET` operations, built on [`experimental_streamedQuery`](https://tanstack.com/query/latest/docs/framework/react/reference/functions/experimental_streamedQuery). Orval detects the installed version; on an older one, streaming operations get no hook.
+
+```tsx
+const { data, fetchStatus } = useStream();
+
+// data: StreamEntry[] | undefined, the entries received so far
 ```
+
+- The query is `pending` until the first entry arrives, and keeps `fetchStatus: 'fetching'` until the stream ends.
+- Unmounting the last component that uses the query cancels the stream.
+- An error status fails the query with an `Error` that has `status` and `info`.
+- A refetch, including the automatic one on window focus, clears `data` and starts the stream again. Set `staleTime: Infinity` to avoid the automatic ones.
+- Suspense hooks are supported. Infinite query hooks and prefetch helpers aren't generated for streams.
+- To opt out, set `useQuery: false` for the operation in `override.operations`.
+
+[Server-Sent Events](/docs/guides/stream-sse) operations get the same hook.
 
 <Callout type="info">
-NDJSON streaming is only supported with the Fetch client.
+NDJSON streaming is only supported with the Fetch client, or a query client that uses it. SWR and Angular Query generate no hook for streams.
 </Callout>

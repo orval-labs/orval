@@ -4,7 +4,10 @@ import {
   type GeneratorDependency,
   getPackageVersion,
   hasPackageVersionAtLeast,
+  isString,
   type NormalizedOverrideOutput,
+  type OutputClient,
+  type OutputClientFunc,
   OutputHttpClient,
   type PackageJson,
 } from '@orval/core';
@@ -66,6 +69,7 @@ const SVELTE_QUERY_DEPENDENCIES: GeneratorDependency[] = [
       { name: 'createQuery', values: true },
       { name: 'createInfiniteQuery', values: true },
       { name: 'createMutation', values: true },
+      { name: 'experimental_streamedQuery', values: true },
       { name: 'useQueryClient', values: true },
       { name: 'CreateQueryOptions' },
       {
@@ -152,6 +156,7 @@ const REACT_QUERY_DEPENDENCIES: GeneratorDependency[] = [
     exports: [
       { name: 'useQuery', values: true },
       { name: 'skipToken', values: true },
+      { name: 'experimental_streamedQuery', values: true },
       { name: 'useSuspenseQuery', values: true },
       { name: 'useInfiniteQuery', values: true },
       { name: 'useSuspenseInfiniteQuery', values: true },
@@ -282,6 +287,7 @@ const VUE_QUERY_DEPENDENCIES: GeneratorDependency[] = [
       { name: 'UseInfiniteQueryReturnType' },
       { name: 'InfiniteData' },
       { name: 'UseMutationReturnType' },
+      { name: 'experimental_streamedQuery', values: true },
       { name: 'DataTag' },
       { name: 'QueryClient' },
       { name: 'InvalidateOptions' },
@@ -329,6 +335,7 @@ const getSolidQueryImports = (
         { name: `${prefix}Query`, values: true },
         { name: `${prefix}InfiniteQuery`, values: true },
         { name: `${prefix}Mutation`, values: true },
+        { name: 'experimental_streamedQuery', values: true },
         { name: `${capitalized}QueryOptions` },
         { name: `${capitalized}InfiniteQueryOptions` },
         { name: queryOptionsTypeName },
@@ -658,6 +665,20 @@ export const isQueryV5WithQueryMethod = (
     queryClient === 'svelte-query' ? '6.1.39' : '5.102.0',
   );
 };
+
+/**
+ * Query Core 5.86.0 gave `experimental_streamedQuery` its `streamFn` option;
+ * earlier releases export the same helper with an incompatible signature.
+ * `false` for Angular Query, whose requests always go through `HttpClient`, and
+ * for a client without a TanStack Query adapter.
+ */
+export const isQueryV5WithStreamedQuery = (
+  packageJson: PackageJson | undefined,
+  outputClient: OutputClient | OutputClientFunc,
+) =>
+  isString(outputClient) &&
+  Object.hasOwn(QUERY_PACKAGES, outputClient) &&
+  isQueryVersionAtLeast(packageJson, outputClient as QueryClient, '5.86.0');
 
 export const isSolidQueryWithUsePrefix = (
   packageJson: PackageJson | undefined,

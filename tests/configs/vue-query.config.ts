@@ -506,4 +506,42 @@ export default defineConfig({
       target: '../specifications/petstore.yaml',
     },
   },
+  streamedQuery: {
+    output: {
+      target: '../generated/vue-query/streamed-query/endpoints.ts',
+      schemas: '../generated/vue-query/streamed-query/model',
+      client: 'vue-query',
+      httpClient: 'fetch',
+      override: {
+        query: {
+          usePrefetch: true,
+          useSetQueryData: true,
+          useGetQueryData: true,
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/streamed-query.yaml',
+    },
+  },
+  streamedQueryShared: {
+    output: {
+      target: '../generated/vue-query/streamed-query-shared/endpoints.ts',
+      schemas: '../generated/vue-query/streamed-query-shared/model',
+      client: 'vue-query',
+      httpClient: 'fetch',
+      override: {
+        fetch: {
+          runtimeImplementationStyle: 'shared',
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/streamed-query.yaml',
+    },
+  },
 });

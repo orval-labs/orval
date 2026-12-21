@@ -66,6 +66,7 @@ import {
   getParseTimeContentTypes,
   getResponseContentTypes,
   getResponseDateDeserializer,
+  getNdJsonEntryType,
   isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
@@ -150,11 +151,17 @@ export const getSharedRuntimeImports = (
   const hasEnvelope = override.fetch.includeHttpResponseReturnType;
   const hasClientMutator = usesClientConfig(output, mutator);
   const effectiveMutator = hasClientMutator ? mutator : undefined;
-  const hasNdJsonStream = response.contentTypes.some(isContentTypeNdJson);
   const hasEventStream = isStreamingEventStream(
     { response, mutator: effectiveMutator, override },
     context,
   );
+  const isIterableNdJson =
+    getNdJsonEntryType({ response, mutator: effectiveMutator }) !== undefined;
+  const hasPlainNdJson = (
+    isIterableNdJson
+      ? response.types.errors
+      : [...response.types.success, ...response.types.errors]
+  ).some(({ contentType }) => isContentTypeNdJson(contentType));
   const inferredMutator = mutator?.inferred && hasClientMutator;
 
   return [
@@ -178,8 +185,11 @@ export const getSharedRuntimeImports = (
       importPath: inferredMutator ? executePath : runtimePath,
     },
     ...(hasEnvelope ? [{ name: 'ResponseOf', importPath: runtimePath }] : []),
-    ...(hasEnvelope && hasNdJsonStream && !hasEventStream
+    ...(hasEnvelope && hasPlainNdJson && !hasEventStream
       ? [{ name: 'Stream', importPath: runtimePath }]
+      : []),
+    ...(hasEnvelope && isIterableNdJson
+      ? [{ name: 'NdJsonStream', importPath: runtimePath }]
       : []),
     ...(hasEnvelope && hasEventStream
       ? [{ name: 'EventStream', importPath: runtimePath }]
@@ -304,6 +314,7 @@ const getResponseTypes = (
   outputTypeRef: string | undefined,
   errorSchemas: readonly ErrorResponseSchema[] = [],
   isEventStream = false,
+  ndJsonEntryType?: string,
 ) => {
   const validatedError = new Map(
     errorSchemas.map(({ status, name }) => [String(status), name]),
@@ -343,7 +354,9 @@ const getResponseTypes = (
         (isEventStream
           ? sseBareResultType
           : isNdJson
-            ? 'Response'
+            ? ndJsonEntryType
+              ? `Response & AsyncIterable<${ndJsonEntryType}>`
+              : 'Response'
             : response.definition.success),
     };
   }
@@ -365,7 +378,7 @@ const getResponseTypes = (
       validatedError.get(key) === value && isContentTypeJson(contentType);
     const dataType =
       !isEventStream && isContentTypeNdJson(contentType)
-        ? `Stream<${value || 'unknown'}>`
+        ? `${ndJsonEntryType && isSuccessEntry ? 'NdJsonStream' : 'Stream'}<${value || 'unknown'}>`
         : isEventStream &&
             isSuccessEntry &&
             isContentTypeEventStream(contentType)
@@ -607,6 +620,7 @@ export const generateSharedRequestFunction = (
     validation?.outputTypeRef,
     validation?.errorSchemas,
     isEventStream,
+    getNdJsonEntryType({ response, mutator: effectiveMutator }),
   );
   const successType = response.definition.success;
 
