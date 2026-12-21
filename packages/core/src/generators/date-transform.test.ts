@@ -8143,6 +8143,33 @@ describe('formatType values', () => {
     );
     expect(coveredTuple.match(/normalizeDate\(/g)).toHaveLength(1);
     expect(coveredTuple).toContain('for (let i0 = 0;');
+    // Two `items` loops that start at different positions: the one that
+    // starts earlier decodes only the positions the later one does not
+    // reach, so every element is decoded exactly once.
+    const plain: OpenApiSchemaObject = { type: 'string' };
+    const run = (statements: string) =>
+      (
+        vm.runInThisContext(
+          `((data) => { const normalizeDate = (x) => x + '!';\n${statements.replaceAll(']!', ']')}\nreturn data; })`,
+        ) as (data: unknown) => unknown
+      )(['label', '2026-01-01', '2026-01-02', '2026-01-03']);
+    for (const allOf of [
+      [
+        { prefixItems: [plain, plain], items: day },
+        { prefixItems: [plain], items: day },
+      ],
+      [
+        { prefixItems: [plain], items: day },
+        { prefixItems: [plain, plain], items: day },
+      ],
+    ] as OpenApiSchemaObject[][]) {
+      expect(run(deserialize({ type: 'array', allOf }, both))).toEqual([
+        'label',
+        '2026-01-01!',
+        '2026-01-02!',
+        '2026-01-03!',
+      ]);
+    }
 
     // Distinct array loops at the same depth must still both encode their items
     const siblingArrays = serialize(
@@ -8451,6 +8478,7 @@ describe('recursive schemas', () => {
       .replaceAll(/^\s*type \w+ = .*;$/gm, '')
       .replaceAll(/\(data: .*?\): .*? =>/g, '(data) =>')
       .replaceAll(/ as unknown as [\w<>[\] |.]+/g, '')
+      .replaceAll(/ as typeof \w+/g, '')
       .replaceAll(']!', ']');
     const names = Object.keys(globals);
     return (
@@ -8550,6 +8578,46 @@ describe('recursive schemas', () => {
       '{"createdOn":"2026-07-01","children":[{"createdOn":"2026-07-02","children":[]}]}',
     );
     expect(input.children[0].createdOn).toBeInstanceOf(Date);
+  });
+
+  it('calls each distinct recursive converter that reaches the same value', () => {
+    const schemas = {
+      A: { type: 'object', properties: { a: day, next: ref('A') } },
+      B: { type: 'object', properties: { b: day, next: ref('B') } },
+    } satisfies Record<string, OpenApiSchemaObject>;
+    const context = makeContext(schemas);
+    const both = { allOf: [ref('A'), ref('B')] } as OpenApiSchemaObject;
+    const imports = [{ name: 'A' }, { name: 'B' }];
+
+    const response = generateResponseDateDeserializer({
+      operationName: 'getBoth',
+      response: makeResponse({
+        successTypes: [{ originalSchema: both, isRef: false, imports }],
+      }),
+      context,
+    });
+    if (!response) throw new Error('Expected a response deserializer');
+    expect(run(response)({ a: '2026-07-01', b: '2026-07-02' })).toEqual({
+      a: new Date('2026-07-01'),
+      b: new Date('2026-07-02'),
+    });
+
+    const body = makeJsonBody(both, 'Both');
+    body.imports = imports;
+    const request = generateRequestDateSerializer({
+      operationName: 'putBoth',
+      body,
+      context,
+    });
+    if (!request) throw new Error('Expected a request serializer');
+    expect(
+      JSON.stringify(
+        run(request)({
+          a: new Date('2026-07-01'),
+          b: new Date('2026-07-02'),
+        }),
+      ),
+    ).toBe('{"a":"2026-07-01","b":"2026-07-02"}');
   });
 
   it('keeps the null check of nullable items handed to a converter', () => {

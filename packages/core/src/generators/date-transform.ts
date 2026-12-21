@@ -635,6 +635,14 @@ const useConverter = (
   return recursion.nonEmpty.get(ref) ? name : undefined;
 };
 
+/**
+ * The tracker key of a converter call on `accessor`. It extends the accessor
+ * the way a nested leaf does (`{` as a map's `{*}`), so the container walks
+ * carry it with the value's other leaves.
+ */
+const converterLeaf = (accessor: string, name: string) =>
+  `${accessor}{=>${name}}`;
+
 const buildStatements = ({
   schema: schemaOrRef,
   accessor,
@@ -660,13 +668,16 @@ const buildStatements = ({
     !(mapSuppressed && walksOwnMap(schemaOrRef, context)) &&
     callsConverter(recursion, schemaOrRef, schema, ref, context)
   ) {
-    // A converter converts the whole value, so an overlapping walk that
-    // reaches the same value (an `items` loop and a tuple position, or two
-    // `items` branches) calls it once; the tracker records it like a leaf.
-    if (seenStringLeaves.has(accessor)) return emptyResult();
     const name = useConverter(recursion, ref, typePath, context, mode);
     if (!name) return emptyResult();
-    seenStringLeaves.add(accessor);
+    // A converter converts the whole value, so an overlapping walk that
+    // reaches the same value (an `items` loop and a tuple position, or two
+    // `items` branches) calls it once; the tracker records it like a leaf,
+    // keyed by the converter too, so a different converter (`allOf` of two
+    // recursive schemas) still runs.
+    const converterKey = converterLeaf(accessor, name);
+    if (seenStringLeaves.has(converterKey)) return emptyResult();
+    seenStringLeaves.add(converterKey);
     return {
       statements: mode.converterStatements({
         read: accessor,
@@ -1231,22 +1242,71 @@ const walkElements = (
   return result;
 };
 
-const buildInPlaceItemsStatements = ({
-  items,
-  accessor,
-  context,
-  visitedRefs,
-  depth,
-  mode,
-  typePath,
-  seenStringLeaves,
-  start = 0,
-}: ArrayStatementsParams): BuildResult => {
+/**
+ * The starts after `start` of the other `items` loops over `accessor` whose
+ * leaves the tracker holds (`accessor[N..]`), in ascending order.
+ */
+const laterElementStarts = (
+  accessor: string,
+  start: number,
+  seenStringLeaves: Set<string>,
+): number[] => {
+  const open = `${accessor}[`;
+  const starts = new Set<number>();
+  for (const leaf of seenStringLeaves) {
+    if (!leaf.startsWith(open)) continue;
+    const match = /^(\d+)\.\.\]/.exec(leaf.slice(open.length));
+    if (match && Number(match[1]) > start) starts.add(Number(match[1]));
+  }
+  return [...starts].toSorted((a, b) => a - b);
+};
+
+const buildInPlaceItemsStatements = (
+  params: ArrayStatementsParams,
+): BuildResult => {
+  const { accessor, seenStringLeaves, start = 0 } = params;
+  // A loop over the same array that starts later has converted its leaves
+  // from its start on only, so the elements before it are walked apart:
+  // one loop per range, each skipping what the loops reaching it converted.
+  const bounds = [
+    start,
+    ...laterElementStarts(accessor, start, seenStringLeaves),
+  ];
+  if (bounds.length === 1) return buildInPlaceItemsLoop(params, start);
+  return mergeResults(
+    bounds.map((from, segment) =>
+      buildInPlaceItemsLoop(params, from, bounds[segment + 1]),
+    ),
+  );
+};
+
+/**
+ * One in-place loop over the elements of `accessor` from `from` up to, but
+ * not including, `to` (the end of the array when unset).
+ */
+const buildInPlaceItemsLoop = (
+  {
+    items,
+    accessor,
+    context,
+    visitedRefs,
+    depth,
+    mode,
+    typePath,
+    seenStringLeaves,
+  }: ArrayStatementsParams,
+  from: number,
+  to?: number,
+): BuildResult => {
   const index = `i${depth}`;
-  const elements = elementsKey(accessor, start);
-  const range = { accessor, start };
+  const elements = elementsKey(accessor, from);
+  const range = { accessor, start: from };
   const { nullable } = normalizeSchema(items, context);
-  const loopHeader = `for (let ${index} = ${start}; ${index} < ${accessor}.length; ${index}++) {`;
+  const bound =
+    to === undefined
+      ? `${index} < ${accessor}.length`
+      : `${index} < ${to} && ${index} < ${accessor}.length`;
+  const loopHeader = `for (let ${index} = ${from}; ${bound}; ${index}++) {`;
 
   if (writesToAccessorItself(items, context)) {
     const element = `${accessor}[${index}]`;
