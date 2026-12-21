@@ -58,6 +58,7 @@ describe('isRetrievalVerb', () => {
     'getPetById',
     'fetchOrders',
     'lookupAddress',
+    'filterOrders',
   ])('returns true for POST with retrieval name "%s"', (operationName) => {
     expect(isRetrievalVerb('post' as Verbs, operationName)).toBe(true);
   });
@@ -77,6 +78,20 @@ describe('isRetrievalVerb', () => {
 
   it.each(['createPet', 'updateUser', 'deletePet', 'postMessage', 'sendEmail'])(
     'returns false for POST with mutation name "%s"',
+    (operationName) => {
+      expect(isRetrievalVerb('post' as Verbs, operationName)).toBe(false);
+    },
+  );
+
+  it.each(['search', 'list_pets', 'find-pet', 'get2faStatus'])(
+    'returns true for POST when the prefix is a whole word in "%s"',
+    (operationName) => {
+      expect(isRetrievalVerb('post' as Verbs, operationName)).toBe(true);
+    },
+  );
+
+  it.each(['listenForEvents', 'ListenForEvents', 'getaway', 'filterable'])(
+    'returns false for POST when the prefix is only part of a word in "%s"',
     (operationName) => {
       expect(isRetrievalVerb('post' as Verbs, operationName)).toBe(false);
     },

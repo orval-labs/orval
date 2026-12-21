@@ -279,9 +279,11 @@ export const getRelevantVerbOptionsForTag = (
  *    in the orval config. `httpResource` forces retrieval, `httpClient` forces mutation.
  * 2. **HTTP verb** — absent a per-operation override, `GET` is treated as a retrieval.
  * 3. **Name heuristic** — For `POST`, if the operationName starts with a
- *    retrieval-like prefix (search, list, find, query, get, fetch, lookup)
- *    it is treated as a retrieval. This handles common patterns like
- *    `POST /search` or `POST /graphql` with query-style operation names.
+ *    retrieval-like word (search, list, find, query, get, fetch, lookup,
+ *    filter) it is treated as a retrieval. The prefix must be a whole word, so
+ *    `listPets` matches but `listenForEvents` does not. This handles common
+ *    patterns like `POST /search` or `POST /graphql` with query-style operation
+ *    names.
  *
  * If the heuristic misclassifies an operation, users can override it
  * per-operation in their orval config:
@@ -309,8 +311,11 @@ export function isRetrievalVerb(
 
   // POST with a retrieval-like operation name
   if (verb === 'post' && operationName) {
-    const lower = operationName.toLowerCase();
-    return /^(search|list|find|query|get|fetch|lookup|filter)/.test(lower);
+    const prefix = /^(?:search|list|find|query|get|fetch|lookup|filter)/i.exec(
+      operationName,
+    )?.[0];
+    // A lowercase letter after the prefix means it is part of a longer word.
+    return !!prefix && !/^[a-z]/.test(operationName.slice(prefix.length));
   }
   return false;
 }
