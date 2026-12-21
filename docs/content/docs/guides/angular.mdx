@@ -479,12 +479,15 @@ const pet = showPetByIdResource(petId); // idle until petId is set
 Orval generates `httpResource` helpers for retrieval-style operations.
 
 - `GET` operations are generated as resources
-- retrieval-style `POST` operations, such as search/list/find/query endpoints,
-  can also be generated as resources
+- `POST` operations whose name starts with the word `search`, `list`, `find`,
+  `query`, `get`, `fetch`, `lookup` or `filter` are also generated as resources
+  (`listPets` matches, `listenForEvents` does not)
 - mutation-style operations remain `HttpClient` service methods
 
-If you need to override the default classification for a specific operation, use
-an operation-level Angular override:
+A resource sends its request as soon as it is created, so set
+`retrievalClient: 'httpClient'` on a matching `POST` that has side effects, such
+as `getOrCreateUser`. To override the default classification for a specific
+operation, use an operation-level Angular override:
 
 ```ts title="orval.config.ts"
 import { defineConfig } from 'orval';

@@ -391,10 +391,10 @@ export function showPetByIdResource(
 Orval 会为检索型 operation 生成 `httpResource` helper。
 
 - `GET` operation 会生成 resource
-- 检索型 `POST`，例如 search/list/find/query 一类 endpoint，也可生成 resource
+- 名称以单词 `search`、`list`、`find`、`query`、`get`、`fetch`、`lookup` 或 `filter` 开头的 `POST` operation 也会生成 resource（`listPets` 匹配，`listenForEvents` 不匹配）
 - mutation 风格 operation 仍保持为 `HttpClient` service 方法
 
-如果需要覆盖默认分类，可对单个 operation 使用 Angular 级别的 override：
+resource 创建后会立即发送请求，因此对于名称匹配但有副作用的 `POST`（例如 `getOrCreateUser`），请设置 `retrievalClient: 'httpClient'`。如果需要覆盖默认分类，可对单个 operation 使用 Angular 级别的 override：
 
 ```ts title="orval.config.ts"
 import { defineConfig } from 'orval';
