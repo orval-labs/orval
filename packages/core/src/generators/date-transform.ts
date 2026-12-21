@@ -1205,10 +1205,11 @@ interface ElementRange {
   accessor: string;
   start: number;
   /**
-   * Set when the loop visits the single element `start`: the leaves a tuple
-   * walk recorded at that position (`accessor[N]`) are converted already.
+   * The element the loop stops before, when it does not run to the end. A
+   * loop over the single element `start` also skips the leaves a tuple walk
+   * recorded at that position (`accessor[N]`).
    */
-  single?: boolean;
+  until?: number;
 }
 
 /**
@@ -1258,7 +1259,7 @@ const walkElements = (
       const covered = coveredElementLeaf(range.accessor, range.start, leaf);
       if (covered !== undefined) elementLeaves.add(local + covered);
       const position = `${range.accessor}[${range.start}]`;
-      if (range.single && isWithin(leaf, position)) {
+      if (range.until === range.start + 1 && isWithin(leaf, position)) {
         elementLeaves.add(local + leaf.slice(position.length));
       }
     } else if (leaf.startsWith(container)) {
@@ -1266,10 +1267,22 @@ const walkElements = (
     }
   }
   const result = walk(elementLeaves);
-  for (const leaf of elementLeaves) {
-    if (isWithin(leaf, local)) {
-      seenStringLeaves.add(container + leaf.slice(local.length));
+  // A loop that stops early records a leaf from its start on only where the
+  // elements from its end on hold it too: the leaves it skipped at a single
+  // position, or converted in its range only, do not hold beyond it.
+  const { until } = range ?? {};
+  const beyond = new Set<string>();
+  if (range && until !== undefined) {
+    for (const leaf of seenStringLeaves) {
+      const covered = coveredElementLeaf(range.accessor, until, leaf);
+      if (covered !== undefined) beyond.add(covered);
     }
+  }
+  for (const leaf of elementLeaves) {
+    if (!isWithin(leaf, local)) continue;
+    const suffix = leaf.slice(local.length);
+    if (until !== undefined && !beyond.has(suffix)) continue;
+    seenStringLeaves.add(container + suffix);
   }
   return result;
 };
@@ -1310,9 +1323,8 @@ const buildInPlaceItemsStatements = (
   // walked apart: one loop per range, each skipping what reached all of it.
   const bounds = elementBounds(accessor, start, seenStringLeaves);
   if (bounds.length === 1) return buildInPlaceItemsLoop(params, start);
-  // Built from the last range back: each range records its leaves from its
-  // start on, which holds once the ranges after it are walked, and must not
-  // be read by them.
+  // Built from the last range back: a range records a leaf from its start
+  // on only where the ranges after it hold it, and they must not read it.
   const results: BuildResult[] = [];
   for (let segment = bounds.length - 1; segment >= 0; segment--) {
     results[segment] = buildInPlaceItemsLoop(
@@ -1347,7 +1359,7 @@ const buildInPlaceItemsLoop = (
   const range = {
     accessor,
     start: from,
-    single: to !== undefined && to === from + 1,
+    until: to,
   };
   const { nullable } = normalizeSchema(items, context);
   const bound =

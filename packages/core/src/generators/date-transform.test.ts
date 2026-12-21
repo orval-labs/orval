@@ -8217,6 +8217,32 @@ describe('formatType values', () => {
       { a: 'x!', b: 'x!' },
       { a: 'x!', b: 'x!' },
     ]);
+    // A position a tuple walk converted is skipped at that position only:
+    // a later loop still decodes the same field at the elements after it.
+    const positioned = (
+      vm.runInThisContext(
+        `((data) => { const normalizeDate = (x) => x + '!';\n${deserialize(
+          {
+            type: 'array',
+            allOf: [
+              { prefixItems: [{}, withField('a')] },
+              { prefixItems: [{}], items: withField('b') },
+              { prefixItems: [{}], items: withField('a') },
+            ],
+          },
+          both,
+        ).replaceAll(']!', ']')}\nreturn data; })`,
+      ) as (data: unknown) => unknown
+    )([
+      { a: 'x', b: 'x' },
+      { a: 'x', b: 'x' },
+      { a: 'x', b: 'x' },
+    ]);
+    expect(positioned).toEqual([
+      { a: 'x', b: 'x' },
+      { a: 'x!', b: 'x!' },
+      { a: 'x!', b: 'x!' },
+    ]);
 
     // Distinct array loops at the same depth must still both encode their items
     const siblingArrays = serialize(
