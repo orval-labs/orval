@@ -142,6 +142,27 @@ const declaresProperties = (
 };
 
 /**
+ * Whether the schema types tuple positions with `prefixItems`, directly or
+ * through `allOf`.
+ */
+const declaresPrefixItems = (
+  schemaOrRef: SchemaOrRef,
+  context: ContextSpec,
+  seenRefs: Set<string> = new Set(),
+): boolean => {
+  const { schema, ref } = normalizeSchema(schemaOrRef, context);
+  if (ref) {
+    if (seenRefs.has(ref)) return false;
+    seenRefs.add(ref);
+  }
+  if (isBooleanJsonSchema(schema)) return false;
+  if ((schema.prefixItems ?? []).length > 0) return true;
+  return (schema.allOf ?? []).some((branch: SchemaOrRef) =>
+    declaresPrefixItems(branch, context, seenRefs),
+  );
+};
+
+/**
  * The effective extra-property schema when this level of the object is a map
  * of same-shaped values, or undefined when it is not.
  *
@@ -421,8 +442,14 @@ interface RecursionScope {
   aliases: Map<string, string>;
   /** Converters without a type, whose schemas are expanded in place. */
   untyped: Set<string>;
-  /** The converters built by the current walk, by ref. */
-  built: Map<string, { name: string; implementation: string }>;
+  /**
+   * The converters built by the current walk, by ref, with the leaves each
+   * converts relative to the value it is called on (`.at`, `.child{=>…}`).
+   */
+  built: Map<
+    string,
+    { name: string; implementation: string; leaves: Set<string> }
+  >;
   /** Refs whose converter is being built. */
   building: Set<string>;
   /** Refs whose converter was assumed empty while it was being built. */
@@ -439,6 +466,7 @@ const COMPONENT_SCHEMA_REF_REGEX = /^#\/components\/schemas\/[^/]+$/;
 const getSubschemas = (schema: OpenApiNonBooleanSchemaObject): unknown[] => [
   ...Object.values(schema.properties ?? {}),
   ...(Array.isArray(schema.items) ? schema.items : [schema.items]),
+  ...(schema.prefixItems ?? []),
   schema.additionalProperties ?? schema.unevaluatedProperties,
   ...(schema.allOf ?? []),
   ...(schema.oneOf ?? []),
@@ -585,6 +613,7 @@ const useConverter = (
     recursion.building.add(ref);
     try {
       const type = recursion.types.get(ref);
+      const bodyLeaves = new Set<string>();
       const body = buildStatements({
         schema: { $ref: ref },
         accessor: mode.converterAccessor,
@@ -594,10 +623,17 @@ const useConverter = (
         mode,
         typePath: type,
         inlineRef: true,
+        seenStringLeaves: bodyLeaves,
       });
       if (body.statements.length > 0) recursion.nonEmpty.set(ref, true);
+      const root = mode.converterAccessor;
       recursion.built.set(ref, {
         name,
+        leaves: new Set(
+          [...bodyLeaves]
+            .filter((leaf) => isWithin(leaf, root))
+            .map((leaf) => leaf.slice(root.length)),
+        ),
         implementation: mode.converterDeclaration({
           name,
           type: type ?? 'never',
@@ -612,6 +648,23 @@ const useConverter = (
   }
   return recursion.nonEmpty.get(ref) ? name : undefined;
 };
+
+/**
+ * Whether the tracker key `leaf` is `accessor` itself or a leaf below it.
+ */
+const isWithin = (leaf: string, accessor: string) =>
+  leaf === accessor ||
+  leaf.startsWith(`${accessor}.`) ||
+  leaf.startsWith(`${accessor}[`) ||
+  leaf.startsWith(`${accessor}{`);
+
+/**
+ * The tracker key of a converter call on `accessor`. It extends the accessor
+ * the way a nested leaf does (`{` as a map's `{*}`), so the container walks
+ * carry it with the value's other leaves.
+ */
+const converterLeaf = (accessor: string, name: string) =>
+  `${accessor}{=>${name}}`;
 
 const buildStatements = ({
   schema: schemaOrRef,
@@ -640,6 +693,19 @@ const buildStatements = ({
   ) {
     const name = useConverter(recursion, ref, typePath, context, mode);
     if (!name) return emptyResult();
+    // A converter converts the whole value, so an overlapping walk that
+    // reaches the same value (an `items` loop and a tuple position, or two
+    // `items` branches) calls it once; the tracker records it like a leaf,
+    // keyed by the converter too, so a different converter (`allOf` of two
+    // recursive schemas) still runs.
+    const converterKey = converterLeaf(accessor, name);
+    if (seenStringLeaves.has(converterKey)) return emptyResult();
+    seenStringLeaves.add(converterKey);
+    // The leaves the converter converts are recorded too, so an inline walk
+    // of the same value (a tuple position typed apart) skips them.
+    for (const leaf of recursion.built.get(ref)?.leaves ?? []) {
+      seenStringLeaves.add(accessor + leaf);
+    }
     return {
       statements: mode.converterStatements({
         read: accessor,
@@ -804,7 +870,7 @@ const buildResolvedStatements = ({
       allOf.length > 1 ||
       hasOwnProperties(schema) ||
       !!(schema.items ?? schema.oneOf ?? schema.anyOf ?? mapValue);
-    const allOfResults = allOf.map((branch) =>
+    const buildBranch = (branch: SchemaOrRef) =>
       buildStatements({
         schema: branch,
         accessor,
@@ -818,7 +884,15 @@ const buildResolvedStatements = ({
         castConverterResult: castConverterResult || shared,
         nullGuarded,
         seenStringLeaves: scopedSeenStringLeaves,
-      }),
+      });
+    // Tuple walks are generated after every `items` walk at this level, so a
+    // position an items loop also converts is left to the loop whichever
+    // branch comes first. The statements keep their schema order.
+    const tupleBranches = allOf.map((branch) =>
+      declaresPrefixItems(branch, context),
+    );
+    const allOfResults = allOf.map((branch, index) =>
+      tupleBranches[index] ? emptyResult() : buildBranch(branch),
     );
 
     const propertiesResult = schema.properties
@@ -845,6 +919,11 @@ const buildResolvedStatements = ({
       seenStringLeaves: scopedSeenStringLeaves,
     });
 
+    // A tuple's `prefixItems` positions are typed one by one, and `items`
+    // only types the elements after them.
+    const prefixItems: SchemaOrRef[] = mode.prefixItemsStatements
+      ? (schema.prefixItems ?? [])
+      : [];
     const itemsResult = schema.items
       ? mode.arrayStatements({
           items: schema.items,
@@ -856,8 +935,26 @@ const buildResolvedStatements = ({
           mode,
           typePath: typePath && `NonNullable<${typePath}>[number]`,
           seenStringLeaves: scopedSeenStringLeaves,
+          start: prefixItems.length,
         })
       : emptyResult();
+
+    allOf.forEach((branch, index) => {
+      if (tupleBranches[index]) allOfResults[index] = buildBranch(branch);
+    });
+    const prefixItemsResult =
+      prefixItems.length > 0 && mode.prefixItemsStatements
+        ? mode.prefixItemsStatements({
+            prefixItems,
+            accessor,
+            context,
+            visitedRefs,
+            depth,
+            mode,
+            typePath,
+            seenStringLeaves: scopedSeenStringLeaves,
+          })
+        : emptyResult();
 
     const mapResult = mapValue
       ? mode.mapStatements({
@@ -876,6 +973,7 @@ const buildResolvedStatements = ({
     result = mergeResults([
       ...allOfResults,
       unionResult,
+      prefixItemsResult,
       itemsResult,
       mapResult,
       propertiesResult,
@@ -990,6 +1088,11 @@ interface DateTransformMode {
   ) => string[];
   /** Traversal of an array container. */
   arrayStatements: (params: ArrayStatementsParams) => BuildResult;
+  /**
+   * Traversal of a tuple's `prefixItems` positions. Unset in a direction
+   * that does not walk them.
+   */
+  prefixItemsStatements?: (params: PrefixItemsStatementsParams) => BuildResult;
   /** Traversal of an `additionalProperties` map container. */
   mapStatements: (params: MapStatementsParams) => BuildResult;
   /** Assignment target for a property when it differs from the read accessor. */
@@ -1064,6 +1167,23 @@ interface ArrayStatementsParams {
   /** The type of an element, see `BuildParams.typePath`. */
   typePath?: string;
   seenStringLeaves: Set<string>;
+  /**
+   * Index of the first element `items` applies to: the number of the tuple's
+   * `prefixItems`, which type the elements before it.
+   */
+  start?: number;
+}
+
+interface PrefixItemsStatementsParams {
+  prefixItems: SchemaOrRef[];
+  accessor: string;
+  context: ContextSpec;
+  visitedRefs: Set<string>;
+  depth: number;
+  mode: DateTransformMode;
+  /** The type of the tuple, see `BuildParams.typePath`. */
+  typePath?: string;
+  seenStringLeaves: Set<string>;
 }
 
 interface MapStatementsParams {
@@ -1080,6 +1200,45 @@ interface MapStatementsParams {
   seenStringLeaves: Set<string>;
 }
 
+/** The elements an `items` loop over `accessor` visits: those from `start` on. */
+interface ElementRange {
+  accessor: string;
+  start: number;
+  /**
+   * The element the loop stops before, when it does not run to the end. A
+   * loop over the single element `start` also skips the leaves a tuple walk
+   * recorded at that position (`accessor[N]`).
+   */
+  until?: number;
+}
+
+/**
+ * The key an `items` loop records its string leaves under: `accessor[*]` for
+ * a loop over every element, `accessor[N..]` for one that starts after a
+ * tuple's `N` `prefixItems`.
+ */
+const elementsKey = (accessor: string, start: number) =>
+  start === 0 ? `${accessor}[*]` : `${accessor}[${start}..]`;
+
+/**
+ * If `leaf` was recorded by an `items` loop over `accessor` whose elements
+ * include every element from `from` on, returns the rest of the leaf after
+ * the loop's key. A loop that starts later does not cover `from`.
+ */
+const coveredElementLeaf = (
+  accessor: string,
+  from: number,
+  leaf: string,
+): string | undefined => {
+  const open = `${accessor}[`;
+  if (!leaf.startsWith(open)) return undefined;
+  const tail = leaf.slice(open.length);
+  if (tail.startsWith('*]')) return tail.slice(2);
+  const match = /^(\d+)\.\.\]/.exec(tail);
+  if (!match || Number(match[1]) > from) return undefined;
+  return tail.slice(match[0].length);
+};
+
 /**
  * Walks a container's elements under a loop-local name with the string
  * leaves the caller's tracker holds for that container. Unrelated containers
@@ -1092,41 +1251,122 @@ const walkElements = (
   local: string,
   seenStringLeaves: Set<string>,
   walk: (elementLeaves: Set<string>) => BuildResult,
+  range?: ElementRange,
 ): BuildResult => {
   const elementLeaves = new Set<string>();
   for (const leaf of seenStringLeaves) {
-    if (leaf.startsWith(container)) {
+    if (range) {
+      const covered = coveredElementLeaf(range.accessor, range.start, leaf);
+      if (covered !== undefined) elementLeaves.add(local + covered);
+      const position = `${range.accessor}[${range.start}]`;
+      if (range.until === range.start + 1 && isWithin(leaf, position)) {
+        elementLeaves.add(local + leaf.slice(position.length));
+      }
+    } else if (leaf.startsWith(container)) {
       elementLeaves.add(local + leaf.slice(container.length));
     }
   }
   const result = walk(elementLeaves);
-  for (const leaf of elementLeaves) {
-    if (
-      leaf === local ||
-      leaf.startsWith(`${local}.`) ||
-      leaf.startsWith(`${local}[`) ||
-      leaf.startsWith(`${local}{`)
-    ) {
-      seenStringLeaves.add(container + leaf.slice(local.length));
+  // A loop that stops early records a leaf from its start on only where the
+  // elements from its end on hold it too: the leaves it skipped at a single
+  // position, or converted in its range only, do not hold beyond it.
+  const { until } = range ?? {};
+  const beyond = new Set<string>();
+  if (range && until !== undefined) {
+    for (const leaf of seenStringLeaves) {
+      const covered = coveredElementLeaf(range.accessor, until, leaf);
+      if (covered !== undefined) beyond.add(covered);
     }
+  }
+  for (const leaf of elementLeaves) {
+    if (!isWithin(leaf, local)) continue;
+    const suffix = leaf.slice(local.length);
+    if (until !== undefined && !beyond.has(suffix)) continue;
+    seenStringLeaves.add(container + suffix);
   }
   return result;
 };
 
-const buildInPlaceItemsStatements = ({
-  items,
-  accessor,
-  context,
-  visitedRefs,
-  depth,
-  mode,
-  typePath,
-  seenStringLeaves,
-}: ArrayStatementsParams): BuildResult => {
+/**
+ * Where an `items` loop over `accessor` from `start` on must be split, in
+ * ascending order: the start of each other loop over the same array that
+ * starts later (`accessor[N..]`), which has converted its leaves from there
+ * on only, and both sides of each position a tuple walk converted
+ * (`accessor[N]`), whose leaves hold at that position only.
+ */
+const elementBounds = (
+  accessor: string,
+  start: number,
+  seenStringLeaves: Set<string>,
+): number[] => {
+  const open = `${accessor}[`;
+  const bounds = new Set<number>([start]);
+  for (const leaf of seenStringLeaves) {
+    if (!leaf.startsWith(open)) continue;
+    const tail = leaf.slice(open.length);
+    const later = /^(\d+)\.\.\]/.exec(tail);
+    if (later && Number(later[1]) > start) bounds.add(Number(later[1]));
+    const position = /^(\d+)\](?=$|[.[{])/.exec(tail);
+    if (position && Number(position[1]) >= start) {
+      bounds.add(Number(position[1]));
+      bounds.add(Number(position[1]) + 1);
+    }
+  }
+  return [...bounds].toSorted((a, b) => a - b);
+};
+
+const buildInPlaceItemsStatements = (
+  params: ArrayStatementsParams,
+): BuildResult => {
+  const { accessor, seenStringLeaves, start = 0 } = params;
+  // The elements a loop over the same array converted only in part are
+  // walked apart: one loop per range, each skipping what reached all of it.
+  const bounds = elementBounds(accessor, start, seenStringLeaves);
+  if (bounds.length === 1) return buildInPlaceItemsLoop(params, start);
+  // Built from the last range back: a range records a leaf from its start
+  // on only where the ranges after it hold it, and they must not read it.
+  const results: BuildResult[] = [];
+  for (let segment = bounds.length - 1; segment >= 0; segment--) {
+    results[segment] = buildInPlaceItemsLoop(
+      params,
+      bounds[segment],
+      bounds[segment + 1],
+    );
+  }
+  return mergeResults(results);
+};
+
+/**
+ * One in-place loop over the elements of `accessor` from `from` up to, but
+ * not including, `to` (the end of the array when unset).
+ */
+const buildInPlaceItemsLoop = (
+  {
+    items,
+    accessor,
+    context,
+    visitedRefs,
+    depth,
+    mode,
+    typePath,
+    seenStringLeaves,
+  }: ArrayStatementsParams,
+  from: number,
+  to?: number,
+): BuildResult => {
   const index = `i${depth}`;
-  const elements = `${accessor}[*]`;
+  const elements = elementsKey(accessor, from);
+  const range = {
+    accessor,
+    start: from,
+    until: to,
+  };
   const { nullable } = normalizeSchema(items, context);
-  const loopHeader = `for (let ${index} = 0; ${index} < ${accessor}.length; ${index}++) {`;
+  const bound =
+    to === undefined
+      ? `${index} < ${accessor}.length`
+      : `${index} < ${to} && ${index} < ${accessor}.length`;
+  const loopHeader = `for (let ${index} = ${from}; ${bound}; ${index}++) {`;
 
   if (writesToAccessorItself(items, context)) {
     const element = `${accessor}[${index}]`;
@@ -1151,6 +1391,7 @@ const buildInPlaceItemsStatements = ({
           typePath,
           seenStringLeaves: elementLeaves,
         }),
+      range,
     );
     if (inner.statements.length === 0) return inner;
 
@@ -1185,6 +1426,7 @@ const buildInPlaceItemsStatements = ({
         typePath,
         seenStringLeaves: elementLeaves,
       }),
+    range,
   );
   if (inner.statements.length === 0) return inner;
 
@@ -1202,6 +1444,62 @@ const buildInPlaceItemsStatements = ({
     cyclicRefs: inner.cyclicRefs,
   };
 };
+
+/**
+ * The response direction's tuple traversal: each `prefixItems` position is
+ * converted in place through its own index, guarded so that a tuple shorter
+ * than its `prefixItems` is not padded with `undefined`.
+ */
+const buildInPlacePrefixItemsStatements = ({
+  prefixItems,
+  accessor,
+  context,
+  visitedRefs,
+  depth,
+  mode,
+  typePath,
+  seenStringLeaves,
+}: PrefixItemsStatementsParams): BuildResult =>
+  mergeResults(
+    prefixItems.map((item, position) => {
+      const element = `${accessor}[${position}]`;
+      // An `items` loop over the same array that reaches this position
+      // (see `elementsKey`) has converted its leaves here too.
+      const positionLeaves = new Set(seenStringLeaves);
+      for (const leaf of seenStringLeaves) {
+        const covered = coveredElementLeaf(accessor, position, leaf);
+        if (covered !== undefined) positionLeaves.add(element + covered);
+      }
+      const inner = buildStatements({
+        schema: item,
+        accessor: element,
+        writeAccessor: context.output.override.useReadonlyArrays
+          ? `${mutableCast(accessor)}[${position}]`
+          : element,
+        context,
+        visitedRefs,
+        depth,
+        mode,
+        typePath: typePath && `NonNullable<${typePath}>[${position}]`,
+        nullGuarded: true,
+        seenStringLeaves: positionLeaves,
+      });
+      // Only this position's own leaves are recorded: a later tuple walk
+      // must still convert the other positions.
+      for (const leaf of positionLeaves) {
+        if (isWithin(leaf, element)) seenStringLeaves.add(leaf);
+      }
+      if (inner.statements.length === 0) return inner;
+      return {
+        statements: [
+          `if (${element} != null) {`,
+          ...indent(inner.statements),
+          '}',
+        ],
+        cyclicRefs: inner.cyclicRefs,
+      };
+    }),
+  );
 
 /**
  * The response direction's map traversal: an in-place `for...of` loop over
@@ -1329,6 +1627,7 @@ const responseMode: DateTransformMode = {
   },
   objectPrelude: () => [],
   arrayStatements: buildInPlaceItemsStatements,
+  prefixItemsStatements: buildInPlacePrefixItemsStatements,
   mapStatements: buildInPlaceMapStatements,
   propertyWriteAccessor: (accessor, key, propertySchema) =>
     !isBooleanJsonSchema(propertySchema) && propertySchema.readOnly
