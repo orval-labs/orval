@@ -237,9 +237,10 @@ export function getEnumImplementation(
     keyCounts.set(k, (keyCounts.get(k) ?? 0) + 1);
   }
 
-  // Explicit names are emitted as they are, so reserve all of them up front: a
-  // derived key must also avoid the names of members that come after it.
-  const usedKeys = new Set<string>(
+  const usedKeys = new Set<string>();
+  // Reserve every explicit name up front: a generated key must also avoid the
+  // names of members that come after it.
+  const explicitNames = new Set<string>(
     membersWithoutNull.flatMap((member) => (member.name ? [member.name] : [])),
   );
 
@@ -278,11 +279,12 @@ export function getEnumImplementation(
 
     // A type-prefixed key can still collide with an explicit member name
     // (e.g. values ['STRING_1', '1', 1]).  Append a numeric suffix until
-    // the key is unique.
-    if (!member.name) {
+    // the key is unique.  An explicit name is kept as it is the first time;
+    // a repeat of it belongs to a different value, so it needs a suffix too.
+    if (!member.name || usedKeys.has(rawKey)) {
       let candidate = rawKey;
       let suffix = 2;
-      while (usedKeys.has(candidate)) {
+      while (usedKeys.has(candidate) || explicitNames.has(candidate)) {
         candidate = `${rawKey}_${suffix++}`;
       }
       rawKey = candidate;

@@ -580,6 +580,24 @@ describe('getEnumMembers', () => {
     },
   );
 
+  it('should give repeated explicit names distinct keys', () => {
+    const members = getEnumMembers({
+      enum: ['a', 'b', 'c', 'd'],
+      'x-enumNames': ['A', 'A', 'A_2', 'A'],
+    } as OpenApiSchemaObject);
+
+    expect(
+      getEnumImplementation(members, {
+        enumGenerationType: EnumGeneration.CONST,
+      }),
+    ).toBe(`  A: 'a',\n  A_3: 'b',\n  A_2: 'c',\n  A_4: 'd',\n`);
+    expect(
+      getEnumImplementation(members, {
+        enumGenerationType: EnumGeneration.ENUM,
+      }),
+    ).toBe(`  A= 'a',\n  A_3= 'b',\n  A_2= 'c',\n  A_4= 'd',\n`);
+  });
+
   it.each([
     { type: 'string', const: '__proto__', enum: ['__proto__'], title: '' },
     { oneOf: [{ const: '__proto__', title: '' }] },
