@@ -1166,7 +1166,7 @@ The manifest isn't re-exported from the workspace `index.ts`.
 
 ## contentMapper
 
-**Type:** `{ schemas?: Boolean; debugOutputPath?: String }`
+**Type:** `{ schemas?: Boolean; client?: Boolean; debugOutputPath?: String }`
 **Default:** `undefined`
 
 Delivers outputs through Orval's TypeScript 7.1 content mapper instead of writing them as files. To set up the content mapper, see the [TypeScript Content Mapper](/docs/guides/content-mapper) guide.
@@ -1201,6 +1201,33 @@ The spec has no runtime values, so:
 
 When the tsconfig registers Orval's content mapper (`contentMappers` with `package: 'orval'`), the spec must end with one of its `extensions`. Without such an entry, Orval warns, as TypeScript cannot resolve the imports.
 
+### client
+
+With `client: true` along with `schemas: true`, you can import the client's functions from the spec too, and no file is generated. For the setup, see the [guide](/docs/guides/content-mapper).
+
+```diff title="orval.config.ts"
+ export default defineConfig({
+   petstore: {
+     input: './petstore.openapi.yaml',
+     output: {
+       client: 'fetch',
+       contentMapper: {
+         schemas: true,
++        client: true,
+       },
+     },
+   },
+ });
+```
+
+```ts title="src/index.ts"
+import { listPets, type Pet } from './petstore.openapi.yaml';
+```
+
+- Only the `fetch` client is supported.
+- Relative paths, such as a mutator's, are resolved from the spec's location.
+- With `mock`, only the mocks are generated as files, next to `target`.
+
 ### debugOutputPath
 
 The code the content mapper returns isn't kept as a file, so its content can't be read as is. With `debugOutputPath`, the same content the content mapper returns is written to that directory, so you can check the types TypeScript sees in the editor.
@@ -1222,7 +1249,7 @@ export default defineConfig({
 ```
 
 - It is written on every run of `orval`, including `--watch`.
-- The file name is the spec's file name without any of its extensions, followed by `.schemas.ts`. For example, `petstore.openapi.yaml` is written to `.orval/petstore.schemas.ts`.
+- It is written to a file ending in `.schemas.ts` with `schemas: true`, and in `.client.ts` with `client: true` (for example, `.orval/petstore.schemas.ts` and `.orval/petstore.client.ts`).
 - The content is the same as the output of `--print-content-mapper`. The formatter and `hooks` are not applied, and `--outdated` does not compare it.
 - It needs an output served by the content mapper. For now, it is only available with `schemas: true`.
 - Add the directory to `.gitignore`, and don't import from the written files.

@@ -1,15 +1,15 @@
 ---
 title: TypeScript Content Mapper
-description: Import types straight from an OpenAPI spec
+description: Import straight from an OpenAPI spec
 ---
 
-With the content mappers of TypeScript 7.1, you can import types straight from an OpenAPI spec file.
+With the content mappers of TypeScript 7.1, you can import types and functions straight from an OpenAPI spec file.
 
 ```ts
-import type { Pet } from './petstore.openapi.yaml';
+import { listPets, type Pet } from './petstore.openapi.yaml';
 ```
 
-Orval generates the types when TypeScript reads the spec, so there are no type files to generate and commit. Editing the spec updates the types, even before you save it.
+Orval generates the types and functions when TypeScript reads the spec, so there are no files to generate and commit. Editing the spec updates the types, even before you save it.
 
 <video
   src="https://github.com/user-attachments/assets/f4e0bbe2-5fdc-4a04-89b0-9f0e3020051a"
@@ -43,20 +43,7 @@ Files ending in `.openapi.yaml` or `.openapi.yml` are mapped. To use other exten
 }
 ```
 
-The types are generated with the settings of the Orval project whose `input` is the spec. The config file (`orval.config.ts`, `.js`, `.mjs` or `.mts`) is looked up in the tsconfig's directory.
-
-```ts title="orval.config.ts"
-import { defineConfig } from 'orval';
-
-export default defineConfig({
-  petstore: {
-    input: './petstore.openapi.yaml',
-    output: './src/api/endpoints.ts',
-  },
-});
-```
-
-The `output` settings that decide how files are written (`target`, `mode`, `clean`, the formatter, `hooks` and so on) don't affect the types. The types are generated as one module that follows settings such as `override`. Enums are union types.
+The types and functions are generated with the settings of the Orval project whose `input` is the spec. The config file (`orval.config.ts`, `.js`, `.mjs` or `.mts`) is looked up in the tsconfig's directory.
 
 ### Options
 
@@ -78,15 +65,81 @@ You can set these values in `options`.
 }
 ```
 
-## Use with generated clients
+## Import from the spec
 
-With [`output.contentMapper.schemas`](/docs/reference/configuration/output#contentmapper) set to `true`, Orval writes no model type files. The generated clients import both the types of `components.schemas` and the types derived from operations (such as `ListPetsParams`) from the spec with `import type`. The types are defined only in the spec, not in the generated code.
+For each setting of [`output.contentMapper`](/docs/reference/configuration/output#contentmapper), this is what you import from the spec and which files are generated.
+
+| Setting                       | Imported from the spec                 | Generated files     |
+| ----------------------------- | -------------------------------------- | ------------------- |
+| `schemas: true`               | Types                                  | The client          |
+| `schemas: true, client: true` | Types and the fetch client's functions | None (except mocks) |
+
+### Types (`schemas`)
+
+With `schemas: true`, you can import the types straight from the spec through the content mapper. The generated client also imports the types of `components.schemas` and the types derived from operations (such as `ListPetsParams`) from the spec with `import type`. So Orval writes no model type files.
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    input: './petstore.openapi.yaml',
+    output: {
+      target: './src/api/endpoints.ts',
+      client: 'fetch',
+      baseUrl: 'https://api.example.com',
+      contentMapper: { schemas: true },
+    },
+  },
+});
+```
 
 ```ts title="src/api/endpoints.ts"
 import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 ```
 
-## Check the generated types
+### Client (`client`)
+
+Add `client: true`, and you can import the client's functions from the spec too, and no client file is generated. Only the fetch client is supported for now. Mocks are still generated as files next to `target`.
+
+```diff title="orval.config.ts"
+ export default defineConfig({
+   petstore: {
+     input: './petstore.openapi.yaml',
+     output: {
+-      target: './src/api/endpoints.ts',
+       client: 'fetch',
+       baseUrl: 'https://api.example.com',
+-      contentMapper: { schemas: true },
++      contentMapper: { schemas: true, client: true },
+     },
+   },
+ });
+```
+
+```ts title="src/index.ts"
+import { listPets, type Pet } from './petstore.openapi.yaml';
+```
+
+The functions are runtime values, so add the `orval/vite` plugin to your Vite plugins. Vite 7 or later is supported.
+
+```diff title="vite.config.ts"
++import orval from 'orval/vite';
+ import { defineConfig } from 'vite';
+
+ export default defineConfig({
+-  plugins: [],
++  plugins: [orval()],
+ });
+```
+
+The plugin's options:
+
+| Option       | Description                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `configPath` | The path of the Orval config file, relative to the Vite root. By default, the Orval config file is looked up in the Vite root's directory. |
+| `project`    | The name of the project to use when several projects have the spec as their `input`.                                                       |
+| `extensions` | The spec extensions to map. Defaults to `.openapi.yaml` and `.openapi.yml`.                                                                |
+
+## Check the generated code
 
 The code a content mapper returns isn't kept as a file. To see it:
 
@@ -103,12 +156,10 @@ Problems with the settings or the spec are reported on the spec file.
 
 - `orval1001`: the `options` in the tsconfig are invalid.
 - `orval1002`: the Orval config file can't be loaded.
-- `orval1003`: the types can't be generated, for example when no project reads the spec or the spec has a syntax error.
+- `orval1003`: the types and functions can't be generated, for example when no project reads the spec or the spec has a syntax error.
 
 ## Limitations
 
-- Only types are served (`import type`). Client functions and mocks are not.
-- Changes to files the config imports, such as a mutator, don't update the types. Restart the editor to update them.
-- Files the spec references with `$ref` are watched, except references that can't be found in the text, such as one through a YAML alias.
-- Go to Definition works only for types generated from `components.schemas` keys in the spec file itself. Schemas pulled in from other files with `$ref`, types generated from nested schemas, and keys written in flow style (`{ ... }`) are not mapped.
+- When you change a file the config imports, such as a mutator, the types aren't updated until you restart the editor.
+- Go to Definition works only for types generated from `components.schemas` keys.
 - For the settings that can't be combined with `output.contentMapper.schemas`, see the [reference](/docs/reference/configuration/output#contentmapper).

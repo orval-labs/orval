@@ -426,7 +426,6 @@
       "devDependencies": {
         "@types/node": "catalog:",
         "orval": "workspace:*",
-        "prettier": "catalog:",
         "typescript": "catalog:",
         "vite-plus": "catalog:",
       },

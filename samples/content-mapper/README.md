@@ -1,13 +1,13 @@
 # Content mapper
 
-A fetch client whose models come straight from the OpenAPI spec through Orval's TypeScript content mapper.
+A fetch client imported straight from the OpenAPI spec, with no generated file.
 
-- `tsconfig.json` registers the mapper with `contentMappers`, so `import type { Pet } from '../petstore.openapi.yaml'` resolves to the types Orval generates from the spec.
-- `orval.config.ts` sets `contentMapper.schemas: true`, so the generated client imports its models from the spec and no model file is written.
+- `orval.config.ts` sets `contentMapper: { schemas: true, client: true }`, so `orval` writes no file: the models and the client are served from the spec.
+- `tsconfig.json` registers Orval's TypeScript content mapper with `contentMappers`, so TypeScript resolves `import { listPets, type Pet } from '../petstore.openapi.yaml'`.
+- `vite.config.ts` adds the `orval/vite` plugin, so the client imported from the spec runs in the bundle and in the tests.
 
 ```bash
-vp run generate-api # generate src/api/endpoints.ts
-vp run test         # type-check with tsc --noEmit --runExternalCode
+vp run test # run the tests, then type-check with tsc --noEmit --runExternalCode
 ```
 
 The mapper needs TypeScript 7.1 or later. See the [content mapper guide](https://orval.dev/docs/guides/content-mapper) for the editor setup.

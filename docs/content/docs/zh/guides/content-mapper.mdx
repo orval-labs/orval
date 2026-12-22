@@ -1,15 +1,15 @@
 ---
 title: TypeScript Content Mapper
-description: 直接从 OpenAPI spec 导入类型
+description: 直接从 OpenAPI spec 导入
 ---
 
-借助 TypeScript 7.1 的 content mapper，你可以直接从 OpenAPI spec 文件导入类型。
+借助 TypeScript 7.1 的 content mapper，你可以直接从 OpenAPI spec 文件导入类型和函数。
 
 ```ts
-import type { Pet } from './petstore.openapi.yaml';
+import { listPets, type Pet } from './petstore.openapi.yaml';
 ```
 
-类型由 Orval 在 TypeScript 读取 spec 时生成，因此无需生成和提交类型文件。编辑 spec 后，即使尚未保存，类型也会更新。
+类型和函数由 Orval 在 TypeScript 读取 spec 时生成，因此无需生成和提交文件。编辑 spec 后，即使尚未保存，类型也会更新。
 
 <video
   src="https://github.com/user-attachments/assets/f4e0bbe2-5fdc-4a04-89b0-9f0e3020051a"
@@ -43,28 +43,15 @@ import type { Pet } from './petstore.openapi.yaml';
 }
 ```
 
-类型使用以该 spec 作为 `input` 的 Orval project 的配置生成。配置文件（`orval.config.ts`、`.js`、`.mjs` 或 `.mts`）会在 tsconfig 所在的目录中查找。
-
-```ts title="orval.config.ts"
-import { defineConfig } from 'orval';
-
-export default defineConfig({
-  petstore: {
-    input: './petstore.openapi.yaml',
-    output: './src/api/endpoints.ts',
-  },
-});
-```
-
-`output` 中决定文件写入方式的设置（`target`、`mode`、`clean`、formatter、`hooks` 等）不会影响类型。类型会作为一个模块生成，并遵循 `override` 等设置。enum 会生成为 union 类型。
+类型和函数使用以该 spec 作为 `input` 的 Orval project 的配置生成。配置文件（`orval.config.ts`、`.js`、`.mjs` 或 `.mts`）会在 tsconfig 所在的目录中查找。
 
 ### 选项
 
 可以在 `options` 中设置以下值。
 
-| 选项      | 说明                                                       |
-| --------- | ---------------------------------------------------------- |
-| `config`  | Orval 配置文件的路径，相对于 tsconfig 所在的目录。         |
+| 选项      | 说明                                                            |
+| --------- | --------------------------------------------------------------- |
+| `config`  | Orval 配置文件的路径，相对于 tsconfig 所在的目录。              |
 | `project` | 当多个 project 以该 spec 作为 `input` 时要使用的 project 名称。 |
 
 ```json title="tsconfig.json"
@@ -78,15 +65,81 @@ export default defineConfig({
 }
 ```
 
-## 与生成的客户端一起使用
+## 从 spec 导入
 
-将 [`output.contentMapper.schemas`](/docs/reference/configuration/output#contentmapper) 设为 `true` 后，Orval 不会写入模型类型文件。生成的客户端会使用 `import type` 从 spec 导入 `components.schemas` 的类型和由 operation 派生的类型（例如 `ListPetsParams`）。类型只定义在 spec 中，不会出现在生成的代码里。
+[`output.contentMapper`](/docs/reference/configuration/output#contentmapper) 的各项设置下，从 spec 导入的内容和生成的文件如下。
+
+| 设置                          | 从 spec 导入的内容        | 生成的文件      |
+| ----------------------------- | ------------------------- | --------------- |
+| `schemas: true`               | 类型                      | 客户端          |
+| `schemas: true, client: true` | 类型和 fetch 客户端的函数 | 无（mock 除外） |
+
+### 类型（`schemas`）
+
+设置 `schemas: true` 后，可以通过 content mapper 直接从 spec 导入类型。生成的客户端也会使用 `import type` 从 spec 导入 `components.schemas` 的类型和由 operation 派生的类型（例如 `ListPetsParams`）。因此，Orval 不会生成模型类型文件。
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    input: './petstore.openapi.yaml',
+    output: {
+      target: './src/api/endpoints.ts',
+      client: 'fetch',
+      baseUrl: 'https://api.example.com',
+      contentMapper: { schemas: true },
+    },
+  },
+});
+```
 
 ```ts title="src/api/endpoints.ts"
 import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 ```
 
-## 查看生成的类型
+### 客户端（`client`）
+
+再设置 `client: true` 后，客户端的函数也可以从 spec 导入，并且不会生成客户端文件。目前只支持 fetch 客户端。mock 仍会作为文件生成在 `target` 旁边。
+
+```diff title="orval.config.ts"
+ export default defineConfig({
+   petstore: {
+     input: './petstore.openapi.yaml',
+     output: {
+-      target: './src/api/endpoints.ts',
+       client: 'fetch',
+       baseUrl: 'https://api.example.com',
+-      contentMapper: { schemas: true },
++      contentMapper: { schemas: true, client: true },
+     },
+   },
+ });
+```
+
+```ts title="src/index.ts"
+import { listPets, type Pet } from './petstore.openapi.yaml';
+```
+
+函数是运行时的值，因此需要在 Vite 的插件中添加 `orval/vite` 插件。支持 Vite 7 或更高版本。
+
+```diff title="vite.config.ts"
++import orval from 'orval/vite';
+ import { defineConfig } from 'vite';
+
+ export default defineConfig({
+-  plugins: [],
++  plugins: [orval()],
+ });
+```
+
+插件的选项：
+
+| 选项         | 说明                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------- |
+| `configPath` | Orval 配置文件的路径，相对于 Vite 的根目录。默认会在 Vite 的根目录中查找 Orval 配置文件。 |
+| `project`    | 当多个 project 以该 spec 作为 `input` 时要使用的 project 名称。                           |
+| `extensions` | 要映射的 spec 扩展名。默认为 `.openapi.yaml` 和 `.openapi.yml`。                          |
+
+## 查看生成的代码
 
 content mapper 返回的代码不会保存为文件。可以通过以下方式查看：
 
@@ -103,12 +156,10 @@ content mapper 返回的代码不会保存为文件。可以通过以下方式�
 
 - `orval1001`：tsconfig 中的 `options` 无效。
 - `orval1002`：无法加载 Orval 配置文件。
-- `orval1003`：无法生成类型，例如没有 project 读取该 spec，或 spec 有语法错误。
+- `orval1003`：无法生成类型和函数，例如没有 project 读取该 spec，或 spec 有语法错误。
 
 ## 限制
 
-- 只提供类型（`import type`），不提供客户端函数和 mock。
-- 修改配置文件导入的文件（例如 mutator）不会更新类型。重启编辑器即可更新。
-- spec 通过 `$ref` 引用的文件会被监视，但无法从文本中找到的引用（例如经由 YAML 别名的引用）不会被监视。
-- 只有由 spec 文件自身 `components.schemas` 的键生成的类型才能转到定义。通过 `$ref` 从其他文件引入的 schema、由嵌套 schema 生成的类型，以及以 flow 形式（`{ ... }`）书写的键都不会被映射。
+- 修改配置文件导入的文件（例如 mutator）后，需要重启编辑器才会更新类型。
+- 只有由 `components.schemas` 的键生成的类型才能转到定义。
 - 无法与 `output.contentMapper.schemas` 组合使用的设置，请参阅 [reference](/docs/reference/configuration/output#contentmapper)。
