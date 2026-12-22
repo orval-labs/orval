@@ -47,11 +47,11 @@ export function isBinaryContentType(contentType: string): boolean {
 export function isTextContentType(contentType: string): boolean {
   const baseType = baseMediaType(contentType);
   const subtype = baseType.slice(baseType.indexOf('/') + 1);
+  // xml-dtd and xml-external-parsed-entity are the other registered XML
+  // subtypes, which the old substring check also classified as text.
   return (
     baseType.startsWith('text/') ||
     subtype === 'xml' ||
-    // The other registered XML subtypes, which the old substring check
-    // also classified as text.
     subtype === 'xml-dtd' ||
     subtype === 'xml-external-parsed-entity' ||
     subtype.endsWith('+xml')

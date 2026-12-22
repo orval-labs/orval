@@ -110,7 +110,11 @@ export const buildAcceptTextCondition = (contentTypes: string[]): string => {
     return `${accept}.startsWith('text/') || ${accept}.includes('xml')`;
   }
   const baseType = `${accept}.split(';')[0].trim()`;
-  return `${baseType}.startsWith('text/') || /^(?:[^/]*\\/)?(xml|xml-dtd|xml-external-parsed-entity)$/.test(${baseType}) || ${baseType}.endsWith('+xml')`;
+  return (
+    `${baseType}.startsWith('text/') || ` +
+    `/^(?:[^/]*\\/)?(xml|xml-dtd|xml-external-parsed-entity)$/.test(${baseType}) || ` +
+    `${baseType}.endsWith('+xml')`
+  );
 };
 
 /**
