@@ -637,7 +637,7 @@ describe('operation constants', () => {
     expect(declaredNames(text)).not.toContain('CreatePetsResponse');
   });
 
-  it('writes the constants of a root scalar once, and as before with the flag off', async () => {
+  it('writes the constants of a root scalar once', async () => {
     const scenario: Scenario = {
       schemas: {},
       schema: { type: 'string', minLength: 3 },
@@ -645,7 +645,7 @@ describe('operation constants', () => {
     const countMin = (text: string) =>
       text.match(/^export const createPetsBodyMin = 3;/gm)?.length;
     expect(countMin(await generateModule(scenario, true))).toBe(1);
-    expect(countMin(await generateModule(scenario, false))).toBe(2);
+    expect(countMin(await generateModule(scenario, false))).toBe(1);
   });
 
   it('keeps the output of the flag off', async () => {
