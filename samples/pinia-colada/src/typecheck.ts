@@ -17,6 +17,7 @@ import {
 } from './gen/custom-hook/client';
 import {
   getGetPetQueryKey as getSplitPetQueryKey,
+  getHeadPingQueryKey as getSplitHeadPingQueryKey,
   getListPetsQueryKey as getSplitPetsQueryKey,
   useGetPet as useGetPetWithSplitKey,
 } from './gen/split-key/client';
@@ -64,6 +65,7 @@ export function checkSplitQueryKeyTypes() {
     getSplitPetsQueryKey(),
     getSplitPetsQueryKey({ search: 'Milo' }),
     getSplitPetQueryKey(1),
+    getSplitHeadPingQueryKey(),
   ];
   const id: number | undefined = useGetPetWithSplitKey(ref(1)).data.value?.id;
   return { keys, id };

@@ -456,6 +456,9 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
               '/pets/{petId}': { get: operation('getPet', petId) },
               '/pets/{petId}/toys': { get: operation('listPetToys', petId) },
               '/v{version}/owners': { get: operation('listOwners', version) },
+              '/v/{version}/owners': {
+                get: operation('listOwnersByVersion', version),
+              },
               '/traced': { get: operation('listTraced', limit, trace) },
             },
           }),
@@ -494,11 +497,15 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
         await generateKeys({ query: { shouldSplitQueryKey: true } }),
       ).toEqual({
         ListPets: "['pets', ...(params == null ? [] : [params])]",
-        HeadPets: `["head", 'pets', ...(params == null ? [] : [params])]`,
-        GetPet: "['pets',petId ?? null]",
-        ListPetToys: "['pets',petId ?? null,'toys']",
+        // An object, as GET /head/pets would also start with 'head'.
+        HeadPets: `[{ method: 'head' }, 'pets', ...(params == null ? [] : [params])]`,
+        GetPet: "['pets', petId ?? null]",
+        ListPetToys: "['pets', petId ?? null, 'toys']",
         // The request falls back to the schema default, so the key does too.
-        ListOwners: "['v',version ?? 1,'owners']",
+        // Only for `undefined`: an explicit `null` is sent as it is.
+        ListOwners: "[`v${version === undefined ? 1 : version}`, 'owners']",
+        ListOwnersByVersion:
+          "['v', version === undefined ? 1 : version, 'owners']",
         // A lone `headers` must not produce the key of a lone `params`.
         ListTraced:
           "['traced', ...(headers == null ? (params == null ? [] : [params]) : [params ?? null, headers])]",
@@ -511,16 +518,18 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
         query: { shouldSplitQueryKey: true },
       });
       expect(keys.ListPetToys).toBe(
-        "['pets',pathParams?.petId ?? null,'toys']",
+        "['pets', pathParams?.petId ?? null, 'toys']",
       );
-      expect(keys.ListOwners).toBe("['v',pathParams?.version ?? 1,'owners']");
+      expect(keys.ListOwnersByVersion).toBe(
+        "['v', pathParams?.version === undefined ? 1 : pathParams?.version, 'owners']",
+      );
     });
 
     it('can be set per operation and leaves other keys unchanged', async () => {
       const keys = await generateKeys({
         operations: { getPet: { query: { shouldSplitQueryKey: true } } },
       });
-      expect(keys.GetPet).toBe("['pets',petId ?? null]");
+      expect(keys.GetPet).toBe("['pets', petId ?? null]");
       expect(keys.ListPets).toBe('["get", "/pets", params ?? null]');
     });
   });

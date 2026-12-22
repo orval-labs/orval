@@ -228,7 +228,7 @@ export const getPet = async (petId: number, options?: RequestInit): Promise<Pet>
 
 
 
-export const getGetPetQueryKey = (petId: Parameters<typeof getPet>[0]) => ['pets',petId ?? null] as const;
+export const getGetPetQueryKey = (petId: Parameters<typeof getPet>[0]) => ['pets', petId ?? null] as const;
 
 export function getGetPetQueryOptions<TError = globalThis.Error, TInitial extends Awaited<ReturnType<typeof getPet>> | undefined = undefined>(petId: Parameters<typeof getPet>[0], coladaOptions?: { query?: Partial<Omit<DefineQueryOptions<Awaited<ReturnType<typeof getPet>>, TError, TInitial>, 'query'>>; request?: Parameters<typeof getPet>[1]; }): DefineQueryOptions<Awaited<ReturnType<typeof getPet>>, TError, TInitial> {
   const coladaRequest = getPet;
@@ -439,7 +439,7 @@ export const headPing = async ( options?: RequestInit): Promise<void> => {
 
 
 
-export const getHeadPingQueryKey = () => ["head", 'ping'] as const;
+export const getHeadPingQueryKey = () => [{ method: 'head' }, 'ping'] as const;
 
 export function getHeadPingQueryOptions<TError = globalThis.Error, TInitial extends Awaited<ReturnType<typeof headPing>> | undefined = undefined>(coladaOptions?: { query?: Partial<Omit<DefineQueryOptions<Awaited<ReturnType<typeof headPing>>, TError, TInitial>, 'query'>>; request?: Parameters<typeof headPing>[0]; }): DefineQueryOptions<Awaited<ReturnType<typeof headPing>>, TError, TInitial> {
   const coladaRequest = headPing;
@@ -652,7 +652,7 @@ export const coladaRequest = async (coladaOptions: string, options?: RequestInit
 
 
 
-export const getColadaRequestQueryKey = (coladaOptions: Parameters<typeof coladaRequest>[0]) => ['collision',coladaOptions ?? null] as const;
+export const getColadaRequestQueryKey = (coladaOptions: Parameters<typeof coladaRequest>[0]) => ['collision', coladaOptions ?? null] as const;
 
 export function getColadaRequestQueryOptions<TError = globalThis.Error, TInitial extends Awaited<ReturnType<typeof coladaRequest>> | undefined = undefined>(coladaOptions: Parameters<typeof coladaRequest>[0], coladaOptions_?: { query?: Partial<Omit<DefineQueryOptions<Awaited<ReturnType<typeof coladaRequest>>, TError, TInitial>, 'query'>>; request?: Parameters<typeof coladaRequest>[1]; }): DefineQueryOptions<Awaited<ReturnType<typeof coladaRequest>>, TError, TInitial> {
   const coladaRequest_ = coladaRequest;

@@ -93,7 +93,9 @@ getGetPetQueryKey(1); // ['pets', 1]
 cache.invalidateQueries({ key: getListPetsQueryKey() }); // /pets 下的所有 query
 ```
 
-HEAD query 的第一个元素仍为 `'head'`。`baseUrl` 是 route 的一部分，它的片段位于 key 的最前面。
+Query 参数、header 和 body 位于路径片段之后。如果操作要求其中任何一项，它的 key 就不是下级路径的前缀，此时应手动编写前缀，例如 `['pets', 1]`。
+
+HEAD query 的 key 以 `{ method: 'head' }` 开头。`baseUrl` 是 route 的一部分，它的片段位于 key 的最前面。
 
 ## Mutations
 

@@ -10,6 +10,7 @@ import {
   mapTemplateExpressions,
   type NormalizedOutputOptions,
   OutputHttpClient,
+  parseTemplateLiteral,
   pascal,
   stringify,
 } from '@orval/core';
@@ -46,6 +47,29 @@ const withoutTrailingMissing = (args: string[]): string => {
 };
 
 /**
+ * One array entry per path segment. Unlike `getRouteAsArray` alone, a segment
+ * that mixes text and parameters stays whole, so that `/v{version}` and
+ * `/v/{version}` get different keys.
+ */
+const getRouteSegments = (route: string): string[] => {
+  const segments: string[][] = [[]];
+  for (const part of parseTemplateLiteral(route)) {
+    if (part.kind === 'expression') {
+      segments.at(-1)?.push(`\${${part.source}}`);
+      continue;
+    }
+    const [first, ...others] = part.source.split('/');
+    if (first) segments.at(-1)?.push(first);
+    segments.push(...others.map((text) => (text ? [text] : [])));
+  }
+  return segments
+    .filter((parts) => parts.length > 0)
+    .map((parts) =>
+      parts.length > 1 ? `\`${parts.join('')}\`` : getRouteAsArray(parts[0]),
+    );
+};
+
+/**
  * The key of a query under `shouldSplitQueryKey`: one entry per path segment,
  * so that a key is a prefix of the keys of the routes below it.
  */
@@ -56,15 +80,18 @@ const getSplitQueryKey = (
   const isNamed = props.some(
     (prop) => prop.type === GetterPropType.NAMED_PATH_PARAMS,
   );
-  const segments = getRouteAsArray(
+  const segments = getRouteSegments(
     mapTemplateExpressions(route, (expression) => {
       const param = params.find(({ name }) => name === expression);
       // Not a path parameter, e.g. a runtime `baseUrl`.
       if (!param) return expression;
       // A missing path parameter keeps its position: `['pets']` would be the
-      // entry of the list. The request falls back to the schema default.
+      // entry of the list.
       const value = isNamed ? `pathParams?.${param.name}` : param.name;
-      return `${value} ?? ${stringify(param.default) ?? 'null'}`;
+      // The request falls back to the schema default for `undefined` only.
+      return param.default === undefined
+        ? `${value} ?? null`
+        : `${value} === undefined ? ${stringify(param.default)} : ${value}`;
     }),
   );
   const args = props
@@ -75,9 +102,10 @@ const getSplitQueryKey = (
     )
     .map(({ name }) => name);
   return [
-    // HEAD would otherwise share the entry of GET.
-    verb === 'get' ? '' : JSON.stringify(verb),
-    segments,
+    // HEAD would otherwise share the entry of GET. An object, since a string
+    // could also be the first path segment of a GET.
+    verb === 'get' ? '' : `{ method: '${verb}' }`,
+    ...segments,
     args.length > 0 ? `...${withoutTrailingMissing(args)}` : '',
   ]
     .filter(Boolean)

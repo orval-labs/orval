@@ -119,7 +119,11 @@ cache.invalidateQueries({ key: getListPetsQueryKey() }); // everything under /pe
 cache.invalidateQueries({ key: getGetPetQueryKey(1) }); // pet 1 and its sub-resources
 ```
 
-HEAD queries keep `'head'` as the first entry. A `baseUrl` is part of the route,
+Query parameters, headers and the body come after the path segments. If an
+operation requires any of them, its key is not a prefix of the routes below it,
+so write the prefix yourself, such as `['pets', 1]`.
+
+HEAD keys start with `{ method: 'head' }`. A `baseUrl` is part of the route,
 so its segments come first in the key.
 
 ## Mutations
