@@ -590,6 +590,18 @@ describe('buildAcceptTextCondition', () => {
       "accept.split(';')[0].trim().startsWith('text/') || /^(?:[^/]*\\/)?(xml|xml-dtd|xml-external-parsed-entity)$/.test(accept.split(';')[0].trim()) || accept.split(';')[0].trim().endsWith('+xml')",
     );
   });
+
+  // Execute the emitted predicate, not just its spelling: slash-free `xml`
+  // routes to text, multi-slash `foo/bar/xml` does not.
+  it('routes slash-free xml to text and rejects foo/bar/xml', () => {
+    const condition = buildAcceptTextCondition(['xml', 'application/xmlfoo']);
+    const routesToText = (accept: string): boolean =>
+      new Function('accept', `return ${condition}`)(accept) as boolean;
+    expect(routesToText('xml')).toBe(true);
+    expect(routesToText('foo/bar/xml')).toBe(false);
+    expect(routesToText('application/xml')).toBe(true);
+    expect(routesToText('application/xmlfoo')).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------
