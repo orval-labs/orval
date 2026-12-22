@@ -304,8 +304,10 @@ const loadRuntimeClient = (
     setTimeout?: typeof globalThis.setTimeout;
     clearTimeout?: typeof globalThis.clearTimeout;
   },
+  globals: Record<string, unknown> = {},
 ): Record<string, unknown> => {
   const sandbox = {
+    ...globals,
     fetch: fetchMock,
     ...(timers?.setTimeout ? { setTimeout: timers.setTimeout } : {}),
     ...(timers?.clearTimeout ? { clearTimeout: timers.clearTimeout } : {}),
@@ -4785,6 +4787,82 @@ describe.each(['inline', 'shared'] as const)(
       await expect(
         undeclared.stream[Symbol.asyncIterator]().next(),
       ).rejects.toMatchObject({ status: 503, info: { message: 'down' } });
+    });
+
+    it.each([
+      ['text/plain', ''],
+      ['application/json', {}],
+    ])('returns an empty %s error as %o', async (contentType, data) => {
+      const verbOptions = makeNdJsonVerbOptions(
+        [ndjson()],
+        [jsonErrorType({ contentType, value: 'string', imports: [] })],
+      );
+
+      const result = await request(verbOptions, '', 400, contentType);
+      expect(result.data).toEqual(data);
+    });
+
+    it('rejects when the reviver throws, but keeps invalid JSON as text', async () => {
+      const verbOptions: GeneratorVerbOptions = {
+        ...withJsonError,
+        fetchReviver: {
+          name: 'reviver',
+          path: './reviver',
+          default: false,
+          hasErrorType: false,
+          errorTypeName: '',
+          hasSecondArg: true,
+          hasThirdArg: false,
+          isHook: false,
+        },
+      };
+      const call = (body: string) =>
+        (
+          loadRuntimeClient(
+            style,
+            verbOptions,
+            respond(body, 400, 'application/json'),
+            undefined,
+            {
+              reviver: () => {
+                throw new SyntaxError('from the reviver');
+              },
+            },
+          ) as Client
+        ).getGameState('g1');
+
+      await expect(call('{"message":"no"}')).rejects.toThrow(
+        'from the reviver',
+      );
+      await expect(call('<html>')).resolves.toMatchObject({ data: '<html>' });
+    });
+
+    it('returns a declared binary error as a Blob', async () => {
+      const binary = (key: string) =>
+        jsonErrorType({
+          key,
+          value: 'Blob',
+          contentType: 'application/octet-stream',
+          imports: [],
+        });
+      const verbOptions = makeNdJsonVerbOptions(
+        [ndjson()],
+        [binary('400'), binary('500'), jsonErrorType({ key: '500' })],
+      );
+
+      for (const status of [400, 500]) {
+        const { data } = await request(
+          verbOptions,
+          'bytes',
+          status,
+          'application/octet-stream',
+        );
+        expect(data).toBeInstanceOf(Blob);
+        await expect((data as Blob).text()).resolves.toBe('bytes');
+      }
+      await expect(
+        request(verbOptions, '{"message":"no"}', 500, 'application/json'),
+      ).resolves.toMatchObject({ data: { message: 'no' } });
     });
 
     it('types and returns the text of an ndjson error of a mixed default', async () => {

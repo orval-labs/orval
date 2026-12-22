@@ -31,6 +31,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /archive:
+    get:
+      operationId: getArchive
+      tags: [logs]
+      summary: Errors declared as text, binary, and binary or JSON
+      responses:
+        '200':
+          description: One log entry per line.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+        '400':
+          description: A text message.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '404':
+          description: A binary report.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '500':
+          description: A binary report or one problem.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /events:
     get:
       operationId: watchEvents

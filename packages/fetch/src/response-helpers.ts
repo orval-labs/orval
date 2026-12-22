@@ -491,6 +491,46 @@ export const getNdJsonErrorDataCondition = (
     .join(' || ');
 };
 
+/**
+ * The condition under which an error matched by
+ * {@link getNdJsonErrorDataCondition} is declared binary, and so typed as a
+ * `Blob`. Only a status with other media types too inspects the header.
+ */
+export const getNdJsonErrorBlobCondition = (
+  { response }: Pick<GeneratorVerbOptions, 'response'>,
+  responseVarName: string,
+): string | undefined => {
+  const { success, errors } = response.types;
+  const declaredKeys = [...success, ...errors].map(({ key }) => key);
+  const byStatus = Map.groupBy(
+    errors
+      .flatMap((entry) => [
+        entry,
+        ...(entry.additionalRepresentations ?? []).map((representation) => ({
+          ...representation,
+          key: entry.key,
+        })),
+      ])
+      .filter(({ contentType }) => !isContentTypeNdJson(contentType)),
+    ({ key }) => key,
+  );
+  const conditions = [...byStatus].flatMap(([key, variants]) => {
+    const binaryTypes = variants
+      .filter((variant) => isBinaryResponseType(variant))
+      .map(({ contentType }) => normalizeMediaType(contentType));
+    if (binaryTypes.length === 0) return [];
+    const statusCondition = getResponseStatusCondition({
+      key,
+      declaredKeys,
+      accessor: `${responseVarName}.status`,
+    });
+    return binaryTypes.length === variants.length
+      ? `(${statusCondition})`
+      : `(${statusCondition} && ${JSON.stringify(binaryTypes)}.includes(${responseVarName}.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? ''))`;
+  });
+  return conditions.length > 0 ? conditions.join(' || ') : undefined;
+};
+
 /** The declared type of an operation returning its body without an envelope. */
 export const getNdJsonBareType = ({
   response,

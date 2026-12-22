@@ -68,6 +68,7 @@ import {
   getResponseDateDeserializer,
   getNdJsonBareType,
   getNdJsonEntryType,
+  getNdJsonErrorBlobCondition,
   getNdJsonErrorDataCondition,
   getNdJsonMode,
   isNdJsonErrorTextEntry,
@@ -771,6 +772,9 @@ export const generateSharedRequestFunction = (
     includeHttpResponseReturnType && !forceSuccessResponse && !isEventStream
       ? getNdJsonErrorDataCondition({ response }, 'status')
       : undefined;
+  const ndJsonErrorBlobCondition = ndJsonErrorDataCondition
+    ? getNdJsonErrorBlobCondition({ response }, 'res')
+    : undefined;
 
   const bodyArgument = requestSerializer
     ? `${requestSerializer.name}(${body.implementation})`
@@ -808,6 +812,9 @@ export const generateSharedRequestFunction = (
           ...(ndJsonMode === 'mixed' ? ['streamsNdJson: true'] : []),
           ...(ndJsonErrorDataCondition
             ? [`isErrorData: (status) => ${ndJsonErrorDataCondition}`]
+            : []),
+          ...(ndJsonErrorBlobCondition
+            ? [`isBlobError: (res) => ${ndJsonErrorBlobCondition}`]
             : []),
           ...(noContentStatusCondition
             ? [`isNoContentStatus: ${noContentStatusCondition}`]

@@ -837,29 +837,23 @@ export const listLogs = async (
       stream.headers.get('content-type') ?? '',
     )
   ) {
+    const errorContentType = (
+      stream.headers.get('content-type') ?? ''
+    ).toLowerCase();
     const errorBody = [204, 205, 304].includes(stream.status)
       ? null
       : await stream.text();
-    const errorMediaType =
-      stream.headers
-        .get('content-type')
-        ?.split(';', 1)[0]
-        ?.trim()
-        .toLowerCase() ?? '';
-    const isJsonError =
-      errorMediaType === 'application/json' ||
-      errorMediaType.endsWith('+json') ||
-      errorMediaType === 'application/x-ndjson' ||
-      errorMediaType === 'application/nd-json';
-    let errorData: unknown = {};
-    if (errorBody) {
-      if (isJsonError) {
-        try {
-          errorData = JSON.parse(errorBody);
-        } catch {
-          errorData = errorBody;
-        }
-      } else {
+    let errorData: unknown =
+      errorBody ||
+      (errorBody !== null &&
+      errorContentType &&
+      !errorContentType.includes('json')
+        ? ''
+        : {});
+    if (errorBody && errorContentType.includes('json')) {
+      try {
+        errorData = JSON.parse(errorBody);
+      } catch {
         errorData = errorBody;
       }
     }
@@ -874,6 +868,119 @@ export const listLogs = async (
     stream: toNdJsonStream<LogEntry>(stream),
     headers: stream.headers,
   } as listLogsResponse;
+};
+
+export type getArchiveResponse200 = {
+  stream: TypedResponse<LogEntry> & AsyncIterable<LogEntry>;
+  status: 200;
+};
+
+export type getArchiveResponse400 = {
+  data: string;
+  status: 400;
+};
+
+export type getArchiveResponse404 = {
+  data: Blob;
+  status: 404;
+};
+
+export type getArchiveResponse500ApplicationOctetStream = {
+  data: Blob;
+  status: 500;
+};
+
+export type getArchiveResponse500ApplicationJson = {
+  data: Problem;
+  status: 500;
+};
+
+export type getArchiveResponseSuccess = getArchiveResponse200 & {
+  headers: Headers;
+};
+export type getArchiveResponseError = (
+  | getArchiveResponse400
+  | getArchiveResponse404
+  | getArchiveResponse500ApplicationOctetStream
+  | getArchiveResponse500ApplicationJson
+) & {
+  headers: Headers;
+};
+
+export type getArchiveResponse =
+  | getArchiveResponseSuccess
+  | getArchiveResponseError;
+
+export const getGetArchiveUrl = () => {
+  return `/archive`;
+};
+
+/**
+ * @summary Errors declared as text, binary, and binary or JSON
+ */
+export const getArchive = async (
+  options?: RequestInit,
+): Promise<getArchiveResponse> => {
+  const stream = await fetch(getGetArchiveUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  if (
+    !stream.ok &&
+    (stream.status === 400 || stream.status === 404 || stream.status === 500) &&
+    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+      stream.headers.get('content-type') ?? '',
+    )
+  ) {
+    if (
+      stream.status === 404 ||
+      (stream.status === 500 &&
+        ['application/octet-stream'].includes(
+          stream.headers
+            .get('content-type')
+            ?.split(';', 1)[0]
+            ?.trim()
+            .toLowerCase() ?? '',
+        ))
+    ) {
+      return {
+        data: await stream.blob(),
+        status: stream.status,
+        headers: stream.headers,
+      } as getArchiveResponse;
+    }
+    const errorContentType = (
+      stream.headers.get('content-type') ?? ''
+    ).toLowerCase();
+    const errorBody = [204, 205, 304].includes(stream.status)
+      ? null
+      : await stream.text();
+    let errorData: unknown =
+      errorBody ||
+      (errorBody !== null &&
+      errorContentType &&
+      !errorContentType.includes('json')
+        ? ''
+        : {});
+    if (errorBody && errorContentType.includes('json')) {
+      try {
+        errorData = JSON.parse(errorBody);
+      } catch {
+        errorData = errorBody;
+      }
+    }
+    return {
+      data: errorData,
+      status: stream.status,
+      headers: stream.headers,
+    } as getArchiveResponse;
+  }
+  return {
+    status: stream.status,
+    stream: toNdJsonStream<LogEntry>(stream),
+    headers: stream.headers,
+  } as getArchiveResponse;
 };
 
 export type watchEventsResponse200 = {
@@ -1474,29 +1581,23 @@ export const listContext = async (
       stream.headers.get('content-type') ?? '',
     )
   ) {
+    const errorContentType = (
+      stream.headers.get('content-type') ?? ''
+    ).toLowerCase();
     const errorBody = [204, 205, 304].includes(stream.status)
       ? null
       : await stream.text();
-    const errorMediaType =
-      stream.headers
-        .get('content-type')
-        ?.split(';', 1)[0]
-        ?.trim()
-        .toLowerCase() ?? '';
-    const isJsonError =
-      errorMediaType === 'application/json' ||
-      errorMediaType.endsWith('+json') ||
-      errorMediaType === 'application/x-ndjson' ||
-      errorMediaType === 'application/nd-json';
-    let errorData: unknown = {};
-    if (errorBody) {
-      if (isJsonError) {
-        try {
-          errorData = JSON.parse(errorBody);
-        } catch {
-          errorData = errorBody;
-        }
-      } else {
+    let errorData: unknown =
+      errorBody ||
+      (errorBody !== null &&
+      errorContentType &&
+      !errorContentType.includes('json')
+        ? ''
+        : {});
+    if (errorBody && errorContentType.includes('json')) {
+      try {
+        errorData = JSON.parse(errorBody);
+      } catch {
         errorData = errorBody;
       }
     }

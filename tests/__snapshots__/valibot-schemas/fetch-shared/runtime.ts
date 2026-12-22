@@ -67,6 +67,7 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
   isBodylessTextResponse?: (status: number) => boolean;
   streamsNdJson?: boolean;
   isErrorData?: (status: number) => boolean;
+  isBlobError?: (res: Response) => boolean;
   encodeBody?: (body: never) => NonNullable<RequestInit['body']>;
   reviver?: (key: string, value: unknown) => unknown;
   deserializeResponseDates?: (data: unknown, status: number) => unknown;
@@ -1097,7 +1098,7 @@ export const prepareRequest = <Options extends object = CallOptions>(
   return { fetchFn, init };
 };
 
-const decodeStreamErrorBody = async (
+const decodeSseErrorBody = async (
   res: Response,
   reviver?: ExecuteArgs['reviver'],
 ): Promise<unknown> => {
@@ -1187,7 +1188,7 @@ export const execute = async <R>(
   if (args.throwOnError && !res.ok) {
     const err = Object.assign(new globalThis.Error(), { status: res.status });
     if (args.responseType === 'sse') {
-      const info = await decodeStreamErrorBody(res, args.reviver);
+      const info = await decodeSseErrorBody(res, args.reviver);
       throw Object.assign(err, { info });
     }
     const {
@@ -1229,7 +1230,19 @@ export const execute = async <R>(
       res.headers.get('content-type') ?? '',
     )
   ) {
-    const data = await decodeStreamErrorBody(res, args.reviver);
+    const data = await decodeResponseBody(
+      res,
+      { ...args, responseType: args.isBlobError?.(res) ? 'blob' : 'auto' },
+      (body, reviver) => {
+        try {
+          JSON.parse(body);
+        } catch {
+          return body;
+        }
+        // Outside the `try`, so an error thrown by the reviver is not hidden.
+        return JSON.parse(body, reviver);
+      },
+    );
     return { data, status: res.status, headers } as R;
   }
 
@@ -1250,7 +1263,7 @@ export const execute = async <R>(
   if (args.responseType === 'sse') {
     const { deserializeResponseDates } = args;
     if (!res.ok) {
-      const data = await decodeStreamErrorBody(res, args.reviver);
+      const data = await decodeSseErrorBody(res, args.reviver);
       if (args.returnData) {
         throw Object.assign(new globalThis.Error(), {
           status: res.status,

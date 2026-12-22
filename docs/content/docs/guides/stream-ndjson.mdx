@@ -115,7 +115,7 @@ const { data, fetchStatus } = useStream();
 ```
 
 - The query is `pending` until the first entry arrives, and keeps `fetchStatus: 'fetching'` until the stream ends.
-- Unmounting the last component that uses the query cancels the stream.
+- Unmounting the last component that uses the query cancels the stream. With [`query.signal: false`](/docs/reference/configuration/output#signal) the request gets no abort signal, so the stream stays open after unmounting unless you pass your own `signal`.
 - An error status on the request fails the query with an `Error` that has `status` and `info`. If a later SSE reconnect is refused, the stream just ends and the query keeps its entries without an error. To detect that, call the plain function with [`shouldRetry`](/docs/guides/stream-sse#retry-policy).
 - An NDJSON query can be a `mutationInvalidates` target, and the mutation stays pending until the stream has been read again. SSE queries are skipped, because their stream may never end.
 - Invalidating an SSE query leaves it alone while its stream is open, so `invalidateQueries` doesn't wait for it. This is done with `staleTime`; setting your own turns it off.

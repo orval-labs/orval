@@ -194,6 +194,129 @@ export function useListLogs<
   return query;
 }
 
+export type getArchiveResponse = ResponseOf<{
+  200: NdJsonStream<LogEntry>;
+  400: string;
+  404: Blob;
+  500: Blob | Problem;
+}>;
+
+export const getGetArchiveUrl = () => {
+  return `/archive`;
+};
+
+/**
+ * @summary Errors declared as text, binary, and binary or JSON
+ */
+export const getArchive = (options?: CallOptions) =>
+  execute<getArchiveResponse>({
+    url: getGetArchiveUrl(),
+    method: 'GET',
+    responseType: 'stream',
+    isErrorData: (status) => status === 400 || status === 404 || status === 500,
+    isBlobError: (res) =>
+      res.status === 404 ||
+      (res.status === 500 &&
+        ['application/octet-stream'].includes(
+          res.headers
+            .get('content-type')
+            ?.split(';', 1)[0]
+            ?.trim()
+            .toLowerCase() ?? '',
+        )),
+    ...(options !== undefined ? { options } : {}),
+  });
+
+export const getGetArchiveQueryKey = () => {
+  const queryKey = ['archive'] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    $StreamedQueryData<typeof getArchive>,
+    globalThis.Error & { info?: string | Blob | Problem; status?: number }
+  >;
+};
+
+export const getGetArchiveQueryOptions = <
+  TData = $StreamedQueryData<typeof getArchive>,
+  TError = globalThis.Error & {
+    info?: string | Blob | Problem;
+    status?: number;
+  },
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<$StreamedQueryData<typeof getArchive>, TError, TData>
+  >;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = getGetArchiveQueryKey();
+
+  const queryFn: QueryFunction<$StreamedQueryData<typeof getArchive>> = async (
+    $context,
+  ) =>
+    (await experimental_streamedQuery({
+      streamFn: ({ signal }) =>
+        $toQueryStream(getArchive({ signal, ...fetchOptions })),
+    })($context)) ?? [];
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    $StreamedQueryData<typeof getArchive>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<QueryKey, $StreamedQueryData<typeof getArchive>, TError>;
+  };
+};
+
+export type GetArchiveQueryResult = NonNullable<
+  $StreamedQueryData<typeof getArchive>
+>;
+export type GetArchiveQueryError = globalThis.Error & {
+  info?: string | Blob | Problem;
+  status?: number;
+};
+
+/** @summary Errors declared as text, binary, and binary or JSON */
+export function useGetArchive<
+  TData = $StreamedQueryData<typeof getArchive>,
+  TError = globalThis.Error & {
+    info?: string | Blob | Problem;
+    status?: number;
+  },
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<$StreamedQueryData<typeof getArchive>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryReturnType<TData, TError> & {
+  queryKey: DataTag<QueryKey, $StreamedQueryData<typeof getArchive>, TError>;
+} {
+  const queryOptions = getGetArchiveQueryOptions(options);
+
+  const query = useQuery(
+    queryOptions as UseQueryOptions<
+      $StreamedQueryData<typeof getArchive>,
+      TError,
+      TData
+    >,
+    queryClient,
+  ) as UseQueryReturnType<TData, TError> & {
+    queryKey: DataTag<QueryKey, $StreamedQueryData<typeof getArchive>, TError>;
+  };
+
+  query.queryKey = unref(queryOptions).queryKey as DataTag<
+    QueryKey,
+    $StreamedQueryData<typeof getArchive>,
+    TError
+  >;
+
+  return query;
+}
+
 export type watchEventsResponse = ResponseOf<{
   200: EventStream<StreamedQueryData>;
   204: void;

@@ -91,6 +91,7 @@ import {
   getResponseDateDeserializer,
   getNdJsonBareType,
   getNdJsonEntryType,
+  getNdJsonErrorBlobCondition,
   getNdJsonErrorDataCondition,
   getNdJsonMode,
   NDJSON_CONTENT_TYPE_REGEX,
@@ -1284,10 +1285,8 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? `const ${sseInitName} = ${requestInitName} as unknown as globalThis.RequestInit;\n  `
       : ''
   }`;
-  const getErrorBodyDecodeBlock = (
-    responseVarName: string,
-  ) => `const errorBody = [204, 205, 304].includes(${responseVarName}.status) ? null : await ${responseVarName}.text();
-    const errorMediaType = ${responseVarName}.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  const sseErrorBodyDecodeBlock = `const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
+    const errorMediaType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
     const isJsonError = errorMediaType === 'application/json' || errorMediaType.endsWith('+json') || errorMediaType === 'application/x-ndjson' || errorMediaType === 'application/nd-json';
     let errorData: unknown = {};
     if (errorBody) {
@@ -1301,7 +1300,6 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
         errorData = errorBody;
       }
     }`;
-  const sseErrorBodyDecodeBlock = getErrorBodyDecodeBlock('res');
   const sseErrorInfoType =
     hasError && override.fetch.includeHttpResponseReturnType
       ? `${errorName}['data']`
@@ -1408,10 +1406,41 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     !override.fetch.forceSuccessResponse
       ? getNdJsonErrorDataCondition({ response }, 'stream.status')
       : undefined;
+  const ndJsonErrorBlobCondition = ndJsonErrorDataCondition
+    ? getNdJsonErrorBlobCondition({ response }, 'stream')
+    : undefined;
+  const getNdJsonErrorEnvelope = (data: string) =>
+    `return { data: ${data}, status: stream.status, headers: ${responseHeadersValue('stream')} } as ${fetchResponseType};`;
+  // The reviver runs outside the `try`, so an error it throws is not hidden.
+  const ndJsonErrorParse = reviver
+    ? `let isJsonError = true;
+      try {
+        JSON.parse(errorBody);
+      } catch {
+        isJsonError = false;
+      }
+      if (isJsonError) errorData = JSON.parse(errorBody${reviver});`
+    : `try {
+        errorData = JSON.parse(errorBody);
+      } catch {
+        errorData = errorBody;
+      }`;
   const ndJsonErrorReturn = ndJsonErrorDataCondition
     ? `if (!stream.ok && (${ndJsonErrorDataCondition}) && !${NDJSON_CONTENT_TYPE_REGEX}.test(stream.headers.get('content-type') ?? '')) {
-    ${getErrorBodyDecodeBlock('stream')}
-    return { data: errorData, status: stream.status, headers: ${responseHeadersValue('stream')} } as ${fetchResponseType};
+    ${
+      ndJsonErrorBlobCondition
+        ? `if (${ndJsonErrorBlobCondition}) {
+      ${getNdJsonErrorEnvelope('await stream.blob()')}
+    }
+    `
+        : ''
+    }const errorContentType = (stream.headers.get('content-type') ?? '').toLowerCase();
+    const errorBody = [204, 205, 304].includes(stream.status) ? null : await stream.text();
+    let errorData: unknown = errorBody || (errorBody !== null && errorContentType && !errorContentType.includes('json') ? '' : {});
+    if (errorBody && errorContentType.includes('json')) {
+      ${ndJsonErrorParse}
+    }
+    ${getNdJsonErrorEnvelope('errorData')}
   }
   `
     : '';
