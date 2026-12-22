@@ -48,7 +48,11 @@ import {
   generateExtraFiles,
   generateOperations,
 } from './client';
-import { getInfiniteNameCollisions, resolveQueryKinds } from './infinite-names';
+import {
+  addUniqueRenames,
+  getInfiniteNameCollisions,
+  resolveQueryKinds,
+} from './infinite-names';
 import { logger } from './logger';
 
 // API construction only needs Mock when an output actually emits mocks. Keep
@@ -135,11 +139,12 @@ export async function getApiBuilder({
     output.mock.generators.length > 0 ? await loadMockModule() : undefined;
   // Module-level helpers that generated files may declare alongside the
   // operations; an `operationName` override could otherwise return one.
-  const unavailableOperationNames = new Set<string>([
+  const helperOperationNames = [
     DATE_STRUCTURAL_SHARING_HELPER_NAME,
     STREAMED_QUERY_HELPER_NAME,
-  ]);
-  const unavailableTypeNames = new Set<string>();
+  ];
+  const renamedOperationNames = new Map<string, string>();
+  const renamedTypeNames = new Map<string, string>();
   const resolvePathEntries = async () => {
     const pathEntries: Array<{
       pathRoute: string;
@@ -147,8 +152,8 @@ export async function getApiBuilder({
       resolvedVerbs: OpenApiPathItemObject;
       verbsOptions: GeneratorVerbsOptions;
     }> = [];
-    const reservedOperationNames = new Set(unavailableOperationNames);
-    const reservedTypeNames = new Set(unavailableTypeNames);
+    const reservedOperationNames = new Set<string>(helperOperationNames);
+    const reservedTypeNames = new Set<string>();
     // Angular in `tags`/`tags-split` mode renders one service class per tag, so
     // its method names only need per-tag uniqueness. Its module-level
     // `httpResource` functions are named from the globally reserved `typeName`.
@@ -186,6 +191,8 @@ export async function getApiBuilder({
         context,
         reservedOperationNames,
         reservedTypeNames,
+        renamedOperationNames,
+        renamedTypeNames,
         reservedMethodNamesByTag,
       });
 
@@ -201,25 +208,34 @@ export async function getApiBuilder({
   };
 
   // Which operations emit infinite helpers is only known once they are all
-  // resolved. A name taken by such a helper is therefore reserved afterwards
-  // and the operations are resolved again, so the result does not depend on
-  // their order. A transformer can insist on a name, which ends the loop. #4828
+  // resolved. An operation named like such a helper is therefore renamed
+  // afterwards and the operations are resolved again. Only outputs with a
+  // `target` emit helpers. A transformer can insist on a name, which ends the
+  // loop. #4828
   let pathEntries = await resolvePathEntries();
-  for (;;) {
+  while (output.target) {
+    const verbOptions = pathEntries.flatMap(({ verbsOptions }) => [
+      ...verbsOptions,
+    ]);
     const collisions = await getInfiniteNameCollisions(
-      pathEntries.flatMap(({ verbsOptions }) => [...verbsOptions]),
+      verbOptions,
       output,
       context,
     );
-    const operationNames = collisions.operationNames.filter(
-      (name) => !unavailableOperationNames.has(name),
+    const hasNewOperationNames = addUniqueRenames(
+      renamedOperationNames,
+      collisions.operationNames,
+      [
+        ...helperOperationNames,
+        ...verbOptions.map(({ operationName }) => operationName),
+      ],
     );
-    const typeNames = collisions.typeNames.filter(
-      (name) => !unavailableTypeNames.has(name),
+    const hasNewTypeNames = addUniqueRenames(
+      renamedTypeNames,
+      collisions.typeNames,
+      verbOptions.map(({ typeName }) => typeName),
     );
-    if (operationNames.length === 0 && typeNames.length === 0) break;
-    for (const name of operationNames) unavailableOperationNames.add(name);
-    for (const name of typeNames) unavailableTypeNames.add(name);
+    if (!hasNewOperationNames && !hasNewTypeNames) break;
     pathEntries = await resolvePathEntries();
   }
 

@@ -2,6 +2,7 @@ import {
   type ContextSpec,
   type GeneratorVerbOptions,
   getOperationTagKey,
+  getUniqueName,
   hasStreamingSuccessResponse,
   type NormalizedOutputOptions,
   OutputClient,
@@ -15,6 +16,11 @@ export interface EmittedHooks {
   hasHooks: boolean;
   /** The client also emits the `<Operation>Infinite` helpers. */
   hasInfinite: boolean;
+  /**
+   * The client emits `<Type>Query*` types, which `<Type>InfiniteQuery*` types
+   * of another operation can collide with.
+   */
+  hasQueryTypes: boolean;
 }
 
 export const resolveQueryKinds = (
@@ -77,6 +83,7 @@ const getHooksResolver = async (
             kinds.isQuery &&
             (kinds.effectiveUseInfinite ||
               kinds.effectiveUseSuspenseInfiniteQuery),
+          hasQueryTypes: kinds.isQuery,
         };
       };
     }
@@ -90,6 +97,7 @@ const getHooksResolver = async (
           hasHooks,
           hasInfinite:
             hasHooks && verb === Verbs.GET && !!override.swr.useInfinite,
+          hasQueryTypes: hasHooks && verb === Verbs.GET,
         };
       };
     }
@@ -98,6 +106,8 @@ const getHooksResolver = async (
       return (verb) => ({
         hasHooks: true,
         hasInfinite: getInfiniteQueryParam(verb) !== undefined,
+        // Its types are named after the operation as well.
+        hasQueryTypes: false,
       });
     }
     default: {
@@ -147,14 +157,39 @@ export const getInfiniteNameCollisions = async (
   );
 
   for (const verb of candidates) {
-    if (!resolveHooks(verb).hasHooks) continue;
-    if (helperNames.has(helperKey(verb, pascal(verb.operationName)))) {
+    const { hasHooks, hasQueryTypes } = resolveHooks(verb);
+    if (
+      hasHooks &&
+      helperNames.has(helperKey(verb, pascal(verb.operationName)))
+    ) {
       operationNames.push(verb.operationName);
     }
-    if (helperTypeNames.has(helperKey(verb, pascal(verb.typeName)))) {
+    if (
+      hasQueryTypes &&
+      helperTypeNames.has(helperKey(verb, pascal(verb.typeName)))
+    ) {
       typeNames.push(verb.typeName);
     }
   }
 
   return { operationNames, typeNames };
+};
+
+/**
+ * Maps each of `names` that has no entry yet to a name that is not in
+ * `takenNames`. Returns whether it added one.
+ */
+export const addUniqueRenames = (
+  renames: Map<string, string>,
+  names: readonly string[],
+  takenNames: readonly string[],
+): boolean => {
+  const taken = new Set([...takenNames, ...renames.values()]);
+  const newNames = names.filter((name) => !renames.has(name));
+  for (const name of newNames) {
+    const uniqueName = getUniqueName(name, taken);
+    taken.add(uniqueName);
+    renames.set(name, uniqueName);
+  }
+  return newNames.length > 0;
 };

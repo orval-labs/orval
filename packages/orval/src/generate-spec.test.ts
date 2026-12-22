@@ -8154,6 +8154,82 @@ describe('generateSpec - infinite helpers colliding with an operation (#4828)', 
     },
   );
 
+  it.each([
+    ['listPets', 'listPetsInfinite', 'listPetsInfinite2'],
+    ['listPetsInfinite2', 'listPetsInfinite', 'listPets'],
+  ])(
+    'leaves an operation that already has the suffix alone (%s, %s, %s)',
+    async (...order) => {
+      for (const tag of ['pets', 'other']) {
+        const contents = await generateFiles(
+          Object.fromEntries(
+            order.map((name) => [
+              `/${name}`,
+              getOperation(name, {
+                tag: name === 'listPetsInfinite2' ? tag : 'pets',
+              }),
+            ]),
+          ),
+          { client: 'react-query', httpClient: 'fetch', mode: 'tags' },
+        );
+
+        expect(requestFunctions(contents)).toEqual([
+          'listPets',
+          'listPetsInfinite2',
+          'listPetsInfinite3',
+        ]);
+        expect(contents.join('\n')).toMatch(
+          /getListPetsInfinite2Url = (?:(?!^export )[\s\S])*?`\/listPetsInfinite2[`?]/m,
+        );
+      }
+    },
+  );
+
+  it('keeps the names of a schemas-only output', async () => {
+    const contents = await generateFiles(
+      {
+        '/pets': getOperation('listPets'),
+        '/infinite': getOperation('listPetsInfinite'),
+      },
+      { client: 'react-query', target: undefined, schemas: './model' },
+    );
+
+    expect(contents.join('\n')).toContain('type ListPetsInfiniteParams');
+    expect(contents.join('\n')).not.toMatch(/ListPetsInfinite2(?!00)/);
+  });
+
+  it.each([
+    { client: 'pinia-colada', verb: 'get' },
+    { client: 'react-query', verb: 'post' },
+    { client: 'swr', verb: 'post' },
+  ] as const)(
+    'keeps a type name that no infinite type of $client uses ($verb)',
+    async ({ client, verb }) => {
+      const contents = await generateFiles(
+        {
+          '/pets': getOperation('listPets'),
+          '/search': { [verb]: getOperation('searchPets').get },
+        },
+        {
+          client,
+          override: {
+            query: { useInfinite: true, useInfiniteQueryParam: 'cursor' },
+            swr: { useInfinite: true },
+            operations: {
+              listPets: { operationName: () => ['listPets', 'pets'] },
+              searchPets: {
+                operationName: () => ['searchPets', 'petsInfinite'],
+              },
+            },
+          },
+        },
+      );
+
+      expect(contents.join('\n')).toContain('type PetsInfiniteParams');
+      expect(contents.join('\n')).not.toMatch(/PetsInfinite2(?!00)/);
+    },
+  );
+
   it('stops when a transformer forces the colliding name', async () => {
     const contents = await generateFiles(
       {
