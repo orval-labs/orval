@@ -99,7 +99,7 @@ HEAD query 的 key 以 `{ method: 'head' }` 开头。`baseUrl` 是 route 的一�
 
 ## Infinite queries
 
-设置 `useInfinite` 和 `useInfiniteQueryParam` 后，声明了该 query 参数的 GET 操作还会生成 infinite query：
+设置 `useInfinite` 和 `useInfiniteQueryParam` 后，声明了该 query 参数的非流式 GET 操作还会生成 infinite query：
 
 ```ts
 override: {
@@ -127,6 +127,20 @@ await pets.loadNextPage();
 使用 `includeHttpResponseReturnType`（默认）或 Axios 时，`lastPage` 是完整的 response，应读取 `lastPage.data.nextCursor`。
 
 infinite query 有独立的 cache entry，key 以 `'infinite'` 结尾。`getListPetsQueryKey().slice(0, 2)` 会使两个列表都失效。启用 `shouldSplitQueryKey` 时，key 以 `{ infinite: true }` 结尾，`getListPetsQueryKey()` 会覆盖两者。
+
+`initialPageParam` 不属于 key，因此仅 `initialPageParam` 不同的调用会共享相同的页面。要从指定的 cursor 开始，请通过 params 传入，params 是 key 的一部分：
+
+```ts
+useListPetsInfinite(
+  { limit: 20, cursor: startCursor },
+  {
+    query: {
+      initialPageParam: undefined,
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+    },
+  },
+);
+```
 
 `useInfiniteQueryParam` 也接受候选名称列表，两个选项都可以按操作设置。不支持 `useInfiniteQueryParamLocation: 'body'`。
 

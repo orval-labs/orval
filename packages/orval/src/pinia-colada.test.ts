@@ -581,6 +581,11 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
               },
               '/owners': { get: operation('listOwners', [query('page')]) },
               '/toys': { get: operation('listToys', [query('limit')]) },
+              // Declared in the opposite order of the configured candidates.
+              '/visits': {
+                get: operation('listVisits', [query('after'), query('page')]),
+              },
+              '/protos': { get: operation('listProtos', [query('__proto__')]) },
               '/events': {
                 get: operation(
                   'listEvents',
@@ -642,12 +647,27 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
       const source = await generate({
         query: {
           useInfinite: true,
-          useInfiniteQueryParam: ['page', 'cursor'],
+          useInfiniteQueryParam: ['page', 'after', 'cursor'],
         },
       });
-      expect(composables(source)).toEqual(['ListPets', 'ListOwners']);
-      expect(source).toContain("{ 'page': coladaPageParam }");
-      expect(source).toContain("{ 'cursor': coladaPageParam }");
+      expect(composables(source)).toEqual([
+        'ListPets',
+        'ListOwners',
+        'ListVisits',
+      ]);
+      expect(
+        [...source.matchAll(/\{ '(\w+)': coladaPageParam \}/g)].map(
+          ([, param]) => param,
+        ),
+      ).toEqual(['cursor', 'page', 'page']);
+    });
+
+    it('sends a `__proto__` page param as an own property', async () => {
+      const source = await generate({
+        query: { useInfinite: true, useInfiniteQueryParam: '__proto__' },
+      });
+      expect(composables(source)).toEqual(['ListProtos']);
+      expect(source).toContain("{ ['__proto__']: coladaPageParam }");
     });
 
     it('can be enabled, disabled and configured per operation', async () => {
@@ -674,11 +694,16 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
       const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
       try {
         await generate({
-          operations: { listToys: { query: infinite } },
+          operations: {
+            listToys: { query: infinite },
+            createPet: { query: infinite },
+          },
         });
-        expect(warn).toHaveBeenCalledWith(
-          expect.stringContaining("'listToys' sets 'useInfinite'"),
-        );
+        for (const name of ['listToys', 'createPet']) {
+          expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining(`'${name}' sets 'useInfinite'`),
+          );
+        }
         warn.mockClear();
         await generate({ query: infinite });
         expect(warn).not.toHaveBeenCalledWith(

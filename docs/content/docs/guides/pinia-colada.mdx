@@ -129,7 +129,7 @@ so its segments come first in the key.
 ## Infinite queries
 
 Set `useInfinite` and `useInfiniteQueryParam` to also generate infinite queries
-for the GET operations that declare that query parameter:
+for the non-streaming GET operations that declare that query parameter:
 
 ```ts
 override: {
@@ -164,6 +164,22 @@ The infinite query has its own cache entry, with `'infinite'` at the end of the
 key. `getListPetsQueryKey().slice(0, 2)` invalidates both lists. With
 `shouldSplitQueryKey` the key ends with `{ infinite: true }` and
 `getListPetsQueryKey()` covers both.
+
+`initialPageParam` is not part of the key, so callers that differ only in it
+share the same pages. To start at a given cursor, pass it in the params, which
+are part of the key:
+
+```ts
+useListPetsInfinite(
+  { limit: 20, cursor: startCursor },
+  {
+    query: {
+      initialPageParam: undefined,
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+    },
+  },
+);
+```
 
 `useInfiniteQueryParam` also accepts a list of candidates, and both options can
 be set per operation. `useInfiniteQueryParamLocation: 'body'` is not supported.

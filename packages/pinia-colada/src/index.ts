@@ -260,6 +260,8 @@ export const builder =
           : parameters;
       const optionsPrefix = hookMutator ? 'use' : 'get';
       const query = verb.verb === 'get' || verb.verb === 'head';
+      // Resolved for mutations too, which warn if they opt in explicitly.
+      const infiniteParam = getInfiniteQueryParam(verb);
       let wrapper: string;
 
       if (query) {
@@ -315,7 +317,6 @@ ${hookMutator ? `  const ${factory} = ${getOptions}();\n` : ''}  return useColad
 }
 `;
 
-        const infiniteParam = getInfiniteQueryParam(verb);
         if (infiniteParam !== undefined && verb.queryParams) {
           const infiniteKey = `get${title}InfiniteQueryKey`;
           const infiniteKeyEntries = verb.override.query.shouldSplitQueryKey
@@ -324,6 +325,9 @@ ${hookMutator ? `  const ${factory} = ${getOptions}();\n` : ''}  return useColad
           const getInfiniteOptions = `${optionsPrefix}${title}InfiniteQueryOptions`;
           const pageParam = local('coladaPageParam');
           const property = `'${jsStringLiteralEscape(infiniteParam)}'`;
+          // `{ '__proto__': x }` would set the prototype instead.
+          const propertyKey =
+            infiniteParam === '__proto__' ? `[${property}]` : property;
           const pageParamType = `${verb.queryParams.schema.name}[${property}]`;
           const infiniteGeneric = `<TError = ${error}, TInitial extends UseInfiniteQueryData<${data}, ${pageParamType}> | undefined = undefined>`;
           const infiniteOptionType = `DefineInfiniteQueryOptions<${data}, TError, ${pageParamType}, TInitial>`;
@@ -341,7 +345,7 @@ ${hookMutator ? `  const ${factory} = ${getOptions}();\n` : ''}  return useColad
           const infiniteRequestArgs = [
             ...verb.props.map(({ name: arg, type }) =>
               type === GetterPropType.QUERY_PARAM
-                ? `{ ...${arg}, ...(${pageParam} != null ? { ${property}: ${pageParam} } : {}) }`
+                ? `{ ...${arg}, ...(${pageParam} != null ? { ${propertyKey}: ${pageParam} } : {}) }`
                 : arg,
             ),
             ...(hasRequestOptions
