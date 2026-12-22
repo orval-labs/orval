@@ -2085,7 +2085,8 @@ export const generateZodValidationSchemaDefinition = (
     let defaultValue: string | undefined;
 
     const isDateType =
-      schema.type === 'string' &&
+      (schema.type === 'string' ||
+        (typeList.includes('string') && isString(schema.default))) &&
       isDateFormatType(schema.format, context.output.override);
 
     if (isDateType) {
@@ -2255,14 +2256,14 @@ export const generateZodValidationSchemaDefinition = (
           needsInlineDefault(schema.items));
       const isArrayWithEnumItems =
         Array.isArray(schema.default) &&
-        type === 'array' &&
+        typeList.includes('array') &&
         schema.items &&
         typeof schema.items === 'object' &&
         'enum' in schema.items &&
         schema.default.length > 0;
       const isArrayWithObjectItems =
         Array.isArray(schema.default) &&
-        type === 'array' &&
+        typeList.includes('array') &&
         hasEnumOrObjectItems &&
         schema.default.length > 0;
 
@@ -2275,7 +2276,7 @@ export const generateZodValidationSchemaDefinition = (
       // from the Zod schema, including when the default is an empty tuple.
       const isTupleWithDefault =
         Array.isArray(schema.default) &&
-        (type === 'array' || type === 'tuple') &&
+        (typeList.includes('array') || type === 'tuple') &&
         'prefixItems' in schema;
 
       if (isTupleWithDefault) {
@@ -2287,6 +2288,21 @@ export const generateZodValidationSchemaDefinition = (
       consts.push(`export const ${defaultVarName} = ${defaultValue};`);
     }
   }
+
+  const pushDefault = () => {
+    if (!hasDefault) return;
+    // The spec default is wire-shaped (original keys, mapped formats as
+    // strings). Zod v4 `.default()` short-circuits with an OUTPUT value, which
+    // would skip the key renaming or the formats' conversion and not
+    // type-check; `.prefault()` feeds the value through them as input
+    // instead. Zod v3 `.default()` already behaves that way.
+    const isWireDefault =
+      renamesKeys || !!findCustomFormatType(schema, context);
+    functions.push([
+      isWireDefault && isZodV4 ? 'prefault' : 'default',
+      defaultVarName,
+    ]);
+  };
 
   // Handle multi-type schemas (OpenAPI 3.1+ type arrays)
   if (isObject(type) && 'multiType' in type) {
@@ -2300,7 +2316,7 @@ export const generateZodValidationSchemaDefinition = (
           t === 'string'
             ? getUnionMemberContext(context, schema.format)
             : context;
-        return generateZodValidationSchemaDefinition(
+        const member = generateZodValidationSchemaDefinition(
           {
             ...(schema as Record<string, unknown>),
             type: t,
@@ -2308,6 +2324,8 @@ export const generateZodValidationSchemaDefinition = (
             // string the member is typed as.
             ...(memberContext !== context &&
               schema.format === 'binary' && { format: undefined }),
+            // It rarely fits every type, so it goes on the union instead.
+            default: undefined,
           } as OpenApiSchemaObject,
           memberContext,
           name,
@@ -2323,6 +2341,8 @@ export const generateZodValidationSchemaDefinition = (
             urlEncoded,
           },
         );
+        renamesKeys ||= member.functions.some(([fn]) => fn === 'renameKeys');
+        return member;
       }),
     ]);
 
@@ -2330,9 +2350,10 @@ export const generateZodValidationSchemaDefinition = (
       functions.push(['nullish', undefined]);
     } else if (nullable) {
       functions.push(['nullable', undefined]);
-    } else if (!required) {
+    } else if (!required && !hasDefault) {
       functions.push(['optional', undefined]);
     }
+    pushDefault();
 
     pushDescriptionOrMeta();
 
@@ -3073,19 +3094,7 @@ export const generateZodValidationSchemaDefinition = (
     functions.push(['optional', undefined]);
   }
 
-  if (hasDefault) {
-    // The spec default is wire-shaped (original keys, mapped formats as
-    // strings). Zod v4 `.default()` short-circuits with an OUTPUT value, which
-    // would skip the key renaming or the formats' conversion and not
-    // type-check; `.prefault()` feeds the value through them as input
-    // instead. Zod v3 `.default()` already behaves that way.
-    const isWireDefault =
-      renamesKeys || !!findCustomFormatType(schema, context);
-    functions.push([
-      isWireDefault && isZodV4 ? 'prefault' : 'default',
-      defaultVarName,
-    ]);
-  }
+  pushDefault();
 
   pushDescriptionOrMeta();
 

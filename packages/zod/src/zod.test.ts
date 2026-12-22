@@ -10860,6 +10860,55 @@ describe('generateZodWithMultiTypeArray', () => {
     );
   });
 
+  it.each([
+    [
+      { type: ['string', 'integer'], default: 'abc' },
+      'zod.union([zod.string(),zod.int()]).default(idDefault)',
+      'export const idDefault = `abc`;',
+    ],
+    [
+      { type: ['string', 'integer', 'null'], default: 5 },
+      'zod.union([zod.string(),zod.int()]).nullish().default(idDefault)',
+      'export const idDefault = 5;',
+    ],
+    [
+      {
+        type: ['string', 'array'],
+        items: { type: 'string', enum: ['a', 'b'] },
+        default: ['a'],
+      },
+      "zod.union([zod.string(),zod.array(zod.enum(['a', 'b']))]).default([`a`])",
+      '',
+    ],
+    [
+      { type: ['string', 'integer'], format: 'date', default: '2020-01-01' },
+      'zod.union([zod.date(),zod.int()]).default(idDefault)',
+      'export const idDefault = new Date("2020-01-01");',
+    ],
+  ])('applies the default to the whole union: %j', (schema, zod, consts) => {
+    const context = createTestContextSpec({
+      output: { override: { useDates: true } },
+    });
+    const result = generateZodValidationSchemaDefinition(
+      schema as OpenApiSchemaObject,
+      context,
+      'id',
+      false,
+      true,
+      { required: false },
+    );
+    const parsed = parseZodValidationSchemaDefinition(
+      result,
+      context,
+      false,
+      false,
+      true,
+    );
+
+    expect(parsed.zod).toBe(zod);
+    expect(parsed.consts).toBe(consts);
+  });
+
   it('handles multi-type arrays without null', () => {
     const context = createTestContextSpec({
       output: {
@@ -17395,6 +17444,16 @@ describe('namingConvention.properties (#4226)', () => {
       nick_name: { type: 'string' },
     },
   };
+
+  it('feeds the default of a type array through the renaming', () => {
+    expect(
+      render({
+        ...widget,
+        type: ['string', 'object'],
+        default: { widget_id: 'a' },
+      }),
+    ).toMatch(/^zod\.union\(.*\)\.prefault\(widgetDefault\)$/s);
+  });
 
   it('validates the spec keys and hands out the converted ones', () => {
     expect(render(widget)).toBe(
