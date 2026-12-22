@@ -131,7 +131,8 @@ function applyEnumMetadata(
   if (Array.isArray(metadata)) {
     metadata.forEach((value, index) => {
       if (value && members[index]) {
-        members[index][key] = jsStringEscape(value);
+        members[index][key] =
+          key === 'description' ? jsStringEscape(value) : value;
       }
     });
 
@@ -142,7 +143,7 @@ function applyEnumMetadata(
     const value = metadata[String(member.value)];
 
     if (value) {
-      member[key] = jsStringEscape(value);
+      member[key] = key === 'description' ? jsStringEscape(value) : value;
     }
   });
 }
@@ -237,6 +238,11 @@ export function getEnumImplementation(
   }
 
   const usedKeys = new Set<string>();
+  // Reserve every explicit name up front: a generated key must also avoid the
+  // names of members that come after it.
+  const explicitNames = new Set<string>(
+    membersWithoutNull.flatMap((member) => (member.name ? [member.name] : [])),
+  );
 
   for (let i = 0; i < membersWithoutNull.length; i++) {
     const member = membersWithoutNull[i];
@@ -273,11 +279,12 @@ export function getEnumImplementation(
 
     // A type-prefixed key can still collide with an explicit member name
     // (e.g. values ['STRING_1', '1', 1]).  Append a numeric suffix until
-    // the key is unique.
-    if (!member.name) {
+    // the key is unique.  An explicit name is kept as it is the first time;
+    // a repeat of it belongs to a different value, so it needs a suffix too.
+    if (!member.name || usedKeys.has(rawKey)) {
       let candidate = rawKey;
       let suffix = 2;
-      while (usedKeys.has(candidate)) {
+      while (usedKeys.has(candidate) || explicitNames.has(candidate)) {
         candidate = `${rawKey}_${suffix++}`;
       }
       rawKey = candidate;
@@ -510,7 +517,7 @@ function getEnumMembersFromBranches(
     if (hasConst(branch)) {
       members.push({
         value: branch.const,
-        name: branch.title ? jsStringEscape(branch.title) : undefined,
+        name: branch.title || undefined,
         description: branch.description
           ? jsStringEscape(branch.description)
           : undefined,
@@ -597,9 +604,7 @@ function getRawEnumMembers(schemaObject: OpenApiSchemaObject): RawEnumMember[] {
     return [
       {
         value: schemaObject.const as SchemaEnumValue,
-        name: schemaObject.title
-          ? jsStringEscape(schemaObject.title)
-          : undefined,
+        name: schemaObject.title || undefined,
         description: schemaObject.description
           ? jsStringEscape(schemaObject.description)
           : undefined,
