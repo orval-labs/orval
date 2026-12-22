@@ -146,6 +146,7 @@ export async function getApiBuilder({
   ];
   const renamedOperationNames = new Map<string, string>();
   const renamedTypeNames = new Map<string, string>();
+  const operationNameResults = new Map<string, string | [string, string]>();
   const resolvePathEntries = async () => {
     const pathEntries: Array<{
       pathRoute: string;
@@ -194,6 +195,7 @@ export async function getApiBuilder({
         reservedTypeNames,
         renamedOperationNames,
         renamedTypeNames,
+        operationNameResults,
         reservedMethodNamesByTag,
       });
 

@@ -89,6 +89,12 @@ export interface GenerateVerbOptionsParams {
   renamedOperationNames?: ReadonlyMap<string, string>;
   renamedTypeNames?: ReadonlyMap<string, string>;
   /**
+   * Results of the `operationName` overrides by verb and path. Passed when the
+   * operations can be resolved more than once, since a callback may keep state,
+   * such as the names it already returned.
+   */
+  operationNameResults?: Map<string, string | [string, string]>;
+  /**
    * Per-tag method-name reservation sets. Provided only when the output
    * renders one class per tag bucket and methods therefore only need to be
    * unique within their tag (built-in Angular `httpClient` in `tags` /
@@ -453,6 +459,7 @@ export async function generateVerbOptions({
   reservedTypeNames,
   renamedOperationNames,
   renamedTypeNames,
+  operationNameResults,
   reservedMethodNamesByTag,
 }: GenerateVerbOptionsParams): Promise<GeneratorVerbOptions[]> {
   const {
@@ -566,7 +573,11 @@ export async function generateVerbOptions({
   if (overrideOperationName) {
     // ponytail: user-provided override is authoritative; sanitize would strip
     // intentional `_` and `$` (regression introduced in #3693, fixed per #3775).
-    const result = overrideOperationName(operation, route, verb);
+    const resultKey = `${verb} ${pathRoute}`;
+    const result =
+      operationNameResults?.get(resultKey) ??
+      overrideOperationName(operation, route, verb);
+    operationNameResults?.set(resultKey, result);
     if (Array.isArray(result)) {
       operationName = result[0];
       typeName = result[1];
@@ -733,6 +744,8 @@ export interface GenerateVerbsOptionsParams {
   renamedOperationNames?: ReadonlyMap<string, string>;
   /** See {@link GenerateVerbOptionsParams.renamedOperationNames}. */
   renamedTypeNames?: ReadonlyMap<string, string>;
+  /** See {@link GenerateVerbOptionsParams.operationNameResults}. */
+  operationNameResults?: Map<string, string | [string, string]>;
   /** See {@link GenerateVerbOptionsParams.reservedMethodNamesByTag}. */
   reservedMethodNamesByTag?: Map<string, Set<string>>;
 }
@@ -748,6 +761,7 @@ export function generateVerbsOptions({
   reservedTypeNames,
   renamedOperationNames,
   renamedTypeNames,
+  operationNameResults,
   reservedMethodNamesByTag,
 }: GenerateVerbsOptionsParams): Promise<GeneratorVerbsOptions> {
   return asyncReduce(
@@ -766,6 +780,7 @@ export function generateVerbsOptions({
           reservedTypeNames,
           renamedOperationNames,
           renamedTypeNames,
+          operationNameResults,
           reservedMethodNamesByTag,
         });
 

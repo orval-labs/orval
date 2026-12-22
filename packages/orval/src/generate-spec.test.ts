@@ -8425,6 +8425,34 @@ describe('generateSpec - infinite helpers colliding with an operation (#4828)', 
     },
   );
 
+  it('asks a stateful operationName callback once per operation', async () => {
+    const seen = new Set<string>();
+    const contents = await generateFiles(
+      {
+        '/pets': getOperation('listPets'),
+        '/infinite': getOperation('listPetsInfinite'),
+      },
+      {
+        client: 'react-query',
+        override: {
+          query: { ...cursorQuery, useQuery: true, useInfinite: true },
+          operationName: ({ operationId = '' }) => {
+            const name = seen.has(operationId)
+              ? `${operationId}Again`
+              : operationId;
+            seen.add(operationId);
+            return name;
+          },
+        },
+      },
+    );
+
+    expect(requestFunctions(contents)).toEqual([
+      'listPets',
+      'listPetsInfinite2',
+    ]);
+  });
+
   it('does not warn about a collision that it resolves', async () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     try {
