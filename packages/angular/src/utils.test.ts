@@ -588,7 +588,7 @@ describe('buildAcceptTextCondition', () => {
   ])('emits the precise check for %j', (contentTypes) => {
     expect(buildAcceptTextCondition(contentTypes)).toBe(
       "accept.split(';')[0].trim().startsWith('text/') || " +
-        "/^(?:[^/]*\\/)?(xml|xml-dtd|xml-external-parsed-entity)$/" +
+        '/^(?:[^/]*\\/)?(xml|xml-dtd|xml-external-parsed-entity)$/' +
         ".test(accept.split(';')[0].trim()) || " +
         "accept.split(';')[0].trim().endsWith('+xml')",
     );

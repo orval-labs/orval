@@ -126,15 +126,13 @@ describe('parameterised media types', () => {
 
   it('classifies text by base type, not by parameter text', () => {
     expect(isTextContentType(' text/plain; charset=utf-8')).toBe(true);
-    expect(
-      isTextContentType('application/atom+xml; charset=utf-8'),
-    ).toBe(true);
+    expect(isTextContentType('application/atom+xml; charset=utf-8')).toBe(true);
     expect(isTextContentType('application/json; note=xml')).toBe(false);
     expect(isTextContentType('application/xmlfoo')).toBe(false);
     expect(isTextContentType('application/xml-dtd')).toBe(true);
-    expect(
-      isTextContentType('application/xml-external-parsed-entity'),
-    ).toBe(true);
+    expect(isTextContentType('application/xml-external-parsed-entity')).toBe(
+      true,
+    );
   });
 });
 
