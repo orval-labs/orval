@@ -131,7 +131,8 @@ function applyEnumMetadata(
   if (Array.isArray(metadata)) {
     metadata.forEach((value, index) => {
       if (value && members[index]) {
-        members[index][key] = jsStringEscape(value);
+        members[index][key] =
+          key === 'description' ? jsStringEscape(value) : value;
       }
     });
 
@@ -142,7 +143,7 @@ function applyEnumMetadata(
     const value = metadata[String(member.value)];
 
     if (value) {
-      member[key] = jsStringEscape(value);
+      member[key] = key === 'description' ? jsStringEscape(value) : value;
     }
   });
 }
@@ -510,7 +511,7 @@ function getEnumMembersFromBranches(
     if (hasConst(branch)) {
       members.push({
         value: branch.const,
-        name: branch.title ? jsStringEscape(branch.title) : undefined,
+        name: branch.title,
         description: branch.description
           ? jsStringEscape(branch.description)
           : undefined,
@@ -597,9 +598,7 @@ function getRawEnumMembers(schemaObject: OpenApiSchemaObject): RawEnumMember[] {
     return [
       {
         value: schemaObject.const as SchemaEnumValue,
-        name: schemaObject.title
-          ? jsStringEscape(schemaObject.title)
-          : undefined,
+        name: schemaObject.title,
         description: schemaObject.description
           ? jsStringEscape(schemaObject.description)
           : undefined,

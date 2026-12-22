@@ -520,6 +520,29 @@ describe('getEnumMembers', () => {
     ]);
   });
 
+  it('should preserve special characters in x-enumNames when generating keys', () => {
+    const schema = {
+      enum: ['active', 'inactive', 'pending'],
+      'x-enumNames': ["User's Active", 'AC/DC', "it's ok"],
+    } satisfies OpenApiSchemaObject;
+
+    const members = getEnumMembers(schema);
+
+    expect(members).toEqual([
+      { value: 'active', name: "User's Active" },
+      { value: 'inactive', name: 'AC/DC' },
+      { value: 'pending', name: "it's ok" },
+    ]);
+
+    expect(
+      getEnumImplementation(members, {
+        enumGenerationType: EnumGeneration.CONST,
+      }),
+    ).toBe(
+      `  'User\\'s Active': 'active',\n  'AC/DC': 'inactive',\n  'it\\'s ok': 'pending',\n`,
+    );
+  });
+
   it('should handle enum descriptions in array format', () => {
     const schema = {
       enum: ['active', 'inactive'],
@@ -769,7 +792,7 @@ describe('getEnumMembers metadata precedence', () => {
     ]);
   });
 
-  it('should escape enum names in object metadata format', () => {
+  it('should preserve enum names in object metadata format', () => {
     const schema = {
       enum: ['a'],
       'x-enumNames': {
@@ -777,12 +800,20 @@ describe('getEnumMembers metadata precedence', () => {
       },
     } satisfies OpenApiSchemaObject;
 
-    expect(getEnumMembers(schema)).toEqual([
+    const members = getEnumMembers(schema);
+
+    expect(members).toEqual([
       {
         value: 'a',
-        name: String.raw`It\'s active`,
+        name: "It's active",
       },
     ]);
+
+    expect(
+      getEnumImplementation(members, {
+        enumGenerationType: EnumGeneration.CONST,
+      }),
+    ).toBe(`  'It\\'s active': 'a',\n`);
   });
 
   it('prefers metadata from the outer object over schema metadata', () => {
