@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import {
   buildAcceptJsonCondition,
+  buildAcceptTextCondition,
   buildServiceClassOpen,
   createRouteRegistry,
   generateAngularTitle,
@@ -555,6 +556,35 @@ describe('buildAcceptJsonCondition', () => {
   ])('lowercases at runtime for %j', (contentTypes) => {
     expect(buildAcceptJsonCondition(contentTypes)).toBe(
       "accept.toLowerCase().includes('json')",
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildAcceptTextCondition
+// ---------------------------------------------------------------------------
+
+describe('buildAcceptTextCondition', () => {
+  // Specs whose declared types the substring check already routes the same
+  // way `isTextContentType` types them must keep byte-identical output.
+  it.each([
+    [['application/json', 'text/plain']],
+    [['application/atom+xml', 'text/plain']],
+    [['application/xml; charset=utf-8', 'application/octet-stream']],
+  ])('keeps the original check for %j', (contentTypes) => {
+    expect(buildAcceptTextCondition(contentTypes)).toBe(
+      "accept.startsWith('text/') || accept.includes('xml')",
+    );
+  });
+
+  // A declared type the substring check would misroute to the text branch
+  // (its overload is typed Blob) gets the precise predicate instead.
+  it.each([
+    [['text/plain', 'application/xmlfoo']],
+    [['application/json; note=xml', 'text/plain']],
+  ])('emits the precise check for %j', (contentTypes) => {
+    expect(buildAcceptTextCondition(contentTypes)).toBe(
+      "accept.split(';')[0].trim().startsWith('text/') || /\\/(xml|xml-dtd|xml-external-parsed-entity)$/.test(accept.split(';')[0].trim()) || accept.split(';')[0].trim().endsWith('+xml')",
     );
   });
 });

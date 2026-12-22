@@ -6,6 +6,7 @@ import {
   isBoolean,
   getSchemaLibrary,
   isOperationInTagBucket,
+  isTextContentType,
   type NormalizedOutputOptions,
   pascal,
   type ResReqTypesValue,
@@ -88,7 +89,25 @@ export const buildAcceptJsonCondition = (contentTypes: string[]): string =>
  */
 export const buildAcceptTextCondition = (contentTypes: string[]): string => {
   const accept = getAcceptExpression(contentTypes);
-  return `${accept}.startsWith('text/') || ${accept}.includes('xml')`;
+  // The substring check agrees with `isTextContentType` for ordinary
+  // declared types, and keeping it preserves byte-identical output for
+  // existing specs. Only when a declared type would be misrouted by it
+  // (e.g. `application/xmlfoo`, or `xml` appearing only in parameters)
+  // emit the precise predicate `isTextContentType` applies, so such a
+  // type falls through to the Blob branch its overload is typed with.
+  const lowercases = hasUppercaseMediaType(contentTypes);
+  const misrouted = contentTypes.some((contentType) => {
+    const checked = lowercases ? contentType.toLowerCase() : contentType;
+    return (
+      (checked.startsWith('text/') || checked.includes('xml')) !==
+      isTextContentType(contentType)
+    );
+  });
+  if (!misrouted) {
+    return `${accept}.startsWith('text/') || ${accept}.includes('xml')`;
+  }
+  const baseType = `${accept}.split(';')[0].trim()`;
+  return `${baseType}.startsWith('text/') || /\\/(xml|xml-dtd|xml-external-parsed-entity)$/.test(${baseType}) || ${baseType}.endsWith('+xml')`;
 };
 
 /**
