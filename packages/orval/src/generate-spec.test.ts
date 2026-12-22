@@ -43,6 +43,7 @@ const outputFile = async (file: string, content: string) => {
 };
 
 import { generateSpec } from './generate-spec';
+import { logger } from './logger';
 import { normalizeOptions } from './utils';
 
 const PETSTORE_SPEC: OpenApiDocument = {
@@ -7955,6 +7956,519 @@ describe('generateSpec - colliding operation names (#2685)', () => {
     expect(new Set(declarations).size).toBe(declarations.length);
     expect(declarations).toContain('updateWithJson');
     expect(declarations).toContain('updateWithJson2');
+  });
+});
+
+describe('generateSpec - infinite helpers colliding with an operation (#4828)', () => {
+  const getOperation = (
+    operationId: string,
+    {
+      param = 'cursor',
+      tag = 'pets',
+      contentType = 'application/json',
+    }: { param?: string; tag?: string; contentType?: string } = {},
+  ) => ({
+    get: {
+      operationId,
+      tags: [tag],
+      parameters: [{ name: param, in: 'query', schema: { type: 'string' } }],
+      responses: {
+        '200': {
+          description: 'ok',
+          content: { [contentType]: { schema: { type: 'object' } } },
+        },
+      },
+    },
+  });
+
+  const generateFiles = async (
+    paths: Record<string, unknown>,
+    output: Partial<OutputOptions>,
+  ) => {
+    const workspace = await createTempWorkspace();
+
+    try {
+      await outputFile(
+        path.join(workspace, 'query-key.ts'),
+        'export const createQueryKey = (props: object) => [props];\n',
+      );
+      const options = await normalizeOptions(
+        {
+          input: {
+            target: {
+              openapi: '3.1.0',
+              info: { title: 'Pets', version: '1.0.0' },
+              paths,
+            } as OpenApiDocument,
+          },
+          output: {
+            target: './endpoints.ts',
+            override: {
+              query: {
+                version: 5,
+                useQuery: true,
+                useInfinite: true,
+                useInfiniteQueryParam: 'cursor',
+              },
+              swr: { useInfinite: true },
+            },
+            ...output,
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+
+      const files = await listFilesRecursively(workspace);
+      return await Promise.all(
+        files.map((file) =>
+          fs.promises.readFile(path.join(workspace, file), 'utf8'),
+        ),
+      );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  };
+
+  // Overload signatures repeat a name on purpose, so only bodies are counted.
+  const duplicateHooks = (content: string) => {
+    const names = [
+      ...content.matchAll(
+        /^export (?:const|type) (\w+)|^export function (\w+Options)\b/gm,
+      ),
+    ].map((match) => match[1] || match[2]);
+    return names.filter((name, index) => names.indexOf(name) !== index);
+  };
+  const requestFunctions = (contents: string[]) =>
+    contents
+      .flatMap((content) => [
+        ...content.matchAll(/^export const (listPets\w*) = /gm),
+      ])
+      .map(([, name]) => name)
+      .toSorted();
+
+  const clients = ['react-query', 'vue-query', 'swr', 'pinia-colada'] as const;
+  const orders = [
+    ['listPets', 'listPetsInfinite'],
+    ['listPetsInfinite', 'listPets'],
+  ];
+
+  it.each(
+    clients.flatMap((client) => orders.map((order) => ({ client, order }))),
+  )(
+    'renames the operation, not the helpers, with $client and $order',
+    async ({ client, order }) => {
+      const contents = await generateFiles(
+        Object.fromEntries(
+          order.map((name) => [`/${name}`, getOperation(name)]),
+        ),
+        { client, httpClient: 'fetch' },
+      );
+      const content = contents.join('\n');
+
+      expect(requestFunctions(contents)).toEqual([
+        'listPets',
+        'listPetsInfinite2',
+      ]);
+      expect(duplicateHooks(content)).toEqual([]);
+      expect(content).toMatch(
+        /export (?:const|function) useListPetsInfinite\b/,
+      );
+      expect(content).toMatch(
+        /export (?:const|function) useListPetsInfinite2\b/,
+      );
+      // The renamed operation keeps requesting its own route.
+      expect(content).toMatch(
+        /getListPetsInfinite2Url = (?:(?!^export )[\s\S])*?`\/listPetsInfinite[`?]/m,
+      );
+    },
+  );
+
+  it.each(clients)(
+    'renames a mutation that shares the hook name with %s',
+    async (client) => {
+      const { get } = getOperation('listPetsInfinite');
+      const contents = await generateFiles(
+        { '/pets': getOperation('listPets'), '/search': { post: get } },
+        { client },
+      );
+
+      expect(requestFunctions(contents)).toEqual([
+        'listPets',
+        'listPetsInfinite2',
+      ]);
+    },
+  );
+
+  it.each(['react-query', 'pinia-colada'] as const)(
+    'keeps the names when %s generates no infinite helpers for the operation',
+    async (client) => {
+      const contents = await generateFiles(
+        {
+          '/pets': getOperation('listPets', { param: 'limit' }),
+          '/infinite': getOperation('listPetsInfinite'),
+        },
+        { client },
+      );
+
+      expect(requestFunctions(contents)).toEqual([
+        'listPets',
+        'listPetsInfinite',
+      ]);
+    },
+  );
+
+  it.each(['react-query', 'swr'] as const)(
+    'keeps the name of a streaming operation without hooks with %s',
+    async (client) => {
+      const contents = await generateFiles(
+        {
+          '/pets': getOperation('listPets'),
+          '/infinite': getOperation('listPetsInfinite', {
+            contentType: 'text/event-stream',
+          }),
+        },
+        { client, httpClient: 'fetch' },
+      );
+
+      expect(requestFunctions(contents)).toEqual([
+        'listPets',
+        'listPetsInfinite',
+      ]);
+    },
+  );
+
+  it.each(['tags', 'tags-split'] as const)(
+    'only compares operations of the same file in %s mode',
+    async (mode) => {
+      const generate = (tag: string) =>
+        generateFiles(
+          {
+            '/pets': getOperation('listPets'),
+            '/infinite': getOperation('listPetsInfinite', { tag }),
+          },
+          { client: 'react-query', mode },
+        );
+
+      expect(requestFunctions(await generate('other'))).toContain(
+        'listPetsInfinite',
+      );
+      expect(requestFunctions(await generate('pets'))).toContain(
+        'listPetsInfinite2',
+      );
+    },
+  );
+
+  it.each([
+    ['listPets', 'listPetsInfinite', 'listPetsInfinite2'],
+    ['listPetsInfinite2', 'listPetsInfinite', 'listPets'],
+  ])(
+    'leaves an operation that already has the suffix alone (%s, %s, %s)',
+    async (...order) => {
+      for (const tag of ['pets', 'other']) {
+        const contents = await generateFiles(
+          Object.fromEntries(
+            order.map((name) => [
+              `/${name}`,
+              getOperation(name, {
+                tag: name === 'listPetsInfinite2' ? tag : 'pets',
+              }),
+            ]),
+          ),
+          { client: 'react-query', httpClient: 'fetch', mode: 'tags' },
+        );
+
+        expect(requestFunctions(contents)).toEqual([
+          'listPets',
+          'listPetsInfinite2',
+          'listPetsInfinite3',
+        ]);
+        expect(contents.join('\n')).toMatch(
+          /getListPetsInfinite2Url = (?:(?!^export )[\s\S])*?`\/listPetsInfinite2[`?]/m,
+        );
+      }
+    },
+  );
+
+  it('keeps the names of a schemas-only output', async () => {
+    const contents = await generateFiles(
+      {
+        '/pets': getOperation('listPets'),
+        '/infinite': getOperation('listPetsInfinite'),
+      },
+      { client: 'react-query', target: undefined, schemas: './model' },
+    );
+
+    expect(contents.join('\n')).toContain('type ListPetsInfiniteParams');
+    expect(contents.join('\n')).not.toMatch(/ListPetsInfinite2(?!00)/);
+  });
+
+  it.each([
+    { client: 'pinia-colada', verb: 'get' },
+    { client: 'react-query', verb: 'post' },
+    { client: 'swr', verb: 'post' },
+  ] as const)(
+    'keeps a type name that no infinite type of $client uses ($verb)',
+    async ({ client, verb }) => {
+      const contents = await generateFiles(
+        {
+          '/pets': getOperation('listPets'),
+          '/search': { [verb]: getOperation('searchPets').get },
+        },
+        {
+          client,
+          override: {
+            query: { useInfinite: true, useInfiniteQueryParam: 'cursor' },
+            swr: { useInfinite: true },
+            operations: {
+              listPets: { operationName: () => ['listPets', 'pets'] },
+              searchPets: {
+                operationName: () => ['searchPets', 'petsInfinite'],
+              },
+            },
+          },
+        },
+      );
+
+      expect(contents.join('\n')).toContain('type PetsInfiniteParams');
+      expect(contents.join('\n')).not.toMatch(/PetsInfinite2(?!00)/);
+    },
+  );
+
+  const cursorQuery = { version: 5, useInfiniteQueryParam: 'cursor' } as const;
+
+  it('keeps the names when only infinite queries are generated', async () => {
+    const contents = await generateFiles(
+      {
+        '/pets': getOperation('listPets'),
+        '/infinite': getOperation('listPetsInfinite'),
+      },
+      {
+        client: 'react-query',
+        override: {
+          query: { ...cursorQuery, useQuery: false, useInfinite: true },
+        },
+      },
+    );
+
+    // `useListPetsInfinite` and `useListPetsInfiniteInfinite`.
+    expect(requestFunctions(contents)).toEqual([
+      'listPets',
+      'listPetsInfinite',
+    ]);
+    expect(duplicateHooks(contents.join('\n'))).toEqual([]);
+  });
+
+  it('renames an operation that shares a name with a suspense infinite helper', async () => {
+    const contents = await generateFiles(
+      {
+        '/pets': getOperation('listPets'),
+        '/infinite': getOperation('listPetsSuspenseInfinite'),
+      },
+      {
+        client: 'react-query',
+        override: {
+          query: {
+            ...cursorQuery,
+            useQuery: true,
+            useSuspenseInfiniteQuery: true,
+          },
+        },
+      },
+    );
+
+    expect(requestFunctions(contents)).toEqual([
+      'listPets',
+      'listPetsSuspenseInfinite2',
+    ]);
+    expect(duplicateHooks(contents.join('\n'))).toEqual([]);
+  });
+
+  it('skips a suffix that only differs in case from an existing name', async () => {
+    const contents = await generateFiles(
+      {
+        '/pets': getOperation('listPets'),
+        '/infinite': getOperation('listPetsInfinite'),
+        '/other': getOperation('other'),
+      },
+      {
+        client: 'react-query',
+        override: {
+          query: { ...cursorQuery, useQuery: true, useInfinite: true },
+          operations: { other: { operationName: () => 'ListPetsInfinite2' } },
+        },
+      },
+    );
+
+    expect(requestFunctions(contents)).toEqual([
+      'listPets',
+      'listPetsInfinite3',
+    ]);
+    expect(contents.join('\n')).toContain('export const ListPetsInfinite2 = ');
+    expect(duplicateHooks(contents.join('\n'))).toEqual([]);
+  });
+
+  it('renames a content-type variant', async () => {
+    const { get } = getOperation('listPets');
+    const contents = await generateFiles(
+      {
+        '/pets': getOperation('listPetsWith'),
+        '/search': {
+          post: {
+            ...get,
+            requestBody: {
+              content: {
+                'application/json': { schema: { type: 'object' } },
+                'application/infinite': { schema: { type: 'object' } },
+              },
+            },
+          },
+        },
+      },
+      {
+        client: 'react-query',
+        override: {
+          splitByContentType: true,
+          query: { ...cursorQuery, useQuery: true, useInfinite: true },
+        },
+      },
+    );
+
+    expect(requestFunctions(contents)).toContain('listPetsWithInfinite2');
+    expect(requestFunctions(contents)).not.toContain('listPetsWithInfinite');
+  });
+
+  it.each([
+    { keys: 'no key functions', shouldExportKeys: false, suffix: '' },
+    { keys: 'key functions', shouldExportKeys: true, suffix: '2' },
+  ])(
+    'compares query keys only if they are emitted ($keys with a mutator)',
+    async ({ shouldExportKeys, suffix }) => {
+      const contents = await generateFiles(
+        {
+          '/pets': getOperation('listPets'),
+          '/infinite': getOperation('listPetsInfinite'),
+        },
+        {
+          client: 'react-query',
+          override: {
+            query: {
+              ...cursorQuery,
+              useQuery: false,
+              useInfinite: true,
+              shouldExportKeys,
+              queryKey: { path: './query-key.ts', name: 'createQueryKey' },
+            },
+            operations: {
+              listPetsInfinite: {
+                query: { useInfinite: false, useSuspenseQuery: true },
+              },
+            },
+          },
+        },
+      );
+
+      expect(contents.join('\n')).toContain('createQueryKey({ params }');
+      expect(requestFunctions(contents)).toEqual([
+        'listPets',
+        `listPetsInfinite${suffix}`,
+      ]);
+      expect(duplicateHooks(contents.join('\n'))).toEqual([]);
+    },
+  );
+
+  it.each([
+    {
+      kind: 'operation',
+      forced: { operationName: 'listPetsInfinite' },
+      message: "The operation name 'listPetsInfinite'",
+    },
+    {
+      kind: 'type',
+      forced: { typeName: 'listPetsInfinite' },
+      message: "The type name 'listPetsInfinite'",
+    },
+  ])(
+    'stops and warns when a transformer forces a colliding $kind name',
+    async ({ forced, message }) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      try {
+        const contents = await generateFiles(
+          {
+            '/pets': getOperation('listPets'),
+            '/infinite': getOperation('listPetsAll'),
+          },
+          {
+            client: 'react-query',
+            override: {
+              query: { ...cursorQuery, useQuery: true, useInfinite: true },
+              operations: {
+                listPetsAll: {
+                  transformer: (verb) => ({ ...verb, ...forced }),
+                },
+              },
+            },
+          },
+        );
+
+        expect(requestFunctions(contents)).toEqual([
+          'listPets',
+          forced.operationName ?? 'listPetsAll',
+        ]);
+        const warnings = warn.mock.calls.map(([text]) => String(text));
+        expect(
+          warnings.filter((text) => text.includes('infinite query helpers')),
+        ).toEqual([expect.stringContaining(message)]);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+
+  it('asks a stateful operationName callback once per operation', async () => {
+    const seen = new Set<string>();
+    const contents = await generateFiles(
+      {
+        '/pets': getOperation('listPets'),
+        '/infinite': getOperation('listPetsInfinite'),
+      },
+      {
+        client: 'react-query',
+        override: {
+          query: { ...cursorQuery, useQuery: true, useInfinite: true },
+          operationName: ({ operationId = '' }) => {
+            const name = seen.has(operationId)
+              ? `${operationId}Again`
+              : operationId;
+            seen.add(operationId);
+            return name;
+          },
+        },
+      },
+    );
+
+    expect(requestFunctions(contents)).toEqual([
+      'listPets',
+      'listPetsInfinite2',
+    ]);
+  });
+
+  it('does not warn about a collision that it resolves', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    try {
+      await generateFiles(
+        {
+          '/pets': getOperation('listPets'),
+          '/infinite': getOperation('listPetsInfinite'),
+        },
+        { client: 'react-query' },
+      );
+      expect(warn).not.toHaveBeenCalledWith(
+        expect.stringContaining('infinite query helpers'),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

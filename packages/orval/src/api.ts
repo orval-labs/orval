@@ -48,6 +48,12 @@ import {
   generateExtraFiles,
   generateOperations,
 } from './client';
+import {
+  addUniqueRenames,
+  emitsQueryKeyFns,
+  getInfiniteNameCollisions,
+  resolveQueryKinds,
+} from './infinite-names';
 import { logger } from './logger';
 
 // API construction only needs Mock when an output actually emits mocks. Keep
@@ -132,65 +138,120 @@ export async function getApiBuilder({
   // while avoiding an unnecessary dynamic import.
   const mock =
     output.mock.generators.length > 0 ? await loadMockModule() : undefined;
-  const pathEntries: Array<{
-    pathRoute: string;
-    route: string;
-    resolvedVerbs: OpenApiPathItemObject;
-    verbsOptions: GeneratorVerbsOptions;
-  }> = [];
   // Module-level helpers that generated files may declare alongside the
   // operations; an `operationName` override could otherwise return one.
-  const reservedOperationNames = new Set<string>([
+  const helperOperationNames = [
     DATE_STRUCTURAL_SHARING_HELPER_NAME,
     STREAMED_QUERY_HELPER_NAME,
-  ]);
-  const reservedTypeNames = new Set<string>();
-  // Angular in `tags`/`tags-split` mode renders one service class per tag, so
-  // its method names only need per-tag uniqueness. Its module-level
-  // `httpResource` functions are named from the globally reserved `typeName`.
-  // Every other client/mode emits module-level names and keeps the global set.
-  const reservedMethodNamesByTag =
-    output.client === OutputClient.ANGULAR &&
-    (output.mode === OutputMode.TAGS || output.mode === OutputMode.TAGS_SPLIT)
-      ? new Map<string, Set<string>>()
-      : undefined;
+  ];
+  const renamedOperationNames = new Map<string, string>();
+  const renamedTypeNames = new Map<string, string>();
+  const operationNameResults = new Map<string, string | [string, string]>();
+  const resolvePathEntries = async () => {
+    const pathEntries: Array<{
+      pathRoute: string;
+      route: string;
+      resolvedVerbs: OpenApiPathItemObject;
+      verbsOptions: GeneratorVerbsOptions;
+    }> = [];
+    const reservedOperationNames = new Set<string>(helperOperationNames);
+    const reservedTypeNames = new Set<string>();
+    // Angular in `tags`/`tags-split` mode renders one service class per tag, so
+    // its method names only need per-tag uniqueness. Its module-level
+    // `httpResource` functions are named from the globally reserved `typeName`.
+    // Every other client/mode emits module-level names and keeps the global set.
+    const reservedMethodNamesByTag =
+      output.client === OutputClient.ANGULAR &&
+      (output.mode === OutputMode.TAGS || output.mode === OutputMode.TAGS_SPLIT)
+        ? new Map<string, Set<string>>()
+        : undefined;
 
-  for (const [pathRoute, verbs] of Object.entries(context.spec.paths ?? {})) {
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    if (!verbs) {
-      continue;
-    }
+    for (const [pathRoute, verbs] of Object.entries(context.spec.paths ?? {})) {
+      // oxlint-disable-next-line typescript/no-unnecessary-condition
+      if (!verbs) {
+        continue;
+      }
 
-    const route = getRoute(pathRoute);
-    let resolvedVerbs: OpenApiPathItemObject = verbs;
+      const route = getRoute(pathRoute);
+      let resolvedVerbs: OpenApiPathItemObject = verbs;
 
-    if (!isInlineSchema(verbs)) {
-      const { schema }: { schema: OpenApiPathItemObject } = resolveRef(
-        verbs,
+      if (!isInlineSchema(verbs)) {
+        const { schema }: { schema: OpenApiPathItemObject } = resolveRef(
+          verbs,
+          context,
+        );
+
+        resolvedVerbs = schema;
+      }
+
+      let verbsOptions = await generateVerbsOptions({
+        verbs: resolvedVerbs,
+        input,
+        output,
+        route,
+        pathRoute,
         context,
-      );
+        reservedOperationNames,
+        reservedTypeNames,
+        renamedOperationNames,
+        renamedTypeNames,
+        operationNameResults,
+        reservedMethodNamesByTag,
+      });
 
-      resolvedVerbs = schema;
+      // GitHub #564 check if we want to exclude deprecated operations
+      if (output.override.useDeprecatedOperations === false) {
+        verbsOptions = verbsOptions.filter((verb) => !verb.deprecated);
+      }
+
+      pathEntries.push({ pathRoute, route, resolvedVerbs, verbsOptions });
     }
 
-    let verbsOptions = await generateVerbsOptions({
-      verbs: resolvedVerbs,
-      input,
+    return pathEntries;
+  };
+
+  // Which operations emit infinite helpers is only known once they are all
+  // resolved. An operation named like such a helper is therefore renamed
+  // afterwards and the operations are resolved again. Only outputs with a
+  // `target` emit helpers. A transformer can insist on a name, which ends the
+  // loop with a warning. #4828
+  let pathEntries = await resolvePathEntries();
+  while (output.target) {
+    const verbOptions = pathEntries.flatMap(({ verbsOptions }) => [
+      ...verbsOptions,
+    ]);
+    const collisions = await getInfiniteNameCollisions(
+      verbOptions,
       output,
-      route,
-      pathRoute,
       context,
-      reservedOperationNames,
-      reservedTypeNames,
-      reservedMethodNamesByTag,
-    });
-
-    // GitHub #564 check if we want to exclude deprecated operations
-    if (output.override.useDeprecatedOperations === false) {
-      verbsOptions = verbsOptions.filter((verb) => !verb.deprecated);
+    );
+    const hasNewOperationNames = addUniqueRenames(
+      renamedOperationNames,
+      collisions.operationNames,
+      [
+        ...helperOperationNames,
+        ...verbOptions.map(({ operationName }) => operationName),
+      ],
+    );
+    const hasNewTypeNames = addUniqueRenames(
+      renamedTypeNames,
+      collisions.typeNames,
+      verbOptions.map(({ typeName }) => typeName),
+    );
+    if (!hasNewOperationNames && !hasNewTypeNames) {
+      for (const [kind, names] of [
+        ['operation', collisions.operationNames],
+        ['type', collisions.typeNames],
+      ] as const) {
+        for (const name of new Set(names)) {
+          logger.warn(
+            `The ${kind} name '${name}' is also used by the infinite query helpers of another operation, so the generated code has duplicate exports. It could not be renamed because a transformer sets it. Return a different name from the transformer.`,
+          );
+        }
+      }
+      break;
     }
-
-    pathEntries.push({ pathRoute, route, resolvedVerbs, verbsOptions });
+    pathEntries = await resolvePathEntries();
   }
 
   // `asyncReduce` returns array-likes that `flatMap` does not spread.
@@ -216,16 +277,7 @@ export async function getApiBuilder({
     if (!queryModule) return undefined;
     if (kindCache.has(verbOption)) return kindCache.get(verbOption);
 
-    const {
-      verb,
-      response,
-      override,
-      operationId,
-      originalOperation,
-      queryParams,
-      body,
-      props,
-    } = verbOption;
+    const { response, override } = verbOption;
     const {
       isQuery,
       isMutation,
@@ -233,34 +285,11 @@ export async function getApiBuilder({
       effectiveUseSuspenseQuery,
       effectiveUseInfinite,
       effectiveUseSuspenseInfiniteQuery,
-    } = queryModule.resolveQueryHookKinds({
-      verb,
-      response,
-      operation: originalOperation,
-      query: override.query,
-      operationQueryOptions: output.override.operations[operationId]?.query,
-      queryParams,
-      body,
-      props,
-      context,
-      contentType: override.contentType,
-      isStreamedQuery: queryModule.isStreamedQueryOperation(
-        verbOption,
-        context,
-        output.client,
-      ),
-      allowsSuspense: queryModule.allowsStreamedSuspense(
-        verbOption,
-        context,
-        output.client,
-      ),
-    });
-    // With a `queryKey` mutator, key functions are only emitted when exported.
+    } = resolveQueryKinds(queryModule, verbOption, output, context);
     // An SSE stream may never end. Its refetch would keep the mutation that
     // invalidates it pending, so it is not offered as a target.
     const isEventStream = isEventStreamResponse(response, context, override);
-    const hasKeyFns =
-      !override.query.queryKey || !!override.query.shouldExportKeys;
+    const hasKeyFns = emitsQueryKeyFns(verbOption);
     const kind: MutationInvalidatesOperationKind = isMutation
       ? 'mutation'
       : isQuery

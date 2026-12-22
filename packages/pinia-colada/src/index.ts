@@ -131,10 +131,9 @@ const getSplitQueryKey = (
  * The query parameter an infinite query sends `pageParam` as, or `undefined`
  * if the operation gets no infinite query.
  */
-const getInfiniteQueryParam = ({
+export const getInfiniteQueryParam = ({
   verb,
   operationId,
-  operationName,
   override,
   queryParams,
   response,
@@ -151,21 +150,26 @@ const getInfiniteQueryParam = ({
   const location =
     operationQuery?.useInfiniteQueryParamLocation ??
     override.query.useInfiniteQueryParamLocation;
-  const param =
-    verb === 'get' &&
+  return verb === 'get' &&
     location !== 'body' &&
     !hasStreamingSuccessResponse(response, override.contentType)
-      ? [configured]
-          .flat()
-          .find((name) => queryParams?.paramNames?.includes(name))
-      : undefined;
+    ? [configured]
+        .flat()
+        .find((name) => queryParams?.paramNames?.includes(name))
+    : undefined;
+};
+
+const warnWithoutInfiniteQuery = ({
+  operationId,
+  operationName,
+  override,
+}: GeneratorVerbOptions) => {
   // Only for an explicit opt-in: a global one is expected to skip operations.
-  if (param === undefined && operationQuery?.useInfinite) {
+  if (override.operations[operationId]?.query?.useInfinite) {
     logger.warn(
       `'${operationName}' sets 'useInfinite', but pinia-colada generates infinite queries only for non-streaming GET operations that declare the 'useInfiniteQueryParam' query parameter, so no infinite query was generated.`,
     );
   }
-  return param;
 };
 
 /** Generate native Colada options/composables around the existing HTTP clients. */
@@ -262,6 +266,7 @@ export const builder =
       const query = verb.verb === 'get' || verb.verb === 'head';
       // Resolved for mutations too, which warn if they opt in explicitly.
       const infiniteParam = getInfiniteQueryParam(verb);
+      if (infiniteParam === undefined) warnWithoutInfiniteQuery(verb);
       let wrapper: string;
 
       if (query) {
