@@ -32,6 +32,48 @@ interface TypedResponse<T> extends Response {
   json(): Promise<T>;
 }
 
+export type HTTPStatusCode1xx = 100 | 101 | 102 | 103;
+export type HTTPStatusCode2xx = 200 | 201 | 202 | 203 | 204 | 205 | 206 | 207;
+export type HTTPStatusCode3xx = 300 | 301 | 302 | 303 | 304 | 305 | 307 | 308;
+export type HTTPStatusCode4xx =
+  | 400
+  | 401
+  | 402
+  | 403
+  | 404
+  | 405
+  | 406
+  | 407
+  | 408
+  | 409
+  | 410
+  | 411
+  | 412
+  | 413
+  | 414
+  | 415
+  | 416
+  | 417
+  | 418
+  | 419
+  | 420
+  | 421
+  | 422
+  | 423
+  | 424
+  | 426
+  | 428
+  | 429
+  | 431
+  | 451;
+export type HTTPStatusCode5xx = 500 | 501 | 502 | 503 | 504 | 505 | 507 | 511;
+export type HTTPStatusCodes =
+  | HTTPStatusCode1xx
+  | HTTPStatusCode2xx
+  | HTTPStatusCode3xx
+  | HTTPStatusCode4xx
+  | HTTPStatusCode5xx;
+
 const getHeaders = (
   ...sources: (
     | RequestInit['headers']
@@ -806,6 +848,45 @@ export const listLogs = async (
     method: 'GET',
   });
 
+  if (
+    !stream.ok &&
+    stream.status === 404 &&
+    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+      stream.headers.get('content-type') ?? '',
+    )
+  ) {
+    const errorBody = [204, 205, 304].includes(stream.status)
+      ? null
+      : await stream.text();
+    const errorMediaType =
+      stream.headers
+        .get('content-type')
+        ?.split(';', 1)[0]
+        ?.trim()
+        .toLowerCase() ?? '';
+    const isJsonError =
+      errorMediaType === 'application/json' ||
+      errorMediaType.endsWith('+json') ||
+      errorMediaType === 'application/x-ndjson' ||
+      errorMediaType === 'application/nd-json';
+    let errorData: unknown = {};
+    if (errorBody) {
+      if (isJsonError) {
+        try {
+          errorData = JSON.parse(errorBody);
+        } catch {
+          errorData = errorBody;
+        }
+      } else {
+        errorData = errorBody;
+      }
+    }
+    return {
+      data: errorData,
+      status: stream.status,
+      headers: stream.headers,
+    } as listLogsResponse;
+  }
   return {
     status: stream.status,
     stream: toNdJsonStream<LogEntry>(stream),
@@ -1928,6 +2009,45 @@ export const listContext = async (
     method: 'GET',
   });
 
+  if (
+    !stream.ok &&
+    stream.status === 500 &&
+    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+      stream.headers.get('content-type') ?? '',
+    )
+  ) {
+    const errorBody = [204, 205, 304].includes(stream.status)
+      ? null
+      : await stream.text();
+    const errorMediaType =
+      stream.headers
+        .get('content-type')
+        ?.split(';', 1)[0]
+        ?.trim()
+        .toLowerCase() ?? '';
+    const isJsonError =
+      errorMediaType === 'application/json' ||
+      errorMediaType.endsWith('+json') ||
+      errorMediaType === 'application/x-ndjson' ||
+      errorMediaType === 'application/nd-json';
+    let errorData: unknown = {};
+    if (errorBody) {
+      if (isJsonError) {
+        try {
+          errorData = JSON.parse(errorBody);
+        } catch {
+          errorData = errorBody;
+        }
+      } else {
+        errorData = errorBody;
+      }
+    }
+    return {
+      data: errorData,
+      status: stream.status,
+      headers: stream.headers,
+    } as listContextResponse;
+  }
   return {
     status: stream.status,
     stream: toNdJsonStream<LogEntry>(stream),
@@ -2347,3 +2467,260 @@ export const getMixedRefJson = async (
     headers: res.headers,
   } as getMixedRefJsonResponse;
 };
+
+export type getMixedDefaultResponse404 = {
+  data: Problem;
+  status: 404;
+};
+
+export type getMixedDefaultResponseDefaultApplicationXNdjson =
+  | {
+      stream: TypedResponse<NdJsonOrJsonResponse> &
+        AsyncIterable<NdJsonOrJsonResponse>;
+      status: Exclude<HTTPStatusCodes, 404>;
+    }
+  | {
+      data: string;
+      status: Exclude<HTTPStatusCodes, 404>;
+    };
+
+export type getMixedDefaultResponseDefaultApplicationJson = {
+  data: NdJsonOrJsonResponse;
+  status: Exclude<HTTPStatusCodes, 404>;
+};
+export type getMixedDefaultResponseError = (
+  | getMixedDefaultResponse404
+  | getMixedDefaultResponseDefaultApplicationXNdjson
+  | getMixedDefaultResponseDefaultApplicationJson
+) & {
+  headers: Headers;
+};
+
+export type getMixedDefaultResponse = getMixedDefaultResponseError;
+
+export const getGetMixedDefaultUrl = () => {
+  return `/mixed-default`;
+};
+
+/**
+ * @summary A default response with both, which is also the error
+ */
+export const getMixedDefault = async (
+  options?: RequestInit,
+): Promise<getMixedDefaultResponse> => {
+  const res = await fetch(getGetMixedDefaultUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  if (
+    res.ok &&
+    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+      res.headers.get('content-type') ?? '',
+    )
+  ) {
+    return {
+      status: res.status,
+      stream: toNdJsonStream<NdJsonOrJsonResponse>(res),
+      headers: res.headers,
+    } as getMixedDefaultResponse;
+  }
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: Extract<getMixedDefaultResponse, { data: unknown }>['data'] = body
+    ? contentType.includes('json') &&
+      !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+      ? JSON.parse(body)
+      : body
+    : (body !== null || !(res.status === 404)) &&
+        contentType &&
+        !(
+          contentType.includes('json') &&
+          !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+        )
+      ? (body ?? '')
+      : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as getMixedDefaultResponse;
+};
+
+export const getGetMixedDefaultQueryKey = () => {
+  const queryKey = [`/mixed-default`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getMixedDefault>>,
+    Problem | NdJsonOrJsonResponse
+  >;
+};
+
+export const getGetMixedDefaultQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMixedDefault>>,
+  TError = Problem | NdJsonOrJsonResponse,
+>(options?: {
+  query?: Omit<
+    Partial<
+      SolidQueryOptions<
+        Awaited<ReturnType<typeof getMixedDefault>>,
+        TError,
+        TData
+      >
+    >,
+    'initialData'
+  >;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = getGetMixedDefaultQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getMixedDefault>>> = ({
+    signal,
+  }) => getMixedDefault({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions };
+};
+
+export type GetMixedDefaultQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMixedDefault>>
+>;
+export type GetMixedDefaultQueryError = Problem | NdJsonOrJsonResponse;
+
+/** @summary A default response with both, which is also the error */
+export function useGetMixedDefault<
+  TData = Awaited<ReturnType<typeof getMixedDefault>>,
+  TError = Problem | NdJsonOrJsonResponse,
+>(
+  options: MaybeAccessor<{
+    query: Omit<
+      Partial<
+        SolidQueryOptions<
+          Awaited<ReturnType<typeof getMixedDefault>>,
+          TError,
+          TData
+        >
+      >,
+      'initialData'
+    > &
+      Pick<
+        ReturnType<
+          DefinedInitialDataOptions<
+            Awaited<ReturnType<typeof getMixedDefault>>,
+            TError,
+            TData
+          >
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  }>,
+  queryClient?: () => QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMixedDefault>>,
+    TError
+  >;
+};
+/** @summary A default response with both, which is also the error */
+export function useGetMixedDefault<
+  TData = Awaited<ReturnType<typeof getMixedDefault>>,
+  TError = Problem | NdJsonOrJsonResponse,
+>(
+  options?: MaybeAccessor<{
+    query?: Omit<
+      Partial<
+        SolidQueryOptions<
+          Awaited<ReturnType<typeof getMixedDefault>>,
+          TError,
+          TData
+        >
+      >,
+      'initialData'
+    > &
+      Pick<
+        ReturnType<
+          UndefinedInitialDataOptions<
+            Awaited<ReturnType<typeof getMixedDefault>>,
+            TError,
+            TData
+          >
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  }>,
+  queryClient?: () => QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMixedDefault>>,
+    TError
+  >;
+};
+/** @summary A default response with both, which is also the error */
+export function useGetMixedDefault<
+  TData = Awaited<ReturnType<typeof getMixedDefault>>,
+  TError = Problem | NdJsonOrJsonResponse,
+>(
+  options?: MaybeAccessor<{
+    query?: Omit<
+      Partial<
+        SolidQueryOptions<
+          Awaited<ReturnType<typeof getMixedDefault>>,
+          TError,
+          TData
+        >
+      >,
+      'initialData'
+    >;
+    fetch?: RequestInit;
+  }>,
+  queryClient?: () => QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMixedDefault>>,
+    TError
+  >;
+};
+/** @summary A default response with both, which is also the error */
+export function useGetMixedDefault<
+  TData = Awaited<ReturnType<typeof getMixedDefault>>,
+  TError = Problem | NdJsonOrJsonResponse,
+>(
+  options?: MaybeAccessor<{
+    query?: Omit<
+      Partial<
+        SolidQueryOptions<
+          Awaited<ReturnType<typeof getMixedDefault>>,
+          TError,
+          TData
+        >
+      >,
+      'initialData'
+    >;
+    fetch?: RequestInit;
+  }>,
+  queryClient?: () => QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMixedDefault>>,
+    TError
+  >;
+} {
+  const queryOptions = () =>
+    getGetMixedDefaultQueryOptions(resolveAccessor(options));
+
+  const query = useQuery(queryOptions, queryClient);
+
+  return mergeProps(query, {
+    get queryKey() {
+      return queryOptions().queryKey;
+    },
+  }) as any;
+}

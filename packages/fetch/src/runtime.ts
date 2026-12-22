@@ -825,6 +825,7 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
   isJsonResponse?: (res: Response) => boolean;
   isBodylessTextResponse?: (status: number) => boolean;
   streamsNdJson?: boolean;
+  isErrorData?: (status: number) => boolean;
   encodeBody?: (body: never) => NonNullable<RequestInit['body']>;
   reviver?: (key: string, value: unknown) => unknown;
   deserializeResponseDates?: (data: unknown, status: number) => unknown;
@@ -1144,7 +1145,7 @@ export const prepareRequest = <Options extends object = CallOptions>(
   return { fetchFn, init };
 };
 
-const decodeSseErrorBody = async (
+const decodeStreamErrorBody = async (
   res: Response,
   reviver?: ExecuteArgs['reviver'],
 ): Promise<unknown> => {
@@ -1220,7 +1221,7 @@ export const execute = async <R>(
   if (args.throwOnError && !res.ok) {
     const err = Object.assign(new globalThis.Error(), { status: res.status });
     if (args.responseType === 'sse') {
-      const info = await decodeSseErrorBody(res, args.reviver);
+      const info = await decodeStreamErrorBody(res, args.reviver);
       throw Object.assign(err, { info });
     }
     const {
@@ -1252,6 +1253,15 @@ export const execute = async <R>(
 
   const headers = getResponseHeaders(res, args);
   if (
+    !res.ok &&
+    args.isErrorData?.(res.status) &&
+    !${NDJSON_CONTENT_TYPE_REGEX}.test(res.headers.get('content-type') ?? '')
+  ) {
+    const data = await decodeStreamErrorBody(res, args.reviver);
+    return { data, status: res.status, headers } as R;
+  }
+
+  if (
     args.responseType === 'stream' ||
     (args.streamsNdJson &&
       res.ok &&
@@ -1266,7 +1276,7 @@ export const execute = async <R>(
   if (args.responseType === 'sse') {
     const { deserializeResponseDates } = args;
     if (!res.ok) {
-      const data = await decodeSseErrorBody(res, args.reviver);
+      const data = await decodeStreamErrorBody(res, args.reviver);
       if (args.returnData) {
         throw Object.assign(new globalThis.Error(), {
           status: res.status,

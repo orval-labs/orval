@@ -53,6 +53,7 @@ import {
   requiresUserSuppliedQueryOptions,
 } from './query-options';
 import {
+  allowsStreamedSuspense,
   isStreamedQueryOperation,
   SSE_STALE_TIME,
   withStreamedQueryDataType,
@@ -255,6 +256,7 @@ export const resolveQueryHookKinds = ({
   context,
   contentType,
   isStreamedQuery = false,
+  allowsSuspense = true,
 }: {
   verb: Verbs;
   operation: OpenApiOperationObject;
@@ -269,6 +271,8 @@ export const resolveQueryHookKinds = ({
   contentType?: OverrideOutputContentType;
   /** See {@link isStreamedQueryOperation}. */
   isStreamedQuery?: boolean;
+  /** See {@link allowsStreamedSuspense}. */
+  allowsSuspense?: boolean;
 }): QueryHookKinds => {
   // Streaming responses have no snapshot to cache, so no hook can own them,
   // except a plain or suspense query that collects the chunks as they arrive.
@@ -301,6 +305,7 @@ export const resolveQueryHookKinds = ({
     flag === true && isReadStyle;
   const effectiveUseSuspenseQuery =
     allowsQuery &&
+    allowsSuspense &&
     (operationQueryOptions?.useSuspenseQuery ??
       globalReadOnlyHook(query.useSuspenseQuery));
   // Read per-operation first: `mergeDeep` would append the op array after the global one.
@@ -1740,6 +1745,9 @@ export const generateQueryHook = async (
     isMutation,
   } = resolveQueryHookKinds({
     isStreamedQuery,
+    allowsSuspense:
+      !isStreamedQuery ||
+      allowsStreamedSuspense(verbOptions, context, outputClient),
     verb,
     operation: originalOperation,
     response,

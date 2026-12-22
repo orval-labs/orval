@@ -680,6 +680,19 @@ export const isQueryV5WithStreamedQuery = (
   Object.hasOwn(QUERY_PACKAGES, outputClient) &&
   isQueryVersionAtLeast(packageJson, outputClient as QueryClient, '5.86.0');
 
+/**
+ * Whether a suspense hook of a streamed query shows entries while the stream is
+ * open. Before Query Core 5.102.0, `fetchOptimistic` resolved only once the
+ * stream ended. Only React Query has suspense hooks; the other clients generate
+ * a plain query for them.
+ */
+export const isQueryV5WithStreamedSuspense = (
+  packageJson: PackageJson | undefined,
+  outputClient: OutputClient | OutputClientFunc,
+) =>
+  outputClient !== 'react-query' ||
+  isQueryVersionAtLeast(packageJson, 'react-query', '5.102.0');
+
 export const isSolidQueryWithUsePrefix = (
   packageJson: PackageJson | undefined,
 ) => {

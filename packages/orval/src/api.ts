@@ -249,6 +249,11 @@ export async function getApiBuilder({
         context,
         output.client,
       ),
+      allowsSuspense: queryModule.allowsStreamedSuspense(
+        verbOption,
+        context,
+        output.client,
+      ),
     });
     // With a `queryKey` mutator, key functions are only emitted when exported.
     // An SSE stream may never end. Its refetch would keep the mutation that

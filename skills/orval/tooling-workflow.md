@@ -50,9 +50,9 @@ for await (const entry of response.stream) {
 }
 ```
 
-Iterating an error response throws `{ status, info }`. A custom mutator's result is not made iterable.
+An error status declared as another media type (e.g. JSON) returns `data` instead of `stream`; iterating any other error response throws `{ status, info }`. A custom mutator's result is not made iterable.
 
-With `httpClient: 'fetch'` and TanStack Query >= 5.86.0 (detected), `react-query`, `vue-query`, `svelte-query` and `solid-query` generate a hook for streaming `GET`s (NDJSON and SSE) via `experimental_streamedQuery`; `data` is the array of entries received so far. Older versions, `angular-query` and `swr` get no hook for streams. Opt out per operation with `useQuery: false`.
+With `httpClient: 'fetch'` and TanStack Query >= 5.86.0 (detected), `react-query`, `vue-query`, `svelte-query` and `solid-query` generate a hook for streaming `GET`s (NDJSON and SSE) via `experimental_streamedQuery`; `data` is the array of entries received so far. SSE suspense hooks need React Query >= 5.102.0. Older versions, `angular-query` and `swr` get no hook for streams. Opt out per operation with `useQuery: false`.
 
 ## Input Transformers
 

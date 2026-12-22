@@ -108,7 +108,7 @@ describe('generateQuery — streamed queries', () => {
             usePrefetch: true,
           },
         }),
-        makeOptions('5.86.0'),
+        makeOptions('5.102.0'),
         'react-query',
       );
 
@@ -137,6 +137,24 @@ describe('generateQuery — streamed queries', () => {
 
     expect(implementation).toContain('useWatch<');
     expect(implementation.split("'static' as const")).toHaveLength(count + 1);
+  });
+
+  // Before 5.102.0 a suspense hook waits for the stream to end.
+  it.each([
+    ['text/event-stream', '5.101.4', false],
+    ['text/event-stream', '5.102.0', true],
+    ['application/x-ndjson', '5.86.0', true],
+  ])('suspense hook for %s on %s: %s', async (type, version, expected) => {
+    const { implementation } = await generateQuery(
+      makeVerbOptions(type, {
+        query: { useQuery: true, useSuspenseQuery: true },
+      }),
+      makeOptions(version),
+      'react-query',
+    );
+
+    expect(implementation).toContain('export function useWatch<');
+    expect(implementation.includes('useWatchSuspense')).toBe(expected);
   });
 
   it('does not shadow an operation named like the query context', async () => {

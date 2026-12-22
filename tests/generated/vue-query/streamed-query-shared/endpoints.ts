@@ -89,6 +89,7 @@ export const listLogs = (
     url: getListLogsUrl(serviceId, params),
     method: 'GET',
     responseType: 'stream',
+    isErrorData: (status) => status === 404,
     ...(options !== undefined ? { options } : {}),
   });
 
@@ -648,6 +649,7 @@ export const listContext = (context: string, options?: CallOptions) =>
     url: getListContextUrl(context),
     method: 'GET',
     responseType: 'stream',
+    isErrorData: (status) => status === 500,
     ...(options !== undefined ? { options } : {}),
   });
 
@@ -829,3 +831,118 @@ export const getMixedRefJson = (options?: CallOptions) =>
     isBodylessTextResponse: (status) => status === 200,
     ...(options !== undefined ? { options } : {}),
   });
+
+export type getMixedDefaultResponse = ResponseOf<{
+  404: Problem;
+  default: NdJsonStream<NdJsonOrJsonResponse> | string | NdJsonOrJsonResponse;
+}>;
+
+export const getGetMixedDefaultUrl = () => {
+  return `/mixed-default`;
+};
+
+/**
+ * @summary A default response with both, which is also the error
+ */
+export const getMixedDefault = (options?: CallOptions) =>
+  execute<getMixedDefaultResponse>({
+    url: getGetMixedDefaultUrl(),
+    method: 'GET',
+    responseType: 'auto',
+    streamsNdJson: true,
+    isBodylessTextResponse: (status) => !(status === 404),
+    ...(options !== undefined ? { options } : {}),
+  });
+
+export const getGetMixedDefaultQueryKey = () => {
+  const queryKey = ['mixed-default'] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getMixedDefault>>,
+    Problem | NdJsonOrJsonResponse
+  >;
+};
+
+export const getGetMixedDefaultQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMixedDefault>>,
+  TError = Problem | NdJsonOrJsonResponse,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof getMixedDefault>>, TError, TData>
+  >;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = getGetMixedDefaultQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getMixedDefault>>> = ({
+    signal,
+  }) => getMixedDefault({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMixedDefault>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getMixedDefault>>,
+      TError
+    >;
+  };
+};
+
+export type GetMixedDefaultQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMixedDefault>>
+>;
+export type GetMixedDefaultQueryError = Problem | NdJsonOrJsonResponse;
+
+/** @summary A default response with both, which is also the error */
+export function useGetMixedDefault<
+  TData = Awaited<ReturnType<typeof getMixedDefault>>,
+  TError = Problem | NdJsonOrJsonResponse,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getMixedDefault>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryReturnType<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMixedDefault>>,
+    TError
+  >;
+} {
+  const queryOptions = getGetMixedDefaultQueryOptions(options);
+
+  const query = useQuery(
+    queryOptions as UseQueryOptions<
+      Awaited<ReturnType<typeof getMixedDefault>>,
+      TError,
+      TData
+    >,
+    queryClient,
+  ) as UseQueryReturnType<TData, TError> & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getMixedDefault>>,
+      TError
+    >;
+  };
+
+  query.queryKey = unref(queryOptions).queryKey as DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getMixedDefault>>,
+    TError
+  >;
+
+  return query;
+}

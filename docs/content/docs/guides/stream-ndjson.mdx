@@ -95,7 +95,7 @@ for await (const entry of response.stream) {
 }
 ```
 
-- Iterating a response with an error status throws an `Error` with `status` and `info` (the parsed body).
+- An error status declared with another media type, such as `application/json`, returns its parsed body as `data` instead of a `stream`. Iterating any other error response throws an `Error` with `status` and `info` (the parsed body).
 - A line that isn't valid JSON, a dropped connection or an aborted `signal` rejects the iteration, so an incomplete stream never looks like a complete one.
 - Leaving the loop early cancels the request body.
 - Lines are parsed with your [`jsonReviver`](/docs/reference/configuration/output#jsonreviver), if any. They aren't validated against a schema.
@@ -120,7 +120,7 @@ const { data, fetchStatus } = useStream();
 - An NDJSON query can be a `mutationInvalidates` target, and the mutation stays pending until the stream has been read again. SSE queries are skipped, because their stream may never end.
 - Invalidating an SSE query leaves it alone while its stream is open, so `invalidateQueries` doesn't wait for it. This is done with `staleTime`; setting your own turns it off.
 - A refetch, including the automatic one on window focus, clears `data` and starts the stream again. Set `staleTime: Infinity` to avoid the automatic ones.
-- Suspense hooks are supported. Infinite query hooks and prefetch helpers aren't generated for streams.
+- Suspense hooks are supported. Before TanStack Query 5.102.0 a suspense hook shows nothing until the stream ends, so SSE operations get none on those versions. Infinite query hooks and prefetch helpers aren't generated for streams.
 - To opt out, set `useQuery: false` for the operation in `override.operations`.
 
 [Server-Sent Events](/docs/guides/stream-sse) operations get the same hook.

@@ -33,7 +33,10 @@ import {
   getVueQueryDependencies,
 } from './dependencies';
 export { resolveQueryHookKinds } from './query-generator';
-export { isStreamedQueryOperation } from './streamed-query';
+export {
+  allowsStreamedSuspense,
+  isStreamedQueryOperation,
+} from './streamed-query';
 import { createFrameworkAdapter } from './frameworks';
 import {
   SOLID_MAYBE_ACCESSOR,

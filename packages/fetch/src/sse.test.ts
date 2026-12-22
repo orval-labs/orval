@@ -4703,3 +4703,111 @@ describe('SSE connection callbacks: onOpen and onDisconnect (#4772)', () => {
     });
   });
 });
+
+describe.each(['inline', 'shared'] as const)(
+  'ndjson error responses (%s)',
+  (style) => {
+    type Client = {
+      getGameState: (id: string) => Promise<{
+        status: number;
+        data?: unknown;
+        stream: AsyncIterable<unknown>;
+      }>;
+    };
+    const ndjson = (overrides: Partial<ResReqTypesValue> = {}) =>
+      sseSuccessType({ contentType: 'application/ndjson', ...overrides });
+    const makeNdJsonVerbOptions = (
+      success: ResReqTypesValue[],
+      errors: ResReqTypesValue[],
+    ) =>
+      makeVerbOptions({
+        response: {
+          definition: { success: 'GameState', errors: 'ErrorResponse' },
+          contentTypes: [...success, ...errors].map((r) => r.contentType),
+          imports: [{ name: 'GameState' }, { name: 'ErrorResponse' }],
+          types: { success, errors },
+        },
+      });
+    const respond = (body: string, status: number, contentType: string) =>
+      vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+        new Response(body, {
+          status,
+          headers: { 'content-type': contentType },
+        }),
+      );
+    const request = (
+      verbOptions: GeneratorVerbOptions,
+      ...response: Parameters<typeof respond>
+    ) =>
+      (
+        loadRuntimeClient(style, verbOptions, respond(...response)) as Client
+      ).getGameState('g1');
+
+    const withJsonError = makeNdJsonVerbOptions([ndjson()], [jsonErrorType()]);
+
+    it('decodes a declared JSON error into data', async () => {
+      const result = await request(
+        withJsonError,
+        '{"message":"no"}',
+        400,
+        'application/json',
+      );
+
+      expect(result).toMatchObject({ status: 400, data: { message: 'no' } });
+      expect(result).not.toHaveProperty('stream');
+    });
+
+    it('returns the text of a declared error that is not valid JSON', async () => {
+      await expect(
+        request(withJsonError, '<html>', 400, 'application/json'),
+      ).resolves.toMatchObject({ status: 400, data: '<html>' });
+    });
+
+    it('keeps the stream of a success and of an undeclared error', async () => {
+      const success = await request(
+        withJsonError,
+        '{"turn":1}\n',
+        200,
+        'application/ndjson',
+      );
+      const undeclared = await request(
+        withJsonError,
+        '{"message":"down"}',
+        503,
+        'application/json',
+      );
+
+      expect(success).not.toHaveProperty('data');
+      const entries: unknown[] = [];
+      for await (const entry of success.stream) entries.push(entry);
+      expect(entries).toEqual([{ turn: 1 }]);
+      expect(undeclared).not.toHaveProperty('data');
+      await expect(
+        undeclared.stream[Symbol.asyncIterator]().next(),
+      ).rejects.toMatchObject({ status: 503, info: { message: 'down' } });
+    });
+
+    it('types and returns the text of an ndjson error of a mixed default', async () => {
+      const verbOptions = makeNdJsonVerbOptions(
+        [],
+        [ndjson({ key: 'default' }), jsonErrorType({ key: 'default' })],
+      );
+      const context = makeContext(style);
+      const source =
+        style === 'inline'
+          ? assembleInlineModule(verbOptions, context)
+          : generateSharedClient(verbOptions, makeOptions(context, verbOptions))
+              .implementation;
+
+      expect(source).toContain(
+        style === 'inline'
+          ? 'stream: TypedResponse<GameState> & AsyncIterable<GameState>'
+          : 'default: NdJsonStream<GameState> | string | ErrorResponse',
+      );
+      if (style === 'inline') expect(source).toContain('data: string');
+      await expect(
+        request(verbOptions, '{"a":1}\n{"a":2}\n', 500, 'application/ndjson'),
+      ).resolves.toMatchObject({ status: 500, data: '{"a":1}\n{"a":2}\n' });
+    });
+  },
+);

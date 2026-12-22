@@ -450,6 +450,47 @@ export const isNdJsonStreamEntry = (
     getNdJsonMode(response) === 'stream' ||
     isSuccessResponseEntry(response, { key }));
 
+/**
+ * Whether an ndjson entry also describes an error whose text is returned: a
+ * `default` response covers both when no `2xx` one is declared, and beside a
+ * JSON representation only a successful ndjson body is returned as a stream.
+ */
+export const isNdJsonErrorTextEntry = (
+  { response, mutator }: Pick<GeneratorVerbOptions, 'response' | 'mutator'>,
+  entry: Pick<ResReqTypesValue, 'key' | 'contentType'>,
+): boolean =>
+  !mutator &&
+  entry.key === 'default' &&
+  isContentTypeNdJson(entry.contentType) &&
+  getNdJsonMode(response) === 'mixed' &&
+  isSuccessResponseEntry(response, entry);
+
+/**
+ * The condition on a failed response's status under which an operation that
+ * returns an ndjson `stream` declares another media type for it, so its body is
+ * returned as `data`. Any other error keeps the unread stream.
+ */
+export const getNdJsonErrorDataCondition = (
+  { response }: Pick<GeneratorVerbOptions, 'response'>,
+  accessor: string,
+): string | undefined => {
+  if (getNdJsonMode(response) !== 'stream') return undefined;
+  const { success, errors } = response.types;
+  const declaredKeys = [...success, ...errors].map(({ key }) => key);
+  const keys = new Set(
+    splitNdJsonEntries(errors)
+      .filter(({ contentType }) => !isContentTypeNdJson(contentType))
+      .map(({ key }) => key),
+  );
+  if (keys.size === 0) return undefined;
+  return [...keys]
+    .map(
+      (key) =>
+        `(${getResponseStatusCondition({ key, declaredKeys, accessor })})`,
+    )
+    .join(' || ');
+};
+
 /** The declared type of an operation returning its body without an envelope. */
 export const getNdJsonBareType = ({
   response,

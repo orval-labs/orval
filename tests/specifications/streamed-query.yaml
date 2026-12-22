@@ -169,6 +169,20 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/JsonOrNdJson'
+  /mixed-default:
+    get:
+      operationId: getMixedDefault
+      tags: [logs]
+      summary: A default response with both, which is also the error
+      responses:
+        '404':
+          description: Nothing there.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          $ref: '#/components/responses/NdJsonOrJson'
 components:
   responses:
     NdJsonOrJson:

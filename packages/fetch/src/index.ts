@@ -91,8 +91,10 @@ import {
   getResponseDateDeserializer,
   getNdJsonBareType,
   getNdJsonEntryType,
+  getNdJsonErrorDataCondition,
   getNdJsonMode,
   NDJSON_CONTENT_TYPE_REGEX,
+  isNdJsonErrorTextEntry,
   isNdJsonStreamEntry,
   isSuccessResponseEntry,
   splitNdJsonEntries,
@@ -706,6 +708,20 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
             ? getSchemaOutputTypeRef(rawDataType)
             : rawDataType;
 
+      const statusType =
+        r.key === 'default'
+          ? uniqueNonDefaultStatuses.length > 0
+            ? `Exclude<HTTPStatusCodes, ${uniqueNonDefaultStatuses.join(' | ')}>`
+            : 'number'
+          : getStatusCodeType(r.key, responseKeys);
+      const errorTextType =
+        !isEventStream && isNdJsonErrorTextEntry({ response, mutator }, r)
+          ? ` | {
+  ${readonly}data: string
+  ${readonly}status: ${statusType}
+}`
+          : '';
+
       return {
         name,
         success: isSuccessEntry,
@@ -719,14 +735,8 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
         ? `stream: AsyncIterable<${dataType}>`
         : `data: ${!isEventStream && isContentTypeNdJson(r.contentType) ? 'string' : dataType}`
   }
-  ${readonly}status: ${
-    r.key === 'default'
-      ? uniqueNonDefaultStatuses.length > 0
-        ? `Exclude<HTTPStatusCodes, ${uniqueNonDefaultStatuses.join(' | ')}>`
-        : 'number'
-      : getStatusCodeType(r.key, responseKeys)
-  }
-}`,
+  ${readonly}status: ${statusType}
+}${errorTextType}`,
       };
     });
 
@@ -1274,8 +1284,10 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? `const ${sseInitName} = ${requestInitName} as unknown as globalThis.RequestInit;\n  `
       : ''
   }`;
-  const sseErrorBodyDecodeBlock = `const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
-    const errorMediaType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  const getErrorBodyDecodeBlock = (
+    responseVarName: string,
+  ) => `const errorBody = [204, 205, 304].includes(${responseVarName}.status) ? null : await ${responseVarName}.text();
+    const errorMediaType = ${responseVarName}.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
     const isJsonError = errorMediaType === 'application/json' || errorMediaType.endsWith('+json') || errorMediaType === 'application/x-ndjson' || errorMediaType === 'application/nd-json';
     let errorData: unknown = {};
     if (errorBody) {
@@ -1289,6 +1301,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
         errorData = errorBody;
       }
     }`;
+  const sseErrorBodyDecodeBlock = getErrorBodyDecodeBlock('res');
   const sseErrorInfoType =
     hasError && override.fetch.includeHttpResponseReturnType
       ? `${errorName}['data']`
@@ -1389,6 +1402,19 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? `return { status: ${responseVarName}.status, stream${stream === 'stream' ? '' : `: ${stream}`}, headers: ${responseHeadersValue(responseVarName)} } as ${fetchResponseType}`
       : `return ${stream}`;
   };
+  // An error declared with another media type is typed as `data`.
+  const ndJsonErrorDataCondition =
+    override.fetch.includeHttpResponseReturnType &&
+    !override.fetch.forceSuccessResponse
+      ? getNdJsonErrorDataCondition({ response }, 'stream.status')
+      : undefined;
+  const ndJsonErrorReturn = ndJsonErrorDataCondition
+    ? `if (!stream.ok && (${ndJsonErrorDataCondition}) && !${NDJSON_CONTENT_TYPE_REGEX}.test(stream.headers.get('content-type') ?? '')) {
+    ${getErrorBodyDecodeBlock('stream')}
+    return { data: errorData, status: stream.status, headers: ${responseHeadersValue('stream')} } as ${fetchResponseType};
+  }
+  `
+    : '';
   // Inserted right after the request, before anything reads the body.
   const mixedNdJsonReturn =
     ndJsonMode === 'mixed'
@@ -1418,7 +1444,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     : isNdJson
       ? `  const stream = await ${fetchFnCall}(${fetchFnOptions});
   ${override.fetch.forceSuccessResponse ? throwOnErrorImplementation : ''}
-  ${getNdJsonReturn('stream')}
+  ${ndJsonErrorReturn}${getNdJsonReturn('stream')}
   `
       : isBlob
         ? excludeNdJson(getBlobFetchResponseImplementation(mixedNdJsonReturn))

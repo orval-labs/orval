@@ -68,7 +68,9 @@ import {
   getResponseDateDeserializer,
   getNdJsonBareType,
   getNdJsonEntryType,
+  getNdJsonErrorDataCondition,
   getNdJsonMode,
+  isNdJsonErrorTextEntry,
   isNdJsonStreamEntry,
   isSuccessResponseEntry,
   splitNdJsonEntries,
@@ -402,6 +404,13 @@ const getResponseTypes = (
               : value || 'unknown';
     const dataTypes = entries.get(key) ?? [];
     if (!dataTypes.includes(dataType)) dataTypes.push(dataType);
+    if (
+      !isEventStream &&
+      isNdJsonErrorTextEntry({ response, mutator }, entry) &&
+      !dataTypes.includes('string')
+    ) {
+      dataTypes.push('string');
+    }
     entries.set(key, dataTypes);
   }
   if (entries.size === 0) entries.set('default', ['unknown']);
@@ -758,6 +767,10 @@ export const generateSharedRequestFunction = (
   const { includeHttpResponseReturnType, forceSuccessResponse } =
     override.fetch;
   const isFactoryMode = isFetchFactoryMode(context.output);
+  const ndJsonErrorDataCondition =
+    includeHttpResponseReturnType && !forceSuccessResponse && !isEventStream
+      ? getNdJsonErrorDataCondition({ response }, 'status')
+      : undefined;
 
   const bodyArgument = requestSerializer
     ? `${requestSerializer.name}(${body.implementation})`
@@ -793,6 +806,9 @@ export const generateSharedRequestFunction = (
             ? [`noContentStatuses: ${JSON.stringify(noContentStatuses)}`]
             : []),
           ...(ndJsonMode === 'mixed' ? ['streamsNdJson: true'] : []),
+          ...(ndJsonErrorDataCondition
+            ? [`isErrorData: (status) => ${ndJsonErrorDataCondition}`]
+            : []),
           ...(noContentStatusCondition
             ? [`isNoContentStatus: ${noContentStatusCondition}`]
             : []),

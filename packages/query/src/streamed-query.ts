@@ -8,12 +8,16 @@ import {
   Verbs,
 } from '@orval/core';
 import {
+  isEventStreamResponse,
   isIterableStream,
   isSharedRuntimeStyle,
   normalizeSharedRuntimeVerbOptions,
 } from '@orval/fetch';
 
-import { isQueryV5WithStreamedQuery } from './dependencies';
+import {
+  isQueryV5WithStreamedQuery,
+  isQueryV5WithStreamedSuspense,
+} from './dependencies';
 
 // `$` cannot appear in a schema's type name, so neither type can clash with one.
 const STREAMED_QUERY_DATA_TYPE_NAME = '$StreamedQueryData';
@@ -45,6 +49,18 @@ export const isStreamedQueryOperation = (
   const normalized = normalizeSharedRuntimeVerbOptions(verbOptions, output);
   return !normalized.mutator?.isHook && isIterableStream(normalized, context);
 };
+
+/**
+ * Whether a streamed query gets a suspense hook. One that waits for the end of
+ * an SSE stream, which may never come, would show its fallback forever.
+ */
+export const allowsStreamedSuspense = (
+  { response, override }: GeneratorVerbOptions,
+  context: ContextSpec,
+  outputClient: OutputClient | OutputClientFunc,
+): boolean =>
+  !isEventStreamResponse(response, context, override) ||
+  isQueryV5WithStreamedSuspense(context.output.packageJson, outputClient);
 
 /**
  * `staleTime` of an SSE query. Invalidating a query refetches it and waits for
