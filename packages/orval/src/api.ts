@@ -48,6 +48,7 @@ import {
   generateExtraFiles,
   generateOperations,
 } from './client';
+import { getInfiniteNameCollisions, resolveQueryKinds } from './infinite-names';
 import { logger } from './logger';
 
 // API construction only needs Mock when an output actually emits mocks. Keep
@@ -132,65 +133,94 @@ export async function getApiBuilder({
   // while avoiding an unnecessary dynamic import.
   const mock =
     output.mock.generators.length > 0 ? await loadMockModule() : undefined;
-  const pathEntries: Array<{
-    pathRoute: string;
-    route: string;
-    resolvedVerbs: OpenApiPathItemObject;
-    verbsOptions: GeneratorVerbsOptions;
-  }> = [];
   // Module-level helpers that generated files may declare alongside the
   // operations; an `operationName` override could otherwise return one.
-  const reservedOperationNames = new Set<string>([
+  const unavailableOperationNames = new Set<string>([
     DATE_STRUCTURAL_SHARING_HELPER_NAME,
     STREAMED_QUERY_HELPER_NAME,
   ]);
-  const reservedTypeNames = new Set<string>();
-  // Angular in `tags`/`tags-split` mode renders one service class per tag, so
-  // its method names only need per-tag uniqueness. Its module-level
-  // `httpResource` functions are named from the globally reserved `typeName`.
-  // Every other client/mode emits module-level names and keeps the global set.
-  const reservedMethodNamesByTag =
-    output.client === OutputClient.ANGULAR &&
-    (output.mode === OutputMode.TAGS || output.mode === OutputMode.TAGS_SPLIT)
-      ? new Map<string, Set<string>>()
-      : undefined;
+  const unavailableTypeNames = new Set<string>();
+  const resolvePathEntries = async () => {
+    const pathEntries: Array<{
+      pathRoute: string;
+      route: string;
+      resolvedVerbs: OpenApiPathItemObject;
+      verbsOptions: GeneratorVerbsOptions;
+    }> = [];
+    const reservedOperationNames = new Set(unavailableOperationNames);
+    const reservedTypeNames = new Set(unavailableTypeNames);
+    // Angular in `tags`/`tags-split` mode renders one service class per tag, so
+    // its method names only need per-tag uniqueness. Its module-level
+    // `httpResource` functions are named from the globally reserved `typeName`.
+    // Every other client/mode emits module-level names and keeps the global set.
+    const reservedMethodNamesByTag =
+      output.client === OutputClient.ANGULAR &&
+      (output.mode === OutputMode.TAGS || output.mode === OutputMode.TAGS_SPLIT)
+        ? new Map<string, Set<string>>()
+        : undefined;
 
-  for (const [pathRoute, verbs] of Object.entries(context.spec.paths ?? {})) {
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    if (!verbs) {
-      continue;
-    }
+    for (const [pathRoute, verbs] of Object.entries(context.spec.paths ?? {})) {
+      // oxlint-disable-next-line typescript/no-unnecessary-condition
+      if (!verbs) {
+        continue;
+      }
 
-    const route = getRoute(pathRoute);
-    let resolvedVerbs: OpenApiPathItemObject = verbs;
+      const route = getRoute(pathRoute);
+      let resolvedVerbs: OpenApiPathItemObject = verbs;
 
-    if (!isInlineSchema(verbs)) {
-      const { schema }: { schema: OpenApiPathItemObject } = resolveRef(
-        verbs,
+      if (!isInlineSchema(verbs)) {
+        const { schema }: { schema: OpenApiPathItemObject } = resolveRef(
+          verbs,
+          context,
+        );
+
+        resolvedVerbs = schema;
+      }
+
+      let verbsOptions = await generateVerbsOptions({
+        verbs: resolvedVerbs,
+        input,
+        output,
+        route,
+        pathRoute,
         context,
-      );
+        reservedOperationNames,
+        reservedTypeNames,
+        reservedMethodNamesByTag,
+      });
 
-      resolvedVerbs = schema;
+      // GitHub #564 check if we want to exclude deprecated operations
+      if (output.override.useDeprecatedOperations === false) {
+        verbsOptions = verbsOptions.filter((verb) => !verb.deprecated);
+      }
+
+      pathEntries.push({ pathRoute, route, resolvedVerbs, verbsOptions });
     }
 
-    let verbsOptions = await generateVerbsOptions({
-      verbs: resolvedVerbs,
-      input,
+    return pathEntries;
+  };
+
+  // Which operations emit infinite helpers is only known once they are all
+  // resolved. A name taken by such a helper is therefore reserved afterwards
+  // and the operations are resolved again, so the result does not depend on
+  // their order. A transformer can insist on a name, which ends the loop. #4828
+  let pathEntries = await resolvePathEntries();
+  for (;;) {
+    const collisions = await getInfiniteNameCollisions(
+      pathEntries.flatMap(({ verbsOptions }) => [...verbsOptions]),
       output,
-      route,
-      pathRoute,
       context,
-      reservedOperationNames,
-      reservedTypeNames,
-      reservedMethodNamesByTag,
-    });
-
-    // GitHub #564 check if we want to exclude deprecated operations
-    if (output.override.useDeprecatedOperations === false) {
-      verbsOptions = verbsOptions.filter((verb) => !verb.deprecated);
-    }
-
-    pathEntries.push({ pathRoute, route, resolvedVerbs, verbsOptions });
+    );
+    const operationNames = collisions.operationNames.filter(
+      (name) => !unavailableOperationNames.has(name),
+    );
+    const typeNames = collisions.typeNames.filter(
+      (name) => !unavailableTypeNames.has(name),
+    );
+    if (operationNames.length === 0 && typeNames.length === 0) break;
+    for (const name of operationNames) unavailableOperationNames.add(name);
+    for (const name of typeNames) unavailableTypeNames.add(name);
+    pathEntries = await resolvePathEntries();
   }
 
   // `asyncReduce` returns array-likes that `flatMap` does not spread.
@@ -216,16 +246,7 @@ export async function getApiBuilder({
     if (!queryModule) return undefined;
     if (kindCache.has(verbOption)) return kindCache.get(verbOption);
 
-    const {
-      verb,
-      response,
-      override,
-      operationId,
-      originalOperation,
-      queryParams,
-      body,
-      props,
-    } = verbOption;
+    const { response, override } = verbOption;
     const {
       isQuery,
       isMutation,
@@ -233,28 +254,7 @@ export async function getApiBuilder({
       effectiveUseSuspenseQuery,
       effectiveUseInfinite,
       effectiveUseSuspenseInfiniteQuery,
-    } = queryModule.resolveQueryHookKinds({
-      verb,
-      response,
-      operation: originalOperation,
-      query: override.query,
-      operationQueryOptions: output.override.operations[operationId]?.query,
-      queryParams,
-      body,
-      props,
-      context,
-      contentType: override.contentType,
-      isStreamedQuery: queryModule.isStreamedQueryOperation(
-        verbOption,
-        context,
-        output.client,
-      ),
-      allowsSuspense: queryModule.allowsStreamedSuspense(
-        verbOption,
-        context,
-        output.client,
-      ),
-    });
+    } = resolveQueryKinds(queryModule, verbOption, output, context);
     // With a `queryKey` mutator, key functions are only emitted when exported.
     // An SSE stream may never end. Its refetch would keep the mutation that
     // invalidates it pending, so it is not offered as a target.
