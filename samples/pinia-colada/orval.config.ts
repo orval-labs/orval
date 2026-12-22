@@ -53,6 +53,29 @@ export default defineConfig({
       },
     },
   },
+  ...Object.fromEntries(
+    (['fetch', 'axios', 'hook'] as const).map((variant) => [
+      `infinite-${variant}`,
+      {
+        input: './openapi-paginated.json',
+        output: {
+          target: `src/gen/infinite-${variant}/client.ts`,
+          client: 'pinia-colada',
+          httpClient: variant === 'axios' ? 'axios' : 'fetch',
+          override: {
+            query: { useInfinite: true, useInfiniteQueryParam: 'cursor' },
+            fetch: { includeHttpResponseReturnType: false },
+            ...(variant === 'hook' && {
+              mutator: {
+                path: './src/use-custom-fetch.ts',
+                name: 'useCustomFetch',
+              },
+            }),
+          },
+        },
+      },
+    ]),
+  ),
   custom: {
     input: './openapi.json',
     output: {

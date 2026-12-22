@@ -97,6 +97,53 @@ Query 参数、header 和 body 位于路径片段之后。如果操作要求其�
 
 HEAD query 的 key 以 `{ method: 'head' }` 开头。`baseUrl` 是 route 的一部分，它的片段位于 key 的最前面。
 
+## Infinite queries
+
+设置 `useInfinite` 和 `useInfiniteQueryParam` 后，声明了该 query 参数的非流式 GET 操作还会生成 infinite query：
+
+```ts
+override: {
+  query: { useInfinite: true, useInfiniteQueryParam: 'cursor' },
+},
+```
+
+`listPets` 会额外生成 `getListPetsInfiniteQueryKey`、`getListPetsInfiniteQueryOptions` 和 `useListPetsInfinite`。page param 作为 `cursor` 发送，并使用其类型。Colada 要求提供 `initialPageParam` 和 `getNextPageParam`，因此 options 参数是必需的：
+
+```ts
+const pets = useListPetsInfinite(
+  { limit: 20 },
+  {
+    query: {
+      initialPageParam: undefined,
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+    },
+  },
+);
+
+pets.data.value?.pages; // PetPage[]
+await pets.loadNextPage();
+```
+
+使用 `includeHttpResponseReturnType`（默认）或 Axios 时，`lastPage` 是完整的 response，应读取 `lastPage.data.nextCursor`。
+
+infinite query 有独立的 cache entry，key 以 `'infinite'` 结尾。`getListPetsQueryKey().slice(0, 2)` 会使两个列表都失效。启用 `shouldSplitQueryKey` 时，key 以 `{ infinite: true }` 结尾，`getListPetsQueryKey()` 会覆盖两者。
+
+`initialPageParam` 不属于 key，因此仅 `initialPageParam` 不同的调用会共享相同的页面。要从指定的 cursor 开始，请通过 params 传入，params 是 key 的一部分：
+
+```ts
+useListPetsInfinite(
+  { limit: 20, cursor: startCursor },
+  {
+    query: {
+      initialPageParam: undefined,
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+    },
+  },
+);
+```
+
+`useInfiniteQueryParam` 也接受候选名称列表，两个选项都可以按操作设置。不支持 `useInfiniteQueryParamLocation: 'body'`。
+
 ## Mutations
 
 Mutation variables 包含操作的 path、query、header 和 body 参数，并保留生成的名称和类型。通过 `options.mutation` 传递 Colada 生命周期回调：
@@ -190,7 +237,7 @@ export const customAxios = <T>(
 
 `requestOptions: false` 时不会生成 `options.request`。与 `optionsParamRequired: true` 一起使用时，支持 request options 的操作会要求该参数。`useNamedParameters` 会改变生成的操作参数形式，Pinia Colada wrapper 会遵循该形式。
 
-该 client 支持 `single`、`split`、`tags` 和 `tags-split` mode。不会生成专用的 infinite query helper。Nuxt 集成请参阅 [Nuxt 指南](/docs/guides/nuxt)。生成的 query 会在可用时转发 AbortSignal，因此响应式输入变化时，之前的请求可能被 query library 取消。
+该 client 支持 `single`、`split`、`tags` 和 `tags-split` mode。Nuxt 集成请参阅 [Nuxt 指南](/docs/guides/nuxt)。生成的 query 会在可用时转发 AbortSignal，因此响应式输入变化时，之前的请求可能被 query library 取消。
 
 请将生成的 options 和 key 与 Colada cache API 一起使用。`samples/pinia-colada` 展示了 query、CRUD mutation、cache invalidation、Fetch/Axios transport、错误恢复和类型检查。
 
