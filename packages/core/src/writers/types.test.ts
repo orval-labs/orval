@@ -273,4 +273,75 @@ export const invalid: NonReadonly<Alert> = {
       ).toEqual([]);
     },
   );
+
+  it.each([false, true])(
+    'keeps unknown and any values in a NonReadonly body (useReadonlyArrays: %s)',
+    (useReadonlyArrays) => {
+      const mapArrayType = useReadonlyArrays
+        ? 'readonly FreeForm[]'
+        : 'FreeForm[]';
+      const source = `${getOrvalGeneratedTypes(useReadonlyArrays)}
+export type FreeForm = { [key: string]: unknown };
+
+export interface Board {
+  readonly deleted: boolean;
+  meta: { value: unknown };
+}
+
+export interface Payload {
+  readonly id?: number;
+  items?: ${mapArrayType};
+  required: FreeForm;
+  optional?: FreeForm;
+  nullable: FreeForm | null;
+  plain: unknown;
+  maybe?: unknown;
+  loose: any;
+  board?: Board;
+}
+
+export const toBody = (payload: Payload): NonReadonly<Payload> => payload;
+
+export const fromBody = (body: NonReadonly<Payload>) => {
+  const items: Payload['items'] = body.items;
+  const required: Payload['required'] = body.required;
+  const optional: Payload['optional'] = body.optional;
+  const nullable: Payload['nullable'] = body.nullable;
+  const plain: Payload['plain'] = body.plain;
+  const maybe: Payload['maybe'] = body.maybe;
+  const loose: Payload['loose'] = body.loose;
+  const meta: Board['meta'] | undefined = body.board?.meta;
+  return {
+    items,
+    required,
+    optional,
+    nullable,
+    plain,
+    maybe,
+    loose,
+    meta,
+  };
+};
+
+export const invalid: NonReadonly<Payload>['board'] = {
+  // @ts-expect-error readOnly property behind an optional object must be stripped
+  deleted: false,
+  meta: { value: 1 },
+};
+`;
+      expect(
+        typeCheck(
+          { 'index.ts': source },
+          {
+            compilerOptions: {
+              strict: true,
+              target: 'es2022',
+              lib: ['es2022', 'dom'],
+              skipLibCheck: true,
+            },
+          },
+        ),
+      ).toEqual([]);
+    },
+  );
 });
