@@ -9,7 +9,7 @@ description: 直接从 OpenAPI spec 导入
 import { listPets, type Pet } from './petstore.openapi.yaml';
 ```
 
-类型和函数由 Orval 在 TypeScript 读取 spec 时生成，因此无需生成和提交文件。编辑 spec 后，即使尚未保存，类型也会更新。
+类型和函数由 Orval 在 TypeScript 读取 OpenAPI spec 时生成，因此无需生成和提交文件。编辑 OpenAPI spec 后，即使尚未保存，类型也会更新。
 
 <video
   src="https://github.com/user-attachments/assets/9890976b-9320-4a86-8cca-26f9f42a6c4a"
@@ -43,16 +43,16 @@ import { listPets, type Pet } from './petstore.openapi.yaml';
 }
 ```
 
-类型和函数使用以该 spec 作为 `input` 的 Orval project 的配置生成。配置文件（`orval.config.ts`、`.js`、`.mjs` 或 `.mts`）会在 tsconfig 所在的目录中查找。
+类型和函数使用以该 OpenAPI spec 作为 `input` 的 Orval project 的配置生成。配置文件（`orval.config.ts`、`.js`、`.mjs` 或 `.mts`）会在 tsconfig 所在的目录中查找。
 
 ### 选项
 
 可以在 `options` 中设置以下值。
 
-| 选项      | 说明                                                            |
-| --------- | --------------------------------------------------------------- |
-| `config`  | Orval 配置文件的路径，相对于 tsconfig 所在的目录。              |
-| `project` | 当多个 project 以该 spec 作为 `input` 时要使用的 project 名称。 |
+| 选项      | 说明                                                                    |
+| --------- | ----------------------------------------------------------------------- |
+| `config`  | Orval 配置文件的路径，相对于 tsconfig 所在的目录。                      |
+| `project` | 当多个 project 以该 OpenAPI spec 作为 `input` 时要使用的 project 名称。 |
 
 ```json title="tsconfig.json"
 {
@@ -65,18 +65,18 @@ import { listPets, type Pet } from './petstore.openapi.yaml';
 }
 ```
 
-## 从 spec 导入
+## 从 OpenAPI spec 导入
 
-[`output.contentMapper`](/docs/reference/configuration/output#contentmapper) 的各项设置下，从 spec 导入的内容和生成的文件如下。
+[`output.contentMapper`](/docs/reference/configuration/output#contentmapper) 的各项设置下，从 OpenAPI spec 导入的内容和生成的文件如下。
 
-| 设置                          | 从 spec 导入的内容        | 生成的文件      |
-| ----------------------------- | ------------------------- | --------------- |
-| `schemas: true`               | 类型                      | 客户端          |
-| `schemas: true, client: true` | 类型和 fetch 客户端的函数 | 无（mock 除外） |
+| 设置                          | 从 OpenAPI spec 导入的内容 | 生成的文件      |
+| ----------------------------- | -------------------------- | --------------- |
+| `schemas: true`               | 类型                       | 客户端          |
+| `schemas: true, client: true` | 类型和 fetch 客户端的函数  | 无（mock 除外） |
 
 ### 类型（`schemas`）
 
-设置 `schemas: true` 后，可以通过 content mapper 直接从 spec 导入类型。生成的客户端也会使用 `import type` 从 spec 导入 `components.schemas` 的类型和由 operation 派生的类型（例如 `ListPetsParams`）。因此，Orval 不会生成模型类型文件。
+设置 `schemas: true` 后，可以通过 content mapper 直接从 OpenAPI spec 导入类型。生成的客户端也会使用 `import type` 从 OpenAPI spec 导入 `components.schemas` 的类型和由 operation 派生的类型（例如 `ListPetsParams`）。因此，Orval 不会生成模型类型文件。
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -98,7 +98,7 @@ import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 
 ### 客户端（`client`）
 
-再设置 `client: true` 后，客户端的函数也可以从 spec 导入，并且不会生成客户端文件。目前只支持 fetch 客户端。mock 仍会作为文件生成在 `target` 旁边。
+再设置 `client: true` 后，客户端的函数也可以从 OpenAPI spec 导入，并且不会生成客户端文件。目前只支持 fetch 客户端。mock 仍会作为文件生成在 `target` 旁边。
 
 ```diff title="orval.config.ts"
  export default defineConfig({
@@ -136,8 +136,8 @@ import { listPets, type Pet } from './petstore.openapi.yaml';
 | 选项         | 说明                                                                                      |
 | ------------ | ----------------------------------------------------------------------------------------- |
 | `configPath` | Orval 配置文件的路径，相对于 Vite 的根目录。默认会在 Vite 的根目录中查找 Orval 配置文件。 |
-| `project`    | 当多个 project 以该 spec 作为 `input` 时要使用的 project 名称。                           |
-| `extensions` | 要映射的 spec 扩展名。默认为 `.openapi.yaml` 和 `.openapi.yml`。                          |
+| `project`    | 当多个 project 以该 OpenAPI spec 作为 `input` 时要使用的 project 名称。                   |
+| `extensions` | 要映射的 OpenAPI spec 扩展名。默认为 `.openapi.yaml` 和 `.openapi.yml`。                  |
 
 ## 查看生成的代码
 
@@ -148,15 +148,15 @@ content mapper 返回的代码不会保存为文件。可以通过以下方式�
 
 ## 转到定义
 
-对类型名执行“转到定义”时，会跳转到 spec 中 `components.schemas` 下对应的键。悬停提示和“查找所有引用”也使用同样的映射。重命名不受支持，因为重命名键会破坏指向它的 `$ref`。
+对类型名执行“转到定义”时，会跳转到 OpenAPI spec 中 `components.schemas` 下对应的键。悬停提示和“查找所有引用”也使用同样的映射。重命名不受支持，因为重命名键会破坏指向它的 `$ref`。
 
 ## 错误
 
-配置或 spec 出现问题时，错误会显示在 spec 文件上。
+配置或 OpenAPI spec 出现问题时，错误会显示在 OpenAPI spec 文件上。
 
 - `orval1001`：tsconfig 中的 `options` 无效。
 - `orval1002`：无法加载 Orval 配置文件。
-- `orval1003`：无法生成类型和函数，例如没有 project 读取该 spec，或 spec 有语法错误。
+- `orval1003`：无法生成类型和函数，例如没有 project 读取该 OpenAPI spec，或 OpenAPI spec 有语法错误。
 
 ## 限制
 

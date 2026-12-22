@@ -9,7 +9,7 @@ With the content mappers of TypeScript 7.1, you can import types and functions s
 import { listPets, type Pet } from './petstore.openapi.yaml';
 ```
 
-Orval generates the types and functions when TypeScript reads the spec, so there are no files to generate and commit. Editing the spec updates the types, even before you save it.
+Orval generates the types and functions when TypeScript reads the OpenAPI spec, so there are no files to generate and commit. Editing the OpenAPI spec updates the types, even before you save it.
 
 <video
   src="https://github.com/user-attachments/assets/9890976b-9320-4a86-8cca-26f9f42a6c4a"
@@ -43,16 +43,16 @@ Files ending in `.openapi.yaml` or `.openapi.yml` are mapped. To use other exten
 }
 ```
 
-The types and functions are generated with the settings of the Orval project whose `input` is the spec. The config file (`orval.config.ts`, `.js`, `.mjs` or `.mts`) is looked up in the tsconfig's directory.
+The types and functions are generated with the settings of the Orval project whose `input` is the OpenAPI spec. The config file (`orval.config.ts`, `.js`, `.mjs` or `.mts`) is looked up in the tsconfig's directory.
 
 ### Options
 
 You can set these values in `options`.
 
-| Option    | Description                                                                          |
-| --------- | ------------------------------------------------------------------------------------ |
-| `config`  | The path of the Orval config file, relative to the tsconfig's directory.             |
-| `project` | The name of the project to use when several projects have the spec as their `input`. |
+| Option    | Description                                                                                  |
+| --------- | -------------------------------------------------------------------------------------------- |
+| `config`  | The path of the Orval config file, relative to the tsconfig's directory.                     |
+| `project` | The name of the project to use when several projects have the OpenAPI spec as their `input`. |
 
 ```json title="tsconfig.json"
 {
@@ -65,18 +65,18 @@ You can set these values in `options`.
 }
 ```
 
-## Import from the spec
+## Import from the OpenAPI spec
 
-For each setting of [`output.contentMapper`](/docs/reference/configuration/output#contentmapper), this is what you import from the spec and which files are generated.
+For each setting of [`output.contentMapper`](/docs/reference/configuration/output#contentmapper), this is what you import from the OpenAPI spec and which files are generated.
 
-| Setting                       | Imported from the spec                 | Generated files     |
+| Setting                       | Imported from the OpenAPI spec         | Generated files     |
 | ----------------------------- | -------------------------------------- | ------------------- |
 | `schemas: true`               | Types                                  | The client          |
 | `schemas: true, client: true` | Types and the fetch client's functions | None (except mocks) |
 
 ### Types (`schemas`)
 
-With `schemas: true`, you can import the types straight from the spec through the content mapper. The generated client also imports the types of `components.schemas` and the types derived from operations (such as `ListPetsParams`) from the spec with `import type`. So Orval writes no model type files.
+With `schemas: true`, you can import the types straight from the OpenAPI spec through the content mapper. The generated client also imports the types of `components.schemas` and the types derived from operations (such as `ListPetsParams`) from the OpenAPI spec with `import type`. So Orval writes no model type files.
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -98,7 +98,7 @@ import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 
 ### Client (`client`)
 
-Add `client: true`, and you can import the client's functions from the spec too, and no client file is generated. Only the fetch client is supported for now. Mocks are still generated as files next to `target`.
+Add `client: true`, and you can import the client's functions from the OpenAPI spec too, and no client file is generated. Only the fetch client is supported for now. Mocks are still generated as files next to `target`.
 
 ```diff title="orval.config.ts"
  export default defineConfig({
@@ -136,8 +136,8 @@ The plugin's options:
 | Option       | Description                                                                                                                                |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `configPath` | The path of the Orval config file, relative to the Vite root. By default, the Orval config file is looked up in the Vite root's directory. |
-| `project`    | The name of the project to use when several projects have the spec as their `input`.                                                       |
-| `extensions` | The spec extensions to map. Defaults to `.openapi.yaml` and `.openapi.yml`.                                                                |
+| `project`    | The name of the project to use when several projects have the OpenAPI spec as their `input`.                                               |
+| `extensions` | The extensions of the OpenAPI specs to map. Defaults to `.openapi.yaml` and `.openapi.yml`.                                                |
 
 ## Check the generated code
 
@@ -148,15 +148,15 @@ The code a content mapper returns isn't kept as a file. To see it:
 
 ## Go to Definition
 
-Go to Definition on a type name opens its key under `components.schemas` in the spec. Hover and Find All References use the same mapping. Rename is left out, because renaming a key breaks the `$ref`s that point to it.
+Go to Definition on a type name opens its key under `components.schemas` in the OpenAPI spec. Hover and Find All References use the same mapping. Rename is left out, because renaming a key breaks the `$ref`s that point to it.
 
 ## Errors
 
-Problems with the settings or the spec are reported on the spec file.
+Problems with the settings or the OpenAPI spec are reported on the OpenAPI spec file.
 
 - `orval1001`: the `options` in the tsconfig are invalid.
 - `orval1002`: the Orval config file can't be loaded.
-- `orval1003`: the types and functions can't be generated, for example when no project reads the spec or the spec has a syntax error.
+- `orval1003`: the types and functions can't be generated, for example when no project reads the OpenAPI spec or the OpenAPI spec has a syntax error.
 
 ## Limitations
 
