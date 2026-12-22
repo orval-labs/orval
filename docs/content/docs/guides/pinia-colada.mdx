@@ -99,6 +99,33 @@ A constant key shared by different pet IDs would reuse the same cache entry.
 Invalidate custom keys using the same key factory; `getGetPetQueryKey()` still
 returns the default generated key. See Colada's [query key guidance](https://pinia-colada.esm.dev/guide/query-keys.html).
 
+### Split query keys
+
+By default the route is a single key entry, so keys of different routes share
+only the HTTP method. Set `override.query.shouldSplitQueryKey` to build keys
+from the path segments instead:
+
+```ts
+getListPetsQueryKey(); // ['pets']
+getListPetsQueryKey({ limit: 10 }); // ['pets', { limit: 10 }]
+getGetPetQueryKey(1); // ['pets', 1]
+```
+
+Colada matches keys by prefix, so one call can invalidate everything under a
+path:
+
+```ts
+cache.invalidateQueries({ key: getListPetsQueryKey() }); // everything under /pets
+cache.invalidateQueries({ key: getGetPetQueryKey(1) }); // pet 1 and its sub-resources
+```
+
+Query parameters, headers and the body come after the path segments. If an
+operation requires any of them, its key is not a prefix of the routes below it,
+so write the prefix yourself, such as `['pets', 1]`.
+
+HEAD keys start with `{ method: 'head' }`. A `baseUrl` is part of the route,
+so its segments come first in the key.
+
 ## Mutations
 
 Mutation variables contain the operation's path, query, header and body

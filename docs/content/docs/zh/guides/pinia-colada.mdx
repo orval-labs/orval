@@ -82,6 +82,21 @@ useGetPet(petId, () => ({
 
 不同 pet ID 共用固定 key 会复用同一个 cache entry。使用相同的 key factory 使自定义 key 失效；`getGetPetQueryKey()` 仍然返回默认 key。详见 [Colada query key 指南](https://pinia-colada.esm.dev/guide/query-keys.html)。
 
+### 拆分 query key
+
+默认情况下，route 是 query key 中的单个元素。设置 `override.query.shouldSplitQueryKey` 后，key 会按路径片段生成，因此可以通过前缀使某个路径下的所有 query 失效：
+
+```ts
+getListPetsQueryKey(); // ['pets']
+getGetPetQueryKey(1); // ['pets', 1]
+
+cache.invalidateQueries({ key: getListPetsQueryKey() }); // /pets 下的所有 query
+```
+
+Query 参数、header 和 body 位于路径片段之后。如果操作要求其中任何一项，它的 key 就不是下级路径的前缀，此时应手动编写前缀，例如 `['pets', 1]`。
+
+HEAD query 的 key 以 `{ method: 'head' }` 开头。`baseUrl` 是 route 的一部分，它的片段位于 key 的最前面。
+
 ## Mutations
 
 Mutation variables 包含操作的 path、query、header 和 body 参数，并保留生成的名称和类型。通过 `options.mutation` 传递 Colada 生命周期回调：

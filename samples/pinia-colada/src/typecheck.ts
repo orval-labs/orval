@@ -1,3 +1,4 @@
+import type { EntryKey } from '@pinia/colada';
 import { ref } from 'vue';
 import {
   getGetPetQueryOptions,
@@ -14,6 +15,12 @@ import {
   useGetPet as useGetPetWithHook,
   useGetPetQueryOptions,
 } from './gen/custom-hook/client';
+import {
+  getGetPetQueryKey as getSplitPetQueryKey,
+  getHeadPingQueryKey as getSplitHeadPingQueryKey,
+  getListPetsQueryKey as getSplitPetsQueryKey,
+  useGetPet as useGetPetWithSplitKey,
+} from './gen/split-key/client';
 
 // Compile-only assertions; composables must be called from a component in runtime code.
 export function checkGeneratedTypes() {
@@ -51,6 +58,17 @@ export function checkGeneratedTypes() {
   // @ts-expect-error Required path parameters cannot be omitted.
   useDeletePet().mutate({});
   return { id, name, created, query, options };
+}
+
+export function checkSplitQueryKeyTypes() {
+  const keys: EntryKey[] = [
+    getSplitPetsQueryKey(),
+    getSplitPetsQueryKey({ search: 'Milo' }),
+    getSplitPetQueryKey(1),
+    getSplitHeadPingQueryKey(),
+  ];
+  const id: number | undefined = useGetPetWithSplitKey(ref(1)).data.value?.id;
+  return { keys, id };
 }
 
 export function checkHookMutatorTypes() {

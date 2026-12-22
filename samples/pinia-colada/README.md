@@ -18,7 +18,7 @@ entry. Mutations invalidate the affected list/detail queries. Use the name
 
 The configuration also generates compile-checked Fetch and Axios clients in
 single, split, tags and tags-split modes, named path parameter variants,
-disabled/required request option variants, plain Fetch/Axios mutators and a Fetch
+disabled/required request option variants, split query keys, plain Fetch/Axios mutators and a Fetch
 hook mutator.
 Generated fixtures live in `src/gen` and are recreated by `generate-api`.
 

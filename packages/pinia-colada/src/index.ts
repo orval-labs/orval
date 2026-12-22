@@ -3,10 +3,16 @@ import {
   type ClientBuilder,
   type ClientGeneratorsBuilder,
   type GeneratorDependency,
+  type GeneratorVerbOptions,
   type GetterProp,
+  GetterPropType,
+  getRouteAsArray,
+  mapTemplateExpressions,
   type NormalizedOutputOptions,
   OutputHttpClient,
+  parseTemplateLiteral,
   pascal,
+  stringify,
 } from '@orval/core';
 import fetch, { isSharedRuntimeStyle } from '@orval/fetch';
 
@@ -28,6 +34,83 @@ const dependencies: GeneratorDependency[] = [
     ],
   },
 ];
+
+/** An array expression of `args` without its trailing missing values. */
+const withoutTrailingMissing = (args: string[]): string => {
+  const last = args.at(-1);
+  if (last === undefined) return '[]';
+  const rest = args.slice(0, -1);
+  // An earlier missing value stays as `null`, so that `headers` alone does not
+  // produce the same key as `params` alone.
+  const present = [...rest.map((arg) => `${arg} ?? null`), last].join(', ');
+  return `(${last} == null ? ${withoutTrailingMissing(rest)} : [${present}])`;
+};
+
+/**
+ * One array entry per path segment. Unlike `getRouteAsArray` alone, a segment
+ * that mixes text and parameters stays whole, so that `/v{version}` and
+ * `/v/{version}` get different keys.
+ */
+const getRouteSegments = (route: string): string[] => {
+  const segments: string[][] = [[]];
+  for (const part of parseTemplateLiteral(route)) {
+    if (part.kind === 'expression') {
+      segments.at(-1)?.push(`\${${part.source}}`);
+      continue;
+    }
+    const [first, ...others] = part.source.split('/');
+    if (first) segments.at(-1)?.push(first);
+    segments.push(...others.map((text) => (text ? [text] : [])));
+  }
+  return segments
+    .filter((parts) => parts.length > 0)
+    .map((parts) =>
+      parts.length > 1 ? `\`${parts.join('')}\`` : getRouteAsArray(parts[0]),
+    );
+};
+
+/**
+ * The key of a query under `shouldSplitQueryKey`: one entry per path segment,
+ * so that a key is a prefix of the keys of the routes below it.
+ */
+const getSplitQueryKey = (
+  { verb, params, props }: GeneratorVerbOptions,
+  route: string,
+): string => {
+  const isNamed = props.some(
+    (prop) => prop.type === GetterPropType.NAMED_PATH_PARAMS,
+  );
+  const segments = getRouteSegments(
+    mapTemplateExpressions(route, (expression) => {
+      const param = params.find(({ name }) => name === expression);
+      // Not a path parameter, e.g. a runtime `baseUrl`.
+      if (!param) return expression;
+      // A missing path parameter keeps its position: `['pets']` would be the
+      // entry of the list.
+      const value = isNamed ? `pathParams?.${param.name}` : param.name;
+      // The request falls back to the schema default for `undefined` only.
+      return param.default === undefined
+        ? `${value} ?? null`
+        : `${value} === undefined ? ${stringify(param.default)} : ${value}`;
+    }),
+  );
+  const args = props
+    .filter(
+      ({ type }) =>
+        type !== GetterPropType.PARAM &&
+        type !== GetterPropType.NAMED_PATH_PARAMS,
+    )
+    .map(({ name }) => name);
+  return [
+    // HEAD would otherwise share the entry of GET. An object, since a string
+    // could also be the first path segment of a GET.
+    verb === 'get' ? '' : `{ method: '${verb}' }`,
+    ...segments,
+    args.length > 0 ? `...${withoutTrailingMissing(args)}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+};
 
 /** Generate native Colada options/composables around the existing HTTP clients. */
 export const builder =
@@ -125,6 +208,13 @@ export const builder =
 
       if (query) {
         const key = `get${title}QueryKey`;
+        const keyEntries = verb.override.query.shouldSplitQueryKey
+          ? getSplitQueryKey(verb, options.route)
+          : [
+              JSON.stringify(verb.verb),
+              JSON.stringify(options.route),
+              ...args.map((arg) => `${arg} ?? null`),
+            ].join(', ');
         const getOptions = `${optionsPrefix}${title}QueryOptions`;
         const generic = `<TError = ${error}, TInitial extends ${data} | undefined = undefined>`;
         const optionType = `DefineQueryOptions<${data}, TError, TInitial>`;
@@ -157,11 +247,7 @@ export const builder =
 }`;
         const factory = hookMutator ? local('coladaQueryOptions') : getOptions;
         wrapper = `
-export const ${key} = (${plain.join(', ')}) => [${[
-          JSON.stringify(verb.verb),
-          JSON.stringify(options.route),
-          ...args.map((arg) => `${arg} ?? null`),
-        ].join(', ')}] as const;
+export const ${key} = (${plain.join(', ')}) => [${keyEntries}] as const;
 
 ${optionsFactory}
 
