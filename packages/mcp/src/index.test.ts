@@ -824,11 +824,14 @@ describe('generateSkillsFileContent', () => {
   it('fails on a symlink instead of embedding what it points to', () => {
     const root = createSkillsRoot({
       'pets/SKILL.md': skillMd('pets'),
-      'outside.md': 'secret',
+      'outside/secret.md': 'secret',
     });
+    // A junction, as Windows needs a privilege for true symbolic links. Node
+    // reports both as a symlink. The type is ignored on POSIX.
     fs.symlinkSync(
-      path.join(root, 'outside.md'),
-      path.join(root, 'pets', 'link.md'),
+      path.join(root, 'outside'),
+      path.join(root, 'pets', 'link'),
+      'junction',
     );
 
     expect(() => generateSkillsFileContent(root)).toThrow(

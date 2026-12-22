@@ -15,6 +15,10 @@ import {
  * Test helpers for compiling and inspecting generated TypeScript without the
  * TypeScript compiler API, which the `typescript` package no longer exposes as
  * of TypeScript 7.
+ *
+ * Types are only stripped, as Node 26 removed the `transform` mode of
+ * `stripTypeScriptTypes`. Syntax that needs code generation, such as `enum`,
+ * is not supported.
  */
 
 /**
@@ -23,10 +27,7 @@ import {
  * Throws a `SyntaxError` when the source does not parse.
  */
 export const toScript = (source: string): string =>
-  stripTypeScriptTypes(source, { mode: 'transform' }).replaceAll(
-    /^export (default )?/gm,
-    '',
-  );
+  stripTypeScriptTypes(source).replaceAll(/^export (default )?/gm, '');
 
 const declaredNames = (declaration: Declaration): string[] => {
   if (declaration.type === 'VariableDeclaration') {
@@ -49,7 +50,7 @@ const exportName = (name: ModuleExportName): string =>
  * Throws a `SyntaxError` when the source does not parse.
  */
 export const toCommonJsScript = (source: string): string => {
-  const javascript = stripTypeScriptTypes(source, { mode: 'transform' });
+  const javascript = stripTypeScriptTypes(source);
   const { program, comments, errors } = parseSync('module.js', javascript, {
     lang: 'js',
     sourceType: 'module',
