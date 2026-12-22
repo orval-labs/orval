@@ -237,7 +237,11 @@ export function getEnumImplementation(
     keyCounts.set(k, (keyCounts.get(k) ?? 0) + 1);
   }
 
-  const usedKeys = new Set<string>();
+  // Explicit names are emitted as they are, so reserve all of them up front: a
+  // derived key must also avoid the names of members that come after it.
+  const usedKeys = new Set<string>(
+    membersWithoutNull.flatMap((member) => (member.name ? [member.name] : [])),
+  );
 
   for (let i = 0; i < membersWithoutNull.length; i++) {
     const member = membersWithoutNull[i];
@@ -511,7 +515,7 @@ function getEnumMembersFromBranches(
     if (hasConst(branch)) {
       members.push({
         value: branch.const,
-        name: branch.title,
+        name: branch.title || undefined,
         description: branch.description
           ? jsStringEscape(branch.description)
           : undefined,
@@ -598,7 +602,7 @@ function getRawEnumMembers(schemaObject: OpenApiSchemaObject): RawEnumMember[] {
     return [
       {
         value: schemaObject.const as SchemaEnumValue,
-        name: schemaObject.title,
+        name: schemaObject.title || undefined,
         description: schemaObject.description
           ? jsStringEscape(schemaObject.description)
           : undefined,

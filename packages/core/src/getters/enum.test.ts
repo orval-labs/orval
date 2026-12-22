@@ -11,6 +11,7 @@ import {
   getEnumImplementation,
   getEnumMembers,
   getEnumUnion,
+  hasEnumMetadata,
 } from './enum';
 
 describe('getEnumImplementation', () => {
@@ -541,6 +542,52 @@ describe('getEnumMembers', () => {
     ).toBe(
       `  'User\\'s Active': 'active',\n  'AC/DC': 'inactive',\n  'it\\'s ok': 'pending',\n`,
     );
+  });
+
+  it.each([
+    {
+      source: 'x-enumNames array',
+      schema: {
+        enum: ['/', 'x', 'y'],
+        'x-enumNames': ['', '/', 'STRING_/'],
+      },
+    },
+    {
+      source: 'x-enumNames record',
+      schema: {
+        enum: ['/', 'x', 'y'],
+        'x-enumNames': { x: '/', y: 'STRING_/' },
+      },
+    },
+    {
+      source: 'const titles',
+      schema: {
+        oneOf: [
+          { const: '/' },
+          { const: 'x', title: '/' },
+          { const: 'y', title: 'STRING_/' },
+        ],
+      },
+    },
+  ])(
+    'should not derive a key that a later explicit name uses ($source)',
+    ({ schema }) => {
+      expect(
+        getEnumImplementation(getEnumMembers(schema as OpenApiSchemaObject), {
+          enumGenerationType: EnumGeneration.CONST,
+        }),
+      ).toBe(`  'STRING_/_2': '/',\n  '/': 'x',\n  'STRING_/': 'y',\n`);
+    },
+  );
+
+  it.each([
+    { type: 'string', const: '__proto__', enum: ['__proto__'], title: '' },
+    { oneOf: [{ const: '__proto__', title: '' }] },
+  ])('should treat an empty const title as absent metadata', (schema) => {
+    const members = getEnumMembers(schema as OpenApiSchemaObject);
+
+    expect(members[0].name).toBeUndefined();
+    expect(hasEnumMetadata(members)).toBe(false);
   });
 
   it('should handle enum descriptions in array format', () => {
