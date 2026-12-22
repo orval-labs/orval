@@ -38,6 +38,7 @@ export const generateQueryOptions = ({
   adapter,
   useSkipToken,
   structuralSharing,
+  staleTime,
 }: {
   params: GetterParams;
   options?: object | boolean;
@@ -50,16 +51,24 @@ export const generateQueryOptions = ({
    * caller's spread so the caller can still override it.
    */
   structuralSharing?: string;
+  /** Expression emitted as `staleTime` unless `options` configures one. */
+  staleTime?: string;
 }) => {
   const structuralSharingOption = structuralSharing
     ? `structuralSharing: ${structuralSharing},`
     : '';
 
+  const staleTimeOption =
+    staleTime && !(isObject(options) && Object.hasOwn(options, 'staleTime'))
+      ? `staleTime: ${staleTime},`
+      : '';
+  const defaultOptions = `${structuralSharingOption}${staleTimeOption}`;
+
   if (options === false) {
-    return structuralSharingOption;
+    return defaultOptions;
   }
 
-  const queryConfig = `${structuralSharingOption ? ` ${structuralSharingOption}` : ''}${
+  const queryConfig = `${defaultOptions ? ` ${defaultOptions}` : ''}${
     isObject(options)
       ? ` ${stringify(
           omitBy(options, (_, key) => !isConfiguredOptionEmitted(key, type)),
@@ -68,7 +77,7 @@ export const generateQueryOptions = ({
   }`;
 
   if (params.length === 0 || isSuspenseQuery(type)) {
-    if (options || structuralSharingOption) {
+    if (options || defaultOptions) {
       return `${queryConfig} ...queryOptions`;
     }
 

@@ -17,6 +17,7 @@ import {
   getRoute,
   GetterPropType,
   hasStreamingSuccessResponse,
+  STREAMED_QUERY_HELPER_NAME,
   isObject,
   isString,
   createMutationInvalidatesFileFiller,
@@ -37,6 +38,7 @@ import {
   supportsOperationManifestTypes,
   getUnknownMutationInvalidatesWarnings,
 } from '@orval/core';
+import { isEventStreamResponse } from '@orval/fetch';
 
 import {
   generateClientFooter,
@@ -140,6 +142,7 @@ export async function getApiBuilder({
   // operations; an `operationName` override could otherwise return one.
   const reservedOperationNames = new Set<string>([
     DATE_STRUCTURAL_SHARING_HELPER_NAME,
+    STREAMED_QUERY_HELPER_NAME,
   ]);
   const reservedTypeNames = new Set<string>();
   // Angular in `tags`/`tags-split` mode renders one service class per tag, so
@@ -241,8 +244,21 @@ export async function getApiBuilder({
       props,
       context,
       contentType: override.contentType,
+      isStreamedQuery: queryModule.isStreamedQueryOperation(
+        verbOption,
+        context,
+        output.client,
+      ),
+      allowsSuspense: queryModule.allowsStreamedSuspense(
+        verbOption,
+        context,
+        output.client,
+      ),
     });
     // With a `queryKey` mutator, key functions are only emitted when exported.
+    // An SSE stream may never end. Its refetch would keep the mutation that
+    // invalidates it pending, so it is not offered as a target.
+    const isEventStream = isEventStreamResponse(response, context, override);
     const hasKeyFns =
       !override.query.queryKey || !!override.query.shouldExportKeys;
     const kind: MutationInvalidatesOperationKind = isMutation
@@ -250,7 +266,9 @@ export async function getApiBuilder({
       : isQuery
         ? {
             plainKey:
-              hasKeyFns && (effectiveUseQuery || effectiveUseSuspenseQuery),
+              hasKeyFns &&
+              !isEventStream &&
+              (effectiveUseQuery || effectiveUseSuspenseQuery),
             infiniteKey:
               hasKeyFns &&
               (effectiveUseInfinite || effectiveUseSuspenseInfiniteQuery),
@@ -312,18 +330,24 @@ export async function getApiBuilder({
     }),
     output,
   });
-  // A streaming operation emits no hook and so no query key function, so a
-  // local target naming it would call a function that does not exist. A target
-  // with a `file` points at another output's key and is kept.
+  // Only an ndjson operation with a streamed query can be a local target. The
+  // other streaming operations have no query key function, or are SSE streams
+  // (see `kindOf`), and none has an infinite key. A target with a `file` points
+  // at another output's key and is kept.
   const streamingTargetNames = new Set(
     allVerbOptions
       .filter(({ response, override }) =>
         hasStreamingSuccessResponse(response, override.contentType),
       )
-      .flatMap(({ operationName }) => [
-        operationName,
-        `${operationName}Infinite`,
-      ]),
+      .flatMap((verbOption) => {
+        const { operationName } = verbOption;
+        const kind = kindOf(verbOption);
+        const hasQueryKey = typeof kind === 'object' && kind.plainKey;
+        return [
+          ...(hasQueryKey ? [] : [operationName]),
+          `${operationName}Infinite`,
+        ];
+      }),
   );
   const warnedStreamingTargets = new Set<string>();
   const strippedRules = new WeakMap<
@@ -346,7 +370,7 @@ export async function getApiBuilder({
           warnedStreamingTargets.add(query);
           logger.warn(
             `mutationInvalidates target '${query}' is a streaming operation, ` +
-              'which has no query hook or query key to invalidate. Skipping it.',
+              'which cannot be invalidated after a mutation. Skipping it.',
           );
         }
         return false;

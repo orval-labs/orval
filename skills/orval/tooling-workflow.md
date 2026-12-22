@@ -27,7 +27,7 @@ Additional `override.mcp` options: `server` (custom transport module `{ path, na
 
 ## NDJSON Streaming
 
-Type-safe newline-delimited JSON streaming (Fetch client only). Declare `application/x-ndjson` in your OpenAPI response:
+Type-safe newline-delimited JSON streaming (Fetch client, or a query client using it). Declare `application/x-ndjson` in your OpenAPI response:
 
 ```yaml
 paths:
@@ -41,33 +41,18 @@ paths:
                 $ref: '#/components/schemas/StreamEntry'
 ```
 
-Read the generated `TypedResponse<StreamEntry>` stream line-by-line:
+The returned `stream` is the raw `Response` and also an `AsyncIterable<StreamEntry>`:
 
 ```ts
-export const readStream = async <T extends object>(
-  response: Response & { json(): Promise<T> },
-  processLine: (value: T) => void,
-): Promise<void> => {
-  if (!response.body) return;
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
-      if (buffer.length > 0) processLine(JSON.parse(buffer) as T);
-      return;
-    }
-    buffer += decoder.decode(value, { stream: true });
-    const parts = buffer.split(/\r?\n/);
-    buffer = parts.pop() ?? '';
-    for (const part of parts.filter(Boolean)) {
-      processLine(JSON.parse(part) as T);
-    }
-  }
-};
+const response = await stream();
+for await (const entry of response.stream) {
+  console.log(entry); // typed as StreamEntry
+}
 ```
+
+An error status declared as another media type (e.g. JSON) returns `data` instead of `stream`; iterating any other error response throws `{ status, info }`. A custom mutator's result is not made iterable.
+
+With `httpClient: 'fetch'` and TanStack Query >= 5.86.0 (detected), `react-query`, `vue-query`, `svelte-query` and `solid-query` generate a hook for streaming `GET`s (NDJSON and SSE) via `experimental_streamedQuery`; `data` is the array of entries received so far. SSE suspense hooks need React Query >= 5.102.0. Older versions, `angular-query` and `swr` get no hook for streams. Opt out per operation with `useQuery: false`.
 
 ## Input Transformers
 

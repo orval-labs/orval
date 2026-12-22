@@ -66,6 +66,15 @@ import {
   getParseTimeContentTypes,
   getResponseContentTypes,
   getResponseDateDeserializer,
+  getNdJsonBareType,
+  getNdJsonEntryType,
+  getNdJsonErrorBlobCondition,
+  getNdJsonErrorDataCondition,
+  getNdJsonMode,
+  isNdJsonErrorTextEntry,
+  isNdJsonStreamEntry,
+  isSuccessResponseEntry,
+  splitNdJsonEntries,
   isContentTypeEventStream,
   isContentTypeJson,
   isContentTypeNdJson,
@@ -150,10 +159,20 @@ export const getSharedRuntimeImports = (
   const hasEnvelope = override.fetch.includeHttpResponseReturnType;
   const hasClientMutator = usesClientConfig(output, mutator);
   const effectiveMutator = hasClientMutator ? mutator : undefined;
-  const hasNdJsonStream = response.contentTypes.some(isContentTypeNdJson);
   const hasEventStream = isStreamingEventStream(
     { response, mutator: effectiveMutator, override },
     context,
+  );
+  const isIterableNdJson =
+    getNdJsonEntryType({ response, mutator: effectiveMutator }) !== undefined;
+  const ndJsonOptions = { response, mutator: effectiveMutator };
+  const hasPlainNdJson = splitNdJsonEntries([
+    ...response.types.success,
+    ...response.types.errors,
+  ]).some(
+    (entry) =>
+      isNdJsonStreamEntry(ndJsonOptions, entry) &&
+      !(isIterableNdJson && isSuccessResponseEntry(response, entry)),
   );
   const inferredMutator = mutator?.inferred && hasClientMutator;
 
@@ -178,8 +197,11 @@ export const getSharedRuntimeImports = (
       importPath: inferredMutator ? executePath : runtimePath,
     },
     ...(hasEnvelope ? [{ name: 'ResponseOf', importPath: runtimePath }] : []),
-    ...(hasEnvelope && hasNdJsonStream && !hasEventStream
+    ...(hasEnvelope && hasPlainNdJson && !hasEventStream
       ? [{ name: 'Stream', importPath: runtimePath }]
+      : []),
+    ...(hasEnvelope && isIterableNdJson
+      ? [{ name: 'NdJsonStream', importPath: runtimePath }]
       : []),
     ...(hasEnvelope && hasEventStream
       ? [{ name: 'EventStream', importPath: runtimePath }]
@@ -209,7 +231,7 @@ const getResponseValidation = (
     !getSchemaLibrary(context.output) ||
     (hasClientMutator && !passesZodSchemaToMutator(mutator, context)) ||
     isPrimitiveResponseType(responseType) ||
-    response.contentTypes.some(isContentTypeNdJson) ||
+    getNdJsonMode(response) === 'stream' ||
     // An SSE stream yields events, which are not validated against the schema,
     // and a mutator streaming them receives none.
     isStreamingEventStream(
@@ -304,11 +326,12 @@ const getResponseTypes = (
   outputTypeRef: string | undefined,
   errorSchemas: readonly ErrorResponseSchema[] = [],
   isEventStream = false,
+  mutator?: GeneratorVerbOptions['mutator'],
 ) => {
+  const ndJsonEntryType = getNdJsonEntryType({ response, mutator });
   const validatedError = new Map(
     errorSchemas.map(({ status, name }) => [String(status), name]),
   );
-  const isNdJson = response.contentTypes.some(isContentTypeNdJson);
   if (!override.fetch.includeHttpResponseReturnType) {
     const sseBareResultType = (() => {
       if (!isEventStream) return '';
@@ -342,13 +365,16 @@ const getResponseTypes = (
         outputTypeRef ??
         (isEventStream
           ? sseBareResultType
-          : isNdJson
-            ? 'Response'
+          : getNdJsonMode(response)
+            ? getNdJsonBareType({ response, mutator })
             : response.definition.success),
     };
   }
 
-  const allResponses = [...response.types.success, ...response.types.errors];
+  const allResponses = splitNdJsonEntries([
+    ...response.types.success,
+    ...response.types.errors,
+  ]);
   const entries = new Map<string, string[]>();
   for (const entry of allResponses) {
     const { key, value, contentType } = entry;
@@ -365,7 +391,9 @@ const getResponseTypes = (
       validatedError.get(key) === value && isContentTypeJson(contentType);
     const dataType =
       !isEventStream && isContentTypeNdJson(contentType)
-        ? `Stream<${value || 'unknown'}>`
+        ? isNdJsonStreamEntry({ response, mutator }, entry)
+          ? `${ndJsonEntryType && isSuccessResponseEntry(response, entry) ? 'NdJsonStream' : 'Stream'}<${value || 'unknown'}>`
+          : 'string'
         : isEventStream &&
             isSuccessEntry &&
             isContentTypeEventStream(contentType)
@@ -377,6 +405,13 @@ const getResponseTypes = (
               : value || 'unknown';
     const dataTypes = entries.get(key) ?? [];
     if (!dataTypes.includes(dataType)) dataTypes.push(dataType);
+    if (
+      !isEventStream &&
+      isNdJsonErrorTextEntry({ response, mutator }, entry) &&
+      !dataTypes.includes('string')
+    ) {
+      dataTypes.push('string');
+    }
     entries.set(key, dataTypes);
   }
   if (entries.size === 0) entries.set('default', ['unknown']);
@@ -428,7 +463,7 @@ const getResponseType = (
   successOnly = false,
 ): string | undefined => {
   if (isEventStream) return 'sse';
-  if (response.contentTypes.some(isContentTypeNdJson)) return 'stream';
+  if (getNdJsonMode(response) === 'stream') return 'stream';
   if (response.isBlob) return 'blob';
   if (response.definition.success === 'void') return 'void';
 
@@ -576,7 +611,8 @@ export const generateSharedRequestFunction = (
     { response, mutator: effectiveMutator, override },
     context,
   );
-  const isNdJson = response.contentTypes.some(isContentTypeNdJson);
+  const ndJsonMode = getNdJsonMode(response);
+  const isNdJson = ndJsonMode === 'stream';
   const hasStream = isNdJson || isEventStream;
   const accept = isEventStream
     ? (response.types.success.find(({ contentType }) =>
@@ -607,6 +643,7 @@ export const generateSharedRequestFunction = (
     validation?.outputTypeRef,
     validation?.errorSchemas,
     isEventStream,
+    effectiveMutator,
   );
   const successType = response.definition.success;
 
@@ -731,6 +768,13 @@ export const generateSharedRequestFunction = (
   const { includeHttpResponseReturnType, forceSuccessResponse } =
     override.fetch;
   const isFactoryMode = isFetchFactoryMode(context.output);
+  const ndJsonErrorDataCondition =
+    includeHttpResponseReturnType && !forceSuccessResponse && !isEventStream
+      ? getNdJsonErrorDataCondition({ response }, 'status')
+      : undefined;
+  const ndJsonErrorBlobCondition = ndJsonErrorDataCondition
+    ? getNdJsonErrorBlobCondition({ response }, 'res')
+    : undefined;
 
   const bodyArgument = requestSerializer
     ? `${requestSerializer.name}(${body.implementation})`
@@ -764,6 +808,13 @@ export const generateSharedRequestFunction = (
             : []),
           ...(noContentStatuses.length
             ? [`noContentStatuses: ${JSON.stringify(noContentStatuses)}`]
+            : []),
+          ...(ndJsonMode === 'mixed' ? ['streamsNdJson: true'] : []),
+          ...(ndJsonErrorDataCondition
+            ? [`isErrorData: (status) => ${ndJsonErrorDataCondition}`]
+            : []),
+          ...(ndJsonErrorBlobCondition
+            ? [`isBlobError: (res) => ${ndJsonErrorBlobCondition}`]
             : []),
           ...(noContentStatusCondition
             ? [`isNoContentStatus: ${noContentStatusCondition}`]

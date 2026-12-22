@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -268,6 +268,79 @@ describe('function-valued mutationInvalidates', () => {
       expect.stringContaining(
         "target 'streamThingsInfinite' is a streaming operation",
       ),
+    ]);
+  });
+
+  it('keeps an ndjson streamed query as a target, but not an SSE one', async () => {
+    await writeFile(
+      path.join(workspace, 'package.json'),
+      JSON.stringify({ dependencies: { '@tanstack/react-query': '5.90.0' } }),
+    );
+    const { things, warnings } = await generate(
+      [
+        {
+          onMutations: ['createThing'],
+          invalidates: [
+            'streamThings',
+            { query: 'streamThingsInfinite' },
+            'watchThings',
+          ],
+        },
+      ],
+      {
+        inputSpec: {
+          ...spec,
+          paths: {
+            ...spec.paths,
+            '/things/watch': {
+              get: {
+                operationId: 'watchThings',
+                tags: ['things'],
+                responses: {
+                  200: {
+                    description: 'events',
+                    content: {
+                      'text/event-stream': { schema: { type: 'object' } },
+                    },
+                  },
+                },
+              },
+            },
+            '/things/events': {
+              get: {
+                operationId: 'streamThings',
+                tags: ['things'],
+                responses: {
+                  200: {
+                    description: 'events',
+                    content: {
+                      'application/x-ndjson': { schema: { type: 'object' } },
+                    },
+                  },
+                  // An SSE error doesn't make the operation an SSE stream.
+                  500: {
+                    description: 'errors',
+                    content: {
+                      'text/event-stream': { schema: { type: 'object' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    );
+
+    expect(things).toContain('getStreamThingsQueryKey()');
+    expect(things).not.toContain('getStreamThingsInfiniteQueryKey');
+    expect(things).toContain('export function useWatchThings<');
+    expect(things.match(/getWatchThingsQueryKey\(/g)).toHaveLength(1);
+    expect(warnings).toStrictEqual([
+      expect.stringContaining(
+        "target 'streamThingsInfinite' is a streaming operation",
+      ),
+      expect.stringContaining("target 'watchThings' is a streaming operation"),
     ]);
   });
 

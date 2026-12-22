@@ -613,7 +613,7 @@ describe('generateSharedRequestFunction', () => {
     );
 
     expect(implementation).toContain(
-      'export type listPetsResponse = ResponseOf<{ 200: Stream<StreamEntry> }>;',
+      'export type listPetsResponse = ResponseOf<{ 200: NdJsonStream<StreamEntry> }>;',
     );
     expect(implementation).toContain("accept: 'application/x-ndjson'");
     expect(implementation).toContain("responseType: 'stream'");

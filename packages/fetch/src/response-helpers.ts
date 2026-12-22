@@ -20,13 +20,19 @@ import {
 /**
  * Whether a response media type is an ndjson stream, in any letter case.
  */
-export const isContentTypeNdJson = (contentType: string) => {
-  const lowerContentType = contentType.toLowerCase();
-  return (
-    lowerContentType === 'application/nd-json' ||
-    lowerContentType === 'application/x-ndjson'
-  );
-};
+export const isContentTypeNdJson = (contentType: string) =>
+  [
+    'application/x-ndjson',
+    'application/ndjson',
+    'application/nd-json',
+  ].includes(normalizeMediaType(contentType));
+
+/**
+ * Emitted regular expression matching the same `content-type` values as
+ * `isContentTypeNdJson`, so a parameter naming ndjson doesn't count.
+ */
+export const NDJSON_CONTENT_TYPE_REGEX =
+  '/^application[/](x-ndjson|nd-?json)\\s*(;|$)/i';
 
 /**
  * Whether a response media type is a Server-Sent Events stream, in any letter
@@ -247,19 +253,77 @@ const isBodylessNoContentEntry = ({
   (key === '204' || key === '205') && value === 'void';
 
 /**
- * Whether an operation's only success content type is `text/event-stream`.
+ * A referenced response is one entry whose alias covers all its media types.
+ * Splits off the ndjson ones, which are read and typed unlike the others.
+ */
+export const splitNdJsonEntries = (
+  entries: ResReqTypesValue[],
+): ResReqTypesValue[] =>
+  entries.flatMap((entry) => {
+    const { additionalRepresentations = [], ...primary } = entry;
+    const isNdJson = isContentTypeNdJson(entry.contentType);
+    const others = additionalRepresentations.filter(
+      ({ contentType }) => isContentTypeNdJson(contentType) !== isNdJson,
+    );
+    if (others.length === 0) return [entry];
+    const same = additionalRepresentations.filter(
+      (representation) => !others.includes(representation),
+    );
+    const [first, ...rest] = others;
+    return [
+      {
+        ...primary,
+        ...(same.length > 0 ? { additionalRepresentations: same } : {}),
+      },
+      {
+        ...primary,
+        ...first,
+        ...(rest.length > 0 ? { additionalRepresentations: rest } : {}),
+      },
+    ];
+  });
+
+type ResponseTypes = Pick<GeneratorVerbOptions['response'], 'types'> &
+  Partial<Pick<GeneratorVerbOptions['response'], 'originalSchema'>>;
+
+/**
+ * The responses describing a successful body: `default` is the success response
+ * when no `2xx` one is declared. A declared one without a schema is missing
+ * from `types.success`.
+ */
+const getSuccessEntries = ({
+  types: { success, errors },
+  originalSchema,
+}: ResponseTypes): ResReqTypesValue[] =>
+  splitNdJsonEntries(
+    success.length > 0 ||
+      Object.keys(originalSchema ?? {}).some((key) => key.startsWith('2'))
+      ? success
+      : errors.filter(({ key }) => key === 'default'),
+  );
+
+/** Whether an entry of the response type describes a successful body. */
+export const isSuccessResponseEntry = (
+  response: ResponseTypes,
+  { key }: Pick<ResReqTypesValue, 'key'>,
+): boolean => getSuccessEntries(response).some((entry) => entry.key === key);
+
+/**
+ * Whether every success content type of an operation satisfies `matches`.
  *
  * Inspects declared `originalSchema` success responses when available so that:
- * - bodyless 204/205 responses (no `content`) do not block SSE streaming, and
- * - schema-less non-SSE alternatives (e.g. `text/plain: {}`) prevent falsely
- *   treating a mixed-representation operation as SSE-only.
+ * - bodyless 204/205 responses (no `content`) do not block streaming, and
+ * - schema-less alternatives (e.g. `text/plain: {}`) prevent falsely treating
+ *   a mixed-representation operation as a stream.
  */
-export const isEventStreamResponse = (
+const everySuccessContentType = (
+  matches: (contentType: string) => boolean,
   response: GeneratorVerbOptions['response'],
   context?: ContextSpec,
   override?: GeneratorVerbOptions['override'],
+  successEntries = response.types.success,
 ): boolean => {
-  const successKeys = new Set(response.types.success.map(({ key }) => key));
+  const successKeys = new Set(successEntries.map(({ key }) => key));
   const originalEntries = Object.entries(response.originalSchema ?? {}).filter(
     ([key]) => /^2(?:[0-9]{2}|xx)$/i.test(key) || successKeys.has(key),
   );
@@ -303,14 +367,12 @@ export const isEventStreamResponse = (
     if (canInspectAll) {
       return (
         declaredSuccessContentTypes.length > 0 &&
-        declaredSuccessContentTypes.every((contentType) =>
-          isContentTypeEventStream(contentType),
-        )
+        declaredSuccessContentTypes.every((contentType) => matches(contentType))
       );
     }
   }
 
-  const successContentTypes = response.types.success
+  const successContentTypes = successEntries
     .filter((entry) => !isBodylessNoContentEntry(entry))
     .flatMap((entry) => [
       entry.contentType,
@@ -321,11 +383,23 @@ export const isEventStreamResponse = (
   return (
     successContentTypes.length > 0 &&
     successContentTypes.every(
-      (contentType) =>
-        Boolean(contentType) && isContentTypeEventStream(contentType),
+      (contentType) => Boolean(contentType) && matches(contentType),
     )
   );
 };
+
+/** Whether an operation's only success content type is `text/event-stream`. */
+export const isEventStreamResponse = (
+  response: GeneratorVerbOptions['response'],
+  context?: ContextSpec,
+  override?: GeneratorVerbOptions['override'],
+): boolean =>
+  everySuccessContentType(
+    isContentTypeEventStream,
+    response,
+    context,
+    override,
+  );
 
 /**
  * Whether an operation is generated as an SSE stream. A custom mutator takes
@@ -342,8 +416,179 @@ export const isStreamingEventStream = (
 ): boolean =>
   !mutator?.inferred && isEventStreamResponse(response, context, override);
 
+/**
+ * How an operation returns ndjson, decided by its success responses alone:
+ * `stream` when all of them with a body are ndjson, so the response is returned
+ * unread; `mixed` when only some are, so the response's own media type decides;
+ * `undefined` when none is. An ndjson error of an operation that is not a
+ * `stream` is read as text, since it is not one JSON document.
+ */
+export const getNdJsonMode = (
+  response: ResponseTypes,
+): 'stream' | 'mixed' | undefined => {
+  const withBody = getSuccessEntries(response).filter(
+    (entry) => !isBodylessNoContentEntry(entry),
+  );
+  if (!withBody.some(({ contentType }) => isContentTypeNdJson(contentType))) {
+    return undefined;
+  }
+  return withBody.every(({ contentType }) => isContentTypeNdJson(contentType))
+    ? 'stream'
+    : 'mixed';
+};
+
+/**
+ * Whether an ndjson entry of the response type is an unread `stream`, rather
+ * than the text of an error. A custom mutator's result is typed as a stream.
+ */
+export const isNdJsonStreamEntry = (
+  { response, mutator }: Pick<GeneratorVerbOptions, 'response' | 'mutator'>,
+  { key, contentType }: Pick<ResReqTypesValue, 'key' | 'contentType'>,
+): boolean =>
+  isContentTypeNdJson(contentType) &&
+  (!!mutator ||
+    getNdJsonMode(response) === 'stream' ||
+    isSuccessResponseEntry(response, { key }));
+
+/**
+ * Whether an ndjson entry also describes an error whose text is returned: a
+ * `default` response covers both when no `2xx` one is declared, and beside a
+ * JSON representation only a successful ndjson body is returned as a stream.
+ */
+export const isNdJsonErrorTextEntry = (
+  { response, mutator }: Pick<GeneratorVerbOptions, 'response' | 'mutator'>,
+  entry: Pick<ResReqTypesValue, 'key' | 'contentType'>,
+): boolean =>
+  !mutator &&
+  entry.key === 'default' &&
+  isContentTypeNdJson(entry.contentType) &&
+  getNdJsonMode(response) === 'mixed' &&
+  isSuccessResponseEntry(response, entry);
+
+/**
+ * The condition on a failed response's status under which an operation that
+ * returns an ndjson `stream` declares another media type for it, so its body is
+ * returned as `data`. Any other error keeps the unread stream.
+ */
+export const getNdJsonErrorDataCondition = (
+  { response }: Pick<GeneratorVerbOptions, 'response'>,
+  accessor: string,
+): string | undefined => {
+  if (getNdJsonMode(response) !== 'stream') return undefined;
+  const { success, errors } = response.types;
+  const declaredKeys = [...success, ...errors].map(({ key }) => key);
+  const keys = new Set(
+    splitNdJsonEntries(errors)
+      .filter(({ contentType }) => !isContentTypeNdJson(contentType))
+      .map(({ key }) => key),
+  );
+  if (keys.size === 0) return undefined;
+  return [...keys]
+    .map(
+      (key) =>
+        `(${getResponseStatusCondition({ key, declaredKeys, accessor })})`,
+    )
+    .join(' || ');
+};
+
+/**
+ * The condition under which an error matched by
+ * {@link getNdJsonErrorDataCondition} is declared binary, and so typed as a
+ * `Blob`. Only a status with other media types too inspects the header.
+ */
+export const getNdJsonErrorBlobCondition = (
+  { response }: Pick<GeneratorVerbOptions, 'response'>,
+  responseVarName: string,
+): string | undefined => {
+  const { success, errors } = response.types;
+  const declaredKeys = [...success, ...errors].map(({ key }) => key);
+  const byStatus = Map.groupBy(
+    errors
+      .flatMap((entry) => [
+        entry,
+        ...(entry.additionalRepresentations ?? []).map((representation) => ({
+          ...representation,
+          key: entry.key,
+        })),
+      ])
+      .filter(({ contentType }) => !isContentTypeNdJson(contentType)),
+    ({ key }) => key,
+  );
+  const conditions = [...byStatus].flatMap(([key, variants]) => {
+    const binaryTypes = variants
+      .filter((variant) => isBinaryResponseType(variant))
+      .map(({ contentType }) => normalizeMediaType(contentType));
+    if (binaryTypes.length === 0) return [];
+    const statusCondition = getResponseStatusCondition({
+      key,
+      declaredKeys,
+      accessor: `${responseVarName}.status`,
+    });
+    return binaryTypes.length === variants.length
+      ? `(${statusCondition})`
+      : `(${statusCondition} && ${JSON.stringify(binaryTypes)}.includes(${responseVarName}.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? ''))`;
+  });
+  return conditions.length > 0 ? conditions.join(' || ') : undefined;
+};
+
+/** The declared type of an operation returning its body without an envelope. */
+export const getNdJsonBareType = ({
+  response,
+  mutator,
+}: Pick<GeneratorVerbOptions, 'response' | 'mutator'>): string => {
+  const entryType = getNdJsonEntryType({ response, mutator });
+  const streamType = entryType
+    ? `Response & AsyncIterable<${entryType}>`
+    : 'Response';
+  if (getNdJsonMode(response) === 'stream') return streamType;
+  const bodyTypes = new Set(
+    getSuccessEntries(response)
+      .filter(({ contentType }) => !isContentTypeNdJson(contentType))
+      .map(({ value }) => value || 'unknown'),
+  );
+  return [...bodyTypes, `(${streamType})`].join(' | ');
+};
+
+/**
+ * The type of one line of an operation's ndjson success stream, or `undefined`
+ * when the generated client returns no iterable one. A custom mutator issues
+ * the request itself, so what it resolves to is not made iterable.
+ */
+export const getNdJsonEntryType = ({
+  response,
+  mutator,
+}: Pick<GeneratorVerbOptions, 'response' | 'mutator'>): string | undefined => {
+  if (mutator) return undefined;
+  const entryTypes = new Set(
+    getSuccessEntries(response)
+      .filter(({ contentType }) => isContentTypeNdJson(contentType))
+      .map(({ value }) => value || 'unknown'),
+  );
+  return entryTypes.size > 0 ? [...entryTypes].join(' | ') : undefined;
+};
+
+/**
+ * Whether the generated request function resolves to an `AsyncIterable` for
+ * every success response with a body, so a client built on fetch can consume
+ * the operation as a stream.
+ */
+export const isIterableStream = (
+  verbOptions: Pick<GeneratorVerbOptions, 'response' | 'mutator' | 'override'>,
+  context?: ContextSpec,
+): boolean =>
+  isStreamingEventStream(verbOptions, context) ||
+  (getNdJsonEntryType(verbOptions) !== undefined &&
+    everySuccessContentType(
+      isContentTypeNdJson,
+      verbOptions.response,
+      context,
+      verbOptions.override,
+      getSuccessEntries(verbOptions.response),
+    ));
+
 export const isContentTypeJson = (contentType: string) =>
-  contentType.toLowerCase().includes('json');
+  contentType.toLowerCase().includes('json') &&
+  !isContentTypeNdJson(contentType);
 
 export const getNoContentSuccessStatuses = (
   response: GeneratorVerbOptions['response'],
@@ -703,8 +948,7 @@ export const getResponseDateDeserializer = (
   // the body is a stream of values. An SSE stream converts each event instead
   // of the whole body.
   const isEventStream = isEventStreamResponse(response, context, override);
-  const isNdJson =
-    !isEventStream && response.contentTypes.some(isContentTypeNdJson);
+  const isNdJson = !isEventStream && getNdJsonMode(response) !== undefined;
   // An inferred mutator's return type is unknown to orval — it may not even be
   // a promise — so its response cannot be converted. Skipping the deserializer
   // entirely (rather than generating it and simply never wiring it up) keeps

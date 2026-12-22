@@ -13,6 +13,7 @@ import {
   OutputHttpClient,
   type QueryOptions,
   rewriteImportsForResponseValidation,
+  STREAMED_QUERY_HELPER_NAME,
   stripComments,
 } from '@orval/core';
 import {
@@ -32,6 +33,10 @@ import {
   getVueQueryDependencies,
 } from './dependencies';
 export { resolveQueryHookKinds } from './query-generator';
+export {
+  allowsStreamedSuspense,
+  isStreamedQueryOperation,
+} from './streamed-query';
 import { createFrameworkAdapter } from './frameworks';
 import {
   SOLID_MAYBE_ACCESSOR,
@@ -42,6 +47,7 @@ import {
   DATE_STRUCTURAL_SHARING_HELPER_NAME,
   generateQueryHook,
 } from './query-generator';
+import { STREAMED_QUERY_HELPER } from './streamed-query';
 import { normalizeQueryOptions } from './utils';
 
 export {
@@ -90,6 +96,7 @@ export const generateQueryHeader: ClientHeaderBuilder = (params) => {
   const needsDateStructuralSharing = code.includes(
     `structuralSharing: ${DATE_STRUCTURAL_SHARING_HELPER_NAME},`,
   );
+  const needsStreamedQuery = code.includes(`${STREAMED_QUERY_HELPER_NAME}(`);
   // An operation-level `requestOptions` override can reference the helper
   // even when the global default is `false` (#4388).
   const needsSecondParameter =
@@ -116,7 +123,7 @@ ${needsWithQueryKey ? `${WITH_QUERY_KEY_HELPER}\n\n` : ''}${
     needsSolidAccessor ? `${SOLID_ACCESSOR_HELPER}\n\n` : ''
   }${
     needsDateStructuralSharing ? `${DATE_STRUCTURAL_SHARING_HELPER}\n\n` : ''
-  }`;
+  }${needsStreamedQuery ? `${STREAMED_QUERY_HELPER}\n\n` : ''}`;
 
   return typeof innerHeader === 'string'
     ? ownImplementation

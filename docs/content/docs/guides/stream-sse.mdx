@@ -100,7 +100,7 @@ const { stream } = await getGameState('g1', {
 - Neither is called once the stream has ended for good: after an abort, or when the stream can't reconnect (for example a `POST` without `reconnect: true`).
 - An error thrown from `onOpen` or `onDisconnect` ends the stream with that error.
 
-The query clients (React Query, Vue Query, Svelte Query, Solid Query, Angular Query and SWR) don't wrap streaming operations in a query hook. Call the plain function from an effect instead.
+With `httpClient: 'fetch'` and TanStack Query 5.86.0 or later, the React Query, Vue Query, Svelte Query and Solid Query clients generate a [streamed query hook](/docs/guides/stream-ndjson#tanstack-query) for `GET` streams. Its `data` holds every event received so far, so for a long-lived stream, or with an older version, Angular Query or SWR, call the plain function from an effect instead.
 
 ## Dates and `formatType`
 

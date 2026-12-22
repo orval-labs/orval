@@ -1,0 +1,269 @@
+openapi: 3.1.0
+info:
+  version: 1.0.0
+  title: Streamed query
+paths:
+  /logs/{serviceId}:
+    get:
+      operationId: listLogs
+      tags: [logs]
+      summary: Finite ndjson stream with path and query parameters
+      parameters:
+        - name: serviceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: level
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One log entry per line.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+        '404':
+          description: Unknown service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /archive:
+    get:
+      operationId: getArchive
+      tags: [logs]
+      summary: Errors declared as text, binary, and binary or JSON
+      responses:
+        '200':
+          description: One log entry per line.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+        '400':
+          description: A text message.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '404':
+          description: A binary report.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '500':
+          description: A binary report or one problem.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /events:
+    get:
+      operationId: watchEvents
+      tags: [events]
+      summary: Server-sent events
+      responses:
+        '200':
+          description: One event per message.
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/StreamedQueryData'
+        '204':
+          description: Nothing to watch.
+  /export:
+    post:
+      operationId: exportLogs
+      tags: [logs]
+      summary: A non-GET stream gets no hook
+      responses:
+        '200':
+          description: One log entry per line.
+          content:
+            application/ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+  /services:
+    get:
+      operationId: listServices
+      tags: [logs]
+      summary: A regular query next to the streamed ones
+      responses:
+        '200':
+          description: Service names.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  /report:
+    get:
+      operationId: getReport
+      tags: [logs]
+      summary: Only the error is ndjson, so the success is a regular query
+      responses:
+        '200':
+          description: The report.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+        '500':
+          description: One problem per line.
+          content:
+            application/ndjson:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /default/{context}:
+    get:
+      operationId: getDefault
+      tags: [logs]
+      summary: The default response is the success when no 2xx is declared
+      parameters:
+        - $ref: '#/components/parameters/Context'
+      responses:
+        default:
+          description: One entry per line.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+  /contexts/{context}:
+    get:
+      operationId: listContext
+      tags: [logs]
+      summary: The path parameter is named like a query function's argument
+      parameters:
+        - $ref: '#/components/parameters/Context'
+      responses:
+        '200':
+          description: One entry per line.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+        '500':
+          description: One problem per event.
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /mixed:
+    get:
+      operationId: getMixed
+      tags: [logs]
+      summary: The media type of the response decides how it is read
+      responses:
+        '200':
+          description: One entry or one entry per line.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+  /mixed-same:
+    get:
+      operationId: getMixedSame
+      tags: [logs]
+      summary: Both representations share a schema
+      responses:
+        '200':
+          description: One entry or one entry per line.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/LogEntry'
+  /mixed-ref:
+    get:
+      operationId: getMixedRef
+      tags: [logs]
+      summary: A referenced response with ndjson first
+      responses:
+        '200':
+          $ref: '#/components/responses/NdJsonOrJson'
+  /mixed-ref-json:
+    get:
+      operationId: getMixedRefJson
+      tags: [logs]
+      summary: A referenced response with JSON first
+      responses:
+        '200':
+          $ref: '#/components/responses/JsonOrNdJson'
+  /mixed-default:
+    get:
+      operationId: getMixedDefault
+      tags: [logs]
+      summary: A default response with both, which is also the error
+      responses:
+        '404':
+          description: Nothing there.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          $ref: '#/components/responses/NdJsonOrJson'
+components:
+  responses:
+    NdJsonOrJson:
+      description: One entry per line, or one problem.
+      content:
+        application/x-ndjson:
+          schema:
+            $ref: '#/components/schemas/LogEntry'
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    JsonOrNdJson:
+      description: One problem, or one entry per line.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+        application/x-ndjson:
+          schema:
+            $ref: '#/components/schemas/LogEntry'
+  parameters:
+    Context:
+      name: context
+      in: path
+      required: true
+      schema:
+        type: string
+  schemas:
+    StreamedQueryData:
+      type: object
+      description: Named like a generated helper type.
+      required: [message]
+      properties:
+        message:
+          type: string
+    LogEntry:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        level:
+          type: string
+    Problem:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string

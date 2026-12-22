@@ -304,8 +304,10 @@ const loadRuntimeClient = (
     setTimeout?: typeof globalThis.setTimeout;
     clearTimeout?: typeof globalThis.clearTimeout;
   },
+  globals: Record<string, unknown> = {},
 ): Record<string, unknown> => {
   const sandbox = {
+    ...globals,
     fetch: fetchMock,
     ...(timers?.setTimeout ? { setTimeout: timers.setTimeout } : {}),
     ...(timers?.clearTimeout ? { clearTimeout: timers.clearTimeout } : {}),
@@ -4703,3 +4705,187 @@ describe('SSE connection callbacks: onOpen and onDisconnect (#4772)', () => {
     });
   });
 });
+
+describe.each(['inline', 'shared'] as const)(
+  'ndjson error responses (%s)',
+  (style) => {
+    type Client = {
+      getGameState: (id: string) => Promise<{
+        status: number;
+        data?: unknown;
+        stream: AsyncIterable<unknown>;
+      }>;
+    };
+    const ndjson = (overrides: Partial<ResReqTypesValue> = {}) =>
+      sseSuccessType({ contentType: 'application/ndjson', ...overrides });
+    const makeNdJsonVerbOptions = (
+      success: ResReqTypesValue[],
+      errors: ResReqTypesValue[],
+    ) =>
+      makeVerbOptions({
+        response: {
+          definition: { success: 'GameState', errors: 'ErrorResponse' },
+          contentTypes: [...success, ...errors].map((r) => r.contentType),
+          imports: [{ name: 'GameState' }, { name: 'ErrorResponse' }],
+          types: { success, errors },
+        },
+      });
+    const respond = (body: string, status: number, contentType: string) =>
+      vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+        new Response(body, {
+          status,
+          headers: { 'content-type': contentType },
+        }),
+      );
+    const request = (
+      verbOptions: GeneratorVerbOptions,
+      ...response: Parameters<typeof respond>
+    ) =>
+      (
+        loadRuntimeClient(style, verbOptions, respond(...response)) as Client
+      ).getGameState('g1');
+
+    const withJsonError = makeNdJsonVerbOptions([ndjson()], [jsonErrorType()]);
+
+    it('decodes a declared JSON error into data', async () => {
+      const result = await request(
+        withJsonError,
+        '{"message":"no"}',
+        400,
+        'application/json',
+      );
+
+      expect(result).toMatchObject({ status: 400, data: { message: 'no' } });
+      expect(result).not.toHaveProperty('stream');
+    });
+
+    it('returns the text of a declared error that is not valid JSON', async () => {
+      await expect(
+        request(withJsonError, '<html>', 400, 'application/json'),
+      ).resolves.toMatchObject({ status: 400, data: '<html>' });
+    });
+
+    it('keeps the stream of a success and of an undeclared error', async () => {
+      const success = await request(
+        withJsonError,
+        '{"turn":1}\n',
+        200,
+        'application/ndjson',
+      );
+      const undeclared = await request(
+        withJsonError,
+        '{"message":"down"}',
+        503,
+        'application/json',
+      );
+
+      expect(success).not.toHaveProperty('data');
+      const entries: unknown[] = [];
+      for await (const entry of success.stream) entries.push(entry);
+      expect(entries).toEqual([{ turn: 1 }]);
+      expect(undeclared).not.toHaveProperty('data');
+      await expect(
+        undeclared.stream[Symbol.asyncIterator]().next(),
+      ).rejects.toMatchObject({ status: 503, info: { message: 'down' } });
+    });
+
+    it.each([
+      ['text/plain', ''],
+      ['application/json', {}],
+    ])('returns an empty %s error as %o', async (contentType, data) => {
+      const verbOptions = makeNdJsonVerbOptions(
+        [ndjson()],
+        [jsonErrorType({ contentType, value: 'string', imports: [] })],
+      );
+
+      const result = await request(verbOptions, '', 400, contentType);
+      expect(result.data).toEqual(data);
+    });
+
+    it('rejects when the reviver throws, but keeps invalid JSON as text', async () => {
+      const verbOptions: GeneratorVerbOptions = {
+        ...withJsonError,
+        fetchReviver: {
+          name: 'reviver',
+          path: './reviver',
+          default: false,
+          hasErrorType: false,
+          errorTypeName: '',
+          hasSecondArg: true,
+          hasThirdArg: false,
+          isHook: false,
+        },
+      };
+      const call = (body: string) =>
+        (
+          loadRuntimeClient(
+            style,
+            verbOptions,
+            respond(body, 400, 'application/json'),
+            undefined,
+            {
+              reviver: () => {
+                throw new SyntaxError('from the reviver');
+              },
+            },
+          ) as Client
+        ).getGameState('g1');
+
+      await expect(call('{"message":"no"}')).rejects.toThrow(
+        'from the reviver',
+      );
+      await expect(call('<html>')).resolves.toMatchObject({ data: '<html>' });
+    });
+
+    it('returns a declared binary error as a Blob', async () => {
+      const binary = (key: string) =>
+        jsonErrorType({
+          key,
+          value: 'Blob',
+          contentType: 'application/octet-stream',
+          imports: [],
+        });
+      const verbOptions = makeNdJsonVerbOptions(
+        [ndjson()],
+        [binary('400'), binary('500'), jsonErrorType({ key: '500' })],
+      );
+
+      for (const status of [400, 500]) {
+        const { data } = await request(
+          verbOptions,
+          'bytes',
+          status,
+          'application/octet-stream',
+        );
+        expect(data).toBeInstanceOf(Blob);
+        await expect((data as Blob).text()).resolves.toBe('bytes');
+      }
+      await expect(
+        request(verbOptions, '{"message":"no"}', 500, 'application/json'),
+      ).resolves.toMatchObject({ data: { message: 'no' } });
+    });
+
+    it('types and returns the text of an ndjson error of a mixed default', async () => {
+      const verbOptions = makeNdJsonVerbOptions(
+        [],
+        [ndjson({ key: 'default' }), jsonErrorType({ key: 'default' })],
+      );
+      const context = makeContext(style);
+      const source =
+        style === 'inline'
+          ? assembleInlineModule(verbOptions, context)
+          : generateSharedClient(verbOptions, makeOptions(context, verbOptions))
+              .implementation;
+
+      expect(source).toContain(
+        style === 'inline'
+          ? 'stream: TypedResponse<GameState> & AsyncIterable<GameState>'
+          : 'default: NdJsonStream<GameState> | string | ErrorResponse',
+      );
+      if (style === 'inline') expect(source).toContain('data: string');
+      await expect(
+        request(verbOptions, '{"a":1}\n{"a":2}\n', 500, 'application/ndjson'),
+      ).resolves.toMatchObject({ status: 500, data: '{"a":1}\n{"a":2}\n' });
+    });
+  },
+);
