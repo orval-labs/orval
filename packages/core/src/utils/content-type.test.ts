@@ -129,6 +129,10 @@ describe('parameterised media types', () => {
     expect(isTextContentType('application/atom+xml; charset=utf-8')).toBe(true);
     expect(isTextContentType('application/json; note=xml')).toBe(false);
     expect(isTextContentType('application/xmlfoo')).toBe(false);
+    expect(isTextContentType('application/xml-dtd')).toBe(true);
+    expect(
+      isTextContentType('application/xml-external-parsed-entity'),
+    ).toBe(true);
   });
 });
 
@@ -166,6 +170,15 @@ describe('findMediaType', () => {
         'multipart/form-data',
       ),
     ).toBe(json);
+  });
+
+  it('does not let a parameterised key shadow a full-key match', () => {
+    expect(
+      findMediaType(
+        { 'application/json; v=1': json, 'APPLICATION/JSON': upperJson },
+        'application/json',
+      ),
+    ).toBe(upperJson);
   });
 
   it('returns undefined for a missing media type or content', () => {

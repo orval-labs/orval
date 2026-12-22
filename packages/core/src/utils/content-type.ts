@@ -50,6 +50,10 @@ export function isTextContentType(contentType: string): boolean {
   return (
     baseType.startsWith('text/') ||
     subtype === 'xml' ||
+    // The other registered XML subtypes, which the old substring check
+    // also classified as text.
+    subtype === 'xml-dtd' ||
+    subtype === 'xml-external-parsed-entity' ||
     subtype.endsWith('+xml')
   );
 }
@@ -150,8 +154,9 @@ export function isFormUrlEncodedContentType(contentType: string): boolean {
 /**
  * Looks up `mediaType` in a `content` map. Media type names are
  * case-insensitive (RFC 9110 §8.3.1) and may carry parameters, so a key
- * declared as `application/json; charset=utf-8` matches `application/json`;
- * the exact spelling wins when both are declared.
+ * declared as `application/json; charset=utf-8` matches `application/json`.
+ * The exact spelling wins when both are declared, then a case-insensitive
+ * full-key match, so a parameterised key cannot shadow it.
  */
 export function findMediaType<T>(
   content: Record<string, T> | undefined,
@@ -160,9 +165,14 @@ export function findMediaType<T>(
   if (!content) return undefined;
   if (Object.hasOwn(content, mediaType)) return content[mediaType];
 
+  const entries = Object.entries(content);
+  const lowerMediaType = mediaType.toLowerCase();
   const baseType = baseMediaType(mediaType);
-  return Object.entries(content).find(
-    ([contentType]) => baseMediaType(contentType) === baseType,
+  return (
+    entries.find(
+      ([contentType]) => contentType.toLowerCase() === lowerMediaType,
+    ) ??
+    entries.find(([contentType]) => baseMediaType(contentType) === baseType)
   )?.[1];
 }
 
