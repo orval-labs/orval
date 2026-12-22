@@ -10885,6 +10885,16 @@ describe('generateZodWithMultiTypeArray', () => {
       'zod.union([zod.date(),zod.int()]).default(idDefault)',
       'export const idDefault = new Date("2020-01-01");',
     ],
+    [
+      {
+        type: ['string', 'null'],
+        format: 'date',
+        enum: ['2020-01-01'],
+        default: '2020-01-01',
+      },
+      "zod.enum(['2020-01-01']).nullish().default(idDefault)",
+      'export const idDefault = `2020-01-01`;',
+    ],
   ])('applies the default to the whole union: %j', (schema, zod, consts) => {
     const context = createTestContextSpec({
       output: { override: { useDates: true } },

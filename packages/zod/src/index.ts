@@ -2084,7 +2084,9 @@ export const generateZodValidationSchemaDefinition = (
     defaultVarName = `${name}Default${constsCounterValue}`;
     let defaultValue: string | undefined;
 
+    // An enum is validated as its literal values, so its default stays a string.
     const isDateType =
+      !schema.enum &&
       (schema.type === 'string' ||
         (typeList.includes('string') && isString(schema.default))) &&
       isDateFormatType(schema.format, context.output.override);
