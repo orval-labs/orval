@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import {
   buildAcceptJsonCondition,
+  buildAcceptTextCondition,
   buildServiceClassOpen,
   createRouteRegistry,
   generateAngularTitle,
@@ -556,6 +557,54 @@ describe('buildAcceptJsonCondition', () => {
     expect(buildAcceptJsonCondition(contentTypes)).toBe(
       "accept.toLowerCase().includes('json')",
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildAcceptTextCondition
+// ---------------------------------------------------------------------------
+
+describe('buildAcceptTextCondition', () => {
+  // Specs whose declared types the substring check already routes the same
+  // way `isTextContentType` types them must keep byte-identical output.
+  it.each([
+    [['application/json', 'text/plain']],
+    [['application/atom+xml', 'text/plain']],
+    [['application/xml; charset=utf-8', 'application/octet-stream']],
+  ])('keeps the original check for %j', (contentTypes) => {
+    expect(buildAcceptTextCondition(contentTypes)).toBe(
+      "accept.startsWith('text/') || accept.includes('xml')",
+    );
+  });
+
+  // A declared type the substring check would misroute to the text branch
+  // (its overload is typed Blob) gets the precise predicate instead.
+  // Slash-free `xml` is text per isTextContentType; the precise check
+  // must keep accepting it (and reject multi-slash `foo/bar/xml`).
+  it.each([
+    [['text/plain', 'application/xmlfoo']],
+    [['application/json; note=xml', 'text/plain']],
+    [['xml', 'application/xmlfoo']],
+  ])('emits the precise check for %j', (contentTypes) => {
+    expect(buildAcceptTextCondition(contentTypes)).toBe(
+      "accept.split(';')[0].trim().startsWith('text/') || " +
+        '/^(?:[^/]*\\/)?(xml|xml-dtd|xml-external-parsed-entity)$/' +
+        ".test(accept.split(';')[0].trim()) || " +
+        "accept.split(';')[0].trim().endsWith('+xml')",
+    );
+  });
+
+  // Execute the emitted predicate, not just its spelling: slash-free `xml`
+  // routes to text, multi-slash `foo/bar/xml` does not.
+  it('routes slash-free xml to text and rejects foo/bar/xml', () => {
+    const condition = buildAcceptTextCondition(['xml', 'application/xmlfoo']);
+    const routesToText = (accept: string): boolean =>
+      // oxlint-disable-next-line typescript/no-implied-eval, eslint/no-new-func, typescript/no-unsafe-call
+      new Function('accept', `return ${condition}`)(accept) as boolean;
+    expect(routesToText('xml')).toBe(true);
+    expect(routesToText('foo/bar/xml')).toBe(false);
+    expect(routesToText('application/xml')).toBe(true);
+    expect(routesToText('application/xmlfoo')).toBe(false);
   });
 });
 

@@ -15,14 +15,22 @@ const binaryApplicationTypes = new Set([
 ]);
 
 /**
+ * The base media type: parameters (`; charset=utf-8`) stripped and the name
+ * lower-cased, since media type names are case-insensitive (RFC 9110 §8.3.1).
+ * Specs do declare parameterised keys such as
+ * `multipart/form-data; charset=utf-8`, so every comparison below goes
+ * through here instead of matching the declared string as-is.
+ */
+const baseMediaType = (contentType: string): string =>
+  contentType.split(';')[0].trim().toLowerCase();
+
+/**
  * Determine if a content type is binary.
  * Only known binary types return true. Unknown types default to false (non-binary)
  * so that schema type information is preserved rather than being overridden with Blob.
  */
 export function isBinaryContentType(contentType: string): boolean {
-  // Strip parameters (e.g., "; charset=utf-8") to get the base MIME type.
-  // Media type names are case-insensitive (RFC 9110 §8.3.1).
-  const baseType = contentType.split(';')[0].trim().toLowerCase();
+  const baseType = baseMediaType(contentType);
 
   if (baseType.startsWith('image/')) return true;
   if (baseType.startsWith('audio/')) return true;
@@ -37,9 +45,16 @@ export function isBinaryContentType(contentType: string): boolean {
  * names are case-insensitive (RFC 9110 §8.3.1), so `TEXT/PLAIN` counts.
  */
 export function isTextContentType(contentType: string): boolean {
-  const lowerContentType = contentType.toLowerCase();
+  const baseType = baseMediaType(contentType);
+  const subtype = baseType.slice(baseType.indexOf('/') + 1);
+  // xml-dtd and xml-external-parsed-entity are the other registered XML
+  // subtypes, which the old substring check also classified as text.
   return (
-    lowerContentType.startsWith('text/') || lowerContentType.includes('xml')
+    baseType.startsWith('text/') ||
+    subtype === 'xml' ||
+    subtype === 'xml-dtd' ||
+    subtype === 'xml-external-parsed-entity' ||
+    subtype.endsWith('+xml')
   );
 }
 
@@ -48,7 +63,7 @@ export function isTextContentType(contentType: string): boolean {
  * Server-Sent Events or newline-delimited JSON.
  */
 export function isStreamingContentType(contentType: string): boolean {
-  const baseType = contentType.split(';')[0].trim().toLowerCase();
+  const baseType = baseMediaType(contentType);
   return (
     baseType === 'text/event-stream' ||
     baseType === 'application/x-ndjson' ||
@@ -115,14 +130,17 @@ export function hasStreamingSuccessResponse(
 export function isOctetStreamContentType(
   contentType: string | undefined,
 ): boolean {
-  return contentType?.toLowerCase() === 'application/octet-stream';
+  return (
+    contentType !== undefined &&
+    baseMediaType(contentType) === 'application/octet-stream'
+  );
 }
 
 /**
  * Whether a content type is `multipart/form-data`, in any letter case.
  */
 export function isFormDataContentType(contentType: string): boolean {
-  return contentType.toLowerCase() === 'multipart/form-data';
+  return baseMediaType(contentType) === 'multipart/form-data';
 }
 
 /**
@@ -130,13 +148,15 @@ export function isFormDataContentType(contentType: string): boolean {
  * letter case.
  */
 export function isFormUrlEncodedContentType(contentType: string): boolean {
-  return contentType.toLowerCase() === 'application/x-www-form-urlencoded';
+  return baseMediaType(contentType) === 'application/x-www-form-urlencoded';
 }
 
 /**
  * Looks up `mediaType` in a `content` map. Media type names are
- * case-insensitive (RFC 9110 §8.3.1), so a key in another case matches; the
- * exact spelling wins when both are declared.
+ * case-insensitive (RFC 9110 §8.3.1) and may carry parameters, so a key
+ * declared as `application/json; charset=utf-8` matches `application/json`.
+ * The exact spelling wins when both are declared, then a case-insensitive
+ * full-key match, so a parameterised key cannot shadow it.
  */
 export function findMediaType<T>(
   content: Record<string, T> | undefined,
@@ -145,9 +165,14 @@ export function findMediaType<T>(
   if (!content) return undefined;
   if (Object.hasOwn(content, mediaType)) return content[mediaType];
 
+  const entries = Object.entries(content);
   const lowerMediaType = mediaType.toLowerCase();
-  return Object.entries(content).find(
-    ([contentType]) => contentType.toLowerCase() === lowerMediaType,
+  const baseType = baseMediaType(mediaType);
+  return (
+    entries.find(
+      ([contentType]) => contentType.toLowerCase() === lowerMediaType,
+    ) ??
+    entries.find(([contentType]) => baseMediaType(contentType) === baseType)
   )?.[1];
 }
 
@@ -202,7 +227,8 @@ export interface ContentTypeFilter {
 
 /**
  * Filters items by content type based on include/exclude rules. Media types
- * match case-insensitively (RFC 9110 §8.3.1).
+ * match case-insensitively (RFC 9110 §8.3.1) and ignoring parameters, so an
+ * `application/json` rule also covers `application/json; charset=utf-8`.
  *
  * @param items - Array of items with contentType property
  * @param filter - Optional filter configuration
@@ -230,11 +256,11 @@ export function filterByContentType<T extends { contentType: string }>(
     return items;
   }
 
-  const include = filter.include?.map((type) => type.toLowerCase());
-  const exclude = filter.exclude?.map((type) => type.toLowerCase());
+  const include = filter.include?.map(baseMediaType);
+  const exclude = filter.exclude?.map(baseMediaType);
 
   return items.filter((item) => {
-    const contentType = item.contentType.toLowerCase();
+    const contentType = baseMediaType(item.contentType);
     const shouldInclude = !include || include.includes(contentType);
 
     const shouldExclude = exclude?.includes(contentType) ?? false;

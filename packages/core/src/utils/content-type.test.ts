@@ -6,7 +6,11 @@ import {
   getFormDataFieldFileType,
   hasStreamingSuccessResponse,
   isBinaryContentType,
+  isFormDataContentType,
+  isFormUrlEncodedContentType,
+  isOctetStreamContentType,
   isStreamingContentType,
+  isTextContentType,
 } from './content-type';
 
 describe('isBinaryContentType', () => {
@@ -100,6 +104,38 @@ describe('hasStreamingSuccessResponse', () => {
   });
 });
 
+describe('parameterised media types', () => {
+  // Specs declare keys such as `multipart/form-data; charset=utf-8`; the
+  // parameters must not stop the body being recognised as form data.
+  it('recognises form bodies declared with parameters', () => {
+    expect(isFormDataContentType('multipart/form-data; charset=utf-8')).toBe(
+      true,
+    );
+    expect(
+      isFormUrlEncodedContentType(
+        'application/x-www-form-urlencoded; charset=UTF-8',
+      ),
+    ).toBe(true);
+    expect(isOctetStreamContentType('application/octet-stream; x=1')).toBe(
+      true,
+    );
+    expect(isFormDataContentType('application/json; charset=utf-8')).toBe(
+      false,
+    );
+  });
+
+  it('classifies text by base type, not by parameter text', () => {
+    expect(isTextContentType(' text/plain; charset=utf-8')).toBe(true);
+    expect(isTextContentType('application/atom+xml; charset=utf-8')).toBe(true);
+    expect(isTextContentType('application/json; note=xml')).toBe(false);
+    expect(isTextContentType('application/xmlfoo')).toBe(false);
+    expect(isTextContentType('application/xml-dtd')).toBe(true);
+    expect(isTextContentType('application/xml-external-parsed-entity')).toBe(
+      true,
+    );
+  });
+});
+
 describe('findMediaType', () => {
   const json = { schema: { type: 'string' as const } };
   const upperJson = { schema: { type: 'number' as const } };
@@ -119,6 +155,30 @@ describe('findMediaType', () => {
         'application/json',
       ),
     ).toBe(json);
+  });
+
+  it('finds a media type declared with parameters', () => {
+    expect(
+      findMediaType(
+        { 'application/json; charset=utf-8': json },
+        'application/json',
+      ),
+    ).toBe(json);
+    expect(
+      findMediaType(
+        { 'multipart/form-data; charset=utf-8': json },
+        'multipart/form-data',
+      ),
+    ).toBe(json);
+  });
+
+  it('does not let a parameterised key shadow a full-key match', () => {
+    expect(
+      findMediaType(
+        { 'application/json; v=1': json, 'APPLICATION/JSON': upperJson },
+        'application/json',
+      ),
+    ).toBe(upperJson);
   });
 
   it('returns undefined for a missing media type or content', () => {
@@ -143,6 +203,20 @@ describe('filterByContentType', () => {
         include: ['APPLICATION/JSON', 'text/plain'],
       }),
     ).toEqual(items);
+  });
+
+  it('matches media types declared with parameters', () => {
+    expect(
+      filterByContentType(
+        [{ contentType: 'application/json; charset=utf-8' }],
+        { include: ['application/json'] },
+      ),
+    ).toEqual([{ contentType: 'application/json; charset=utf-8' }]);
+    expect(
+      filterByContentType(items, {
+        exclude: ['application/json; charset=utf-8'],
+      }),
+    ).toEqual([{ contentType: 'TEXT/PLAIN' }]);
   });
 
   it('excludes media types regardless of case', () => {
