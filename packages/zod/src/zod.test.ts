@@ -10928,6 +10928,41 @@ describe('generateZodWithMultiTypeArray', () => {
     );
   });
 
+  it.each([
+    [
+      { type: ['string', 'integer'], maxLength: 36 },
+      'zod.union([zod.string().max(idMaxOne),zod.int()])',
+    ],
+    [
+      { type: ['string', 'integer'], exclusiveMinimum: 0, multipleOf: 5 },
+      'zod.union([zod.string(),zod.int().gt(idExclusiveMinTwo).multipleOf(idMultipleOfTwo)])',
+    ],
+    [
+      {
+        type: ['string', 'array'],
+        items: { type: 'string' },
+        maxLength: 20,
+        minItems: 1,
+      },
+      'zod.union([zod.string().max(idMaxOne),zod.array(zod.string()).min(idMinTwo)])',
+    ],
+  ])('applies each bound only to the type it belongs to: %j', (schema, zod) => {
+    const context = createTestContextSpec();
+    const result = generateZodValidationSchemaDefinition(
+      schema as OpenApiSchemaObject,
+      context,
+      'id',
+      false,
+      true,
+      { required: true },
+    );
+
+    expect(
+      parseZodValidationSchemaDefinition(result, context, false, false, true)
+        .zod,
+    ).toBe(zod);
+  });
+
   it('does not chain stringFormat/regex on number in multi-type with pattern and format (Zod v4)', () => {
     const context = createTestContextSpec({
       output: {

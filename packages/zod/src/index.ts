@@ -292,6 +292,29 @@ export interface ZodValidationSchemaDefinition {
 
 const minAndMaxTypes = new Set(['number', 'integer', 'string', 'array']);
 
+const NUMERIC_BOUNDS = [
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+];
+const BOUNDS_BY_TYPE: Record<string, string[] | undefined> = {
+  number: NUMERIC_BOUNDS,
+  integer: NUMERIC_BOUNDS,
+  string: ['minLength', 'maxLength'],
+  array: ['minItems', 'maxItems'],
+};
+const ALL_BOUNDS = new Set(Object.values(BOUNDS_BY_TYPE).flat());
+
+/** Drops the bounds that belong to the other types of a `type` array. */
+const withOwnBounds = (schema: OpenApiSchemaObject, type: string) =>
+  Object.fromEntries(
+    Object.entries(schema).filter(
+      ([key]) => !ALL_BOUNDS.has(key) || BOUNDS_BY_TYPE[type]?.includes(key),
+    ),
+  );
+
 const INT32_MIN = -2_147_483_648;
 const INT32_MAX = 2_147_483_647;
 
@@ -2302,7 +2325,7 @@ export const generateZodValidationSchemaDefinition = (
             : context;
         return generateZodValidationSchemaDefinition(
           {
-            ...(schema as Record<string, unknown>),
+            ...withOwnBounds(schema, t),
             type: t,
             // An unmapped `binary` format would check a `Blob`, not the
             // string the member is typed as.
