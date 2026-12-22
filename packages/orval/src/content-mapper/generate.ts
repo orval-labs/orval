@@ -4,11 +4,14 @@ import {
   type Config,
   generateImports,
   generateModelsInline,
+  generateSingleMode,
+  type GeneratorSchema,
   isFunction,
   isString,
   isUrl,
   type NormalizedOptions,
   type Options,
+  OutputMode,
   withMutatorSourceCache,
 } from '@orval/core';
 
@@ -151,6 +154,9 @@ const DECLARATION_PATTERN = /^export (?:interface|type) ([A-Za-z_$][\w$]*)/gm;
  * or post-process files (`output.target`, `mode`, `schemas`, `workspace`,
  * `mock`, `clean`, formatter, hooks, docs) have no effect.
  *
+ * With `contentMapper.client`, the content is the client with the models, as
+ * the `single` mode would write it next to the spec, without the formatter.
+ *
  * `specContent` is read in place of the spec file, such as an unsaved edit.
  */
 export async function generateContentMapperOutput(
@@ -178,6 +184,52 @@ export async function generateContentMapperModule(
   projectName?: string,
   { specContent }: { specContent?: string } = {},
 ): Promise<ContentMapperModule> {
+  const { contentMapper } = options.output;
+  return withMutatorSourceCache(async () => {
+    const { text, schemas } = contentMapper?.client
+      ? await generateClientText(
+          workspace,
+          options,
+          projectName,
+          specContent,
+          contentMapper.specPath,
+        )
+      : await generateTypesText(workspace, options, projectName, specContent);
+
+    // One scan of the text, rather than a search per schema.
+    const starts = new Map<string, number>();
+    for (const match of text.matchAll(DECLARATION_PATTERN)) {
+      const name = match[1];
+      if (!starts.has(name)) {
+        starts.set(name, match.index + match[0].length - name.length);
+      }
+    }
+
+    const declarations: ComponentDeclaration[] = [];
+    for (const { name, componentName } of schemas) {
+      const start = starts.get(name);
+      if (componentName !== undefined && start !== undefined) {
+        declarations.push({ componentName, start, length: name.length });
+      }
+    }
+    declarations.sort((a, b) => a.start - b.start);
+
+    return { text, declarations };
+  });
+}
+
+interface GeneratedText {
+  text: string;
+  schemas: GeneratorSchema[];
+}
+
+/** The models and the types derived from the operations, without a client. */
+async function generateTypesText(
+  workspace: string,
+  options: NormalizedOptions,
+  projectName: string | undefined,
+  specContent: string | undefined,
+): Promise<GeneratedText> {
   // Without `output.target` the API builder takes its schemas-only path: it
   // collects the types derived from the operations but generates no client.
   // The field is typed as a string, and the builder tests it for truthiness.
@@ -197,44 +249,77 @@ export async function generateContentMapperModule(
     },
   };
 
-  return withMutatorSourceCache(async () => {
-    const builder = await importSpecs(
-      workspace,
-      typesOnlyOptions,
-      projectName,
-      { specContent },
-    );
+  const builder = await importSpecs(workspace, typesOnlyOptions, projectName, {
+    specContent,
+  });
 
-    // The models are written together, so only the imports of other packages,
-    // such as an `override.formatType` type, are kept.
-    const packageImports = builder.schemas
-      .flatMap((schema) => schema.imports)
-      .filter((imp) => imp.importPath !== undefined);
+  // The models are written together, so only the imports of other packages,
+  // such as an `override.formatType` type, are kept.
+  const packageImports = builder.schemas
+    .flatMap((schema) => schema.imports)
+    .filter((imp) => imp.importPath !== undefined);
 
-    const text =
+  return {
+    text:
       getHeader(typesOnlyOptions.output.override.header, builder.info) +
       generateImports({ imports: packageImports }) +
       (packageImports.length > 0 ? '\n\n' : '') +
-      generateModelsInline(builder.schemas);
+      generateModelsInline(builder.schemas),
+    schemas: builder.schemas,
+  };
+}
 
-    // One scan of the text, rather than a search per schema.
-    const starts = new Map<string, number>();
-    for (const match of text.matchAll(DECLARATION_PATTERN)) {
-      const name = match[1];
-      if (!starts.has(name)) {
-        starts.set(name, match.index + match[0].length - name.length);
-      }
-    }
+/**
+ * The client with the models, as the `single` mode would write it. It is
+ * generated as if written next to the spec, so its relative imports, such as
+ * a mutator, resolve from the spec's directory. The models are inline, as
+ * this module is the spec itself.
+ */
+async function generateClientText(
+  workspace: string,
+  options: NormalizedOptions,
+  projectName: string | undefined,
+  specContent: string | undefined,
+  specPath: string,
+): Promise<GeneratedText> {
+  const target = `${specPath}.ts`;
+  // The client is one module, so the settings that split it into files are
+  // ignored. Mocks are written as files, beside `output.target`.
+  const output: NormalizedOptions['output'] = {
+    ...options.output,
+    target,
+    mode: OutputMode.SINGLE,
+    mock: { ...options.output.mock, generators: [] },
+    contentMapper: undefined,
+    override: {
+      ...options.output.override,
+      fetch: {
+        ...options.output.override.fetch,
+        runtimeImplementationStyle: 'inline',
+      },
+    },
+  };
 
-    const declarations: ComponentDeclaration[] = [];
-    for (const { name, componentName } of builder.schemas) {
-      const start = starts.get(name);
-      if (componentName !== undefined && start !== undefined) {
-        declarations.push({ componentName, start, length: name.length });
-      }
-    }
-    declarations.sort((a, b) => a.start - b.start);
-
-    return { text, declarations };
+  const builder = await importSpecs(
+    workspace,
+    { ...options, output },
+    projectName,
+    { specContent },
+  );
+  const files = await generateSingleMode({
+    builder,
+    output,
+    workspace,
+    projectName,
+    header: getHeader(output.override.header, builder.info),
+    needSchema: true,
+    schemaTagMap: builder.schemaTagMap,
+    schemaOutputPlan: builder.schemaOutputPlan,
   });
+  const file = files.find((generated) => generated.path === target);
+  if (!file) {
+    throw new Error(`The client of ${specPath} was not generated`);
+  }
+
+  return { text: file.content, schemas: builder.schemas };
 }

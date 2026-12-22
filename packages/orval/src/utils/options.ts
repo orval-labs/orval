@@ -714,7 +714,7 @@ function getRuntimeValidationKey(
 function normalizeContentMapperOption(
   input: unknown,
   normalizedTarget: NormalizedOptions['input']['target'],
-  debugOutputPath: string | undefined,
+  { client, debugOutputPath }: { client?: boolean; debugOutputPath?: string },
   workspace: string,
 ): NormalizedContentMapperOptions {
   if (Array.isArray(input)) {
@@ -729,11 +729,30 @@ function normalizeContentMapperOption(
   }
   return {
     schemas: true,
+    client: client ?? false,
     specPath: normalizedTarget,
     ...(debugOutputPath
       ? { debugOutputPath: normalizePath(debugOutputPath, workspace) }
       : {}),
   };
+}
+
+/**
+ * Rejects what `contentMapper.client` cannot serve. The client is generated
+ * into the spec's module, so the settings that split it into files, such as
+ * `mode`, are ignored, and only the mocks are written.
+ */
+function validateContentMapperClient(output: NormalizedOutputOptions): void {
+  if (output.client !== OutputClient.FETCH) {
+    throw new Error(
+      `\`output.contentMapper.client\` supports only the \`fetch\` client, not \`${isString(output.client) ? output.client : 'a custom client function'}\`.`,
+    );
+  }
+  if (output.mock.generators.length > 0 && !output.target) {
+    throw new Error(
+      '`output.mock` with `output.contentMapper.client` requires `output.target`: the mocks are written beside it, while the client is not written.',
+    );
+  }
 }
 
 // Clients whose models are runtime schemas, which a spec module cannot provide.
@@ -772,6 +791,8 @@ function validateContentMapper(
       `\`output.contentMapper.schemas\` cannot be combined with ${conflicts.join('; ')}: the models are imported as types from the spec, which has no runtime values.`,
     );
   }
+
+  if (contentMapper.client) validateContentMapperClient(output);
 
   if (output.clean && output.target) {
     const targetDirectory = getFileInfo(output.target).dirname;
@@ -1781,14 +1802,27 @@ export async function normalizeOptions(
     throw new Error(styleText('red', `Config requires an input target.`));
   }
 
-  if (!normalizedOptions.output.target && !normalizedOptions.output.schemas) {
+  if (
+    outputOptions.contentMapper?.client &&
+    !outputOptions.contentMapper.schemas
+  ) {
+    throw new Error(
+      '`output.contentMapper.client` requires `output.contentMapper.schemas`: the client and the models are served from the spec as one module.',
+    );
+  }
+
+  if (
+    !normalizedOptions.output.target &&
+    !normalizedOptions.output.schemas &&
+    !outputOptions.contentMapper?.client
+  ) {
     throw new Error(
       styleText('red', `Config requires an output target or schemas.`),
     );
   }
 
-  // Only `schemas` is served by the content mapper so far. Outputs added later
-  // join this check, as `debugOutputPath` writes what they serve.
+  // `client` requires `schemas`, so `schemas` covers every output the content
+  // mapper serves.
   if (
     outputOptions.contentMapper?.debugOutputPath &&
     !outputOptions.contentMapper.schemas
@@ -1802,7 +1836,7 @@ export async function normalizeOptions(
     normalizedOptions.output.contentMapper = normalizeContentMapperOption(
       globalOptions.input ?? inputOptions.target,
       normalizedOptions.input.target,
-      outputOptions.contentMapper.debugOutputPath,
+      outputOptions.contentMapper,
       outputWorkspace,
     );
     validateContentMapper(
@@ -1816,6 +1850,8 @@ export async function normalizeOptions(
 
   if (
     normalizedOptions.output.target &&
+    // The client served from the spec ignores the shared runtime.
+    !normalizedOptions.output.contentMapper?.client &&
     mutatorForOperation &&
     normalizedOptions.output.override.fetch.runtimeImplementationStyle ===
       'shared'

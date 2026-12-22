@@ -331,6 +331,29 @@ export default {
       expect(result.text).toContain("export type PetTag = 'cat' | 'dog';");
     });
 
+    it('returns the client with the types under contentMapper.client', async () => {
+      await writeConfig({
+        pets: petsProject({
+          output: {
+            client: 'fetch',
+            contentMapper: { schemas: true, client: true },
+          },
+        }),
+      });
+      await open();
+
+      const result = await transform(
+        SPEC.replace(
+          'paths: {}',
+          'paths:\n  /pets:\n    get:\n      operationId: listPets\n      responses:\n        "204": { description: No content }',
+        ),
+      );
+
+      expect(result.diagnostics).toBeUndefined();
+      expect(result.text).toContain('export interface Pet {');
+      expect(result.text).toContain('export const listPets = async (');
+    });
+
     describe('mappings', () => {
       const mapped = async (content: string, overrides = {}) => {
         await writeConfig({ pets: petsProject(overrides) });

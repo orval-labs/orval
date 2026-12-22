@@ -963,7 +963,11 @@ describe('generateImportsForBuilder', () => {
   describe('with contentMapper.schemas', () => {
     const output = createMockOutput({
       schemas: undefined,
-      contentMapper: { schemas: true, specPath: '/app/petstore.openapi.yaml' },
+      contentMapper: {
+        schemas: true,
+        client: false,
+        specPath: '/app/petstore.openapi.yaml',
+      },
     });
 
     it('imports every model from the spec', () => {

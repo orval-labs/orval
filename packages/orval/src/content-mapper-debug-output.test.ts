@@ -1,6 +1,7 @@
 import {
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   stat,
@@ -102,6 +103,27 @@ describe('output.contentMapper.debugOutputPath', () => {
     const content = await readFile(debugFile, 'utf8');
     expect(content).toBe(await generateContentMapperOutput(workspace, options));
     expect(content).toContain('export interface Pet');
+  });
+
+  it('writes the client, and no other file, with contentMapper.client', async () => {
+    const options = await normalize({
+      target: undefined,
+      client: 'fetch',
+      contentMapper: {
+        schemas: true,
+        client: true,
+        debugOutputPath: './.orval',
+      },
+    });
+    await generateSpec(workspace, options);
+
+    const content = await readFile(
+      path.join(workspace, '.orval/petstore.client.ts'),
+      'utf8',
+    );
+    expect(content).toBe(await generateContentMapperOutput(workspace, options));
+    expect(content).toContain('export const listPets');
+    expect((await readdir(workspace)).toSorted()).toEqual(['.orval', 'specs']);
   });
 
   it('writes the content unformatted', async () => {

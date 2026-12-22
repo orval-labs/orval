@@ -264,7 +264,7 @@ async function generateSpecFiles(
   }
 }
 
-/** The file `contentMapper.debugOutputPath` writes the models to, if any. */
+/** The file `contentMapper.debugOutputPath` writes the served module to, if any. */
 function getContentMapperDebugFile(
   options: NormalizedOptions,
 ): string | undefined {
@@ -272,7 +272,10 @@ function getContentMapperDebugFile(
   return contentMapper?.debugOutputPath
     ? path.join(
         contentMapper.debugOutputPath,
-        getContentMapperDebugFileName(contentMapper.specPath, 'schemas'),
+        getContentMapperDebugFileName(
+          contentMapper.specPath,
+          contentMapper.client ? 'client' : 'schemas',
+        ),
       )
     : undefined;
 }

@@ -22,6 +22,7 @@ import {
   getReferencedIdentifiers,
   getFakerEntry,
   getMockFileExtensionByTypeName,
+  generateSingleMode,
   getSchemasImportPath,
   isFunction,
   isObject,
@@ -54,6 +55,7 @@ import {
   writeTagsOperationsSplitMode,
   type NormalizedOutputOptions,
   type WorkspaceExportsFn,
+  type WriteModeProps,
 } from '@orval/core';
 import { execa, ExecaError } from 'execa';
 import type { OptionsReader, TypeDocOptions } from 'typedoc';
@@ -1113,8 +1115,13 @@ async function writeSpecsInternal(
 
   let implementationPaths: string[] = [];
 
-  if (output.target) {
-    const writeMode = getWriteMode(output.mode);
+  // The client served from the spec is not written, so a target only places
+  // the mocks.
+  const servesClient = !!output.contentMapper?.client;
+  if (output.target && (!servesClient || output.mock.generators.length > 0)) {
+    const writeMode = servesClient
+      ? writeContentMapperMocks
+      : getWriteMode(output.mode);
     const hasOperations = Object.keys(builder.operations).length > 0;
     const needZodSchemasInline = shouldGenerateZodSchemasInline(
       output,
@@ -1651,6 +1658,37 @@ function isInside(directory: string, file: string): boolean {
     !relative.startsWith(`..${path.sep}`) &&
     !path.isAbsolute(relative)
   );
+}
+
+/**
+ * With `contentMapper.client`, write only the mocks of the `single` mode: the
+ * client is served from the spec, so its file is left out.
+ */
+async function writeContentMapperMocks(
+  props: WriteModeProps,
+): Promise<string[]> {
+  const output: NormalizedOutputOptions = {
+    ...props.output,
+    mode: OutputMode.SINGLE,
+    mock: { ...props.output.mock, inline: false },
+    override: {
+      ...props.output.override,
+      fetch: {
+        ...props.output.override.fetch,
+        runtimeImplementationStyle: 'inline',
+      },
+    },
+  };
+  const targetPath = getFileInfo(output.target, {
+    extension: output.fileExtension,
+  }).path;
+  const mocks = (await generateSingleMode({ ...props, output })).filter(
+    (file) => file.path !== targetPath,
+  );
+  for (const file of mocks) {
+    await writeGeneratedFile(file.path, file.content);
+  }
+  return mocks.map((file) => file.path);
 }
 
 function getWriteMode(mode: OutputMode) {
