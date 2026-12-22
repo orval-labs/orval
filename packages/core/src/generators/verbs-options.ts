@@ -589,13 +589,17 @@ export async function generateVerbOptions({
   // a later operation cannot reuse it. An operation that
   // `useDeprecatedOperations: false` drops afterwards reserves nothing, so it
   // cannot push a suffix onto an active one. #2685
-  const reserve = (name: string, reservedNames?: Set<string>) => {
+  const reserve = (
+    name: string,
+    reservedNames?: Set<string>,
+    renamedNames?: ReadonlyMap<string, string>,
+  ) => {
     if (!included || !reservedNames) {
       return name;
     }
     const uniqueName = getUniqueName(name, reservedNames);
     reservedNames.add(uniqueName);
-    return uniqueName;
+    return renamedNames?.get(uniqueName) ?? uniqueName;
   };
 
   // Class-local method names (see GenerateVerbOptionsParams). The bare,
@@ -603,10 +607,12 @@ export async function generateVerbOptions({
   // suffixed name (e.g. `getStatus2`) must not leak a phantom "2" into a
   // class whose tag never saw the first `getStatus`.
   const bareOperationName = operationName;
-  operationName = reserve(bareOperationName, reservedOperationNames);
-  operationName = renamedOperationNames?.get(operationName) ?? operationName;
-  typeName = reserve(typeName, reservedTypeNames);
-  typeName = renamedTypeNames?.get(typeName) ?? typeName;
+  operationName = reserve(
+    bareOperationName,
+    reservedOperationNames,
+    renamedOperationNames,
+  );
+  typeName = reserve(typeName, reservedTypeNames, renamedTypeNames);
   const baseMethodName = reservedMethodNamesByTag
     ? bareOperationName
     : undefined;
@@ -628,10 +634,15 @@ export async function generateVerbOptions({
         ? reserve(
             `${operationName}With${contentTypeSuffix}`,
             reservedOperationNames,
+            renamedOperationNames,
           )
         : operationName;
       const suffixedTypeName = contentTypeSuffix
-        ? reserve(`${typeName}With${contentTypeSuffix}`, reservedTypeNames)
+        ? reserve(
+            `${typeName}With${contentTypeSuffix}`,
+            reservedTypeNames,
+            renamedTypeNames,
+          )
         : typeName;
       const suffixedMethodName =
         baseMethodName !== undefined && contentTypeSuffix

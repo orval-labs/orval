@@ -2,7 +2,6 @@ import {
   type ContextSpec,
   type GeneratorVerbOptions,
   getOperationTagKey,
-  getUniqueName,
   hasStreamingSuccessResponse,
   type NormalizedOutputOptions,
   OutputClient,
@@ -11,16 +10,20 @@ import {
   Verbs,
 } from '@orval/core';
 
-export interface EmittedHooks {
-  /** The client emits hooks or options named after the operation. */
-  hasHooks: boolean;
-  /** The client also emits the `<Operation>Infinite` helpers. */
-  hasInfinite: boolean;
-  /**
-   * The client emits `<Type>Query*` types, which `<Type>InfiniteQuery*` types
-   * of another operation can collide with.
-   */
-  hasQueryTypes: boolean;
+type InfiniteSuffix = 'Infinite' | 'SuspenseInfinite';
+
+/** What a client emits for an operation, as far as names can collide. */
+interface EmittedNames {
+  /** `use<Operation>`. */
+  hasHook: boolean;
+  /** `get<Operation>QueryKey`. */
+  hasKey: boolean;
+  /** `<Type>QueryResult` and the like. */
+  hasTypes: boolean;
+  /** Suffixes of the infinite hooks, and of their types if there are any. */
+  infiniteSuffixes: InfiniteSuffix[];
+  /** `get<Operation>InfiniteQueryKey`. */
+  hasInfiniteKey: boolean;
 }
 
 export const resolveQueryKinds = (
@@ -64,10 +67,10 @@ export const resolveQueryKinds = (
 };
 
 /** `undefined` if the client has no infinite helpers. */
-const getHooksResolver = async (
+const getNamesResolver = async (
   output: NormalizedOutputOptions,
   context: ContextSpec,
-): Promise<((verb: GeneratorVerbOptions) => EmittedHooks) | undefined> => {
+): Promise<((verb: GeneratorVerbOptions) => EmittedNames) | undefined> => {
   switch (output.client) {
     case OutputClient.ANGULAR_QUERY:
     case OutputClient.REACT_QUERY:
@@ -77,38 +80,54 @@ const getHooksResolver = async (
       const queryModule = await import('@orval/query');
       return (verb) => {
         const kinds = resolveQueryKinds(queryModule, verb, output, context);
+        const infiniteSuffixes: InfiniteSuffix[] = [];
+        if (kinds.isQuery && kinds.effectiveUseInfinite) {
+          infiniteSuffixes.push('Infinite');
+        }
+        if (kinds.isQuery && kinds.effectiveUseSuspenseInfiniteQuery) {
+          infiniteSuffixes.push('SuspenseInfinite');
+        }
+        const hasQuery = kinds.isQuery && kinds.effectiveUseQuery;
         return {
-          hasHooks: kinds.isQuery || kinds.isMutation,
-          hasInfinite:
-            kinds.isQuery &&
-            (kinds.effectiveUseInfinite ||
-              kinds.effectiveUseSuspenseInfiniteQuery),
-          hasQueryTypes: kinds.isQuery,
+          hasHook: hasQuery || kinds.isMutation,
+          hasKey:
+            hasQuery || (kinds.isQuery && kinds.effectiveUseSuspenseQuery),
+          hasTypes: hasQuery,
+          infiniteSuffixes,
+          hasInfiniteKey: infiniteSuffixes.length > 0,
         };
       };
     }
     case OutputClient.SWR: {
       return ({ verb, response, override }) => {
-        const hasHooks = !hasStreamingSuccessResponse(
+        const hasHook = !hasStreamingSuccessResponse(
           response,
           override.contentType,
         );
+        const isQuery = hasHook && verb === Verbs.GET;
         return {
-          hasHooks,
-          hasInfinite:
-            hasHooks && verb === Verbs.GET && !!override.swr.useInfinite,
-          hasQueryTypes: hasHooks && verb === Verbs.GET,
+          hasHook,
+          hasKey: false,
+          hasTypes: isQuery,
+          infiniteSuffixes:
+            isQuery && override.swr.useInfinite ? ['Infinite'] : [],
+          hasInfiniteKey: false,
         };
       };
     }
     case OutputClient.PINIA_COLADA: {
       const { getInfiniteQueryParam } = await import('@orval/pinia-colada');
-      return (verb) => ({
-        hasHooks: true,
-        hasInfinite: getInfiniteQueryParam(verb) !== undefined,
-        // Its types are named after the operation as well.
-        hasQueryTypes: false,
-      });
+      return (verb) => {
+        const hasInfinite = getInfiniteQueryParam(verb) !== undefined;
+        return {
+          hasHook: true,
+          hasKey: verb.verb === Verbs.GET || verb.verb === Verbs.HEAD,
+          // Its types are named after the operation as well.
+          hasTypes: false,
+          infiniteSuffixes: hasInfinite ? ['Infinite'] : [],
+          hasInfiniteKey: hasInfinite,
+        };
+      };
     }
     default: {
       return undefined;
@@ -137,37 +156,40 @@ export const getInfiniteNameCollisions = async (
   );
   if (candidates.length === 0) return { operationNames, typeNames };
 
-  const resolveHooks = await getHooksResolver(output, context);
-  if (!resolveHooks) return { operationNames, typeNames };
+  const resolveNames = await getNamesResolver(output, context);
+  if (!resolveNames) return { operationNames, typeNames };
 
   // The tag modes write one file per tag, where equal names do not collide.
   const isPerTag =
     output.mode === OutputMode.TAGS || output.mode === OutputMode.TAGS_SPLIT;
-  const helperKey = (verb: GeneratorVerbOptions, name: string) =>
+  const nameKey = (verb: GeneratorVerbOptions, name: string) =>
     JSON.stringify([isPerTag ? getOperationTagKey(verb) : '', name]);
 
-  const infinite = verbOptions.filter((verb) => resolveHooks(verb).hasInfinite);
-  const helperNames = new Set(
-    infinite.map((verb) =>
-      helperKey(verb, `${pascal(verb.operationName)}Infinite`),
-    ),
-  );
-  const helperTypeNames = new Set(
-    infinite.map((verb) => helperKey(verb, `${pascal(verb.typeName)}Infinite`)),
-  );
+  const infiniteHooks = new Set<string>();
+  const infiniteKeys = new Set<string>();
+  const infiniteTypes = new Set<string>();
+  for (const verb of verbOptions) {
+    const { infiniteSuffixes, hasInfiniteKey } = resolveNames(verb);
+    const operationName = pascal(verb.operationName);
+    for (const suffix of infiniteSuffixes) {
+      infiniteHooks.add(nameKey(verb, operationName + suffix));
+      infiniteTypes.add(nameKey(verb, pascal(verb.typeName) + suffix));
+    }
+    if (hasInfiniteKey) {
+      infiniteKeys.add(nameKey(verb, `${operationName}Infinite`));
+    }
+  }
 
   for (const verb of candidates) {
-    const { hasHooks, hasQueryTypes } = resolveHooks(verb);
+    const { hasHook, hasKey, hasTypes } = resolveNames(verb);
+    const operationKey = nameKey(verb, pascal(verb.operationName));
     if (
-      hasHooks &&
-      helperNames.has(helperKey(verb, pascal(verb.operationName)))
+      (hasHook && infiniteHooks.has(operationKey)) ||
+      (hasKey && infiniteKeys.has(operationKey))
     ) {
       operationNames.push(verb.operationName);
     }
-    if (
-      hasQueryTypes &&
-      helperTypeNames.has(helperKey(verb, pascal(verb.typeName)))
-    ) {
+    if (hasTypes && infiniteTypes.has(nameKey(verb, pascal(verb.typeName)))) {
       typeNames.push(verb.typeName);
     }
   }
@@ -177,18 +199,23 @@ export const getInfiniteNameCollisions = async (
 
 /**
  * Maps each of `names` that has no entry yet to a name that is not in
- * `takenNames`. Returns whether it added one.
+ * `takenNames`. Returns whether it added one. Names are compared in
+ * PascalCase, since `petsInfinite2` and `PetsInfinite2` emit the same hooks.
  */
 export const addUniqueRenames = (
   renames: Map<string, string>,
   names: readonly string[],
   takenNames: readonly string[],
 ): boolean => {
-  const taken = new Set([...takenNames, ...renames.values()]);
+  const taken = new Set(
+    [...takenNames, ...renames.values()].map((name) => pascal(name)),
+  );
   const newNames = names.filter((name) => !renames.has(name));
   for (const name of newNames) {
-    const uniqueName = getUniqueName(name, taken);
-    taken.add(uniqueName);
+    let index = 2;
+    while (taken.has(pascal(`${name}${index}`))) index += 1;
+    const uniqueName = `${name}${index}`;
+    taken.add(pascal(uniqueName));
     renames.set(name, uniqueName);
   }
   return newNames.length > 0;

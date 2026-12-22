@@ -8230,6 +8230,109 @@ describe('generateSpec - infinite helpers colliding with an operation (#4828)', 
     },
   );
 
+  const cursorQuery = { version: 5, useInfiniteQueryParam: 'cursor' } as const;
+
+  it('keeps the names when only infinite queries are generated', async () => {
+    const contents = await generateFiles(
+      {
+        '/pets': getOperation('listPets'),
+        '/infinite': getOperation('listPetsInfinite'),
+      },
+      {
+        client: 'react-query',
+        override: {
+          query: { ...cursorQuery, useQuery: false, useInfinite: true },
+        },
+      },
+    );
+
+    // `useListPetsInfinite` and `useListPetsInfiniteInfinite`.
+    expect(requestFunctions(contents)).toEqual([
+      'listPets',
+      'listPetsInfinite',
+    ]);
+    expect(duplicateHooks(contents.join('\n'))).toEqual([]);
+  });
+
+  it('renames an operation that shares a name with a suspense infinite helper', async () => {
+    const contents = await generateFiles(
+      {
+        '/pets': getOperation('listPets'),
+        '/infinite': getOperation('listPetsSuspenseInfinite'),
+      },
+      {
+        client: 'react-query',
+        override: {
+          query: {
+            ...cursorQuery,
+            useQuery: true,
+            useSuspenseInfiniteQuery: true,
+          },
+        },
+      },
+    );
+
+    expect(requestFunctions(contents)).toEqual([
+      'listPets',
+      'listPetsSuspenseInfinite2',
+    ]);
+    expect(duplicateHooks(contents.join('\n'))).toEqual([]);
+  });
+
+  it('skips a suffix that only differs in case from an existing name', async () => {
+    const contents = await generateFiles(
+      {
+        '/pets': getOperation('listPets'),
+        '/infinite': getOperation('listPetsInfinite'),
+        '/other': getOperation('other'),
+      },
+      {
+        client: 'react-query',
+        override: {
+          query: { ...cursorQuery, useQuery: true, useInfinite: true },
+          operations: { other: { operationName: () => 'ListPetsInfinite2' } },
+        },
+      },
+    );
+
+    expect(requestFunctions(contents)).toEqual([
+      'listPets',
+      'listPetsInfinite3',
+    ]);
+    expect(contents.join('\n')).toContain('export const ListPetsInfinite2 = ');
+    expect(duplicateHooks(contents.join('\n'))).toEqual([]);
+  });
+
+  it('renames a content-type variant', async () => {
+    const { get } = getOperation('listPets');
+    const contents = await generateFiles(
+      {
+        '/pets': getOperation('listPetsWith'),
+        '/search': {
+          post: {
+            ...get,
+            requestBody: {
+              content: {
+                'application/json': { schema: { type: 'object' } },
+                'application/infinite': { schema: { type: 'object' } },
+              },
+            },
+          },
+        },
+      },
+      {
+        client: 'react-query',
+        override: {
+          splitByContentType: true,
+          query: { ...cursorQuery, useQuery: true, useInfinite: true },
+        },
+      },
+    );
+
+    expect(requestFunctions(contents)).toContain('listPetsWithInfinite2');
+    expect(requestFunctions(contents)).not.toContain('listPetsWithInfinite');
+  });
+
   it('stops when a transformer forces the colliding name', async () => {
     const contents = await generateFiles(
       {
