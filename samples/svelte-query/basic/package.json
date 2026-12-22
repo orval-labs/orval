@@ -3,6 +3,9 @@
   "version": "8.55.0",
   "private": true,
   "type": "module",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
   "scripts": {
     "dev": "vp dev",
     "build": "vp build",
@@ -20,8 +23,9 @@
   },
   "devDependencies": {
     "@faker-js/faker": "catalog:tooling",
-    "@sveltejs/adapter-auto": "^2.1.1",
-    "@sveltejs/kit": "^1.30.4",
+    "@sveltejs/adapter-auto": "^10.0.0",
+    "@sveltejs/kit": "^3.5.3",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "catalog:",
     "msw": "catalog:tooling",
     "orval": "workspace:*",
@@ -30,6 +34,7 @@
     "svelte-check": "catalog:svelte",
     "tslib": "catalog:",
     "typescript": "catalog:ts6",
+    "vite": "catalog:",
     "vite-plus": "catalog:"
   },
   "dependencies": {
