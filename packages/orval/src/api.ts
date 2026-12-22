@@ -212,7 +212,7 @@ export async function getApiBuilder({
   // resolved. An operation named like such a helper is therefore renamed
   // afterwards and the operations are resolved again. Only outputs with a
   // `target` emit helpers. A transformer can insist on a name, which ends the
-  // loop. #4828
+  // loop with a warning. #4828
   let pathEntries = await resolvePathEntries();
   while (output.target) {
     const verbOptions = pathEntries.flatMap(({ verbsOptions }) => [
@@ -236,7 +236,19 @@ export async function getApiBuilder({
       collisions.typeNames,
       verbOptions.map(({ typeName }) => typeName),
     );
-    if (!hasNewOperationNames && !hasNewTypeNames) break;
+    if (!hasNewOperationNames && !hasNewTypeNames) {
+      for (const [kind, names] of [
+        ['operation', collisions.operationNames],
+        ['type', collisions.typeNames],
+      ] as const) {
+        for (const name of new Set(names)) {
+          logger.warn(
+            `The ${kind} name '${name}' is also used by the infinite query helpers of another operation, so the generated code has duplicate exports. It could not be renamed because a transformer sets it. Return a different name from the transformer.`,
+          );
+        }
+      }
+      break;
+    }
     pathEntries = await resolvePathEntries();
   }
 

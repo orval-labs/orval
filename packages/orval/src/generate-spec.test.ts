@@ -43,6 +43,7 @@ const outputFile = async (file: string, content: string) => {
 };
 
 import { generateSpec } from './generate-spec';
+import { logger } from './logger';
 import { normalizeOptions } from './utils';
 
 const PETSTORE_SPEC: OpenApiDocument = {
@@ -8376,32 +8377,70 @@ describe('generateSpec - infinite helpers colliding with an operation (#4828)', 
     },
   );
 
-  it('stops when a transformer forces the colliding name', async () => {
-    const contents = await generateFiles(
-      {
-        '/pets': getOperation('listPets'),
-        '/infinite': getOperation('listPetsAll'),
-      },
-      {
-        client: 'react-query',
-        override: {
-          query: { useInfinite: true, useInfiniteQueryParam: 'cursor' },
-          operations: {
-            listPetsAll: {
-              transformer: (verb) => ({
-                ...verb,
-                operationName: 'listPetsInfinite',
-              }),
+  it.each([
+    {
+      kind: 'operation',
+      forced: { operationName: 'listPetsInfinite' },
+      message: "The operation name 'listPetsInfinite'",
+    },
+    {
+      kind: 'type',
+      forced: { typeName: 'listPetsInfinite' },
+      message: "The type name 'listPetsInfinite'",
+    },
+  ])(
+    'stops and warns when a transformer forces a colliding $kind name',
+    async ({ forced, message }) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      try {
+        const contents = await generateFiles(
+          {
+            '/pets': getOperation('listPets'),
+            '/infinite': getOperation('listPetsAll'),
+          },
+          {
+            client: 'react-query',
+            override: {
+              query: { ...cursorQuery, useQuery: true, useInfinite: true },
+              operations: {
+                listPetsAll: {
+                  transformer: (verb) => ({ ...verb, ...forced }),
+                },
+              },
             },
           },
-        },
-      },
-    );
+        );
 
-    expect(requestFunctions(contents)).toEqual([
-      'listPets',
-      'listPetsInfinite',
-    ]);
+        expect(requestFunctions(contents)).toEqual([
+          'listPets',
+          forced.operationName ?? 'listPetsAll',
+        ]);
+        const warnings = warn.mock.calls.map(([text]) => String(text));
+        expect(
+          warnings.filter((text) => text.includes('infinite query helpers')),
+        ).toEqual([expect.stringContaining(message)]);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+
+  it('does not warn about a collision that it resolves', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    try {
+      await generateFiles(
+        {
+          '/pets': getOperation('listPets'),
+          '/infinite': getOperation('listPetsInfinite'),
+        },
+        { client: 'react-query' },
+      );
+      expect(warn).not.toHaveBeenCalledWith(
+        expect.stringContaining('infinite query helpers'),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
