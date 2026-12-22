@@ -2580,6 +2580,41 @@ describe('generateZodValidationSchemaDefinition`', () => {
     },
   );
 
+  it.each([true, false])(
+    'emits only the literal for a predefined string format with const (Zod 4: %s)',
+    (isZodV4) => {
+      const context = createTestContextSpec({
+        output: { override: { useDates: false } },
+      });
+
+      const cases = [
+        ['email', 'admin@example.com'],
+        ['uuid', '550e8400-e29b-41d4-a716-446655440000'],
+        ['uri', 'https://example.com/v1'],
+        ['date-time', '2024-01-15T10:30:00Z'],
+      ] as const;
+
+      for (const [format, constValue] of cases) {
+        const parsed = parseZodValidationSchemaDefinition(
+          generateZodValidationSchemaDefinition(
+            { type: 'string', format, const: constValue },
+            context,
+            'testConstFormat',
+            true,
+            isZodV4,
+            { required: true },
+          ),
+          context,
+          false,
+          true,
+          isZodV4,
+        );
+
+        expect(parsed.zod).toBe(`zod.literal(${JSON.stringify(constValue)})`);
+      }
+    },
+  );
+
   // Regression test for #3472: in Zod v4, string formats must be emitted as
   // top-level APIs (e.g. `zod.uuid()`, `zod.iso.datetime()`) rather than the
   // deprecated method-chain form (`zod.string().uuid()`). Zod v3 keeps the

@@ -2538,11 +2538,14 @@ export const generateZodValidationSchemaDefinition = (
           break;
         }
 
+        if ('const' in schema) {
+          functions.push(['literal', JSON.stringify(String(schema.const))]);
+          break;
+        }
+
         if (isZodV4) {
           if (!predefinedZodFormats.has(schema.format ?? '')) {
-            if ('const' in schema) {
-              functions.push(['literal', JSON.stringify(String(schema.const))]);
-            } else if (schema.pattern && schema.format) {
+            if (schema.pattern && schema.format) {
               const regexp = buildRegExpLiteral(schema.pattern);
               consts.push(
                 `export const ${name}RegExp${constsCounterValue} = ${regexp};\n`,
@@ -2560,11 +2563,7 @@ export const generateZodValidationSchemaDefinition = (
             break;
           }
         } else {
-          if ('const' in schema) {
-            functions.push(['literal', JSON.stringify(String(schema.const))]);
-          } else {
-            functions.push([type as string, undefined]);
-          }
+          functions.push([type as string, undefined]);
         }
 
         if (schema.format === 'date') {
