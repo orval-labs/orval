@@ -117,8 +117,8 @@
       "nuxt": "4.7.1"
     },
     "svelte": {
-      "svelte": "5.53.0",
-      "svelte-check": "3.8.6",
+      "svelte": "5.61.1",
+      "svelte-check": "4.8.1",
       "@tanstack/svelte-query": "4.41.0"
     },
     "solid": {

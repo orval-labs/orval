@@ -1,6 +1,6 @@
-// Does not extend .svelte-kit/tsconfig.json. SvelteKit still writes
-// importsNotUsedAsValues and preserveValueImports there, and TypeScript 7
-// rejects both. Aliases that file used to provide are inlined below.
+// Does not extend $app/tsconfig. That file only exists after `svelte-kit sync`,
+// so linting a fresh checkout would fail, and it enables
+// allowImportingTsExtensions, which changes the imports Orval generates.
 {
   "compilerOptions": {
     "allowJs": true,
@@ -17,11 +17,7 @@
     "moduleResolution": "bundler",
     "target": "ESNext",
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "noEmit": true,
-    "paths": {
-      "$lib": ["./src/lib"],
-      "$lib/*": ["./src/lib/*"]
-    }
+    "noEmit": true
   },
   "include": [
     "src/**/*.js",
