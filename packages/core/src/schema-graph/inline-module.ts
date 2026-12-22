@@ -17,8 +17,9 @@ export const createImportCheck =
     ).test(stripComments(content));
 
 // The clause may hold a string-named import, such as `{ "a-b" as c }`.
+// It is matched word by word, so that a whitespace run splits only one way.
 const IMPORT_CLAUSE =
-  /^[ \t]*import\s+(?:type\s+)?((?:[^;'"]|'[^'\n]*'|"[^"\n]*")+?)\s+from\s+['"]/gm;
+  /^[ \t]*import\s+(?:type\s+)?((?:[^\s;'"]|'[^'\n]*'|"[^"\n]*")+(?:\s+(?:[^\s;'"]|'[^'\n]*'|"[^"\n]*")+)*?)\s+from\s+['"]/gm;
 
 // A declaration at the start of a line, which is where the generators put
 // every constant, type and function of a module.

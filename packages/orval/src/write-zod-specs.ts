@@ -177,8 +177,10 @@ export function addFormatTypeImports(
     importPath: string | undefined;
     typeOnly: boolean;
   }[] = [];
+  // The clause is matched word by word, so that a whitespace run splits only
+  // one way.
   for (const match of `${precedingContent}\n${content}`.matchAll(
-    /^import\s+(type\s+)?([^;]*?)\s+from\s+(['"])([^'"]+)\3/gm,
+    /^import\s+(type\s+)?([^\s;]+(?:\s+[^\s;]+)*?)\s+from\s+(['"])([^'"]+)\3/gm,
   )) {
     const typeImport = match[1];
     const clause = match[2];
@@ -202,7 +204,7 @@ export function addFormatTypeImports(
         typeOnly: !!typeImport,
       });
     }
-    for (const specifier of (clause.match(/\{([^}]*)\}/)?.[1] ?? '').split(
+    for (const specifier of (clause.match(/\{([^{}]*)\}/)?.[1] ?? '').split(
       ',',
     )) {
       const binding = /^(type\s+)?([\w$]+)(?:\s+as\s+([\w$]+))?$/.exec(
