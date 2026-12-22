@@ -95,6 +95,9 @@ export const buildAcceptTextCondition = (contentTypes: string[]): string => {
   // (e.g. `application/xmlfoo`, or `xml` appearing only in parameters)
   // emit the precise predicate `isTextContentType` applies, so such a
   // type falls through to the Blob branch its overload is typed with.
+  // The anchored pattern mirrors the core subtype extraction (portion
+  // after the first slash, or the whole string when there is none), so a
+  // slash-free `xml` key still routes to text while `foo/bar/xml` does not.
   const lowercases = hasUppercaseMediaType(contentTypes);
   const misrouted = contentTypes.some((contentType) => {
     const checked = lowercases ? contentType.toLowerCase() : contentType;
@@ -107,7 +110,7 @@ export const buildAcceptTextCondition = (contentTypes: string[]): string => {
     return `${accept}.startsWith('text/') || ${accept}.includes('xml')`;
   }
   const baseType = `${accept}.split(';')[0].trim()`;
-  return `${baseType}.startsWith('text/') || /\\/(xml|xml-dtd|xml-external-parsed-entity)$/.test(${baseType}) || ${baseType}.endsWith('+xml')`;
+  return `${baseType}.startsWith('text/') || /^(?:[^/]*\\/)?(xml|xml-dtd|xml-external-parsed-entity)$/.test(${baseType}) || ${baseType}.endsWith('+xml')`;
 };
 
 /**
