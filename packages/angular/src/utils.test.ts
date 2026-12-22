@@ -599,6 +599,7 @@ describe('buildAcceptTextCondition', () => {
   it('routes slash-free xml to text and rejects foo/bar/xml', () => {
     const condition = buildAcceptTextCondition(['xml', 'application/xmlfoo']);
     const routesToText = (accept: string): boolean =>
+      // oxlint-disable-next-line typescript/no-implied-eval, eslint/no-new-func, typescript/no-unsafe-call
       new Function('accept', `return ${condition}`)(accept) as boolean;
     expect(routesToText('xml')).toBe(true);
     expect(routesToText('foo/bar/xml')).toBe(false);
