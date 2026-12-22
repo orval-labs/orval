@@ -1,8 +1,8 @@
 import { mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { OverrideOutput } from '@orval/core';
-import { describe, expect, it } from 'vite-plus/test';
+import { logger, type OverrideOutput } from '@orval/core';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { getGeneratorClient } from './client';
 import { generateSpec } from './generate-spec';
@@ -531,6 +531,191 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
       });
       expect(keys.GetPet).toBe("['pets', petId ?? null]");
       expect(keys.ListPets).toBe('["get", "/pets", params ?? null]');
+    });
+  });
+
+  describe('useInfinite', () => {
+    const generate = async (
+      override: OverrideOutput,
+      httpClient: 'fetch' | 'axios' = 'fetch',
+    ) => {
+      const workspace = await mkdtemp(
+        path.join(import.meta.dirname, '.orval-colada-infinite-'),
+      );
+      const query = (name: string) => ({
+        name,
+        in: 'query',
+        schema: { type: 'string' },
+      });
+      const operation = (
+        operationId: string,
+        parameters: object[],
+        contentType = 'application/json',
+      ) => ({
+        operationId,
+        parameters,
+        responses: {
+          '200': {
+            description: 'OK',
+            content: { [contentType]: { schema: { type: 'object' } } },
+          },
+        },
+      });
+      try {
+        await writeFile(
+          path.join(workspace, 'use-api-fetch.ts'),
+          `export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise<T> =>
+  fetch(url, options).then((res) => res.json());
+`,
+        );
+        await writeFile(
+          path.join(workspace, 'openapi.json'),
+          JSON.stringify({
+            openapi: '3.1.0',
+            info: { title: 'Pets', version: '1.0.0' },
+            paths: {
+              '/pets': {
+                get: operation('listPets', [query('cursor'), query('limit')]),
+                head: operation('headPets', [query('cursor')]),
+                post: operation('createPet', [query('cursor')]),
+              },
+              '/owners': { get: operation('listOwners', [query('page')]) },
+              '/toys': { get: operation('listToys', [query('limit')]) },
+              '/events': {
+                get: operation(
+                  'listEvents',
+                  [query('cursor')],
+                  'text/event-stream',
+                ),
+              },
+            },
+          }),
+        );
+        const options = await normalizeOptions(
+          {
+            input: path.join(workspace, 'openapi.json'),
+            output: {
+              target: './client.ts',
+              client: 'pinia-colada',
+              httpClient,
+              override,
+            },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        return await readFile(path.join(workspace, 'client.ts'), 'utf8');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    };
+    const composables = (source: string) =>
+      [...source.matchAll(/export function use(\w+)Infinite</g)].map(
+        ([, name]) => name,
+      );
+    const infinite = { useInfinite: true, useInfiniteQueryParam: 'cursor' };
+
+    it.each(['fetch', 'axios'] as const)(
+      'generates an infinite query for the operations that declare the param with %s',
+      async (httpClient) => {
+        const source = await generate({ query: infinite }, httpClient);
+
+        // Not for HEAD, POST, streams, or operations without `cursor`.
+        expect(composables(source)).toEqual(['ListPets']);
+        expect(source).toContain(
+          `getListPetsInfiniteQueryKey = (params?: Parameters<typeof listPets>[0]) => ["get", "/pets", params ?? null, 'infinite'] as const;`,
+        );
+        expect(source).toContain(
+          "coladaRequest({ ...params, ...(coladaPageParam != null ? { 'cursor': coladaPageParam } : {}) }, { ...coladaOptions.request, signal: coladaSignal })",
+        );
+        expect(source).toContain("ListPetsParams['cursor']");
+        expect(source).toContain(
+          "'initialPageParam' | 'getNextPageParam'>; request?:",
+        );
+        expect(source).toContain(
+          'useColadaInfiniteQuery(() => getListPetsInfiniteQueryOptions(toColadaValue(params), toColadaValue(coladaOptions)))',
+        );
+      },
+    );
+
+    it('resolves the first declared candidate per operation', async () => {
+      const source = await generate({
+        query: {
+          useInfinite: true,
+          useInfiniteQueryParam: ['page', 'cursor'],
+        },
+      });
+      expect(composables(source)).toEqual(['ListPets', 'ListOwners']);
+      expect(source).toContain("{ 'page': coladaPageParam }");
+      expect(source).toContain("{ 'cursor': coladaPageParam }");
+    });
+
+    it('can be enabled, disabled and configured per operation', async () => {
+      const source = await generate({
+        query: infinite,
+        operations: {
+          listPets: { query: { useInfinite: false } },
+          listOwners: { query: { useInfiniteQueryParam: 'page' } },
+        },
+      });
+      expect(composables(source)).toEqual(['ListOwners']);
+    });
+
+    it('generates nothing without `useInfinite` or a page param', async () => {
+      expect(
+        await generate({ query: { useInfiniteQueryParam: 'cursor' } }),
+      ).not.toContain('Infinite');
+      expect(await generate({ query: { useInfinite: true } })).not.toContain(
+        'Infinite',
+      );
+    });
+
+    it('warns when an operation opts in but cannot be paginated', async () => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      try {
+        await generate({
+          operations: { listToys: { query: infinite } },
+        });
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining("'listToys' sets 'useInfinite'"),
+        );
+        warn.mockClear();
+        await generate({ query: infinite });
+        expect(warn).not.toHaveBeenCalledWith(
+          expect.stringContaining("'useInfinite'"),
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('marks split keys with an object, as a path segment could be `infinite`', async () => {
+      const source = await generate({
+        query: { ...infinite, shouldSplitQueryKey: true },
+      });
+      expect(source).toContain(
+        "=> ['pets', params ?? null, { infinite: true }] as const;",
+      );
+    });
+
+    it('calls a hook mutator in setup, outside the reactive options getter', async () => {
+      const source = await generate({
+        query: infinite,
+        mutator: { path: './use-api-fetch.ts', name: 'useApiFetch' },
+      });
+      expect(source).toMatch(
+        /export function useListPetsInfiniteQueryOptions\(\) \{\s+const coladaRequest = useListPetsHook\(\);\s+return </,
+      );
+      expect(source).toMatch(
+        /const (\w+) = useListPetsInfiniteQueryOptions\(\);\s+return useColadaInfiniteQuery\(\(\) => \1\(toColadaValue\(params\)/,
+      );
+    });
+
+    it('omits the request options when they are disabled', async () => {
+      const source = await generate({ query: infinite, requestOptions: false });
+      expect(source).toContain(
+        "query: ({ pageParam: coladaPageParam }) => coladaRequest({ ...params, ...(coladaPageParam != null ? { 'cursor': coladaPageParam } : {}) }),",
+      );
     });
   });
 });

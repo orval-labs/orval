@@ -21,6 +21,17 @@ import {
   getListPetsQueryKey as getSplitPetsQueryKey,
   useGetPet as useGetPetWithSplitKey,
 } from './gen/split-key/client';
+import {
+  getListPetsInfiniteQueryKey,
+  getListPetsInfiniteQueryOptions,
+  type PetPage,
+  useListPetsInfinite,
+} from './gen/infinite-fetch/client';
+import { useListPetsInfinite as useListPetsInfiniteWithAxios } from './gen/infinite-axios/client';
+import {
+  useListPetsInfinite as useListPetsInfiniteWithHook,
+  useListPetsInfiniteQueryOptions,
+} from './gen/infinite-hook/client';
 
 // Compile-only assertions; composables must be called from a component in runtime code.
 export function checkGeneratedTypes() {
@@ -69,6 +80,51 @@ export function checkSplitQueryKeyTypes() {
   ];
   const id: number | undefined = useGetPetWithSplitKey(ref(1)).data.value?.id;
   return { keys, id };
+}
+
+export function checkInfiniteQueryTypes() {
+  const query = {
+    initialPageParam: undefined,
+    getNextPageParam: (lastPage: PetPage) => lastPage.nextCursor,
+  };
+  const pets = useListPetsInfinite(ref({ limit: 20 }), {
+    query: {
+      initialPageParam: undefined,
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+    },
+  });
+  const pages: PetPage[] | undefined = pets.data.value?.pages;
+  const pageParams: (string | undefined)[] | undefined =
+    pets.data.value?.pageParams;
+  const more: Promise<unknown> = pets.loadNextPage();
+  useListPetsInfinite(undefined, () => ({ query: { ...query, maxPages: 3 } }));
+  const axiosPets = useListPetsInfiniteWithAxios(undefined, {
+    query: {
+      initialPageParam: undefined,
+      getNextPageParam: (lastPage) => lastPage.data.nextCursor,
+    },
+  });
+  const axiosPages: PetPage[] | undefined = axiosPets.data.value?.pages.map(
+    (page) => page.data,
+  );
+  const hookPages: PetPage[] | undefined = useListPetsInfiniteWithHook(
+    undefined,
+    { query },
+  ).data.value?.pages;
+  const options = [
+    getListPetsInfiniteQueryOptions(undefined, { query }),
+    useListPetsInfiniteQueryOptions()(undefined, { query }),
+  ];
+  const key: EntryKey = getListPetsInfiniteQueryKey({ limit: 20 });
+  // @ts-expect-error The page param options are required.
+  useListPetsInfinite();
+  // @ts-expect-error `getNextPageParam` is required.
+  useListPetsInfinite(undefined, { query: { initialPageParam: undefined } });
+  useListPetsInfinite(undefined, {
+    // @ts-expect-error The page param keeps the type of `cursor`.
+    query: { ...query, initialPageParam: 1 },
+  });
+  return { pages, pageParams, more, axiosPages, hookPages, options, key };
 }
 
 export function checkHookMutatorTypes() {

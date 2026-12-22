@@ -7,6 +7,9 @@ import {
   type GetterProp,
   GetterPropType,
   getRouteAsArray,
+  hasStreamingSuccessResponse,
+  jsStringLiteralEscape,
+  logger,
   mapTemplateExpressions,
   type NormalizedOutputOptions,
   OutputHttpClient,
@@ -21,8 +24,15 @@ const dependencies: GeneratorDependency[] = [
     dependency: '@pinia/colada',
     exports: [
       { name: 'useQuery', values: true, alias: 'useColadaQuery' },
+      {
+        name: 'useInfiniteQuery',
+        values: true,
+        alias: 'useColadaInfiniteQuery',
+      },
       { name: 'useMutation', values: true, alias: 'useColadaMutation' },
       { name: 'DefineQueryOptions' },
+      { name: 'DefineInfiniteQueryOptions' },
+      { name: 'UseInfiniteQueryData' },
       { name: 'UseMutationOptions' },
     ],
   },
@@ -76,6 +86,7 @@ const getRouteSegments = (route: string): string[] => {
 const getSplitQueryKey = (
   { verb, params, props }: GeneratorVerbOptions,
   route: string,
+  isInfinite = false,
 ): string => {
   const isNamed = props.some(
     (prop) => prop.type === GetterPropType.NAMED_PATH_PARAMS,
@@ -106,10 +117,55 @@ const getSplitQueryKey = (
     // could also be the first path segment of a GET.
     verb === 'get' ? '' : `{ method: '${verb}' }`,
     ...segments,
-    args.length > 0 ? `...${withoutTrailingMissing(args)}` : '',
+    // The marker comes last, so the arguments before it keep their position.
+    // An object, since a string could also be a path segment.
+    ...(isInfinite
+      ? [...args.map((arg) => `${arg} ?? null`), '{ infinite: true }']
+      : [args.length > 0 ? `...${withoutTrailingMissing(args)}` : '']),
   ]
     .filter(Boolean)
     .join(', ');
+};
+
+/**
+ * The query parameter an infinite query sends `pageParam` as, or `undefined`
+ * if the operation gets no infinite query.
+ */
+const getInfiniteQueryParam = ({
+  verb,
+  operationId,
+  operationName,
+  override,
+  queryParams,
+  response,
+}: GeneratorVerbOptions): string | undefined => {
+  // Read the operation first: the merged `override.query` appends its
+  // candidates to the global ones.
+  const operationQuery = override.operations[operationId]?.query;
+  if (!(operationQuery?.useInfinite ?? override.query.useInfinite)) return;
+
+  const configured =
+    operationQuery?.useInfiniteQueryParam ??
+    override.query.useInfiniteQueryParam ??
+    [];
+  const location =
+    operationQuery?.useInfiniteQueryParamLocation ??
+    override.query.useInfiniteQueryParamLocation;
+  const param =
+    verb === 'get' &&
+    location !== 'body' &&
+    !hasStreamingSuccessResponse(response, override.contentType)
+      ? [configured]
+          .flat()
+          .find((name) => queryParams?.paramNames?.includes(name))
+      : undefined;
+  // Only for an explicit opt-in: a global one is expected to skip operations.
+  if (param === undefined && operationQuery?.useInfinite) {
+    logger.warn(
+      `'${operationName}' sets 'useInfinite', but pinia-colada generates infinite queries only for non-streaming GET operations that declare the 'useInfiniteQueryParam' query parameter, so no infinite query was generated.`,
+    );
+  }
+  return param;
 };
 
 /** Generate native Colada options/composables around the existing HTTP clients. */
@@ -246,18 +302,78 @@ export const builder =
   return ${queryOptions};
 }`;
         const factory = hookMutator ? local('coladaQueryOptions') : getOptions;
+        const toValues = [...args, config]
+          .map((arg) => `toColadaValue(${arg})`)
+          .join(', ');
         wrapper = `
 export const ${key} = (${plain.join(', ')}) => [${keyEntries}] as const;
 
 ${optionsFactory}
 
 export function use${title}${generic}(${[...withRequiredConfig(reactive), `${config}${optionalConfig}: MaybeRefOrGetter<${configType}>`].join(', ')}) {
-${hookMutator ? `  const ${factory} = ${getOptions}();\n` : ''}  return useColadaQuery(() => ${factory}(${[
-          ...args.map((arg) => `toColadaValue(${arg})`),
-          `toColadaValue(${config})`,
-        ].join(', ')}));
+${hookMutator ? `  const ${factory} = ${getOptions}();\n` : ''}  return useColadaQuery(() => ${factory}(${toValues}));
 }
 `;
+
+        const infiniteParam = getInfiniteQueryParam(verb);
+        if (infiniteParam !== undefined && verb.queryParams) {
+          const infiniteKey = `get${title}InfiniteQueryKey`;
+          const infiniteKeyEntries = verb.override.query.shouldSplitQueryKey
+            ? getSplitQueryKey(verb, options.route, true)
+            : `${keyEntries}, 'infinite'`;
+          const getInfiniteOptions = `${optionsPrefix}${title}InfiniteQueryOptions`;
+          const pageParam = local('coladaPageParam');
+          const property = `'${jsStringLiteralEscape(infiniteParam)}'`;
+          const pageParamType = `${verb.queryParams.schema.name}[${property}]`;
+          const infiniteGeneric = `<TError = ${error}, TInitial extends UseInfiniteQueryData<${data}, ${pageParamType}> | undefined = undefined>`;
+          const infiniteOptionType = `DefineInfiniteQueryOptions<${data}, TError, ${pageParamType}, TInitial>`;
+          // Colada needs both page param options, so the argument is required,
+          // and so are the ones before it.
+          const infiniteConfigType = `{ query: Partial<Omit<${infiniteOptionType}, 'query'>> & Pick<${infiniteOptionType}, 'initialPageParam' | 'getNextPageParam'>; ${requestOption} }`;
+          const withRequired = (parameters: string[], configType: string) =>
+            [
+              ...parameters.map((parameter) => parameter.replace('?:', ':')),
+              `${config}: ${configType}`,
+            ].join(', ');
+          const infiniteParameters = withRequired(plain, infiniteConfigType);
+          // A nullish page param keeps the caller's own value. The key is not
+          // set to `undefined`, which `exactOptionalPropertyTypes` rejects.
+          const infiniteRequestArgs = [
+            ...verb.props.map(({ name: arg, type }) =>
+              type === GetterPropType.QUERY_PARAM
+                ? `{ ...${arg}, ...(${pageParam} != null ? { ${property}: ${pageParam} } : {}) }`
+                : arg,
+            ),
+            ...(hasRequestOptions
+              ? [`{ ...${config}.request, signal: ${signal} }`]
+              : []),
+          ].join(', ');
+          const infiniteOptions = `{
+    key: ${infiniteKey}(${args.join(', ')}),
+    ...${config}.query,
+    query: ({ ${hasRequestOptions ? `signal: ${signal}, ` : ''}pageParam: ${pageParam} }) => ${request}(${infiniteRequestArgs}),
+  }`;
+          const infiniteFactory = hookMutator ? factory : getInfiniteOptions;
+          wrapper += `
+export const ${infiniteKey} = (${plain.join(', ')}) => [${infiniteKeyEntries}] as const;
+
+${
+  hookMutator
+    ? `export function ${getInfiniteOptions}() {
+  const ${request} = ${requestSource};
+  return ${infiniteGeneric}(${infiniteParameters}): ${infiniteOptionType} => (${infiniteOptions});
+}`
+    : `export function ${getInfiniteOptions}${infiniteGeneric}(${infiniteParameters}): ${infiniteOptionType} {
+  const ${request} = ${requestSource};
+  return ${infiniteOptions};
+}`
+}
+
+export function use${title}Infinite${infiniteGeneric}(${withRequired(reactive, `MaybeRefOrGetter<${infiniteConfigType}>`)}) {
+${hookMutator ? `  const ${infiniteFactory} = ${getInfiniteOptions}();\n` : ''}  return useColadaInfiniteQuery(() => ${infiniteFactory}(${toValues}));
+}
+`;
+        }
       } else {
         const varsType = `${title}MutationVariables`;
         const props = verb.props.map(

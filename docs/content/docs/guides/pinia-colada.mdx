@@ -126,6 +126,48 @@ so write the prefix yourself, such as `['pets', 1]`.
 HEAD keys start with `{ method: 'head' }`. A `baseUrl` is part of the route,
 so its segments come first in the key.
 
+## Infinite queries
+
+Set `useInfinite` and `useInfiniteQueryParam` to also generate infinite queries
+for the GET operations that declare that query parameter:
+
+```ts
+override: {
+  query: { useInfinite: true, useInfiniteQueryParam: 'cursor' },
+},
+```
+
+`listPets` then also gets `getListPetsInfiniteQueryKey`,
+`getListPetsInfiniteQueryOptions` and `useListPetsInfinite`. The page param is
+sent as `cursor` and has its type. Colada requires `initialPageParam` and
+`getNextPageParam`, so the options argument is required:
+
+```ts
+const pets = useListPetsInfinite(
+  { limit: 20 },
+  {
+    query: {
+      initialPageParam: undefined,
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+    },
+  },
+);
+
+pets.data.value?.pages; // PetPage[]
+await pets.loadNextPage();
+```
+
+With `includeHttpResponseReturnType` (the default) or Axios, `lastPage` is the
+response, so read `lastPage.data.nextCursor`.
+
+The infinite query has its own cache entry, with `'infinite'` at the end of the
+key. `getListPetsQueryKey().slice(0, 2)` invalidates both lists. With
+`shouldSplitQueryKey` the key ends with `{ infinite: true }` and
+`getListPetsQueryKey()` covers both.
+
+`useInfiniteQueryParam` also accepts a list of candidates, and both options can
+be set per operation. `useInfiniteQueryParamLocation: 'body'` is not supported.
+
 ## Mutations
 
 Mutation variables contain the operation's path, query, header and body
@@ -248,15 +290,15 @@ request is pending, the previous request can be cancelled by the query
 library.
 
 The client works with the `single`, `split`, `tags`, and `tags-split` output
-modes. It does not generate dedicated infinite-query helpers. For Nuxt, see the
-[Nuxt guide](/docs/guides/nuxt).
+modes. For Nuxt, see the [Nuxt guide](/docs/guides/nuxt).
 
 ### Hook mutators
 
 With `httpClient: 'fetch'` and the default inline runtime, a mutator named `use*` that takes no arguments and
 returns the request function is called once in the composable's setup, so it can
 use `inject` or other composables. The options helpers then become composables
-too: `useGetPetQueryOptions()` returns the options factory, and
+too: `useGetPetQueryOptions()` and `useListPetsInfiniteQueryOptions()` return
+the options factory, and
 `useCreatePetMutationOptions()` returns the options.
 
 ```ts

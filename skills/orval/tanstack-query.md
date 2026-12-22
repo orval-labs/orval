@@ -79,6 +79,8 @@ export default defineConfig({
 });
 ```
 
+`override.query.useInfinite` with `useInfiniteQueryParam: 'cursor'` also generates `use<Operation>Infinite` for GET operations that declare that query parameter. `query.initialPageParam` and `query.getNextPageParam` are required when calling it.
+
 ## SWR
 
 ```ts
