@@ -50,6 +50,7 @@ import {
 } from './client';
 import {
   addUniqueRenames,
+  emitsQueryKeyFns,
   getInfiniteNameCollisions,
   resolveQueryKinds,
 } from './infinite-names';
@@ -271,12 +272,10 @@ export async function getApiBuilder({
       effectiveUseInfinite,
       effectiveUseSuspenseInfiniteQuery,
     } = resolveQueryKinds(queryModule, verbOption, output, context);
-    // With a `queryKey` mutator, key functions are only emitted when exported.
     // An SSE stream may never end. Its refetch would keep the mutation that
     // invalidates it pending, so it is not offered as a target.
     const isEventStream = isEventStreamResponse(response, context, override);
-    const hasKeyFns =
-      !override.query.queryKey || !!override.query.shouldExportKeys;
+    const hasKeyFns = emitsQueryKeyFns(verbOption);
     const kind: MutationInvalidatesOperationKind = isMutation
       ? 'mutation'
       : isQuery

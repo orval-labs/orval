@@ -7987,6 +7987,10 @@ describe('generateSpec - infinite helpers colliding with an operation (#4828)', 
     const workspace = await createTempWorkspace();
 
     try {
+      await outputFile(
+        path.join(workspace, 'query-key.ts'),
+        'export const createQueryKey = (props: object) => [props];\n',
+      );
       const options = await normalizeOptions(
         {
           input: {
@@ -8332,6 +8336,45 @@ describe('generateSpec - infinite helpers colliding with an operation (#4828)', 
     expect(requestFunctions(contents)).toContain('listPetsWithInfinite2');
     expect(requestFunctions(contents)).not.toContain('listPetsWithInfinite');
   });
+
+  it.each([
+    { keys: 'no key functions', shouldExportKeys: false, suffix: '' },
+    { keys: 'key functions', shouldExportKeys: true, suffix: '2' },
+  ])(
+    'compares query keys only if they are emitted ($keys with a mutator)',
+    async ({ shouldExportKeys, suffix }) => {
+      const contents = await generateFiles(
+        {
+          '/pets': getOperation('listPets'),
+          '/infinite': getOperation('listPetsInfinite'),
+        },
+        {
+          client: 'react-query',
+          override: {
+            query: {
+              ...cursorQuery,
+              useQuery: false,
+              useInfinite: true,
+              shouldExportKeys,
+              queryKey: { path: './query-key.ts', name: 'createQueryKey' },
+            },
+            operations: {
+              listPetsInfinite: {
+                query: { useInfinite: false, useSuspenseQuery: true },
+              },
+            },
+          },
+        },
+      );
+
+      expect(contents.join('\n')).toContain('createQueryKey({ params }');
+      expect(requestFunctions(contents)).toEqual([
+        'listPets',
+        `listPetsInfinite${suffix}`,
+      ]);
+      expect(duplicateHooks(contents.join('\n'))).toEqual([]);
+    },
+  );
 
   it('stops when a transformer forces the colliding name', async () => {
     const contents = await generateFiles(

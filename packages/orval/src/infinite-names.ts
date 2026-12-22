@@ -66,6 +66,12 @@ export const resolveQueryKinds = (
   });
 };
 
+/** With a `queryKey` mutator, key functions are only emitted when exported. */
+export const emitsQueryKeyFns = ({
+  override: { query },
+}: Pick<GeneratorVerbOptions, 'override'>): boolean =>
+  !query.queryKey || !!query.shouldExportKeys;
+
 /** `undefined` if the client has no infinite helpers. */
 const getNamesResolver = async (
   output: NormalizedOutputOptions,
@@ -88,13 +94,15 @@ const getNamesResolver = async (
           infiniteSuffixes.push('SuspenseInfinite');
         }
         const hasQuery = kinds.isQuery && kinds.effectiveUseQuery;
+        const hasKeyFns = emitsQueryKeyFns(verb);
         return {
           hasHook: hasQuery || kinds.isMutation,
           hasKey:
-            hasQuery || (kinds.isQuery && kinds.effectiveUseSuspenseQuery),
+            hasKeyFns &&
+            (hasQuery || (kinds.isQuery && kinds.effectiveUseSuspenseQuery)),
           hasTypes: hasQuery,
           infiniteSuffixes,
-          hasInfiniteKey: infiniteSuffixes.length > 0,
+          hasInfiniteKey: hasKeyFns && infiniteSuffixes.length > 0,
         };
       };
     }
