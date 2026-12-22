@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import type { OverrideOutput } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { getGeneratorClient } from './client';
@@ -411,5 +412,116 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }
+  });
+
+  describe('shouldSplitQueryKey', () => {
+    const generateKeys = async (override: OverrideOutput) => {
+      const workspace = await mkdtemp(
+        path.join(import.meta.dirname, '.orval-colada-split-'),
+      );
+      const petId = {
+        name: 'petId',
+        in: 'path',
+        required: true,
+        schema: { type: 'string' },
+      };
+      const limit = { name: 'limit', in: 'query', schema: { type: 'integer' } };
+      const trace = {
+        name: 'x-trace',
+        in: 'header',
+        schema: { type: 'string' },
+      };
+      const version = {
+        name: 'version',
+        in: 'path',
+        required: true,
+        schema: { type: 'integer', default: 1 },
+      };
+      const operation = (operationId: string, ...parameters: object[]) => ({
+        operationId,
+        parameters,
+        responses: { '204': { description: 'No content' } },
+      });
+      try {
+        await writeFile(
+          path.join(workspace, 'openapi.json'),
+          JSON.stringify({
+            openapi: '3.1.0',
+            info: { title: 'Pets', version: '1.0.0' },
+            paths: {
+              '/pets': {
+                get: operation('listPets', limit),
+                head: operation('headPets', limit),
+              },
+              '/pets/{petId}': { get: operation('getPet', petId) },
+              '/pets/{petId}/toys': { get: operation('listPetToys', petId) },
+              '/v{version}/owners': { get: operation('listOwners', version) },
+              '/traced': { get: operation('listTraced', limit, trace) },
+            },
+          }),
+        );
+        const options = await normalizeOptions(
+          {
+            input: path.join(workspace, 'openapi.json'),
+            output: {
+              target: './client.ts',
+              client: 'pinia-colada',
+              headers: true,
+              override,
+            },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        const source = await readFile(
+          path.join(workspace, 'client.ts'),
+          'utf8',
+        );
+        return Object.fromEntries(
+          [
+            ...source.matchAll(
+              /export const get(\w+)QueryKey = .*? => (\[.*\]) as const;/g,
+            ),
+          ].map(([, name, key]) => [name, key]),
+        );
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    };
+
+    it('builds keys from the path segments', async () => {
+      expect(
+        await generateKeys({ query: { shouldSplitQueryKey: true } }),
+      ).toEqual({
+        ListPets: "['pets', ...(params == null ? [] : [params])]",
+        HeadPets: `["head", 'pets', ...(params == null ? [] : [params])]`,
+        GetPet: "['pets',petId ?? null]",
+        ListPetToys: "['pets',petId ?? null,'toys']",
+        // The request falls back to the schema default, so the key does too.
+        ListOwners: "['v',version ?? 1,'owners']",
+        // A lone `headers` must not produce the key of a lone `params`.
+        ListTraced:
+          "['traced', ...(headers == null ? (params == null ? [] : [params]) : [params ?? null, headers])]",
+      });
+    });
+
+    it('reads named path parameters', async () => {
+      const keys = await generateKeys({
+        useNamedParameters: true,
+        query: { shouldSplitQueryKey: true },
+      });
+      expect(keys.ListPetToys).toBe(
+        "['pets',pathParams?.petId ?? null,'toys']",
+      );
+      expect(keys.ListOwners).toBe("['v',pathParams?.version ?? 1,'owners']");
+    });
+
+    it('can be set per operation and leaves other keys unchanged', async () => {
+      const keys = await generateKeys({
+        operations: { getPet: { query: { shouldSplitQueryKey: true } } },
+      });
+      expect(keys.GetPet).toBe("['pets',petId ?? null]");
+      expect(keys.ListPets).toBe('["get", "/pets", params ?? null]');
+    });
   });
 });

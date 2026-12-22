@@ -41,6 +41,18 @@ export default defineConfig({
       ]),
     ),
   ),
+  splitKey: {
+    input: './openapi.json',
+    output: {
+      target: 'src/gen/split-key/client.ts',
+      client: 'pinia-colada',
+      httpClient: 'fetch',
+      override: {
+        query: { shouldSplitQueryKey: true },
+        fetch: { includeHttpResponseReturnType: false },
+      },
+    },
+  },
   custom: {
     input: './openapi.json',
     output: {
