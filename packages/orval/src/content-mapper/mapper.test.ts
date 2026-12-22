@@ -385,7 +385,7 @@ export default {
 
       it('reads quoted keys past comments and blank lines', async () => {
         const content = SPEC.replace('    Pet:', "    # pets\n\n    'Pet':")
-          .replace('\n', '\r\n')
+          .replaceAll('\n', '\r\n')
           .concat(
             OWNER.replace('    Owner:', '    "Owner":').slice(1),
             '\n  responses: {}\n',

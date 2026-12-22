@@ -2651,6 +2651,14 @@ describe('formatType imports', () => {
     ).toBe(`import dayjs from 'dayjs';\n\n${schema}`);
   });
 
+  it('reads a long whitespace run after an import keyword in linear time', () => {
+    const start = performance.now();
+    expect(
+      addFormatTypeImports(schema, override, `import ${' '.repeat(4000)}\n`),
+    ).toBe(`import dayjs from 'dayjs';\n\n${schema}`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it('does not suppress dayjs when an existing import uses a different local name', () => {
     for (const existingImport of [
       "import { dayjs as customDayjs } from 'dayjs';",

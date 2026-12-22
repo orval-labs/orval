@@ -265,6 +265,15 @@ describe('getModuleIdentifiers', () => {
     expect([...names].toSorted()).toEqual(['Real', 'picked', 'ratio', 'run']);
   });
 
+  it('reads a long whitespace run after an import keyword in linear time', () => {
+    const start = performance.now();
+    const names = getModuleIdentifiers(
+      `import ${' '.repeat(4000)}\nconst a = 1;`,
+    );
+    expect([...names]).toEqual(['a']);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it('finds nothing in empty content', () => {
     expect(getModuleIdentifiers('').size).toBe(0);
   });
