@@ -400,7 +400,7 @@ export type NullAnyOf = zod.input<typeof NullAnyOf>;
 export type NullAnyOfOutput = zod.output<typeof NullAnyOf>;
 
 export const EmailConst = /*#__PURE__*/ zod.object({
-  contact: /*#__PURE__*/ zod.email(),
+  contact: /*#__PURE__*/ zod.literal('team@example.com'),
 });
 
 export type EmailConst = zod.input<typeof EmailConst>;
