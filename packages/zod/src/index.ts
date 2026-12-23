@@ -1243,7 +1243,30 @@ export const generateZodValidationSchemaDefinition = (
     },
   ): void => {
     const refRequired = rules?.required ?? false;
-    const refHasDefault = siblingSchema.default !== undefined;
+    const namedRef = functions.find(([fn]) => fn === 'namedRef')?.[1] as
+      | { sourceRef: string }
+      | undefined;
+    // A string const next to the default decides whether the default is kept,
+    // so generate the two together.
+    const constTarget =
+      siblingSchema.default !== undefined && namedRef
+        ? tryResolveRefSchema(namedRef.sourceRef, context)
+        : undefined;
+    const refHasDefault =
+      siblingSchema.default !== undefined &&
+      (!isObject(constTarget) ||
+        !isString(constTarget.const) ||
+        generateZodValidationSchemaDefinition(
+          {
+            ...constTarget,
+            default: siblingSchema.default,
+          } as OpenApiSchemaObject,
+          context,
+          name,
+          strict,
+          isZodV4,
+          { required: true, useReusableSchemas: true },
+        ).functions.some(([fn]) => fn === 'default' || fn === 'prefault'));
 
     if (!refRequired && !refHasDefault) {
       functions.push(['optional', undefined]);
@@ -1256,9 +1279,6 @@ export const generateZodValidationSchemaDefinition = (
       const suffix = counter ? pascal(getNumberWord(counter)) : '';
       const defaultVarName = `${name}Default${suffix}`;
       const defaultLiteral = stringify(siblingSchema.default);
-      const namedRef = functions.find(([fn]) => fn === 'namedRef')?.[1] as
-        | { sourceRef: string }
-        | undefined;
       const brandedTarget =
         context.output.override.useBrandedTypes &&
         namedRef &&

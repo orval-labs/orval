@@ -557,15 +557,16 @@ const requiresUnknownProperty = (
   );
 };
 
-// Whether the schema is a string with a const that the Zod generator validates
-// as a file for a binary string, or as a `Date` for a date format of that type.
-// Every other string const is validated as the literal.
+// Whether the schema has a const that the Zod generator does not validate as the
+// literal: a composition replaces it, a binary string is validated as a file,
+// and a date format typed `Date` as a `Date`.
 const isConstWithoutLiteral = (
   schema: Record<string, unknown>,
   { context }: ConstructSite,
 ): boolean =>
   schema.const !== undefined &&
-  (isBinaryString(schema) ||
+  (!!(schema.allOf ?? schema.oneOf ?? schema.anyOf) ||
+    isBinaryString(schema) ||
     (isString(schema.format) &&
       isDateFormatType(schema.format, context.output.override) &&
       reachesString(schema)));
@@ -809,7 +810,7 @@ const LOOSE_CONSTRUCTS: readonly LooseConstruct[] = [
   },
   {
     reason:
-      'a const on a binary string, or on a date typed Date, is validated as a file or a Date, not as the literal',
+      'a const next to allOf, oneOf or anyOf, on a binary string, or on a date typed Date, is not validated as the literal',
     libraries: ['zod'],
     isIn: isConstWithoutLiteral,
   },

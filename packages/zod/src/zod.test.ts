@@ -7801,6 +7801,50 @@ describe('generateZodValidationSchemaDefinition`', () => {
       });
     });
 
+    it.each([
+      [{}, 'a@b.co', 'default'],
+      [{}, 'x@y.co', 'optional'],
+      [{ type: ['string', 'null'] }, null, 'default'],
+      // Validated as the composition, which accepts the default.
+      [{ allOf: [{ type: 'string' }] }, 'x@y.co', 'default'],
+    ] as const)(
+      'handles a default next to a reference to a const with %j and default %j',
+      (extra, defaultValue, expected) => {
+        const context = makeContextSpec({
+          spec: {
+            components: {
+              schemas: {
+                Email: {
+                  type: 'string',
+                  format: 'email',
+                  const: 'a@b.co',
+                  ...extra,
+                } as OpenApiSchemaObject,
+              },
+            },
+          },
+        });
+        for (const isZodV4 of [true, false]) {
+          const result = generateZodValidationSchemaDefinition(
+            {
+              $ref: '#/components/schemas/Email',
+              default: defaultValue,
+            } as OpenApiSchemaObject,
+            context,
+            'someField',
+            false,
+            isZodV4,
+            { required: false, useReusableSchemas: true },
+          );
+          expect(result.functions.map(([fn]) => fn)).toEqual([
+            'namedRef',
+            expected,
+          ]);
+          expect(result.consts).toHaveLength(expected === 'default' ? 1 : 0);
+        }
+      },
+    );
+
     it('chains .describe(...) for a description sibling on a $ref', () => {
       const context = makeContextSpec({
         spec: { components: { schemas: { Pet: { type: 'object' } } } },
