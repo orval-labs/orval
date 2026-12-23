@@ -54,6 +54,7 @@ import {
   resolveDynamicRef,
   resolveRef,
   safeNumericConstraint,
+  schemaRenamesKeys,
   stringify,
   type ZodCoerceType,
   type ZodVariantOption,
@@ -1156,6 +1157,11 @@ export const generateZodValidationSchemaDefinition = (
      */
     formatChecked?: boolean;
     /**
+     * Set for the members of a `type` array. The default rarely fits every
+     * type, so it goes on the union, but `schemaExtension` still sees it.
+     */
+    defaultOnUnion?: boolean;
+    /**
      * Required keys inherited from sibling `allOf` members. Per JSON Schema /
      * OpenAPI 3.1, a `required` array in one `allOf` member applies to
      * properties contributed by ANY member, so it is collected at the `allOf`
@@ -1271,7 +1277,9 @@ export const generateZodValidationSchemaDefinition = (
       // transforms and acquire the reusable component's output brand.
       const defaultFn =
         isZodV4 &&
-        (findCustomFormatType(siblingSchema, context) || brandedTarget)
+        (schemaRenamesKeys(siblingSchema, context) ||
+          findCustomFormatType(siblingSchema, context) ||
+          brandedTarget)
           ? 'prefault'
           : 'default';
       if (defaultLiteral !== undefined) {
@@ -1469,8 +1477,6 @@ export const generateZodValidationSchemaDefinition = (
   constNameRegistry[name] = constsCounter;
 
   const functions: [string, unknown][] = [];
-  // Set when this object's keys are renamed by `namingConvention.properties`.
-  let renamesKeys = false;
   // Set when a `formatType` entry converts this string to its mapped type.
   let formatTypeTransform: string | undefined;
 
@@ -1535,7 +1541,7 @@ export const generateZodValidationSchemaDefinition = (
   }
   if (type === 'unknown') reportUncheckedConstraints(schema, context, path);
   const required = rules?.required ?? false;
-  const hasDefault = schema.default !== undefined;
+  const hasDefault = !rules?.defaultOnUnion && schema.default !== undefined;
   // `never` rejects null too, so a `null` entry in `type` doesn't widen it.
   const nullable =
     type !== 'never' &&
@@ -2080,7 +2086,7 @@ export const generateZodValidationSchemaDefinition = (
   }
 
   let defaultVarName: string | undefined;
-  if (schema.default !== undefined) {
+  if (hasDefault) {
     defaultVarName = `${name}Default${constsCounterValue}`;
     let defaultValue: string | undefined;
 
@@ -2299,7 +2305,8 @@ export const generateZodValidationSchemaDefinition = (
     // type-check; `.prefault()` feeds the value through them as input
     // instead. Zod v3 `.default()` already behaves that way.
     const isWireDefault =
-      renamesKeys || !!findCustomFormatType(schema, context);
+      schemaRenamesKeys(schema, context) ||
+      !!findCustomFormatType(schema, context);
     functions.push([
       isWireDefault && isZodV4 ? 'prefault' : 'default',
       defaultVarName,
@@ -2318,7 +2325,7 @@ export const generateZodValidationSchemaDefinition = (
           t === 'string'
             ? getUnionMemberContext(context, schema.format)
             : context;
-        const member = generateZodValidationSchemaDefinition(
+        return generateZodValidationSchemaDefinition(
           {
             ...(schema as Record<string, unknown>),
             type: t,
@@ -2326,8 +2333,6 @@ export const generateZodValidationSchemaDefinition = (
             // string the member is typed as.
             ...(memberContext !== context &&
               schema.format === 'binary' && { format: undefined }),
-            // It rarely fits every type, so it goes on the union instead.
-            default: undefined,
           } as OpenApiSchemaObject,
           memberContext,
           name,
@@ -2335,6 +2340,7 @@ export const generateZodValidationSchemaDefinition = (
           isZodV4,
           {
             required: true,
+            defaultOnUnion: true,
             path,
             formatChecked: true,
             constNameRegistry,
@@ -2343,8 +2349,6 @@ export const generateZodValidationSchemaDefinition = (
             urlEncoded,
           },
         );
-        renamesKeys ||= member.functions.some(([fn]) => fn === 'renameKeys');
-        return member;
       }),
     ]);
 
@@ -2805,7 +2809,6 @@ export const generateZodValidationSchemaDefinition = (
           );
           if (renames.length > 0) {
             functions.push(['renameKeys', renames]);
-            renamesKeys = true;
           }
 
           break;

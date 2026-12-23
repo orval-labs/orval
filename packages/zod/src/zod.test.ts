@@ -10919,6 +10919,29 @@ describe('generateZodWithMultiTypeArray', () => {
     expect(parsed.consts).toBe(consts);
   });
 
+  it('shows the default to a schemaExtension of each type', () => {
+    const validatorsGenerator = vi.fn(() => null);
+    generateZodValidationSchemaDefinition(
+      { type: ['string', 'integer'], default: 5 },
+      createTestContextSpec(),
+      'id',
+      false,
+      true,
+      {
+        required: false,
+        schemaExtension: [
+          { type: 'string', format: '', validatorsGenerator },
+          { type: 'integer', format: '', validatorsGenerator },
+        ],
+      },
+    );
+
+    expect(validatorsGenerator.mock.calls).toEqual([
+      [{ type: 'string', default: 5 }],
+      [{ type: 'integer', default: 5 }],
+    ]);
+  });
+
   it('handles multi-type arrays without null', () => {
     const context = createTestContextSpec({
       output: {
@@ -17463,6 +17486,47 @@ describe('namingConvention.properties (#4226)', () => {
         default: { widget_id: 'a' },
       }),
     ).toMatch(/^zod\.union\(.*\)\.prefault\(widgetDefault\)$/s);
+  });
+
+  it.each<OpenApiSchemaObject>([
+    { type: 'array', items: widget, default: [{ widget_id: 'a' }] },
+    { type: ['string', 'array'], items: widget, default: [{ widget_id: 'a' }] },
+    {
+      type: 'object',
+      properties: { item: widget },
+      default: { item: { widget_id: 'a' } },
+    },
+    {
+      type: 'object',
+      additionalProperties: widget,
+      default: { a: { widget_id: 'a' } },
+    },
+    { oneOf: [widget, { type: 'string' }], default: { widget_id: 'a' } },
+  ])('feeds a default through the renaming of nested keys: %j', (schema) => {
+    expect(render(schema)).toContain('.prefault(');
+    expect(render(schema, { properties: false })).not.toContain('.prefault(');
+  });
+
+  it.each<OpenApiSchemaObject>([
+    {
+      type: 'array',
+      items: { $ref: '#/components/schemas/Widget' },
+      default: [{ widget_id: 'a' }],
+    },
+    { $ref: '#/components/schemas/Widget', default: { widget_id: 'a' } },
+  ])('feeds a default through the renaming of a named schema: %j', (schema) => {
+    const definition = generateZodValidationSchemaDefinition(
+      schema,
+      makeContextSpec({
+        spec: { components: { schemas: { Widget: widget } } },
+        override: { namingConvention: { properties: 'camelCase' } },
+      }),
+      'widget',
+      false,
+      true,
+      { required: true, useReusableSchemas: true },
+    );
+    expect(definition.functions.map(([fn]) => fn)).toContain('prefault');
   });
 
   it('validates the spec keys and hands out the converted ones', () => {
