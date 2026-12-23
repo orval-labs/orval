@@ -4,13 +4,12 @@ export default defineConfig({
   petstore: {
     input: './petstore.openapi.yaml',
     output: {
-      target: './src/api/endpoints.ts',
       client: 'fetch',
       baseUrl: 'http://localhost:3000',
-      formatter: 'prettier',
-      // The models are imported from the spec, which TypeScript reads through
-      // Orval's content mapper, so no model file is written.
-      contentMapper: { schemas: true },
+      // The models and the client are imported from the spec, so no file is
+      // written. TypeScript reads them through Orval's content mapper, and
+      // the bundle through the `orval/vite` plugin.
+      contentMapper: { schemas: true, client: true },
     },
   },
 });

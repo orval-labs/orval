@@ -203,6 +203,7 @@
         "typedoc-plugin-coverage": "^4.0.2",
         "typedoc-plugin-markdown": "^4.10.0",
         "typescript": "catalog:ts6",
+        "vite": "catalog:",
         "vite-plus": "catalog:",
       },
       "peerDependencies": {
@@ -211,6 +212,7 @@
         "prettier": ">=3.0.0",
         "typedoc": "^0.28.19",
         "typedoc-plugin-markdown": "^4.10.0",
+        "vite": ">=7.0.0",
       },
       "optionalPeers": [
         "@nuxt/kit",
@@ -218,6 +220,7 @@
         "prettier",
         "typedoc",
         "typedoc-plugin-markdown",
+        "vite",
       ],
     },
     "packages/pinia-colada": {
@@ -423,7 +426,6 @@
       "devDependencies": {
         "@types/node": "catalog:",
         "orval": "workspace:*",
-        "prettier": "catalog:",
         "typescript": "catalog:",
         "vite-plus": "catalog:",
       },

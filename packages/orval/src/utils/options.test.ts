@@ -5819,7 +5819,11 @@ describe('output.contentMapper', () => {
   it('keeps the spec path and defaults enums to unions', async () => {
     const { output } = await normalize();
 
-    expect(output.contentMapper).toEqual({ schemas: true, specPath });
+    expect(output.contentMapper).toEqual({
+      schemas: true,
+      client: false,
+      specPath,
+    });
     expect(output.override.enumGenerationType).toBe('union');
   });
 
@@ -5837,6 +5841,7 @@ describe('output.contentMapper', () => {
 
     expect(output.contentMapper).toEqual({
       schemas: true,
+      client: false,
       specPath,
       debugOutputPath: path.join(workspace, '.orval'),
     });
@@ -5908,6 +5913,59 @@ describe('output.contentMapper', () => {
       normalize({ target: './specs/endpoints.ts', clean: true }),
     ).rejects.toThrow(/`output.clean` would remove the spec/);
     await expect(normalize({ clean: true })).resolves.toBeDefined();
+  });
+
+  describe('client', () => {
+    const normalizeClient = (output: OutputOptions = {}) =>
+      normalize({
+        target: undefined,
+        client: 'fetch',
+        contentMapper: { schemas: true, client: true },
+        ...output,
+      });
+
+    it('serves the fetch client without an output target', async () => {
+      const { output } = await normalizeClient();
+
+      expect(output.target).toBeUndefined();
+      expect(output.contentMapper).toEqual({
+        schemas: true,
+        client: true,
+        specPath,
+      });
+    });
+
+    it('requires schemas', async () => {
+      await expect(
+        normalizeClient({ contentMapper: { client: true } }),
+      ).rejects.toThrow(
+        '`output.contentMapper.client` requires `output.contentMapper.schemas`',
+      );
+    });
+
+    it.each<[string, OutputOptions]>([
+      ['an output target', { target: './api.ts' }],
+      ['another mode', { mode: 'split' }],
+      [
+        'the shared fetch runtime',
+        { override: { fetch: { runtimeImplementationStyle: 'shared' } } },
+      ],
+      ['mocks beside an output target', { target: './api.ts', mock: true }],
+    ])('accepts %s', async (_name, output) => {
+      await expect(normalizeClient(output)).resolves.toBeDefined();
+    });
+
+    it('rejects another client', async () => {
+      await expect(normalizeClient({ client: 'axios' })).rejects.toThrow(
+        '`output.contentMapper.client` supports only the `fetch` client, not `axios`',
+      );
+    });
+
+    it('rejects mocks without an output target', async () => {
+      await expect(normalizeClient({ mock: true })).rejects.toThrow(
+        '`output.mock` with `output.contentMapper.client` requires `output.target`',
+      );
+    });
   });
 
   describe('tsconfig', () => {

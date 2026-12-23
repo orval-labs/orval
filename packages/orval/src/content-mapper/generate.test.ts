@@ -204,6 +204,95 @@ describe('generateContentMapperOutput', () => {
   });
 });
 
+describe('generateContentMapperModule with contentMapper.client', () => {
+  let workspace: string;
+
+  beforeEach(async () => {
+    workspace = await realpath(
+      await mkdtemp(path.join(os.tmpdir(), 'orval-content-mapper-client-')),
+    );
+    await mkdir(path.join(workspace, 'api'));
+    await mkdir(path.join(workspace, 'lib'));
+    await writeFile(
+      path.join(workspace, 'api/petstore.json'),
+      JSON.stringify(SPEC),
+    );
+    await writeFile(
+      path.join(workspace, 'lib/fetcher.ts'),
+      'export const customFetch = async <T>(url: string, init?: RequestInit): Promise<T> => (await fetch(url, init)).json();\n',
+    );
+  });
+
+  afterEach(async () => {
+    await rm(workspace, { recursive: true, force: true });
+  });
+
+  const generate = async (output: OutputOptions = {}) =>
+    generateContentMapperModule(
+      workspace,
+      await normalizeOptions(
+        {
+          input: { target: './api/petstore.json' },
+          output: {
+            client: 'fetch',
+            contentMapper: { schemas: true, client: true },
+            ...output,
+          },
+        },
+        workspace,
+      ),
+    );
+
+  it('returns the client with the models in one module', async () => {
+    const { text } = await generate();
+
+    expect(text).toContain('export const listPets = async (');
+    expect(text).toContain('export interface Pet {');
+    expect(text).toContain("export type PetStatus = 'available' | 'sold';");
+    // The module is the spec, so it imports nothing from it.
+    expect(text).not.toContain('petstore.json');
+  });
+
+  it.each<[string, OutputOptions]>([
+    ['an output target', { target: './api/endpoints.ts' }],
+    ['a mode', { mode: 'tags-split' }],
+    ['mocks', { target: './api/endpoints.ts', mock: true }],
+    [
+      'the shared fetch runtime',
+      { override: { fetch: { runtimeImplementationStyle: 'shared' } } },
+    ],
+  ])('ignores %s', async (_name, output) => {
+    expect((await generate(output)).text).toBe((await generate()).text);
+  });
+
+  it('imports a mutator relative to the spec', async () => {
+    const { text } = await generate({
+      override: { mutator: { path: './lib/fetcher.ts', name: 'customFetch' } },
+    });
+
+    expect(text).toContain("import { customFetch } from '../lib/fetcher';");
+  });
+
+  it('locates the types generated from component schemas', async () => {
+    const { text, declarations } = await generate();
+
+    expect(
+      declarations.map(({ componentName, start, length }) => [
+        componentName,
+        text.slice(start, start + length),
+      ]),
+    ).toEqual([['Pet', 'Pet']]);
+  });
+
+  it('writes no file', async () => {
+    await generate();
+
+    expect(await readdir(path.join(workspace, 'api'))).toEqual([
+      'petstore.json',
+    ]);
+  });
+});
+
 const SPEC_FILE = JSON.stringify({
   openapi: '3.1.0',
   info: { title: 'Petstore', version: '1.0.0' },

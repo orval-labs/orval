@@ -18,7 +18,7 @@ export function getContentMapperSchemasImportPath(
 }
 
 /** An output that the content mapper serves as its own module. */
-export type ContentMapperOutputKind = 'schemas';
+export type ContentMapperOutputKind = 'schemas' | 'client';
 
 /**
  * The file name that `contentMapper.debugOutputPath` writes an output of the

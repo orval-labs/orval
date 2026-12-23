@@ -478,6 +478,59 @@ const id: number = saved.id;`;
         .filter((line) => line.includes('petstore.openapi.yaml')),
     ).toEqual(["export type * from '../specs/petstore.openapi.yaml';"]);
   });
+
+  describe('with contentMapper.client', () => {
+    const generateClient = async (output: OutputOptions) => {
+      await generateSpec(
+        workspace,
+        await normalizeOptions(
+          {
+            input: `./${specFile}`,
+            output: {
+              client: 'fetch',
+              contentMapper: { schemas: true, client: true },
+              override: { header: false },
+              ...output,
+            },
+          },
+          workspace,
+        ),
+      );
+      return (await readdir(workspace, { recursive: true }))
+        .filter((name) => name.endsWith('.ts'))
+        .map((name) => name.split(path.sep).join('/'))
+        .toSorted();
+    };
+
+    it('writes no file', async () => {
+      expect(
+        await generateClient({ target: './api/endpoints.ts', mode: 'split' }),
+      ).toEqual([]);
+    });
+
+    it('re-exports the client as values from the workspace barrel', async () => {
+      await generateClient({ workspace: './api' });
+
+      expect(await readFile(path.join(workspace, 'api/index.ts'), 'utf8')).toBe(
+        "export * from '../specs/petstore.openapi.yaml';\n",
+      );
+    });
+
+    it('writes only the mocks beside the target', async () => {
+      const files = await generateClient({
+        target: './api/endpoints.ts',
+        mock: true,
+      });
+
+      expect(files).toEqual(['api/endpoints.faker.ts', 'api/endpoints.msw.ts']);
+      const mock = await readFile(
+        path.join(workspace, 'api/endpoints.msw.ts'),
+        'utf8',
+      );
+      expect(mock).toContain("from '../specs/petstore.openapi.yaml';");
+      expect(mock).not.toContain("from './endpoints'");
+    });
+  });
 });
 
 /** `path.posix.join` that keeps the result relative to the workspace. */

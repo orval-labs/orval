@@ -127,6 +127,8 @@ export interface NormalizedOutputOptions {
 
 export interface NormalizedContentMapperOptions {
   schemas: boolean;
+  /** The client is served by the content mapper instead of being written. */
+  client: boolean;
   /** Absolute path of the spec file that the content mapper serves. */
   specPath: string;
   /** Absolute directory that the content mapper's output is written to. */
@@ -601,6 +603,14 @@ export interface ContentMapperOptions {
    * module. Enums default to `union`, as the spec has no runtime values.
    */
   schemas?: boolean;
+  /**
+   * Write no client file either. The client is imported from the input spec,
+   * which serves it with the models as one module: the content mapper serves
+   * it to TypeScript, and the `orval/vite` plugin to the bundle. Requires
+   * `schemas` and the `fetch` client. Mocks are still written, beside
+   * `output.target`.
+   */
+  client?: boolean;
   /**
    * Directory to write what the content mapper serves for the spec, so the
    * types TypeScript sees can be checked. Each run writes one file per output
