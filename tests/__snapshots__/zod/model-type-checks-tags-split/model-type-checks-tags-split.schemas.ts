@@ -333,7 +333,7 @@ export type NullAnyOf = zod.input<typeof NullAnyOf>;
 export type NullAnyOfOutput = zod.output<typeof NullAnyOf>;
 
 export const EmailConst = zod.object({
-  contact: zod.email(),
+  contact: zod.literal('team@example.com'),
 });
 
 export type EmailConst = zod.input<typeof EmailConst>;
