@@ -1696,12 +1696,6 @@ export const parseEffectValidationSchemaDefinition = (
     }
   };
 
-  // The render writes the root constants. The copy before it is kept only
-  // without reusable schemas.
-  if (!isReusableSchemasEnabled(context)) {
-    appendConstsChunk(input.consts.join('\n'));
-  }
-
   let effect = renderSchema(input, false);
 
   if (brandName) {

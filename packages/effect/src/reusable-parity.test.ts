@@ -116,6 +116,18 @@ describe('flag parity', () => {
     ]);
   });
 
+  it('keeps the constraints of a string body and of array items', async () => {
+    const schemas: Schemas = {
+      Tag: { type: 'string', minLength: 2, maxLength: 5 },
+    };
+    const samples = ['ab', 'a', 'abcdef', 1];
+    await expectParity({ schemas, schema: ref('Tag') }, samples);
+    await expectParity(
+      { schemas, schema: { type: 'array', items: ref('Tag') } },
+      samples.map((sample) => [sample]),
+    );
+  });
+
   it('keeps a readOnly key out of a request body, nested or not', async () => {
     const schemas: Schemas = {
       Account: {
