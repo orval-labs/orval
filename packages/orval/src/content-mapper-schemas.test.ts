@@ -508,6 +508,14 @@ const id: number = saved.id;`;
       ).toEqual([]);
     });
 
+    it('re-exports the client as values from the workspace barrel', async () => {
+      await generateClient({ workspace: './api' });
+
+      expect(await readFile(path.join(workspace, 'api/index.ts'), 'utf8')).toBe(
+        "export * from '../specs/petstore.openapi.yaml';\n",
+      );
+    });
+
     it('writes only the mocks beside the target', async () => {
       const files = await generateClient({
         target: './api/endpoints.ts',

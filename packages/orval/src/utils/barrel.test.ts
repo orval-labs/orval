@@ -161,6 +161,24 @@ describe('reconcileWorkspaceBarrel', () => {
     );
   });
 
+  it('rewrites an `export type *` of a generated value specifier', async () => {
+    await fs.promises.writeFile(path.join(dir, 'petstore.openapi.yaml'), '');
+    await fs.promises.writeFile(
+      path.join(dir, 'index.ts'),
+      "export type * from './petstore.openapi.yaml';\n",
+    );
+    await reconcileWorkspaceBarrel(
+      path.join(dir, 'index.ts'),
+      ['./petstore.openapi.yaml'],
+      '.ts',
+      '',
+    );
+
+    await expect(
+      fs.promises.readFile(path.join(dir, 'index.ts'), 'utf8'),
+    ).resolves.toBe("export * from './petstore.openapi.yaml';\n");
+  });
+
   it('reads `export type *` lines', () => {
     expect(
       readReExportSpecifiers("export type * from './petstore.openapi.yaml';"),

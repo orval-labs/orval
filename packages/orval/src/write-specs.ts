@@ -1343,7 +1343,8 @@ async function writeSpecsInternal(
       }
     }
 
-    // The spec has no runtime values, so its models are re-exported as types.
+    // With only the models, the spec has no runtime values, so they are
+    // re-exported as types. A served client is re-exported as values.
     const typeOnlyExports = new Set<string>();
     if (output.contentMapper?.schemas) {
       const specExport = upath.getRelativeImportPath(
@@ -1352,7 +1353,7 @@ async function writeSpecsInternal(
         true,
       );
       imports.push(specExport);
-      typeOnlyExports.add(specExport);
+      if (!output.contentMapper.client) typeOnlyExports.add(specExport);
     }
 
     if (output.operationSchemas) {

@@ -70,6 +70,7 @@ export async function reconcileWorkspaceBarrel(
       reExportSpecifierExists(filePath, s, fileExtension, importExtension),
     ),
   );
+  const generated = new Set<string>(specifiers);
   const desired = new Set<string>(specifiers);
   declared.forEach((s, i) => {
     if (resolvable[i] && !excluded.has(s)) desired.add(s);
@@ -83,8 +84,14 @@ export async function reconcileWorkspaceBarrel(
     if (!m) {
       retained.push(line);
     } else if (desired.has(m) && !seen.has(m)) {
-      // A type-only specifier rewrites an earlier `export *` of it.
-      retained.push(typeOnly.has(m) ? formatExport(m) : line);
+      // A type-only specifier rewrites an earlier `export *` of it, and a
+      // generated value specifier an earlier `export type *`.
+      retained.push(
+        typeOnly.has(m) ||
+          (generated.has(m) && /^\s*export\s+type\s/.test(line))
+          ? formatExport(m)
+          : line,
+      );
       seen.add(m);
       desired.delete(m);
     }
