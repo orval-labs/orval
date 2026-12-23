@@ -1247,10 +1247,13 @@ export const generateZodValidationSchemaDefinition = (
       | { sourceRef: string }
       | undefined;
     // A string const next to the default decides whether the default is kept,
-    // so generate the two together.
+    // so generate the two together. The const may sit next to a `$ref` of an
+    // alias, which `dereference` merges into the target.
     const constTarget =
       siblingSchema.default !== undefined && namedRef
-        ? tryResolveRefSchema(namedRef.sourceRef, context)
+        ? dereference({ $ref: namedRef.sourceRef }, context, undefined, {
+            quiet: true,
+          })
         : undefined;
     const refHasDefault =
       siblingSchema.default !== undefined &&

@@ -7845,6 +7845,43 @@ describe('generateZodValidationSchemaDefinition`', () => {
       },
     );
 
+    it.each([
+      ['a@b.co', 'default'],
+      ['x@y.co', 'optional'],
+    ])(
+      'handles a default next to a reference to an alias with a const and default %j',
+      (defaultValue, expected) => {
+        const context = makeContextSpec({
+          spec: {
+            components: {
+              schemas: {
+                Base: { type: 'string', format: 'email' },
+                Email: {
+                  $ref: '#/components/schemas/Base',
+                  const: 'a@b.co',
+                } as OpenApiSchemaObject,
+              },
+            },
+          },
+        });
+        const result = generateZodValidationSchemaDefinition(
+          {
+            $ref: '#/components/schemas/Email',
+            default: defaultValue,
+          } as OpenApiSchemaObject,
+          context,
+          'someField',
+          false,
+          true,
+          { required: false, useReusableSchemas: true },
+        );
+        expect(result.functions.map(([fn]) => fn)).toEqual([
+          'namedRef',
+          expected,
+        ]);
+      },
+    );
+
     it('chains .describe(...) for a description sibling on a $ref', () => {
       const context = makeContextSpec({
         spec: { components: { schemas: { Pet: { type: 'object' } } } },

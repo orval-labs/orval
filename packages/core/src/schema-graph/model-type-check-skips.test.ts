@@ -1798,7 +1798,7 @@ describe('getModelTypeCheckSkips', () => {
 
   describe('a const that is not validated as the literal', () => {
     const reason =
-      'a const next to allOf, oneOf or anyOf, on a binary string, or on a date typed Date, is not validated as the literal';
+      'a const next to allOf, oneOf or anyOf, on a binary string, on a date typed Date, or that is not a string under a string type, is not validated as the literal';
     const schemas: Record<string, OpenApiSchemaObject> = {
       Prop: {
         type: 'object',
@@ -1858,6 +1858,14 @@ describe('getModelTypeCheckSkips', () => {
         Moment: reason,
       });
       expect(skipsOf(dates, 'valibot', { useDates: true })).toEqual({});
+    });
+
+    it('is skipped for a const that is not a string under a string type', () => {
+      const schemas = {
+        Plain: { type: 'string', const: 1 },
+        Email: { type: 'string', format: 'email', const: 1 },
+      } as Record<string, OpenApiSchemaObject>;
+      expect(skipsOf(schemas, 'zod')).toEqual({ Plain: reason, Email: reason });
     });
 
     it('is skipped for a const next to a composition', () => {
