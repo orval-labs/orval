@@ -2615,6 +2615,53 @@ describe('generateZodValidationSchemaDefinition`', () => {
     },
   );
 
+  it.each([
+    [{}, false, 'zod.literal("a@b.co").optional()', ''],
+    [
+      { type: ['string', 'null'] },
+      true,
+      'zod.literal("a@b.co").nullable()',
+      '',
+    ],
+    [
+      { default: 'a@b.co' },
+      false,
+      'zod.literal("a@b.co").default(testConstDefault)',
+      'export const testConstDefault = `a@b.co`;',
+    ],
+    [{ default: 'x@y.co' }, false, 'zod.literal("a@b.co").optional()', ''],
+    [{ default: 'x@y.co' }, true, 'zod.literal("a@b.co")', ''],
+  ] as const)(
+    'emits the const of an email with %j (required: %s)',
+    (extra, required, expected, expectedConsts) => {
+      const context = createTestContextSpec();
+      for (const isZodV4 of [true, false]) {
+        const parsed = parseZodValidationSchemaDefinition(
+          generateZodValidationSchemaDefinition(
+            {
+              type: 'string',
+              format: 'email',
+              const: 'a@b.co',
+              ...extra,
+            } as OpenApiSchemaObject,
+            context,
+            'testConst',
+            true,
+            isZodV4,
+            { required },
+          ),
+          context,
+          false,
+          true,
+          isZodV4,
+        );
+
+        expect(parsed.zod).toBe(expected);
+        expect(parsed.consts).toBe(expectedConsts);
+      }
+    },
+  );
+
   // Regression test for #3472: in Zod v4, string formats must be emitted as
   // top-level APIs (e.g. `zod.uuid()`, `zod.iso.datetime()`) rather than the
   // deprecated method-chain form (`zod.string().uuid()`). Zod v3 keeps the

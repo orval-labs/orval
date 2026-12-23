@@ -2339,6 +2339,9 @@ export const generateZodValidationSchemaDefinition = (
     return { functions, consts };
   }
 
+  // Set when a string const renders as its literal.
+  let isConstLiteral = false;
+
   if (!skipSwitchStatement) {
     switch (type) {
       case 'tuple': {
@@ -2540,6 +2543,7 @@ export const generateZodValidationSchemaDefinition = (
 
         if ('const' in schema) {
           functions.push(['literal', JSON.stringify(String(schema.const))]);
+          isConstLiteral = true;
           break;
         }
 
@@ -3063,16 +3067,33 @@ export const generateZodValidationSchemaDefinition = (
     functions.push(['transform', formatTypeTransform]);
   }
 
+  // The literal accepts the const alone, so a default that differs from it
+  // does not compile: drop it, and the property is optional like one without a
+  // default.
+  const keepsDefault =
+    hasDefault &&
+    (!isConstLiteral ||
+      schema.default === schema.const ||
+      (nullable && schema.default === null));
+  if (hasDefault && !keepsDefault) {
+    consts.splice(
+      consts.findIndex((line) =>
+        line.startsWith(`export const ${defaultVarName} = `),
+      ),
+      1,
+    );
+  }
+
   const isNever = functions.length === 1 && functions[0][0] === 'never';
   if (!required && nullable && !isNever) {
     functions.push(['nullish', undefined]);
   } else if (nullable && !isNever) {
     functions.push(['nullable', undefined]);
-  } else if (!required && !hasDefault) {
+  } else if (!required && !keepsDefault) {
     functions.push(['optional', undefined]);
   }
 
-  if (hasDefault) {
+  if (keepsDefault) {
     // The spec default is wire-shaped (original keys, mapped formats as
     // strings). Zod v4 `.default()` short-circuits with an OUTPUT value, which
     // would skip the key renaming or the formats' conversion and not
