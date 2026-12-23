@@ -941,11 +941,11 @@ spec 没有运行时的值，因此：
 ```
 
 ```ts title="src/index.ts"
-import { listPets, type Pet } from './petstore.openapi.yaml';
+import { listPets, type Pet } from '../petstore.openapi.yaml';
 ```
 
 - 只支持 `fetch` 客户端。
-- mutator 等的相对路径从 spec 所在的位置解析。
+- 生成的导入（例如 mutator 的导入）相对于 spec 所在的位置。配置中的路径（例如 `override.mutator.path`）仍按原来的方式解析。
 - 设置 `mock` 时，只会将 mock 作为文件生成在 `target` 旁边。
 
 ### debugOutputPath

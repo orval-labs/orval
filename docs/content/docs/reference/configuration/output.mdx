@@ -1221,11 +1221,11 @@ With `client: true` along with `schemas: true`, you can import the client's func
 ```
 
 ```ts title="src/index.ts"
-import { listPets, type Pet } from './petstore.openapi.yaml';
+import { listPets, type Pet } from '../petstore.openapi.yaml';
 ```
 
 - Only the `fetch` client is supported.
-- Relative paths, such as a mutator's, are resolved from the spec's location.
+- The generated imports, such as a mutator's, are relative to the spec's location. Paths in the config, such as `override.mutator.path`, are resolved as usual.
 - With `mock`, only the mocks are generated as files, next to `target`.
 
 ### debugOutputPath

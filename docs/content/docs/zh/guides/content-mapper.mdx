@@ -79,6 +79,8 @@ import { listPets, type Pet } from './petstore.openapi.yaml';
 设置 `schemas: true` 后，可以通过 content mapper 直接从 OpenAPI spec 导入类型。生成的客户端也会使用 `import type` 从 OpenAPI spec 导入 `components.schemas` 的类型和由 operation 派生的类型（例如 `ListPetsParams`）。因此，Orval 不会生成模型类型文件。
 
 ```ts title="orval.config.ts"
+import { defineConfig } from 'orval';
+
 export default defineConfig({
   petstore: {
     input: './petstore.openapi.yaml',
@@ -101,6 +103,8 @@ import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 再设置 `client: true` 后，客户端的函数也可以从 OpenAPI spec 导入，并且不会生成客户端文件。目前只支持 fetch 客户端。mock 仍会作为文件生成在 `target` 旁边。
 
 ```diff title="orval.config.ts"
+ import { defineConfig } from 'orval';
+
  export default defineConfig({
    petstore: {
      input: './petstore.openapi.yaml',
@@ -116,7 +120,7 @@ import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 ```
 
 ```ts title="src/index.ts"
-import { listPets, type Pet } from './petstore.openapi.yaml';
+import { listPets, type Pet } from '../petstore.openapi.yaml';
 ```
 
 函数是运行时的值，因此需要在 Vite 的插件中添加 `orval/vite` 插件。支持 Vite 7 或更高版本。

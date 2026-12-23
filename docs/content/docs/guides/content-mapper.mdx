@@ -79,6 +79,8 @@ For each setting of [`output.contentMapper`](/docs/reference/configuration/outpu
 With `schemas: true`, you can import the types straight from the OpenAPI spec through the content mapper. The generated client also imports the types of `components.schemas` and the types derived from operations (such as `ListPetsParams`) from the OpenAPI spec with `import type`. So Orval writes no model type files.
 
 ```ts title="orval.config.ts"
+import { defineConfig } from 'orval';
+
 export default defineConfig({
   petstore: {
     input: './petstore.openapi.yaml',
@@ -101,6 +103,8 @@ import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 Add `client: true`, and you can import the client's functions from the OpenAPI spec too, and no client file is generated. Only the fetch client is supported for now. Mocks are still generated as files next to `target`.
 
 ```diff title="orval.config.ts"
+ import { defineConfig } from 'orval';
+
  export default defineConfig({
    petstore: {
      input: './petstore.openapi.yaml',
@@ -116,7 +120,7 @@ Add `client: true`, and you can import the client's functions from the OpenAPI s
 ```
 
 ```ts title="src/index.ts"
-import { listPets, type Pet } from './petstore.openapi.yaml';
+import { listPets, type Pet } from '../petstore.openapi.yaml';
 ```
 
 The functions are runtime values, so add the `orval/vite` plugin to your Vite plugins. Vite 7 or later is supported.
