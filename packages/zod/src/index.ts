@@ -1231,9 +1231,6 @@ export const generateZodValidationSchemaDefinition = (
   let schema: OpenApiNonBooleanSchemaObject = schemaInput;
   let inlinedRefs = rules?.inlinedRefs ?? [];
 
-  const CHAINABLE_SIBLINGS = new Set(['default', 'description']);
-  const isChainable = (k: string) => CHAINABLE_SIBLINGS.has(k);
-
   const applyChainableSiblings = (
     functions: [string, unknown][],
     consts: string[],
@@ -1247,13 +1244,10 @@ export const generateZodValidationSchemaDefinition = (
       | { sourceRef: string }
       | undefined;
     // A string const next to the default decides whether the default is kept,
-    // so generate the two together. The const may sit next to a `$ref` of an
-    // alias, which `dereference` merges into the target.
+    // so generate the two together.
     const constTarget =
       siblingSchema.default !== undefined && namedRef
-        ? dereference({ $ref: namedRef.sourceRef }, context, undefined, {
-            quiet: true,
-          })
+        ? resolveNamedSchema(namedRef.sourceRef, context)
         : undefined;
     const refHasDefault =
       siblingSchema.default !== undefined &&
@@ -5021,6 +5015,37 @@ const inlineDereferenceOptions: DereferenceOptions = {
  */
 const tryResolveRefSchema = ($ref: string, context: ContextSpec) =>
   coreTryResolveRefSchema($ref, context, logResolveError);
+
+const CHAINABLE_SIBLINGS = new Set(['default', 'description']);
+const isChainable = (key: string) => CHAINABLE_SIBLINGS.has(key);
+
+/**
+ * Resolves the component a named reference points to, as it is generated: an
+ * alias is followed while it only refers to another component, and keywords
+ * next to its `$ref`, such as a `const`, are kept.
+ */
+const resolveNamedSchema = (
+  sourceRef: string,
+  context: ContextSpec,
+): OpenApiNonBooleanSchemaObject | undefined => {
+  const seen = new Set<string>();
+  let ref = sourceRef;
+  while (!seen.has(ref)) {
+    seen.add(ref);
+    const schema =
+      context.spec.components?.schemas?.[getRefInfo(ref, context).originalName];
+    if (!isObject(schema)) return;
+    const { $ref, ...siblings } = schema as OpenApiReferenceObject;
+    if (
+      !isString($ref) ||
+      !isComponentSchemaRef($ref) ||
+      !Object.keys(siblings).every((key) => isChainable(key))
+    ) {
+      return dereference(schema, context, undefined, { quiet: true });
+    }
+    ref = $ref;
+  }
+};
 
 /**
  * Recursively inlines all `$ref` and `$dynamicRef` references in an OpenAPI

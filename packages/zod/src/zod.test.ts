@@ -7846,11 +7846,15 @@ describe('generateZodValidationSchemaDefinition`', () => {
     );
 
     it.each([
-      ['a@b.co', 'default'],
-      ['x@y.co', 'optional'],
+      ['Email', 'a@b.co', 'default'],
+      ['Email', 'x@y.co', 'optional'],
+      ['Alias', 'a@b.co', 'default'],
+      ['Alias', 'x@y.co', 'optional'],
+      ['Base', 'x@y.co', 'default'],
+      ['Loop', 'x@y.co', 'default'],
     ])(
-      'handles a default next to a reference to an alias with a const and default %j',
-      (defaultValue, expected) => {
+      'handles a default next to a reference to %s, a const behind an alias, and default %j',
+      (component, defaultValue, expected) => {
         const context = makeContextSpec({
           spec: {
             components: {
@@ -7860,13 +7864,15 @@ describe('generateZodValidationSchemaDefinition`', () => {
                   $ref: '#/components/schemas/Base',
                   const: 'a@b.co',
                 } as OpenApiSchemaObject,
+                Alias: { $ref: '#/components/schemas/Email' },
+                Loop: { $ref: '#/components/schemas/Loop' },
               },
             },
           },
         });
         const result = generateZodValidationSchemaDefinition(
           {
-            $ref: '#/components/schemas/Email',
+            $ref: `#/components/schemas/${component}`,
             default: defaultValue,
           } as OpenApiSchemaObject,
           context,
