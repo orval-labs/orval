@@ -1194,6 +1194,8 @@ export const generateZodValidationSchemaDefinition = (
     inlinedRefs?: string[];
 
     schemaExtension?: SchemaExtension;
+    /** The schema `schemaExtension` sees, when keywords were dropped from it. */
+    extensionSchema?: OpenApiNonBooleanSchemaObject;
 
     dateTimeOptions?: DateTimeOptions;
     timeOptions?: TimeOptions;
@@ -2323,15 +2325,16 @@ export const generateZodValidationSchemaDefinition = (
           t === 'string'
             ? getUnionMemberContext(context, schema.format)
             : context;
+        const member = {
+          ...(schema as Record<string, unknown>),
+          type: t,
+          // An unmapped `binary` format would check a `Blob`, not the
+          // string the member is typed as.
+          ...(memberContext !== context &&
+            schema.format === 'binary' && { format: undefined }),
+        } as OpenApiNonBooleanSchemaObject;
         return generateZodValidationSchemaDefinition(
-          {
-            ...withOwnBounds(schema, t),
-            type: t,
-            // An unmapped `binary` format would check a `Blob`, not the
-            // string the member is typed as.
-            ...(memberContext !== context &&
-              schema.format === 'binary' && { format: undefined }),
-          } as OpenApiSchemaObject,
+          withOwnBounds(member, t),
           memberContext,
           name,
           strict,
@@ -2343,6 +2346,7 @@ export const generateZodValidationSchemaDefinition = (
             constNameRegistry,
             useReusableSchemas,
             schemaExtension: rules?.schemaExtension,
+            extensionSchema: member,
             urlEncoded,
           },
         );
@@ -3072,7 +3076,9 @@ export const generateZodValidationSchemaDefinition = (
       continue;
     }
 
-    const refinements = extension.validatorsGenerator(schema);
+    const refinements = extension.validatorsGenerator(
+      rules?.extensionSchema ?? schema,
+    );
     const refinementsArray = (
       Array.isArray(refinements) ? refinements : [refinements]
     ).filter((refinement) => refinement !== null && refinement !== undefined);

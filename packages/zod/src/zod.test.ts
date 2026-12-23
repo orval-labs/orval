@@ -10963,6 +10963,29 @@ describe('generateZodWithMultiTypeArray', () => {
     ).toBe(zod);
   });
 
+  it('shows every bound to a schemaExtension of each type', () => {
+    const validatorsGenerator = vi.fn(() => null);
+    generateZodValidationSchemaDefinition(
+      { type: ['string', 'integer'], minimum: 1, maxLength: 9 },
+      createTestContextSpec(),
+      'id',
+      false,
+      true,
+      {
+        required: true,
+        schemaExtension: [
+          { type: 'string', format: '', validatorsGenerator },
+          { type: 'integer', format: '', validatorsGenerator },
+        ],
+      },
+    );
+
+    expect(validatorsGenerator.mock.calls).toEqual([
+      [{ type: 'string', minimum: 1, maxLength: 9 }],
+      [{ type: 'integer', minimum: 1, maxLength: 9 }],
+    ]);
+  });
+
   it('does not chain stringFormat/regex on number in multi-type with pattern and format (Zod v4)', () => {
     const context = createTestContextSpec({
       output: {
