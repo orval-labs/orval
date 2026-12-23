@@ -568,7 +568,7 @@ const isConstWithoutLiteral = (
   schema.const !== undefined &&
   (!!(schema.allOf ?? schema.oneOf ?? schema.anyOf) ||
     isBinaryString(schema) ||
-    (schema.type === 'string' && !isString(schema.const)) ||
+    (reachesString(schema) && !isString(schema.const)) ||
     (isString(schema.format) &&
       isDateFormatType(schema.format, context.output.override) &&
       reachesString(schema)));
