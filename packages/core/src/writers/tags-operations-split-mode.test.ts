@@ -73,25 +73,27 @@ describe('writeTagsOperationsSplitMode', () => {
     expect(schemasContent).not.toContain('Unused');
   });
 
-  it('includes transitively-referenced schemas in the operation schemas file', async () => {
+  it('indexes schemas once across tags and keeps transitive declarations in order', async () => {
     const target = path.join(tmpDir, 'petstore.ts');
     const baseProps = createSplitModeProps(target);
+    let unrelatedReads = 0;
 
     const props = {
       ...baseProps,
       builder: {
         ...baseProps.builder,
         schemas: [
-          {
-            name: 'Pet',
-            model: 'export type Pet = Dog | Cat;',
-            imports: [{ name: 'Dog' }, { name: 'Cat' }],
-            schema: {},
-          },
+          { name: 'Pet', model: 'export const Pet = {};', imports: [] },
           {
             name: 'Dog',
             model: 'export type Dog = {};',
             imports: [],
+            schema: {},
+          },
+          {
+            name: 'Pet',
+            model: 'export type Pet = Dog | Cat;',
+            imports: [{ name: 'Dog' }, { name: 'Cat' }],
             schema: {},
           },
           {
@@ -101,7 +103,10 @@ describe('writeTagsOperationsSplitMode', () => {
             schema: {},
           },
           {
-            name: 'Unrelated',
+            get name() {
+              unrelatedReads++;
+              return 'Unrelated';
+            },
             model: 'export type Unrelated = {};',
             imports: [],
             schema: {},
@@ -114,6 +119,12 @@ describe('writeTagsOperationsSplitMode', () => {
             imports: [{ name: 'Pet' }],
             implementation:
               'export const useGetPet = (): Pet => ({}) as Pet;\n',
+          }),
+          getDog: createSplitModeOperation({
+            tags: ['dogs'],
+            operationName: 'getDog',
+            imports: [{ name: 'Dog' }],
+            implementation: 'export const getDog = (): Dog => ({});',
           }),
         },
       },
@@ -129,11 +140,17 @@ describe('writeTagsOperationsSplitMode', () => {
       path.join(tmpDir, 'pets', 'get-pet.schemas.ts'),
       'utf8',
     );
-    // Pet's own dependencies (Dog, Cat) must be pulled in transitively so
-    // the operation's schemas file is self-contained.
-    expect(schemasContent).toContain('Dog');
-    expect(schemasContent).toContain('Cat');
-    expect(schemasContent).not.toContain('Unrelated');
+    expect(schemasContent.trim().split('\n')).toEqual([
+      'export const Pet = {};',
+      'export type Dog = {};',
+      'export type Pet = Dog | Cat;',
+      'export type Cat = {};',
+    ]);
+    const dogPath = path.join(tmpDir, 'dogs', 'get-dog.schemas.ts');
+    expect(fs.readFileSync(dogPath, 'utf8').trim()).toBe(
+      'export type Dog = {};',
+    );
+    expect(unrelatedReads).toBe(1);
   });
 
   it('follows schema imports that already carry an importPath into the schemas directory', async () => {
