@@ -509,7 +509,9 @@ describe('generateEffectSchemasModule', () => {
         const source = moduleOf(
           {
             Id: { type: 'string' },
-            Detail: { allOf: [{ type: 'string' }, { minLength: 2 }] },
+            Detail: {
+              allOf: [{ type: 'string' }, { type: 'string', minLength: 2 }],
+            },
           },
           3,
         );
@@ -829,7 +831,7 @@ describe('generateEffectSchemasModule', () => {
     } as const;
     // The schemas module merges the members of an allOf as structs.
     const narrowed: OpenApiSchemaObject = {
-      allOf: [{ $ref: '#/components/schemas/Item' }, { required: ['id'] }],
+      allOf: [{ $ref: '#/components/schemas/Item' }, { type: 'string' }],
     };
 
     it('is left out with its readers when nothing reaches it', () => {

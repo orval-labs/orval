@@ -65,6 +65,8 @@ import {
   isIdentifierPath,
   isReusableSchemasEnabled,
   isSchemasOutput,
+  isUnconstrained,
+  membersOf,
   overlappingKeys,
 } from './refs';
 import { assertNoNameClash, seedConstNameRegistry } from './reusable-schemas';
@@ -262,6 +264,60 @@ const requiredKeysOf = (
       ]
     : [];
 
+// The assertions that a schema without a type renders no check for.
+const UNTYPED_ASSERTIONS = [
+  'pattern',
+  'minLength',
+  'maxLength',
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+  'items',
+  'minItems',
+  'maxItems',
+  'uniqueItems',
+  'contains',
+  'minProperties',
+  'maxProperties',
+  'patternProperties',
+  'propertyNames',
+  'dependentRequired',
+  'not',
+];
+
+const compositionMembersOf = ({
+  allOf = [],
+  oneOf = [],
+  anyOf = [],
+}: OpenApiNonBooleanSchemaObject) => [...allOf, ...oneOf, ...anyOf];
+
+const droppedAssertionsOf = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+): string[] => {
+  if (!isObject(schema)) return [];
+  const node = schema as OpenApiNonBooleanSchemaObject;
+  const untyped = node.type === undefined && node.enum === undefined;
+  return [
+    ...(untyped ? UNTYPED_ASSERTIONS.filter((key) => key in node) : []),
+    // A number or boolean const renders as its literal.
+    ...(untyped && isString(node.const) ? ['const'] : []),
+    ...compositionMembersOf(node).flatMap(droppedAssertionsOf),
+  ];
+};
+
+const declaredKeysOf = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+): string[] => {
+  if (!isObject(schema)) return [];
+  const node = schema as OpenApiNonBooleanSchemaObject;
+  return [
+    ...Object.keys(node.properties ?? {}),
+    ...compositionMembersOf(node).flatMap(declaredKeysOf),
+  ];
+};
+
 // OpenAPI requires a readOnly property in responses only and a writeOnly one
 // in requests only. The generator does not know which side it renders, so a
 // key required elsewhere in the allOf is not forced onto such a property.
@@ -351,6 +407,8 @@ export const generateEffectValidationSchemaDefinition = (
      * depth instead of becoming `File`.
      */
     urlEncoded?: boolean;
+    // Set for the members of an allOf merge, which warns for all of them.
+    merged?: boolean;
   },
 ): EffectValidationSchemaDefinition => {
   if (schemaInput == null || typeof schemaInput !== 'object') {
@@ -461,6 +519,23 @@ export const generateEffectValidationSchemaDefinition = (
         ? new Set(requiredKeysOf(schema, name))
         : undefined;
 
+    const isMerge =
+      separator === 'allOf' && schemas.length + (schema.properties ? 1 : 0) > 1;
+    if (isMerge && !rules?.merged) {
+      const declared = new Set(declaredKeysOf(schema));
+      const unchecked = unique([
+        ...schemas.flatMap(droppedAssertionsOf).map((key) => `"${key}"`),
+        ...[...(requiredKeys ?? [])]
+          .filter((key) => !declared.has(key))
+          .map((key) => `required "${key}"`),
+      ]);
+      if (unchecked.length > 0) {
+        warnOnce(
+          `The allOf of ${name} does not check ${unchecked.join(', ')} of its members`,
+        );
+      }
+    }
+
     const baseSchemas = schemas.map((schema, index) =>
       requireFields(
         generateEffectValidationSchemaDefinition(
@@ -472,6 +547,7 @@ export const generateEffectValidationSchemaDefinition = (
             required: true,
             constNameRegistry,
             urlEncoded,
+            merged: rules?.merged || isMerge,
           },
         ),
         exceptKeys(requiredKeys, directionalKeysOf(schema)),
@@ -1426,6 +1502,69 @@ export const parseEffectValidationSchemaDefinition = (
       : undefined;
   };
 
+  // A union decodes as its first matching alternative and drops the other keys,
+  // so a variant that adds no field, and keeps no other key, goes last.
+  const addsNoField = ({
+    fields,
+    open,
+  }: {
+    fields: ReadonlyMap<string, unknown>;
+    open: boolean;
+  }) => !open && fields.size === 0;
+
+  // Whether a definition can match while it constrains nothing.
+  const canMatchAnything = (
+    definition: EffectValidationSchemaDefinition,
+  ): boolean =>
+    isUnconstrained(definition) ||
+    definition.functions.some(
+      ([fn, arg]) =>
+        (fn === 'allOf' && membersOf(arg).every(canMatchAnything)) ||
+        ((fn === 'oneOf' || fn === 'anyOf') &&
+          membersOf(arg).some(canMatchAnything)),
+    );
+
+  // The same for the alternatives of an `S.extend`.
+  const unconstrainedLast = (members: EffectValidationSchemaDefinition[]) =>
+    [...members].sort(
+      (a, b) => Number(canMatchAnything(a)) - Number(canMatchAnything(b)),
+    );
+
+  // The alternatives of a union, with those of the unions nested in it.
+  const alternativesOf = (
+    definition: EffectValidationSchemaDefinition,
+  ): EffectValidationSchemaDefinition[] => {
+    const functions = definition.functions.filter(([fn]) => fn !== 'describe');
+    const [fn, arg] = functions[0] ?? [];
+    return functions.length === 1 &&
+      (fn === 'oneOf' ||
+        fn === 'anyOf' ||
+        (fn === 'allOf' && membersOf(arg).length === 1))
+      ? membersOf(arg).flatMap(alternativesOf)
+      : [definition];
+  };
+
+  // `S.extend` fails on `S.Unknown`, so an alternative that constrains nothing
+  // extends as an empty struct.
+  const extendable = (
+    definition: EffectValidationSchemaDefinition,
+  ): EffectValidationSchemaDefinition => ({
+    ...definition,
+    functions: definition.functions.map(([fn, arg]): [string, unknown] => {
+      if (fn === 'allOf') return [fn, membersOf(arg).map(extendable)];
+      if (fn !== 'oneOf' && fn !== 'anyOf') return [fn, arg];
+      return [
+        fn,
+        unconstrainedLast(membersOf(arg).flatMap(alternativesOf)).map(
+          (member) =>
+            isUnconstrained(member)
+              ? { functions: [['object', {}]], consts: [] }
+              : extendable(member),
+        ),
+      ];
+    }),
+  });
+
   // A description, default or `null` on an allOf member does not stop the
   // member from being spread, and a `null` branch of a union adds no struct:
   // `admitsNull` decides whether the merge admits `null`. A variant also holds
@@ -1438,6 +1577,9 @@ export const parseEffectValidationSchemaDefinition = (
     fields: ReadonlyMap<string, EffectValidationSchemaDefinition>;
     clashes: string[];
   }[] => {
+    if (isUnconstrained(definition)) {
+      return [{ open: false, fields: new Map(), clashes: [] }];
+    }
     const functions = definition.functions.filter(
       ([fn]) =>
         fn !== 'describe' &&
@@ -1457,7 +1599,8 @@ export const parseEffectValidationSchemaDefinition = (
         ? allOfVariants(members)
         : members
             .filter((member) => member.functions[0]?.[0] !== 'null')
-            .flatMap((member) => structVariants(member));
+            .flatMap((member) => structVariants(member))
+            .sort((a, b) => Number(addsNoField(a)) - Number(addsNoField(b)));
     }
     const open = openMember(definition, functions);
     if (open) {
@@ -1628,7 +1771,14 @@ export const parseEffectValidationSchemaDefinition = (
         return isEffectV4 ? `S.Union([${items}])` : `S.Union(${items})`;
       }
       case 'allOf': {
-        const args = arg as EffectValidationSchemaDefinition[];
+        // A member that constrains nothing adds nothing to the merge. One that
+        // is alone still renders, as it may hold a default.
+        const members = arg as EffectValidationSchemaDefinition[];
+        const args =
+          members.length === 1
+            ? members
+            : members.filter((member) => !isUnconstrained(member));
+        if (args.length === 0) return 'S.Unknown';
         if (args.length === 1) {
           return renderSchema(args[0], false);
         }
@@ -1637,7 +1787,7 @@ export const parseEffectValidationSchemaDefinition = (
           // string index signature, so an open member adds only its fields and
           // the merge adds the index signature once. It also throws on the
           // transformation a default renders, so a member's default is dropped.
-          const members = args.map(
+          const members = args.map(extendable).map(
             (member) =>
               openMember(
                 member,

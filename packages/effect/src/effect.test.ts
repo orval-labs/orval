@@ -6,7 +6,9 @@ import type {
   OpenApiNonBooleanSchemaObject,
   OpenApiSchemaObject,
 } from '@orval/core';
-import { describe, expect, it } from 'vite-plus/test';
+import { Schema as S4 } from 'effect';
+import { Schema as S3 } from 'effect3';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import {
   dereference,
@@ -17,6 +19,8 @@ import {
   parseEffectValidationSchemaDefinition,
 } from '.';
 import { createTestContextSpec } from '../../core/src/test-utils';
+import { logger } from './logger';
+import { evaluate, evaluateV3 } from './test-helpers';
 
 function makeContext(): ContextSpec {
   return createTestContextSpec();
@@ -1370,6 +1374,231 @@ describe('Effect 4 output', () => {
           'merges allOf members as structs',
         );
       }
+    });
+  });
+
+  describe('allOf members that constrain nothing', () => {
+    const a: OpenApiNonBooleanSchemaObject = {
+      type: 'object',
+      required: ['a'],
+      properties: { a: { type: 'string' } },
+    };
+    const b: OpenApiNonBooleanSchemaObject = {
+      type: 'object',
+      properties: { b: { type: 'number' } },
+    };
+    const structA = 'S.Struct({\n  "a": S.String\n})';
+    const structB = 'S.Struct({\n  "b": S.optional(S.Number)\n})';
+    const merged = {
+      3: `S.extend(${structA}, ${structB})`,
+      4: `${structA}.pipe(S.fieldsAssign(${structB}.fields))`,
+    };
+    const unconstrained: OpenApiNonBooleanSchemaObject[] = [
+      {},
+      { required: ['a'] },
+      { readOnly: true },
+      { writeOnly: true },
+      { default: {} },
+      { description: 'd' },
+      { allOf: [] },
+      { allOf: [{}, { readOnly: true }] },
+      { oneOf: [{ required: ['a'] }, { required: ['b'] }] },
+    ];
+    const render = (version: 3 | 4, schema: OpenApiSchemaObject) =>
+      gen(schema, { isEffectV4: version === 4 }).effect;
+
+    describe.each([3, 4] as const)('Effect %s', (version) => {
+      it.each(unconstrained)('leaves %j out of the merge', (member) => {
+        expect(render(version, { allOf: [a, member, b] })).toBe(
+          merged[version],
+        );
+      });
+
+      it('renders the one member left as an allOf of that member', () => {
+        for (const member of [
+          a,
+          { type: 'string' },
+          { type: ['string', 'null'] },
+          { type: 'object' },
+        ] satisfies OpenApiSchemaObject[]) {
+          expect(render(version, { allOf: [{ readOnly: true }, member] })).toBe(
+            render(version, { allOf: [member] }),
+          );
+        }
+      });
+
+      it('renders S.Unknown when no member is left', () => {
+        expect(
+          render(version, { allOf: [{ readOnly: true }, { default: {} }] }),
+        ).toBe('S.Unknown');
+      });
+
+      it('keeps a required key of such a member on the sibling properties', () => {
+        expect(
+          render(version, {
+            type: 'object',
+            properties: { a: { type: 'string' } },
+            allOf: [{ required: ['a'] }],
+          }),
+        ).toBe(structA);
+      });
+
+      it('still refuses a member that is not an object', () => {
+        // Effect 3 extends it and fails when the module loads instead.
+        const schema: OpenApiSchemaObject = {
+          allOf: [a, { readOnly: true }, { type: 'string' }],
+        };
+        if (version === 4) {
+          expect(() => render(version, schema)).toThrow(
+            'and this member is not one: S.String',
+          );
+        } else {
+          expect(render(version, schema)).toBe(
+            `S.extend(${structA}, S.String)`,
+          );
+        }
+      });
+    });
+
+    it('merges an alternative that constrains nothing as no field, last', () => {
+      for (const alternative of [{ required: ['a'] }, { allOf: [] }]) {
+        const schema = { allOf: [a, { oneOf: [alternative, b] }] };
+        expect(genV4(schema).effect).toBe(
+          `S.Union([${merged[4]}, ${structA}])`,
+        );
+        expect(gen(schema).effect).toBe(
+          `S.extend(${structA}, S.Union(${structB}, S.Struct({})))`,
+        );
+      }
+    });
+
+    it.each([3, 4] as const)(
+      'renders an only member with its default on Effect %s',
+      (version) => {
+        const schema = { allOf: [{ default: 42 }] };
+        expect(render(version, schema)).toBe(
+          render(version, { default: 42 }).replace('test', 'testOne'),
+        );
+      },
+    );
+
+    it('merges an alternative of a nested union that adds no field last', () => {
+      const c: OpenApiNonBooleanSchemaObject = {
+        type: 'object',
+        properties: { c: { type: 'string' } },
+      };
+      const structC = 'S.Struct({\n  "c": S.optional(S.String)\n})';
+      const inner = { anyOf: [{}, b] };
+      for (const nested of [inner, { allOf: [inner] }]) {
+        const schema = { allOf: [a, { anyOf: [nested, c] }] };
+        expect(genV4(schema).effect).toBe(
+          `S.Union([${merged[4]}, ${structA}.pipe(S.fieldsAssign(${structC}.fields)), ${structA}])`,
+        );
+        expect(gen(schema).effect).toBe(
+          `S.extend(${structA}, S.Union(${structB}, ${structC}, S.Struct({})))`,
+        );
+      }
+    });
+
+    it.each([3, 4] as const)(
+      'keeps every key of a nested union on Effect %s',
+      (version) => {
+        const required = (key: string): OpenApiNonBooleanSchemaObject => ({
+          type: 'object',
+          required: [key],
+          properties: { [key]: { type: 'string' } },
+        });
+        const optionally = (key: string) => ({
+          anyOf: [{}, required(key)],
+        });
+        const code = render(version, {
+          allOf: [
+            required('a'),
+            {
+              anyOf: [
+                { allOf: [optionally('b'), optionally('d')] },
+                required('c'),
+              ],
+            },
+          ],
+        });
+        const decode =
+          version === 4
+            ? S4.decodeUnknownSync(evaluate(code, code))
+            : S3.decodeUnknownSync(evaluateV3(code, code));
+
+        for (const value of [
+          { a: '1', b: '2' },
+          { a: '1', c: '2' },
+          { a: '1', d: '2' },
+          { a: '1', b: '2', d: '3' },
+          { a: '1' },
+        ]) {
+          expect(decode(value)).toEqual(value);
+        }
+      },
+    );
+
+    it('warns about the assertions and required keys a merge drops', () => {
+      const warn = vi.spyOn(logger, 'warn');
+      genV4({
+        allOf: [
+          a,
+          { minProperties: 2, required: ['x'] },
+          { allOf: [{ minLength: 2, const: 'k' }, { required: ['y'] }] },
+          { oneOf: [{ pattern: 'p' }, b] },
+        ],
+      });
+      expect(warn.mock.calls).toEqual([
+        [
+          expect.stringContaining(
+            'The allOf of test does not check "minProperties", "minLength", "const", "pattern", required "x", required "y" of its members',
+          ),
+        ],
+      ]);
+      warn.mockRestore();
+    });
+
+    it('does not warn about annotations, checked keywords or declared keys', () => {
+      const warn = vi.spyOn(logger, 'warn');
+      genV4({
+        type: 'object',
+        properties: { x: { type: 'string' } },
+        allOf: [
+          a,
+          {},
+          { description: 'd', title: 't', readOnly: true, example: 1 },
+          { required: ['a', 'b', 'x'] },
+          { oneOf: [{ required: ['a'] }, b] },
+          { type: 'object', minProperties: 1 },
+        ],
+      });
+      // Nothing is merged.
+      genV4({ allOf: [{ minLength: 2 }] });
+      genV4({ type: 'object', required: ['z'], properties: {} });
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('admits null only when every other member does', () => {
+      const nullableA: OpenApiSchemaObject = {
+        ...a,
+        type: ['object', 'null'],
+      };
+      const nullableB: OpenApiSchemaObject = {
+        ...b,
+        type: ['object', 'null'],
+      };
+      const readOnly = { readOnly: true };
+      expect(genV4({ allOf: [nullableA, nullableB, readOnly] }).effect).toBe(
+        `S.NullOr(${merged[4]})`,
+      );
+      expect(genV4({ allOf: [nullableA, b, readOnly] }).effect).toBe(merged[4]);
+      expect(
+        genV4({
+          allOf: [{ allOf: [nullableA, readOnly] }, nullableB],
+        }).effect,
+      ).toBe(`S.NullOr(${merged[4]})`);
     });
   });
 

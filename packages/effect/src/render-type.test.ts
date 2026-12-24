@@ -97,6 +97,14 @@ describe('renderEffectType', () => {
     );
   });
 
+  it('leaves an allOf member that constrains nothing out of the type', () => {
+    const nullable = def(['object', {}], ['nullable', undefined]);
+    const members = [nullable, def(['unknown', undefined])];
+    for (const isEffectV4 of [true, false]) {
+      expect(render(def(['allOf', members]), { isEffectV4 })).toBe('{} | null');
+    }
+  });
+
   describe('an allOf that merges open and nullable members on Effect 4', () => {
     const field = (type = 'string') => def([type, undefined]);
     const object = (fields: Record<string, Definition>) =>

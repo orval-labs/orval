@@ -6,6 +6,7 @@ import {
   fieldsOf,
   isDefinition,
   isIdentifierPath,
+  isUnconstrained,
   membersOf,
 } from './refs';
 
@@ -152,7 +153,11 @@ export const renderEffectType = (
         );
       }
       case 'allOf': {
-        const members = membersOf(arg);
+        const all = membersOf(arg);
+        const members =
+          all.length === 1
+            ? all
+            : all.filter((member) => !isUnconstrained(member));
         if (members.length === 0) return 'unknown';
         if (members.length === 1) return render(members[0], false).text;
         if (!mergesMembers) {

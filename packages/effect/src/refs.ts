@@ -127,11 +127,38 @@ export const fieldsOf = (arg: unknown): [string, Definition][] =>
       )
     : [];
 
+// What a definition carries besides what it constrains.
+const ANNOTATIONS: ReadonlySet<string> = new Set([
+  'describe',
+  'default',
+  'encodedDefault',
+  'nullable',
+  'nullish',
+]);
+
 /**
- * Whether a definition accepts `null`: a union when one of its members does,
- * an intersection when all of them do.
+ * Whether a definition constrains nothing: `unknown` or `any`, an intersection
+ * of such members, or a union of such alternatives.
+ */
+export const isUnconstrained = ({ functions }: Definition): boolean =>
+  functions.every(
+    ([fn, arg]) =>
+      ANNOTATIONS.has(fn) ||
+      fn === 'unknown' ||
+      fn === 'any' ||
+      (fn === 'allOf' && membersOf(arg).every(isUnconstrained)) ||
+      // A union without members accepts nothing.
+      ((fn === 'oneOf' || fn === 'anyOf') &&
+        membersOf(arg).length > 0 &&
+        membersOf(arg).every(isUnconstrained)),
+  );
+
+/**
+ * Whether a definition accepts `null`: one that constrains nothing does, a
+ * union when one of its members does, an intersection when all of them do.
  */
 export const admitsNull = (definition: Definition): boolean =>
+  isUnconstrained(definition) ||
   definition.functions.some(
     ([fn, arg]) =>
       fn === 'null' ||

@@ -200,10 +200,53 @@ describe('component constants', () => {
     expect(() =>
       components({
         A: { allOf: [ref('B'), { type: 'object' }] },
-        B: { allOf: [ref('A'), { type: 'object' }] },
+        B: { allOf: [ref('A'), { type: 'string' }] },
       }),
     ).toThrow(/component [AB] cannot be generated/);
   });
+
+  // The reference that closes the cycle is inlined as an empty schema.
+  it('merges a cycle of allOf as the other members', () => {
+    const text = components({
+      A: { allOf: [ref('B'), { type: 'object' }] },
+      B: { allOf: [ref('A'), { type: 'object' }] },
+    });
+
+    expect(declaredNames(text).toSorted()).toEqual(['A', 'B']);
+    expect(text).toContain(
+      'export const A = S.StructWithRest(S.Struct({}), [S.Record(S.String, S.Unknown)])',
+    );
+  });
+
+  it.each([3, 4] as const)(
+    'leaves a reference to an unknown component out of an Effect %s merge',
+    (version) => {
+      const text = components(
+        {
+          Base: {
+            type: 'object',
+            required: ['a'],
+            properties: { a: { type: 'string' } },
+          },
+          Any: {},
+          Merged: { allOf: [ref('Base'), ref('Any')] },
+          Either: {
+            allOf: [ref('Base'), { oneOf: [ref('Any'), ref('Base')] }],
+          },
+        },
+        {},
+        version,
+      );
+      const struct = 'S.Struct({\n  "a": S.String\n})';
+
+      expect(text).toContain(`export const Merged = ${struct}`);
+      expect(text).toContain(
+        version === 4
+          ? `export const Either = S.Union([${struct}.pipe(S.fieldsAssign(${struct}.fields)), ${struct}])`
+          : `export const Either = S.extend(${struct}, S.Union(${struct}, S.Struct({})))`,
+      );
+    },
+  );
 });
 
 describe('declared types of a cyclic allOf', () => {
