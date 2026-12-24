@@ -5519,13 +5519,16 @@ stop at the recursion, for a schema bound through `$dynamicAnchor` or `$defs`
 or referenced outside `#/components/schemas`, and for one only reached through
 a union.
 
-Current limitations: responses with multiple success shapes are skipped. A
-request body with several media types, several JSON media types, or a
-blob body generates no serializer, since there is no single JSON schema to walk;
-a schema that is both array- and object-shaped (OAS 3.1 `type: ['array',
-'object']`, or a stray sibling `properties` on a `type: array` schema) also
-generates no serializer, since the two shapes can't be walked together on the
-request side — the same conflict with a map-valued `additionalProperties` in
+Success responses with different JSON bodies are converted as a `oneOf` of them
+is, so a property they declare differently is skipped. An operation whose
+success responses have several media types is not converted.
+
+Current limitations: a request body with several media types, several JSON media
+types, or a blob body generates no serializer, since there is no single JSON
+schema to walk; a schema that is both array- and object-shaped (OAS 3.1 `type:
+['array', 'object']`, or a stray sibling `properties` on a `type: array` schema)
+also generates no serializer, since the two shapes can't be walked together on
+the request side — the same conflict with a map-valued `additionalProperties` in
 place of `properties` drops both the serializer and the deserializer. `Date`
 values in query and path parameters are still serialized as full ISO datetimes,
 so date-only parameters are not covered, and the `mcp` client is not
