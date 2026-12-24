@@ -78,17 +78,7 @@ type NonReadonly<T> = T extends
         : T extends object
           ? [T] extends [UnionToIntersection<T>]
             ? {
-                [P in keyof Writable<T>]: T[P] extends Blob
-                  ? T[P]
-                  : T[P] extends object
-                    ? NonReadonly<T[P]>
-                    : unknown extends T[P]
-                      ? T[P]
-                      : NonNullable<T[P]> extends object
-                        ?
-                            | NonReadonly<NonNullable<T[P]>>
-                            | Extract<T[P], null | undefined>
-                        : T[P];
+                [P in keyof Writable<T>]: NonReadonly<T[P]>;
               }
             : DistributeReadOnlyOverUnions<T>
           : T;

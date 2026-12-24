@@ -414,4 +414,148 @@ export const invalidOptional: NonReadonly<OptionalParent> = {
       ).toEqual([]);
     },
   );
+
+  it.each(modes)(
+    'strips readOnly properties from mixed unions in NonReadonly (useReadonlyArrays: %s, strict: %s)',
+    (useReadonlyArrays, strict) => {
+      const boardArrayType = useReadonlyArrays ? 'readonly Board[]' : 'Board[]';
+      const source = `${getOrvalGeneratedTypes(useReadonlyArrays)}
+export interface Board {
+  readonly id: number;
+  name: string;
+}
+
+export interface Payload {
+  plain: string | Board;
+  optional?: string | Board;
+  nullable: string | Board | null;
+  optionalNullable?: string | Board | null;
+  list: string | ${boardArrayType};
+  file: Blob | Board;
+  flag: boolean | Board;
+}
+
+export const toBody = (payload: Payload): NonReadonly<Payload> => payload;
+
+export const objects: NonReadonly<Payload> = {
+  plain: { name: 'a' },
+  optional: { name: 'a' },
+  nullable: { name: 'a' },
+  optionalNullable: { name: 'a' },
+  list: [{ name: 'a' }],
+  file: { name: 'a' },
+  flag: { name: 'a' },
+};
+
+export const others: NonReadonly<Payload> = {
+  plain: 'a',
+  optional: 'a',
+  nullable: null,
+  optionalNullable: null,
+  list: 'a',
+  file: new Blob(['a']),
+  flag: true,
+};
+
+export const invalid: NonReadonly<Payload> = {
+  plain: {
+    // @ts-expect-error readOnly property in a mixed union must be stripped
+    id: 1,
+    name: 'a',
+  },
+  optional: {
+    // @ts-expect-error readOnly property in an optional mixed union must be stripped
+    id: 1,
+    name: 'a',
+  },
+  nullable: {
+    // @ts-expect-error readOnly property in a nullable mixed union must be stripped
+    id: 1,
+    name: 'a',
+  },
+  optionalNullable: {
+    // @ts-expect-error readOnly property in an optional nullable mixed union must be stripped
+    id: 1,
+    name: 'a',
+  },
+  list: [
+    {
+      // @ts-expect-error readOnly property in an array union member must be stripped
+      id: 1,
+      name: 'a',
+    },
+  ],
+  file: {
+    // @ts-expect-error readOnly property in a Blob union must be stripped
+    id: 1,
+    name: 'a',
+  },
+  flag: {
+    // @ts-expect-error readOnly property in a boolean union must be stripped
+    id: 1,
+    name: 'a',
+  },
+};
+`;
+      expect(
+        typeCheck(
+          { 'index.ts': source },
+          {
+            compilerOptions: {
+              strict,
+              target: 'es2022',
+              lib: ['es2022', 'dom'],
+              skipLibCheck: true,
+            },
+          },
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(modes)(
+    'handles recursive types in NonReadonly without TS2589 (useReadonlyArrays: %s, strict: %s)',
+    (useReadonlyArrays, strict) => {
+      const jsonArrayType = useReadonlyArrays ? 'readonly Json[]' : 'Json[]';
+      const treeArrayType = useReadonlyArrays ? 'readonly Tree[]' : 'Tree[]';
+      const source = `${getOrvalGeneratedTypes(useReadonlyArrays)}
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | ${jsonArrayType}
+  | { [k: string]: Json };
+
+export interface Tree {
+  readonly id: number;
+  parent?: Tree | string | null;
+  kids?: ${treeArrayType};
+  json: Json;
+}
+
+export const toBody = (tree: Tree): NonReadonly<Tree> => tree;
+export const toJson = (body: NonReadonly<Tree>): Json => body.json;
+
+export const body: NonReadonly<Tree> = {
+  json: { a: [1, { b: null }] },
+  parent: { json: 1 },
+  kids: [{ json: 'a', parent: 'root' }],
+};
+`;
+      expect(
+        typeCheck(
+          { 'index.ts': source },
+          {
+            compilerOptions: {
+              strict,
+              target: 'es2022',
+              lib: ['es2022', 'dom'],
+              skipLibCheck: true,
+            },
+          },
+        ),
+      ).toEqual([]);
+    },
+  );
 });
