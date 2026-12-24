@@ -39,9 +39,11 @@ type NonReadonly<T> = T extends string | number | boolean | bigint | symbol | nu
     : { [P in keyof T]: NonReadonly<T[P]> }
 )
 : T extends object ? [T] extends [UnionToIntersection<T>] ? {
-  [P in keyof Writable<T>]: unknown extends T[P]
+  [P in keyof Writable<T>]: T[P] extends Blob
     ? T[P]
-    : T[P] extends Blob
+    : T[P] extends object
+    ? NonReadonly<T[P]>
+    : unknown extends T[P]
     ? T[P]
     : NonNullable<T[P]> extends object
     ? NonReadonly<NonNullable<T[P]>> | Extract<T[P], null | undefined>

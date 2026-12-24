@@ -4,6 +4,14 @@ import { typeCheck } from '../test-utils/typescript';
 import { getOrvalGeneratedTypes } from './types';
 
 describe('getOrvalGeneratedTypes', () => {
+  // [useReadonlyArrays, strict]
+  const modes = [
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ];
+
   // A multipart body with a readOnly field, as an upload schema often has
   const uploadSource = (
     useReadonlyArrays: boolean,
@@ -20,15 +28,15 @@ export const toFormData = (upload: NonReadonly<Upload>) => {
 };
 `;
 
-  it.each([false, true])(
-    'keeps a Blob or File value of a NonReadonly body (useReadonlyArrays: %s)',
-    (useReadonlyArrays) => {
+  it.each(modes)(
+    'keeps a Blob or File value of a NonReadonly body (useReadonlyArrays: %s, strict: %s)',
+    (useReadonlyArrays, strict) => {
       expect(
         typeCheck(
           { 'index.ts': uploadSource(useReadonlyArrays) },
           {
             compilerOptions: {
-              strict: true,
+              strict,
               target: 'es2022',
               lib: ['es2022', 'dom'],
               skipLibCheck: true,
@@ -38,9 +46,9 @@ export const toFormData = (upload: NonReadonly<Upload>) => {
       ).toEqual([]);
     },
   );
-  it.each([false, true])(
-    'keeps array methods and item types on a NonReadonly body (useReadonlyArrays: %s)',
-    (useReadonlyArrays) => {
+  it.each(modes)(
+    'keeps array methods and item types on a NonReadonly body (useReadonlyArrays: %s, strict: %s)',
+    (useReadonlyArrays, strict) => {
       const arrayType = useReadonlyArrays ? 'readonly Blob[]' : 'Blob[]';
       const tagArrayType = useReadonlyArrays ? 'readonly string[]' : 'string[]';
       const itemArrayType = useReadonlyArrays ? 'readonly Item[]' : 'Item[]';
@@ -76,7 +84,7 @@ export const validUpload: NonReadonly<Upload> = {
           { 'index.ts': source },
           {
             compilerOptions: {
-              strict: true,
+              strict,
               target: 'es2022',
               lib: ['es2022', 'dom'],
               skipLibCheck: true,
@@ -117,7 +125,7 @@ export const invalidNestedItem: NonReadonly<Upload> = {
           { 'index.ts': readonlyRejectedSource },
           {
             compilerOptions: {
-              strict: true,
+              strict,
               target: 'es2022',
               lib: ['es2022', 'dom'],
               skipLibCheck: true,
@@ -128,9 +136,9 @@ export const invalidNestedItem: NonReadonly<Upload> = {
     },
   );
 
-  it.each([false, true])(
-    'preserves recursive arrays and tuples in NonReadonly without TS2589 (useReadonlyArrays: %s)',
-    (useReadonlyArrays) => {
+  it.each(modes)(
+    'preserves recursive arrays and tuples in NonReadonly without TS2589 (useReadonlyArrays: %s, strict: %s)',
+    (useReadonlyArrays, strict) => {
       const recursiveDecl = useReadonlyArrays
         ? 'type RecursiveArray = readonly RecursiveArray[];'
         : 'type RecursiveArray = RecursiveArray[];';
@@ -184,7 +192,7 @@ export const badOptionalOpenTuple: NonReadonly<Upload>['optionalOpen'] = [
           { 'index.ts': source },
           {
             compilerOptions: {
-              strict: true,
+              strict,
               target: 'es2022',
               lib: ['es2022', 'dom'],
               skipLibCheck: true,
@@ -195,9 +203,9 @@ export const badOptionalOpenTuple: NonReadonly<Upload>['optionalOpen'] = [
     },
   );
 
-  it.each([false, true])(
-    'keeps Blob intact inside NonReadonly unions (useReadonlyArrays: %s)',
-    (useReadonlyArrays) => {
+  it.each(modes)(
+    'keeps Blob intact inside NonReadonly unions (useReadonlyArrays: %s, strict: %s)',
+    (useReadonlyArrays, strict) => {
       const source = `${getOrvalGeneratedTypes(useReadonlyArrays)}
 export interface Meta {
   readonly id: number;
@@ -218,7 +226,7 @@ export const handlePayload = (payload: NonReadonly<Blob | Meta>) => {
           { 'index.ts': source },
           {
             compilerOptions: {
-              strict: true,
+              strict,
               target: 'es2022',
               lib: ['es2022', 'dom'],
               skipLibCheck: true,
@@ -228,9 +236,9 @@ export const handlePayload = (payload: NonReadonly<Blob | Meta>) => {
       ).toEqual([]);
     },
   );
-  it.each([false, true])(
-    'strips readOnly properties behind optional and nullable properties (useReadonlyArrays: %s)',
-    (useReadonlyArrays) => {
+  it.each(modes)(
+    'strips readOnly properties behind optional and nullable properties (useReadonlyArrays: %s, strict: %s)',
+    (useReadonlyArrays, strict) => {
       const boardArrayType = useReadonlyArrays ? 'readonly Board[]' : 'Board[]';
       const source = `${getOrvalGeneratedTypes(useReadonlyArrays)}
 export interface Board {
@@ -263,7 +271,7 @@ export const invalid: NonReadonly<Alert> = {
           { 'index.ts': source },
           {
             compilerOptions: {
-              strict: true,
+              strict,
               target: 'es2022',
               lib: ['es2022', 'dom'],
               skipLibCheck: true,
@@ -274,9 +282,9 @@ export const invalid: NonReadonly<Alert> = {
     },
   );
 
-  it.each([false, true])(
-    'keeps unknown and any values in a NonReadonly body (useReadonlyArrays: %s)',
-    (useReadonlyArrays) => {
+  it.each(modes)(
+    'keeps unknown and any values in a NonReadonly body (useReadonlyArrays: %s, strict: %s)',
+    (useReadonlyArrays, strict) => {
       const mapArrayType = useReadonlyArrays
         ? 'readonly FreeForm[]'
         : 'FreeForm[]';
@@ -334,7 +342,69 @@ export const invalid: NonReadonly<Payload>['board'] = {
           { 'index.ts': source },
           {
             compilerOptions: {
-              strict: true,
+              strict,
+              target: 'es2022',
+              lib: ['es2022', 'dom'],
+              skipLibCheck: true,
+            },
+          },
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(modes)(
+    'strips readOnly properties behind optional-only interfaces (useReadonlyArrays: %s, strict: %s)',
+    (useReadonlyArrays, strict) => {
+      const source = `${getOrvalGeneratedTypes(useReadonlyArrays)}
+export interface Board {
+  readonly id: number;
+  name: string;
+}
+
+export interface Child {
+  board?: Board;
+}
+
+export interface Parent {
+  child: Child;
+}
+
+export interface OptionalParent {
+  child?: Child;
+}
+
+export const body: NonReadonly<Parent> = { child: { board: { name: 'new' } } };
+export const optionalBody: NonReadonly<OptionalParent> = {
+  child: { board: { name: 'new' } },
+};
+
+export const invalid: NonReadonly<Parent> = {
+  child: {
+    board: {
+      // @ts-expect-error readOnly property behind an optional-only interface must be stripped
+      id: 1,
+      name: 'new',
+    },
+  },
+};
+
+export const invalidOptional: NonReadonly<OptionalParent> = {
+  child: {
+    board: {
+      // @ts-expect-error readOnly property behind an optional-only interface must be stripped
+      id: 1,
+      name: 'new',
+    },
+  },
+};
+`;
+      expect(
+        typeCheck(
+          { 'index.ts': source },
+          {
+            compilerOptions: {
+              strict,
               target: 'es2022',
               lib: ['es2022', 'dom'],
               skipLibCheck: true,
