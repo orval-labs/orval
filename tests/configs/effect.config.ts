@@ -20,6 +20,17 @@ const reusableProject = (
 // `tests` installs Effect 4, and `build` typechecks this output against it.
 export default defineConfig({
   logLevel: 'error',
+  emptyCombiners: {
+    output: {
+      target: '../generated/effect/empty-combiners/endpoints.ts',
+      client: 'effect',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/all-of-without-type.yaml',
+    },
+  },
   petstore: {
     output: {
       target: '../generated/effect/petstore/petstore.ts',

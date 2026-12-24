@@ -6098,3 +6098,230 @@ describe('dereferenceExternalRef — Swagger 2.0 documents', () => {
     });
   });
 });
+
+describe('empty combiners', () => {
+  const importSchemas = async (
+    version: Record<string, string>,
+    schemas: Record<string, unknown>,
+  ) => {
+    const isSwagger2 = 'swagger' in version;
+    const normalizedOptions = await normalizeOptions(
+      {
+        input: {
+          target: {
+            ...version,
+            info: { title: 'T', version: '1' },
+            paths: {},
+            ...(isSwagger2
+              ? { definitions: schemas }
+              : { components: { schemas } }),
+          },
+          unsafeDisableValidation: isSwagger2,
+        },
+        output: 'test.ts',
+      },
+      'test',
+      {},
+    );
+    const { spec } = await importSpecs('test', normalizedOptions);
+    return spec.components?.schemas;
+  };
+  const text = { type: 'string' };
+  const foo = { type: 'object', properties: { a: text } };
+  const fooRef = { $ref: '#/components/schemas/Foo' };
+
+  describe.each(['3.0.3', '3.1.0'])('OpenAPI %s', (openapi) => {
+    it.each(['allOf', 'oneOf', 'anyOf'])('removes an empty %s', async (key) => {
+      const place = (empty: Record<string, unknown>) => ({
+        Foo: foo,
+        Bare: { ...empty },
+        Typed: { ...text, ...empty },
+        Inline: { type: 'object', properties: { x: { ...text, ...empty } } },
+        Items: { type: 'array', items: { ...empty } },
+        Nested: { allOf: [fooRef, { ...foo, ...empty }] },
+        Union: { oneOf: [fooRef, { type: 'object', ...empty }] },
+        Map: { type: 'object', additionalProperties: { ...empty } },
+      });
+
+      expect(
+        await importSchemas({ openapi }, place({ [key]: [] })),
+      ).toStrictEqual(place({}));
+    });
+
+    it.each(['allOf', 'oneOf', 'anyOf'])(
+      'keeps the type of a nullable schema with an empty %s',
+      async (key) => {
+        const schemas = await importSchemas(
+          { openapi },
+          {
+            Object: { ...foo, nullable: true, [key]: [] },
+            String: { ...text, nullable: true, [key]: [] },
+            Untyped: { nullable: true, [key]: [] },
+          },
+        );
+
+        expect(schemas).toStrictEqual({
+          Object: { ...foo, type: ['object', 'null'] },
+          String: { type: ['string', 'null'] },
+          Untyped: {},
+        });
+      },
+    );
+
+    it('keeps the null of the remaining union', async () => {
+      const schemas = await importSchemas(
+        { openapi },
+        { S: { oneOf: [], anyOf: [text], nullable: true } },
+      );
+
+      expect(schemas?.S).toStrictEqual({ anyOf: [text, { type: 'null' }] });
+    });
+
+    it('keeps properties named like a combiner and data', async () => {
+      const data = { allOf: [], oneOf: [], anyOf: [] };
+      const schema = {
+        type: 'object',
+        properties: {
+          allOf: { type: 'array', items: text },
+          oneOf: text,
+          anyOf: text,
+        },
+        default: data,
+        enum: [data],
+        ...(openapi === '3.1.0' && { examples: [data] }),
+      };
+
+      const schemas = await importSchemas(
+        { openapi },
+        { S: structuredClone(schema) },
+      );
+
+      expect(schemas?.S).toStrictEqual(schema);
+    });
+  });
+
+  it('drops allOf members made of empty combiners', async () => {
+    const schemas = await importSchemas(
+      { openapi: '3.1.0' },
+      {
+        Foo: foo,
+        Member: { allOf: [fooRef, { oneOf: [] }, { anyOf: [] }] },
+        Described: {
+          allOf: [fooRef, { description: 'd', 'x-a': 1, oneOf: [] }],
+        },
+        Nested: { allOf: [fooRef, { title: 't', allOf: [{ oneOf: [] }] }] },
+        Inert: {
+          allOf: [
+            fooRef,
+            { nullable: true, oneOf: [] },
+            { discriminator: { propertyName: 'a' }, anyOf: [] },
+            { externalDocs: { url: 'http://x' }, xml: {}, oneOf: [] },
+            { $comment: 'c', allOf: [] },
+          ],
+        },
+        All: { type: 'object', allOf: [{ allOf: [] }, { oneOf: [] }] },
+      },
+    );
+
+    expect(schemas).toStrictEqual({
+      Foo: foo,
+      Member: { allOf: [fooRef] },
+      Described: { allOf: [fooRef] },
+      Nested: { allOf: [fooRef] },
+      Inert: { allOf: [fooRef] },
+      All: { type: 'object' },
+    });
+  });
+
+  it('keeps a member whose other keywords change the output', async () => {
+    const members = [
+      { readOnly: true },
+      { writeOnly: true },
+      { default: null },
+      { required: ['a'] },
+    ];
+    const schemas = await importSchemas(
+      { openapi: '3.1.0' },
+      {
+        Foo: foo,
+        S: { allOf: [fooRef, ...members.map((m) => ({ ...m, oneOf: [] }))] },
+      },
+    );
+
+    expect(schemas?.S).toStrictEqual({ allOf: [fooRef, ...members] });
+  });
+
+  it('keeps authored members and oneOf or anyOf members', async () => {
+    const schema = {
+      allOf: [{}, { description: 'd' }, { allOf: [{}] }],
+      oneOf: [{}, text],
+      anyOf: [{ description: 'd' }, text],
+    };
+    const schemas = await importSchemas(
+      { openapi: '3.1.0' },
+      {
+        S: structuredClone(schema),
+        Union: { oneOf: [{ allOf: [] }, text] },
+      },
+    );
+
+    expect(schemas).toStrictEqual({ S: schema, Union: { oneOf: [{}, text] } });
+  });
+
+  it.each([
+    '#/components/schemas/S/allOf/1/properties/a',
+    '#/components/schemas/S/%61llOf/1/properties/a',
+  ])('keeps every member when %s addresses one by index', async ($ref) => {
+    const ref = { $ref };
+    const schemas = await importSchemas(
+      { openapi: '3.1.0' },
+      {
+        S: { allOf: [{ oneOf: [] }, foo] },
+        P: { type: 'object', properties: { a: ref } },
+      },
+    );
+
+    expect(schemas?.S).toStrictEqual({ allOf: [{}, foo] });
+    expect(schemas?.P).toStrictEqual({
+      type: 'object',
+      properties: { a: ref },
+    });
+  });
+
+  it('treats a shared node the same at every occurrence', () => {
+    const shared = { oneOf: [] };
+    const schema = {
+      type: 'object',
+      properties: {
+        before: shared,
+        member: { allOf: [fooRef, shared] },
+        after: shared,
+      },
+    };
+
+    const once = normalizeToOpenApi31(schema, 'schema');
+
+    expect(normalizeToOpenApi31(once, 'schema')).toStrictEqual({
+      type: 'object',
+      properties: { before: {}, member: { allOf: [fooRef, {}] }, after: {} },
+    });
+  });
+
+  it('keeps the reference of a nullable $ref with an empty combiner', async () => {
+    const schemas = await importSchemas(
+      { openapi: '3.0.3' },
+      { Foo: foo, S: { ...fooRef, nullable: true, anyOf: [] } },
+    );
+
+    expect(schemas?.S).toStrictEqual({ anyOf: [fooRef, { type: 'null' }] });
+  });
+
+  it('removes them from Swagger 2.0 definitions', async () => {
+    const schemas = await importSchemas(
+      { swagger: '2.0' },
+      { S: { ...text, allOf: [] } },
+    );
+
+    expect(schemas?.S).toStrictEqual(text);
+  });
+});
