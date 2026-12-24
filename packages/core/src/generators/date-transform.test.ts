@@ -3113,6 +3113,24 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
       ).toEqual({ type: 'books', items: [{ dueAt: date }] });
     });
 
+    it('labels a case with only the values every inherited declaration allows', () => {
+      const makeKind = (...values: string[]) =>
+        makeShelf(loans, { type: { type: 'string', enum: values } });
+      const schemas = {
+        Shelf: {
+          oneOf: [
+            { allOf: [makeKind('books', 'films'), makeKind('books', 'maps')] },
+            makeShelf(screenings, { type: { const: 'games' } }),
+          ],
+        } as OpenApiSchemaObject,
+      };
+
+      expect(typeCheckDeserializer('Shelf', schemas)).toEqual([]);
+      expect(
+        convert(schemas.Shelf, { type: 'books', items: [{ dueAt: iso }] }),
+      ).toEqual({ type: 'books', items: [{ dueAt: date }] });
+    });
+
     it('uses the first property that tells every variant apart', () => {
       const statements = buildDateTransformStatements({
         schema: {
