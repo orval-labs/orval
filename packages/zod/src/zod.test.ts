@@ -17437,7 +17437,15 @@ describe('date defaults inside objects and arrays', () => {
     override: Record<string, unknown> = { useDates: true },
   ) => {
     const context = makeContextSpec({
-      spec: { components: { schemas: { Day: day, Event: event } } },
+      spec: {
+        components: {
+          schemas: {
+            Day: day,
+            Event: event,
+            Dynamic: { ...day, $dynamicAnchor: 'day' },
+          },
+        },
+      },
       override,
     });
     const { functions, consts } = generateZodValidationSchemaDefinition(
@@ -17514,6 +17522,28 @@ describe('date defaults inside objects and arrays', () => {
       },
       `{ ...{ "event_day": ${date} } }`,
     ],
+    [{ $dynamicRef: '#day', default: '2020-01-01' }, hoisted(date)],
+    [
+      {
+        oneOf: [
+          {
+            type: 'object',
+            required: ['kind'],
+            properties: { kind: { type: 'string', enum: ['a'] }, on: day },
+          },
+          {
+            type: 'object',
+            required: ['kind'],
+            properties: {
+              kind: { type: 'string', enum: ['b'] },
+              on: { type: 'string' },
+            },
+          },
+        ],
+        default: { kind: 'a', on: '2020-01-01' },
+      },
+      hoisted(`{ "kind": "a" as const, "on": ${date} }`),
+    ],
   ])('writes the date as a Date: %j', (schema, value) => {
     expect(generate(schema).value).toBe(value);
     expect(generate(schema, {}).value).not.toContain('new Date');
@@ -17526,17 +17556,38 @@ describe('date defaults inside objects and arrays', () => {
         properties: {
           event_day: day,
           fixed_day: { ...day, enum: ['2020-01-01'] },
+          fixed_ref: {
+            $ref: '#/components/schemas/Day',
+            enum: ['2020-01-01'],
+          },
           name: { type: 'string' },
         },
         default: {
           event_day: '2020-01-01',
           fixed_day: '2020-01-01',
+          fixed_ref: '2020-01-01',
           name: '2020-01-01',
         },
       }).value,
     ).toBe(
       hoisted(
-        `{ "event_day": ${date}, "fixed_day": ${text}, "name": ${text} }`,
+        `{ "event_day": ${date}, "fixed_day": ${text}, "fixed_ref": ${text}, "name": ${text} }`,
+      ),
+    );
+  });
+
+  it('keeps numeric literals and a `__proto__` key beside a date', () => {
+    expect(
+      generate({
+        type: 'object',
+        properties: { event_day: day, status: { type: 'integer', enum: [1] } },
+        default: JSON.parse(
+          '{"event_day":"2020-01-01","status":1,"__proto__":null}',
+        ),
+      }).value,
+    ).toBe(
+      hoisted(
+        `{ "event_day": ${date}, "status": 1 as const, ["__proto__"]: null }`,
       ),
     );
   });

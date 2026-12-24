@@ -702,6 +702,22 @@ const getObjectLevel = (
   return { properties, required };
 };
 
+// The schema a default is read with. Keywords beside a ref narrow its target.
+const resolveDefaultSchema = (
+  node: unknown,
+  context: ContextSpec,
+): OpenApiNonBooleanSchemaObject | undefined => {
+  if (!isObject(node)) return undefined;
+  const anchorName = isDynamicReference(node)
+    ? getDynamicAnchorName(node.$dynamicRef)
+    : undefined;
+  const target = anchorName
+    ? toObjectSchema(resolveDynamicRef(anchorName, context).schema)
+    : resolveUnionMemberSchema(node as OpenApiSchemaObject, context);
+  const { $ref: _ref, $dynamicRef: _dynamicRef, ...siblings } = node;
+  return { ...target, ...siblings } as OpenApiNonBooleanSchemaObject;
+};
+
 // Whether a string is validated as a `Date`. An enum is validated as its
 // literal values, so it stays a string.
 const isDateSchema = (
@@ -710,7 +726,7 @@ const isDateSchema = (
 ): boolean =>
   !schema.enum &&
   [schema, ...(schema.allOf ?? [])].some((layer) => {
-    const own = resolveUnionMemberSchema(layer, context);
+    const own = resolveDefaultSchema(layer, context);
     return (
       own &&
       !own.enum &&
@@ -718,6 +734,35 @@ const isDateSchema = (
       isDateFormatType(own.format, context.output.override)
     );
   });
+
+// Whether a default can belong to a union member, going by its type and, for an
+// object, by the member's required keys and enum properties.
+const canBeUnionMember = (
+  value: unknown,
+  member: OpenApiNonBooleanSchemaObject | undefined,
+  name: string,
+  context: ContextSpec,
+): boolean => {
+  const valueType = Array.isArray(value) ? 'array' : typeof value;
+  if (!member || ![member.type].flat().some((type) => type === valueType)) {
+    return false;
+  }
+  if (!isObject(value)) return true;
+  const { properties, required } = getObjectLevel(member, name, context);
+  return (
+    required.every((key) => Object.hasOwn(value, key)) &&
+    Object.entries(properties).every(([key, property]) => {
+      const schema = resolveDefaultSchema(property, context);
+      const allowed =
+        schema?.enum ?? (schema?.const === undefined ? [] : [schema.const]);
+      return (
+        !Object.hasOwn(value, key) ||
+        allowed.length === 0 ||
+        allowed.includes(value[key])
+      );
+    })
+  );
+};
 
 /**
  * Writes a default with its date strings as `Date`s, which is what `zod.date()`
@@ -731,18 +776,12 @@ const formatDefaultWithDates = (
 ): string | undefined => {
   let dates = 0;
 
-  const format = (value: unknown, schemaOrRef: unknown): string => {
-    let schema = isObject(schemaOrRef)
-      ? resolveUnionMemberSchema(schemaOrRef as OpenApiSchemaObject, context)
-      : undefined;
-    // Only a union with a single member for this type of value says how to
-    // read it.
-    const valueType = Array.isArray(value) ? 'array' : typeof value;
+  const format = (value: unknown, node: unknown): string => {
+    let schema = resolveDefaultSchema(node, context);
+    // A union only says how to read the value when a single member fits it.
     const members = (schema?.oneOf ?? schema?.anyOf)
-      ?.map((member) => resolveUnionMemberSchema(member, context))
-      .filter((member) =>
-        [member?.type].flat().some((type) => type === valueType),
-      );
+      ?.map((member) => resolveDefaultSchema(member, context))
+      .filter((member) => canBeUnionMember(value, member, name, context));
     if (members?.length === 1) schema = members[0];
 
     if (isString(value)) {
@@ -752,6 +791,7 @@ const formatDefaultWithDates = (
       }
       return `${JSON.stringify(value)} as const`;
     }
+    if (isNumber(value)) return `${value} as const`;
     if (Array.isArray(value)) {
       const prefixItems = (schema?.prefixItems ?? []) as unknown[];
       return `[${value.map((item, index) => format(item, prefixItems[index] ?? schema?.items)).join(', ')}]`;
@@ -760,10 +800,15 @@ const formatDefaultWithDates = (
       const properties = schema
         ? getObjectLevel(schema, name, context).properties
         : {};
-      const entries = Object.entries(value).map(
-        ([key, entry]) =>
-          `${JSON.stringify(key)}: ${format(entry, properties[key] ?? schema?.additionalProperties)}`,
-      );
+      const entries = Object.entries(value).map(([key, entry]) => {
+        // A plain `__proto__` key would set the prototype of the literal.
+        const safeKey =
+          key === '__proto__' ? '["__proto__"]' : JSON.stringify(key);
+        const property = Object.hasOwn(properties, key)
+          ? properties[key]
+          : schema?.additionalProperties;
+        return `${safeKey}: ${format(entry, property)}`;
+      });
       return `{ ${entries.join(', ')} }`;
     }
     return String(value);
