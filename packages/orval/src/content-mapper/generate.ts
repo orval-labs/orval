@@ -141,6 +141,7 @@ export type DeclarationSource =
       type: 'property';
       /** The key under `components.schemas` of the schema that declares it. */
       componentName: string;
+      /** The name in the type, which a naming convention can change. */
       propertyName: string;
     }
   | {

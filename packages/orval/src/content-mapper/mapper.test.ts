@@ -444,14 +444,14 @@ export default {
 
       describe('of the properties', () => {
         /** Each mapped name, with the line of the schema it maps to. */
-        const located = async (schemas: string) => {
+        const located = async (schemas: string, overrides: object = {}) => {
           const content = `openapi: 3.1.0
 info: { title: Pets, version: 1.0.0 }
 paths: {}
 components:
   schemas:
 ${schemas}`;
-          const { mappings, pairs } = await mapped(content);
+          const { mappings, pairs } = await mapped(content, overrides);
           return pairs.map(([name, original], index) => [
             name,
             original,
@@ -512,6 +512,32 @@ ${schemas}`;
               ['deep', 'deep', 14],
             ]),
           );
+        });
+
+        it('maps those that a naming convention renames', async () => {
+          const names = await located(
+            `    Pet:
+      type: object
+      properties:
+        pet_id: { type: integer }
+        foo_bar: { type: string }
+        fooBar: { type: string }
+`,
+            {
+              output: {
+                target: './pets.ts',
+                override: { namingConvention: { properties: 'camelCase' } },
+              },
+            },
+          );
+
+          // Names that would collide are kept.
+          expect(names).toEqual([
+            ['Pet', 'Pet', 1],
+            ['petId', 'pet_id', 4],
+            ['foo_bar', 'foo_bar', 5],
+            ['fooBar', 'fooBar', 6],
+          ]);
         });
 
         it('leaves out a property that could be one of several', async () => {

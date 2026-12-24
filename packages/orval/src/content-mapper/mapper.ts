@@ -2,7 +2,15 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { type Config, isObject, isString, withReporter } from '@orval/core';
+import {
+  type Config,
+  getPropertyNamingConvention,
+  getRenamedPropertyKeys,
+  isObject,
+  isString,
+  type NamingConvention,
+  withReporter,
+} from '@orval/core';
 
 import pkg from '../../package.json';
 import { findConfigFile, loadConfigFile } from '../utils/config';
@@ -275,20 +283,30 @@ function readYamlItems(lines: YamlLine[]): YamlLine[][] {
 }
 
 /**
- * Where the properties of a schema are, with those written in its `allOf`. One
- * that is written twice is undefined, as either could be the one asked for.
+ * Where the properties of a schema are, with those written in its `allOf`, by
+ * their names in the generated type. One that is written twice is undefined, as
+ * either could be the one asked for.
  */
 function findPropertyKeys(
   schema: YamlLine[],
+  convention: NamingConvention | undefined,
   found = new Map<string, SpecRange | undefined>(),
 ): Map<string, SpecRange | undefined> {
   const entries = readYamlEntries(schema);
   const properties = readYamlEntries(entries.get('properties')?.children ?? []);
-  for (const [name, { range }] of properties) {
+  const renamed = new Map(
+    convention
+      ? getRenamedPropertyKeys([...properties.keys()], convention).map(
+          ({ from, to }) => [from, to],
+        )
+      : [],
+  );
+  for (const [key, { range }] of properties) {
+    const name = renamed.get(key) ?? key;
     found.set(name, found.has(name) ? undefined : range);
   }
   for (const item of readYamlItems(entries.get('allOf')?.children ?? [])) {
-    findPropertyKeys(item, found);
+    findPropertyKeys(item, convention, found);
   }
   return found;
 }
@@ -300,6 +318,7 @@ function findPropertyKeys(
  */
 function createSourceFinder(
   content: string,
+  propertyConvention: NamingConvention | undefined,
 ): (source: DeclarationSource) => SpecRange | undefined {
   const root = readYamlEntries(readYamlLines(content));
   const components = readYamlEntries(root.get('components')?.children ?? []);
@@ -321,7 +340,10 @@ function createSourceFinder(
   const getPropertyKeys = (componentName: string) => {
     const cached = propertyKeys.get(componentName);
     if (cached) return cached;
-    const keys = findPropertyKeys(schemas.get(componentName)?.children ?? []);
+    const keys = findPropertyKeys(
+      schemas.get(componentName)?.children ?? [],
+      propertyConvention,
+    );
     propertyKeys.set(componentName, keys);
     return keys;
   };
@@ -349,9 +371,10 @@ function createSourceFinder(
 function getMappings(
   declarations: ModuleDeclaration[],
   content: string,
+  propertyConvention: NamingConvention | undefined,
 ): SpanMapSegment[] {
   if (declarations.length === 0) return [];
-  const findSource = createSourceFinder(content);
+  const findSource = createSourceFinder(content, propertyConvention);
   return declarations.flatMap(({ source, start, length }): SpanMapSegment[] => {
     const range = findSource(source);
     if (!range) return [];
@@ -783,7 +806,11 @@ export function createContentMapper() {
           const output: TransformResult = {
             text,
             extension: '.ts',
-            mappings: getMappings(declarations, content),
+            mappings: getMappings(
+              declarations,
+              content,
+              getPropertyNamingConvention(project.options.output),
+            ),
           };
           if (outputKey !== undefined) {
             setOutput(outputs, outputKey, output);
