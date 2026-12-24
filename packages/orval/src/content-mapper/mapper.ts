@@ -2,14 +2,23 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { type Config, isObject, isString, withReporter } from '@orval/core';
+import {
+  type Config,
+  getPropertyNamingConvention,
+  getRenamedPropertyKeys,
+  isObject,
+  isString,
+  type NamingConvention,
+  withReporter,
+} from '@orval/core';
 
 import pkg from '../../package.json';
 import { findConfigFile, loadConfigFile } from '../utils/config';
 import { stderrReporter } from '../utils/stderr-reporter';
 import {
-  type ComponentDeclaration,
+  type DeclarationSource,
   generateContentMapperModule,
+  type ModuleDeclaration,
   type ProjectForSpec,
   selectProjectForSpec,
 } from './generate';
@@ -90,28 +99,49 @@ export interface TransformResult {
   diagnostics?: Diagnostic[];
 }
 
-/** The virtual and original texts name the same type. */
+/** The virtual text is derived from what the original text names. */
+const SPAN_MAP_KIND_ATOM = 1;
+
+/** The virtual and original texts name the same type, property or operation. */
 const SPAN_MAP_KIND_ALIAS = 2;
 
 /**
  * Hover, Definition, TypeDefinition, References and DocumentHighlights. Not
- * Rename, as renaming a schema key breaks the `$ref`s to it.
+ * Rename, as renaming a schema key breaks the `$ref`s to it, and the generated
+ * names can differ from those in the spec.
  */
 const SPAN_MAP_FEATURES = 1 | 8 | 16 | 64 | 128;
 
+/**
+ * Without Hover, as an `operationId` hovered in the spec would list every name
+ * derived from the operation next to its function.
+ */
+const SPAN_MAP_DERIVED_FEATURES = SPAN_MAP_FEATURES & ~1;
+
+// A plain key can hold a `:` that no space follows, such as `/pets:batch`.
 const YAML_KEY_PATTERN =
-  /^( *)(?:'((?:[^']|'')*)'|"([^"\\]*)"|([^\s#'"{[\]}&*!|>%@`-][^:#]*?|-[^\s:#][^:#]*?))[ \t]*:(?:[ \t]|$)/;
+  /^( *)(?:'((?:[^']|'')*)'|"([^"\\]*)"|((?:[^\s#'"{[\]}&*!|>%@`:-]|-(?=[^\s:#]))(?:[^:#]|:(?=[^ \t]))*?))[ \t]*:(?:[ \t]|$)/;
+
+// A plain or quoted value on the line of its key, up to a comment.
+const YAML_VALUE_PATTERN =
+  /^[ \t]*(?:'((?:[^']|'')+)'|"([^"\\]+)"|([^\s#'"{[\]}&*!|>%@`]\S*(?:[ \t]+[^\s#]\S*)*))[ \t]*(?:[ \t]#.*)?$/;
+
+/** The `-` that starts an item of a block list, with the spaces around it. */
+const YAML_ITEM_PATTERN = /^ *-(?: +|$)/;
 
 interface YamlKey {
   name: string;
   /** Where the key starts in its line, without a quote. */
   column: number;
   length: number;
+  /** Where the text after the `:` starts in its line. */
+  valueColumn: number;
 }
 
 function readYamlKey(line: string): YamlKey | undefined {
   const match = YAML_KEY_PATTERN.exec(line);
   if (!match) return undefined;
+  const valueColumn = match[0].length;
   // A group that did not match is undefined.
   const [, indent = '', singleQuoted, doubleQuoted, plain] = match as (
     | string
@@ -122,6 +152,7 @@ function readYamlKey(line: string): YamlKey | undefined {
       name: singleQuoted.replaceAll("''", "'"),
       column: indent.length + 1,
       length: singleQuoted.length,
+      valueColumn,
     };
   }
   if (doubleQuoted !== undefined) {
@@ -129,14 +160,20 @@ function readYamlKey(line: string): YamlKey | undefined {
       name: doubleQuoted,
       column: indent.length + 1,
       length: doubleQuoted.length,
+      valueColumn,
     };
   }
   return plain === undefined
     ? undefined
-    : { name: plain, column: indent.length, length: plain.length };
+    : {
+        name: plain,
+        column: indent.length,
+        length: plain.length,
+        valueColumn,
+      };
 }
 
-interface KeyRange {
+interface SpecRange {
   start: number;
   length: number;
 }
@@ -147,22 +184,17 @@ interface YamlLine {
   start: number;
 }
 
-/** The index of the first line after the block that `lines[at]` starts. */
-function getBlockEnd(lines: YamlLine[], at: number): number {
-  const end = lines.findIndex(
-    (line, index) => index > at && line.indent <= lines[at].indent,
-  );
-  return end === -1 ? lines.length : end;
+/** A key of a block mapping, with the lines nested under it. */
+interface YamlEntry {
+  range: SpecRange;
+  /** Where the value is, when it is a scalar on the line of the key. */
+  value?: SpecRange;
+  children: YamlLine[];
 }
 
-/**
- * Where the keys under `components.schemas` are, read from the lines of block
- * style YAML. A key written otherwise, such as in a flow mapping, is not
- * found.
- */
-function findSchemaKeys(content: string): Map<string, KeyRange> {
-  // The lines that are neither blank nor comments.
-  const lines = Array.from(
+/** The lines that are neither blank nor comments. */
+function readYamlLines(content: string): YamlLine[] {
+  return Array.from(
     content.matchAll(/^ *[^\s#][^\r\n]*/gm),
     (match): YamlLine => {
       const line = match[0];
@@ -173,66 +205,185 @@ function findSchemaKeys(content: string): Map<string, KeyRange> {
       };
     },
   );
+}
 
-  const componentsAt = lines.findIndex(
-    ({ line, indent }) =>
-      indent === 0 && readYamlKey(line)?.name === 'components',
-  );
-  if (componentsAt === -1) return new Map();
-  const components = lines.slice(
-    componentsAt + 1,
-    getBlockEnd(lines, componentsAt),
-  );
-
-  const componentsIndent = components.at(0)?.indent;
-  const schemasAt = components.findIndex(
-    ({ line, indent }) =>
-      indent === componentsIndent && readYamlKey(line)?.name === 'schemas',
-  );
-  if (schemasAt === -1) return new Map();
-  const schemas = components.slice(
-    schemasAt + 1,
-    getBlockEnd(components, schemasAt),
-  );
-
-  const keyIndent = schemas.at(0)?.indent;
-  const keys = schemas
-    .filter(({ indent }) => indent === keyIndent)
-    .flatMap(({ line, start }): [string, KeyRange][] => {
-      const key = readYamlKey(line);
-      return key
-        ? [[key.name, { start: start + key.column, length: key.length }]]
-        : [];
-    });
-  // A key written twice keeps its first place.
-  return new Map(keys.toReversed());
+/** Where a plain or quoted value is, without the quotes. */
+function readYamlValue(
+  { line, start }: YamlLine,
+  valueColumn: number,
+): SpecRange | undefined {
+  const text = line.slice(valueColumn);
+  const match = YAML_VALUE_PATTERN.exec(text);
+  if (!match) return undefined;
+  const [, singleQuoted, doubleQuoted, plain] = match as (string | undefined)[];
+  const value = singleQuoted ?? doubleQuoted ?? plain;
+  if (value === undefined) return undefined;
+  const leading = text.length - text.trimStart().length;
+  const quote = plain === undefined ? 1 : 0;
+  return {
+    start: start + valueColumn + leading + quote,
+    length: value.length,
+  };
 }
 
 /**
- * Map each type generated from a key under `components.schemas` to that key
- * in the spec, so Go to Definition reaches it.
+ * The keys of the block mapping that `lines` hold. A key written otherwise,
+ * such as in a flow mapping, is not found.
  */
-function getMappings(
-  declarations: ComponentDeclaration[],
-  content: string,
-): SpanMapSegment[] {
-  if (declarations.length === 0) return [];
-  const keys = findSchemaKeys(content);
-  const mappings: SpanMapSegment[] = [];
-  for (const { componentName, start, length } of declarations) {
-    const key = keys.get(componentName);
-    if (key) {
-      mappings.push([
-        start,
-        length,
-        key.start,
-        key.length,
-        SPAN_MAP_KIND_ALIAS,
-        SPAN_MAP_FEATURES,
-      ]);
+function readYamlEntries(lines: YamlLine[]): Map<string, YamlEntry> {
+  const entries = new Map<string, YamlEntry>();
+  const indent = lines.at(0)?.indent;
+  let current: YamlEntry | undefined;
+  for (const line of lines) {
+    // The items of a list can be as deep as the key that holds it.
+    if (line.indent !== indent || YAML_ITEM_PATTERN.test(line.line)) {
+      current?.children.push(line);
+      continue;
+    }
+    const key = readYamlKey(line.line);
+    current = key && {
+      range: { start: line.start + key.column, length: key.length },
+      value: readYamlValue(line, key.valueColumn),
+      children: [],
+    };
+    // A key written twice keeps its first place.
+    if (key && current && !entries.has(key.name)) {
+      entries.set(key.name, current);
     }
   }
-  return mappings;
+  return entries;
+}
+
+/** The lines of each item of the block list that `lines` hold. */
+function readYamlItems(lines: YamlLine[]): YamlLine[][] {
+  const items: YamlLine[][] = [];
+  const indent = lines.at(0)?.indent;
+  for (const line of lines) {
+    const marker =
+      line.indent === indent ? YAML_ITEM_PATTERN.exec(line.line) : null;
+    if (!marker) {
+      items.at(-1)?.push(line);
+      continue;
+    }
+    // What follows the `-` is the first line of the item, as deep as it starts.
+    const width = marker[0].length;
+    items.push(
+      width === line.line.length
+        ? []
+        : [
+            {
+              ...line,
+              line: ' '.repeat(width) + line.line.slice(width),
+              indent: width,
+            },
+          ],
+    );
+  }
+  return items;
+}
+
+/**
+ * Where the properties of a schema are, with those written in its `allOf`, by
+ * their names in the generated type. One that is written twice is undefined, as
+ * either could be the one asked for.
+ */
+function findPropertyKeys(
+  schema: YamlLine[],
+  convention: NamingConvention | undefined,
+  found = new Map<string, SpecRange | undefined>(),
+): Map<string, SpecRange | undefined> {
+  const entries = readYamlEntries(schema);
+  const properties = readYamlEntries(entries.get('properties')?.children ?? []);
+  const renamed = new Map(
+    convention
+      ? getRenamedPropertyKeys([...properties.keys()], convention).map(
+          ({ from, to }) => [from, to],
+        )
+      : [],
+  );
+  for (const [key, { range }] of properties) {
+    const name = renamed.get(key) ?? key;
+    found.set(name, found.has(name) ? undefined : range);
+  }
+  for (const item of readYamlItems(entries.get('allOf')?.children ?? [])) {
+    findPropertyKeys(item, convention, found);
+  }
+  return found;
+}
+
+/**
+ * A function that finds where a declaration comes from in block style YAML. An
+ * operation is found at its `operationId`, or else at its method, or at its
+ * path when the path item is a `$ref`.
+ */
+function createSourceFinder(
+  content: string,
+  propertyConvention: NamingConvention | undefined,
+): (source: DeclarationSource) => SpecRange | undefined {
+  const root = readYamlEntries(readYamlLines(content));
+  const components = readYamlEntries(root.get('components')?.children ?? []);
+  const schemas = readYamlEntries(components.get('schemas')?.children ?? []);
+  const paths = readYamlEntries(root.get('paths')?.children ?? []);
+
+  // The names of an operation share its place, so each path is read once.
+  const pathItems = new Map<string, Map<string, YamlEntry>>();
+  const getPathItem = (pathRoute: string, path: YamlEntry) => {
+    const cached = pathItems.get(pathRoute);
+    if (cached) return cached;
+    const pathItem = readYamlEntries(path.children);
+    pathItems.set(pathRoute, pathItem);
+    return pathItem;
+  };
+
+  // The properties of a schema are asked for one by one.
+  const propertyKeys = new Map<string, Map<string, SpecRange | undefined>>();
+  const getPropertyKeys = (componentName: string) => {
+    const cached = propertyKeys.get(componentName);
+    if (cached) return cached;
+    const keys = findPropertyKeys(
+      schemas.get(componentName)?.children ?? [],
+      propertyConvention,
+    );
+    propertyKeys.set(componentName, keys);
+    return keys;
+  };
+
+  return (source) => {
+    if (source.type === 'schema') {
+      return schemas.get(source.componentName)?.range;
+    }
+    if (source.type === 'property') {
+      return getPropertyKeys(source.componentName).get(source.propertyName);
+    }
+    const path = paths.get(source.pathRoute);
+    if (!path) return undefined;
+    const method = getPathItem(source.pathRoute, path).get(source.verb);
+    if (!method) return path.range;
+    const operationId = readYamlEntries(method.children).get('operationId');
+    return operationId?.value ?? method.range;
+  };
+}
+
+/**
+ * Map each type, property and function to the key or the operation in the spec
+ * it is generated from, so Go to Definition reaches it.
+ */
+function getMappings(
+  declarations: ModuleDeclaration[],
+  content: string,
+  propertyConvention: NamingConvention | undefined,
+): SpanMapSegment[] {
+  if (declarations.length === 0) return [];
+  const findSource = createSourceFinder(content, propertyConvention);
+  return declarations.flatMap(({ source, start, length }): SpanMapSegment[] => {
+    const range = findSource(source);
+    if (!range) return [];
+    const [kind, features] =
+      source.type !== 'operation' || source.isOperation
+        ? [SPAN_MAP_KIND_ALIAS, SPAN_MAP_FEATURES]
+        : [SPAN_MAP_KIND_ATOM, SPAN_MAP_DERIVED_FEATURES];
+    return [[start, length, range.start, range.length, kind, features]];
+  });
 }
 
 /** Shown after the `orval` source, such as `orval1002`. */
@@ -655,7 +806,11 @@ export function createContentMapper() {
           const output: TransformResult = {
             text,
             extension: '.ts',
-            mappings: getMappings(declarations, content),
+            mappings: getMappings(
+              declarations,
+              content,
+              getPropertyNamingConvention(project.options.output),
+            ),
           };
           if (outputKey !== undefined) {
             setOutput(outputs, outputKey, output);

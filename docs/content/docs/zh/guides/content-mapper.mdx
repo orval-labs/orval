@@ -152,7 +152,9 @@ content mapper 返回的代码不会保存为文件。可以通过以下方式�
 
 ## 转到定义
 
-对类型名执行“转到定义”时，会跳转到 OpenAPI spec 中 `components.schemas` 下对应的键。悬停提示和“查找所有引用”也使用同样的映射。重命名不受支持，因为重命名键会破坏指向它的 `$ref`。
+对类型名或属性名执行“转到定义”时，会跳转到 OpenAPI spec 中 `components.schemas` 下对应的键。对客户端函数，或 `ListPetsParams` 这类由 operation 生成的类型，会跳转到该 operation 的 `operationId`。如果没有 `operationId`，则跳转到 HTTP 方法的键。
+
+“查找所有引用”也使用同样的映射。重命名不受支持，因为重命名键会破坏指向它的 `$ref`。
 
 ## 错误
 
@@ -165,5 +167,5 @@ content mapper 返回的代码不会保存为文件。可以通过以下方式�
 ## 限制
 
 - 修改配置文件导入的文件（例如 mutator）后，需要重启编辑器才会更新类型。
-- 只有由 `components.schemas` 的键生成的类型才能转到定义。
+- `oneOf`、`anyOf` 或嵌套对象中的属性，以及由 operation 生成的类型的属性，无法转到定义。
 - 无法与 `output.contentMapper.schemas` 组合使用的设置，请参阅 [reference](/docs/reference/configuration/output#contentmapper)。
