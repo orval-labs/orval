@@ -315,21 +315,26 @@ export const fromBody = (body: NonReadonly<Payload>) => {
   const required: Payload['required'] = body.required;
   const optional: Payload['optional'] = body.optional;
   const nullable: Payload['nullable'] = body.nullable;
-  const plain: Payload['plain'] = body.plain;
   const maybe: Payload['maybe'] = body.maybe;
-  const loose: Payload['loose'] = body.loose;
   const meta: Board['meta'] | undefined = body.board?.meta;
   return {
     items,
     required,
     optional,
     nullable,
-    plain,
     maybe,
-    loose,
     meta,
   };
 };
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
+export const exact: [
+  Equal<NonReadonly<Payload>['loose'], Payload['loose']>,
+  Equal<NonReadonly<Payload>['plain'], Payload['plain']>,
+] = [true, true];
 
 export const invalid: NonReadonly<Payload>['board'] = {
   // @ts-expect-error readOnly property behind an optional object must be stripped
