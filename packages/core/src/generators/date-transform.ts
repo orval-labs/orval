@@ -458,6 +458,11 @@ interface RecursionScope {
   typedLate: Set<string>;
   /** Recursive schemas with dates the walk dropped where their cycle closed. */
   dropped: Set<string>;
+  /**
+   * Set when a converter had no type, so that no union gets a `switch` on its
+   * tag: what a case reaches could close a cycle and drop dates outside it.
+   */
+  hasUntyped: boolean;
 }
 
 const COMPONENT_SCHEMA_REF_REGEX = /^#\/components\/schemas\/[^/]+$/;
@@ -911,6 +916,7 @@ const buildResolvedStatements = ({
 
     const unionResult = buildUnionStatements({
       schema,
+      shared: castConverterResult || allOf.length > 0,
       accessor,
       context,
       visitedRefs,
@@ -1945,6 +1951,8 @@ type ClassifiedVariant =
       inheritedRefs: string[];
       declarations: ReadonlyMap<string, InheritedDeclaration[]>;
       objectShaped: boolean;
+      /** Whether the variant, or an `allOf` branch of it, allows `null`. */
+      nullable: boolean;
     }
   | { kind: 'unresolvable' }
   | { kind: 'cyclic'; ref: string };
@@ -1976,6 +1984,7 @@ const flattenAllOf = (
       schema: OpenApiNonBooleanSchemaObject;
       refs: string[];
       declarations: Map<string, InheritedDeclaration[]>;
+      nullable: boolean;
     }
   | undefined => {
   if (!schema.allOf?.length) return undefined;
@@ -1984,6 +1993,7 @@ const flattenAllOf = (
   const required = new Set<string>();
   const refs: string[] = [];
   const levels: OpenApiNonBooleanSchemaObject[] = [];
+  let hasNullableBranch = false;
 
   const merge = (
     level: OpenApiNonBooleanSchemaObject,
@@ -1992,7 +2002,12 @@ const flattenAllOf = (
     if (allowsNonObject(level)) return false;
     levels.push(level);
     for (const branch of level.allOf ?? []) {
-      const { schema: branchSchema, ref } = normalizeSchema(branch, context);
+      const {
+        schema: branchSchema,
+        ref,
+        nullable,
+      } = normalizeSchema(branch, context);
+      hasNullableBranch ||= nullable;
       if (ref) {
         if (refs.includes(ref)) continue;
         refs.push(ref);
@@ -2038,6 +2053,7 @@ const flattenAllOf = (
     },
     refs,
     declarations,
+    nullable: hasNullableBranch,
   };
 };
 
@@ -2057,11 +2073,16 @@ const classifyUnionVariant = (
 ): ClassifiedVariant => {
   let variantSchema: OpenApiNonBooleanSchemaObject;
   let ref: string | undefined;
+  let nullable: boolean;
   let inheritedTag: OpenApiNonBooleanSchemaObject | undefined;
   let inheritedRefs: string[] = [];
   let declarations = new Map<string, InheritedDeclaration[]>();
   try {
-    ({ schema: variantSchema, ref } = normalizeSchema(variant, context));
+    ({
+      schema: variantSchema,
+      ref,
+      nullable,
+    } = normalizeSchema(variant, context));
     const projected = getProjectedDiscriminatorMember(variantSchema);
     if (projected) {
       const member = normalizeSchema(projected.member, context);
@@ -2074,6 +2095,7 @@ const classifyUnionVariant = (
       variantSchema = flattened.schema;
       inheritedRefs = flattened.refs;
       declarations = flattened.declarations;
+      nullable ||= flattened.nullable;
     }
   } catch {
     // An unresolvable $ref target: not a cycle, just a broken variant.
@@ -2106,6 +2128,7 @@ const classifyUnionVariant = (
     inheritedRefs,
     declarations,
     objectShaped,
+    nullable,
   };
 };
 
@@ -2209,6 +2232,69 @@ const hasUnwalkedBranches = (schema: OpenApiNonBooleanSchemaObject): boolean =>
   schema.anyOf != null;
 
 /**
+ * The strings `enum` or `const` limit a schema to, or none when it allows any
+ * other value, `null` included.
+ */
+const getStringLiterals = (
+  schemaOrRef: SchemaOrRef,
+  context: ContextSpec,
+): string[] => {
+  const { schema, nullable } = normalizeSchema(schemaOrRef, context);
+  const literals: unknown[] =
+    schema.const === undefined ? (schema.enum ?? []) : [schema.const];
+  return !nullable && literals.every((literal) => typeof literal === 'string')
+    ? literals
+    : [];
+};
+
+/**
+ * Finds the first property every variant requires and limits to strings no
+ * other variant allows, with each variant's strings. A tag that can be missing
+ * or `null`, or that is converted, would leave some payloads of its variant
+ * unmatched, so it is not one.
+ */
+const findUnionTag = (
+  variants: {
+    schema: OpenApiNonBooleanSchemaObject;
+    declarations: ReadonlyMap<string, InheritedDeclaration[]>;
+  }[],
+  context: ContextSpec,
+): { key: string; values: string[][] } | undefined => {
+  for (const key of Object.keys(variants[0].schema.properties ?? {})) {
+    const values = variants.map(({ schema, declarations }) => {
+      const property = schema.properties?.[key];
+      if (property === undefined || !schema.required?.includes(key)) return [];
+      const declared = declarations.get(key) ?? [{ schema: property }];
+      if (
+        declared.some(
+          (declaration) =>
+            writesToAccessorItself(declaration.schema, context) ||
+            // A request leaves it out.
+            normalizeSchema(declaration.schema, context).schema.readOnly,
+        )
+      ) {
+        return [];
+      }
+      // A variant can narrow the `enum` it inherits.
+      const [first = [], ...rest] = declared
+        .map((declaration) => getStringLiterals(declaration.schema, context))
+        .filter(({ length }) => length > 0);
+      return first.filter((value) =>
+        rest.every((literals) => literals.includes(value)),
+      );
+    });
+    const all = values.flat();
+    if (
+      values.every(({ length }) => length > 0) &&
+      new Set(all).size === all.length
+    ) {
+      return { key, values };
+    }
+  }
+  return undefined;
+};
+
+/**
  * Walks a union that carries no usable `discriminator.mapping` by property
  * presence instead of by discriminator value.
  *
@@ -2219,8 +2305,10 @@ const hasUnwalkedBranches = (schema: OpenApiNonBooleanSchemaObject): boolean =>
  * `'key' in accessor` — which is also what lets TypeScript narrow the union
  * so the generated assignment type-checks. Statements that differ mean the
  * variants disagree (a scalar against an array, an object against a string,
- * or any nested divergence that changes what gets emitted), and that
- * property is skipped while the rest of the union still converts. Comparing
+ * or any nested divergence that changes what gets emitted). Such a property
+ * is converted in a `switch` on the union's tag (`findUnionTag`), each case
+ * with its own variant's statements, and skipped when the union has no tag,
+ * while the rest of the union converts either way. Comparing
  * generated statements rather than schemas makes the check semantic: two
  * spellings of the same shape agree, and no schema comparator has to exist.
  *
@@ -2297,6 +2385,7 @@ const buildUndiscriminatedUnionStatements = ({
   depth,
   mode,
   seenStringLeaves,
+  shared,
 }: {
   schema: OpenApiNonBooleanSchemaObject;
   accessor: string;
@@ -2305,6 +2394,8 @@ const buildUndiscriminatedUnionStatements = ({
   depth: number;
   mode: DateTransformMode;
   seenStringLeaves: Set<string>;
+  /** The value is shared with `allOf` branches beside the union. */
+  shared?: boolean;
 }): BuildResult => {
   const variants = schema.oneOf ?? schema.anyOf;
   if (!variants || variants.length === 0) return emptyResult();
@@ -2327,6 +2418,7 @@ const buildUndiscriminatedUnionStatements = ({
   // (`discoverVariantCycles`) instead of the property-by-property one.
   const perVariant: {
     schema: OpenApiNonBooleanSchemaObject;
+    declarations: ReadonlyMap<string, InheritedDeclaration[]>;
     perKey: Map<string, BuildResult>;
     /** The string leaves each key's walk converted. */
     perKeyLeaves: Map<string, Set<string>>;
@@ -2457,6 +2549,7 @@ const buildUndiscriminatedUnionStatements = ({
 
       perVariant.push({
         schema: variantSchema,
+        declarations,
         perKey,
         perKeyLeaves,
         branchRefs,
@@ -2515,6 +2608,7 @@ const buildUndiscriminatedUnionStatements = ({
     }
   }
 
+  const conflictingKeys: string[] = [];
   const results = keys.map((key): BuildResult => {
     // Which variants declared this key is read from `perKey` itself, never
     // re-derived from `variantSchema.properties[key]`: that lookup walks the
@@ -2541,20 +2635,66 @@ const buildUndiscriminatedUnionStatements = ({
     );
 
     const [first, ...rest] = declaringResults;
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    if (!first || first.statements.length === 0) {
-      return { statements: [], cyclicRefs };
-    }
     const agreed = rest.every(
       (result: BuildResult) =>
         result.statements.join('\n') === first.statements.join('\n'),
     );
-    if (!agreed) return { statements: [], cyclicRefs };
+    if (!agreed) {
+      conflictingKeys.push(key);
+      return { statements: [], cyclicRefs };
+    }
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    if (!first || first.statements.length === 0) {
+      return { statements: [], cyclicRefs };
+    }
     // The `in` guard runs these statements whenever the key is present, so a
     // later branch of an enclosing `allOf` must not convert its leaves again.
     for (const leaf of declaringLeaves[0]) seenStringLeaves.add(leaf);
     return { statements: first.statements, cyclicRefs };
   });
+
+  const switchedKeys = conflictingKeys.filter(
+    (key) =>
+      // A declaration beside the union can give the property another type.
+      !shared &&
+      !Object.hasOwn(schema.properties ?? {}, key) &&
+      perVariant.every(({ perKeyLeaves }) =>
+        // Nor can a plain-string hook that ran in one case be told to a
+        // walk of the same value in another `allOf` branch.
+        [...(perKeyLeaves.get(key) ?? [])].every(
+          (leaf) => seenStringLeaves.has(leaf) || leaf.includes('{=>'),
+        ),
+      ),
+  );
+  // A `null` value has no tag to switch on.
+  const isNullable = classified.some(
+    (variant: ClassifiedVariant) =>
+      variant.kind === 'walkable' && variant.nullable,
+  );
+  const tag =
+    switchedKeys.length > 0 && !isNullable && !mode.recursion?.hasUntyped
+      ? findUnionTag(perVariant, context)
+      : undefined;
+  if (tag) {
+    const cases = perVariant.flatMap(({ perKey }, index) => {
+      const statements = switchedKeys.flatMap(
+        (key) => perKey.get(key)?.statements ?? [],
+      );
+      if (statements.length === 0) return [];
+      const labels = tag.values[index].map(
+        (value) => `case ${JSON.stringify(value)}:`,
+      );
+      return [`${labels.join(' ')} {`, ...indent(statements), '  break;', '}'];
+    });
+    results.push({
+      statements: [
+        `switch (${propertyAccessor(accessor, tag.key)}) {`,
+        ...indent(cases),
+        '}',
+      ],
+      cyclicRefs: new Set(),
+    });
+  }
 
   // `learned` is required on this exit, not merely symmetrical with the
   // disqualified one. `results` is built from `perKey` alone, so the refs a
@@ -2582,6 +2722,7 @@ const buildUnionStatements = (params: {
   depth: number;
   mode: DateTransformMode;
   seenStringLeaves: Set<string>;
+  shared?: boolean;
 }): BuildResult =>
   params.schema.discriminator?.propertyName &&
   getWritableDiscriminatorMapping(params.schema.discriminator)
@@ -3120,6 +3261,7 @@ const buildWithRecursion = (
     assumedEmpty: new Set(),
     typedLate: new Set(),
     dropped: new Set(),
+    hasUntyped: false,
   };
   for (;;) {
     recursion.built.clear();
@@ -3149,6 +3291,11 @@ const buildWithRecursion = (
     findCalls(result.statements.join('\n'));
     const untyped = called.filter((ref) => !recursion.types.has(ref));
     if (untyped.length > 0) {
+      if (!recursion.hasUntyped) {
+        recursion.hasUntyped = true;
+        recursion.nonEmpty.clear();
+        continue;
+      }
       for (const ref of untyped) recursion.untyped.add(ref);
       continue;
     }
