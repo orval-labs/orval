@@ -344,7 +344,7 @@ components:
       anyOf:
         - type: string
         - type: number
-    # Zod validates a string with a format as the format, not as the literal.
+    # Zod validates a const as the literal, also next to a format.
     EmailConst:
       type: object
       required: [contact]

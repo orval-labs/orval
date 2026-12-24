@@ -174,9 +174,7 @@ describe.each(['model-type-checks', 'model-type-checks-mini'])(
       expect(schemas).toContain('Models.TupleLeaf>');
       expect(schemas).toMatch(/\/\/ NullAllOf: skipped, a null type next to/);
       expect(schemas).toMatch(/\/\/ NullAnyOf: skipped, a null type next to/);
-      expect(schemas).toMatch(
-        /\/\/ EmailConst: skipped, a const next to a string format/,
-      );
+      expect(schemas).toContain('Models.EmailConst>');
       expect(schemas).toMatch(/\/\/ NoItems: skipped, items of false/);
       expect(schemas).toContain('Models.NeverItems>');
       expect(schemas).toMatch(
