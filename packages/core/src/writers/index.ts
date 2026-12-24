@@ -19,5 +19,9 @@ export * from './tags-operations-mode';
 export * from './tags-operations-split-mode';
 export * from './target';
 export * from './target-tags';
-export * from './target-tags-operations';
+export {
+  buildTagHelpersImport,
+  generateTargetForTagsOperations,
+  resolveTransitiveSchemas,
+} from './target-tags-operations';
 export * from './types';
