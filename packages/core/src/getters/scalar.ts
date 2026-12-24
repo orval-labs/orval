@@ -391,7 +391,7 @@ const noComponentOverrides = {};
  * interface that shadows the DOM global wherever both live in one module, so
  * those globals are qualified with `globalThis.` in that case (#4259).
  */
-function getBinaryTypeNames(context: ContextSpec): BinaryTypeNames {
+export function getBinaryTypeNames(context: ContextSpec): BinaryTypeNames {
   // Hand-built contexts (tests, programmatic callers) may omit these.
   const overrides: Partial<
     Record<
