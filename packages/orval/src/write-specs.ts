@@ -1105,13 +1105,11 @@ async function writeSpecsInternal(
 
   // Emit a consolidated faker mock file for `components/schemas` when the
   // faker generator opts in with `schemas: true`. Lives alongside the
-  // generated TS schema types so factories can import them directly.
-  const fakerSchemaPath = await writeFakerSchemaMocks(
-    builder,
-    options,
-    header,
-    schemaTagMap,
-  );
+  // generated TS schema types so factories can import them directly. Under
+  // `contentMapper.mock` the spec serves them.
+  const fakerSchemaPath = output.contentMapper?.mock
+    ? undefined
+    : await writeFakerSchemaMocks(builder, options, header, schemaTagMap);
 
   let implementationPaths: string[] = [];
 

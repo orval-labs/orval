@@ -531,11 +531,14 @@ const id: number = saved.id;`;
       expect(mock).not.toContain("from './endpoints'");
     });
 
-    it('writes no mock under `contentMapper.mock`', async () => {
+    it.each<[string, OutputOptions['mock']]>([
+      ['mock', true],
+      ['mock of a schema', { generators: [{ type: 'faker', schemas: true }] }],
+    ])('writes no %s under `contentMapper.mock`', async (_name, mock) => {
       expect(
         await generateClient({
           target: './api/endpoints.ts',
-          mock: true,
+          mock,
           contentMapper: { schemas: true, client: true, mock: true },
         }),
       ).toEqual([]);
