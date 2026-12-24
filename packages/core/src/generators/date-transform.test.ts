@@ -4359,7 +4359,7 @@ describe('generateResponseDateDeserializer', () => {
     expect(result).toBeUndefined();
   });
 
-  it('returns undefined for blob, non-JSON, missing-schema and multi-success responses', () => {
+  it('returns undefined for blob, non-JSON, and missing-schema responses', () => {
     const context = makeContext();
     const blob = makeResponse({
       successTypes: [{ originalSchema: datedSchema }],
@@ -4390,18 +4390,129 @@ describe('generateResponseDateDeserializer', () => {
         context,
       }),
     ).toBeUndefined();
-    expect(
+  });
+
+  describe('with several success responses', () => {
+    const at: OpenApiSchemaObject = { type: 'string', format: 'date-time' };
+    const booking = {
+      value: 'Booking',
+      originalSchema: {
+        type: 'object',
+        required: ['bookedAt', 'until'],
+        properties: { bookedAt: at, until: at },
+      } as OpenApiSchemaObject,
+    };
+    const request = {
+      key: '202',
+      value: 'BookingRequest',
+      originalSchema: {
+        type: 'object',
+        required: ['queuedAt', 'until'],
+        properties: { queuedAt: at, until: { type: 'string' } },
+      } as OpenApiSchemaObject,
+    };
+    const empty = { key: '204', value: 'void', originalSchema: undefined };
+    const iso = '2026-07-01T09:30:00.000Z';
+    const date = new Date(iso);
+
+    type SuccessTypes = NonNullable<
+      Parameters<typeof makeResponse>[0]['successTypes']
+    >;
+    const build = (successTypes: SuccessTypes) =>
       generateResponseDateDeserializer({
-        operationName: 'd',
-        response: makeResponse({
-          successTypes: [
-            { originalSchema: datedSchema },
-            { key: '201', originalSchema: datedSchema },
+        operationName: 'book',
+        response: makeResponse({ successTypes }),
+        context: makeContext(),
+      });
+    const convertBody = (successTypes: SuccessTypes, body: unknown) => {
+      const result = build(successTypes);
+      if (!result) throw new Error('Expected a response deserializer');
+      const deserialize = vm.runInThisContext(
+        `(() => {\n'use strict';\n${toRunnableJs(result.implementation)}\nreturn ${result.name};\n})()`,
+      ) as (data: unknown) => unknown;
+      return deserialize(structuredClone(body));
+    };
+
+    it('converts different bodies as a union', () => {
+      const types = [booking, request, empty];
+
+      expect(convertBody(types, { bookedAt: iso, until: iso })).toEqual({
+        bookedAt: date,
+        until: iso,
+      });
+      expect(convertBody(types, { queuedAt: iso, until: 'Friday' })).toEqual({
+        queuedAt: date,
+        until: 'Friday',
+      });
+    });
+
+    it('converts a body several statuses share', () => {
+      const list = {
+        value: 'Booking[]',
+        originalSchema: { type: 'array', items: booking.originalSchema },
+      } as const;
+
+      expect(
+        convertBody([list, { ...list, key: '201' }], [{ until: iso }]),
+      ).toEqual([{ until: date }]);
+    });
+
+    it.each(['', 'text', null, undefined])(
+      'leaves %j alone when a response can be empty',
+      (body) => {
+        expect(convertBody([booking, empty], body)).toBe(body);
+      },
+    );
+
+    it('converts a bare date and leaves an empty body alone', () => {
+      const types = [{ value: 'Date', originalSchema: at }, empty];
+
+      expect(convertBody(types, iso)).toEqual(date);
+      expect(convertBody(types, '')).toBe('');
+    });
+
+    it('skips bodies of the same type whose format differs', () => {
+      const day = { type: 'string', format: 'date' } as const;
+
+      expect(
+        build([
+          { value: 'Date', originalSchema: day },
+          { key: '201', value: 'Date', originalSchema: at },
+        ]),
+      ).toBeUndefined();
+    });
+
+    it.each<[string, SuccessTypes[number]]>([
+      [
+        'text',
+        { contentType: 'text/plain', originalSchema: request.originalSchema },
+      ],
+      [
+        'another JSON media type',
+        { ...request, contentType: 'application/problem+json' },
+      ],
+      [
+        'several media types',
+        {
+          ...booking,
+          additionalRepresentations: [
+            {
+              contentType: 'application/problem+json',
+              originalSchema: request.originalSchema,
+            },
           ],
-        }),
-        context,
-      }),
-    ).toBeUndefined();
+        },
+      ],
+      ['no schema', { value: 'unknown', originalSchema: undefined }],
+    ])('returns undefined next to a body of %s', (_, other) => {
+      expect(build([booking, { key: '201', ...other }])).toBeUndefined();
+    });
+
+    it('returns undefined for ndjson next to an empty response', () => {
+      expect(
+        build([{ ...booking, contentType: 'application/x-ndjson' }, empty]),
+      ).toBeUndefined();
+    });
   });
 });
 

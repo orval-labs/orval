@@ -25,7 +25,6 @@ import {
   getExplodeParameters,
   getOperationParameters,
   getQueryParamsEncoding,
-  getResponseStatusCondition,
   getSchemaOutputTypeRef,
   getSchemaValueRef,
   getSchemaLibrary,
@@ -65,7 +64,9 @@ import {
   getSseNoContentMatch,
   getParseTimeContentTypes,
   getResponseContentTypes,
+  getEnvelopeDataTarget,
   getResponseDateDeserializer,
+  getSuccessBodyCondition,
   getNdJsonBareType,
   getNdJsonEntryType,
   getNdJsonErrorBlobCondition,
@@ -655,14 +656,6 @@ export const generateSharedRequestFunction = (
   const requestSerializer = getIsDatesTransformEnabled(override, context)
     ? generateRequestDateSerializer({ operationName, body, context })
     : undefined;
-  const successStatusCondition = (accessor: string) =>
-    getResponseStatusCondition({
-      key: response.types.success[0].key,
-      declaredKeys: [...response.types.success, ...response.types.errors].map(
-        ({ key }) => key,
-      ),
-      accessor,
-    });
 
   // Like inline, dates are converted in a non-empty JSON body, before the
   // body is validated, and validation runs whenever the response is JSON. An
@@ -672,7 +665,7 @@ export const generateSharedRequestFunction = (
     : isEventStream
       ? `(data) => ${dateDeserializer.name}(data as Parameters<typeof ${dateDeserializer.name}>[0])`
       : !hasClientMutator
-        ? `(data, status) => ${successStatusCondition('status')} ? ${dateDeserializer.name}(data as ${successType}) : data`
+        ? `(data, status) => ${getSuccessBodyCondition(response, 'status')} ? ${dateDeserializer.name}(data as ${successType}) : data`
         : undefined;
   const validateResponse = (() => {
     if (hasClientMutator || !validation) return undefined;
@@ -861,8 +854,8 @@ export const generateSharedRequestFunction = (
     hasClientMutator && !isEventStream && dateDeserializer
       ? includeHttpResponseReturnType
         ? `.then((res) => {
-    if (${successStatusCondition('res.status')}) {
-      res.data = ${dateDeserializer.name}(res.data as ${successType});
+    if (${getSuccessBodyCondition(response, 'res.status')}) {
+      ${getEnvelopeDataTarget(response)} = ${dateDeserializer.name}(res.data as ${successType});
     }
     return res;
   })`
