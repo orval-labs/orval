@@ -17423,8 +17423,139 @@ describe('isObjectResponseSchema / hasResponseSchema', () => {
   });
 });
 
+describe('date defaults inside objects and arrays', () => {
+  const day: OpenApiSchemaObject = { type: 'string', format: 'date' };
+  const event: OpenApiSchemaObject = {
+    type: 'object',
+    properties: { event_day: day },
+  };
+  const date = 'new Date("2020-01-01")';
+  const text = '"2020-01-01" as const';
+
+  const generate = (
+    schema: OpenApiSchemaObject,
+    override: Record<string, unknown> = { useDates: true },
+  ) => {
+    const context = makeContextSpec({
+      spec: { components: { schemas: { Day: day, Event: event } } },
+      override,
+    });
+    const { functions, consts } = generateZodValidationSchemaDefinition(
+      schema,
+      context,
+      'event',
+      false,
+      true,
+      { required: true, useReusableSchemas: true },
+    );
+    const [fn, value] = functions.find(([name]) =>
+      ['default', 'prefault'].includes(name),
+    ) ?? [undefined, undefined];
+    return { fn, value: value === 'eventDefault' ? consts.join('') : value };
+  };
+  const hoisted = (value: string) => `export const eventDefault = ${value};`;
+
+  it.each<[OpenApiSchemaObject, string]>([
+    [
+      { ...event, default: { event_day: '2020-01-01' } },
+      hoisted(`{ "event_day": ${date} }`),
+    ],
+    [
+      {
+        type: 'object',
+        properties: { event },
+        default: { event: { event_day: '2020-01-01' } },
+      },
+      hoisted(`{ "event": { "event_day": ${date} } }`),
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: day,
+        default: { a: '2020-01-01' },
+      },
+      hoisted(`{ "a": ${date} }`),
+    ],
+    [
+      { type: 'array', items: day, default: ['2020-01-01'] },
+      hoisted(`[${date}]`),
+    ],
+    [
+      { type: 'array', items: event, default: [{ event_day: '2020-01-01' }] },
+      `[{ "event_day": ${date} }]`,
+    ],
+    [
+      {
+        type: 'array',
+        prefixItems: [day, { type: 'string' }],
+        default: ['2020-01-01', '2020-01-01'],
+      },
+      `[${date}, ${text}]`,
+    ],
+    [
+      {
+        type: 'object',
+        properties: {
+          event_day: { allOf: [day] },
+          end_day: { oneOf: [day, { type: 'null' }] },
+        },
+        default: { event_day: '2020-01-01', end_day: '2020-01-01' },
+      },
+      hoisted(`{ "event_day": ${date}, "end_day": ${date} }`),
+    ],
+    [
+      { $ref: '#/components/schemas/Day', default: '2020-01-01' },
+      hoisted(date),
+    ],
+    [
+      {
+        $ref: '#/components/schemas/Event',
+        default: { event_day: '2020-01-01' },
+      },
+      `{ ...{ "event_day": ${date} } }`,
+    ],
+  ])('writes the date as a Date: %j', (schema, value) => {
+    expect(generate(schema).value).toBe(value);
+    expect(generate(schema, {}).value).not.toContain('new Date');
+  });
+
+  it('keeps enum values and plain strings as strings', () => {
+    expect(
+      generate({
+        type: 'object',
+        properties: {
+          event_day: day,
+          fixed_day: { ...day, enum: ['2020-01-01'] },
+          name: { type: 'string' },
+        },
+        default: {
+          event_day: '2020-01-01',
+          fixed_day: '2020-01-01',
+          name: '2020-01-01',
+        },
+      }).value,
+    ).toBe(
+      hoisted(
+        `{ "event_day": ${date}, "fixed_day": ${text}, "name": ${text} }`,
+      ),
+    );
+  });
+
+  it('feeds the date through the renaming of its key', () => {
+    expect(
+      generate(
+        { ...event, default: { event_day: '2020-01-01' } },
+        { useDates: true, namingConvention: { properties: 'camelCase' } },
+      ),
+    ).toEqual({
+      fn: 'prefault',
+      value: hoisted(`{ "event_day": ${date} }`),
+    });
+  });
+});
+
 describe('namingConvention.properties (#4226)', () => {
-  const render = (
+  const generate = (
     schema: OpenApiSchemaObject,
     {
       version = 4,
@@ -17466,8 +17597,10 @@ describe('namingConvention.properties (#4226)', () => {
       undefined,
       undefined,
       variant,
-    ).zod;
+    );
   };
+  const render = (...args: Parameters<typeof generate>) =>
+    generate(...args).zod;
 
   const widget: OpenApiSchemaObject = {
     type: 'object',
@@ -17503,7 +17636,9 @@ describe('namingConvention.properties (#4226)', () => {
     },
     { oneOf: [widget, { type: 'string' }], default: { widget_id: 'a' } },
   ])('feeds a default through the renaming of nested keys: %j', (schema) => {
-    expect(render(schema)).toContain('.prefault(');
+    const { zod, consts } = generate(schema);
+    expect(zod).toContain('.prefault(');
+    expect(consts + zod).toMatch(/"?widget_id"?: ["']a["']/);
     expect(render(schema, { properties: false })).not.toContain('.prefault(');
   });
 

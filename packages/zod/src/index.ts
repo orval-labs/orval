@@ -702,6 +702,77 @@ const getObjectLevel = (
   return { properties, required };
 };
 
+// Whether a string is validated as a `Date`. An enum is validated as its
+// literal values, so it stays a string.
+const isDateSchema = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+): boolean =>
+  !schema.enum &&
+  [schema, ...(schema.allOf ?? [])].some((layer) => {
+    const own = resolveUnionMemberSchema(layer, context);
+    return (
+      own &&
+      !own.enum &&
+      [own.type].flat().includes('string') &&
+      isDateFormatType(own.format, context.output.override)
+    );
+  });
+
+/**
+ * Writes a default with its date strings as `Date`s, which is what `zod.date()`
+ * takes. Returns `undefined` when the schema reads none of them as a date.
+ */
+const formatDefaultWithDates = (
+  defaultValue: unknown,
+  defaultSchema: OpenApiSchemaObject | OpenApiReferenceObject,
+  name: string,
+  context: ContextSpec,
+): string | undefined => {
+  let dates = 0;
+
+  const format = (value: unknown, schemaOrRef: unknown): string => {
+    let schema = isObject(schemaOrRef)
+      ? resolveUnionMemberSchema(schemaOrRef as OpenApiSchemaObject, context)
+      : undefined;
+    // Only a union with a single member for this type of value says how to
+    // read it.
+    const valueType = Array.isArray(value) ? 'array' : typeof value;
+    const members = (schema?.oneOf ?? schema?.anyOf)
+      ?.map((member) => resolveUnionMemberSchema(member, context))
+      .filter((member) =>
+        [member?.type].flat().some((type) => type === valueType),
+      );
+    if (members?.length === 1) schema = members[0];
+
+    if (isString(value)) {
+      if (schema && isDateSchema(schema, context)) {
+        dates += 1;
+        return `new Date(${JSON.stringify(value)})`;
+      }
+      return `${JSON.stringify(value)} as const`;
+    }
+    if (Array.isArray(value)) {
+      const prefixItems = (schema?.prefixItems ?? []) as unknown[];
+      return `[${value.map((item, index) => format(item, prefixItems[index] ?? schema?.items)).join(', ')}]`;
+    }
+    if (isObject(value)) {
+      const properties = schema
+        ? getObjectLevel(schema, name, context).properties
+        : {};
+      const entries = Object.entries(value).map(
+        ([key, entry]) =>
+          `${JSON.stringify(key)}: ${format(entry, properties[key] ?? schema?.additionalProperties)}`,
+      );
+      return `{ ${entries.join(', ')} }`;
+    }
+    return String(value);
+  };
+
+  const formatted = format(defaultValue, defaultSchema);
+  return dates > 0 ? formatted : undefined;
+};
+
 // A schema that renders to a single `zod.object({...})` — i.e. not a union,
 // not an intersection (`allOf`), and shaped like an object.
 const isPlainObjectSchema = (
@@ -1261,7 +1332,13 @@ export const generateZodValidationSchemaDefinition = (
       registry[name] = counter;
       const suffix = counter ? pascal(getNumberWord(counter)) : '';
       const defaultVarName = `${name}Default${suffix}`;
-      const defaultLiteral = stringify(siblingSchema.default);
+      const defaultLiteral =
+        formatDefaultWithDates(
+          siblingSchema.default,
+          siblingSchema,
+          name,
+          context,
+        ) ?? stringify(siblingSchema.default);
       const namedRef = functions.find(([fn]) => fn === 'namedRef')?.[1] as
         | { sourceRef: string }
         | undefined;
@@ -2090,16 +2167,15 @@ export const generateZodValidationSchemaDefinition = (
     defaultVarName = `${name}Default${constsCounterValue}`;
     let defaultValue: string | undefined;
 
-    // An enum is validated as its literal values, so its default stays a string.
-    const isDateType =
-      !schema.enum &&
-      (schema.type === 'string' ||
-        (typeList.includes('string') && isString(schema.default))) &&
-      isDateFormatType(schema.format, context.output.override);
+    const datedDefault = formatDefaultWithDates(
+      schema.default,
+      schema,
+      name,
+      context,
+    );
 
-    if (isDateType) {
-      // OpenApiSchemaObject defines default as 'any'
-      defaultValue = `new Date(${JSON.stringify(schema.default)})`;
+    if (datedDefault && isString(schema.default)) {
+      defaultValue = datedDefault;
     } else if (isObject(schema.default)) {
       // Narrow string literals individually with `as const` so `zod.enum([...])`
       // properties accept the emitted default (#3244). Whole-object/array
@@ -2232,7 +2308,8 @@ export const generateZodValidationSchemaDefinition = (
         })
         .filter((entry) => entry !== undefined)
         .join(', ');
-      defaultValue = entries.length === 0 ? `{}` : `{ ${entries} }`;
+      defaultValue =
+        datedDefault ?? (entries.length === 0 ? `{}` : `{ ${entries} }`);
 
       // If the object default contains a tuple (prefixItems), an array of
       // objects (which may have enum-literal props), or any array with enum
@@ -2246,7 +2323,7 @@ export const generateZodValidationSchemaDefinition = (
       }
     } else {
       // OpenApiSchemaObject defines default as 'any'
-      defaultValue = formatDefaultValue(schema.default);
+      defaultValue = datedDefault ?? formatDefaultValue(schema.default);
 
       // If the schema is an array with enum items, inject inplace to avoid issues with default values.
       // Also keep inline when array items are objects (or $ref to objects)
