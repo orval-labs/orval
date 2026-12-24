@@ -2271,12 +2271,11 @@ const findUnionTag = (
         return [];
       }
       // A variant can narrow the `enum` it inherits.
-      return (
-        declared
-          .map((declaration) => getStringLiterals(declaration.schema, context))
-          .filter(({ length }) => length > 0)
-          .toSorted((a, b) => a.length - b.length)
-          .at(0) ?? []
+      const [first = [], ...rest] = declared
+        .map((declaration) => getStringLiterals(declaration.schema, context))
+        .filter(({ length }) => length > 0);
+      return first.filter((value) =>
+        rest.every((literals) => literals.includes(value)),
       );
     });
     const all = values.flat();
