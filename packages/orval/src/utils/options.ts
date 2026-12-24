@@ -7,7 +7,6 @@ import { styleText } from 'node:util';
 import {
   type AngularBaseUrlOptions,
   type AngularOptions,
-  type ConfigExternal,
   type EffectOptions,
   type FormatTypeImport,
   type FormatTypeMap,
@@ -28,7 +27,6 @@ import {
   type HooksOptions,
   type InputOptions,
   type OpenApiDocument,
-  type InputTransformerFn,
   isBoolean,
   isFunction,
   isNullish,
@@ -174,23 +172,6 @@ const getDefaultMockOptionsForType = async (type: OutputMockType) =>
   (
     await (mockModuleCache ??= import('@orval/mock'))
   ).getDefaultMockOptionsForType(type);
-/**
- * Type helper to make it easier to use orval.config.ts
- * accepts a direct {@link ConfigExternal} object.
- */
-export function defineConfig(options: ConfigExternal): ConfigExternal {
-  return options;
-}
-
-/**
- * Type helper to make it easier to write input transformers.
- * accepts a direct {@link InputTransformerFn} function.
- */
-export function defineTransformer(
-  transformer: InputTransformerFn,
-): InputTransformerFn {
-  return transformer;
-}
 
 function createFormData(
   workspace: string,
