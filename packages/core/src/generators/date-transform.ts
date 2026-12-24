@@ -3473,7 +3473,11 @@ export const generateResponseDateDeserializer = ({
     // The client reads each media type its own way, and ndjson as text.
     (isShared &&
       (/nd-?json/i.test(contentType) ||
-        successTypes.some((type) => type.contentType !== contentType)))
+        successTypes.some(
+          (type) =>
+            type.contentType !== contentType ||
+            type.additionalRepresentations?.length,
+        )))
   ) {
     return undefined;
   }

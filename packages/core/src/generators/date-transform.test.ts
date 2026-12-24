@@ -4491,6 +4491,18 @@ describe('generateResponseDateDeserializer', () => {
         'another JSON media type',
         { ...request, contentType: 'application/problem+json' },
       ],
+      [
+        'several media types',
+        {
+          ...booking,
+          additionalRepresentations: [
+            {
+              contentType: 'application/problem+json',
+              originalSchema: request.originalSchema,
+            },
+          ],
+        },
+      ],
       ['no schema', { value: 'unknown', originalSchema: undefined }],
     ])('returns undefined next to a body of %s', (_, other) => {
       expect(build([booking, { key: '201', ...other }])).toBeUndefined();
