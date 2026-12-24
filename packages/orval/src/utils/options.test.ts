@@ -5822,6 +5822,7 @@ describe('output.contentMapper', () => {
     expect(output.contentMapper).toEqual({
       schemas: true,
       client: false,
+      mock: false,
       specPath,
     });
     expect(output.override.enumGenerationType).toBe('union');
@@ -5842,6 +5843,7 @@ describe('output.contentMapper', () => {
     expect(output.contentMapper).toEqual({
       schemas: true,
       client: false,
+      mock: false,
       specPath,
       debugOutputPath: path.join(workspace, '.orval'),
     });
@@ -5931,6 +5933,7 @@ describe('output.contentMapper', () => {
       expect(output.contentMapper).toEqual({
         schemas: true,
         client: true,
+        mock: false,
         specPath,
       });
     });
@@ -5965,6 +5968,104 @@ describe('output.contentMapper', () => {
       await expect(normalizeClient({ mock: true })).rejects.toThrow(
         '`output.mock` with `output.contentMapper.client` requires `output.target`',
       );
+    });
+
+    describe('mock', () => {
+      const normalizeMock = (output: OutputOptions = {}) =>
+        normalizeClient({
+          contentMapper: { schemas: true, client: true, mock: true },
+          mock: true,
+          ...output,
+        });
+
+      it('serves the mocks without an output target', async () => {
+        const { output } = await normalizeMock();
+
+        expect(output.target).toBeUndefined();
+        expect(output.contentMapper?.mock).toBe(true);
+      });
+
+      it('requires the client', async () => {
+        await expect(
+          normalizeMock({
+            target: './api.ts',
+            contentMapper: { schemas: true, mock: true },
+          }),
+        ).rejects.toThrow(
+          '`output.contentMapper.mock` requires `output.contentMapper.client`',
+        );
+      });
+
+      it.each<[string, OutputOptions['mock']]>([
+        ['no mocks', undefined],
+        ['mocks turned off', false],
+        ['no generator', { generators: [] }],
+      ])('rejects %s', async (_name, mock) => {
+        await expect(normalizeMock({ mock })).rejects.toThrow(
+          '`output.contentMapper.mock` requires `output.mock`',
+        );
+      });
+
+      it.each<[string, OutputOptions['mock']]>([
+        ['mock.path', { path: './mocks', generators: [{ type: 'msw' }] }],
+        ['mock.path', { generators: [{ type: 'msw', path: './mocks' }] }],
+        [
+          'mock.indexMockFiles',
+          { indexMockFiles: true, generators: [{ type: 'msw' }] },
+        ],
+        [
+          'mock.fixtures',
+          {
+            fixtures: true,
+            indexMockFiles: true,
+            generators: [{ type: 'faker' }],
+          },
+        ],
+        [
+          'schemasPath',
+          {
+            generators: [
+              { type: 'faker', schemas: true, schemasPath: './mocks' },
+            ],
+          },
+        ],
+        [
+          'schemasImportPath',
+          {
+            generators: [
+              {
+                type: 'faker',
+                schemas: true,
+                schemasImportPath: '@acme/mocks',
+              },
+            ],
+          },
+        ],
+        [
+          'importPath',
+          {
+            indexMockFiles: true,
+            generators: [{ type: 'faker', importPath: '@acme/mocks' }],
+          },
+        ],
+      ])('rejects `%s`, which places files', async (name, mock) => {
+        const error = await normalizeMock({ mock }).catch(
+          (error_: unknown) => error_,
+        );
+
+        expect(String(error)).toContain(
+          '`output.contentMapper.mock` cannot be combined with',
+        );
+        expect(String(error)).toContain(`\`${name}\``);
+      });
+
+      it('accepts `mock.inline`', async () => {
+        await expect(
+          normalizeMock({
+            mock: { inline: true, generators: [{ type: 'msw' }] },
+          }),
+        ).resolves.toBeDefined();
+      });
     });
   });
 

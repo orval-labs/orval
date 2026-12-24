@@ -1116,9 +1116,11 @@ async function writeSpecsInternal(
   let implementationPaths: string[] = [];
 
   // The client served from the spec is not written, so a target only places
-  // the mocks.
+  // the mocks, unless those are served too.
   const servesClient = !!output.contentMapper?.client;
-  if (output.target && (!servesClient || output.mock.generators.length > 0)) {
+  const writesMocks =
+    output.mock.generators.length > 0 && !output.contentMapper?.mock;
+  if (output.target && (!servesClient || writesMocks)) {
     const writeMode = servesClient
       ? writeContentMapperMocks
       : getWriteMode(output.mode);

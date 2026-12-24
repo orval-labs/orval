@@ -289,10 +289,18 @@ function getDeclarationSources({
   }
 
   const implementations = new Map(
-    Object.values(operations).map(({ operationName, implementation }) => [
-      operationName,
-      implementation,
-    ]),
+    Object.values(operations).map(
+      ({ operationName, implementation, mockOutputs }) => [
+        operationName,
+        [
+          implementation,
+          ...mockOutputs.flatMap((mock) => [
+            mock.implementation.function,
+            mock.implementation.handler,
+          ]),
+        ].join('\n'),
+      ],
+    ),
   );
   for (const verbOption of operationVerbOptions) {
     const { operationName, pathRoute, verb } = verbOption;
@@ -305,7 +313,8 @@ function getDeclarationSources({
     for (const { name } of getOperationSchemas(verbOption)) {
       add(getDeclarationKey('type', name), derived);
     }
-    // What the client declares for the operation, whatever it names it.
+    // What the client and the mocks declare for the operation, whatever they
+    // name it.
     const functionKeys = new Set(
       // A mutator that is a hook makes the function one that returns it.
       [operationName, `use${pascal(operationName)}Hook`].map((name) =>
@@ -335,6 +344,7 @@ function getDeclarationSources({
  *
  * With `contentMapper.client`, the content is the client with the models, as
  * the `single` mode would write it next to the spec, without the formatter.
+ * `contentMapper.mock` adds the mocks to it.
  *
  * `specContent` is read in place of the spec file, such as an unsaved edit.
  */
@@ -476,12 +486,15 @@ async function generateClientText(
 ): Promise<GeneratedText> {
   const target = `${specPath}.ts`;
   // The client is one module, so the settings that split it into files are
-  // ignored. Mocks are written as files, beside `output.target`.
+  // ignored. Mocks are written as files, beside `output.target`, unless
+  // `contentMapper.mock` adds them to the module.
   const output: NormalizedOptions['output'] = {
     ...options.output,
     target,
     mode: OutputMode.SINGLE,
-    mock: { ...options.output.mock, generators: [] },
+    mock: options.output.contentMapper?.mock
+      ? { ...options.output.mock, inline: true }
+      : { ...options.output.mock, generators: [] },
     contentMapper: undefined,
     override: {
       ...options.output.override,

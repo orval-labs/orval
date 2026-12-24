@@ -695,7 +695,11 @@ function getRuntimeValidationKey(
 function normalizeContentMapperOption(
   input: unknown,
   normalizedTarget: NormalizedOptions['input']['target'],
-  { client, debugOutputPath }: { client?: boolean; debugOutputPath?: string },
+  {
+    client,
+    mock,
+    debugOutputPath,
+  }: { client?: boolean; mock?: boolean; debugOutputPath?: string },
   workspace: string,
 ): NormalizedContentMapperOptions {
   if (Array.isArray(input)) {
@@ -711,6 +715,7 @@ function normalizeContentMapperOption(
   return {
     schemas: true,
     client: client ?? false,
+    mock: mock ?? false,
     specPath: normalizedTarget,
     ...(debugOutputPath
       ? { debugOutputPath: normalizePath(debugOutputPath, workspace) }
@@ -721,7 +726,8 @@ function normalizeContentMapperOption(
 /**
  * Rejects what `contentMapper.client` cannot serve. The client is generated
  * into the spec's module, so the settings that split it into files, such as
- * `mode`, are ignored, and only the mocks are written.
+ * `mode`, are ignored, and only the mocks are written, unless
+ * `contentMapper.mock` serves them too.
  */
 function validateContentMapperClient(output: NormalizedOutputOptions): void {
   if (output.client !== OutputClient.FETCH) {
@@ -729,9 +735,43 @@ function validateContentMapperClient(output: NormalizedOutputOptions): void {
       `\`output.contentMapper.client\` supports only the \`fetch\` client, not \`${isString(output.client) ? output.client : 'a custom client function'}\`.`,
     );
   }
+  if (output.contentMapper?.mock) {
+    validateContentMapperMock(output.mock);
+    return;
+  }
   if (output.mock.generators.length > 0 && !output.target) {
     throw new Error(
-      '`output.mock` with `output.contentMapper.client` requires `output.target`: the mocks are written beside it, while the client is not written.',
+      '`output.mock` with `output.contentMapper.client` requires `output.target`: the mocks are written beside it, while the client is not written. Set `output.contentMapper.mock` to import them from the spec instead.',
+    );
+  }
+}
+
+/**
+ * Rejects what `contentMapper.mock` cannot serve. The mocks are part of the
+ * spec's module, so the settings that place their files have no meaning.
+ */
+function validateContentMapperMock(mock: NormalizedMocksConfig): void {
+  if (mock.generators.length === 0) {
+    throw new Error(
+      '`output.contentMapper.mock` requires `output.mock`: it configures the mocks to serve from the spec.',
+    );
+  }
+
+  const entries = mock.generators.filter(
+    (entry): entry is GlobalMockOptions => !isFunction(entry),
+  );
+  const faker = entries.find((entry) => entry.type === OutputMockType.FAKER);
+  const conflicts = [
+    (mock.path ?? entries.some((entry) => entry.path)) && '`mock.path`',
+    mock.indexMockFiles && '`mock.indexMockFiles`',
+    mock.fixtures && '`mock.fixtures`',
+    faker?.importPath && '`importPath` of the faker generator',
+    faker?.schemasPath && '`schemasPath` of the faker generator',
+    faker?.schemasImportPath && '`schemasImportPath` of the faker generator',
+  ].filter(isString);
+  if (conflicts.length > 0) {
+    throw new Error(
+      `\`output.contentMapper.mock\` cannot be combined with ${conflicts.join('; ')}: the mocks are imported from the spec, and no mock file is written.`,
     );
   }
 }
@@ -1789,6 +1829,15 @@ export async function normalizeOptions(
   ) {
     throw new Error(
       '`output.contentMapper.client` requires `output.contentMapper.schemas`: the client and the models are served from the spec as one module.',
+    );
+  }
+
+  if (
+    outputOptions.contentMapper?.mock &&
+    !outputOptions.contentMapper.client
+  ) {
+    throw new Error(
+      '`output.contentMapper.mock` requires `output.contentMapper.client`: the mocks and the client are served from the spec as one module.',
     );
   }
 

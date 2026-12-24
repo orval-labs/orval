@@ -530,6 +530,16 @@ const id: number = saved.id;`;
       expect(mock).toContain("from '../specs/petstore.openapi.yaml';");
       expect(mock).not.toContain("from './endpoints'");
     });
+
+    it('writes no mock under `contentMapper.mock`', async () => {
+      expect(
+        await generateClient({
+          target: './api/endpoints.ts',
+          mock: true,
+          contentMapper: { schemas: true, client: true, mock: true },
+        }),
+      ).toEqual([]);
+    });
   });
 });
 

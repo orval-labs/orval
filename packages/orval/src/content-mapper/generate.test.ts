@@ -368,6 +368,83 @@ describe('generateContentMapperModule with contentMapper.client', () => {
     });
   });
 
+  describe('and contentMapper.mock', () => {
+    const generateMocks = (output: OutputOptions = {}) =>
+      generate({
+        contentMapper: { schemas: true, client: true, mock: true },
+        mock: true,
+        ...output,
+      });
+
+    it('adds the mocks to the module', async () => {
+      const { text } = await generateMocks();
+
+      expect(text).toContain('export const listPets = async (');
+      expect(text).toContain('export const getListPetsMockHandler = (');
+      // MSW and faker both declare the response factories.
+      expect(
+        text.match(/export const getListPetsResponseMock\b/g),
+      ).toHaveLength(1);
+      expect(text).toContain("from 'msw'");
+      expect(text.match(/from '@faker-js\/faker'/g)).toHaveLength(1);
+      expect(text).not.toContain('petstore.json');
+    });
+
+    it('ignores `mock.inline`', async () => {
+      const generators = [{ type: 'msw' as const }];
+
+      expect((await generateMocks({ mock: { generators } })).text).toBe(
+        (await generateMocks({ mock: { generators, inline: true } })).text,
+      );
+    });
+
+    it('adds only the response factories of faker', async () => {
+      const { text } = await generateMocks({
+        mock: { generators: [{ type: 'faker' }] },
+      });
+
+      expect(text).toContain('export const getListPetsResponseMock = (');
+      expect(text).not.toContain('MockHandler');
+      expect(text).not.toContain("from 'msw'");
+    });
+
+    it('adds the mocks of a custom generator', async () => {
+      const { text } = await generateMocks({
+        mock: ({ operationName }) => ({
+          imports: [],
+          implementation: {
+            function: `export const ${operationName}Custom = () => 1;\n`,
+            handler: '',
+            handlerName: '',
+          },
+        }),
+      });
+
+      expect(text).toContain('export const listPetsCustom = () => 1;');
+    });
+
+    it('declares the types of strict mocks once', async () => {
+      const { text } = await generateMocks({
+        override: { mock: { required: true, nonNullable: true } },
+      });
+      const names = Array.from(
+        text.matchAll(/^(?:export )?type (\w+)/gm),
+        ([, name]) => name,
+      );
+
+      expect(text).toContain('PetMock');
+      expect(names).toHaveLength(new Set(names).size);
+    });
+
+    it('locates the mocks of an operation', async () => {
+      expect(getSources(await generateMocks())).toMatchObject({
+        listPets: 'get /pets',
+        getListPetsResponseMock: 'from get /pets',
+        getListPetsMockHandler: 'from get /pets',
+      });
+    });
+  });
+
   it('writes no file', async () => {
     await generate();
 

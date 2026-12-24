@@ -610,6 +610,22 @@ ${schemas}`;
           expect(names.Pet.original).toBe('Pet');
         });
 
+        it('maps the mocks', async () => {
+          const names = await located(PATHS, {
+            output: {
+              client: 'fetch',
+              mock: true,
+              contentMapper: { schemas: true, client: true, mock: true },
+            },
+          });
+
+          expect(names.getListPetsMockHandler).toEqual({
+            original: 'listPets',
+            line: 6,
+            kind: 1,
+          });
+        });
+
         it('maps the parameter types without a client', async () => {
           const names = await located(PATHS, {});
 
