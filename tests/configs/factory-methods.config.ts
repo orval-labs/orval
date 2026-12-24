@@ -38,4 +38,16 @@ export default defineConfig({
       formatter: 'prettier',
     },
   },
+  emptyCombiners: {
+    input: '../specifications/all-of-without-type.yaml',
+    output: {
+      target: '../generated/factory-methods/empty-combiners/endpoints.ts',
+      schemas: '../generated/factory-methods/empty-combiners/model',
+      factoryMethods: {
+        mode: 'split',
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+  },
 });

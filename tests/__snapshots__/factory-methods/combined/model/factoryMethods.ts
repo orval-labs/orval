@@ -7,9 +7,19 @@
 
 import type { CircularChild } from './circularChild';
 import type { CircularParent } from './circularParent';
+import type { ConstrainedStatus } from './constrainedStatus';
+import type { ConversationEvent } from './conversationEvent';
 import type { DeepCircularA } from './deepCircularA';
 import type { DeepCircularB } from './deepCircularB';
 import type { DeepCircularC } from './deepCircularC';
+import type { Dog } from './dog';
+import type { ExtendsMediaTargetOrString } from './extendsMediaTargetOrString';
+import type { MediaImagesEvent } from './mediaImagesEvent';
+import type { MediaTarget } from './mediaTarget';
+import type { MediaTargetOrString } from './mediaTargetOrString';
+import type { MergedObjectKey } from './mergedObjectKey';
+import type { ObjectAndString } from './objectAndString';
+import type { PetBase } from './petBase';
 import type { Status } from './status';
 import type { User } from './user';
 
@@ -56,5 +66,80 @@ export function createDeepCircularB(): DeepCircularB {
 export function createDeepCircularA(): DeepCircularA {
   return {
     b: {} as DeepCircularB,
+  };
+}
+
+export function createConversationEvent(): ConversationEvent {
+  return {
+    id: '',
+    createdAt: '1970-01-01T00:00:00.000Z',
+  };
+}
+
+export function createMediaImagesEvent(): MediaImagesEvent {
+  return {
+    ...createConversationEvent(),
+    ...{
+      organizationId: '',
+      purpose: 'VIEW',
+      priority: 1,
+      targets: [],
+    },
+  };
+}
+
+export function createMediaTarget(): MediaTarget {
+  return {
+    url: '',
+  };
+}
+
+export function createMediaTargetOrString(): MediaTargetOrString {
+  return createMediaTarget();
+}
+
+export function createExtendsMediaTargetOrString(): ExtendsMediaTargetOrString {
+  return {
+    ...createMediaTarget(),
+    ...{
+      label: '',
+    },
+  } as unknown as ExtendsMediaTargetOrString;
+}
+
+export function createConstrainedStatus(): ConstrainedStatus {
+  return 'A';
+}
+
+export function createObjectAndString(): ObjectAndString {
+  return { ...createMediaTarget() } as unknown as ObjectAndString;
+}
+
+export function createMergedObjectKey(): MergedObjectKey {
+  return {
+    meta: {
+      ...{
+        a: '',
+      },
+      ...{
+        b: '',
+      },
+    },
+  } as unknown as MergedObjectKey;
+}
+
+export function createPetBase(): PetBase {
+  return {
+    id: '',
+    kind: 'cat',
+  };
+}
+
+export function createDog(): Dog {
+  return {
+    ...createPetBase(),
+    ...{
+      kind: 'dog',
+    },
   };
 }
