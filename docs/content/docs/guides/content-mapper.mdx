@@ -152,7 +152,9 @@ The code a content mapper returns isn't kept as a file. To see it:
 
 ## Go to Definition
 
-Go to Definition on a type name opens its key under `components.schemas` in the OpenAPI spec. Hover and Find All References use the same mapping. Rename is left out, because renaming a key breaks the `$ref`s that point to it.
+Go to Definition on a type or property name opens its key under `components.schemas` in the OpenAPI spec. On a client function, or a type generated from an operation such as `ListPetsParams`, it opens the `operationId` of the operation. Without an `operationId`, it opens the key of the HTTP method.
+
+Find All References uses the same mapping. Rename is left out, because renaming a key breaks the `$ref`s that point to it.
 
 ## Errors
 
@@ -165,5 +167,5 @@ Problems with the settings or the OpenAPI spec are reported on the OpenAPI spec 
 ## Limitations
 
 - When you change a file the config imports, such as a mutator, the types aren't updated until you restart the editor.
-- Go to Definition works only for types generated from `components.schemas` keys.
+- Go to Definition doesn't work on properties inside `oneOf`, `anyOf` or nested objects, or on properties of the types generated from operations.
 - For the settings that can't be combined with `output.contentMapper.schemas`, see the [reference](/docs/reference/configuration/output#contentmapper).

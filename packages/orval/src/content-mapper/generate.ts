@@ -6,13 +6,18 @@ import {
   generateModelsInline,
   generateSingleMode,
   type GeneratorSchema,
+  type GeneratorVerbOptions,
+  GetterPropType,
   isFunction,
   isString,
   isUrl,
   type NormalizedOptions,
   type Options,
   OutputMode,
+  pascal,
+  type Verbs,
   withMutatorSourceCache,
+  type WriteSpecBuilder,
 } from '@orval/core';
 
 import { importSpecs } from '../import-specs';
@@ -125,10 +130,34 @@ export async function selectProjectForSpec(
   return matches[0];
 }
 
-/** A type declaration generated from a key under `components.schemas`. */
-export interface ComponentDeclaration {
-  /** The key under `components.schemas`. */
-  componentName: string;
+/** What a declaration is generated from in the spec. */
+export type DeclarationSource =
+  | {
+      type: 'schema';
+      /** The key under `components.schemas`. */
+      componentName: string;
+    }
+  | {
+      type: 'property';
+      /** The key under `components.schemas` of the schema that declares it. */
+      componentName: string;
+      propertyName: string;
+    }
+  | {
+      type: 'operation';
+      /** The key under `paths`. */
+      pathRoute: string;
+      verb: Verbs;
+      /**
+       * Whether the declaration is the function that calls the operation,
+       * rather than a name derived from it, such as its parameters type.
+       */
+      isOperation: boolean;
+    };
+
+/** A declaration of the text that stands for a part of the spec. */
+export interface ModuleDeclaration {
+  source: DeclarationSource;
   /** Where the declared name starts in the text. */
   start: number;
   /** The length of the declared name. */
@@ -137,10 +166,159 @@ export interface ComponentDeclaration {
 
 export interface ContentMapperModule {
   text: string;
-  declarations: ComponentDeclaration[];
+  declarations: ModuleDeclaration[];
 }
 
-const DECLARATION_PATTERN = /^export (?:interface|type) ([A-Za-z_$][\w$]*)/gm;
+const DECLARATION_PATTERN =
+  /^export (interface|type|const|(?:async )?function) ([A-Za-z_$][\w$]*)/gm;
+
+interface FoundDeclaration {
+  /** The name with its space, as a type and a value can share a name. */
+  key: string;
+  name: string;
+  start: number;
+}
+
+const getDeclarationKey = (space: 'type' | 'value', name: string) =>
+  `${space} ${name}`;
+
+function findDeclarations(text: string): FoundDeclaration[] {
+  return Array.from(text.matchAll(DECLARATION_PATTERN), (match) => {
+    const [matched, keyword, name] = match;
+    const space =
+      keyword === 'interface' || keyword === 'type' ? 'type' : 'value';
+    return {
+      key: getDeclarationKey(space, name),
+      name,
+      start: match.index + matched.length - name.length,
+    };
+  });
+}
+
+// Comments and strings are matched whole, so what they hold is not read. A
+// property name is matched with its `:`, from the start of a line.
+const TYPE_TOKEN_PATTERN =
+  /\/\*[\s\S]*?\*\/|^([ \t]*(?:readonly[ \t]+)?)([A-Za-z_$][\w$]*|'(?:[^'\\\n]|\\.)*')\??:|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|[{};]/gm;
+
+/**
+ * The properties that the type declared at `from` lists itself, not those of
+ * the objects nested in it. One that is listed twice, such as by two members of
+ * an intersection, is left out, as either could be the one in the spec.
+ */
+function findProperties(
+  text: string,
+  from: number,
+  to: number,
+): { name: string; start: number; length: number }[] {
+  const declaration = text.slice(from, to);
+  const found = new Map<
+    string,
+    { name: string; start: number; length: number } | undefined
+  >();
+  let depth = 0;
+  for (const match of declaration.matchAll(TYPE_TOKEN_PATTERN)) {
+    const [token, leading, key] = match as unknown as [
+      string,
+      string | undefined,
+      string | undefined,
+    ];
+    if (token === '{') {
+      depth += 1;
+    } else if (token === '}') {
+      depth -= 1;
+    } else if (token === ';' && depth === 0) {
+      break;
+    } else if (key !== undefined && depth === 1) {
+      const name = key.startsWith("'")
+        ? key.slice(1, -1).replaceAll(/\\(.)/g, '$1')
+        : key;
+      found.set(
+        name,
+        found.has(name)
+          ? undefined
+          : {
+              name,
+              start: from + match.index + (leading?.length ?? 0),
+              length: key.length,
+            },
+      );
+    }
+  }
+  return [...found.values()].filter((property) => property !== undefined);
+}
+
+/** The types generated from the parameters, body and responses. */
+function getOperationSchemas({
+  props,
+  queryParams,
+  headers,
+  body,
+  response,
+}: GeneratorVerbOptions): GeneratorSchema[] {
+  return [
+    ...props.flatMap((prop) =>
+      prop.type === GetterPropType.NAMED_PATH_PARAMS ? [prop.schema] : [],
+    ),
+    ...[queryParams, headers].flatMap((params) =>
+      params ? [params.schema, ...params.deps] : [],
+    ),
+    ...body.schemas,
+    ...response.schemas,
+  ];
+}
+
+/**
+ * What each declaration is generated from. A component schema comes before an
+ * operation, and an operation before the later ones that share a type with it.
+ */
+function getDeclarationSources({
+  schemas,
+  operationVerbOptions = [],
+  operations,
+}: GeneratedText['builder']): Map<string, DeclarationSource> {
+  const sources = new Map<string, DeclarationSource>();
+  const add = (key: string, source: DeclarationSource) => {
+    if (!sources.has(key)) sources.set(key, source);
+  };
+
+  for (const { name, componentName } of schemas) {
+    if (componentName !== undefined) {
+      add(getDeclarationKey('type', name), { type: 'schema', componentName });
+    }
+  }
+
+  const implementations = new Map(
+    Object.values(operations).map(({ operationName, implementation }) => [
+      operationName,
+      implementation,
+    ]),
+  );
+  for (const verbOption of operationVerbOptions) {
+    const { operationName, pathRoute, verb } = verbOption;
+    const derived = {
+      type: 'operation',
+      pathRoute,
+      verb,
+      isOperation: false,
+    } as const;
+    for (const { name } of getOperationSchemas(verbOption)) {
+      add(getDeclarationKey('type', name), derived);
+    }
+    // What the client declares for the operation, whatever it names it.
+    const functionKeys = new Set(
+      // A mutator that is a hook makes the function one that returns it.
+      [operationName, `use${pascal(operationName)}Hook`].map((name) =>
+        getDeclarationKey('value', name),
+      ),
+    );
+    for (const { key } of findDeclarations(
+      implementations.get(operationName) ?? '',
+    )) {
+      add(key, { ...derived, isOperation: functionKeys.has(key) });
+    }
+  }
+  return sources;
+}
 
 /**
  * Generate what the content mapper returns for a single Orval project, without
@@ -175,8 +353,9 @@ export async function generateContentMapperOutput(
 }
 
 /**
- * The output of `generateContentMapperOutput`, with where the types generated
- * from `components.schemas` are declared in it.
+ * The output of `generateContentMapperOutput`, with where the types and
+ * functions generated from `components.schemas` and the operations are declared
+ * in it.
  */
 export async function generateContentMapperModule(
   workspace: string,
@@ -186,7 +365,7 @@ export async function generateContentMapperModule(
 ): Promise<ContentMapperModule> {
   const { contentMapper } = options.output;
   return withMutatorSourceCache(async () => {
-    const { text, schemas } = contentMapper?.client
+    const { text, builder } = contentMapper?.client
       ? await generateClientText(
           workspace,
           options,
@@ -196,23 +375,32 @@ export async function generateContentMapperModule(
         )
       : await generateTypesText(workspace, options, projectName, specContent);
 
-    // One scan of the text, rather than a search per schema.
-    const starts = new Map<string, number>();
-    for (const match of text.matchAll(DECLARATION_PATTERN)) {
-      const name = match[1];
-      if (!starts.has(name)) {
-        starts.set(name, match.index + match[0].length - name.length);
-      }
-    }
+    // One scan of the text, rather than a search per name. The declarations
+    // come in the order of the text.
+    const sources = getDeclarationSources(builder);
+    const declarations: ModuleDeclaration[] = [];
+    const found = findDeclarations(text);
+    for (const [index, { key, name, start }] of found.entries()) {
+      const source = sources.get(key);
+      if (!source) continue;
+      declarations.push({ source, start, length: name.length });
+      // Only the first declaration of a name is mapped.
+      sources.delete(key);
 
-    const declarations: ComponentDeclaration[] = [];
-    for (const { name, componentName } of schemas) {
-      const start = starts.get(name);
-      if (componentName !== undefined && start !== undefined) {
-        declarations.push({ componentName, start, length: name.length });
+      if (source.type !== 'schema') continue;
+      const end = found.at(index + 1)?.start ?? text.length;
+      for (const property of findProperties(text, start + name.length, end)) {
+        declarations.push({
+          source: {
+            type: 'property',
+            componentName: source.componentName,
+            propertyName: property.name,
+          },
+          start: property.start,
+          length: property.length,
+        });
       }
     }
-    declarations.sort((a, b) => a.start - b.start);
 
     return { text, declarations };
   });
@@ -220,7 +408,10 @@ export async function generateContentMapperModule(
 
 interface GeneratedText {
   text: string;
-  schemas: GeneratorSchema[];
+  builder: Pick<
+    WriteSpecBuilder,
+    'schemas' | 'operationVerbOptions' | 'operations'
+  >;
 }
 
 /** The models and the types derived from the operations, without a client. */
@@ -265,7 +456,7 @@ async function generateTypesText(
       generateImports({ imports: packageImports }) +
       (packageImports.length > 0 ? '\n\n' : '') +
       generateModelsInline(builder.schemas),
-    schemas: builder.schemas,
+    builder,
   };
 }
 
@@ -321,5 +512,5 @@ async function generateClientText(
     throw new Error(`The client of ${specPath} was not generated`);
   }
 
-  return { text: file.content, schemas: builder.schemas };
+  return { text: file.content, builder };
 }
