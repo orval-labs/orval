@@ -5496,11 +5496,17 @@ whole union, not just itself. A variant that declares its own `properties`
 *and* composes with `allOf` does qualify, but only its own properties are
 converted: dates it inherits through the `allOf` are left as strings even
 though the generated type calls them `Date`. A property the
-variants treat differently is skipped, while the rest of the union still
-converts — because the response direction converts every date format
-identically, a `date`-versus-`date-time` disagreement between variants only
-affects the request direction. A property one variant marks `readOnly` while
-another does not counts as such a disagreement and is skipped too, even though
+variants treat differently is converted in a `switch` on the union's tag: the
+first property that every variant requires and limits, by `enum` or `const`, to
+strings no other variant allows. A tag that is `readOnly` or converted itself
+does not count. The property is skipped, while the rest of the union still
+converts, in a union that has no tag, has a variant that can be `null`, or is
+combined with `allOf`. It is skipped as well when the schema also declares it
+beside the variants, and in a body with a recursive schema the generated code
+cannot name a type for. Because the response direction converts every date
+format identically, a `date`-versus-`date-time` disagreement between variants
+only affects the request direction. A property one variant marks `readOnly`
+while another does not counts as such a disagreement too, even though
 both spell the same `Date`. A date property named after an `Object.prototype`
 member (`constructor`, `toString`, `valueOf`, and so on) is skipped inside a
 structurally-walked union as well, since `'key' in value` is true for every
