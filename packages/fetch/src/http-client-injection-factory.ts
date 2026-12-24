@@ -7,6 +7,8 @@ import {
   pascal,
 } from '@orval/core';
 
+import { createMarker } from './markers';
+
 /**
  * Whether the fetch client is wrapped in an `httpClientInjection: 'factory'`
  * closure. Factory injection is output-scoped (the header and footer only see
@@ -25,7 +27,7 @@ export const getFactoryOpening = (title: string) =>
 
 // Stands for the factory's `fetch` in the operations until the operations are
 // placed in the closure and their parameter names are known.
-const FACTORY_FETCH_REFERENCE = '/* orval:factory-fetch */';
+const FACTORY_FETCH_REFERENCE = createMarker('factory-fetch');
 
 /**
  * The shared-style `execute` options inside the factory: the factory's `fetch`
@@ -35,8 +37,8 @@ export const FACTORY_EXECUTE_OPTIONS = `options: { fetch: ${FACTORY_FETCH_REFERE
 
 // Delimit a shared-style operation that the client header moves into the
 // factory closure; the rest of the operation stays at module level.
-const FACTORY_OPERATION_START = '/* orval:factory-operation-start */';
-const FACTORY_OPERATION_END = '/* orval:factory-operation-end */';
+const FACTORY_OPERATION_START = createMarker('factory-operation-start');
+const FACTORY_OPERATION_END = createMarker('factory-operation-end');
 
 /** Marks a shared-style operation to be moved into the factory closure. */
 export const markFactoryOperation = (implementation: string) =>
