@@ -9,12 +9,7 @@ import {
   OutputClient,
   type WriteSpecBuilder,
 } from '../types';
-import {
-  getOperationTagKey,
-  getTagOverride,
-  isOperationInTagBucket,
-  pascal,
-} from '../utils';
+import { getOperationTagKey, getTagOverride, groupBy, pascal } from '../utils';
 import { flattenMockOutput } from './mock-outputs';
 import { hasTypeScriptAwaitedType } from './typescript-version';
 
@@ -167,15 +162,11 @@ export async function generateTargetForTagsOperations(
     addDefaultTagIfEmpty(operation),
   );
 
-  const tags = [...new Set(operations.map((op) => getOperationTagKey(op)))];
+  const operationsByTag = groupBy(operations, getOperationTagKey);
 
   const result: Record<string, GeneratorTagOperationsTarget> = {};
 
-  for (const tag of tags) {
-    const tagOperations = operations.filter((operation) =>
-      isOperationInTagBucket(operation, tag),
-    );
-
+  for (const [tag, tagOperations] of operationsByTag) {
     const mergedImplementation = tagOperations
       .map((operation) => operation.implementation)
       .join('');
