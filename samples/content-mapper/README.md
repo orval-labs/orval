@@ -1,10 +1,11 @@
 # Content mapper
 
-A fetch client imported straight from the OpenAPI spec, with no generated file.
+A fetch client and its mocks imported straight from the OpenAPI spec, with no generated file.
 
-- `orval.config.ts` sets `contentMapper: { schemas: true, client: true }`, so `orval` writes no file: the models and the client are served from the spec.
+- `orval.config.ts` sets `contentMapper: { schemas: true, client: true, mock: true }`, so `orval` writes no file: the models, the client and the MSW and faker mocks are served from the spec.
 - `tsconfig.json` registers Orval's TypeScript content mapper with `contentMappers`, so TypeScript resolves `import { listPets, type Pet } from '../petstore.openapi.yaml'`.
 - `vite.config.ts` adds the `orval/vite` plugin, so the client imported from the spec runs in the bundle and in the tests.
+- `src/mocks.test.ts` passes the handlers imported from the spec to MSW's `setupServer`.
 
 ```bash
 vp run test # run the tests, then type-check with tsc --noEmit --runExternalCode
