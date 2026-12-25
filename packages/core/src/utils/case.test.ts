@@ -44,12 +44,49 @@ describe('pascal case testing', () => {
     expect(pascal('ærlig-ønske-åben')).toBe('ÆrligØnskeÅben');
     expect(pascal('ÆRLIG_ØNSKE_ÅBEN')).toBe('ÆrligØnskeÅben');
   });
+
+  it('should keep letters from non-Latin scripts', () => {
+    expect(pascal('状态')).toBe('状态');
+    expect(pascal('Order_状态')).toBe('Order状态');
+    expect(pascal('Order_тип')).toBe('OrderТип');
+    expect(pascal('order_Δέλτα')).toBe('OrderΔέλτα');
+    expect(pascal('filename_किताब')).toBe('Filenameकिताब');
+  });
+
+  it('should keep mixed casing in non-Latin names', () => {
+    expect(pascal('ЗаказДоставка')).toBe('ЗаказДоставка');
+    expect(pascal('ЗАКАЗ_ДОСТАВКА')).toBe('ЗаказДоставка');
+    expect(pascal('заказ_доставка')).toBe('ЗаказДоставка');
+  });
+
+  it('should keep combining marks', () => {
+    expect(pascal('cafe\u0301')).toBe('Cafe\u0301');
+    expect(pascal('\u0301abc')).toBe('Abc');
+    expect(pascal('a\u20ddb')).toBe('AB');
+  });
+
+  it('should drop letters that are not valid in identifiers', () => {
+    // U+2E2F VERTICAL TILDE is \p{L} but neither ID_Start nor ID_Continue.
+    expect(pascal('a\u2e2fb')).toBe('AB');
+    expect(pascal('\u2e2fabc')).toBe('Abc');
+  });
+
+  it('should skip leading non-ASCII digits', () => {
+    expect(pascal('\u0661abc')).toBe('Abc');
+    expect(pascal('1abc')).toBe('1abc');
+  });
 });
 
 describe('camel case testing', () => {
   it('should handle empty values', () => {
     expect(camel('')).toBe('');
     expect(camel()).toBe('');
+  });
+
+  it('should keep non-Latin letters', () => {
+    expect(camel('状态值')).toBe('状态值');
+    expect(camel('Order_доставка')).toBe('orderДоставка');
+    expect(camel('ЗаказДоставка')).toBe('заказДоставка');
   });
 });
 
