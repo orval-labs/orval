@@ -63,7 +63,8 @@ src/
 │   └── pet.ts
 ├── handlers.ts         # 返回 MCP 格式的 handler 函数
 ├── http-client.ts      # 生成的 fetch client
-├── server.ts           # MCP tools 和服务端配置
+├── mcp-server.ts       # MCP tools 和服务端定义（`createMcpServer`）
+├── server.ts           # 启动 server（设置 `generateServer: false` 时不生成）
 ├── skills.ts           # 内嵌的 skills 文件（仅在设置 `override.mcp.skills` 时生成）
 └── tool-schemas.zod.ts # 按 tool 分组的输入/输出 Zod schema
 ```
@@ -97,9 +98,9 @@ docker build ./ -t mcp-petstore
 
 ## Request Cancellation（请求取消）
 
-当 MCP 客户端取消工具调用时，生成的 `server.ts` 会把该调用的取消信号传递给底层 HTTP 请求，正在进行的 `fetch` 会以 `AbortError` 中止。通过 `createMcpServer(options)` 传入的 `signal` 会与每次调用的信号用 `AbortSignal.any` 合并，任一信号触发都会中止请求。运行环境需要 Node.js 20.3 或更高版本。
+当 MCP 客户端取消工具调用时，生成的 `mcp-server.ts` 会把该调用的取消信号传递给底层 HTTP 请求，正在进行的 `fetch` 会以 `AbortError` 中止。通过 `createMcpServer(options)` 传入的 `signal` 会与每次调用的信号用 `AbortSignal.any` 合并，任一信号触发都会中止请求。运行环境需要 Node.js 20.3 或更高版本。
 
-```ts title="src/server.ts (generated)"
+```ts title="src/mcp-server.ts (generated)"
 tools.findPetsByStatus = server.registerTool(
   'findPetsByStatus',
   {
@@ -158,7 +159,7 @@ export default defineConfig({
 });
 ```
 
-设置后，每个生成的 handler 会把工具参数绑定到一个 `fetcher`，并连同工具调用上下文和 `toStructuredContent` 函数一起委托给你的函数。该函数由 `server.ts` 在对应工具的 `outputSchema` 旁边为该操作构建：
+设置后，每个生成的 handler 会把工具参数绑定到一个 `fetcher`，并连同工具调用上下文和 `toStructuredContent` 函数一起委托给你的函数。该函数由 `mcp-server.ts` 在对应工具的 `outputSchema` 旁边为该操作构建：
 
 ```ts title="src/handlers.ts (generated)"
 import { customHandler } from '../custom-handler';
@@ -188,7 +189,7 @@ export const findPetsByStatusHandler = async (
 };
 ```
 
-```ts title="src/server.ts (generated)"
+```ts title="src/mcp-server.ts (generated)"
 tools.findPetsByStatus = server.registerTool(
   'findPetsByStatus',
   {
@@ -306,17 +307,11 @@ export default defineConfig({
 });
 ```
 
-生成的 `server.ts` 会把一个 `createMcpServer` 工厂传给你的函数：
+生成的 `server.ts` 会把 `mcp-server.ts` 中的 `createMcpServer` 工厂传给你的函数：
 
 ```ts title="src/server.ts (generated)"
 import { customServer } from '../custom-server';
-
-const createMcpServer = (
-  options?: RequestInit,
-  serverOptions?: ConstructorParameters<typeof McpServer>[1],
-): { server: McpServer; tools: Record<string, RegisteredTool> } => {
-  // ...tool registrations
-};
+import { createMcpServer } from './mcp-server';
 
 customServer(createMcpServer);
 ```
