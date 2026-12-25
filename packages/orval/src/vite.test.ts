@@ -9,7 +9,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 
-import { createServer, type ViteDevServer } from 'vite';
+import { createServer, normalizePath, type ViteDevServer } from 'vite';
 import {
   afterEach,
   beforeEach,
@@ -257,7 +257,9 @@ export const call = async (method: string, params: object) => {
     expect(new Headers(init.headers).get('x-token')).toBe('secret');
 
     const [module] =
-      server?.moduleGraph.getModulesByFile(skillFile)?.values() ?? [];
+      server?.moduleGraph
+        .getModulesByFile(normalizePath(skillFile))
+        ?.values() ?? [];
     expect(module).toBeDefined();
   });
 
