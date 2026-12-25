@@ -3013,14 +3013,12 @@ function buildArrayPayload(
     return `[${payloads.join(', ')}]`;
   }
 
-  if (minItems && items) {
-    const itemPayload = buildPayload(
-      items,
-      context,
-      parents,
-      imports,
-      state,
-    ).toString();
+  if (minItems && items !== false) {
+    // Without `items`, as with `true`, an array holds any value.
+    const itemPayload =
+      items === undefined || items === true
+        ? UNKNOWN_PAYLOAD
+        : buildPayload(items, context, parents, imports, state).toString();
     return buildRepeatedPayload(itemPayload, minItems, parents[0]);
   }
 

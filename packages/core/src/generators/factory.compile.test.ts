@@ -2483,6 +2483,35 @@ it('fills the only array of an allOf to what the others ask for', () => {
   });
 });
 
+it('fills an array without items to its minItems', () => {
+  const array = { type: 'array', minItems: 3 };
+  const { source } = generate(
+    {
+      Absent: array,
+      Empty: { ...array, items: {} },
+      True: { ...array, items: true },
+      Sibling: allOf({ type: 'array' }, { minItems: 3 }),
+      Property: object({ p: array }),
+      None: { type: 'array' },
+      Zero: { ...array, minItems: 0 },
+    },
+    variants[0],
+  );
+  const filled = [undefined, undefined, undefined];
+
+  expect(source).not.toContain('as unknown as');
+  expect(compile({ 'items.ts': source })).toEqual(new Map());
+  expect(run(source)).toEqual({
+    createAbsent: filled,
+    createEmpty: filled,
+    createTrue: filled,
+    createSibling: filled,
+    createProperty: { p: filled },
+    createNone: [],
+    createZero: [],
+  });
+});
+
 it('fails for a mapped format without decode', () => {
   const schemas = { Holder: object({ id: uuid }) };
   expect(() =>
