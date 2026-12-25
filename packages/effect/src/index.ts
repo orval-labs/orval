@@ -286,6 +286,23 @@ const compositionOf = ({
   anyOf: listOf(anyOf),
 });
 
+// Reads what a schema says once per object: the members of nested compositions
+// are asked again at every level above them.
+const memoized = <T>(
+  read: (schema: OpenApiSchemaObject | OpenApiReferenceObject) => T,
+) => {
+  const known = new WeakMap<object, T>();
+  return (schema: OpenApiSchemaObject | OpenApiReferenceObject): T => {
+    if (!isObject(schema)) return read(schema);
+    let found = known.get(schema);
+    if (found === undefined) {
+      found = read(schema);
+      known.set(schema, found);
+    }
+    return found;
+  };
+};
+
 // Keys required by the schema and by its nested allOf members. A oneOf or anyOf
 // branch only constrains its own variant, so it adds none. An invalid `required`
 // fails the generation where the keys are rendered, not where `read` only
@@ -361,56 +378,31 @@ const isMalformed = (key: string, value: unknown): boolean => {
 };
 
 // The assertions of a merge that no check covers. With `unchecked`, none is.
-const droppedAssertionsOf = (
-  schema: OpenApiSchemaObject | OpenApiReferenceObject,
-  unchecked: boolean,
-): string[] => {
-  if (!isObject(schema)) return [];
-  const node = schema as OpenApiNonBooleanSchemaObject;
-  return [
-    ...(isUntyped(node)
-      ? [...CHECKED_ASSERTIONS, ...UNTYPED_ASSERTIONS].filter(
-          (key) =>
-            key in node &&
-            (unchecked ||
-              !CHECKED_ASSERTIONS.includes(key) ||
-              isMalformed(key, (node as Record<string, unknown>)[key])),
-        )
-      : []),
-    // A number or boolean const renders as its literal.
-    ...(unchecked && isUntyped(node) && isString(node.const) ? ['const'] : []),
-    ...compositionMembersOf(node).flatMap((member) =>
-      droppedAssertionsOf(member, unchecked),
-    ),
-  ];
+const droppedAssertionReader = (unchecked: boolean) => {
+  const read = memoized((schema): string[] => {
+    if (!isObject(schema)) return [];
+    const node = schema as OpenApiNonBooleanSchemaObject;
+    return unique([
+      ...(isUntyped(node)
+        ? [...CHECKED_ASSERTIONS, ...UNTYPED_ASSERTIONS].filter(
+            (key) =>
+              key in node &&
+              (unchecked ||
+                !CHECKED_ASSERTIONS.includes(key) ||
+                isMalformed(key, (node as Record<string, unknown>)[key])),
+          )
+        : []),
+      // A number or boolean const renders as its literal.
+      ...(unchecked && isUntyped(node) && isString(node.const)
+        ? ['const']
+        : []),
+      ...compositionMembersOf(node).flatMap(read),
+    ]);
+  });
+  return read;
 };
-
-// The schemas of a composition, through its references.
-const composedSchemasOf = (
-  schema: OpenApiSchemaObject | OpenApiReferenceObject,
-  context: ContextSpec,
-  seen = new Set<string>(),
-): OpenApiNonBooleanSchemaObject[] => {
-  if (!isObject(schema)) return [];
-  const ref = getRef(schema);
-  if (ref !== undefined) {
-    if (seen.has(ref)) return [];
-    seen.add(ref);
-    const target = resolveRef(schema as OpenApiReferenceObject, context);
-    return composedSchemasOf(
-      target.schema as OpenApiSchemaObject,
-      context,
-      seen,
-    );
-  }
-  const node = schema as OpenApiNonBooleanSchemaObject;
-  return [
-    node,
-    ...compositionMembersOf(node).flatMap((member) =>
-      composedSchemasOf(member, context, seen),
-    ),
-  ];
-};
+const allAssertionsOf = droppedAssertionReader(true);
+const uncheckedAssertionsOf = droppedAssertionReader(false);
 
 // Whether a string schema decodes to something else, which a check on the
 // result would read in place of the string.
@@ -426,42 +418,86 @@ const isConverted = (
     (isOctetStreamContentType(schema.contentMediaType) &&
       !schema.contentEncoding));
 
+// A walk of a composition through its references. What it finds is kept per
+// object, unless it met a reference: the answer then depends on where the walk
+// came from.
+const composedWalk = <S>(
+  read: (
+    node: OpenApiNonBooleanSchemaObject,
+    context: ContextSpec,
+    visit: (member: OpenApiSchemaObject | OpenApiReferenceObject) => boolean,
+  ) => boolean,
+  enter: (seen: Map<string, S>, ref: string, walk: () => boolean) => boolean,
+) => {
+  const byContext = new WeakMap<ContextSpec, WeakMap<object, boolean>>();
+  return (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject,
+    context: ContextSpec,
+  ): boolean => {
+    const known = byContext.get(context) ?? new WeakMap<object, boolean>();
+    byContext.set(context, known);
+    const seen = new Map<string, S>();
+    let references = 0;
+    const visit = (
+      member: OpenApiSchemaObject | OpenApiReferenceObject,
+    ): boolean => {
+      if (!isObject(member)) return false;
+      const ref = getRef(member);
+      if (ref !== undefined) {
+        references++;
+        return enter(seen, ref, () => {
+          const target = resolveRef(member as OpenApiReferenceObject, context);
+          return visit(target.schema as OpenApiSchemaObject);
+        });
+      }
+      let found = known.get(member);
+      if (found === undefined) {
+        const before = references;
+        found = read(member as OpenApiNonBooleanSchemaObject, context, visit);
+        if (references === before) known.set(member, found);
+      }
+      return found;
+    };
+    return visit(schema);
+  };
+};
+
+// Whether a schema of a composition decodes to something else.
+const hasConverted = composedWalk<true>(
+  (node, context, visit) =>
+    isConverted(node, context) ||
+    compositionMembersOf(node).some((member) => visit(member)),
+  (seen, ref, walk) => {
+    if (seen.has(ref)) return false;
+    seen.set(ref, true);
+    return walk();
+  },
+);
+
 // Whether every instance of the schema is an object, or `null`.
-const mustBeObject = (
-  schema: OpenApiSchemaObject | OpenApiReferenceObject,
-  context: ContextSpec,
-  seen = new Map<string, boolean>(),
-): boolean => {
-  if (!isObject(schema)) return false;
-  const ref = getRef(schema);
-  if (ref !== undefined) {
+const mustBeObject = composedWalk<boolean>(
+  (node, _, visit) => {
+    if (node.type !== undefined) {
+      return [node.type]
+        .flat()
+        .every((type) => type === 'object' || type === 'null');
+    }
+    const { allOf, oneOf, anyOf } = compositionOf(node);
+    return (
+      allOf.some(visit) ||
+      [oneOf, anyOf].some((union) => union.length > 0 && union.every(visit))
+    );
+  },
+  (seen, ref, walk) => {
     const known = seen.get(ref);
     if (known !== undefined) return known;
     // A reference back to itself adds nothing.
     seen.set(ref, false);
-    const target = resolveRef(schema as OpenApiReferenceObject, context);
-    const result = mustBeObject(
-      target.schema as OpenApiSchemaObject,
-      context,
-      seen,
-    );
+    const result = walk();
     seen.set(ref, result);
     return result;
-  }
-  const node = schema as OpenApiNonBooleanSchemaObject;
-  if (node.type !== undefined) {
-    return [node.type]
-      .flat()
-      .every((type) => type === 'object' || type === 'null');
-  }
-  const isRequired = (member: OpenApiSchemaObject | OpenApiReferenceObject) =>
-    mustBeObject(member, context, seen);
-  const { allOf, oneOf, anyOf } = compositionOf(node);
-  return (
-    allOf.some(isRequired) ||
-    [oneOf, anyOf].some((union) => union.length > 0 && union.every(isRequired))
-  );
-};
+  },
+);
 
 // Which assertions a merge checks: all of them, only a string const when it is
 // always an object, or none when a member decodes to another type.
@@ -471,31 +507,26 @@ const checkedAssertionsOf = (
   schema: OpenApiNonBooleanSchemaObject,
   context: ContextSpec,
 ): CheckedAssertions => {
-  const schemas = composedSchemasOf(schema, context);
-  if (schemas.some((node) => isConverted(node, context))) return 'none';
+  if (hasConverted(schema, context)) return 'none';
   return mustBeObject(schema, context) ? 'const' : 'all';
 };
 
-const declaredKeysOf = (
-  schema: OpenApiSchemaObject | OpenApiReferenceObject,
-): string[] => {
+const declaredKeysOf = memoized((schema): string[] => {
   if (!isObject(schema)) return [];
   const node = schema as OpenApiNonBooleanSchemaObject;
-  return [
+  return unique([
     ...Object.keys(node.properties ?? {}),
     ...compositionMembersOf(node).flatMap(declaredKeysOf),
-  ];
-};
+  ]);
+});
 
 // OpenAPI requires a readOnly property in responses only and a writeOnly one
 // in requests only. The generator does not know which side it renders, so a
 // key required elsewhere in the allOf is not forced onto such a property.
-const directionalKeysOf = (
-  schema: OpenApiSchemaObject | OpenApiReferenceObject,
-): string[] => {
+const directionalKeysOf = memoized((schema): string[] => {
   if (!isObject(schema) || '$ref' in schema) return [];
   const { properties } = schema as OpenApiNonBooleanSchemaObject;
-  return [
+  return unique([
     ...Object.entries(properties ?? {}).flatMap(([key, property]) =>
       isObject(property) &&
       ((property as OpenApiNonBooleanSchemaObject).readOnly ||
@@ -506,8 +537,8 @@ const directionalKeysOf = (
     ...compositionMembersOf(schema as OpenApiNonBooleanSchemaObject).flatMap(
       directionalKeysOf,
     ),
-  ];
-};
+  ]);
+});
 
 const exceptKeys = (
   keys: ReadonlySet<string> | undefined,
@@ -516,16 +547,14 @@ const exceptKeys = (
   keys && new Set([...keys].filter((key) => !excluded.includes(key)));
 
 // The keys declared in every variant: not by a oneOf or anyOf branch.
-const sharedKeysOf = (
-  schema: OpenApiSchemaObject | OpenApiReferenceObject,
-): string[] => {
+const sharedKeysOf = memoized((schema): string[] => {
   if (!isObject(schema)) return [];
   const node = schema as OpenApiNonBooleanSchemaObject;
-  return [
+  return unique([
     ...Object.keys(node.properties ?? {}),
     ...compositionOf(node).allOf.flatMap(sharedKeysOf),
-  ];
-};
+  ]);
+});
 
 // Whether a schema renders nothing that `isUnconstrained` would not ignore.
 const rendersNothing = (
@@ -675,23 +704,31 @@ const keepsDefault = (
     schema.default === schema.const ||
     (isNullableType(schema) && schema.default === null));
 
+const defaultedKeys = new WeakMap<ContextSpec, WeakMap<object, string[]>>();
 const defaultedKeysOf = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
   context: ContextSpec,
 ): string[] => {
   if (!isObject(schema)) return [];
-  const node = schema as OpenApiNonBooleanSchemaObject;
-  return [
-    ...Object.entries(node.properties ?? {}).flatMap(([key, property]) =>
-      isObject(property) &&
-      keepsDefault(property as OpenApiNonBooleanSchemaObject, context)
-        ? [key]
-        : [],
-    ),
-    ...compositionMembersOf(node).flatMap((member) =>
-      defaultedKeysOf(member, context),
-    ),
-  ];
+  const known = defaultedKeys.get(context) ?? new WeakMap<object, string[]>();
+  defaultedKeys.set(context, known);
+  let found = known.get(schema);
+  if (!found) {
+    const node = schema as OpenApiNonBooleanSchemaObject;
+    found = unique([
+      ...Object.entries(node.properties ?? {}).flatMap(([key, property]) =>
+        isObject(property) &&
+        keepsDefault(property as OpenApiNonBooleanSchemaObject, context)
+          ? [key]
+          : [],
+      ),
+      ...compositionMembersOf(node).flatMap((member) =>
+        defaultedKeysOf(member, context),
+      ),
+    ]);
+    known.set(schema, found);
+  }
+  return found;
 };
 
 // What the members of a merge know about its keys.
@@ -986,7 +1023,9 @@ export const generateEffectValidationSchemaDefinition = (
       const unchecked = unique([
         ...[...schemas, ...sideUnions]
           .flatMap((member) =>
-            droppedAssertionsOf(member, assertions === 'none'),
+            (assertions === 'none' ? allAssertionsOf : uncheckedAssertionsOf)(
+              member,
+            ),
           )
           .map((key) => `"${key}"`),
         ...[...((isMerge && requiredKeys) || [])]

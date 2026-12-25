@@ -2980,3 +2980,64 @@ describe('composition and required keywords that hold no list', () => {
     }
   });
 });
+
+describe('references nested in compositions', () => {
+  const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+  const object = (key: string) => ({
+    type: 'object',
+    properties: { [key]: { type: 'string' } },
+  });
+
+  // Reading each reference once per level above it doubles the work per level,
+  // and none of these would finish within the test timeout.
+  it.each<[string, (below: object) => object]>([
+    ['one member', (below) => ({ allOf: [below], oneOf: [below, below] })],
+    [
+      'members beside a struct',
+      (below) => ({
+        allOf: [below, object('b')],
+        oneOf: [below, object('a')],
+      }),
+    ],
+  ])(
+    'generates %s 21 levels deep',
+    async (_, level) => {
+      const schemas: Record<string, OpenApiSchemaObject> = {
+        C0: object('x') as OpenApiSchemaObject,
+      };
+      for (let i = 1; i <= 21; i++)
+        schemas[`C${i}`] = level(ref(`C${i - 1}`)) as OpenApiSchemaObject;
+      const context = createTestContextSpec({
+        spec: {
+          paths: {
+            '/pets': {
+              get: {
+                responses: {
+                  '200': {
+                    description: 'ok',
+                    content: { 'application/json': { schema: ref('C21') } },
+                  },
+                },
+              },
+            },
+          },
+          components: { schemas },
+        },
+        output: { override: { effect: { generate: { response: true } } } },
+      });
+
+      const { implementation } = await generateEffect(
+        {
+          typeName: 'listPets',
+          operationName: 'listPets',
+          verb: 'get',
+          override: context.output.override,
+        } as GeneratorVerbOptions,
+        { pathRoute: '/pets', context } as GeneratorOptions,
+        'effect',
+      );
+      expect(implementation).toContain('export const ListPetsResponse');
+    },
+    5_000,
+  );
+});
