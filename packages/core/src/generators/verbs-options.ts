@@ -7,6 +7,8 @@ import {
   getProps,
   getQueryParams,
   getResponse,
+  renameBody,
+  RESERVED_PARAM_NAMES,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
 import type {
@@ -110,12 +112,29 @@ const renameFormIdentifier = (form: string, from: string, to: string) =>
   );
 
 // A body parameter named like the generated function shadows it inside hooks
-// that reference `typeof <operationName>`.
+// that reference `typeof <operationName>`. One named like an argument the
+// clients declare themselves, or like a path parameter, is a duplicate
+// identifier (#4855).
 const resolveBodyNameShadowing = (
   body: GetterBody,
   operationName: string,
   params: GetterParams,
 ): GetterBody => {
+  if (
+    RESERVED_PARAM_NAMES.has(body.implementation) ||
+    params.some(({ name }) => name === body.implementation)
+  ) {
+    const takenNames = new Set([
+      operationName,
+      ...params.map(({ name }) => name),
+    ]);
+    let implementation = `_${body.implementation}`;
+    while (takenNames.has(implementation)) {
+      implementation = `_${implementation}`;
+    }
+    return renameBody(body, implementation);
+  }
+
   if (!body.implementation || body.implementation !== operationName) {
     return body;
   }
@@ -133,20 +152,7 @@ const resolveBodyNameShadowing = (
     index += 1;
   }
 
-  return {
-    ...body,
-    implementation,
-    formData:
-      body.formData &&
-      renameFormIdentifier(body.formData, body.implementation, implementation),
-    formUrlEncoded:
-      body.formUrlEncoded &&
-      renameFormIdentifier(
-        body.formUrlEncoded,
-        body.implementation,
-        implementation,
-      ),
-  };
+  return renameBody(body, implementation);
 };
 
 async function buildVerbOption({

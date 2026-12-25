@@ -133,14 +133,38 @@ export const sanitizePathParamName = (name: string): string =>
   sanitize(name, { es5keyword: true, underscore: true, dash: true, dot: true });
 
 /**
- * Derives the generated JS identifier for an OpenAPI path-parameter name
- * (`scope.id` → `scopeId`, `_id` → `id`, `class` → `_class`). This is the
- * single source of truth for param variable names: the emitted route
- * interpolations, the generated function arguments and the spec-parameter
- * matching must all agree on it.
+ * Names of the arguments every client declares itself: the query parameters
+ * and the request options. A parameter named after the spec must not reuse
+ * them, so it gets a `_` prefix, like a keyword does (#4855).
  */
-export const camelPathParamName = (name: string): string =>
-  sanitize(camel(name), { es5keyword: true });
+export const RESERVED_PARAM_NAMES: ReadonlySet<string> = new Set([
+  'options',
+  'params',
+]);
+
+/** Locals the shared form code declares in the function of any client. */
+const FORM_LOCAL_NAMES: ReadonlySet<string> = new Set([
+  'formData',
+  'formUrlEncoded',
+]);
+
+/** Prefixes a name that the shared form code declares itself (#4855). */
+export const avoidFormLocalName = (name: string): string =>
+  FORM_LOCAL_NAMES.has(name) ? `_${name}` : name;
+
+/**
+ * Derives the generated JS identifier for an OpenAPI path-parameter name
+ * (`scope.id` → `scopeId`, `_id` → `id`, `class` → `_class`, `options` →
+ * `_options`). This is the single source of truth for param variable names:
+ * the emitted route interpolations, the generated function arguments and the
+ * spec-parameter matching must all agree on it.
+ */
+export const camelPathParamName = (name: string): string => {
+  const identifier = sanitize(camel(name), { es5keyword: true });
+  return RESERVED_PARAM_NAMES.has(identifier)
+    ? `_${identifier}`
+    : avoidFormLocalName(identifier);
+};
 
 /**
  * Converts every `{param}` in an OpenAPI path to `:param` (Hono/MSW style

@@ -75,6 +75,7 @@ import {
   hoistFactoryOperations,
   isFetchFactoryMode,
 } from './http-client-injection-factory';
+import { renameFetchLocals } from './local-names';
 import { createMarker } from './markers';
 import {
   getBodylessTextResponseCondition,
@@ -250,8 +251,8 @@ const generateRequestFunctionParts = (
     typeName,
     response,
     mutator,
-    body,
-    props,
+    body: specBody,
+    props: specProps,
     verb,
     fetchReviver,
     formData,
@@ -259,17 +260,31 @@ const generateRequestFunctionParts = (
     override,
     doc,
     paramsSerializer,
-    params,
+    params: specParams,
     originalOperation,
   }: GeneratorVerbOptions,
-  { route: _route, context, pathRoute }: GeneratorOptions,
+  { route: specRoute, context, pathRoute }: GeneratorOptions,
   {
     signalOnlyOptions = false,
     hoistHeadersHelper = false,
   }: RequestFunctionOptions = {},
 ) => {
+  const isEventStream = isStreamingEventStream(
+    { response, mutator, override },
+    context,
+  );
+  const specNames = { body: specBody, params: specParams, props: specProps };
+  // A mutator issues the request itself, so the function declares no locals.
+  const {
+    body,
+    params,
+    props,
+    route: renamedRoute,
+  } = mutator && !isEventStream
+    ? { ...specNames, route: specRoute }
+    : renameFetchLocals(specNames, specRoute);
   const route = encodeRouteParameters(
-    _route,
+    renamedRoute,
     params,
     context.output.urlEncodeParameters,
   );
@@ -485,10 +500,6 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const ndJsonMode = getNdJsonMode(response);
   const isNdJson = ndJsonMode === 'stream';
   const ndJsonEntryType = getNdJsonEntryType({ response, mutator });
-  const isEventStream = isStreamingEventStream(
-    { response, mutator, override },
-    context,
-  );
   const blobJsonCondition =
     isNdJson || isEventStream
       ? undefined
