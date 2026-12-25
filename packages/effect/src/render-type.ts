@@ -53,6 +53,7 @@ const NOT_MERGED: ReadonlySet<string> = new Set([
   'encodedDefault',
   'nullable',
   'nullish',
+  'requiredKeys',
 ]);
 
 const structText = (fields: Iterable<string>, open: boolean): string => {

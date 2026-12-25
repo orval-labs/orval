@@ -158,7 +158,11 @@ export const isUnconstrained = ({ functions }: Definition): boolean =>
  * union when one of its members does, an intersection when all of them do.
  */
 export const admitsNull = (definition: Definition): boolean =>
-  isUnconstrained(definition) ||
+  // A check of required keys passes `null`.
+  isUnconstrained({
+    ...definition,
+    functions: definition.functions.filter(([fn]) => fn !== 'requiredKeys'),
+  }) ||
   definition.functions.some(
     ([fn, arg]) =>
       fn === 'null' ||

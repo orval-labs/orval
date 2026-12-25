@@ -39,6 +39,7 @@ import {
   pascal,
   resolveIsEffectV4,
   resolveRef,
+  resolveSelf,
   toObjectSchema,
   safeNumericConstraint,
   stringify,
@@ -356,54 +357,134 @@ const sharedKeysOf = (
   return [...Object.keys(properties ?? {}), ...allOf.flatMap(sharedKeysOf)];
 };
 
-interface KeyCheck {
-  code: string;
-  keys: string[];
-  // A branch requires a key that it does not declare, so no struct checks it.
-  unchecked: boolean;
+// Whether a schema constrains nothing but which keys are required.
+const onlyRequires = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+): boolean =>
+  isObject(schema) &&
+  Object.entries(schema).every(
+    ([key, value]) =>
+      value === undefined ||
+      ['required', 'title', 'description'].includes(key) ||
+      (['allOf', 'oneOf', 'anyOf'].includes(key) &&
+        (value as OpenApiSchemaObject[]).every(onlyRequires)),
+  );
+
+// Whether decoding fills the property when it is missing.
+const fillsDefault = (
+  property: unknown,
+  context: ContextSpec,
+  seen = new Set<unknown>(),
+): boolean => {
+  if (!isObject(property) || seen.has(property)) return false;
+  seen.add(property);
+  if (property.default !== undefined) return true;
+  const node = (
+    '$ref' in property
+      ? resolveSelf(property, context, new Set()).schema
+      : property
+  ) as OpenApiNonBooleanSchemaObject;
+  return (
+    node.default !== undefined ||
+    (node.allOf ?? []).some((member) => fillsDefault(member, context, seen))
+  );
+};
+
+const defaultedKeysOf = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  context: ContextSpec,
+): string[] => {
+  if (!isObject(schema)) return [];
+  const node = schema as OpenApiNonBooleanSchemaObject;
+  return [
+    ...Object.entries(node.properties ?? {}).flatMap(([key, property]) =>
+      fillsDefault(property, context) ? [key] : [],
+    ),
+    ...compositionMembersOf(node).flatMap((member) =>
+      defaultedKeysOf(member, context),
+    ),
+  ];
+};
+
+// What the members of a merge know about its keys.
+interface MergedKeys {
+  declared: ReadonlySet<string>;
+  defaulted: ReadonlySet<string>;
+  // Keys that every instance has, or that may be left out of one direction.
+  exempt: ReadonlySet<string>;
+  unchecked: Set<string>;
 }
 
-const joinChecks = (checks: KeyCheck[], operator: string): KeyCheck => ({
-  code:
-    checks.length === 1
-      ? checks[0].code
-      : `(${checks.map(({ code }) => code).join(operator)})`,
-  keys: checks.flatMap(({ keys }) => keys),
-  unchecked: checks.some(({ unchecked }) => unchecked),
+const withoutKeyChecks = (
+  definition: EffectValidationSchemaDefinition,
+): EffectValidationSchemaDefinition => ({
+  ...definition,
+  functions: definition.functions.flatMap(([fn, arg]): [string, unknown][] => {
+    if (fn === 'requiredKeys') return [];
+    return fn === 'allOf' || fn === 'oneOf' || fn === 'anyOf'
+      ? [[fn, membersOf(arg).map(withoutKeyChecks)]]
+      : [[fn, arg]];
+  }),
 });
 
-// What the oneOf and anyOf of a schema and of its allOf members require of
-// `value`. A union with a branch that requires nothing requires nothing.
-const branchChecksOf = (
-  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+// A branch that requires a key it does not declare gets no check from its
+// struct, so the branches of such a union check their required keys.
+const checkBranchKeys = (
+  branches: (OpenApiSchemaObject | OpenApiReferenceObject)[],
+  definitions: EffectValidationSchemaDefinition[],
   name: string,
-  exempt: ReadonlySet<string>,
-): KeyCheck[] => {
-  if (!isObject(schema) || '$ref' in schema) return [];
-  const { allOf = [], oneOf, anyOf } = schema as OpenApiNonBooleanSchemaObject;
-  const branchCheck = (
-    branch: OpenApiSchemaObject | OpenApiReferenceObject,
-  ): KeyCheck | undefined => {
-    const declared = sharedKeysOf(branch);
-    const own = requiredKeysOf(branch, name)
-      .filter((key) => !exempt.has(key))
-      .map((key) => ({
-        code: `${JSON.stringify(key)} in value`,
-        keys: [key],
-        unchecked: !declared.includes(key),
-      }));
-    const checks = [...own, ...branchChecksOf(branch, name, exempt)];
-    return checks.length > 0 ? joinChecks(checks, ' && ') : undefined;
-  };
-  return [
-    ...allOf.flatMap((member) => branchChecksOf(member, name, exempt)),
-    ...[oneOf, anyOf].flatMap((branches = []) => {
-      const checks = branches.map(branchCheck).filter((check) => !!check);
-      return checks.length > 0 && checks.length === branches.length
-        ? [joinChecks(checks, ' || ')]
-        : [];
-    }),
-  ];
+  { declared, defaulted, exempt, unchecked }: MergedKeys,
+): EffectValidationSchemaDefinition[] => {
+  const keys = branches.map((branch) => {
+    const own = new Set(sharedKeysOf(branch));
+    const required = requiredKeysOf(branch, name).filter(
+      (key) => !exempt.has(key),
+    );
+    return {
+      undeclared: required.filter((key) => !own.has(key)),
+      checkable: required.filter(
+        (key) => declared.has(key) && !defaulted.has(key),
+      ),
+    };
+  });
+  // A union that matches anything checks nothing, so neither do the unions
+  // nested in its branches.
+  const matchesAnything = definitions.map(isUnconstrained);
+  const unchecking = () =>
+    definitions.map((definition, index) =>
+      onlyRequires(branches[index]) ? withoutKeyChecks(definition) : definition,
+    );
+  if (
+    keys.some(
+      ({ undeclared }, index) =>
+        undeclared.length === 0 && matchesAnything[index],
+    )
+  ) {
+    return unchecking();
+  }
+  if (keys.every(({ undeclared }) => undeclared.length === 0)) {
+    return definitions;
+  }
+  const open = keys.some(
+    ({ checkable }, index) => checkable.length === 0 && matchesAnything[index],
+  );
+  for (const { undeclared, checkable } of keys) {
+    for (const key of undeclared) {
+      if (open || !checkable.includes(key)) unchecked.add(key);
+    }
+  }
+  if (open) return unchecking();
+  return definitions.map((definition, index) => {
+    const { checkable } = keys[index];
+    if (checkable.length === 0) return definition;
+    const check = checkable
+      .map((key) => `${JSON.stringify(key)} in value`)
+      .join(' && ');
+    return {
+      ...definition,
+      functions: [...definition.functions, ['requiredKeys', check]],
+    };
+  });
 };
 
 const requireField = (
@@ -468,8 +549,8 @@ export const generateEffectValidationSchemaDefinition = (
     urlEncoded?: boolean;
     // Set for the members of an allOf merge, which warns for all of them.
     merged?: boolean;
-    // Set for schemas merged into a struct, which cannot hold a filter.
-    inStruct?: boolean;
+    // Set for the schemas that are merged into a struct.
+    mergedKeys?: MergedKeys;
   },
 ): EffectValidationSchemaDefinition => {
   if (schemaInput == null || typeof schemaInput !== 'object') {
@@ -580,46 +661,27 @@ export const generateEffectValidationSchemaDefinition = (
         ? new Set(requiredKeysOf(schema, name))
         : undefined;
 
+    // Only one of allOf, oneOf and anyOf is rendered. A union beside it that
+    // only requires keys is merged as one more member.
+    const sideUnions =
+      separator === 'allOf' || schema.properties || rules?.mergedKeys
+        ? [schema.oneOf, schema.anyOf].flatMap((anyOf) =>
+            anyOf && anyOf !== schemas && anyOf.every(onlyRequires)
+              ? [{ anyOf } as OpenApiSchemaObject]
+              : [],
+          )
+        : [];
+
     const isMerge =
-      separator === 'allOf' && schemas.length + (schema.properties ? 1 : 0) > 1;
-    // A union next to `properties` is merged with them.
-    const mergesStructs = isMerge || !!schema.properties;
-    if (mergesStructs) {
+      separator === 'allOf' &&
+      schemas.length + sideUnions.length + (schema.properties ? 1 : 0) > 1;
+    if (isMerge && !rules?.merged) {
       const declared = new Set(declaredKeysOf(schema));
-      const shared = new Set(sharedKeysOf(schema));
-      const exempt = new Set([
-        ...requiredKeysOf(schema, name),
-        ...directionalKeysOf(schema),
-      ]);
-      // The outermost merge checks the unions of all its members.
-      const branchChecks = rules?.inStruct
-        ? []
-        : branchChecksOf(schema, name, exempt).filter(
-            (check) => check.unchecked,
-          );
-      // A key that only a branch declares may be stripped when decoding.
-      const checkable = branchChecks.filter(({ keys }) =>
-        keys.every((key) => shared.has(key)),
-      );
-      if (checkable.length > 0) {
-        functions.push([
-          'requiredKeys',
-          `(value) => typeof value !== 'object' || value === null || ${joinChecks(checkable, ' && ').code}`,
-        ]);
-      }
-      const warnsMerge = isMerge && !rules?.merged;
       const unchecked = unique([
-        ...(warnsMerge ? schemas.flatMap(droppedAssertionsOf) : []).map(
-          (key) => `"${key}"`,
-        ),
-        ...[
-          ...(warnsMerge ? [...(requiredKeys ?? [])] : []).filter(
-            (key) => !declared.has(key),
-          ),
-          ...branchChecks
-            .filter((check) => !checkable.includes(check))
-            .flatMap(({ keys }) => keys.filter((key) => !shared.has(key))),
-        ].map((key) => `required "${key}"`),
+        ...schemas.flatMap(droppedAssertionsOf).map((key) => `"${key}"`),
+        ...[...(requiredKeys ?? [])]
+          .filter((key) => !declared.has(key))
+          .map((key) => `required "${key}"`),
       ]);
       if (unchecked.length > 0) {
         warnOnce(
@@ -628,10 +690,35 @@ export const generateEffectValidationSchemaDefinition = (
       }
     }
 
-    const baseSchemas = schemas.map((schema, index) =>
+    // A union next to `properties` is merged with them.
+    const inherited = rules?.mergedKeys;
+    const mergedKeys: MergedKeys | undefined =
+      inherited || isMerge || schema.properties
+        ? {
+            declared: new Set([
+              ...(inherited?.declared ?? []),
+              ...sharedKeysOf(schema),
+            ]),
+            defaulted: new Set([
+              ...(inherited?.defaulted ?? []),
+              ...defaultedKeysOf(schema, context),
+            ]),
+            exempt: new Set([
+              ...(inherited?.exempt ?? []),
+              ...requiredKeysOf(schema, name),
+              ...directionalKeysOf(schema),
+            ]),
+            unchecked: inherited?.unchecked ?? new Set(),
+          }
+        : undefined;
+
+    const generateMember = (
+      member: OpenApiSchemaObject | OpenApiReferenceObject,
+      index: number,
+    ) =>
       requireFields(
         generateEffectValidationSchemaDefinition(
-          schema as OpenApiSchemaObject,
+          member as OpenApiSchemaObject,
           context,
           `${camel(name)}${pascal(getNumberWord(index + 1))}`,
           strict,
@@ -640,12 +727,42 @@ export const generateEffectValidationSchemaDefinition = (
             constNameRegistry,
             urlEncoded,
             merged: rules?.merged || isMerge,
-            inStruct: rules?.inStruct || mergesStructs,
+            mergedKeys,
           },
         ),
-        exceptKeys(requiredKeys, directionalKeysOf(schema)),
-      ),
+        exceptKeys(requiredKeys, directionalKeysOf(member)),
+      );
+    let baseSchemas = schemas.map(generateMember);
+    const sideSchemas = sideUnions.map((side, index) =>
+      generateMember(side, schemas.length + index),
     );
+
+    if (mergedKeys) {
+      if (separator !== 'allOf') {
+        baseSchemas = checkBranchKeys(schemas, baseSchemas, name, mergedKeys);
+      }
+      // Only one of allOf, oneOf and anyOf is rendered.
+      for (const branches of [schema.oneOf, schema.anyOf]) {
+        if (!branches || branches === schemas) continue;
+        if (branches.every(onlyRequires)) continue;
+        const keys = branches.map((branch) =>
+          requiredKeysOf(branch, name).filter(
+            (key) => !mergedKeys.exempt.has(key),
+          ),
+        );
+        if (keys.every((required) => required.length > 0)) {
+          for (const key of keys.flat()) mergedKeys.unchecked.add(key);
+        }
+      }
+      if (!inherited && mergedKeys.unchecked.size > 0) {
+        const keys = [...mergedKeys.unchecked].map(
+          (key) => `required "${key}"`,
+        );
+        warnOnce(
+          `The allOf of ${name} does not check ${keys.join(', ')} of its members`,
+        );
+      }
+    }
 
     if ((schema.allOf || schema.oneOf || schema.anyOf) && schema.properties) {
       const additionalPropertiesSchema = {
@@ -684,15 +801,18 @@ export const generateEffectValidationSchemaDefinition = (
         functions.push([
           'allOf',
           isSchemasOutput(context)
-            ? [additionalPropertiesDefinition, members]
-            : [members, additionalPropertiesDefinition],
+            ? [additionalPropertiesDefinition, members, ...sideSchemas]
+            : [members, additionalPropertiesDefinition, ...sideSchemas],
         ]);
       } else {
-        baseSchemas.push(additionalPropertiesDefinition);
+        baseSchemas.push(additionalPropertiesDefinition, ...sideSchemas);
         functions.push([separator, baseSchemas]);
       }
+    } else if (separator === 'allOf' || sideSchemas.length === 0) {
+      functions.push([separator, [...baseSchemas, ...sideSchemas]]);
     } else {
-      functions.push([separator, baseSchemas]);
+      const members = { functions: [[separator, baseSchemas]], consts: [] };
+      functions.push(['allOf', [members, ...sideSchemas]]);
     }
     skipSwitchStatement = true;
   }
@@ -1299,9 +1419,11 @@ const renderFilter = (
         : "S.filter(Number.isInteger, { description: 'an integer' })";
     }
     case 'requiredKeys': {
+      // A required list says nothing about a value that is not an object.
+      const predicate = `(value) => typeof value !== 'object' || value === null || ${arg}`;
       return isEffectV4
-        ? `S.makeFilter(${arg}, { expected: 'the required keys' })`
-        : `S.filter(${arg})`;
+        ? `S.makeFilter(${predicate}, { expected: 'the required keys' })`
+        : `S.filter(${predicate})`;
     }
     case 'multipleOf': {
       return filter('multipleOf', 'isMultipleOf');
@@ -1611,11 +1733,24 @@ export const parseEffectValidationSchemaDefinition = (
     open: boolean;
   }) => !open && fields.size === 0;
 
-  // Whether a definition can match while it constrains nothing.
+  const checksOf = ({ functions }: EffectValidationSchemaDefinition) =>
+    functions.flatMap(([fn, arg]) =>
+      fn === 'requiredKeys' ? [arg as string] : [],
+    );
+
+  const withoutChecks = (
+    definition: EffectValidationSchemaDefinition,
+  ): EffectValidationSchemaDefinition => ({
+    ...definition,
+    functions: definition.functions.filter(([fn]) => fn !== 'requiredKeys'),
+  });
+
+  // Whether a definition can match while it constrains nothing but keys, and
+  // so adds no field.
   const canMatchAnything = (
     definition: EffectValidationSchemaDefinition,
   ): boolean =>
-    isUnconstrained(definition) ||
+    isUnconstrained(withoutChecks(definition)) ||
     definition.functions.some(
       ([fn, arg]) =>
         (fn === 'allOf' && membersOf(arg).every(canMatchAnything)) ||
@@ -1643,13 +1778,55 @@ export const parseEffectValidationSchemaDefinition = (
       : [definition];
   };
 
+  // The condition of a definition that only checks keys. It adds no struct,
+  // so a merge applies it to its result.
+  const conditionOf = (
+    definition: EffectValidationSchemaDefinition,
+  ): string | undefined => {
+    const checks = checksOf(definition);
+    const rest = withoutChecks(definition);
+    if (isUnconstrained(rest)) {
+      return checks.length > 0 ? checks.join(' && ') : undefined;
+    }
+    const [[fn, arg] = [], ...others] = rest.functions.filter(
+      ([fn]) => fn !== 'describe',
+    );
+    if (others.length > 0) return undefined;
+    if (fn !== 'allOf' && fn !== 'oneOf' && fn !== 'anyOf') return undefined;
+    const conditions = membersOf(arg)
+      .filter((member) => fn !== 'allOf' || !isUnconstrained(member))
+      .map(conditionOf);
+    return conditions.every(isString)
+      ? [
+          ...checks,
+          `(${conditions.join(fn === 'allOf' ? ' && ' : ' || ')})`,
+        ].join(' && ')
+      : undefined;
+  };
+
+  const requiredKeysFilter = (conditions: string[]) =>
+    renderFilter(
+      'requiredKeys',
+      unique(conditions).join(' && '),
+      'unknown',
+      isEffectV4,
+      isSchemasOutput(context),
+    );
+
   // `S.extend` fails on `S.Unknown`, so an alternative that constrains nothing
   // extends as an empty struct.
   const extendable = (
     definition: EffectValidationSchemaDefinition,
   ): EffectValidationSchemaDefinition => ({
     ...definition,
-    functions: definition.functions.map(([fn, arg]): [string, unknown] => {
+    functions: (checksOf(definition).length > 0 &&
+    isUnconstrained(withoutChecks(definition))
+      ? [
+          ['object', {}] as [string, unknown],
+          ...definition.functions.filter(([fn]) => fn === 'requiredKeys'),
+        ]
+      : definition.functions
+    ).map(([fn, arg]): [string, unknown] => {
       if (fn === 'allOf') return [fn, membersOf(arg).map(extendable)];
       if (fn !== 'oneOf' && fn !== 'anyOf') return [fn, arg];
       return [
@@ -1675,9 +1852,23 @@ export const parseEffectValidationSchemaDefinition = (
     open: boolean;
     fields: ReadonlyMap<string, EffectValidationSchemaDefinition>;
     clashes: string[];
+    checks: string[];
   }[] => {
+    const condition = conditionOf(definition);
+    if (condition !== undefined) {
+      return [
+        { open: false, fields: new Map(), clashes: [], checks: [condition] },
+      ];
+    }
+    const own = checksOf(definition);
+    if (own.length > 0) {
+      return structVariants(withoutChecks(definition)).map((variant) => ({
+        ...variant,
+        checks: [...own, ...variant.checks],
+      }));
+    }
     if (isUnconstrained(definition)) {
-      return [{ open: false, fields: new Map(), clashes: [] }];
+      return [{ open: false, fields: new Map(), clashes: [], checks: [] }];
     }
     const functions = definition.functions.filter(
       ([fn]) =>
@@ -1704,7 +1895,7 @@ export const parseEffectValidationSchemaDefinition = (
     const open = openMember(definition, functions);
     if (open) {
       const fields = fn === 'looseObject' ? fieldsOf(arg) : [];
-      return [{ ...open, fields: new Map(fields), clashes: [] }];
+      return [{ ...open, fields: new Map(fields), clashes: [], checks: [] }];
     }
     const rendered = renderSchema({ ...definition, functions }, false);
     if (functions.length !== 1 || (fn !== 'object' && fn !== 'strictObject')) {
@@ -1718,6 +1909,7 @@ export const parseEffectValidationSchemaDefinition = (
         open: false,
         fields: new Map(fieldsOf(arg)),
         clashes: [],
+        checks: [],
       },
     ];
   };
@@ -1752,6 +1944,7 @@ export const parseEffectValidationSchemaDefinition = (
               ...source.clashes,
               ...overlappingKeys(target.fields, source.fields),
             ],
+            checks: [...target.checks, ...source.checks],
           })),
         ),
       );
@@ -1886,7 +2079,14 @@ export const parseEffectValidationSchemaDefinition = (
           // string index signature, so an open member adds only its fields and
           // the merge adds the index signature once. It also throws on the
           // transformation a default renders, so a member's default is dropped.
-          const members = args.map(extendable).map(
+          const conditions = args.map(conditionOf);
+          const structs = args.filter((_, i) => conditions[i] === undefined);
+          const checks = conditions.filter(isString);
+          // A member left alone renders as it does without the checks.
+          if (structs.length === 1) {
+            return `${renderSchema(structs[0], false)}.pipe(${requiredKeysFilter(checks)})`;
+          }
+          const members = structs.map(extendable).map(
             (member) =>
               openMember(
                 member,
@@ -1909,12 +2109,19 @@ export const parseEffectValidationSchemaDefinition = (
                 open: false,
               },
           );
-          return [
+          const parts = [
             ...members.flatMap(({ struct }) => (struct ? [struct] : [])),
             ...(members.some(({ open }) => open)
               ? ['S.Record({ key: S.String, value: S.Unknown })']
               : []),
-          ].reduce((acc, cur) => `S.extend(${acc}, ${cur})`);
+          ];
+          const extended =
+            parts.length > 0
+              ? parts.reduce((acc, cur) => `S.extend(${acc}, ${cur})`)
+              : 'S.Struct({})';
+          return checks.length > 0
+            ? `${extended}.pipe(${requiredKeysFilter(checks)})`
+            : extended;
         }
         // Assign each later member's fields to the first, distributed over
         // union members, into a struct or a union of structs. The result
@@ -1928,8 +2135,12 @@ export const parseEffectValidationSchemaDefinition = (
             `allOf members${label ? ` of ${label}` : ''} declare "${clashes.join('", "')}" with different definitions, so only the last one is checked`,
           );
         }
-        const variants = allOf.map(({ struct = 'S.Struct({})', open }) =>
-          open ? withRest(struct) : struct,
+        const variants = allOf.map(
+          ({ struct = 'S.Struct({})', open, checks }) => {
+            const variant = open ? withRest(struct) : struct;
+            if (checks.length === 0) return variant;
+            return `${variant}.${isEffectV4 ? 'check' : 'pipe'}(${requiredKeysFilter(checks)})`;
+          },
         );
         const merged =
           variants.length === 1

@@ -19,7 +19,7 @@ import {
   parseEffectValidationSchemaDefinition,
 } from '.';
 import { createTestContextSpec } from '../../core/src/test-utils';
-import { logger } from './logger';
+import { logger, startRun } from './logger';
 import { evaluate, evaluateV3 } from './test-helpers';
 
 function makeContext(): ContextSpec {
@@ -1560,6 +1560,11 @@ describe('Effect 4 output', () => {
           { allOf: [object, { anyOf: eitherKey }] },
           { allOf: [{ anyOf: eitherKey }, object] },
           { ...object, anyOf: eitherKey },
+          { allOf: [object], anyOf: eitherKey },
+          { allOf: [object, {}], oneOf: [{ anyOf: eitherKey }] },
+          { ...object, oneOf: eitherKey, anyOf: eitherKey },
+          { allOf: [{ allOf: [object], oneOf: eitherKey }] },
+          { allOf: [{ ...object, oneOf: eitherKey, anyOf: eitherKey }] },
           { allOf: [{ allOf: [object] }, { allOf: [{ oneOf: eitherKey }] }] },
           { allOf: [object, { anyOf: [eitherKey[0], { anyOf: eitherKey }] }] },
           {
@@ -1623,6 +1628,145 @@ describe('Effect 4 output', () => {
         );
       });
 
+      const when = (k: string, key: string): OpenApiNonBooleanSchemaObject => ({
+        type: 'object',
+        properties: { k: { type: 'string', enum: [k] } },
+        required: ['k', key],
+      });
+      const abc: OpenApiNonBooleanSchemaObject = {
+        type: 'object',
+        properties: { ...object.properties, c: { type: 'string' } },
+      };
+
+      describe.each([3, 4] as const)(
+        'Effect %s coupled branches',
+        (version) => {
+          it.each<[OpenApiSchemaObject, object[], object[]]>([
+            [
+              {
+                allOf: [
+                  object,
+                  { anyOf: [when('one', 'a'), when('two', 'b')] },
+                ],
+              },
+              [
+                { k: 'one', a: 'x' },
+                { k: 'two', b: 1 },
+              ],
+              [
+                { k: 'two', a: 'x' },
+                { k: 'one', b: 1 },
+              ],
+            ],
+            [
+              {
+                ...abc,
+                anyOf: [
+                  { anyOf: [when('one', 'a'), when('two', 'b')] },
+                  when('three', 'c'),
+                ],
+              },
+              [
+                { k: 'one', a: 'x' },
+                { k: 'two', b: 1 },
+                { k: 'three', c: 'y' },
+              ],
+              [
+                { k: 'two', a: 'x' },
+                { k: 'one', c: 'y' },
+                { k: 'three', a: 'x' },
+              ],
+            ],
+            [
+              {
+                allOf: [
+                  abc,
+                  {
+                    anyOf: [
+                      { ...when('one', 'c'), anyOf: eitherKey },
+                      when('two', 'b'),
+                    ],
+                  },
+                ],
+              },
+              [
+                { k: 'one', c: 'y', a: 'x' },
+                { k: 'two', b: 1 },
+              ],
+              [
+                { k: 'one', c: 'y' },
+                { k: 'one', a: 'x' },
+                { k: 'two', c: 'y' },
+              ],
+            ],
+          ])(
+            'ties each required key to its branch in %j',
+            (schema, good, bad) => {
+              const warn = vi.spyOn(logger, 'warn');
+              const decode = decoderOf(version, schema);
+
+              for (const value of good) expect(decode(value)).toEqual(value);
+              for (const value of bad) expect(() => decode(value)).toThrow();
+              expect(warn).not.toHaveBeenCalled();
+              warn.mockRestore();
+            },
+          );
+
+          const defaulted = { type: 'string', default: 'x' } as const;
+          const withA = (
+            a: OpenApiNonBooleanSchemaObject,
+          ): OpenApiNonBooleanSchemaObject => ({
+            type: 'object',
+            properties: { a, b: { type: 'number' } },
+          });
+
+          it.each<OpenApiSchemaObject>([
+            { ...withA(defaulted), anyOf: eitherKey },
+            { allOf: [withA(defaulted), { anyOf: eitherKey }] },
+            { allOf: [withA(defaulted)], anyOf: eitherKey },
+            { ...withA({ $ref: '#/components/schemas/D' }), anyOf: eitherKey },
+          ])(
+            'warns instead of checking a key with a default in %j',
+            (schema) => {
+              const warn = vi.spyOn(logger, 'warn');
+              const context = createTestContextSpec({
+                spec: { components: { schemas: { D: defaulted } } },
+                output: {
+                  override: {
+                    effect: { version, generateReusableSchemas: true },
+                  },
+                },
+              });
+              startRun(context.spec);
+              const { effect, consts } = parseEffectValidationSchemaDefinition(
+                generateEffectValidationSchemaDefinition(
+                  schema,
+                  context,
+                  'test',
+                  false,
+                  { required: true },
+                ),
+                context,
+                false,
+                undefined,
+                false,
+                version === 4,
+              );
+
+              expect(`${consts}${effect}`).not.toContain('in value');
+              expect(warn.mock.calls).toEqual([
+                [
+                  expect.stringContaining(
+                    'The allOf of test does not check required "a", required "b" of its members',
+                  ),
+                ],
+              ]);
+              warn.mockRestore();
+            },
+          );
+        },
+      );
+
       it('does not warn when the keys are checked', () => {
         const warn = vi.spyOn(logger, 'warn');
         genV4({ allOf: [object, { anyOf: eitherKey }] });
@@ -1644,7 +1788,7 @@ describe('Effect 4 output', () => {
         expect(warn.mock.calls).toEqual([
           [
             expect.stringContaining(
-              'The allOf of test does not check required "x", required "c" of its members',
+              'The allOf of test does not check required "x" of its members',
             ),
           ],
         ]);
