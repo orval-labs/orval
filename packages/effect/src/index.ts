@@ -183,7 +183,8 @@ const resolveEffectType = (schema: OpenApiSchemaObject): ResolvedEffectType => {
 interface Condition {
   // Whether it reads keys of `value`, which only an object has.
   keys: boolean;
-  code: string;
+  // `arrays` is set where `value` can be an array, which has no keys to require.
+  code: (arrays: boolean) => string;
   declarations: string[];
   // Whether it is an OR of functions that each read `value` on their own.
   or?: boolean;
@@ -201,6 +202,9 @@ interface Check {
 export interface EffectValidationSchemaDefinition {
   functions: [string, unknown][];
   consts: string[];
+  // A `oneOf` or `anyOf` that only requires or asserts, rendered beside an
+  // `allOf`.
+  sideUnion?: boolean;
 }
 
 const minAndMaxTypes = new Set(['number', 'string', 'array']);
@@ -1082,9 +1086,10 @@ export const generateEffectValidationSchemaDefinition = (
         exceptKeys(requiredKeys, directionalKeysOf(member)),
       );
     let baseSchemas = schemas.map(generateMember);
-    const sideSchemas = sideUnions.map((side, index) =>
-      generateMember(side, schemas.length + index),
-    );
+    const sideSchemas = sideUnions.map((side, index) => ({
+      ...generateMember(side, schemas.length + index),
+      sideUnion: true,
+    }));
 
     if (mergedKeys) {
       if (separator !== 'allOf') {
@@ -2053,7 +2058,7 @@ export const parseEffectValidationSchemaDefinition = (
 
   const conditionFor = ({ keys, code, declaration }: Check): Condition => ({
     keys,
-    code: code(isEffectV4),
+    code: () => code(isEffectV4),
     declarations: declaration ? [declaration] : [],
   });
 
@@ -2069,7 +2074,7 @@ export const parseEffectValidationSchemaDefinition = (
     return [
       {
         keys: true,
-        code: keys.map(({ code }) => code).join(' && '),
+        code: (arrays) => keys.map(({ code }) => code(arrays)).join(' && '),
         declarations: [],
       },
       ...conditions.filter((condition) => !condition.keys),
@@ -2077,18 +2082,21 @@ export const parseEffectValidationSchemaDefinition = (
   };
 
   // A condition of keys holds for what is not an object, which a check says.
-  const bodyOf = ({ keys, code }: Condition): string =>
-    keys ? `typeof value !== 'object' || value === null || ${code}` : code;
+  const bodyOf = ({ keys, code }: Condition, arrays: boolean): string =>
+    keys
+      ? `typeof value !== 'object' || value === null || ${arrays ? 'Array.isArray(value) || ' : ''}${code(arrays)}`
+      : code(arrays);
 
   // An operand of an OR reads `value` in functions of its own, so that
   // TypeScript does not narrow it for one condition by another.
-  const operandOf = (conditions: Condition[]): string =>
+  const operandOf = (conditions: Condition[], arrays: boolean): string =>
     conditions
       .map((condition) => {
         if (!condition.or) {
-          return `((value: unknown) => ${bodyOf(condition)})(value)`;
+          return `((value: unknown) => ${bodyOf(condition, arrays)})(value)`;
         }
-        return conditions.length > 1 ? `(${condition.code})` : condition.code;
+        const code = condition.code(arrays);
+        return conditions.length > 1 ? `(${code})` : code;
       })
       .join(' && ');
 
@@ -2132,11 +2140,86 @@ export const parseEffectValidationSchemaDefinition = (
       : [definition];
   };
 
+  // Reads each definition once: the merges ask again at every level.
+  function perDefinition<T>(
+    read: (definition: EffectValidationSchemaDefinition) => T,
+  ): (definition: EffectValidationSchemaDefinition) => T {
+    const known = new WeakMap<EffectValidationSchemaDefinition, { found: T }>();
+    return (definition) => {
+      let entry = known.get(definition);
+      if (!entry) {
+        entry = { found: read(definition) };
+        known.set(definition, entry);
+      }
+      return entry.found;
+    };
+  }
+
+  // A side union, or an allOf that holds nothing else to merge.
+  const isSide = perDefinition((definition): boolean => {
+    if (definition.sideUnion) return true;
+    const [fn, arg] =
+      definition.functions.find(([fn]) => CONSTRUCTORS.has(fn)) ?? [];
+    if (fn !== 'allOf') return false;
+    const members = membersOf(arg);
+    return members.some(isSide) && mergedOf(members).length === 0;
+  });
+
+  // The members that a merge builds its result from.
+  const mergedOf = (members: EffectValidationSchemaDefinition[]) =>
+    members.filter(
+      (member) =>
+        !isSide(member) &&
+        !isUnconstrained(member) &&
+        conditionOf(member) === undefined,
+    );
+
+  const isStruct = perDefinition((definition): boolean => {
+    const [fn, arg] =
+      definition.functions.find(([fn]) => CONSTRUCTORS.has(fn)) ?? [];
+    if (fn === 'allOf') {
+      const merged = mergedOf(membersOf(arg));
+      return merged.length > 0 && merged.every(isStruct);
+    }
+    if (fn === 'oneOf' || fn === 'anyOf') {
+      return mergedOf(membersOf(arg))
+        .filter((member) => member.functions[0]?.[0] !== 'null')
+        .every(isStruct);
+    }
+    return (
+      fn === 'object' ||
+      fn === 'strictObject' ||
+      fn === 'looseObject' ||
+      fn === 'additionalProperties'
+    );
+  });
+
+  const takesArrays = ({
+    functions,
+  }: EffectValidationSchemaDefinition): boolean => {
+    const [fn, arg] = functions.find(([fn]) => CONSTRUCTORS.has(fn)) ?? [];
+    return fn === 'allOf' || fn === 'oneOf' || fn === 'anyOf'
+      ? membersOf(arg).some(takesArrays)
+      : fn === 'array' || fn === 'tuple';
+  };
+
+  // A side union that checks is a filter on the result. Any other one renders
+  // as an empty struct, which only structs merge with.
+  const renderedMembers = (members: EffectValidationSchemaDefinition[]) => {
+    if (!members.some(isSide)) return members;
+    const besideStructs = mergedOf(members).every(isStruct);
+    return members.filter(
+      (member) =>
+        !isSide(member) || besideStructs || conditionOf(member) !== undefined,
+    );
+  };
+
   // The conditions of a definition that only checks. It adds no struct, so a
   // merge applies them to its result.
-  const conditionOf = (
+  const conditionOf = perDefinition((definition) => readConditions(definition));
+  function readConditions(
     definition: EffectValidationSchemaDefinition,
-  ): Condition[] | undefined => {
+  ): Condition[] | undefined {
     const checks = checksOf(definition);
     const rest = withoutChecks(definition);
     if (isUnconstrained(rest)) {
@@ -2147,13 +2230,17 @@ export const parseEffectValidationSchemaDefinition = (
     );
     if (others.length > 0) return undefined;
     if (fn !== 'allOf' && fn !== 'oneOf' && fn !== 'anyOf') return undefined;
-    const conditions = membersOf(arg)
-      .filter((member) => fn !== 'allOf' || !isUnconstrained(member))
-      .map(conditionOf);
+    const members =
+      fn === 'allOf'
+        ? renderedMembers(membersOf(arg)).filter(
+            (member) => !isUnconstrained(member),
+          )
+        : membersOf(arg);
+    const joined = members.map(conditionOf);
     // A union without members has no condition to join.
-    if (conditions.length === 0) return;
-    if (!conditions.every((condition) => condition !== undefined)) return;
-    const all = conditions.flat();
+    if (joined.length === 0) return;
+    if (!joined.every((condition) => condition !== undefined)) return;
+    const all = joined.flat();
     const keys = all.every((condition) => condition.keys);
     if (!keys && fn === 'allOf') return conjunctionOf([...checks, ...all]);
     return conjunctionOf([
@@ -2161,27 +2248,28 @@ export const parseEffectValidationSchemaDefinition = (
       {
         keys,
         // Each member of keys alone has one condition.
-        code: keys
-          ? `(${all.map(({ code }) => code).join(fn === 'allOf' ? ' && ' : ' || ')})`
-          : conditions.map(operandOf).join(' || '),
+        code: (arrays) =>
+          keys
+            ? `(${all.map(({ code }) => code(arrays)).join(fn === 'allOf' ? ' && ' : ' || ')})`
+            : joined.map((item) => operandOf(item, arrays)).join(' || '),
         declarations: all.flatMap(({ declarations }) => declarations),
         or: !keys,
       },
     ]);
-  };
+  }
 
   const declared = new Set<string>();
   // One filter for the keys, and one for each assertion.
-  const checkFilter = (conditions: Condition[]): string => {
+  const checkFilter = (conditions: Condition[], arrays = false): string => {
     for (const declaration of conditions.flatMap((item) => item.declarations)) {
       if (!declared.has(declaration)) appendConstsChunk(declaration);
       declared.add(declaration);
     }
     const keys = unique(
-      conditions.filter((item) => item.keys).map(({ code }) => code),
+      conditions.filter((item) => item.keys).map(({ code }) => code(arrays)),
     ).join(' && ');
     const assertions = unique(
-      conditions.filter((item) => !item.keys).map(({ code }) => code),
+      conditions.filter((item) => !item.keys).map(({ code }) => code(arrays)),
     );
     const filter = (predicate: string, expected: string) =>
       isEffectV4
@@ -2192,7 +2280,7 @@ export const parseEffectValidationSchemaDefinition = (
         ? [
             filter(
               // A required list says nothing about a value that is not an object.
-              `(value${assertions.length > 0 ? ': unknown' : ''}) => ${bodyOf({ keys: true, code: keys, declarations: [] })}`,
+              `(value${assertions.length > 0 ? ': unknown' : ''}) => ${bodyOf({ keys: true, code: () => keys, declarations: [] }, arrays)}`,
               'the required keys',
             ),
           ]
@@ -2208,19 +2296,24 @@ export const parseEffectValidationSchemaDefinition = (
   };
 
   // Effect 3 cannot extend a refinement, so the members of a nested allOf that
-  // checks an assertion merge with their siblings.
+  // checks an assertion, or is not a struct, merge with their siblings.
   const flattened = (
     definition: EffectValidationSchemaDefinition,
   ): EffectValidationSchemaDefinition[] => {
     const [[fn, arg] = [], ...others] = definition.functions;
+    // A constructor after the first one is not rendered.
     return fn === 'allOf' &&
-      hasAssertions(definition) &&
+      (hasAssertions(definition) ||
+        (checksWithin(definition) && !isStruct(definition))) &&
       others.every(
         ([name]) =>
-          name === 'check' || name === 'describe' || name === 'default',
+          name === 'check' ||
+          name === 'describe' ||
+          name === 'default' ||
+          CONSTRUCTORS.has(name),
       )
       ? [
-          ...membersOf(arg).flatMap(flattened),
+          ...renderedMembers(membersOf(arg)).flatMap(flattened),
           {
             functions: others.filter(([name]) => name === 'check'),
             consts: definition.consts,
@@ -2228,6 +2321,16 @@ export const parseEffectValidationSchemaDefinition = (
         ]
       : [definition];
   };
+
+  const checksWithin = ({
+    functions,
+  }: EffectValidationSchemaDefinition): boolean =>
+    functions.some(
+      ([fn, arg]) =>
+        fn === 'check' ||
+        ((fn === 'allOf' || fn === 'oneOf' || fn === 'anyOf') &&
+          membersOf(arg).some(checksWithin)),
+    );
 
   // The keys of the structs a member merges as.
   const keysOf = ({ functions }: EffectValidationSchemaDefinition): string[] =>
@@ -2323,7 +2426,9 @@ export const parseEffectValidationSchemaDefinition = (
         ]
       : definition.functions
     ).map(([fn, arg]): [string, unknown] => {
-      if (fn === 'allOf') return [fn, membersOf(arg).map(extendable)];
+      if (fn === 'allOf') {
+        return [fn, renderedMembers(membersOf(arg)).map(extendable)];
+      }
       if (fn !== 'oneOf' && fn !== 'anyOf') return [fn, arg];
       return [
         fn,
@@ -2424,7 +2529,7 @@ export const parseEffectValidationSchemaDefinition = (
       : `S.extend(${struct}, S.Record({ key: S.String, value: S.Unknown }))`;
 
   const allOfVariants = (members: EffectValidationSchemaDefinition[]) =>
-    members
+    renderedMembers(members)
       .map((member) => structVariants(member))
       .reduce((targets, sources) =>
         targets.flatMap((target) =>
@@ -2561,7 +2666,9 @@ export const parseEffectValidationSchemaDefinition = (
       case 'allOf': {
         // A member that constrains nothing adds nothing to the merge. One that
         // is alone still renders, as it may hold a default.
-        const members = arg as EffectValidationSchemaDefinition[];
+        const members = renderedMembers(
+          arg as EffectValidationSchemaDefinition[],
+        );
         const args =
           members.length === 1
             ? members
@@ -2588,7 +2695,15 @@ export const parseEffectValidationSchemaDefinition = (
             structs.length > 0
               ? renderConstructor('allOf', structs)
               : 'S.Unknown';
-          return `${merged}.${isEffectV4 ? 'check' : 'pipe'}(${checkFilter(checks)})`;
+          return `${merged}.${isEffectV4 ? 'check' : 'pipe'}(${checkFilter(checks, structs.some(takesArrays))})`;
+        }
+        // A member that is not a struct takes the key checks as it is.
+        if (
+          structs.length === 1 &&
+          checks.length > 0 &&
+          !isStruct(structs[0])
+        ) {
+          return `${renderSchema(structs[0], false)}.${isEffectV4 ? 'check' : 'pipe'}(${checkFilter(checks, takesArrays(structs[0]))})`;
         }
         if (!isEffectV4 && !isSchemasOutput(context)) {
           // S.extend takes pairs; chain via reduce. Effect 3 throws on a second

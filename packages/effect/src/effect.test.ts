@@ -2981,6 +2981,150 @@ describe('composition and required keywords that hold no list', () => {
   });
 });
 
+describe('a union beside an allOf that only requires or asserts', () => {
+  const string = { type: 'string' };
+  const long = { type: 'string', minLength: 1 };
+  const named = { properties: { a: string } };
+  const nested = (
+    member: object,
+    union: object,
+    sibling: object = string,
+  ): object => ({ allOf: [{ allOf: [member], ...union }, sibling] });
+  const not = { oneOf: [{ not: { enum: ['a'] } }] };
+  const requiresKey = { oneOf: [{ required: ['k'] }] };
+  // The text of the guard that the key checks of a merge start with.
+  const guardText = "typeof value !== 'object' || value === null || ";
+
+  const decoderOf = (isEffectV4: boolean, schema: object) => {
+    const { effect, consts } = gen(schema as OpenApiSchemaObject, {
+      isEffectV4,
+    });
+    const code = `${consts}\nconst decoded = ${effect}`;
+    return isEffectV4
+      ? S4.decodeUnknownSync(evaluate(code, 'decoded'))
+      : S3.decodeUnknownSync(evaluateV3(code, 'decoded'));
+  };
+
+  // Effect 4 merges no members that are not structs.
+  it.each<[object, unknown, unknown]>([
+    [nested({ enum: ['x', 'y'] }, requiresKey, long), 'x', 'q'],
+    [nested({ enum: ['x'] }, requiresKey), 'x', 'q'],
+    [nested({ ...string, enum: ['x', 'y'] }, requiresKey, long), 'x', 'q'],
+    [nested(string, not), 'x', 1],
+    [nested(string, { anyOf: [{ description: 'd' }] }), 'x', 1],
+    [
+      nested(string, {
+        oneOf: [{ description: 'd' }, { required: ['a'] }],
+      }),
+      'x',
+      1,
+    ],
+    [nested(string, { anyOf: [{ required: ['a'] }] }), 'x', 1],
+    [
+      nested(
+        string,
+        { anyOf: [{ not: { enum: ['a'] } }, { not: { enum: ['b'] } }] },
+        long,
+      ),
+      'x',
+      1,
+    ],
+    [nested({ type: 'number' }, not, { type: 'number' }), 1, 'x'],
+    [
+      nested(string, {
+        type: 'object',
+        oneOf: [{ required: ['k'], minLength: 2 }],
+      }),
+      'xy',
+      1,
+    ],
+    [
+      nested(
+        string,
+        { enum: ['x'], oneOf: [{ const: 'x' }, { const: 'y' }] },
+        long,
+      ),
+      'x',
+      1,
+    ],
+  ])('merges %j in Effect 3', (schema, valid, invalid) => {
+    const decode = decoderOf(false, schema);
+    expect(decode(valid)).toEqual(valid);
+    expect(() => decode(invalid)).toThrow();
+  });
+
+  describe.each([3, 4] as const)('in Effect %s', (version) => {
+    it.each<[object, unknown[], unknown]>([
+      [
+        {
+          allOf: [{ type: ['object', 'string'], ...named }],
+          anyOf: [{ required: ['a'] }],
+        },
+        [{ a: 'x' }, 'x'],
+        {},
+      ],
+      [
+        {
+          allOf: [{ type: ['object', 'array'], ...named, items: string }],
+          anyOf: [{ required: ['a'] }],
+        },
+        [{ a: 'x' }, ['x']],
+        {},
+      ],
+      [
+        {
+          allOf: [{ type: ['object', 'array'], ...named, items: string }],
+          anyOf: [{ required: ['a'] }, { const: 'x' }],
+        },
+        [{ a: 'x' }, ['x'], []],
+        {},
+      ],
+      [
+        { allOf: [{ minLength: 3 }], anyOf: [{ description: 'd' }] },
+        ['abc'],
+        'ab',
+      ],
+      [
+        {
+          allOf: [{ minLength: 3 }],
+          anyOf: [{}, { required: ['a'] }],
+        },
+        ['abc'],
+        'ab',
+      ],
+      [{ allOf: [{ const: 'x' }], oneOf: [{ title: 't' }] }, ['x'], 'y'],
+      [{ allOf: [{ minimum: 3 }], anyOf: [{ minimum: 1 }, {}] }, [4], 1],
+      [{ allOf: [{ minLength: 3 }], anyOf: [{ minLength: 1 }] }, ['abc'], 'ab'],
+      [
+        {
+          allOf: [{ minLength: 3 }, { description: 'q' }],
+          anyOf: [{ description: 'd' }],
+        },
+        ['abc'],
+        'ab',
+      ],
+      [
+        {
+          allOf: [
+            {
+              type: ['object', 'array'],
+              properties: { [guardText]: string },
+              items: string,
+            },
+          ],
+          anyOf: [{ required: [guardText] }],
+        },
+        [{ [guardText]: 'x' }, ['x']],
+        {},
+      ],
+    ])('checks %j', (schema, valid, invalid) => {
+      const decode = decoderOf(version === 4, schema);
+      for (const value of valid) expect(decode(value)).toEqual(value);
+      expect(() => decode(invalid)).toThrow();
+    });
+  });
+});
+
 describe('references nested in compositions', () => {
   const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
   const object = (key: string) => ({
