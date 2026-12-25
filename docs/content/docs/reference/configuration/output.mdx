@@ -1224,7 +1224,7 @@ With `client: true` along with `schemas: true`, you can import the client's func
 import { listPets, type Pet } from '../petstore.openapi.yaml';
 ```
 
-- The supported clients are `fetch`, `axios`, `axios-functions`, `swr`, `react-query`, `vue-query`, `svelte-query`, `solid-query`, `solid-start`, `pinia-colada`, `zod`, `valibot` and `effect`.
+- All clients except `angular`, `angular-query` and `hono` are supported.
 - The generated imports, such as a mutator's, are relative to the spec's location. Paths in the config, such as `override.mutator.path`, are resolved as usual.
 - With `mock`, only the mocks are generated as files, next to `target`. With `contentMapper.mock`, they aren't.
 

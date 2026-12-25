@@ -101,7 +101,7 @@ import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 
 ### 客户端（`client`）
 
-再设置 `client: true` 后，客户端的函数也可以从 OpenAPI spec 导入，并且不会生成客户端文件。支持的客户端请参阅[参考文档](/docs/reference/configuration/output#contentmapper)。mock 会作为文件生成在 `target` 旁边。如果也要导入 mock，请使用 [`mock`](#mockmock)。
+再设置 `client: true` 后，客户端的函数也可以从 OpenAPI spec 导入，并且不会生成客户端文件。支持除 `angular`、`angular-query` 和 `hono` 以外的所有客户端。mock 会作为文件生成在 `target` 旁边。如果也要导入 mock，请使用 [`mock`](#mockmock)。
 
 ```diff title="orval.config.ts"
  import { defineConfig } from 'orval';
