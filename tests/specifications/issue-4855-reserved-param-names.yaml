@@ -54,6 +54,28 @@ paths:
           multipart/form-data:
             schema: { $ref: '#/components/schemas/Body' }
       responses: { '200': { $ref: '#/components/responses/Text' } }
+  /form/{formData}:
+    post:
+      operationId: postForm
+      parameters:
+        - { name: formData, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/Body' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /renamed/{options}:
+    post:
+      operationId: postRenamed
+      parameters:
+        - { name: options, in: path, required: true, schema: { type: string } }
+      requestBody:
+        x-codegen-request-body-name: _options
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Data' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
 components:
   responses:
     Text:
@@ -76,3 +98,4 @@ components:
       properties:
         body: { type: string }
         data: { type: string }
+        my body: { type: string }

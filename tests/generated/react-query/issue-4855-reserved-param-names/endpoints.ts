@@ -892,6 +892,9 @@ export const postBody = async (
   if (_body.data !== undefined) {
     formData.append(`data`, _body.data);
   }
+  if (_body['my body'] !== undefined) {
+    formData.append(`my body`, _body['my body']);
+  }
 
   const res = await fetch(getPostBodyUrl(), {
     ...options,
@@ -970,4 +973,217 @@ export const usePostBody = <TError = unknown, TContext = unknown>(
   TContext
 > => {
   return useMutation(getPostBodyMutationOptions(options), queryClient);
+};
+
+export type postFormResponse200 = {
+  data: TextResponse;
+  status: 200;
+};
+
+export type postFormResponseSuccess = postFormResponse200 & {
+  headers: Headers;
+};
+export type postFormResponse = postFormResponseSuccess;
+
+export const getPostFormUrl = (_formData: string) => {
+  return `/form/${_formData}`;
+};
+
+export const postForm = async (
+  _formData: string,
+  _body: Body,
+  options?: RequestInit,
+): Promise<postFormResponse> => {
+  const formData = new FormData();
+  formData.append(`body`, _body.body);
+  if (_body.data !== undefined) {
+    formData.append(`data`, _body.data);
+  }
+  if (_body['my body'] !== undefined) {
+    formData.append(`my body`, _body['my body']);
+  }
+
+  const res = await fetch(getPostFormUrl(_formData), {
+    ...options,
+    method: 'POST',
+    body: formData,
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postFormResponse['data'] = body ? JSON.parse(body) : {};
+  return { data, status: res.status, headers: res.headers } as postFormResponse;
+};
+
+export const getPostFormMutationKey = () => ['postForm'] as const;
+
+export const getPostFormMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postForm>>,
+    TError,
+    PostFormMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof postForm>>,
+  TError,
+  PostFormMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPostFormMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof postForm>>,
+    PostFormMutationVariables
+  > = (props) => {
+    const { _formData, data } = props ?? {};
+
+    return postForm(_formData, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PostFormMutationResult = NonNullable<
+  Awaited<ReturnType<typeof postForm>>
+>;
+export type PostFormMutationBody = Body;
+export type PostFormMutationError = unknown;
+export type PostFormMutationVariables = { _formData: string; data: Body };
+
+export const usePostForm = <TError = unknown, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof postForm>>,
+      TError,
+      PostFormMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof postForm>>,
+  TError,
+  PostFormMutationVariables,
+  TContext
+> => {
+  return useMutation(getPostFormMutationOptions(options), queryClient);
+};
+
+export type postRenamedResponse200 = {
+  data: TextResponse;
+  status: 200;
+};
+
+export type postRenamedResponseSuccess = postRenamedResponse200 & {
+  headers: Headers;
+};
+export type postRenamedResponse = postRenamedResponseSuccess;
+
+export const getPostRenamedUrl = (_options: string) => {
+  return `/renamed/${_options}`;
+};
+
+export const postRenamed = async (
+  _options: string,
+  __options?: Data,
+  options?: RequestInit,
+): Promise<postRenamedResponse> => {
+  const res = await fetch(getPostRenamedUrl(_options), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
+    body: JSON.stringify(__options),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postRenamedResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as postRenamedResponse;
+};
+
+export const getPostRenamedMutationKey = () => ['postRenamed'] as const;
+
+export const getPostRenamedMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postRenamed>>,
+    TError,
+    PostRenamedMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof postRenamed>>,
+  TError,
+  PostRenamedMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPostRenamedMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof postRenamed>>,
+    PostRenamedMutationVariables
+  > = (props) => {
+    const { _options, data } = props ?? {};
+
+    return postRenamed(_options, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PostRenamedMutationResult = NonNullable<
+  Awaited<ReturnType<typeof postRenamed>>
+>;
+export type PostRenamedMutationBody = Data | undefined;
+export type PostRenamedMutationError = unknown;
+export type PostRenamedMutationVariables = { _options: string; data?: Data };
+
+export const usePostRenamed = <TError = unknown, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof postRenamed>>,
+      TError,
+      PostRenamedMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof postRenamed>>,
+  TError,
+  PostRenamedMutationVariables,
+  TContext
+> => {
+  return useMutation(getPostRenamedMutationOptions(options), queryClient);
 };

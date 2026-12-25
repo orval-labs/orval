@@ -8,4 +8,5 @@
 export interface Body {
   body: string;
   data?: string;
+  'my body'?: string;
 }

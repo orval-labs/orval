@@ -44,6 +44,7 @@ import {
   isVerb,
   operationJsDoc,
   logger,
+  mapCodeOutsideStrings,
   mergeDeep,
   sanitize,
 } from '../utils';
@@ -106,9 +107,11 @@ export interface GenerateVerbOptionsParams {
 
 /** Renames an identifier in generated code, leaving properties and strings. */
 export const renameFormIdentifier = (form: string, from: string, to: string) =>
-  form.replace(
-    new RegExp(`(?<![.\\w$'"\`])${escapeRegExp(from)}(?![\\w$])`, 'g'),
-    to,
+  mapCodeOutsideStrings(form, (code) =>
+    code.replace(
+      new RegExp(`(?<![.\\w$])${escapeRegExp(from)}(?![\\w$])`, 'g'),
+      () => to,
+    ),
   );
 
 /**
@@ -134,13 +137,17 @@ export const renameBody = (
 
 // A body parameter named like the generated function shadows it inside hooks
 // that reference `typeof <operationName>`. One named like an argument the
-// clients declare themselves is a duplicate identifier (#4855).
+// clients declare themselves, or like a path parameter, is a duplicate
+// identifier (#4855).
 const resolveBodyNameShadowing = (
   body: GetterBody,
   operationName: string,
   params: GetterParams,
 ): GetterBody => {
-  if (RESERVED_PARAM_NAMES.has(body.implementation)) {
+  if (
+    RESERVED_PARAM_NAMES.has(body.implementation) ||
+    params.some(({ name }) => name === body.implementation)
+  ) {
     const takenNames = new Set([
       operationName,
       ...params.map(({ name }) => name),

@@ -13,5 +13,7 @@ export * from './getOptionsPathParameters';
 export * from './getParamsParams';
 export * from './getParamsPathParameters';
 export * from './options';
+export * from './postFormPathParameters';
 export * from './postOptionsPathParameters';
+export * from './postRenamedPathParameters';
 export * from './textResponse';

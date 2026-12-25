@@ -33,6 +33,10 @@ describe('getRoute getter', () => {
     ['/api/test/{scope.id}', '/api/test/${scopeId}'],
     // Names of arguments the clients declare themselves (#4855).
     ['/api/{options}/{params}', '/api/${_options}/${_params}'],
+    [
+      '/api/{formData}/{formUrlEncoded}',
+      '/api/${_formData}/${_formUrlEncoded}',
+    ],
     // A malformed empty `{}` stays literal instead of emitting `${}`.
     ['/api/test/{}/x', '/api/test/{}/x'],
     [

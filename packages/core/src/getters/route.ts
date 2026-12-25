@@ -142,6 +142,12 @@ export const RESERVED_PARAM_NAMES: ReadonlySet<string> = new Set([
   'params',
 ]);
 
+/** Locals the shared form code declares in the function of any client. */
+const FORM_LOCAL_NAMES: ReadonlySet<string> = new Set([
+  'formData',
+  'formUrlEncoded',
+]);
+
 /**
  * Derives the generated JS identifier for an OpenAPI path-parameter name
  * (`scope.id` → `scopeId`, `_id` → `id`, `class` → `_class`, `options` →
@@ -151,7 +157,10 @@ export const RESERVED_PARAM_NAMES: ReadonlySet<string> = new Set([
  */
 export const camelPathParamName = (name: string): string => {
   const identifier = sanitize(camel(name), { es5keyword: true });
-  return RESERVED_PARAM_NAMES.has(identifier) ? `_${identifier}` : identifier;
+  return RESERVED_PARAM_NAMES.has(identifier) ||
+    FORM_LOCAL_NAMES.has(identifier)
+    ? `_${identifier}`
+    : identifier;
 };
 
 /**

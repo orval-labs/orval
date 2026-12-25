@@ -136,6 +136,9 @@ export const getParametersNamedLikeBindingsOfTheGeneratedFunctions = (
     if (body.data !== undefined) {
       formData.append(`data`, body.data);
     }
+    if (body['my body'] !== undefined) {
+      formData.append(`my body`, body['my body']);
+    }
 
     return axiosInstance.post(`/body`, formData, options);
   };
@@ -151,6 +154,53 @@ export const getParametersNamedLikeBindingsOfTheGeneratedFunctions = (
       });
   };
 
+  const postForm = (
+    _formData: string,
+    body: Body,
+    options?: AxiosRequestConfig,
+  ): Promise<AxiosResponse<TextResponse>> => {
+    const formData = new FormData();
+    formData.append(`body`, body.body);
+    if (body.data !== undefined) {
+      formData.append(`data`, body.data);
+    }
+    if (body['my body'] !== undefined) {
+      formData.append(`my body`, body['my body']);
+    }
+
+    return axiosInstance.post(`/form/${_formData}`, formData, options);
+  };
+  const getPostFormUrl = (_formData: string) => {
+    return axiosInstance
+      .create({
+        baseURL: '',
+        params: null,
+      })
+      .getUri({
+        url: `/form/${_formData}`,
+        baseURL: '',
+      });
+  };
+
+  const postRenamed = (
+    _options: string,
+    __options?: Data,
+    options?: AxiosRequestConfig,
+  ): Promise<AxiosResponse<TextResponse>> => {
+    return axiosInstance.post(`/renamed/${_options}`, __options, options);
+  };
+  const getPostRenamedUrl = (_options: string) => {
+    return axiosInstance
+      .create({
+        baseURL: '',
+        params: null,
+      })
+      .getUri({
+        url: `/renamed/${_options}`,
+        baseURL: '',
+      });
+  };
+
   return {
     getOptions,
     postOptions,
@@ -158,12 +208,16 @@ export const getParametersNamedLikeBindingsOfTheGeneratedFunctions = (
     getLocals,
     postData,
     postBody,
+    postForm,
+    postRenamed,
     getGetOptionsUrl,
     getPostOptionsUrl,
     getGetParamsUrl,
     getGetLocalsUrl,
     getPostDataUrl,
     getPostBodyUrl,
+    getPostFormUrl,
+    getPostRenamedUrl,
   };
 };
 export type GetOptionsResult = AxiosResponse<TextResponse>;
@@ -172,3 +226,5 @@ export type GetParamsResult = AxiosResponse<TextResponse>;
 export type GetLocalsResult = AxiosResponse<TextResponse>;
 export type PostDataResult = AxiosResponse<TextResponse>;
 export type PostBodyResult = AxiosResponse<TextResponse>;
+export type PostFormResult = AxiosResponse<TextResponse>;
+export type PostRenamedResult = AxiosResponse<TextResponse>;

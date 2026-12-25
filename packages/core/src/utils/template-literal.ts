@@ -132,6 +132,56 @@ export function stringifyTemplateLiteral(
 }
 
 /**
+ * Rewrites generated code outside its string literals. The expressions of a
+ * template literal are code as well; its static text is not.
+ */
+export function mapCodeOutsideStrings(
+  source: string,
+  mapper: (code: string) => string,
+): string {
+  let result = '';
+  let code = '';
+  let index = 0;
+
+  while (index < source.length) {
+    const quote = source[index];
+    if (quote !== "'" && quote !== '"' && quote !== '`') {
+      code += quote;
+      index++;
+      continue;
+    }
+
+    const start = index + 1;
+    let end = start;
+    while (end < source.length && source[end] !== quote) {
+      if (source[end] === '\\') {
+        end += 2;
+        continue;
+      }
+      const expressionEnd =
+        quote === '`' && source.startsWith('${', end)
+          ? findExpressionEnd(source, end)
+          : -1;
+      end = expressionEnd === -1 ? end + 1 : expressionEnd;
+    }
+
+    const text = source.slice(start, end);
+    result += mapper(code) + quote;
+    result +=
+      quote === '`'
+        ? mapTemplateExpressions(text, (expression) =>
+            mapCodeOutsideStrings(expression, mapper),
+          )
+        : text;
+    result += source.slice(end, end + 1);
+    code = '';
+    index = end + 1;
+  }
+
+  return result + mapper(code);
+}
+
+/**
  * Rewrites every `${...}` expression in template-literal source, leaving
  * static text (including escaped `\${...}` sequences) untouched.
  *

@@ -13,7 +13,9 @@ import type {
   GetParamsParams,
   GetParamsPathParameters,
   Options,
+  PostFormPathParameters,
   PostOptionsPathParameters,
+  PostRenamedPathParameters,
   TextResponse,
 } from './model';
 
@@ -285,6 +287,9 @@ export const postBody = async (
   if (_body.data !== undefined) {
     formData.append(`data`, _body.data);
   }
+  if (_body['my body'] !== undefined) {
+    formData.append(`my body`, _body['my body']);
+  }
 
   const res = await fetch(getPostBodyUrl(), {
     ...options,
@@ -296,4 +301,78 @@ export const postBody = async (
 
   const data: postBodyResponse['data'] = body ? JSON.parse(body) : {};
   return { data, status: res.status, headers: res.headers } as postBodyResponse;
+};
+
+export type postFormResponse200 = {
+  data: TextResponse;
+  status: 200;
+};
+
+export type postFormResponseSuccess = postFormResponse200 & {
+  headers: Headers;
+};
+export type postFormResponse = postFormResponseSuccess;
+
+export const getPostFormUrl = ({ _formData }: PostFormPathParameters) => {
+  return `/form/${_formData}`;
+};
+
+export const postForm = async (
+  { _formData }: PostFormPathParameters,
+  _body: Body,
+  options?: RequestInit,
+): Promise<postFormResponse> => {
+  const formData = new FormData();
+  formData.append(`body`, _body.body);
+  if (_body.data !== undefined) {
+    formData.append(`data`, _body.data);
+  }
+  if (_body['my body'] !== undefined) {
+    formData.append(`my body`, _body['my body']);
+  }
+
+  const res = await fetch(getPostFormUrl({ _formData }), {
+    ...options,
+    method: 'POST',
+    body: formData,
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postFormResponse['data'] = body ? JSON.parse(body) : {};
+  return { data, status: res.status, headers: res.headers } as postFormResponse;
+};
+
+export type postRenamedResponse200 = {
+  data: TextResponse;
+  status: 200;
+};
+
+export type postRenamedResponseSuccess = postRenamedResponse200 & {
+  headers: Headers;
+};
+export type postRenamedResponse = postRenamedResponseSuccess;
+
+export const getPostRenamedUrl = ({ _options }: PostRenamedPathParameters) => {
+  return `/renamed/${_options}`;
+};
+
+export const postRenamed = async (
+  { _options }: PostRenamedPathParameters,
+  __options?: Data,
+  options?: RequestInit,
+): Promise<postRenamedResponse> => {
+  const res = await fetch(getPostRenamedUrl({ _options }), {
+    ...options,
+    ...jsonRequestOptions('POST', __options, options?.headers),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postRenamedResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as postRenamedResponse;
 };
