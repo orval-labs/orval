@@ -1891,7 +1891,17 @@ export interface NormalizedMcpHandlerOptions {
 }
 
 export interface McpOptions {
+  /**
+   * Custom server function that `server.ts` calls instead of `serveStdio`.
+   * Cannot be combined with `generateServer: false`.
+   */
   server?: McpServerOptions;
+  /**
+   * Whether to generate `server.ts`, the file that starts the server. Set it
+   * to `false` to start the server from your own file, with the
+   * `createMcpServer` that `mcp-server.ts` exports. Default `true`.
+   */
+  generateServer?: boolean;
   handler?: McpHandlerOptions;
   /**
    * Cache hints the generated server attaches to list and read results on
@@ -1928,6 +1938,7 @@ export interface NormalizedMcpSkillsOptions {
 
 export interface NormalizedMcpOptions {
   server?: NormalizedMcpServerOptions;
+  generateServer: boolean;
   handler?: NormalizedMcpHandlerOptions;
   cacheHints?: McpSdkServerOptions['cacheHints'];
   skills?: NormalizedMcpSkillsOptions;

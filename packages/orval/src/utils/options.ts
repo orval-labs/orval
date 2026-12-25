@@ -2745,7 +2745,17 @@ function normalizeMcpOptions(
   mcp: McpOptions = {},
   workspace: string,
 ): NormalizedMcpOptions {
+  const generateServer = mcp.generateServer ?? true;
+
+  // Only `server.ts` calls the custom server, so it would be silently ignored.
+  if (!generateServer && mcp.server) {
+    throw new Error(
+      'override.mcp.server cannot be combined with override.mcp.generateServer: false, because the custom server is called from the generated server file.',
+    );
+  }
+
   return {
+    generateServer,
     ...(mcp.server && {
       server: normalizeMcpModuleOptions(mcp.server, workspace),
     }),

@@ -189,7 +189,7 @@ const createBaseOverride = (): NormalizedOverrideOutput =>
     aliasCombinedTypes: false,
     includeSchemaInArguments: false,
     includeZodSchemaInArguments: false,
-    mcp: {},
+    mcp: { generateServer: true },
   }) satisfies NormalizedOverrideOutput;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

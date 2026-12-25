@@ -79,17 +79,21 @@ const verbOptions = {
   }),
 };
 
+/** The files `generateServer` returns, keyed by file name. */
+const generateServerFiles = (serverContext: typeof context) =>
+  Object.fromEntries(
+    generateServer(verbOptions, serverContext.output, serverContext).map(
+      (file) => [path.basename(file.path), file.content],
+    ),
+  );
+
 describe('MCP SDK v2 output', () => {
   it('registers tools against @modelcontextprotocol/server', () => {
-    const [{ content }] = generateServer(verbOptions, context.output, context);
+    const content = generateServerFiles(context)['mcp-server.ts'];
 
     expect(content).toContain(
       "import { McpServer, type RegisteredTool } from '@modelcontextprotocol/server';",
     );
-    expect(content).toContain(
-      "import { serveStdio } from '@modelcontextprotocol/server/stdio';",
-    );
-    expect(content).toContain('serveStdio(() => createMcpServer().server);');
     expect(content).toContain('inputSchema: ListPetsInput,');
     expect(content).toContain('ctx.mcpReq.signal');
     expect(content).toContain('(ctx) => healthCheckHandler(');
@@ -242,18 +246,101 @@ describe('MCP SDK v2 output', () => {
   });
 });
 
+describe('server definition and start', () => {
+  const generate = (
+    mcp: {
+      server?: { path: string; name?: string; default: boolean };
+      generateServer?: boolean;
+    } = {},
+    output: { target?: string; fileExtension?: string } = {},
+  ) =>
+    generateServerFiles(
+      createTestContextSpec({
+        spec,
+        output: {
+          target: '/project/src/handlers.ts',
+          ...output,
+          override: { mcp },
+        },
+      }),
+    );
+  const server = {
+    path: '/project/custom-server.ts',
+    name: 'customServer',
+    default: false,
+  };
+
+  it('starts the imported definition from server.ts', () => {
+    const files = generate();
+
+    expect(Object.keys(files)).toEqual(['mcp-server.ts', 'server.ts']);
+    expect(files['server.ts'].trim()).toBe(
+      `import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { createMcpServer } from './mcp-server';
+
+serveStdio(() => createMcpServer().server);`,
+    );
+    expect(files['mcp-server.ts']).not.toContain('serveStdio');
+  });
+
+  it('hands the definition to the custom server', () => {
+    expect(generate({ server })['server.ts'].trim()).toBe(
+      `import { customServer } from '../custom-server';
+import { createMcpServer } from './mcp-server';
+
+customServer(createMcpServer);`,
+    );
+  });
+
+  it('omits only server.ts with generateServer: false', () => {
+    const { 'server.ts': _, ...rest } = generate();
+
+    expect(generate({ generateServer: false })).toEqual(rest);
+  });
+
+  it('writes the same definition for every way to start it', () => {
+    expect(generate({ server })['mcp-server.ts']).toBe(
+      generate()['mcp-server.ts'],
+    );
+  });
+
+  it('keeps the custom part of the file extension in the imports', () => {
+    const files = generate(
+      {},
+      { target: '/project/src/handlers.gen.ts', fileExtension: '.gen.ts' },
+    );
+
+    expect(Object.keys(files)).toEqual(['mcp-server.gen.ts', 'server.gen.ts']);
+    expect(files['server.gen.ts']).toContain("from './mcp-server.gen';");
+    expect(files['mcp-server.gen.ts']).toContain("from './handlers.gen';");
+    expect(files['mcp-server.gen.ts']).toContain(
+      "from './tool-schemas.zod.gen';",
+    );
+  });
+
+  it('fails when the target is the file of the definition', () => {
+    expect(() =>
+      generate({}, { target: '/project/src/mcp-server.ts' }),
+    ).toThrow('target: /project/src/mcp-server.ts is where');
+  });
+
+  it.each(['/project/src/mcp-server.ts', '/project/src/mcp-server'])(
+    'fails when the custom server is the file of the definition: %s',
+    (file) => {
+      expect(() => generate({ server: { ...server, path: file } })).toThrow(
+        'override.mcp.server: /project/src/mcp-server.ts is where',
+      );
+    },
+  );
+});
+
 describe('McpServer instructions', () => {
   const generate = (info?: OpenApiInfoObject) => {
     const instructionsContext = createTestContextSpec({
       spec: { ...spec, ...(info && { info }) },
       output: { target: '/project/src/handlers.ts' },
     });
-    const [{ content }] = generateServer(
-      verbOptions,
-      instructionsContext.output,
-      instructionsContext,
-    );
-    return content;
+    return generateServerFiles(instructionsContext)['mcp-server.ts'];
   };
 
   it('emits the spec description as the server instructions', () => {
@@ -264,15 +351,15 @@ describe('McpServer instructions', () => {
     });
 
     expect(content).toContain(
-      "new McpServer(\n    {\n      name: 'petsServer',\n      version: '2.0.0',\n    },\n    {\n      instructions: 'Pets API.\\nSee https://example.com/docs (\\'v2\\')',\n    },\n  );",
+      "new McpServer(\n    {\n      name: 'petsServer',\n      version: '2.0.0',\n    },\n    {\n      instructions: 'Pets API.\\nSee https://example.com/docs (\\'v2\\')',\n      ...serverOptions,\n    },\n  );",
     );
   });
 
-  it('omits the server options without a spec description', () => {
+  it('omits the instructions without a spec description', () => {
     const content = generate();
 
     expect(content).toContain(
-      "new McpServer({\n    name: 'testServer',\n    version: '1.0.0',\n  });",
+      "new McpServer(\n    {\n      name: 'testServer',\n      version: '1.0.0',\n    },\n    {\n      ...serverOptions,\n    },\n  );",
     );
     expect(content).not.toContain('instructions');
   });
@@ -287,12 +374,7 @@ describe('McpServer cacheHints', () => {
         override: { mcp: { cacheHints } },
       },
     });
-    const [{ content }] = generateServer(
-      verbOptions,
-      cacheHintsContext.output,
-      cacheHintsContext,
-    );
-    return content;
+    return generateServerFiles(cacheHintsContext)['mcp-server.ts'];
   };
 
   it('passes the hints through next to the instructions', () => {
@@ -305,7 +387,7 @@ describe('McpServer cacheHints', () => {
     );
 
     expect(content).toContain(
-      "    {\n      instructions: 'Pets API.',\n      cacheHints: { 'tools/list': { ttlMs: 3600000, cacheScope: 'public' }, 'server/discover': { ttlMs: 60000 } },\n    },\n  );",
+      "    {\n      instructions: 'Pets API.',\n      cacheHints: { 'tools/list': { ttlMs: 3600000, cacheScope: 'public' }, 'server/discover': { ttlMs: 60000 } },\n      ...serverOptions,\n    },\n  );",
     );
   });
 
@@ -313,7 +395,7 @@ describe('McpServer cacheHints', () => {
     const content = generate({ 'tools/list': { cacheScope: 'private' } });
 
     expect(content).toContain(
-      "    {\n      cacheHints: { 'tools/list': { cacheScope: 'private' } },\n    },\n  );",
+      "    {\n      cacheHints: { 'tools/list': { cacheScope: 'private' } },\n      ...serverOptions,\n    },\n  );",
     );
     expect(content).not.toContain('instructions');
   });
@@ -323,49 +405,23 @@ describe('McpServer cacheHints', () => {
   });
 });
 
-describe('McpServer options of the custom server', () => {
-  const generate = (info?: OpenApiInfoObject) => {
-    const customServerContext = createTestContextSpec({
-      spec: { ...spec, ...(info && { info }) },
-      output: {
-        target: '/project/src/handlers.ts',
-        override: {
-          mcp: {
-            server: {
-              path: '/project/custom-server.ts',
-              name: 'customServer',
-              default: false,
-            },
-          },
-        },
-      },
-    });
-    const [{ content }] = generateServer(
-      verbOptions,
-      customServerContext.output,
-      customServerContext,
-    );
-    return content;
-  };
-
+describe('McpServer options of the caller', () => {
   it('applies them after the generated options', () => {
-    const content = generate({
-      title: 'Pets',
-      version: '2.0.0',
-      description: 'Pets API.',
-    });
+    const content = generateServerFiles(
+      createTestContextSpec({
+        spec: {
+          ...spec,
+          info: { title: 'Pets', version: '2.0.0', description: 'Pets API.' },
+        },
+        output: { target: '/project/src/handlers.ts' },
+      }),
+    )['mcp-server.ts'];
 
     expect(content).toContain(
-      'const createMcpServer = (options?: RequestInit, serverOptions?: ConstructorParameters<typeof McpServer>[1]):',
+      'export const createMcpServer = (options?: RequestInit, serverOptions?: ConstructorParameters<typeof McpServer>[1]):',
     );
     expect(content).toContain(
       "    {\n      instructions: 'Pets API.',\n      ...serverOptions,\n    },\n  );",
-    );
-  });
-
-  it('passes only them without a spec description', () => {
-    expect(generate()).toContain(
-      "new McpServer(\n    {\n      name: 'testServer',\n      version: '1.0.0',\n    },\n    {\n      ...serverOptions,\n    },\n  );",
     );
   });
 });
@@ -717,56 +773,39 @@ describe('skills', () => {
         override: { mcp: { skills, ...(server && { server }) } },
       },
     });
-    return generateServer(verbOptions, skillsContext.output, skillsContext);
+    return generateServerFiles(skillsContext);
   };
 
   it('leaves the server untouched without skills', () => {
-    const [{ content }, ...rest] = generateServer(
-      verbOptions,
-      context.output,
-      context,
-    );
+    const files = generateServerFiles(context);
 
-    expect(rest).toHaveLength(0);
-    expect(content).not.toContain('ext/skills');
-    expect(content).not.toContain('startMcpServer');
-    expect(content).not.toContain('extensions:');
-    expect(content).toContain(
-      'const createMcpServer = (options?: RequestInit):',
-    );
-    expect(content).toContain(
-      '\nserveStdio(() => createMcpServer().server);\n',
-    );
+    expect(Object.keys(files)).toEqual(['mcp-server.ts', 'server.ts']);
+    expect(files['mcp-server.ts']).not.toContain('ext/skills');
+    expect(files['mcp-server.ts']).not.toContain('await');
+    expect(files['mcp-server.ts']).not.toContain('extensions:');
   });
 
-  it('loads the catalog before serving stdio and passes it to every server', () => {
+  it('loads the catalog at the top level and passes it to every server', () => {
     const root = createSkillsRoot({ 'pets/SKILL.md': skillMd('pets') });
-    const [{ content }] = generate({ path: root });
+    const files = generate({ path: root });
+    const content = files['mcp-server.ts'];
 
     expect(content).toContain(
-      "import {\n  memorySkillFiles,\n  type SkillCatalog,\n  SkillsExtension,\n} from '@modelcontextprotocol/server/ext/skills';\nimport { skillFiles } from './skills';\n",
+      "import { memorySkillFiles, SkillsExtension } from '@modelcontextprotocol/server/ext/skills';\nimport { skillFiles } from './skills';\n",
     );
-    expect(content).toContain(
-      'const createMcpServer = (skills: SkillCatalog, options?: RequestInit):',
-    );
-    expect(content).toContain(
-      '    {\n      extensions: [skills],\n    },\n  );',
-    );
-    expect(content).not.toContain('.attach(');
     expect(content).toContain(
       `
-const startMcpServer = async (): Promise<void> => {
-  const skills = await SkillsExtension.load(memorySkillFiles(skillFiles), {
-    strict: true,
-  });
+const skills = await SkillsExtension.load(memorySkillFiles(skillFiles), {
+  strict: true,
+});
 
-  serveStdio(() => createMcpServer(skills).server);
-};
-
-void startMcpServer();
-`,
+export const createMcpServer = (options?: RequestInit, serverOptions?:`,
     );
-    expect(content).not.toContain('await import');
+    // The extensions of the caller must not replace the skills.
+    expect(content).toContain(
+      '    {\n      ...serverOptions,\n      extensions: [skills, ...(serverOptions?.extensions ?? [])],\n    },\n  );',
+    );
+    expect(files['server.ts']).toBe(generateServerFiles(context)['server.ts']);
   });
 
   it('combines the skills with the other server options', () => {
@@ -786,20 +825,16 @@ void startMcpServer();
         },
       },
     });
-    const [{ content }] = generateServer(
-      verbOptions,
-      skillsContext.output,
-      skillsContext,
-    );
+    const content = generateServerFiles(skillsContext)['mcp-server.ts'];
 
     expect(content).toContain(
-      "    {\n      instructions: 'Pets API.',\n      cacheHints: { 'tools/list': { ttlMs: 60000 } },\n      extensions: [skills],\n    },\n  );",
+      "    {\n      instructions: 'Pets API.',\n      cacheHints: { 'tools/list': { ttlMs: 60000 } },\n      ...serverOptions,\n      extensions: [skills, ...(serverOptions?.extensions ?? [])],\n    },\n  );",
     );
   });
 
-  it('hands the custom server a factory with the same signature', () => {
+  it('hands the custom server the same factory as without skills', () => {
     const root = createSkillsRoot({ 'pets/SKILL.md': skillMd('pets') });
-    const [{ content }] = generate(
+    const files = generate(
       { path: root },
       {
         path: '/project/custom-server.ts',
@@ -808,30 +843,23 @@ void startMcpServer();
       },
     );
 
-    expect(content).toContain(
-      '  customServer((options?: RequestInit, serverOptions?: ConstructorParameters<typeof McpServer>[1]) => createMcpServer(skills, options, serverOptions));\n',
-    );
-    // The extensions of the custom server must not replace the skills.
-    expect(content).toContain(
-      '      ...serverOptions,\n      extensions: [skills, ...(serverOptions?.extensions ?? [])],\n    },\n  );',
-    );
-    expect(content).not.toContain('serveStdio');
+    expect(files['server.ts']).toContain('\ncustomServer(createMcpServer);\n');
   });
 
   it('passes prefix and cacheHint to the catalog and always loads it strictly', () => {
     const root = createSkillsRoot({ 'pets/SKILL.md': skillMd('pets') });
-    const [{ content }] = generate({
+    const content = generate({
       path: root,
       prefix: "pet's",
       cacheHint: { ttlMs: 60_000, cacheScope: 'public' },
-    });
+    })['mcp-server.ts'];
 
     expect(content).toContain(
-      "{\n    prefix: 'pet\\'s',\n    cacheHint: { ttlMs: 60000, cacheScope: 'public' },\n    strict: true,\n  });",
+      "{\n  prefix: 'pet\\'s',\n  cacheHint: { ttlMs: 60000, cacheScope: 'public' },\n  strict: true,\n});",
     );
   });
 
-  it('writes skills.ts next to server.ts', async () => {
+  it('writes skills.ts next to mcp-server.ts', async () => {
     const root = createSkillsRoot({ 'pets/SKILL.md': skillMd('pets') });
     const skillsContext = createTestContextSpec({
       spec,

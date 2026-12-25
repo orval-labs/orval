@@ -6,6 +6,7 @@ import { mergeDeep, noopReporter, withReporter } from '@orval/core';
 import type {
   OperationValibotOptions,
   FormatTypeMap,
+  McpOptions,
   NormalizedSchemaOptions,
   OpenApiDocument,
   OperationManifestOptions,
@@ -505,6 +506,7 @@ describe('normalizeOptions', () => {
       );
 
       expect(normalized.output.override.mcp).toEqual({
+        generateServer: true,
         handler: {
           path: path.join(workspace, 'custom-handler.ts'),
           name: 'customHandler',
@@ -514,6 +516,56 @@ describe('normalizeOptions', () => {
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }
+  });
+
+  describe('override.mcp.generateServer', () => {
+    const normalizeMcp = async (mcp?: McpOptions) => {
+      const workspace = await createTempWorkspace();
+
+      try {
+        const validSpecPath = path.join(workspace, 'petstore.yaml');
+        await writeFile(
+          validSpecPath,
+          'openapi: 3.1.0\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}\n',
+        );
+        const normalized = await normalizeOptions(
+          {
+            input: { target: validSpecPath },
+            output: {
+              target: './src/handlers.ts',
+              client: 'mcp',
+              override: { mcp },
+            },
+          },
+          workspace,
+        );
+
+        return normalized.output.override.mcp;
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    };
+
+    it('defaults to true', async () => {
+      expect(await normalizeMcp()).toEqual({ generateServer: true });
+    });
+
+    it('keeps false', async () => {
+      expect(await normalizeMcp({ generateServer: false })).toEqual({
+        generateServer: false,
+      });
+    });
+
+    it('rejects false together with a custom server', async () => {
+      await expect(
+        normalizeMcp({
+          generateServer: false,
+          server: { path: './custom-server.ts', name: 'customServer' },
+        }),
+      ).rejects.toThrow(
+        'override.mcp.server cannot be combined with override.mcp.generateServer: false',
+      );
+    });
   });
 
   it('keeps ESM-only package mutator specifiers as imports', async () => {
