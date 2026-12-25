@@ -3579,11 +3579,18 @@ export const customServer = (
 };
 ```
 
+### generateServer
+
+**Type:** `Boolean`
+**Default:** `true`
+
+Whether to generate `server.ts`, which starts the server. With `false`, use the `createMcpServer` of `mcp-server.ts` from your own file. Cannot be combined with `server`.
+
 ### handler
 
 **Type:** `Object`
 
-Custom handler function that replaces the default response shaping and error mapping of every generated handler. When set, each handler binds the tool arguments to a `fetcher` and calls your function with it, the tool call context, and a `toStructuredContent` function built in `server.ts` for that operation. It validates the body with the response schema and returns the `safeParse` result: on success `data` is the body as is for a plain object (fields not in the spec dropped), `{ result: body }` for any other response, or `undefined` when the tool declares no `outputSchema`; on failure `error.message` describes the mismatch. The return value is used as the tool result as is.
+Custom handler function that replaces the default response shaping and error mapping of every generated handler. When set, each handler binds the tool arguments to a `fetcher` and calls your function with it, the tool call context, and a `toStructuredContent` function built in `mcp-server.ts` for that operation. It validates the body with the response schema and returns the `safeParse` result: on success `data` is the body as is for a plain object (fields not in the spec dropped), `{ result: body }` for any other response, or `undefined` when the tool declares no `outputSchema`; on failure `error.message` describes the mismatch. The return value is used as the tool result as is.
 
 ```ts title="custom-handler.ts"
 import type {
@@ -3656,7 +3663,7 @@ export default defineConfig({
 **Type:** `Object`
 **Default:** none
 
-Serves a folder of Agent Skills through the MCP Skills extension. orval embeds every file of the folder into a generated `skills.ts` next to `server.ts`, and the server loads the catalog with `strict: true` before serving. Requires `@modelcontextprotocol/server` 2.6.0 or later. See the [MCP guide](/docs/guides/mcp#skills-over-mcp) for the folder layout and how skills are checked.
+Serves a folder of Agent Skills through the MCP Skills extension. orval embeds every file of the folder into a generated `skills.ts` next to `mcp-server.ts`, and the server loads the catalog with `strict: true` before serving. Requires `@modelcontextprotocol/server` 2.6.0 or later. See the [MCP guide](/docs/guides/mcp#skills-over-mcp) for the folder layout and how skills are checked.
 
 - `path` (required): the folder of skills, relative to the config file. Each skill is a folder holding a `SKILL.md`; skills can be nested.
 - `prefix`: an organisational prefix: `'petstore'` serves `skill://petstore/<skill>/…`. Default: none.

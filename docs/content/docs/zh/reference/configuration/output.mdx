@@ -2855,11 +2855,18 @@ export const customServer = (
 };
 ```
 
+### generateServer
+
+**类型：** `Boolean`
+**默认值：** `true`
+
+是否生成用于启动 server 的 `server.ts`。设为 `false` 时，可以在自己的文件中使用 `mcp-server.ts` 的 `createMcpServer`。不能与 `server` 同时使用。
+
 ### handler
 
 **类型：** `Object`
 
-自定义 handler 函数，用于替代每个生成的 handler 默认的响应整形和错误映射。设置后，每个 handler 会把工具参数绑定到一个 `fetcher`，并把它、工具调用上下文以及由 `server.ts` 为该操作构建的 `toStructuredContent` 函数一起传给你的函数。该函数会用响应 schema 校验响应体并返回 `safeParse` 的结果：成功时 `data` 对普通对象为原样的响应体（已移除 spec 中不存在的字段），对其他响应为 `{ result: body }`，工具未声明 `outputSchema` 时为 `undefined`；失败时 `error.message` 描述了不匹配之处。返回值会直接作为工具结果使用。
+自定义 handler 函数，用于替代每个生成的 handler 默认的响应整形和错误映射。设置后，每个 handler 会把工具参数绑定到一个 `fetcher`，并把它、工具调用上下文以及由 `mcp-server.ts` 为该操作构建的 `toStructuredContent` 函数一起传给你的函数。该函数会用响应 schema 校验响应体并返回 `safeParse` 的结果：成功时 `data` 对普通对象为原样的响应体（已移除 spec 中不存在的字段），对其他响应为 `{ result: body }`，工具未声明 `outputSchema` 时为 `undefined`；失败时 `error.message` 描述了不匹配之处。返回值会直接作为工具结果使用。
 
 ```ts title="custom-handler.ts"
 import type {
@@ -2932,7 +2939,7 @@ export default defineConfig({
 **类型：** `Object`
 **默认值：** 无
 
-通过 MCP Skills 扩展提供一个 Agent Skills 文件夹。orval 会把该文件夹中的所有文件内嵌到与 `server.ts` 同目录生成的 `skills.ts` 中，server 会在开始提供服务前以 `strict: true` 加载 skill 目录。需要 `@modelcontextprotocol/server` 2.6.0 或更高版本。文件夹结构以及 skill 的检查方式请参阅 [MCP 指南](/docs/guides/mcp#skills-over-mcp)。
+通过 MCP Skills 扩展提供一个 Agent Skills 文件夹。orval 会把该文件夹中的所有文件内嵌到与 `mcp-server.ts` 同目录生成的 `skills.ts` 中，server 会在开始提供服务前以 `strict: true` 加载 skill 目录。需要 `@modelcontextprotocol/server` 2.6.0 或更高版本。文件夹结构以及 skill 的检查方式请参阅 [MCP 指南](/docs/guides/mcp#skills-over-mcp)。
 
 - `path`（必填）：skills 文件夹，相对于配置文件。每个 skill 是一个包含 `SKILL.md` 的文件夹，也可以嵌套。
 - `prefix`：组织前缀：`'petstore'` 会以 `skill://petstore/<skill>/…` 提供。默认值：无。

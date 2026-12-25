@@ -63,7 +63,8 @@ src/
 │   └── pet.ts
 ├── handlers.ts        # Handler functions returning MCP format
 ├── http-client.ts     # Generated fetch client
-├── server.ts          # MCP tools and server configuration
+├── mcp-server.ts      # MCP tools and server definition (`createMcpServer`)
+├── server.ts          # Starts the server (not written with `generateServer: false`)
 ├── skills.ts          # Embedded skills files (only with `override.mcp.skills`)
 └── tool-schemas.zod.ts # Zod schemas for tool inputs and outputs, grouped per tool
 ```
@@ -97,9 +98,9 @@ This allows your AI agent to interact with the API through the MCP protocol.
 
 ## Request Cancellation
 
-When an MCP client cancels a tool call, the generated `server.ts` passes the cancellation signal of that call to the underlying HTTP request. The in-flight `fetch` is aborted with an `AbortError` instead of running to completion.
+When an MCP client cancels a tool call, the generated `mcp-server.ts` passes the cancellation signal of that call to the underlying HTTP request. The in-flight `fetch` is aborted with an `AbortError` instead of running to completion.
 
-```ts title="src/server.ts (generated)"
+```ts title="src/mcp-server.ts (generated)"
 tools.findPetsByStatus = server.registerTool(
   'findPetsByStatus',
   {
@@ -158,7 +159,7 @@ export default defineConfig({
 });
 ```
 
-When set, every generated handler binds the tool arguments to a `fetcher` and delegates to your function together with the tool call context and the `toStructuredContent` function that `server.ts` builds for that operation, next to its `outputSchema`:
+When set, every generated handler binds the tool arguments to a `fetcher` and delegates to your function together with the tool call context and the `toStructuredContent` function that `mcp-server.ts` builds for that operation, next to its `outputSchema`:
 
 ```ts title="src/handlers.ts (generated)"
 import { customHandler } from '../custom-handler';
@@ -188,7 +189,7 @@ export const findPetsByStatusHandler = async (
 };
 ```
 
-```ts title="src/server.ts (generated)"
+```ts title="src/mcp-server.ts (generated)"
 tools.findPetsByStatus = server.registerTool(
   'findPetsByStatus',
   {
@@ -306,17 +307,11 @@ export default defineConfig({
 });
 ```
 
-The generated `server.ts` calls your function with a `createMcpServer` factory:
+The generated `server.ts` calls your function with the `createMcpServer` factory of `mcp-server.ts`:
 
 ```ts title="src/server.ts (generated)"
 import { customServer } from '../custom-server';
-
-const createMcpServer = (
-  options?: RequestInit,
-  serverOptions?: ConstructorParameters<typeof McpServer>[1],
-): { server: McpServer; tools: Record<string, RegisteredTool> } => {
-  // ...tool registrations
-};
+import { createMcpServer } from './mcp-server';
 
 customServer(createMcpServer);
 ```
