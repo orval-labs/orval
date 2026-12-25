@@ -23,7 +23,7 @@ export default defineConfig({
 
 Generated files: `src/http-schemas/` (types), `src/handlers.ts` (MCP handlers), `src/http-client.ts` (fetch client), `src/server.ts` (MCP server & tools using stdio by default), `src/tool-schemas.zod.ts` (Zod input schemas).
 
-Additional `override.mcp` options: `server` (custom transport module `{ path, name }`), `handler` (custom handler wrapper), `cacheHints` (MCP `McpServer` cache hints), and `skills` (serve an Agent Skills directory via the MCP Skills extension, requires `@modelcontextprotocol/server` >= 2.4.0).
+Additional `override.mcp` options: `server` (custom transport module `{ path, name }`), `handler` (custom handler wrapper), `cacheHints` (MCP `McpServer` cache hints), and `skills` (serve an Agent Skills directory via the MCP Skills extension, requires `@modelcontextprotocol/server` >= 2.6.0).
 
 ## NDJSON Streaming
 

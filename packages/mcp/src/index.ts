@@ -526,14 +526,22 @@ tools.${verbOption.operationName} = server.registerTool(
   const cacheHints = Object.entries(output.override.mcp.cacheHints ?? {})
     .map(([method, hint]) => `'${method}': ${renderCacheHint(hint)}`)
     .join(', ');
+  const skillsOptions = output.override.mcp.skills;
   const serverOptions = [
     instructions
       ? `instructions: '${jsStringLiteralEscape(instructions)}'`
       : '',
     cacheHints ? `cacheHints: { ${cacheHints} }` : '',
-    // Last, so what the custom server passes, such as `extensions`, takes
-    // precedence over the options above.
+    // After the options above, so what the custom server passes takes
+    // precedence over them.
     mcpServerOptions ? '...serverOptions' : '',
+    // After the spread, and merged with it: otherwise the `extensions` of the
+    // custom server would replace the skills without an error.
+    skillsOptions
+      ? mcpServerOptions
+        ? 'extensions: [skills, ...(serverOptions?.extensions ?? [])]'
+        : 'extensions: [skills]'
+      : '',
   ].filter(Boolean);
   const serverName = `${camel(info.title)}Server`;
   const serverVersion = jsStringEscape(info.version);
@@ -556,11 +564,10 @@ tools.${verbOption.operationName} = server.registerTool(
   // Not `McpServerOptions`: the SDK exports that name only from 2.3.0.
   const serverOptionsParameter =
     'serverOptions?: ConstructorParameters<typeof McpServer>[1]';
-  const skillsOptions = output.override.mcp.skills;
   const createMcpServerParameters = [
-    // The catalog is loaded once and shared: `attach` only registers handlers
-    // that read from it, so every server built per connection serves the same
-    // skills.
+    // The catalog is loaded once and shared: as an extension it only registers
+    // handlers that read from it, so every server built per connection serves
+    // the same skills.
     skillsOptions ? 'skills: SkillCatalog' : '',
     'options?: RequestInit',
     // `serveStdio` calls the factory without arguments.
@@ -568,13 +575,10 @@ tools.${verbOption.operationName} = server.registerTool(
   ]
     .filter(Boolean)
     .join(', ');
-  const attachSkillsImplementation = skillsOptions
-    ? '\n  skills.attach(server);'
-    : '';
 
   const createMcpServerImplementation = `
 const createMcpServer = (${createMcpServerParameters}): { server: McpServer; tools: Record<string, RegisteredTool> } => {
-  const server = ${newMcpServerImplementation};${attachSkillsImplementation}
+  const server = ${newMcpServerImplementation};
   const tools: Record<string, RegisteredTool> = {};
 ${toolImplementations}
 

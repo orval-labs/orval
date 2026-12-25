@@ -44,9 +44,9 @@ const createMcpServer = (
     },
     {
       ...serverOptions,
+      extensions: [skills, ...(serverOptions?.extensions ?? [])],
     },
   );
-  skills.attach(server);
   const tools: Record<string, RegisteredTool> = {};
 
   tools.listPets = server.registerTool(

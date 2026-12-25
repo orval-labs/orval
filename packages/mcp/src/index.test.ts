@@ -730,6 +730,7 @@ describe('skills', () => {
     expect(rest).toHaveLength(0);
     expect(content).not.toContain('ext/skills');
     expect(content).not.toContain('startMcpServer');
+    expect(content).not.toContain('extensions:');
     expect(content).toContain(
       'const createMcpServer = (options?: RequestInit):',
     );
@@ -738,7 +739,7 @@ describe('skills', () => {
     );
   });
 
-  it('loads the catalog before serving stdio and attaches it to every server', () => {
+  it('loads the catalog before serving stdio and passes it to every server', () => {
     const root = createSkillsRoot({ 'pets/SKILL.md': skillMd('pets') });
     const [{ content }] = generate({ path: root });
 
@@ -748,7 +749,10 @@ describe('skills', () => {
     expect(content).toContain(
       'const createMcpServer = (skills: SkillCatalog, options?: RequestInit):',
     );
-    expect(content).toContain('  });\n  skills.attach(server);\n');
+    expect(content).toContain(
+      '    {\n      extensions: [skills],\n    },\n  );',
+    );
+    expect(content).not.toContain('.attach(');
     expect(content).toContain(
       `
 const startMcpServer = async (): Promise<void> => {
@@ -765,6 +769,34 @@ void startMcpServer();
     expect(content).not.toContain('await import');
   });
 
+  it('combines the skills with the other server options', () => {
+    const root = createSkillsRoot({ 'pets/SKILL.md': skillMd('pets') });
+    const skillsContext = createTestContextSpec({
+      spec: {
+        ...spec,
+        info: { title: 'Pets', version: '2.0.0', description: 'Pets API.' },
+      },
+      output: {
+        target: '/project/src/handlers.ts',
+        override: {
+          mcp: {
+            skills: { path: root },
+            cacheHints: { 'tools/list': { ttlMs: 60_000 } },
+          },
+        },
+      },
+    });
+    const [{ content }] = generateServer(
+      verbOptions,
+      skillsContext.output,
+      skillsContext,
+    );
+
+    expect(content).toContain(
+      "    {\n      instructions: 'Pets API.',\n      cacheHints: { 'tools/list': { ttlMs: 60000 } },\n      extensions: [skills],\n    },\n  );",
+    );
+  });
+
   it('hands the custom server a factory with the same signature', () => {
     const root = createSkillsRoot({ 'pets/SKILL.md': skillMd('pets') });
     const [{ content }] = generate(
@@ -778,6 +810,10 @@ void startMcpServer();
 
     expect(content).toContain(
       '  customServer((options?: RequestInit, serverOptions?: ConstructorParameters<typeof McpServer>[1]) => createMcpServer(skills, options, serverOptions));\n',
+    );
+    // The extensions of the custom server must not replace the skills.
+    expect(content).toContain(
+      '      ...serverOptions,\n      extensions: [skills, ...(serverOptions?.extensions ?? [])],\n    },\n  );',
     );
     expect(content).not.toContain('serveStdio');
   });
