@@ -65,6 +65,12 @@ describe('pascal case testing', () => {
     expect(pascal('a\u20ddb')).toBe('AB');
   });
 
+  it('should drop letters that are not valid in identifiers', () => {
+    // U+2E2F VERTICAL TILDE is \p{L} but neither ID_Start nor ID_Continue.
+    expect(pascal('a\u2e2fb')).toBe('AB');
+    expect(pascal('\u2e2fabc')).toBe('Abc');
+  });
+
   it('should skip leading non-ASCII digits', () => {
     expect(pascal('\u0661abc')).toBe('Abc');
     expect(pascal('1abc')).toBe('1abc');

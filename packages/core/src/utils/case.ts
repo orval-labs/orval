@@ -66,8 +66,13 @@ export function pascal(s = '') {
   // from every script, so non-Latin names (for example `状态` or `доставка`)
   // stay distinct instead of collapsing into the same generated name. A word
   // starts with a letter or an ASCII digit, so leading combining marks and
-  // non-ASCII digits are skipped as they were before.
-  const pascalString = (s.match(/[\p{L}0-9][\p{L}\p{Mn}\p{Mc}\p{Nd}]*/gu) ?? [])
+  // non-ASCII digits are skipped as they were before. The ID_Start/ID_Continue
+  // lookaheads drop letters that are not valid in identifiers (U+2E2F).
+  const pascalString = (
+    s.match(
+      /(?:[0-9]|(?=\p{ID_Start})\p{L})(?:(?=\p{ID_Continue})[\p{L}\p{Mn}\p{Mc}\p{Nd}])*/gu,
+    ) ?? []
+  )
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join('');
 
