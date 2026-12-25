@@ -82,6 +82,16 @@ export function getOptions(schema: {
   return getSchemas(schema.oneOf) ?? getSchemas(schema.anyOf);
 }
 
+// The document is unchecked and `minItems` ends up in generated code, so only a
+// count is read from it. A fraction rounds up.
+function toItemCount(value: unknown): number | undefined {
+  const count =
+    typeof value === 'string' && value.trim() ? Number(value) : value;
+  return typeof count === 'number' && Number.isFinite(count) && count >= 0
+    ? Math.ceil(count)
+    : undefined;
+}
+
 export function getExtendedProps(schema: OpenApiSchemaObject): {
   constValue: unknown;
   prefixItems: SchemaArray | undefined;
@@ -90,12 +100,12 @@ export function getExtendedProps(schema: OpenApiSchemaObject): {
   const extended = schema as OpenApiSchemaObject & {
     const?: unknown;
     prefixItems?: SchemaArray;
-    minItems?: number;
+    minItems?: unknown;
   };
   return {
     constValue: extended.const,
     prefixItems: extended.prefixItems,
-    minItems: extended.minItems,
+    minItems: toItemCount(extended.minItems),
   };
 }
 

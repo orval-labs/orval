@@ -3013,7 +3013,8 @@ function buildRepeatedPayload(
   name: string,
 ): string {
   let length = minItems;
-  if (length > MAX_ARRAY_LENGTH) {
+  // Only the digits of an array length may reach the code.
+  if (!Number.isInteger(length) || length < 0 || length > MAX_ARRAY_LENGTH) {
     logger.warn(
       `Factory for ${name}: no array can hold ${length} items; writing ${MAX_INLINE_ITEMS}.`,
     );

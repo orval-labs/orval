@@ -2209,12 +2209,12 @@ const withoutEnums = (source: string): string => {
 };
 
 /** Calls every factory of a module. */
-const run = (source: string): Record<string, unknown> => {
+const run = (source: string, globals: object = {}): Record<string, unknown> => {
   const names = [...source.matchAll(factoryPattern)].map((match) => match[1]);
   const results = runInNewContext(
     `${toScript(withoutEnums(source.replace('export {};', '')))}
     ;({ ${names.map((name) => `${name}: () => ${name}()`).join(', ')} })`,
-    { Blob, URL },
+    Object.assign(globals, { Blob, URL }),
     { timeout: 1000 },
   ) as Record<string, () => unknown>;
   return Object.fromEntries(
@@ -2422,10 +2422,38 @@ it('writes a short array for a minItems no array can hold', () => {
   expect(source).not.toContain('length: 5000000000');
   expect(source).toContain('length: 4294967295');
   expect(source).toContain('createNegative(): Negative {\n  return [];');
-  expect(source).toContain('length: 60.5');
+  expect(source).toContain('length: 61 }');
   expect(warnings).toEqual([
     'Factory for Huge: no array can hold 5000000000 items; writing 50.',
   ]);
+});
+
+it('writes no minItems of the document into the code', () => {
+  const code = '1 }, () => globalThis.PWNED = 1), Array.from({ length: 0';
+  const { source } = generate(
+    {
+      Root: list(text, { minItems: code }),
+      Property: object({ p: list(text, { minItems: code }) }),
+      Member: allOf(list(text, { minItems: code })),
+      Record: list(text, { minItems: { a: 1 } }),
+      Fraction: list(text, { minItems: 1.5 }),
+      Numeric: list(text, { minItems: '3' }),
+    },
+    variants[0],
+  );
+  const globals = {};
+
+  expect(source).not.toMatch(/return [^;]*(PWNED|object Object)/);
+  expect(compile({ 'minitems.ts': source })).toEqual(new Map());
+  expect(run(source, globals)).toEqual({
+    createRoot: [],
+    createProperty: { p: [] },
+    createMember: [],
+    createRecord: [],
+    createFraction: ['', ''],
+    createNumeric: ['', '', ''],
+  });
+  expect(globals).not.toHaveProperty('PWNED');
 });
 
 it('fails for a mapped format without decode', () => {
