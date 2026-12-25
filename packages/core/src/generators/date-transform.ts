@@ -3663,8 +3663,11 @@ export interface GeneratedDateDeserializer {
 
 /**
  * Builds a `deserialize{Op}Response` function converting schema-declared
- * date fields of the (single) JSON success response in place. Returns
- * undefined when there is nothing to transform, so callers emit no code.
+ * date fields of the JSON success response in place. Returns undefined when
+ * there is nothing to transform, so callers emit no code.
+ *
+ * Success responses with different bodies are walked as a union, since not
+ * every client passes the status on.
  */
 export const generateResponseDateDeserializer = ({
   operationName,
@@ -3687,58 +3690,89 @@ export const generateResponseDateDeserializer = ({
 }): GeneratedDateDeserializer | undefined => {
   if (response.isBlob && !eventStream) return undefined;
 
-  // MVP: a single success shape only — mixed 2xx types would need
-  // status-aware dispatch, and the deserializer's parameter type would not
-  // match the operation's return type union. A bodyless success status next
-  // to an event stream yields no events, so only the stream's entries count.
-  const successTypes = eventStream
-    ? response.types.success.filter(
-        ({ contentType }) =>
-          contentType.split(';', 1)[0].trim().toLowerCase() ===
-          'text/event-stream',
-      )
-    : response.types.success;
-  if (successTypes.length !== 1) return undefined;
+  // A bodyless success status yields no value and no events, so only the
+  // entries with a body count.
+  const { success } = response.types;
+  const successTypes = success.filter(({ value, contentType }) =>
+    eventStream
+      ? contentType.split(';', 1)[0].trim().toLowerCase() ===
+        'text/event-stream'
+      : value !== 'void' && contentType !== '',
+  );
+  if (successTypes.length === 0) return undefined;
 
   const [successType] = successTypes;
+  const { originalSchema, contentType } = successType;
+  const isShared = !eventStream && success.length > 1;
   if (
-    !successType.originalSchema ||
-    (!eventStream && !successType.contentType.toLowerCase().includes('json'))
+    !originalSchema ||
+    (eventStream && successTypes.length > 1) ||
+    (!eventStream && !contentType.toLowerCase().includes('json')) ||
+    // The client reads each media type its own way, and ndjson as text.
+    (isShared &&
+      (/nd-?json/i.test(contentType) ||
+        successTypes.some(
+          (type) =>
+            type.contentType !== contentType ||
+            type.additionalRepresentations?.length,
+        )))
   ) {
     return undefined;
   }
 
-  const { originalSchema } = successType;
+  // Types of the same name can still differ in the `format` they decode.
+  const schemas = new Map(
+    successTypes.map((type) => [
+      JSON.stringify(type.originalSchema),
+      type.originalSchema ?? {},
+    ]),
+  );
+  const isUnion = schemas.size > 1;
+  const schema: SchemaOrRef = isUnion
+    ? { anyOf: [...schemas.values()] }
+    : originalSchema;
   const dataType = eventStream
     ? successType.value || 'unknown'
     : response.definition.success || 'unknown';
+  const bodyType = isShared ? successType.value : dataType;
   const { result, declarations } = buildWithRecursion(
     responseMode,
     {
       operationName,
       typeNames: [
         ...response.imports.map(({ name }) => name),
-        ...successType.imports.map(({ name }) => name),
+        ...successTypes
+          .flatMap(({ imports }) => imports)
+          .map(({ name }) => name),
       ],
       helperTypes: [dataType],
       context,
     },
     (mode) =>
       buildStatements({
-        schema: originalSchema,
+        schema,
         accessor: 'data',
-        context: successType.isRef ? context : getUnnamedValueContext(context),
+        context:
+          successType.isRef && !isUnion
+            ? context
+            : getUnnamedValueContext(context),
         visitedRefs: new Set(),
         depth: 0,
         mode,
-        typePath: dataType === 'unknown' ? undefined : dataType,
+        typePath: isUnion || bodyType === 'unknown' ? undefined : bodyType,
       }),
   );
   if (result.statements.length === 0) return undefined;
 
+  // An empty body can reach the function as `''`.
+  const skipped = !isShared
+    ? 'data == null'
+    : writesToAccessorItself(schema, context)
+      ? '!data'
+      : "typeof data !== 'object' || data === null";
   const name = getDateHelperNames(operationName, props).deserializer;
   const implementation = `const ${name} = (data: ${dataType}): ${dataType} => {
-  if (data == null) return data;
+  if (${skipped}) return data;
 ${indent([...declarations.flatMap((it) => it.split('\n')), ...result.statements]).join('\n')}
   return data;
 };

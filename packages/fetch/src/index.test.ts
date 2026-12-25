@@ -39,6 +39,7 @@ import {
   generateRequestFunction,
   getFetchResponseValidationImports,
 } from './index';
+import { RUNTIME_TEMPLATE } from './runtime';
 import { typeCheckFiles } from './test-utils';
 
 type OpenApiParameterLike = OpenApiParameterObject | OpenApiReferenceObject;
@@ -2241,6 +2242,87 @@ ${implementation}`,
       response,
     );
     expect(response.data.day).toEqual(new Date('2026-01-02'));
+  });
+
+  describe('with several success responses', () => {
+    const makeDated = (key: string) =>
+      ({
+        type: 'object',
+        required: [key],
+        properties: { [key]: { type: 'string', format: 'date' } },
+      }) satisfies OpenApiSchemaObject;
+
+    it.each([
+      { style: 'inline', mutator: undefined },
+      { style: 'inline', mutator: MUTATOR },
+      { style: 'shared', mutator: undefined },
+      { style: 'shared', mutator: MUTATOR },
+    ] as const)(
+      'converts the dates of each declared body ($style, mutator: $mutator.name)',
+      async ({ style, mutator }) => {
+        const verbOptions = datedVerbOptions();
+        verbOptions.mutator = mutator;
+        verbOptions.response.definition.success = 'Booking | Request | void';
+        verbOptions.response.types.success = [
+          entry('200', 'Booking', makeDated('bookedOn')),
+          entry('202', 'Request', makeDated('queuedOn')),
+          // The range takes in both of the statuses above.
+          entry('2XX', 'Request', makeDated('queuedOn')),
+          successType({ key: '204', value: 'void' }),
+        ];
+        const context = makeContext();
+        context.output.override.fetch.runtimeImplementationStyle = style;
+        context.output.override.mutator = mutator;
+        const source = [
+          style === 'shared'
+            ? // The client config module binds the mutator to `execute`.
+              RUNTIME_TEMPLATE.replace(
+                'config?: ClientConfig',
+                mutator
+                  ? 'config: ClientConfig = { mutator: customFetch }'
+                  : '$&',
+              )
+            : HTTP_STATUS_CODE_SHARED_TYPES.map(({ code }) => code).join('\n'),
+          'type Appointment = { day: Date };',
+          'type Booking = { bookedOn: Date };',
+          'type Request = { queuedOn: Date };',
+          'declare function customFetch<T>(url: string, options: RequestInit): Promise<T>;',
+          generate(verbOptions, context),
+        ].join('\n');
+        expect(
+          typeCheckFiles({ 'endpoint.ts': source }, [
+            'lib.es2022.d.ts',
+            'lib.dom.d.ts',
+            'lib.dom.iterable.d.ts',
+          ]),
+        ).toEqual([]);
+
+        const send = async (status: number, body: unknown) => {
+          const text = body === undefined ? null : JSON.stringify(body);
+          const headers = { 'content-type': 'application/json' };
+          const updateAppointment = runInNewContext(
+            `${toScript(source)}\nupdateAppointment;`,
+            {
+              customFetch: () => Promise.resolve({ data: body, status }),
+              fetch: () =>
+                Promise.resolve(new Response(text, { status, headers })),
+              Date,
+              Headers,
+              URLSearchParams,
+            },
+          ) as (appointment: { day: Date }) => Promise<{ data: unknown }>;
+          const { data } = await updateAppointment({ day: new Date(0) });
+          return data;
+        };
+        const iso = '2026-01-02';
+        const date = new Date(iso);
+
+        expect(await send(200, { bookedOn: iso })).toEqual({ bookedOn: date });
+        expect(await send(202, { queuedOn: iso })).toEqual({ queuedOn: date });
+        expect(await send(204, undefined)).toEqual(mutator ? undefined : {});
+        expect(await send(500, { queuedOn: iso })).toEqual({ queuedOn: iso });
+      },
+    );
   });
 
   it('converts a normal mutator response directly without the response wrapper', () => {

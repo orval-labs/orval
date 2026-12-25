@@ -400,7 +400,7 @@ export type NullAnyOf = zod.input<typeof NullAnyOf>;
 export type NullAnyOfOutput = zod.output<typeof NullAnyOf>;
 
 export const EmailConst = /*#__PURE__*/ zod.object({
-  contact: /*#__PURE__*/ zod.email(),
+  contact: /*#__PURE__*/ zod.literal('team@example.com'),
 });
 
 export type EmailConst = zod.input<typeof EmailConst>;
@@ -554,7 +554,10 @@ type SchemaModelTypeChecks = {
   ];
   // NullAllOf: skipped, a null type next to allOf, oneOf or anyOf is validated without the null
   // NullAnyOf: skipped, a null type next to allOf, oneOf or anyOf is validated without the null
-  // EmailConst: skipped, a const next to a string format is validated as the format, not as the literal
+  EmailConst: [
+    Assert<Extends<zod.output<typeof EmailConst>, Models.EmailConst>>,
+    Assert<Extends<Models.EmailConst, zod.output<typeof EmailConst>>>,
+  ];
   // NoItems: skipped, items of false is typed unknown[] by the model and never[] by the schema
   NeverItems: [
     Assert<Extends<zod.output<typeof NeverItems>, Models.NeverItems>>,

@@ -9,12 +9,7 @@ import {
   OutputClient,
   type WriteSpecBuilder,
 } from '../types';
-import {
-  getOperationTagKey,
-  getTagOverride,
-  isOperationInTagBucket,
-  pascal,
-} from '../utils';
+import { getOperationTagKey, getTagOverride, groupBy, pascal } from '../utils';
 import { flattenMockOutput } from './mock-outputs';
 import { hasTypeScriptAwaitedType } from './typescript-version';
 
@@ -30,29 +25,31 @@ export function resolveTransitiveSchemas(
   directNames: Iterable<string>,
   schemas: readonly GeneratorSchema[],
 ): GeneratorSchema[] {
-  const schemaByName = new Map(schemas.map((s) => [s.name, s]));
-  const included = new Set<string>();
-  const queue = [...directNames];
+  return createTransitiveSchemaResolver(schemas)(directNames);
+}
 
-  while (queue.length > 0) {
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    const name = queue.pop()!;
-    if (included.has(name)) continue;
-    const schema = schemaByName.get(name);
-    if (!schema) continue;
-    included.add(name);
-    // Match by name rather than by a missing `importPath`: when
-    // `output.schemas` is set, the schemas writer has already rewritten
-    // every component-schema import to point at its file in that
-    // directory, so an `importPath` no longer marks an external import.
-    for (const imp of schema.imports) {
-      if (schemaByName.has(imp.name) && !included.has(imp.name)) {
-        queue.push(imp.name);
-      }
+export function createTransitiveSchemaResolver(
+  schemas: readonly GeneratorSchema[],
+) {
+  const indicesByName = Map.groupBy(schemas.keys(), (i) => schemas[i].name);
+
+  return (directNames: Iterable<string>) => {
+    const names = new Set(directNames);
+    const indices: number[] = [];
+    // Set iteration also visits newly added names, once each even in cycles.
+    for (const name of names) {
+      const matches = indicesByName.get(name);
+      if (!matches) continue;
+
+      // Keep all declarations of a name, but only follow the last one's imports.
+      for (const index of matches) indices.push(index);
+      const last = matches[matches.length - 1];
+      // `output.schemas` may already have set importPath on local imports.
+      for (const imp of schemas[last].imports) names.add(imp.name);
     }
-  }
 
-  return schemas.filter((s) => included.has(s.name));
+    return indices.sort((a, b) => a - b).map((i) => schemas[i]);
+  };
 }
 
 // Matches top-level `type`/`const`/`function` declarations (optionally
@@ -165,15 +162,11 @@ export async function generateTargetForTagsOperations(
     addDefaultTagIfEmpty(operation),
   );
 
-  const tags = [...new Set(operations.map((op) => getOperationTagKey(op)))];
+  const operationsByTag = groupBy(operations, getOperationTagKey);
 
   const result: Record<string, GeneratorTagOperationsTarget> = {};
 
-  for (const tag of tags) {
-    const tagOperations = operations.filter((operation) =>
-      isOperationInTagBucket(operation, tag),
-    );
-
+  for (const [tag, tagOperations] of operationsByTag) {
     const mergedImplementation = tagOperations
       .map((operation) => operation.implementation)
       .join('');

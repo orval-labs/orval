@@ -16,8 +16,22 @@ import { normalizeOptions } from '../utils';
 import {
   generateContentMapperModule,
   generateContentMapperOutput,
+  type ContentMapperModule,
   loadProjectForSpec,
 } from './generate';
+
+/** Each declared name with the schema key or the operation it comes from. */
+const getSources = ({ text, declarations }: ContentMapperModule) =>
+  Object.fromEntries(
+    declarations.map(({ source, start, length }) => [
+      text.slice(start, start + length),
+      source.type === 'schema'
+        ? source.componentName
+        : source.type === 'property'
+          ? `${source.componentName}.${source.propertyName}`
+          : `${source.isOperation ? '' : 'from '}${source.verb} ${source.pathRoute}`,
+    ]),
+  );
 
 const SPEC: OpenApiDocument = {
   openapi: '3.1.0',
@@ -96,7 +110,7 @@ describe('generateContentMapperOutput', () => {
     expect(content).not.toContain('axios');
   });
 
-  it('locates the types generated from component schemas', async () => {
+  it('locates the types generated from schemas and operations', async () => {
     const options = await normalizeOptions(
       {
         input: { target: SPEC },
@@ -107,19 +121,20 @@ describe('generateContentMapperOutput', () => {
       },
       workspace,
     );
-    const { text, declarations } = await generateContentMapperModule(
-      workspace,
-      options,
-    );
+    const module = await generateContentMapperModule(workspace, options);
 
-    // `PetDtoStatus` and `ListPetsParams` come from no component key.
-    expect(
-      declarations.map(({ componentName, start, length }) => [
-        componentName,
-        text.slice(start, start + length),
-      ]),
-    ).toEqual([['Pet', 'PetDto']]);
-    expect(text).toBe(await generateContentMapperOutput(workspace, options));
+    // `PetDtoStatus` comes from a property.
+    expect(getSources(module)).toEqual({
+      PetDto: 'Pet',
+      id: 'Pet.id',
+      name: 'Pet.name',
+      status: 'Pet.status',
+      bornAt: 'Pet.bornAt',
+      ListPetsParams: 'from get /pets',
+    });
+    expect(module.text).toBe(
+      await generateContentMapperOutput(workspace, options),
+    );
   });
 
   it('generates one module of type definitions', async () => {
@@ -273,15 +288,84 @@ describe('generateContentMapperModule with contentMapper.client', () => {
     expect(text).toContain("import { customFetch } from '../lib/fetcher';");
   });
 
-  it('locates the types generated from component schemas', async () => {
-    const { text, declarations } = await generate();
+  it('locates the types and functions of schemas and operations', async () => {
+    expect(getSources(await generate())).toEqual({
+      Pet: 'Pet',
+      id: 'Pet.id',
+      name: 'Pet.name',
+      status: 'Pet.status',
+      bornAt: 'Pet.bornAt',
+      ListPetsParams: 'from get /pets',
+      listPetsResponse200: 'from get /pets',
+      listPetsResponseSuccess: 'from get /pets',
+      listPetsResponse: 'from get /pets',
+      getListPetsUrl: 'from get /pets',
+      listPets: 'get /pets',
+    });
+  });
+
+  it('locates a renamed operation', async () => {
+    const sources = getSources(
+      await generate({
+        override: { operations: { listPets: { operationName: () => 'all' } } },
+      }),
+    );
+
+    expect(sources).toMatchObject({
+      all: 'get /pets',
+      getAllUrl: 'from get /pets',
+    });
+  });
+
+  it('tells a function from a type of the same name', async () => {
+    const module = await generate({
+      override: { operations: { listPets: { operationName: () => 'Pet' } } },
+    });
 
     expect(
-      declarations.map(({ componentName, start, length }) => [
-        componentName,
-        text.slice(start, start + length),
-      ]),
-    ).toEqual([['Pet', 'Pet']]);
+      module.declarations
+        .filter(
+          ({ start, length }) =>
+            module.text.slice(start, start + length) === 'Pet',
+        )
+        .map(({ source }) => source),
+    ).toEqual([
+      { type: 'schema', componentName: 'Pet' },
+      { type: 'operation', pathRoute: '/pets', verb: 'get', isOperation: true },
+    ]);
+  });
+
+  it('locates the hook of a mutator that is one', async () => {
+    await writeFile(
+      path.join(workspace, 'lib/use-fetcher.ts'),
+      'export const useCustomFetch = <T>() => async (url: string, init?: RequestInit): Promise<T> => (await fetch(url, init)).json();\n',
+    );
+    const sources = getSources(
+      await generate({
+        override: {
+          mutator: { path: './lib/use-fetcher.ts', name: 'useCustomFetch' },
+        },
+      }),
+    );
+
+    expect(sources.useListPetsHook).toBe('get /pets');
+  });
+
+  it('locates only the types of a client factory', async () => {
+    const sources = getSources(
+      await generate({
+        override: { fetch: { httpClientInjection: 'factory' } },
+      }),
+    );
+
+    expect(sources).toEqual({
+      Pet: 'Pet',
+      id: 'Pet.id',
+      name: 'Pet.name',
+      status: 'Pet.status',
+      bornAt: 'Pet.bornAt',
+      ListPetsParams: 'from get /pets',
+    });
   });
 
   it('writes no file', async () => {

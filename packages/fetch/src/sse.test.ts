@@ -871,7 +871,7 @@ describe('SSE code generation and type-checking (#4610)', () => {
 
     const moduleSource = assembleInlineModule(verbOptions, context);
     expect(moduleSource).toContain('const createEventStream =');
-    expect(moduleSource).not.toContain('/* orval:fetch-sse */');
+    expect(moduleSource).not.toContain('orval:fetch-sse');
 
     const consumer = `import { getGameState } from './endpoints';
 async function run(signal: AbortSignal) {

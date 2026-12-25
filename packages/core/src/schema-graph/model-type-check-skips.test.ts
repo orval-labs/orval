@@ -1796,9 +1796,9 @@ describe('getModelTypeCheckSkips', () => {
     });
   });
 
-  describe('a const next to a string format', () => {
+  describe('a const that is not validated as the literal', () => {
     const reason =
-      'a const next to a string format is validated as the format, not as the literal';
+      'a const next to allOf, oneOf or anyOf, on a binary string, on a date typed Date, or that is not a string under a string type, is not validated as the literal';
     const schemas: Record<string, OpenApiSchemaObject> = {
       Prop: {
         type: 'object',
@@ -1817,12 +1817,10 @@ describe('getModelTypeCheckSkips', () => {
       Number: { type: 'integer', format: 'int32', const: 1 },
     };
 
-    it('is skipped for Zod, in a property and a component', () => {
-      expect(skipsOf(schemas, 'zod')).toEqual({ Prop: reason, Root: reason });
-    });
-
-    it('keeps the check of a format that Zod does not map, which is a literal', () => {
-      const unmapped: Record<string, OpenApiSchemaObject> = {
+    it('keeps the check of a string format, which is a literal', () => {
+      const formats: Record<string, OpenApiSchemaObject> = {
+        ...schemas,
+        Day: { type: 'string', format: 'date', const: '2024-01-15' },
         Status: { type: 'string', format: 'status-code', const: 'active' },
         Holder: {
           type: 'object',
@@ -1834,14 +1832,53 @@ describe('getModelTypeCheckSkips', () => {
         Address: { type: 'string', format: 'ipv4', const: '10.0.0.1' },
       };
       for (const isZodV4 of [true, false]) {
-        expect(skipsOf(unmapped, 'zod', undefined, {}, { isZodV4 })).toEqual(
-          {},
-        );
+        expect(skipsOf(formats, 'zod', undefined, {}, { isZodV4 })).toEqual({});
       }
     });
 
-    it('is checked for Valibot', () => {
-      expect(skipsOf(schemas, 'valibot')).toEqual({});
+    it('is skipped for a const that Zod validates as a Date', () => {
+      const dates: Record<string, OpenApiSchemaObject> = {
+        ...schemas,
+        Prop: {
+          type: 'object',
+          required: ['day'],
+          properties: {
+            day: { type: 'string', format: 'date', const: '2024-01-15' },
+          },
+        },
+        Moment: {
+          type: 'string',
+          format: 'date-time',
+          const: '2024-01-15T10:30:00Z',
+        },
+        Clock: { type: 'string', format: 'time', const: '10:30:00' },
+      };
+      expect(skipsOf(dates, 'zod', { useDates: true })).toEqual({
+        Prop: reason,
+        Moment: reason,
+      });
+      expect(skipsOf(dates, 'valibot', { useDates: true })).toEqual({});
+    });
+
+    it('is skipped for a const that is not a string under a string type', () => {
+      const schemas = {
+        Plain: { type: 'string', const: 1 },
+        Email: { type: 'string', format: 'email', const: 1 },
+      } as Record<string, OpenApiSchemaObject>;
+      expect(skipsOf(schemas, 'zod')).toEqual({ Plain: reason, Email: reason });
+    });
+
+    it('is skipped for a const next to a composition', () => {
+      const email = { type: 'string', format: 'email', const: 'a@b.co' };
+      const composed: Record<string, OpenApiSchemaObject> = {
+        AllOf: { ...email, allOf: [{ type: 'string' }] },
+        Prop: {
+          type: 'object',
+          required: ['contact'],
+          properties: { contact: { ...email, anyOf: [{ type: 'string' }] } },
+        },
+      } as Record<string, OpenApiSchemaObject>;
+      expect(skipsOf(composed, 'zod')).toEqual({ AllOf: reason, Prop: reason });
     });
 
     it('is skipped for a const that Zod validates as a file', () => {

@@ -2580,6 +2580,88 @@ describe('generateZodValidationSchemaDefinition`', () => {
     },
   );
 
+  it.each([true, false])(
+    'emits only the literal for a predefined string format with const (Zod 4: %s)',
+    (isZodV4) => {
+      const context = createTestContextSpec({
+        output: { override: { useDates: false } },
+      });
+
+      const cases = [
+        ['email', 'admin@example.com'],
+        ['uuid', '550e8400-e29b-41d4-a716-446655440000'],
+        ['uri', 'https://example.com/v1'],
+        ['date-time', '2024-01-15T10:30:00Z'],
+      ] as const;
+
+      for (const [format, constValue] of cases) {
+        const parsed = parseZodValidationSchemaDefinition(
+          generateZodValidationSchemaDefinition(
+            { type: 'string', format, const: constValue },
+            context,
+            'testConstFormat',
+            true,
+            isZodV4,
+            { required: true },
+          ),
+          context,
+          false,
+          true,
+          isZodV4,
+        );
+
+        expect(parsed.zod).toBe(`zod.literal(${JSON.stringify(constValue)})`);
+      }
+    },
+  );
+
+  it.each([
+    [{}, false, 'zod.literal("a@b.co").optional()', ''],
+    [
+      { type: ['string', 'null'] },
+      true,
+      'zod.literal("a@b.co").nullable()',
+      '',
+    ],
+    [
+      { default: 'a@b.co' },
+      false,
+      'zod.literal("a@b.co").default(testConstDefault)',
+      'export const testConstDefault = `a@b.co`;',
+    ],
+    [{ default: 'x@y.co' }, false, 'zod.literal("a@b.co").optional()', ''],
+    [{ default: 'x@y.co' }, true, 'zod.literal("a@b.co")', ''],
+  ] as const)(
+    'emits the const of an email with %j (required: %s)',
+    (extra, required, expected, expectedConsts) => {
+      const context = createTestContextSpec();
+      for (const isZodV4 of [true, false]) {
+        const parsed = parseZodValidationSchemaDefinition(
+          generateZodValidationSchemaDefinition(
+            {
+              type: 'string',
+              format: 'email',
+              const: 'a@b.co',
+              ...extra,
+            } as OpenApiSchemaObject,
+            context,
+            'testConst',
+            true,
+            isZodV4,
+            { required },
+          ),
+          context,
+          false,
+          true,
+          isZodV4,
+        );
+
+        expect(parsed.zod).toBe(expected);
+        expect(parsed.consts).toBe(expectedConsts);
+      }
+    },
+  );
+
   // Regression test for #3472: in Zod v4, string formats must be emitted as
   // top-level APIs (e.g. `zod.uuid()`, `zod.iso.datetime()`) rather than the
   // deprecated method-chain form (`zod.string().uuid()`). Zod v3 keeps the
@@ -7718,6 +7800,93 @@ describe('generateZodValidationSchemaDefinition`', () => {
         consts: [],
       });
     });
+
+    it.each([
+      [{}, 'a@b.co', 'default'],
+      [{}, 'x@y.co', 'optional'],
+      [{ type: ['string', 'null'] }, null, 'default'],
+      // Validated as the composition, which accepts the default.
+      [{ allOf: [{ type: 'string' }] }, 'x@y.co', 'default'],
+    ] as const)(
+      'handles a default next to a reference to a const with %j and default %j',
+      (extra, defaultValue, expected) => {
+        const context = makeContextSpec({
+          spec: {
+            components: {
+              schemas: {
+                Email: {
+                  type: 'string',
+                  format: 'email',
+                  const: 'a@b.co',
+                  ...extra,
+                } as OpenApiSchemaObject,
+              },
+            },
+          },
+        });
+        for (const isZodV4 of [true, false]) {
+          const result = generateZodValidationSchemaDefinition(
+            {
+              $ref: '#/components/schemas/Email',
+              default: defaultValue,
+            } as OpenApiSchemaObject,
+            context,
+            'someField',
+            false,
+            isZodV4,
+            { required: false, useReusableSchemas: true },
+          );
+          expect(result.functions.map(([fn]) => fn)).toEqual([
+            'namedRef',
+            expected,
+          ]);
+          expect(result.consts).toHaveLength(expected === 'default' ? 1 : 0);
+        }
+      },
+    );
+
+    it.each([
+      ['Email', 'a@b.co', 'default'],
+      ['Email', 'x@y.co', 'optional'],
+      ['Alias', 'a@b.co', 'default'],
+      ['Alias', 'x@y.co', 'optional'],
+      ['Base', 'x@y.co', 'default'],
+      ['Loop', 'x@y.co', 'default'],
+    ])(
+      'handles a default next to a reference to %s, a const behind an alias, and default %j',
+      (component, defaultValue, expected) => {
+        const context = makeContextSpec({
+          spec: {
+            components: {
+              schemas: {
+                Base: { type: 'string', format: 'email' },
+                Email: {
+                  $ref: '#/components/schemas/Base',
+                  const: 'a@b.co',
+                } as OpenApiSchemaObject,
+                Alias: { $ref: '#/components/schemas/Email' },
+                Loop: { $ref: '#/components/schemas/Loop' },
+              },
+            },
+          },
+        });
+        const result = generateZodValidationSchemaDefinition(
+          {
+            $ref: `#/components/schemas/${component}`,
+            default: defaultValue,
+          } as OpenApiSchemaObject,
+          context,
+          'someField',
+          false,
+          true,
+          { required: false, useReusableSchemas: true },
+        );
+        expect(result.functions.map(([fn]) => fn)).toEqual([
+          'namedRef',
+          expected,
+        ]);
+      },
+    );
 
     it('chains .describe(...) for a description sibling on a $ref', () => {
       const context = makeContextSpec({

@@ -18,4 +18,16 @@ describe('getOperationId getter', () => {
       ).toBe(expected);
     });
   }
+
+  it('should fall back to the path when operationId is blank', () => {
+    for (const operationId of ['', '   ']) {
+      expect(
+        getOperationId(
+          { operationId } as OpenApiOperationObject,
+          '/nullable-array-test',
+          Verbs.GET,
+        ),
+      ).toBe('GetNullableArrayTest');
+    }
+  });
 });

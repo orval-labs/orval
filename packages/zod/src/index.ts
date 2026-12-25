@@ -1256,9 +1256,6 @@ export const generateZodValidationSchemaDefinition = (
   let schema: OpenApiNonBooleanSchemaObject = schemaInput;
   let inlinedRefs = rules?.inlinedRefs ?? [];
 
-  const CHAINABLE_SIBLINGS = new Set(['default', 'description']);
-  const isChainable = (k: string) => CHAINABLE_SIBLINGS.has(k);
-
   const applyChainableSiblings = (
     functions: [string, unknown][],
     consts: string[],
@@ -1268,7 +1265,30 @@ export const generateZodValidationSchemaDefinition = (
     },
   ): void => {
     const refRequired = rules?.required ?? false;
-    const refHasDefault = siblingSchema.default !== undefined;
+    const namedRef = functions.find(([fn]) => fn === 'namedRef')?.[1] as
+      | { sourceRef: string }
+      | undefined;
+    // A string const next to the default decides whether the default is kept,
+    // so generate the two together.
+    const constTarget =
+      siblingSchema.default !== undefined && namedRef
+        ? resolveNamedSchema(namedRef.sourceRef, context)
+        : undefined;
+    const refHasDefault =
+      siblingSchema.default !== undefined &&
+      (!isObject(constTarget) ||
+        !isString(constTarget.const) ||
+        generateZodValidationSchemaDefinition(
+          {
+            ...constTarget,
+            default: siblingSchema.default,
+          } as OpenApiSchemaObject,
+          context,
+          name,
+          strict,
+          isZodV4,
+          { required: true, useReusableSchemas: true },
+        ).functions.some(([fn]) => fn === 'default' || fn === 'prefault'));
 
     if (!refRequired && !refHasDefault) {
       functions.push(['optional', undefined]);
@@ -1281,9 +1301,6 @@ export const generateZodValidationSchemaDefinition = (
       const suffix = counter ? pascal(getNumberWord(counter)) : '';
       const defaultVarName = `${name}Default${suffix}`;
       const defaultLiteral = stringify(siblingSchema.default);
-      const namedRef = functions.find(([fn]) => fn === 'namedRef')?.[1] as
-        | { sourceRef: string }
-        | undefined;
       const brandedTarget =
         context.output.override.useBrandedTypes &&
         namedRef &&
@@ -2366,6 +2383,9 @@ export const generateZodValidationSchemaDefinition = (
     return { functions, consts };
   }
 
+  // Set when a string const renders as its literal.
+  let isConstLiteral = false;
+
   if (!skipSwitchStatement) {
     switch (type) {
       case 'tuple': {
@@ -2565,11 +2585,15 @@ export const generateZodValidationSchemaDefinition = (
           break;
         }
 
+        if ('const' in schema) {
+          functions.push(['literal', JSON.stringify(String(schema.const))]);
+          isConstLiteral = true;
+          break;
+        }
+
         if (isZodV4) {
           if (!predefinedZodFormats.has(schema.format ?? '')) {
-            if ('const' in schema) {
-              functions.push(['literal', JSON.stringify(String(schema.const))]);
-            } else if (schema.pattern && schema.format) {
+            if (schema.pattern && schema.format) {
               const regexp = buildRegExpLiteral(schema.pattern);
               consts.push(
                 `export const ${name}RegExp${constsCounterValue} = ${regexp};\n`,
@@ -2587,11 +2611,7 @@ export const generateZodValidationSchemaDefinition = (
             break;
           }
         } else {
-          if ('const' in schema) {
-            functions.push(['literal', JSON.stringify(String(schema.const))]);
-          } else {
-            functions.push([type as string, undefined]);
-          }
+          functions.push([type as string, undefined]);
         }
 
         if (schema.format === 'date') {
@@ -3093,16 +3113,33 @@ export const generateZodValidationSchemaDefinition = (
     functions.push(['transform', formatTypeTransform]);
   }
 
+  // The literal accepts the const alone, so a default that differs from it
+  // does not compile: drop it, and the property is optional like one without a
+  // default.
+  const keepsDefault =
+    hasDefault &&
+    (!isConstLiteral ||
+      schema.default === schema.const ||
+      (nullable && schema.default === null));
+  if (hasDefault && !keepsDefault) {
+    consts.splice(
+      consts.findIndex((line) =>
+        line.startsWith(`export const ${defaultVarName} = `),
+      ),
+      1,
+    );
+  }
+
   const isNever = functions.length === 1 && functions[0][0] === 'never';
   if (!required && nullable && !isNever) {
     functions.push(['nullish', undefined]);
   } else if (nullable && !isNever) {
     functions.push(['nullable', undefined]);
-  } else if (!required && !hasDefault) {
+  } else if (!required && !keepsDefault) {
     functions.push(['optional', undefined]);
   }
 
-  if (hasDefault) {
+  if (keepsDefault) {
     // The spec default is wire-shaped (original keys, mapped formats as
     // strings). Zod v4 `.default()` short-circuits with an OUTPUT value, which
     // would skip the key renaming or the formats' conversion and not
@@ -5007,6 +5044,37 @@ const inlineDereferenceOptions: DereferenceOptions = {
  */
 const tryResolveRefSchema = ($ref: string, context: ContextSpec) =>
   coreTryResolveRefSchema($ref, context, logResolveError);
+
+const CHAINABLE_SIBLINGS = new Set(['default', 'description']);
+const isChainable = (key: string) => CHAINABLE_SIBLINGS.has(key);
+
+/**
+ * Resolves the component a named reference points to, as it is generated: an
+ * alias is followed while it only refers to another component, and keywords
+ * next to its `$ref`, such as a `const`, are kept.
+ */
+const resolveNamedSchema = (
+  sourceRef: string,
+  context: ContextSpec,
+): OpenApiNonBooleanSchemaObject | undefined => {
+  const seen = new Set<string>();
+  let ref = sourceRef;
+  while (!seen.has(ref)) {
+    seen.add(ref);
+    const schema =
+      context.spec.components?.schemas?.[getRefInfo(ref, context).originalName];
+    if (!isObject(schema)) return;
+    const { $ref, ...siblings } = schema as OpenApiReferenceObject;
+    if (
+      !isString($ref) ||
+      !isComponentSchemaRef($ref) ||
+      !Object.keys(siblings).every((key) => isChainable(key))
+    ) {
+      return dereference(schema, context, undefined, { quiet: true });
+    }
+    ref = $ref;
+  }
+};
 
 /**
  * Recursively inlines all `$ref` and `$dynamicRef` references in an OpenAPI
