@@ -3014,7 +3014,7 @@ describe('a union beside an allOf that only requires or asserts', () => {
     [nested(string, { anyOf: [{ description: 'd' }] }), 'x', 1],
     [
       nested(string, {
-        oneOf: [{ description: 'd' }, { required: ['a'] }],
+        anyOf: [{ description: 'd' }, { required: ['a'] }],
       }),
       'x',
       1,
@@ -3032,11 +3032,10 @@ describe('a union beside an allOf that only requires or asserts', () => {
     [nested({ type: 'number' }, not, { type: 'number' }), 1, 'x'],
     [
       nested(string, {
-        type: 'object',
         oneOf: [{ required: ['k'], minLength: 2 }],
       }),
       'xy',
-      1,
+      'x',
     ],
     [
       nested(
@@ -3051,6 +3050,18 @@ describe('a union beside an allOf that only requires or asserts', () => {
     const decode = decoderOf(false, schema);
     expect(decode(valid)).toEqual(valid);
     expect(() => decode(invalid)).toThrow();
+  });
+
+  it.each<object>([
+    nested(string, {
+      type: 'object',
+      oneOf: [{ required: ['k'], minLength: 2 }],
+    }),
+    nested(string, {
+      oneOf: [{ description: 'd' }, { required: ['a'] }],
+    }),
+  ])('loads %j, which no value satisfies, in Effect 3', (schema) => {
+    expect(() => decoderOf(false, schema)).not.toThrow();
   });
 
   describe.each([3, 4] as const)('in Effect %s', (version) => {
