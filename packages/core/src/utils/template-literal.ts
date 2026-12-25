@@ -131,19 +131,49 @@ export function stringifyTemplateLiteral(
     .join('');
 }
 
-const COMMENT = /\/\/[^\n]*|\/\*[\s\S]*?\*\//y;
-const REGEX_LITERAL = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/[a-z]*/y;
-// A `/` after any of these starts a regular expression, not a division.
-const BEFORE_REGEX = /(?:^|[(,=:[!&|?{;+\-*%~^<>]|\b(?:return|typeof))\s*$/;
+/** The index just past the comment at `source[start]`, or `-1`. */
+function findCommentEnd(source: string, start: number): number {
+  const isLine = source.startsWith('//', start);
+  if (!isLine && !source.startsWith('/*', start)) return -1;
+  const end = source.indexOf(isLine ? '\n' : '*/', start + 2);
+  if (end === -1) return source.length;
+  return isLine ? end : end + 2;
+}
 
-/** The comment or regular expression that starts at `source[index]`, if any. */
-function matchCommentOrRegex(source: string, index: number): string {
-  COMMENT.lastIndex = index;
-  const comment = COMMENT.exec(source);
-  if (comment) return comment[0];
-  if (!BEFORE_REGEX.test(source.slice(0, index))) return '';
-  REGEX_LITERAL.lastIndex = index;
-  return REGEX_LITERAL.exec(source)?.[0] ?? '';
+/**
+ * Whether a `/` at `source[index]` starts a regular expression rather than a
+ * division, judged by the code before it.
+ */
+function isRegexStart(source: string, index: number): boolean {
+  let end = index;
+  while (end > 0 && source[end - 1].trim() === '') end--;
+  return (
+    end === 0 ||
+    '(,=:[!&|?{;+-*%~^<>'.includes(source[end - 1]) ||
+    /(?:^|[^\w$.])(?:return|typeof)$/.test(
+      source.slice(Math.max(0, end - 7), end),
+    )
+  );
+}
+
+/**
+ * Scans the regular expression at `source[start]`. Its flags are left to the
+ * caller, as they hold no quotes. An unterminated one ends at its line.
+ */
+function scanRegex(
+  source: string,
+  start: number,
+): { end: number; isClosed: boolean } {
+  let isInClass = false;
+  let index = start + 1;
+  while (index < source.length && source[index] !== '\n') {
+    const char = source[index];
+    if (char === '/' && !isInClass) return { end: index + 1, isClosed: true };
+    if (char === '[') isInClass = true;
+    else if (char === ']') isInClass = false;
+    index += char === '\\' ? 2 : 1;
+  }
+  return { end: index, isClosed: false };
 }
 
 /**
@@ -158,15 +188,24 @@ export function mapCodeOutsideStrings(
   let result = '';
   let code = '';
   let index = 0;
+  let noRegexBefore = 0;
 
   while (index < source.length) {
     const quote = source[index];
-    const skipped = quote === '/' ? matchCommentOrRegex(source, index) : '';
-    if (skipped) {
-      result += mapper(code) + skipped;
-      code = '';
-      index += skipped.length;
-      continue;
+    if (quote === '/') {
+      let end = findCommentEnd(source, index);
+      if (end === -1 && index >= noRegexBefore && isRegexStart(source, index)) {
+        const regex = scanRegex(source, index);
+        if (regex.isClosed) end = regex.end;
+        // Not scanning the same line again keeps malformed input linear.
+        else noRegexBefore = regex.end;
+      }
+      if (end !== -1) {
+        result += mapper(code) + source.slice(index, end);
+        code = '';
+        index = end;
+        continue;
+      }
     }
     if (quote !== "'" && quote !== '"' && quote !== '`') {
       code += quote;

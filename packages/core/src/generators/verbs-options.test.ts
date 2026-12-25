@@ -42,6 +42,15 @@ describe('renameFormIdentifier', () => {
     );
   });
 
+  it.each(['/*', 'a/*', '/[', String.raw`\/`, '=/[', '=/a\n', '= ', ' /'])(
+    'stays fast on repeated %j',
+    (part) => {
+      const start = performance.now();
+      rename(`/${part.repeat(100_000)}`);
+      expect(performance.now() - start).toBeLessThan(2000);
+    },
+  );
+
   it('renames references in template expressions', () => {
     expect(rename('`options ${fn(`options ${options}`)}`')).toBe(
       '`options ${fn(`options ${_options}`)}`',
