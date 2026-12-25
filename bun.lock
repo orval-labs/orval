@@ -423,9 +423,16 @@
     "samples/content-mapper": {
       "name": "content-mapper",
       "version": "8.55.0",
+      "dependencies": {
+        "@tanstack/react-query": "catalog:react",
+        "react": "catalog:react",
+        "react-dom": "^18.3.1",
+      },
       "devDependencies": {
         "@faker-js/faker": "catalog:tooling",
         "@types/node": "catalog:",
+        "@types/react": "catalog:react",
+        "@types/react-dom": "^18.3.7",
         "msw": "catalog:tooling",
         "orval": "workspace:*",
         "typescript": "catalog:",
