@@ -26,6 +26,8 @@ interface RenderTypeOptions {
   declared: ReadonlyMap<string, string>;
   // The name of their decoded type where it is not the name of the constant.
   declaredTypes?: ReadonlyMap<string, string>;
+  // What the decoder renders as a filter has conditions.
+  conditionOf?: (definition: Definition) => unknown;
 }
 
 interface Rendered {
@@ -77,6 +79,7 @@ export const renderEffectType = (
     mergesMembers = isEffectV4,
     declared,
     declaredTypes,
+    conditionOf = () => undefined,
   }: RenderTypeOptions,
 ): string => {
   const encoded = direction === 'encoded';
@@ -157,13 +160,16 @@ export const renderEffectType = (
       }
       case 'allOf': {
         const all = allOfMembersOf(arg);
-        const members =
+        const kept =
           all.length === 1
             ? all
             : all.filter(
                 (member) =>
                   !isUnconstrained(member) && !isAssertionOnly(member),
               );
+        // A filter adds no type to the members that render a schema.
+        const schemas = kept.filter((member) => !conditionOf(member));
+        const members = schemas.length > 0 ? schemas : kept;
         if (members.length === 0) return 'unknown';
         if (members.length === 1) return render(members[0], false).text;
         if (!mergesMembers) {

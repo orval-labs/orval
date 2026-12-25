@@ -385,6 +385,82 @@ describe('declared types of a cyclic allOf', () => {
   });
 });
 
+describe('declared types beside a filter of required keys', () => {
+  const object = {
+    type: 'object',
+    properties: { a: ref('Node') },
+  } as const;
+  const requiresKey = { anyOf: [{ required: ['a'] }] };
+  const keyed = (other: string, rest: object = requiresKey) => ({
+    type: ['object', other],
+    properties: object.properties,
+    ...rest,
+  });
+
+  it.each<[string, object, unknown, unknown]>([
+    ['a string', { Node: keyed('string') }, 'x', 5],
+    [
+      'null',
+      { Node: { ...keyed('string'), type: ['object', 'string', 'null'] } },
+      null,
+      5,
+    ],
+    ['an array', { Node: keyed('array') }, ['x'], 'x'],
+    [
+      'two required branches',
+      {
+        Node: {
+          ...keyed('string', {
+            anyOf: [{ required: ['a'] }, { required: ['b'] }],
+          }),
+          properties: { ...object.properties, b: { type: 'string' } },
+        },
+      },
+      'x',
+      5,
+    ],
+    [
+      'a required list',
+      { Node: keyed('string', { required: ['a'], ...requiresKey }) },
+      'x',
+      5,
+    ],
+    ['an outer allOf', { Node: { allOf: [keyed('string')] } }, 'x', 5],
+    [
+      'a $ref to it',
+      { Union: keyed('string'), Node: { allOf: [ref('Union')] } },
+      'x',
+      5,
+    ],
+  ])('types %s as the schema does', (_name, schemas, other, invalid) => {
+    const text = components(schemas as Schemas);
+    const decode = S4.decodeUnknownSync(evaluate(text, 'Node'));
+
+    const probes = `${text}
+export const accepted: Node = ${JSON.stringify(other)};
+// @ts-expect-error
+export const rejected: Node = ${JSON.stringify(invalid)};`;
+    expect(declaredTypeErrors(probes)).toEqual([]);
+    expect(decode(other)).toEqual(other);
+    expect(decode({ a: other })).toEqual({ a: other });
+    expect(() => decode({})).toThrow();
+    expect(() => decode(invalid)).toThrow();
+  });
+
+  it.each<[string, object]>([
+    ['alone', { allOf: [object, { required: ['a'] }] }],
+    [
+      'next to a union',
+      { allOf: [object, { required: ['a'] }], ...requiresKey },
+    ],
+  ])('keeps a key required by a member %s', (_name, node) => {
+    const text = components({ Node: node } as Schemas);
+
+    expect(declaredTypeErrors(text)).toEqual([]);
+    expect(text).toContain('export type Node = { readonly "a": Node };');
+  });
+});
+
 describe('assertions of members without a type', () => {
   const schemas: Schemas = {
     Short: { maxLength: 3 },

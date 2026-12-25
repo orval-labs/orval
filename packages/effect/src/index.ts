@@ -1842,7 +1842,11 @@ export const parseEffectValidationSchemaDefinition = (
   typeNames: ReadonlyMap<string, string> = new Map(),
   bases: ReadonlyMap<string, string> = new Map(),
   label?: string,
-): { effect: string; consts: string } => {
+): {
+  effect: string;
+  consts: string;
+  conditionOf?: (definition: EffectValidationSchemaDefinition) => unknown;
+} => {
   if (input.functions.length === 0) {
     return { effect: '', consts: '' };
   }
@@ -2804,7 +2808,7 @@ export const parseEffectValidationSchemaDefinition = (
     effect = `${effect}.pipe(S.brand("${brandName}"))`;
   }
 
-  return { effect, consts };
+  return { effect, consts, conditionOf };
 };
 
 const dereferenceOptions: DereferenceOptions = {
