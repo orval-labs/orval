@@ -650,6 +650,33 @@ function addMockOutput(
 }
 
 /**
+ * The operations followed by the definition of the MCP server, which refers to
+ * all of them. A normal run writes it to a file of its own.
+ */
+async function addMcpServer(
+  { operations, spec, target, verbOptions }: WriteSpecBuilder,
+  output: NormalizedOptions['output'],
+  workspace: string,
+): Promise<WriteSpecBuilder['operations']> {
+  if (output.client !== OutputClient.MCP) return operations;
+
+  const { generateMcpServerDefinition } = await import('@orval/mcp');
+  return {
+    ...operations,
+    // Not a name that an operation can have.
+    'mcp server': {
+      ...EMPTY_OPERATION,
+      ...generateMcpServerDefinition(verbOptions, output, {
+        spec,
+        target,
+        workspace,
+        output,
+      }),
+    },
+  };
+}
+
+/**
  * Rejects a schema whose mock has the name of another function of the module,
  * such as the schema `ListPetsResponse` with the operation `listPets`.
  */
@@ -736,6 +763,7 @@ async function generateClientText(
         ...options.output.override.fetch,
         runtimeImplementationStyle: 'inline',
       },
+      mcp: { ...options.output.override.mcp, singleModule: true },
     },
   };
 
@@ -751,13 +779,14 @@ async function generateClientText(
     output,
     workspace,
   );
+  const operations = await addMcpServer(builder, output, workspace);
   const files = await generateSingleMode({
-    builder: schemaMocks
-      ? {
-          ...builder,
-          operations: addMockOutput(builder.operations, schemaMocks),
-        }
-      : builder,
+    builder: {
+      ...builder,
+      operations: schemaMocks
+        ? addMockOutput(operations, schemaMocks)
+        : operations,
+    },
     output,
     workspace,
     projectName,

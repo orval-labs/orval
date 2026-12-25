@@ -9,7 +9,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 
-import type { OpenApiDocument, OutputOptions } from '@orval/core';
+import type { McpOptions, OpenApiDocument, OutputOptions } from '@orval/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import { normalizeOptions } from '../utils';
@@ -286,6 +286,83 @@ describe('generateContentMapperModule with contentMapper.client', () => {
     });
 
     expect(text).toContain("import { customFetch } from '../lib/fetcher';");
+  });
+
+  describe('and the mcp client', () => {
+    const generateMcp = (mcp: McpOptions = {}) =>
+      generate({ client: 'mcp', override: { mcp } });
+
+    it('returns the server definition with all it uses in one module', async () => {
+      const { text } = await generateMcp();
+
+      expect(text).toContain('export interface Pet {');
+      expect(text).toContain('export const listPets = async (');
+      expect(text).toContain('export const ListPetsInput = zod.object({');
+      expect(text).toContain('export const listPetsHandler = async (');
+      expect(text).toContain('export const createMcpServer = (');
+      expect(text).not.toMatch(/from '\./);
+      // Importing the spec must not start the server.
+      expect(text).not.toContain('serveStdio');
+    });
+
+    it('ignores `generateServer`', async () => {
+      expect((await generateMcp({ generateServer: false })).text).toBe(
+        (await generateMcp()).text,
+      );
+    });
+
+    it('imports a custom handler relative to the spec', async () => {
+      const { text } = await generateMcp({
+        handler: { path: './lib/handler.ts', name: 'handle' },
+      });
+
+      expect(text).toContain("import {\n  handle\n} from '../lib/handler';");
+      expect(text).toContain('return handle(fetcher, ctx, ');
+    });
+
+    it('embeds the skills', async () => {
+      await mkdir(path.join(workspace, 'skills/pets'), { recursive: true });
+      await writeFile(
+        path.join(workspace, 'skills/pets/SKILL.md'),
+        '---\nname: pets\ndescription: Pets\n---\n',
+      );
+      const { text } = await generateMcp({ skills: { path: './skills' } });
+
+      expect(text).toContain("'pets/SKILL.md': '---");
+      expect(text).toContain('const skills = await SkillsExtension.load(');
+      expect(text).not.toMatch(/from '\./);
+    });
+
+    it('locates the functions, schemas and handler of an operation', async () => {
+      expect(getSources(await generateMcp())).toMatchObject({
+        Pet: 'Pet',
+        listPets: 'get /pets',
+        ListPetsInput: 'from get /pets',
+        listPetsHandler: 'from get /pets',
+      });
+    });
+
+    it('adds the mocks of `contentMapper.mock`', async () => {
+      const { text } = await generate({
+        client: 'mcp',
+        mock: true,
+        contentMapper: { schemas: true, client: true, mock: true },
+      });
+
+      expect(text).toContain('export const getListPetsMockHandler = (');
+      expect(text).toContain('export const createMcpServer = (');
+    });
+
+    it('defines a server for a spec without operations', async () => {
+      await writeFile(
+        path.join(workspace, 'api/petstore.json'),
+        JSON.stringify({ ...SPEC, paths: {} }),
+      );
+
+      expect((await generateMcp()).text).toContain(
+        'export const createMcpServer = (',
+      );
+    });
   });
 
   it('locates the types and functions of schemas and operations', async () => {

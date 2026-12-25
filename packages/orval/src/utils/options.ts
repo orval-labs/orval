@@ -728,7 +728,6 @@ const CONTENT_MAPPER_UNSUPPORTED_CLIENTS = new Set<string>([
   OutputClient.ANGULAR,
   OutputClient.ANGULAR_QUERY,
   OutputClient.HONO,
-  OutputClient.MCP,
 ]);
 
 /**
@@ -744,6 +743,12 @@ function validateContentMapperClient(output: NormalizedOutputOptions): void {
   ) {
     throw new Error(
       `\`output.contentMapper.client\` does not support ${isString(output.client) ? `the \`${output.client}\` client` : 'a custom client function'}.`,
+    );
+  }
+  // Only the generated `server.ts` calls it, and no file is written.
+  if (output.client === OutputClient.MCP && output.override.mcp.server) {
+    throw new Error(
+      '`override.mcp.server` cannot be combined with `output.contentMapper.client`: no server file is written to call it. Import `createMcpServer` from the spec in your own file, and pass it to your server function there.',
     );
   }
   if (output.contentMapper?.mock) {

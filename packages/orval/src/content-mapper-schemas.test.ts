@@ -525,6 +525,19 @@ const id: number = saved.id;`;
       ['svelte-query', { client: 'svelte-query' }],
       ['solid-query', { client: 'solid-query' }],
       ['solid-start', { client: 'solid-start' }],
+      ['mcp', { client: 'mcp' }],
+      [
+        'mcp with a custom handler and skills',
+        {
+          client: 'mcp',
+          override: {
+            mcp: {
+              handler: { path: './handler.ts', name: 'handle' },
+              skills: { path: './skills' },
+            },
+          },
+        },
+      ],
       ...(['zod', 'valibot', 'effect'] as const).flatMap(
         (client): [string, OutputOptions][] => [
           [client, { client }],
@@ -542,6 +555,15 @@ const id: number = saved.id;`;
         { client: 'zod', override: { zod: { generateCompanionTypes: true } } },
       ],
     ])('serves a client that type checks: %s', async (_name, output) => {
+      await mkdir(path.join(workspace, 'skills/pets'), { recursive: true });
+      await writeFile(
+        path.join(workspace, 'skills/pets/SKILL.md'),
+        '---\nname: pets\ndescription: Pets\n---\n',
+      );
+      await writeFile(
+        path.join(workspace, 'handler.ts'),
+        "import type { ServerContext } from '@modelcontextprotocol/server';\nexport const handle = async (\n  fetcher: () => Promise<{ data: unknown }>,\n  _ctx: ServerContext,\n  _toStructuredContent: (data: unknown) => unknown,\n) => ({\n  content: [\n    { type: 'text' as const, text: JSON.stringify((await fetcher()).data) },\n  ],\n});\n",
+      );
       const options = await normalizeOptions(
         {
           input: `./${specFile}`,

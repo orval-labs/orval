@@ -183,6 +183,84 @@ describe('orval/vite', () => {
     expect(ShowPetByIdResponse.safeParse({ name: 1 }).success).toBe(false);
   });
 
+  it('serves an MCP server that calls the API', async () => {
+    await mkdir(path.join(workspace, 'node_modules/@modelcontextprotocol'), {
+      recursive: true,
+    });
+    for (const name of ['zod', '@modelcontextprotocol/server']) {
+      await symlink(
+        path.resolve(import.meta.dirname, '../../../tests/node_modules', name),
+        path.join(workspace, 'node_modules', name),
+        'junction',
+      );
+    }
+    await mkdir(path.join(workspace, 'skills/pets'), { recursive: true });
+    const skillFile = path.join(workspace, 'skills/pets/SKILL.md');
+    await writeFile(
+      skillFile,
+      '---\nname: pets\ndescription: Find a pet\n---\n# Pets\n',
+    );
+    await writeFile(
+      path.join(workspace, 'orval.config.mjs'),
+      `export default ${JSON.stringify({
+        pets: {
+          input: './pets.openapi.yaml',
+          output: {
+            client: 'mcp',
+            baseUrl: 'https://api.example.com',
+            contentMapper: { schemas: true, client: true },
+            override: { mcp: { skills: { path: './skills' } } },
+          },
+        },
+      })};\n`,
+    );
+    await writeFile(
+      path.join(workspace, 'main.ts'),
+      `import { createMcpHandler } from '@modelcontextprotocol/server';
+import { createMcpServer } from './pets.openapi.yaml';
+const handler = createMcpHandler(() => createMcpServer({ headers: { 'x-token': 'secret' } }).server);
+export const call = async (method: string, params: object) => {
+  const response = await handler.fetch(
+    new Request('http://localhost/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    }),
+  );
+  return response.text();
+};
+`,
+    );
+    const fetch = vi.fn(
+      async (_url: string, _init: RequestInit) =>
+        new Response(JSON.stringify({ name: 'Tom' })),
+    );
+    vi.stubGlobal('fetch', fetch);
+
+    const { call } = (await load()) as {
+      call: (method: string, params: object) => Promise<string>;
+    };
+
+    expect(await call('tools/list', {})).toContain('"name":"showPetById"');
+    expect(
+      await call('tools/call', {
+        name: 'showPetById',
+        arguments: { pathParams: { petId: '1' } },
+      }),
+    ).toContain('"structuredContent":{"name":"Tom"}');
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe('https://api.example.com/pets/1');
+    expect(new Headers(init.headers).get('x-token')).toBe('secret');
+
+    const [module] =
+      server?.moduleGraph.getModulesByFile(skillFile)?.values() ?? [];
+    expect(module).toBeDefined();
+  });
+
   it('serves the mocks of the spec', async () => {
     // A custom generator, as its mocks import no package.
     await writeFile(

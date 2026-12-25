@@ -6024,7 +6024,7 @@ describe('output.contentMapper', () => {
       effect: true,
       fetch: true,
       hono: false,
-      mcp: false,
+      mcp: true,
       'pinia-colada': true,
       'react-query': true,
       'solid-query': true,
@@ -6055,6 +6055,17 @@ describe('output.contentMapper', () => {
         );
       },
     );
+
+    it('rejects a custom MCP server, which no file would call', async () => {
+      await expect(
+        normalizeClient({
+          client: 'mcp',
+          override: { mcp: { server: { path: './server.ts', name: 'start' } } },
+        }),
+      ).rejects.toThrow(
+        '`override.mcp.server` cannot be combined with `output.contentMapper.client`',
+      );
+    });
 
     it('rejects a custom client function', async () => {
       await expect(
