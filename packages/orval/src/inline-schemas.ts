@@ -16,6 +16,12 @@ let zodWritersModuleCache:
 export const loadZodWriters = () =>
   (zodWritersModuleCache ??= import('./write-zod-specs'));
 
+export function isSchemaValidatorClient(
+  client: NormalizedOptions['output']['client'],
+): boolean {
+  return client === 'zod' || client === 'effect' || client === 'valibot';
+}
+
 function shouldGenerateValibotSchemasInline(
   output: NormalizedOptions['output'],
   spec: WriteSpecBuilder['spec'],

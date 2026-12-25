@@ -66,6 +66,7 @@ import {
 } from './formatters/prettier';
 import {
   createSchemasInlineGenerator,
+  isSchemaValidatorClient,
   loadZodWriters,
   shouldGenerateSchemasInline,
 } from './inline-schemas';
@@ -590,12 +591,6 @@ function isNamedReExportOf(line: string, specifier: string): boolean {
   const match =
     /^\s*export\s*\{[^}]*\}\s*from\s*['"]([^'"]+)['"]\s*;?\s*$/.exec(line);
   return match?.[1] === specifier;
-}
-
-function isSchemaValidatorClient(
-  client: NormalizedOptions['output']['client'],
-): boolean {
-  return client === 'zod' || client === 'effect' || client === 'valibot';
 }
 
 function shouldGenerateSchemas(

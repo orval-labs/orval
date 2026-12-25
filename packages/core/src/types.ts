@@ -610,7 +610,8 @@ export interface ContentMapperOptions {
    * which serves it with the models as one module: the content mapper serves
    * it to TypeScript, and the `orval/vite` plugin to the bundle. Requires
    * `schemas`. Supports the `fetch`, `axios-functions`, `swr`, `react-query`,
-   * `vue-query`, `svelte-query`, `solid-query` and `pinia-colada` clients.
+   * `vue-query`, `svelte-query`, `solid-query`, `pinia-colada`, `zod`,
+   * `valibot` and `effect` clients.
    * Mocks are still written, beside `output.target`, unless `mock` is set.
    */
   client?: boolean;

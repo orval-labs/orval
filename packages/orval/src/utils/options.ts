@@ -723,7 +723,7 @@ function normalizeContentMapperOption(
   };
 }
 
-// Clients that write one module of functions, which the spec can serve.
+// Clients that write one module, which the spec can serve.
 const CONTENT_MAPPER_CLIENTS = new Set<string>([
   OutputClient.FETCH,
   OutputClient.AXIOS_FUNCTIONS,
@@ -733,6 +733,9 @@ const CONTENT_MAPPER_CLIENTS = new Set<string>([
   OutputClient.SVELTE_QUERY,
   OutputClient.SOLID_QUERY,
   OutputClient.PINIA_COLADA,
+  OutputClient.ZOD,
+  OutputClient.VALIBOT,
+  OutputClient.EFFECT,
 ]);
 
 /**
@@ -788,7 +791,8 @@ function validateContentMapperMock(mock: NormalizedMocksConfig): void {
   }
 }
 
-// Clients whose models are runtime schemas, which a spec module cannot provide.
+// Clients whose models are runtime schemas, which the spec provides only with
+// `contentMapper.client`.
 const RUNTIME_MODEL_CLIENTS = new Set<string>([
   OutputClient.ZOD,
   OutputClient.VALIBOT,
@@ -815,9 +819,10 @@ function validateContentMapper(
     enumGenerationType &&
       enumGenerationType !== 'union' &&
       `\`override.enumGenerationType: '${enumGenerationType}'\` (it emits runtime values)`,
-    isString(output.client) &&
+    !contentMapper.client &&
+      isString(output.client) &&
       RUNTIME_MODEL_CLIENTS.has(output.client) &&
-      `\`client: '${output.client}'\` (its models are runtime schemas)`,
+      `\`client: '${output.client}'\` without \`contentMapper.client\` (its models are runtime schemas)`,
   ].filter(isString);
   if (conflicts.length > 0) {
     throw new Error(
