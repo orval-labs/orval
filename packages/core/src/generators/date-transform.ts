@@ -88,9 +88,7 @@ const isNullTypeSchema = (schemaOrRef: SchemaOrRef): boolean => {
 };
 
 const hasNullableType = (schema: OpenApiSchemaObject): boolean =>
-  !isBooleanJsonSchema(schema) &&
-  Array.isArray(schema.type) &&
-  schema.type.includes('null');
+  !isBooleanJsonSchema(schema) && [schema.type ?? []].flat().includes('null');
 
 /**
  * True when the schema itself names at least one property. An empty
@@ -284,7 +282,22 @@ const normalizeSchema = (
     }
   }
 
-  return { schema, nullable: nullable || hasNullableType(schema) };
+  const allowsNull = (branch: SchemaOrRef): boolean => {
+    try {
+      return normalizeSchema(branch, context, false, seenRefs).nullable;
+    } catch {
+      // An unresolvable branch says nothing about `null`.
+      return false;
+    }
+  };
+  return {
+    schema,
+    nullable:
+      nullable ||
+      hasNullableType(schema) ||
+      // A branch without a type, a description for one, allows `null` as well.
+      [...(variants ?? []), ...(schema.allOf ?? [])].some(allowsNull),
+  };
 };
 
 const IDENTIFIER_REGEX = /^[A-Za-z_$][\w$]*$/;
@@ -458,6 +471,13 @@ interface RecursionScope {
   typedLate: Set<string>;
   /** Recursive schemas with dates the walk dropped where their cycle closed. */
   dropped: Set<string>;
+  /**
+   * How often a converter had no type, up to twice. What a union reaches could
+   * then close a cycle and drop dates outside it. From the first time on, a
+   * union with an array or `null` variant is skipped, and one that can be
+   * `null` gets no `switch` on its tag. The second time, no union gets one.
+   */
+  untypedRounds: 0 | 1 | 2;
 }
 
 const COMPONENT_SCHEMA_REF_REGEX = /^#\/components\/schemas\/[^/]+$/;
@@ -911,10 +931,12 @@ const buildResolvedStatements = ({
 
     const unionResult = buildUnionStatements({
       schema,
+      shared: castConverterResult || allOf.length > 0,
       accessor,
       context,
       visitedRefs,
       depth,
+      writeAccessor,
       mode,
       seenStringLeaves: scopedSeenStringLeaves,
     });
@@ -1908,11 +1930,8 @@ const buildMappedUnionStatements = ({
  * array-and-object variant spread as `{ ...value }` in the request direction
  * would silently drop its array-ness at runtime.
  *
- * A `type: 'null'` variant does reach here — whenever the union has more
- * than one non-null variant, `normalizeSchema` does not collapse it (that
- * collapse only applies to the single-non-null-variant `T | null` spelling)
- * — and it's correctly rejected too, since a null schema declares no
- * properties of its own.
+ * A `type: 'null'` variant is rejected too, but the walk leaves it out, since
+ * its callers skip a `null` value (except in `RecursionScope.untypedRounds`).
  */
 const isObjectVariant = (schema: OpenApiNonBooleanSchemaObject): boolean => {
   if (
@@ -2209,6 +2228,69 @@ const hasUnwalkedBranches = (schema: OpenApiNonBooleanSchemaObject): boolean =>
   schema.anyOf != null;
 
 /**
+ * The strings `enum` or `const` limit a schema to, or none when it allows any
+ * other value, `null` included.
+ */
+const getStringLiterals = (
+  schemaOrRef: SchemaOrRef,
+  context: ContextSpec,
+): string[] => {
+  const { schema, nullable } = normalizeSchema(schemaOrRef, context);
+  const literals: unknown[] =
+    schema.const === undefined ? (schema.enum ?? []) : [schema.const];
+  return !nullable && literals.every((literal) => typeof literal === 'string')
+    ? literals
+    : [];
+};
+
+/**
+ * Finds the first property every variant requires and limits to strings no
+ * other variant allows, with each variant's strings. A tag that can be missing
+ * or `null`, or that is converted, would leave some payloads of its variant
+ * unmatched, so it is not one.
+ */
+const findUnionTag = (
+  variants: {
+    schema: OpenApiNonBooleanSchemaObject;
+    declarations: ReadonlyMap<string, InheritedDeclaration[]>;
+  }[],
+  context: ContextSpec,
+): { key: string; values: string[][] } | undefined => {
+  for (const key of Object.keys(variants[0].schema.properties ?? {})) {
+    const values = variants.map(({ schema, declarations }) => {
+      const property = schema.properties?.[key];
+      if (property === undefined || !schema.required?.includes(key)) return [];
+      const declared = declarations.get(key) ?? [{ schema: property }];
+      if (
+        declared.some(
+          (declaration) =>
+            writesToAccessorItself(declaration.schema, context) ||
+            // A request leaves it out.
+            normalizeSchema(declaration.schema, context).schema.readOnly,
+        )
+      ) {
+        return [];
+      }
+      // A variant can narrow the `enum` it inherits.
+      const [first = [], ...rest] = declared
+        .map((declaration) => getStringLiterals(declaration.schema, context))
+        .filter(({ length }) => length > 0);
+      return first.filter((value) =>
+        rest.every((literals) => literals.includes(value)),
+      );
+    });
+    const all = values.flat();
+    if (
+      values.every(({ length }) => length > 0) &&
+      new Set(all).size === all.length
+    ) {
+      return { key, values };
+    }
+  }
+  return undefined;
+};
+
+/**
  * Walks a union that carries no usable `discriminator.mapping` by property
  * presence instead of by discriminator value.
  *
@@ -2219,8 +2301,10 @@ const hasUnwalkedBranches = (schema: OpenApiNonBooleanSchemaObject): boolean =>
  * `'key' in accessor` — which is also what lets TypeScript narrow the union
  * so the generated assignment type-checks. Statements that differ mean the
  * variants disagree (a scalar against an array, an object against a string,
- * or any nested divergence that changes what gets emitted), and that
- * property is skipped while the rest of the union still converts. Comparing
+ * or any nested divergence that changes what gets emitted). Such a property
+ * is converted in a `switch` on the union's tag (`findUnionTag`), each case
+ * with its own variant's statements, and skipped when the union has no tag,
+ * while the rest of the union converts either way. Comparing
  * generated statements rather than schemas makes the check semantic: two
  * spellings of the same shape agree, and no schema comparator has to exist.
  *
@@ -2297,6 +2381,7 @@ const buildUndiscriminatedUnionStatements = ({
   depth,
   mode,
   seenStringLeaves,
+  shared,
 }: {
   schema: OpenApiNonBooleanSchemaObject;
   accessor: string;
@@ -2305,9 +2390,14 @@ const buildUndiscriminatedUnionStatements = ({
   depth: number;
   mode: DateTransformMode;
   seenStringLeaves: Set<string>;
+  /** The value is shared with `allOf` branches beside the union. */
+  shared?: boolean;
 }): BuildResult => {
-  const variants = schema.oneOf ?? schema.anyOf;
-  if (!variants || variants.length === 0) return emptyResult();
+  const variants = (schema.oneOf ?? schema.anyOf ?? []).filter(
+    (variant: SchemaOrRef) =>
+      mode.recursion?.untypedRounds || !isNullTypeSchema(variant),
+  );
+  if (variants.length === 0) return emptyResult();
 
   // Pass 1: judge every variant, walk none of them.
   const classified = variants.map((variant: SchemaOrRef) =>
@@ -2327,6 +2417,7 @@ const buildUndiscriminatedUnionStatements = ({
   // (`discoverVariantCycles`) instead of the property-by-property one.
   const perVariant: {
     schema: OpenApiNonBooleanSchemaObject;
+    declarations: ReadonlyMap<string, InheritedDeclaration[]>;
     perKey: Map<string, BuildResult>;
     /** The string leaves each key's walk converted. */
     perKeyLeaves: Map<string, Set<string>>;
@@ -2457,6 +2548,7 @@ const buildUndiscriminatedUnionStatements = ({
 
       perVariant.push({
         schema: variantSchema,
+        declarations,
         perKey,
         perKeyLeaves,
         branchRefs,
@@ -2515,6 +2607,7 @@ const buildUndiscriminatedUnionStatements = ({
     }
   }
 
+  const conflictingKeys: string[] = [];
   const results = keys.map((key): BuildResult => {
     // Which variants declared this key is read from `perKey` itself, never
     // re-derived from `variantSchema.properties[key]`: that lookup walks the
@@ -2541,20 +2634,69 @@ const buildUndiscriminatedUnionStatements = ({
     );
 
     const [first, ...rest] = declaringResults;
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    if (!first || first.statements.length === 0) {
-      return { statements: [], cyclicRefs };
-    }
     const agreed = rest.every(
       (result: BuildResult) =>
         result.statements.join('\n') === first.statements.join('\n'),
     );
-    if (!agreed) return { statements: [], cyclicRefs };
+    if (!agreed) {
+      conflictingKeys.push(key);
+      return { statements: [], cyclicRefs };
+    }
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    if (!first || first.statements.length === 0) {
+      return { statements: [], cyclicRefs };
+    }
     // The `in` guard runs these statements whenever the key is present, so a
     // later branch of an enclosing `allOf` must not convert its leaves again.
     for (const leaf of declaringLeaves[0]) seenStringLeaves.add(leaf);
     return { statements: first.statements, cyclicRefs };
   });
+
+  const switchedKeys = conflictingKeys.filter(
+    (key) =>
+      // A declaration beside the union can give the property another type.
+      !shared &&
+      !Object.hasOwn(schema.properties ?? {}, key) &&
+      perVariant.every(({ perKeyLeaves }) =>
+        // Nor can a plain-string hook that ran in one case be told to a
+        // walk of the same value in another `allOf` branch.
+        [...(perKeyLeaves.get(key) ?? [])].every(
+          (leaf) => seenStringLeaves.has(leaf) || leaf.includes('{=>'),
+        ),
+      ),
+  );
+  // A union that can be `null` loses its `switch` before the others do.
+  const untypedRounds = mode.recursion?.untypedRounds ?? 0;
+  const canSwitch =
+    untypedRounds === 0 ||
+    (untypedRounds === 1 &&
+      !variants.some(
+        (variant: SchemaOrRef) => normalizeSchema(variant, context).nullable,
+      ));
+  const tag =
+    switchedKeys.length > 0 && canSwitch
+      ? findUnionTag(perVariant, context)
+      : undefined;
+  if (tag) {
+    const cases = perVariant.flatMap(({ perKey }, index) => {
+      const statements = switchedKeys.flatMap(
+        (key) => perKey.get(key)?.statements ?? [],
+      );
+      if (statements.length === 0) return [];
+      const labels = tag.values[index].map(
+        (value) => `case ${JSON.stringify(value)}:`,
+      );
+      return [`${labels.join(' ')} {`, ...indent(statements), '  break;', '}'];
+    });
+    results.push({
+      statements: [
+        `switch (${propertyAccessor(accessor, tag.key)}) {`,
+        ...indent(cases),
+        '}',
+      ],
+      cyclicRefs: new Set(),
+    });
+  }
 
   // `learned` is required on this exit, not merely symmetrical with the
   // disqualified one. `results` is built from `perKey` alone, so the refs a
@@ -2568,25 +2710,129 @@ const buildUndiscriminatedUnionStatements = ({
   return mergeResults([learned, ...results]);
 };
 
+/** Whether a schema is a plain array, `null` aside. */
+const isArrayVariant = (
+  variant: SchemaOrRef,
+  context: ContextSpec,
+): boolean => {
+  try {
+    const { schema } = normalizeSchema(variant, context);
+    return (
+      schema.items != null &&
+      !schema.readOnly &&
+      !normalizeSchema(schema.items, context).schema.readOnly &&
+      [schema.type ?? []]
+        .flat()
+        .every((type) => type === 'array' || type === 'null') &&
+      // A request does not walk a tuple's positions, though a response does.
+      !(
+        schema.prefixItems ??
+        schema.properties ??
+        schema.allOf ??
+        schema.oneOf ??
+        schema.anyOf
+      )
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Splits a union into its one array variant and its object variants, which
+ * `Array.isArray` tells apart. Returns undefined when any other variant is not
+ * surely an object, with readonly arrays, which that check does not narrow, and
+ * with `readOnly` objects, whose properties cannot be assigned.
+ */
+const splitArrayVariant = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+): { array: SchemaOrRef; objects: SchemaOrRef[] } | undefined => {
+  const variants: SchemaOrRef[] = schema.oneOf ?? schema.anyOf ?? [];
+  const array = variants.find((variant) => isArrayVariant(variant, context));
+  if (
+    !array ||
+    (schema.discriminator ?? schema.properties ?? schema.items) ||
+    schema.allOf ||
+    context.output.override.useReadonlyArrays
+  ) {
+    return undefined;
+  }
+  const objects = variants.filter(
+    (variant) => variant !== array && !isNullTypeSchema(variant),
+  );
+  return objects.every((variant) => {
+    const object = classifyUnionVariant(variant, context, new Set());
+    return (
+      object.kind === 'walkable' &&
+      object.objectShaped &&
+      !object.schema.readOnly
+    );
+  })
+    ? { array, objects }
+    : undefined;
+};
+
 /**
  * Emits the statements for a `oneOf`/`anyOf`. An explicit mapping dispatches
  * by the discriminator value. A partial mapping on a projected request uses
  * that dispatch for its writable keys and falls back to the remaining variants.
- * With no usable mapping, the variants are walked by property presence.
+ * With no usable mapping, the variants are walked by property presence, after
+ * `Array.isArray` when one of them is an array (`splitArrayVariant`).
  */
-const buildUnionStatements = (params: {
+const buildUnionStatements = ({
+  schema,
+  writeAccessor,
+  ...params
+}: {
   schema: OpenApiNonBooleanSchemaObject;
   accessor: string;
   context: ContextSpec;
   visitedRefs: Set<string>;
   depth: number;
+  writeAccessor?: string;
   mode: DateTransformMode;
   seenStringLeaves: Set<string>;
-}): BuildResult =>
-  params.schema.discriminator?.propertyName &&
-  getWritableDiscriminatorMapping(params.schema.discriminator)
-    ? buildMappedUnionStatements(params)
-    : buildUndiscriminatedUnionStatements(params);
+  shared?: boolean;
+}): BuildResult => {
+  if (
+    schema.discriminator?.propertyName &&
+    getWritableDiscriminatorMapping(schema.discriminator)
+  ) {
+    return buildMappedUnionStatements({ schema, ...params });
+  }
+
+  const { accessor, context, mode } = params;
+  const split =
+    params.shared || mode.recursion?.untypedRounds
+      ? undefined
+      : splitArrayVariant(schema, context);
+  if (!split) return buildUndiscriminatedUnionStatements({ schema, ...params });
+
+  const guard = (
+    condition: string,
+    { statements, cyclicRefs }: BuildResult,
+    prelude: string[] = [],
+  ): BuildResult => ({
+    statements:
+      statements.length === 0
+        ? []
+        : [`if (${condition}) {`, ...indent([...prelude, ...statements]), '}'],
+    cyclicRefs,
+  });
+  const objects = { anyOf: split.objects };
+  return mergeResults([
+    guard(
+      `Array.isArray(${accessor})`,
+      buildStatements({ ...params, schema: split.array, writeAccessor }),
+    ),
+    guard(
+      `!Array.isArray(${accessor})`,
+      buildUndiscriminatedUnionStatements({ ...params, schema: objects }),
+      mode.objectPrelude(accessor, objects, context, writeAccessor),
+    ),
+  ]);
+};
 
 export interface BuildDateTransformParams {
   schema: SchemaOrRef;
@@ -2668,6 +2914,8 @@ const needsObjectCopy = (
     seenRefs.add(ref);
   }
   if (isDateOnlySchema(schema)) return false;
+  // Its walk copies the value itself, once it knows that it is an object.
+  if (splitArrayVariant(schema, context)) return false;
   if (
     hasOwnProperties(schema) ||
     schema.discriminator ||
@@ -3120,6 +3368,7 @@ const buildWithRecursion = (
     assumedEmpty: new Set(),
     typedLate: new Set(),
     dropped: new Set(),
+    untypedRounds: 0,
   };
   for (;;) {
     recursion.built.clear();
@@ -3149,6 +3398,11 @@ const buildWithRecursion = (
     findCalls(result.statements.join('\n'));
     const untyped = called.filter((ref) => !recursion.types.has(ref));
     if (untyped.length > 0) {
+      if (recursion.untypedRounds < 2) {
+        recursion.untypedRounds++;
+        recursion.nonEmpty.clear();
+        continue;
+      }
       for (const ref of untyped) recursion.untyped.add(ref);
       continue;
     }
@@ -3425,8 +3679,11 @@ export interface GeneratedDateDeserializer {
 
 /**
  * Builds a `deserialize{Op}Response` function converting schema-declared
- * date fields of the (single) JSON success response in place. Returns
- * undefined when there is nothing to transform, so callers emit no code.
+ * date fields of the JSON success response in place. Returns undefined when
+ * there is nothing to transform, so callers emit no code.
+ *
+ * Success responses with different bodies are walked as a union, since not
+ * every client passes the status on.
  */
 export const generateResponseDateDeserializer = ({
   operationName,
@@ -3449,58 +3706,89 @@ export const generateResponseDateDeserializer = ({
 }): GeneratedDateDeserializer | undefined => {
   if (response.isBlob && !eventStream) return undefined;
 
-  // MVP: a single success shape only — mixed 2xx types would need
-  // status-aware dispatch, and the deserializer's parameter type would not
-  // match the operation's return type union. A bodyless success status next
-  // to an event stream yields no events, so only the stream's entries count.
-  const successTypes = eventStream
-    ? response.types.success.filter(
-        ({ contentType }) =>
-          contentType.split(';', 1)[0].trim().toLowerCase() ===
-          'text/event-stream',
-      )
-    : response.types.success;
-  if (successTypes.length !== 1) return undefined;
+  // A bodyless success status yields no value and no events, so only the
+  // entries with a body count.
+  const { success } = response.types;
+  const successTypes = success.filter(({ value, contentType }) =>
+    eventStream
+      ? contentType.split(';', 1)[0].trim().toLowerCase() ===
+        'text/event-stream'
+      : value !== 'void' && contentType !== '',
+  );
+  if (successTypes.length === 0) return undefined;
 
   const [successType] = successTypes;
+  const { originalSchema, contentType } = successType;
+  const isShared = !eventStream && success.length > 1;
   if (
-    !successType.originalSchema ||
-    (!eventStream && !successType.contentType.toLowerCase().includes('json'))
+    !originalSchema ||
+    (eventStream && successTypes.length > 1) ||
+    (!eventStream && !contentType.toLowerCase().includes('json')) ||
+    // The client reads each media type its own way, and ndjson as text.
+    (isShared &&
+      (/nd-?json/i.test(contentType) ||
+        successTypes.some(
+          (type) =>
+            type.contentType !== contentType ||
+            type.additionalRepresentations?.length,
+        )))
   ) {
     return undefined;
   }
 
-  const { originalSchema } = successType;
+  // Types of the same name can still differ in the `format` they decode.
+  const schemas = new Map(
+    successTypes.map((type) => [
+      JSON.stringify(type.originalSchema),
+      type.originalSchema ?? {},
+    ]),
+  );
+  const isUnion = schemas.size > 1;
+  const schema: SchemaOrRef = isUnion
+    ? { anyOf: [...schemas.values()] }
+    : originalSchema;
   const dataType = eventStream
     ? successType.value || 'unknown'
     : response.definition.success || 'unknown';
+  const bodyType = isShared ? successType.value : dataType;
   const { result, declarations } = buildWithRecursion(
     responseMode,
     {
       operationName,
       typeNames: [
         ...response.imports.map(({ name }) => name),
-        ...successType.imports.map(({ name }) => name),
+        ...successTypes
+          .flatMap(({ imports }) => imports)
+          .map(({ name }) => name),
       ],
       helperTypes: [dataType],
       context,
     },
     (mode) =>
       buildStatements({
-        schema: originalSchema,
+        schema,
         accessor: 'data',
-        context: successType.isRef ? context : getUnnamedValueContext(context),
+        context:
+          successType.isRef && !isUnion
+            ? context
+            : getUnnamedValueContext(context),
         visitedRefs: new Set(),
         depth: 0,
         mode,
-        typePath: dataType === 'unknown' ? undefined : dataType,
+        typePath: isUnion || bodyType === 'unknown' ? undefined : bodyType,
       }),
   );
   if (result.statements.length === 0) return undefined;
 
+  // An empty body can reach the function as `''`.
+  const skipped = !isShared
+    ? 'data == null'
+    : writesToAccessorItself(schema, context)
+      ? '!data'
+      : "typeof data !== 'object' || data === null";
   const name = getDateHelperNames(operationName, props).deserializer;
   const implementation = `const ${name} = (data: ${dataType}): ${dataType} => {
-  if (data == null) return data;
+  if (${skipped}) return data;
 ${indent([...declarations.flatMap((it) => it.split('\n')), ...result.statements]).join('\n')}
   return data;
 };

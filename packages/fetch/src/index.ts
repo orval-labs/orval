@@ -29,7 +29,6 @@ import {
   getQueryDelimiter,
   isExplodeOnly,
   isFormDataContentType,
-  getResponseStatusCondition,
   getSchemaOutputTypeRef,
   getErrorResponseSchemas,
   getSchemaValueRef,
@@ -76,6 +75,7 @@ import {
   hoistFactoryOperations,
   isFetchFactoryMode,
 } from './http-client-injection-factory';
+import { createMarker } from './markers';
 import {
   getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
@@ -88,7 +88,9 @@ import {
   getSseNoContentMatch,
   getParseTimeContentTypes,
   getResponseContentTypes,
+  getEnvelopeDataTarget,
   getResponseDateDeserializer,
+  getSuccessBodyCondition,
   getNdJsonBareType,
   getNdJsonEntryType,
   getNdJsonErrorBlobCondition,
@@ -122,9 +124,9 @@ import {
   isSharedRuntimeStyle,
 } from './shared-runtime-style';
 
-const FETCH_HEADERS_REFERENCE = '/* orval:fetch-headers */ getHeaders(';
-const FETCH_SSE_REFERENCE = '/* orval:fetch-sse */ createEventStream';
-const FETCH_NDJSON_REFERENCE = '/* orval:fetch-ndjson */ toNdJsonStream';
+const FETCH_HEADERS_REFERENCE = `${createMarker('fetch-headers')} getHeaders(`;
+const FETCH_SSE_REFERENCE = `${createMarker('fetch-sse')} createEventStream`;
+const FETCH_NDJSON_REFERENCE = `${createMarker('fetch-ndjson')} toNdJsonStream`;
 const JSON_REQUEST_HEADERS = "{ 'Content-Type': 'application/json' }";
 // Carry only the operands of an eligible initializer until its module is
 // assembled. Match a standalone marker line so JSDoc text is left intact.
@@ -501,19 +503,13 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     context,
   );
   const successStatusCondition = dateDeserializer
-    ? getResponseStatusCondition({
-        key: response.types.success[0].key,
-        declaredKeys: [...response.types.success, ...response.types.errors].map(
-          ({ key }) => key,
-        ),
-        accessor: 'res.status',
-      })
+    ? getSuccessBodyCondition(response, 'res.status')
     : undefined;
   const requestSerializer = isDatesTransformEnabled
     ? generateRequestDateSerializer({ operationName, body, context })
     : undefined;
   // Error responses are returned rather than thrown by default, so the parsed
-  // body is converted only when the status is the declared success one.
+  // body is converted only when the status is a declared success one.
   // `body` guards the `{}` fallback of an empty response, and the JSON check
   // skips a non-JSON body under mixed content types.
   //
@@ -1521,9 +1517,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     const head = isHook
       ? `.then((value) => {\n    const res = value as ${fetchResponseType};`
       : '.then((res) => {';
-    const dataTarget = override.useReadonly
-      ? '(res as { data: typeof res.data }).data'
-      : 'res.data';
+    const dataTarget = getEnvelopeDataTarget(response, override.useReadonly);
     return `${head}
     if (${successStatusCondition}) {
       ${dataTarget} = ${dateDeserializer.name}(res.data as ${response.definition.success});

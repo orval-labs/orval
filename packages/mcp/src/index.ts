@@ -10,6 +10,8 @@ import {
   conventionName,
   generateImports,
   generateMutatorImports,
+  type GeneratorImport,
+  type GeneratorOptions,
   type GeneratorVerbOptions,
   getFileInfo,
   getContentMapperSchemasImportPath,
@@ -23,6 +25,7 @@ import {
   jsDoc,
   jsStringEscape,
   jsStringLiteralEscape,
+  type NormalizedMcpServerOptions,
   type NormalizedMcpSkillsOptions,
   type NormalizedOutputOptions,
   type OpenApiInfoObject,
@@ -89,6 +92,9 @@ const getAnnotations = (verb: Verbs): string => {
   }
 };
 
+const MCP_SERVER_PACKAGE = '@modelcontextprotocol/server';
+const MCP_SKILLS_PACKAGE = '@modelcontextprotocol/server/ext/skills';
+
 const getCustomModuleImport = (
   module: { path: string; name?: string; default: boolean },
   fallbackName: string,
@@ -115,7 +121,7 @@ const getSkillsLoadOptions = (skills: NormalizedMcpSkillsOptions) =>
     'strict: true',
   ]
     .filter(Boolean)
-    .join(',\n    ');
+    .join(',\n  ');
 
 const getSpecInfo = (context: ContextSpec): OpenApiInfoObject =>
   // oxlint-disable-next-line typescript/no-unnecessary-condition
@@ -164,7 +170,12 @@ const getMcpTargetInfo = (
     extension: output.fileExtension,
   });
 
-export const getMcpHeader: ClientHeaderBuilder = ({ verbOptions, output }) => {
+export const getMcpHeader: ClientHeaderBuilder = (params) => {
+  const { verbOptions, output } = params;
+  // The client functions are in the same module, so it needs their helpers
+  // rather than an import of them.
+  if (output.override.mcp.singleModule) return generateFetchHeader(params);
+
   const targetInfo = getFileInfo(output.target);
   const schemasPath = (
     isObject(output.schemas)
@@ -261,7 +272,10 @@ import type { ServerContext } from '@modelcontextprotocol/server';
   return content + '\n';
 };
 
-export const generateMcp: ClientBuilder = (verbOptions, options) => {
+const generateHandler = (
+  verbOptions: GeneratorVerbOptions,
+  options: GeneratorOptions,
+): string => {
   const handlerArgsTypes = [];
   const originalParamNames = getParamsInPath(verbOptions.pathRoute);
   const pathParamsType = verbOptions.params
@@ -393,32 +407,138 @@ export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit
       };
 };`;
 
-  const handlersImplementation = [
-    handlerArgsImplementation,
-    handlerImplementation,
-  ].join('');
+  return `${handlerArgsImplementation}${handlerImplementation}\n`;
+};
+
+/** The schemas of one tool: request schemas, Input, response schemas, Output. */
+const generateToolSchemas = async (
+  verbOption: GeneratorVerbOptions,
+  output: NormalizedOutputOptions,
+  context: ContextSpec,
+) => {
+  const { request, response, mutators, imports } = await generateZodSections(
+    verbOption,
+    {
+      route: verbOption.route,
+      pathRoute: verbOption.pathRoute,
+      override: output.override,
+      context,
+      output: output.target,
+    },
+  );
+  const name = pascal(verbOption.typeName);
+  const shape = getInputShape(verbOption, context);
+  const inputSchema =
+    shape.length > 0
+      ? `export const ${name}Input = zod.object({\n  ${shape.join(',\n  ')},\n});`
+      : undefined;
+  // Non-object responses are exposed to MCP wrapped as `{ result }`; the
+  // wrapping schema is emitted here so mcp-server.ts can use it for both
+  // `outputSchema` and `structuredContent` validation.
+  const outputSchema =
+    hasResponseSchema(verbOption, context) &&
+    !isObjectResponseSchema(verbOption, context)
+      ? `export const ${name}Output = zod.object({ result: ${name}Response });`
+      : undefined;
 
   return {
-    implementation: handlersImplementation ? `${handlersImplementation}\n` : '',
-    imports: [],
+    implementation: [request, inputSchema, response, outputSchema]
+      .filter(Boolean)
+      .join('\n\n'),
+    mutators,
+    imports,
   };
 };
 
-export const generateServer = (
+const { client: generateFetchClient } = fetchBuilder()();
+
+/** The client function, the schemas and the handler of one operation. */
+const generateSingleModuleOperation: ClientBuilder = async (
+  verbOptions,
+  options,
+  outputClient,
+) => {
+  const { context, override } = options;
+  const { output } = context;
+  const [client, schemas] = await Promise.all([
+    generateFetchClient(verbOptions, options, outputClient, output),
+    generateToolSchemas(verbOptions, output, context),
+  ]);
+
+  const { handler } = override.mcp;
+  const handlerImports: GeneratorImport[] = handler
+    ? [
+        {
+          name: handler.name ?? 'customHandler',
+          default: handler.default,
+          values: true,
+          importPath: upath.getRelativeImportPath(output.target, handler.path),
+        },
+        { name: 'ServerContext', importPath: MCP_SERVER_PACKAGE },
+      ]
+    : [];
+
+  return {
+    implementation: [
+      client.implementation,
+      schemas.implementation,
+      generateHandler(verbOptions, options),
+    ].join('\n'),
+    imports: [
+      ...client.imports,
+      ...schemas.imports,
+      {
+        name: 'zod',
+        namespaceImport: true,
+        values: true,
+        importPath: getZodImportSource(override.zod.variant),
+      },
+      ...handlerImports,
+    ],
+    mutators: schemas.mutators,
+    docComment: client.docComment,
+  };
+};
+
+export const generateMcp: ClientBuilder = (verbOptions, options, ...rest) =>
+  options.override.mcp.singleModule
+    ? generateSingleModuleOperation(verbOptions, options, ...rest)
+    : { implementation: generateHandler(verbOptions, options), imports: [] };
+
+/** `server.ts`: only starts the server that `mcp-server.ts` defines. */
+const getServerEntryImplementation = (
+  customServer: NormalizedMcpServerOptions | undefined,
+  serverPath: string,
+  mcpServerPath: string,
+) => {
+  const importTransport = customServer
+    ? getCustomModuleImport(customServer, 'customServer', serverPath)
+    : `import { serveStdio } from '@modelcontextprotocol/server/stdio';`;
+
+  // `serveStdio` calls the factory per connection (and per `server/discover`
+  // probe) and pins one instance to the connection, so a pre-built server
+  // cannot be shared across openings.
+  const connectImplementation = customServer
+    ? `${customServer.name ?? 'customServer'}(createMcpServer);`
+    : `serveStdio(() => createMcpServer().server);`;
+
+  return `${importTransport}
+import { createMcpServer } from '${upath.getRelativeImportPath(serverPath, mcpServerPath)}';
+
+${connectImplementation}
+`;
+};
+
+/**
+ * The tool registrations and `createMcpServer`, preceded by the loading of the
+ * skills. What it uses, such as the handlers, is left to the caller to import.
+ */
+const generateServerImplementation = (
   verbOptions: Record<string, GeneratorVerbOptions>,
   output: NormalizedOutputOptions,
   context: ContextSpec,
 ) => {
   const info = getSpecInfo(context);
-  const {
-    path: targetPath,
-    extension,
-    dirname,
-  } = getMcpTargetInfo(output, info);
-  const serverPath = path.join(dirname, `server${extension}`);
-  const header = getHeader(output.override.header, info);
-
-  const mcpServerOptions = output.override.mcp.server;
 
   const toolImplementations = Object.values(verbOptions)
     .map((verbOption) => {
@@ -483,6 +603,147 @@ tools.${verbOption.operationName} = server.registerTool(
     })
     .join('\n');
 
+  // The spec description is the only server-wide context an agent gets
+  // beyond the per-tool descriptions.
+  const instructions = info.description?.trim() ?? '';
+  // `ttlMs` is validated by the SDK (`RangeError`), so the hints are passed
+  // through verbatim.
+  const cacheHints = Object.entries(output.override.mcp.cacheHints ?? {})
+    .map(([method, hint]) => `'${method}': ${renderCacheHint(hint)}`)
+    .join(', ');
+  const skillsOptions = output.override.mcp.skills;
+  const serverOptions = [
+    instructions
+      ? `instructions: '${jsStringLiteralEscape(instructions)}'`
+      : '',
+    cacheHints ? `cacheHints: { ${cacheHints} }` : '',
+    // After the options above, so what the caller passes takes precedence over
+    // them.
+    '...serverOptions',
+    // After the spread, and merged with it: otherwise the `extensions` of the
+    // caller would replace the skills without an error.
+    skillsOptions
+      ? 'extensions: [skills, ...(serverOptions?.extensions ?? [])]'
+      : '',
+  ].filter(Boolean);
+  const serverName = `${camel(info.title)}Server`;
+  const serverVersion = jsStringEscape(info.version);
+
+  // `serveStdio` calls the factory without arguments. The type is not
+  // `McpServerOptions`: the SDK exports that name only from 2.3.0.
+  const createMcpServerImplementation = `
+export const createMcpServer = (options?: RequestInit, serverOptions?: ConstructorParameters<typeof McpServer>[1]): { server: McpServer; tools: Record<string, RegisteredTool> } => {
+  const server = new McpServer(
+    {
+      name: '${serverName}',
+      version: '${serverVersion}',
+    },
+    {
+      ${serverOptions.join(',\n      ')},
+    },
+  );
+  const tools: Record<string, RegisteredTool> = {};
+${toolImplementations}
+
+  return { server, tools };
+};
+`;
+
+  // The catalog is loaded once and shared: as an extension it only registers
+  // handlers that read from it, so every server built per connection serves
+  // the same skills. Loading is asynchronous (it digests every file), and the
+  // top-level `await` keeps `createMcpServer` synchronous. It needs ES modules,
+  // so it is emitted only with skills. A rejection is left unhandled on
+  // purpose: the import fails with the `SkillCatalogError` before anything is
+  // served.
+  const loadSkillsImplementation = skillsOptions
+    ? `
+const skills = await SkillsExtension.load(memorySkillFiles(skillFiles), {
+  ${getSkillsLoadOptions(skillsOptions)},
+});
+`
+    : '';
+
+  return {
+    toolImplementations,
+    implementation: `${loadSkillsImplementation}${createMcpServerImplementation}`,
+  };
+};
+
+/**
+ * What `mcp-server.ts` and `skills.ts` hold, for the module that already has
+ * the operations of `singleModule`.
+ */
+export const generateMcpServerDefinition = (
+  verbOptions: Record<string, GeneratorVerbOptions>,
+  output: NormalizedOutputOptions,
+  context: ContextSpec,
+): { implementation: string; imports: GeneratorImport[] } => {
+  const { skills } = output.override.mcp;
+  const { implementation } = generateServerImplementation(
+    verbOptions,
+    output,
+    context,
+  );
+
+  return {
+    implementation: `${skills ? generateSkillsFileContent(skills.path) : ''}${implementation}`,
+    imports: [
+      { name: 'McpServer', values: true, importPath: MCP_SERVER_PACKAGE },
+      { name: 'RegisteredTool', importPath: MCP_SERVER_PACKAGE },
+      ...(skills
+        ? ['memorySkillFiles', 'SkillsExtension'].map((name) => ({
+            name,
+            values: true,
+            importPath: MCP_SKILLS_PACKAGE,
+          }))
+        : []),
+    ],
+  };
+};
+
+export const generateServer = (
+  verbOptions: Record<string, GeneratorVerbOptions>,
+  output: NormalizedOutputOptions,
+  context: ContextSpec,
+) => {
+  const info = getSpecInfo(context);
+  const {
+    path: targetPath,
+    extension,
+    dirname,
+  } = getMcpTargetInfo(output, info);
+  const serverPath = path.join(dirname, `server${extension}`);
+  // The definition of the server, without starting it, so that it can be
+  // imported.
+  const mcpServerPath = path.join(dirname, `mcp-server${extension}`);
+  const header = getHeader(output.override.header, info);
+
+  // The definition would silently replace the handlers, or a file the user wrote.
+  const { server, handler } = output.override.mcp;
+  const conflict = Object.entries({
+    target: targetPath,
+    'override.mcp.server': server?.path,
+    'override.mcp.handler': handler?.path,
+  }).find(
+    ([, file]) =>
+      file !== undefined &&
+      [file, `${file}${extension}`].some(
+        (candidate) => path.resolve(candidate) === path.resolve(mcpServerPath),
+      ),
+  );
+  if (conflict) {
+    throw new Error(
+      `[orval/mcp] ${conflict[0]}: ${mcpServerPath} is where the generated MCP server is written. Use another file name.`,
+    );
+  }
+
+  const { toolImplementations, implementation } = generateServerImplementation(
+    verbOptions,
+    output,
+    context,
+  );
+
   const importToolSchemas = Object.values(verbOptions)
     .flatMap((verbOption) => {
       const imports = [];
@@ -501,7 +762,7 @@ tools.${verbOption.operationName} = server.registerTool(
     .join(',\n');
   const toolSchemasPath = path.join(dirname, `tool-schemas.zod${extension}`);
   const relativeToolSchemasPath = upath.getRelativeImportPath(
-    serverPath,
+    mcpServerPath,
     toolSchemasPath,
   );
   const importToolSchemasImplementation = `import {\n${importToolSchemas}\n} from '${relativeToolSchemasPath}';`;
@@ -513,124 +774,28 @@ tools.${verbOption.operationName} = server.registerTool(
     .map((verbOption) => `  ${verbOption.operationName}Handler`)
     .join(`,\n`);
   const relativeHandlersPath = upath.getRelativeImportPath(
-    serverPath,
+    mcpServerPath,
     targetPath,
   );
   const importHandlersImplementation = `import {\n${importHandlers}\n} from '${relativeHandlersPath}';`;
 
-  // The spec description is the only server-wide context an agent gets
-  // beyond the per-tool descriptions.
-  const instructions = info.description?.trim() ?? '';
-  // `ttlMs` is validated by the SDK (`RangeError`), so the hints are passed
-  // through verbatim.
-  const cacheHints = Object.entries(output.override.mcp.cacheHints ?? {})
-    .map(([method, hint]) => `'${method}': ${renderCacheHint(hint)}`)
-    .join(', ');
-  const serverOptions = [
-    instructions
-      ? `instructions: '${jsStringLiteralEscape(instructions)}'`
-      : '',
-    cacheHints ? `cacheHints: { ${cacheHints} }` : '',
-  ].filter(Boolean);
-  const serverName = `${camel(info.title)}Server`;
-  const serverVersion = jsStringEscape(info.version);
-  const newMcpServerImplementation =
-    serverOptions.length > 0
-      ? `new McpServer(
-    {
-      name: '${serverName}',
-      version: '${serverVersion}',
-    },
-    {
-      ${serverOptions.join(',\n      ')},
-    },
-  )`
-      : `new McpServer({
-    name: '${serverName}',
-    version: '${serverVersion}',
-  })`;
-
   const skillsOptions = output.override.mcp.skills;
-  // The catalog is loaded once and shared: `attach` only registers handlers
-  // that read from it, so every server built per connection serves the same
-  // skills.
-  const createMcpServerParameters = skillsOptions
-    ? 'skills: SkillCatalog, options?: RequestInit'
-    : 'options?: RequestInit';
-  const attachSkillsImplementation = skillsOptions
-    ? '\n  skills.attach(server);'
-    : '';
-
-  const createMcpServerImplementation = `
-const createMcpServer = (${createMcpServerParameters}): { server: McpServer; tools: Record<string, RegisteredTool> } => {
-  const server = ${newMcpServerImplementation};${attachSkillsImplementation}
-  const tools: Record<string, RegisteredTool> = {};
-${toolImplementations}
-
-  return { server, tools };
-};
+  const importMcpServer = `import { McpServer, type RegisteredTool } from '${MCP_SERVER_PACKAGE}';
 `;
-
-  const serverFunctionName = mcpServerOptions?.name ?? 'customServer';
-
-  const importMcpServer = `import { McpServer, type RegisteredTool } from '@modelcontextprotocol/server';
-`;
-
-  const importTransport = mcpServerOptions
-    ? getCustomModuleImport(mcpServerOptions, 'customServer', serverPath)
-    : `import { serveStdio } from '@modelcontextprotocol/server/stdio';`;
 
   const skillsPath = path.join(dirname, `skills${extension}`);
   const importSkills = skillsOptions
-    ? `import {
-  memorySkillFiles,
-  type SkillCatalog,
-  SkillsExtension,
-} from '@modelcontextprotocol/server/ext/skills';
-import { skillFiles } from '${upath.getRelativeImportPath(serverPath, skillsPath)}';
+    ? `import { memorySkillFiles, SkillsExtension } from '${MCP_SKILLS_PACKAGE}';
+import { skillFiles } from '${upath.getRelativeImportPath(mcpServerPath, skillsPath)}';
 `
     : '';
 
-  const importDependenciesImplementation = `${importMcpServer}
-${importTransport}
-${importSkills}`;
-
-  // `serveStdio` calls the factory per connection (and per `server/discover`
-  // probe) and pins one instance to the connection, so a pre-built server
-  // cannot be shared across openings.
-  const connectImplementation = skillsOptions
-    ? mcpServerOptions
-      ? `${serverFunctionName}((options?: RequestInit) => createMcpServer(skills, options));`
-      : `serveStdio(() => createMcpServer(skills).server);`
-    : mcpServerOptions
-      ? `${serverFunctionName}(createMcpServer);`
-      : `serveStdio(() => createMcpServer().server);`;
-
-  // Loading the catalog is asynchronous (it digests every file), and a
-  // top-level `await` would rule out CommonJS output, so the server starts
-  // from an async function instead. A rejection is left unhandled on purpose:
-  // Node exits with the `SkillCatalogError` before anything is served.
-  const serverConnectImplementation = skillsOptions
-    ? `
-const startMcpServer = async (): Promise<void> => {
-  const skills = await SkillsExtension.load(memorySkillFiles(skillFiles), {
-    ${getSkillsLoadOptions(skillsOptions)},
-  });
-
-  ${connectImplementation}
-};
-
-void startMcpServer();
-`
-    : `\n${connectImplementation}\n`;
-
-  const content = [
+  const mcpServerContent = [
     header,
-    importDependenciesImplementation,
+    `${importMcpServer}${importSkills}`,
     importHandlersImplementation,
     importToolSchemasImplementation,
-    createMcpServerImplementation,
-    serverConnectImplementation,
+    implementation,
   ].join('\n');
 
   const skillsFile = skillsOptions
@@ -644,9 +809,17 @@ void startMcpServer();
 
   return [
     {
-      content,
-      path: serverPath,
+      content: mcpServerContent,
+      path: mcpServerPath,
     },
+    ...(output.override.mcp.generateServer
+      ? [
+          {
+            content: `${header}\n${getServerEntryImplementation(server, serverPath, mcpServerPath)}`,
+            path: serverPath,
+          },
+        ]
+      : []),
     ...skillsFile,
   ];
 };
@@ -661,40 +834,10 @@ const generateZodFiles = async (
 
   const header = getHeader(output.override.header, info);
 
-  // One block per tool: request schemas, Input, response schemas, Output.
   const tools = await Promise.all(
-    Object.values(verbOptions).map(async (verbOption) => {
-      const { request, response, mutators, imports } =
-        await generateZodSections(verbOption, {
-          route: verbOption.route,
-          pathRoute: verbOption.pathRoute,
-          override: output.override,
-          context,
-          output: output.target,
-        });
-      const name = pascal(verbOption.typeName);
-      const shape = getInputShape(verbOption, context);
-      const inputSchema =
-        shape.length > 0
-          ? `export const ${name}Input = zod.object({\n  ${shape.join(',\n  ')},\n});`
-          : undefined;
-      // Non-object responses are exposed to MCP wrapped as `{ result }`; the
-      // wrapping schema is emitted here so server.ts can use it for both
-      // `outputSchema` and `structuredContent` validation.
-      const outputSchema =
-        hasResponseSchema(verbOption, context) &&
-        !isObjectResponseSchema(verbOption, context)
-          ? `export const ${name}Output = zod.object({ result: ${name}Response });`
-          : undefined;
-
-      return {
-        implementation: [request, inputSchema, response, outputSchema]
-          .filter(Boolean)
-          .join('\n\n'),
-        mutators,
-        imports,
-      };
-    }),
+    Object.values(verbOptions).map((verbOption) =>
+      generateToolSchemas(verbOption, output, context),
+    ),
   );
 
   const allMutators = new Map(
@@ -739,7 +882,6 @@ const generateHttpClientFiles = async (
 
   const header = getHeader(output.override.header, info);
 
-  const { client: generateFetchClient } = fetchBuilder()();
   const clients = await Promise.all(
     Object.values(verbOptions).map(async (verbOption) => {
       const fullRoute = getFullRoute(
@@ -857,6 +999,8 @@ export const generateExtraFiles: ClientExtraFilesBuilder = async (
   output,
   context,
 ) => {
+  if (output.override.mcp.singleModule) return [];
+
   const server = generateServer(verbOptions, output, context);
   const [zods, httpClients] = await Promise.all([
     generateZodFiles(verbOptions, output, context),

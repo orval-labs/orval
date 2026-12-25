@@ -1,8 +1,12 @@
-import type { NewPet, Pet } from '../petstore.openapi.yaml';
-import { createPet, listPets } from './api/endpoints';
+import {
+  createPet,
+  listPets,
+  type NewPet,
+  type Pet,
+} from '../petstore.openapi.yaml';
 
-// The types come from the spec itself. Editing the spec updates them, even
-// before it is saved.
+// The client and its types come from the spec itself. Editing the spec
+// updates them, even before it is saved.
 export async function addCat(name: string): Promise<Pet> {
   const newPet: NewPet = { name, tag: 'cat' };
   const response = await createPet(newPet);

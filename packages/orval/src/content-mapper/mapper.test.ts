@@ -331,6 +331,29 @@ export default {
       expect(result.text).toContain("export type PetTag = 'cat' | 'dog';");
     });
 
+    it('returns the client with the types under contentMapper.client', async () => {
+      await writeConfig({
+        pets: petsProject({
+          output: {
+            client: 'fetch',
+            contentMapper: { schemas: true, client: true },
+          },
+        }),
+      });
+      await open();
+
+      const result = await transform(
+        SPEC.replace(
+          'paths: {}',
+          'paths:\n  /pets:\n    get:\n      operationId: listPets\n      responses:\n        "204": { description: No content }',
+        ),
+      );
+
+      expect(result.diagnostics).toBeUndefined();
+      expect(result.text).toContain('export interface Pet {');
+      expect(result.text).toContain('export const listPets = async (');
+    });
+
     describe('mappings', () => {
       const mapped = async (content: string, overrides = {}) => {
         await writeConfig({ pets: petsProject(overrides) });
@@ -354,7 +377,11 @@ export default {
         const { mappings, pairs } = await mapped(SPEC);
 
         // PetTag comes from a property, not a key.
-        expect(pairs).toEqual([['Pet', 'Pet']]);
+        expect(pairs).toEqual([
+          ['Pet', 'Pet'],
+          ['name', 'name'],
+          ['tag', 'tag'],
+        ]);
         expect(mappings[0].slice(4)).toEqual([2, 1 | 8 | 16 | 64 | 128]);
       });
 
@@ -366,7 +393,7 @@ export default {
           },
         });
 
-        expect(pairs).toEqual([['PetDto', 'Pet']]);
+        expect(pairs[0]).toEqual(['PetDto', 'Pet']);
       });
 
       it('orders the mappings by the types, not by the keys', async () => {
@@ -377,10 +404,13 @@ export default {
 
         expect(pairs).toEqual([
           ['Pet', 'Pet'],
+          ['name', 'name'],
+          ['tag', 'tag'],
           ['Owner', 'Owner'],
+          ['pet', 'pet'],
         ]);
-        expect(mappings[0][0]).toBeLessThan(mappings[1][0]);
-        expect(mappings[0][2]).toBeGreaterThan(mappings[1][2]);
+        expect(mappings[0][0]).toBeLessThan(mappings[3][0]);
+        expect(mappings[0][2]).toBeGreaterThan(mappings[3][2]);
       });
 
       it('reads quoted keys past comments and blank lines', async () => {
@@ -394,7 +424,10 @@ export default {
 
         expect(pairs).toEqual([
           ['Pet', 'Pet'],
+          ['name', 'name'],
+          ['tag', 'tag'],
           ['Owner', 'Owner'],
+          ['pet', 'pet'],
         ]);
       });
 
@@ -409,6 +442,301 @@ export default {
         expect(mappings).toEqual([]);
       });
 
+      describe('of the properties', () => {
+        /** Each mapped name, with the line of the schema it maps to. */
+        const located = async (schemas: string, overrides: object = {}) => {
+          const content = `openapi: 3.1.0
+info: { title: Pets, version: 1.0.0 }
+paths: {}
+components:
+  schemas:
+${schemas}`;
+          const { mappings, pairs } = await mapped(content, overrides);
+          return pairs.map(([name, original], index) => [
+            name,
+            original,
+            content.slice(0, mappings[index][2]).split('\n').length - 5,
+          ]);
+        };
+
+        it('maps those of the schema, not of the objects in it', async () => {
+          expect(
+            await located(`    Pet:
+      type: object
+      description: "A { tricky: } it's"
+      properties:
+        name: { type: string, description: 'the name: a; b' }
+        'foo-bar': { type: string }
+        id:
+          type: integer
+          readOnly: true
+        owner:
+          type: object
+          properties:
+            name: { type: string }
+`),
+          ).toEqual([
+            ['Pet', 'Pet', 1],
+            ['name', 'name', 5],
+            ["'foo-bar'", 'foo-bar', 6],
+            ['id', 'id', 7],
+            ['owner', 'owner', 10],
+          ]);
+        });
+
+        it.each([
+          ['indented', '        '],
+          ['as deep as its key', '      '],
+        ])('reads an `allOf` that is %s', async (_name, indent) => {
+          const members = [
+            `- $ref: '#/components/schemas/Base'`,
+            `- type: object`,
+            `  properties:`,
+            `    id: { type: integer }`,
+            `-`,
+            `  allOf:`,
+            `    - properties:`,
+            `        deep: { type: string }`,
+          ].map((line) => `${indent}${line}\n`);
+          const names = await located(
+            `    Base:\n      type: object\n      properties:\n        name: { type: string }\n    Pet:\n      allOf:\n${members.join('')}`,
+          );
+
+          expect(names).toHaveLength(5);
+          expect(names).toEqual(
+            expect.arrayContaining([
+              ['Base', 'Base', 1],
+              ['name', 'name', 4],
+              ['Pet', 'Pet', 5],
+              ['id', 'id', 10],
+              ['deep', 'deep', 14],
+            ]),
+          );
+        });
+
+        it('maps those that a naming convention renames', async () => {
+          const names = await located(
+            `    Pet:
+      type: object
+      properties:
+        pet_id: { type: integer }
+        foo_bar: { type: string }
+        fooBar: { type: string }
+`,
+            {
+              output: {
+                target: './pets.ts',
+                override: { namingConvention: { properties: 'camelCase' } },
+              },
+            },
+          );
+
+          // Names that would collide are kept.
+          expect(names).toEqual([
+            ['Pet', 'Pet', 1],
+            ['petId', 'pet_id', 4],
+            ['foo_bar', 'foo_bar', 5],
+            ['fooBar', 'fooBar', 6],
+          ]);
+        });
+
+        it('leaves out a property that could be one of several', async () => {
+          const names = await located(`    Pet:
+      type: object
+      properties:
+        own: { type: string }
+        twice: { type: string }
+      allOf:
+        - type: object
+          properties:
+            twice: { type: string }
+        - oneOf:
+            - { type: object, properties: { cat: { type: string } } }
+            - { type: object, properties: { own: { type: number } } }
+`);
+
+          expect(names).toEqual([['Pet', 'Pet', 1]]);
+        });
+      });
+
+      describe('of the operations', () => {
+        const OK = `{ '200': { description: OK } }`;
+        const PATHS = `paths:
+  /pets:
+    get:
+      operationId: listPets
+      parameters:
+        - { name: limit, in: query, schema: { type: integer } }
+      responses: ${OK}
+    post:
+      summary: Create a pet
+      operationId: createPet
+      responses: ${OK}
+`;
+        const CLIENT = {
+          output: {
+            client: 'fetch',
+            contentMapper: { schemas: true, client: true },
+          },
+        };
+
+        /** The name and the text it maps to, with the line of that text. */
+        const located = async (paths: string, overrides: object = CLIENT) => {
+          const content = SPEC.replace('paths: {}\n', () => paths);
+          const { mappings, pairs } = await mapped(content, overrides);
+          return Object.fromEntries(
+            pairs.map(([name, original], index) => {
+              const start = mappings[index][2];
+              const line = content.slice(0, start).split('\n').length;
+              return [name, { original, line, kind: mappings[index][4] }];
+            }),
+          );
+        };
+
+        it('maps the functions and the names derived from them', async () => {
+          const names = await located(PATHS);
+
+          const list = { original: 'listPets', line: 6 };
+          expect(names.listPets).toEqual({ ...list, kind: 2 });
+          expect(names.getListPetsUrl).toEqual({ ...list, kind: 1 });
+          expect(names.listPetsResponse).toEqual({ ...list, kind: 1 });
+          expect(names.ListPetsParams).toEqual({ ...list, kind: 1 });
+          // Another method of the same path.
+          expect(names.createPet).toEqual({
+            original: 'createPet',
+            line: 12,
+            kind: 2,
+          });
+          expect(names.Pet.original).toBe('Pet');
+        });
+
+        it('maps the mocks', async () => {
+          const names = await located(PATHS, {
+            output: {
+              client: 'fetch',
+              mock: true,
+              contentMapper: { schemas: true, client: true, mock: true },
+            },
+          });
+
+          expect(names.getListPetsMockHandler).toEqual({
+            original: 'listPets',
+            line: 6,
+            kind: 1,
+          });
+        });
+
+        it('maps the parameter types without a client', async () => {
+          const names = await located(PATHS, {});
+
+          expect(Object.keys(names).toSorted()).toEqual([
+            'ListPetsParams',
+            'Pet',
+            'name',
+            'tag',
+          ]);
+          expect(names.ListPetsParams.original).toBe('listPets');
+        });
+
+        it('leaves Hover out of the derived names', async () => {
+          const content = SPEC.replace('paths: {}\n', () => PATHS);
+          const { mappings, pairs } = await mapped(content, CLIENT);
+          const features = Object.fromEntries(
+            pairs.map(([name], index) => [name, mappings[index][5]]),
+          );
+
+          expect(features.listPets).toBe(1 | 8 | 16 | 64 | 128);
+          expect(features.getListPetsUrl).toBe(8 | 16 | 64 | 128);
+        });
+
+        it('orders the mappings without overlaps', async () => {
+          const { mappings } = await mapped(
+            SPEC.replace('paths: {}\n', () => PATHS),
+            CLIENT,
+          );
+
+          for (const [index, [start]] of mappings.slice(1).entries()) {
+            const [previousStart, previousLength] = mappings[index];
+            expect(start).toBeGreaterThanOrEqual(
+              previousStart + previousLength,
+            );
+          }
+        });
+
+        it.each([
+          ['a single quoted', `'listPets'`],
+          ['a double quoted', `"listPets"`],
+          ['a commented', `listPets # all of them`],
+          ['a quoted and commented', `'listPets' # all of them`],
+        ])('reads %s operationId', async (_name, value) => {
+          const names = await located(
+            PATHS.replace(': listPets', () => `: ${value}`),
+          );
+
+          expect(names.listPets).toMatchObject({
+            original: 'listPets',
+            line: 6,
+          });
+        });
+
+        it('reads an operationId with a space, and CRLF lines', async () => {
+          const content = SPEC.replace('paths: {}\n', () =>
+            PATHS.replace(': listPets', ': list pets'),
+          ).replaceAll('\n', '\r\n');
+          const { pairs } = await mapped(content, CLIENT);
+
+          expect(pairs).toContainEqual(['listPets', 'list pets']);
+        });
+
+        it.each(['/pets/{petId}', '/pets:batch', `'/pets'`])(
+          'reads the path %s',
+          async (route) => {
+            const parameters = route.includes('{')
+              ? '\n        - { name: petId, in: path, required: true, schema: { type: string } }'
+              : '';
+            const names = await located(
+              PATHS.replace('/pets:', () => `${route}:`)
+                .replace('parameters:', () => `parameters:${parameters}`)
+                .replace(/ {4}post:[\s\S]*/, ''),
+            );
+
+            expect(names.listPets.original).toBe('listPets');
+          },
+        );
+
+        it('maps to the method without an operationId', async () => {
+          const names = await located(
+            PATHS.replace('      operationId: listPets\n', ''),
+          );
+
+          expect(names.getPets).toEqual({ original: 'get', line: 5, kind: 2 });
+        });
+
+        it('maps to the method of a flow mapping', async () => {
+          const names = await located(
+            `paths:\n  /pets:\n    get: { operationId: listPets, responses: ${OK} }\n`,
+          );
+
+          expect(names.listPets).toMatchObject({ original: 'get', line: 5 });
+        });
+
+        it('maps to the path of a path item reference', async () => {
+          const names = await located(
+            `paths:\n  /pets:\n    $ref: '#/x-items/pets'\nx-items:\n  pets:\n    get: { operationId: listPets, responses: ${OK} }\n`,
+          );
+
+          expect(names.listPets).toMatchObject({ original: '/pets', line: 4 });
+        });
+
+        it('maps no operation when the paths are a flow mapping', async () => {
+          const names = await located(
+            `paths: { /pets: { get: { operationId: listPets, responses: ${OK} } } }\n`,
+          );
+
+          expect(Object.keys(names)).toEqual(['Pet', 'name', 'tag']);
+        });
+      });
+
       it('returns the mappings from the cache too', async () => {
         await writeConfig({ pets: petsProject() });
         await open();
@@ -417,7 +745,7 @@ export default {
         const second = await transform();
 
         expect(second).toBe(first);
-        expect(second.mappings).toHaveLength(1);
+        expect(second.mappings).toHaveLength(3);
       });
     });
 

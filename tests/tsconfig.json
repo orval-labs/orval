@@ -2,7 +2,8 @@
   "include": ["generated", "mutators"],
   "compilerOptions": {
     "skipLibCheck": true,
-    "target": "es6",
+    // `es2017` at least: the MCP server loads its skills with a top-level await.
+    "target": "es2017",
     "module": "preserve",
     "lib": ["es2022", "dom"],
     "strict": true,

@@ -6,6 +6,7 @@ import {
   getResponseStatusCondition,
   type GeneratorOptions,
   type GeneratorVerbOptions,
+  type GetterResponse,
   getSchemaLibrary,
   getStandardSchemaLibrary,
   isBinaryResponseType,
@@ -964,6 +965,40 @@ export const getResponseDateDeserializer = (
         eventStream: isEventStream,
       })
     : undefined;
+};
+
+/** The condition under which a declared success body with dates was sent. */
+export const getSuccessBodyCondition = (
+  { types: { success, errors } }: GetterResponse,
+  accessor: string,
+) => {
+  const keys = new Set(
+    success
+      .filter(({ originalSchema }) => originalSchema)
+      .map(({ key }) => key),
+  );
+  // A range need not exclude a status that is converted too.
+  const declaredKeys = [...success, ...errors]
+    .map(({ key }) => key)
+    .filter((key) => !keys.has(key));
+  return [...keys]
+    .map((key) => getResponseStatusCondition({ key, declaredKeys, accessor }))
+    .join(' || ');
+};
+
+/**
+ * Where a mutator's response envelope `res` takes the converted body. The
+ * envelopes of several responses form a union, whose own `data` accepts only
+ * what every one of them does.
+ */
+export const getEnvelopeDataTarget = (
+  { types, definition }: GetterResponse,
+  useReadonly = false,
+) => {
+  if (types.success.length > 1) {
+    return `(res as { data: ${definition.success} }).data`;
+  }
+  return useReadonly ? '(res as { data: typeof res.data }).data' : 'res.data';
 };
 
 /**

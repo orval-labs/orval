@@ -870,7 +870,7 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
         schema: {
           anyOf: [
             { $ref: '#/components/schemas/VisitRecord' },
-            { type: 'array', items: { type: 'string' } },
+            { type: 'string' },
           ],
         },
         accessor: 'data',
@@ -1910,7 +1910,7 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
     );
   });
 
-  it('emits nothing when a cycle sits behind one variant and an array variant disqualifies the union', () => {
+  it('emits nothing when a cycle sits behind the variant beside an array variant', () => {
     const makeArraySiblingContext = (
       variants: NonNullable<OpenApiNonBooleanSchemaObject['anyOf']>,
     ) =>
@@ -2327,7 +2327,7 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
     );
   });
 
-  it("emits nothing when the only path to a cycle runs through a disqualifying variant's items", () => {
+  it("emits nothing when the only path to a cycle runs through an array variant's items", () => {
     // The array variant disqualifies the union, and the cycle back to `Node`
     // is inside that variant's `items` — a place the per-property walk never
     // reads. A disqualified union emits nothing either way, so it walks its
@@ -2384,10 +2384,8 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
       ),
     ).toEqual([]);
 
-    // Same schema, cycle broken (`Wrapper.back` -> `Plain`): the union is
-    // still disqualified and still contributes nothing, but `data.at`
-    // converts again — so the `[]` above is the cycle's doing, not the
-    // disqualification's.
+    // Same schema, cycle broken (`Wrapper.back` -> `Plain`): the union
+    // converts, so the `[]` above is the cycle's doing.
     expect(
       nodeStatements(
         makeItemsCycleContext('#/components/schemas/Plain', [
@@ -2399,6 +2397,23 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
       [
         'if (data.at != null) {',
         "  data.at = typeof data.at === 'string' ? new Date(data.at) : data.at;",
+        '}',
+        'if (data.child != null) {',
+        '  if (Array.isArray(data.child)) {',
+        '    for (let i0 = 0; i0 < data.child.length; i0++) {',
+        '      const item0 = data.child[i0]!;',
+        '      if (item0.back != null) {',
+        '        if (item0.back.pickedAt != null) {',
+        "          item0.back.pickedAt = typeof item0.back.pickedAt === 'string' ? new Date(item0.back.pickedAt) : item0.back.pickedAt;",
+        '        }',
+        '      }',
+        '    }',
+        '  }',
+        '  if (!Array.isArray(data.child)) {',
+        '    if ("seenAt" in data.child && data.child.seenAt != null) {',
+        "      data.child.seenAt = typeof data.child.seenAt === 'string' ? new Date(data.child.seenAt) : data.child.seenAt;",
+        '    }',
+        '  }',
         '}',
       ].join('\n'),
     );
@@ -2900,6 +2915,524 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
     expect(shared.join('\n')).toBe(convertsRegisteredOn);
     expect(shared.join('\n')).not.toContain('toString');
   });
+
+  /** Runs the generated statements on `payload`, which they convert in place. */
+  const convert = <T>(
+    schema: OpenApiSchemaObject,
+    payload: T,
+    context = makeContext(),
+  ): T => {
+    const statements = buildDateTransformStatements({
+      schema,
+      accessor: 'data',
+      context,
+    });
+    // `instanceof Date` in the assertions needs this realm's `Date`.
+    vm.runInNewContext(toScript(statements.join('\n')), {
+      data: payload,
+      Date,
+    });
+    return payload;
+  };
+  const iso = '2026-07-01T09:30:00.000Z';
+  const date = new Date(iso);
+
+  /** The type errors of the deserializer of a response typed as `name`. */
+  const typeCheckDeserializer = (
+    name: string,
+    schemas: Record<string, OpenApiSchemaObject>,
+  ) => {
+    const context = makeContext(schemas);
+    const result = generateResponseDateDeserializer({
+      operationName: 'getValue',
+      response: makeResponse({
+        definition: { success: name, errors: 'unknown' },
+        successTypes: [
+          {
+            value: name,
+            originalSchema: {
+              $ref: `#/components/schemas/${name}`,
+            } as OpenApiSchemaObject,
+          },
+        ],
+      }),
+      context,
+    });
+    if (!result) throw new Error('Expected a response deserializer');
+    return typeCheck(
+      {
+        'deserializer.ts': [
+          ...generateSchemasDefinition(schemas, context, '').map(
+            ({ model }) => model,
+          ),
+          result.implementation,
+        ].join('\n'),
+      },
+      {
+        compilerOptions: {
+          strict: true,
+          noUncheckedIndexedAccess: true,
+          types: [],
+        },
+      },
+    );
+  };
+
+  describe('with an array variant', () => {
+    const at: OpenApiSchemaObject = { type: 'string', format: 'date-time' };
+    const schemas: Record<string, OpenApiSchemaObject> = {
+      Book: { type: 'object', properties: { dueAt: at } },
+      Books: {
+        type: 'array',
+        items: { $ref: '#/components/schemas/Book' } as OpenApiSchemaObject,
+      },
+      Names: { type: 'array', items: { type: 'string' } },
+      Page: {
+        type: 'object',
+        required: ['openedAt'],
+        properties: {
+          openedAt: at,
+          books: { $ref: '#/components/schemas/Books' },
+        },
+      },
+      Shelf: {
+        anyOf: [
+          { $ref: '#/components/schemas/Page' },
+          { type: 'null' },
+          { $ref: '#/components/schemas/Books' },
+        ],
+      },
+    };
+    const context = makeContext(schemas);
+    const books = { $ref: '#/components/schemas/Books' } as OpenApiSchemaObject;
+    const names = { $ref: '#/components/schemas/Names' } as OpenApiSchemaObject;
+    const page = { $ref: '#/components/schemas/Page' } as OpenApiSchemaObject;
+
+    it('compiles and converts the array and the object', () => {
+      const shelf = {
+        $ref: '#/components/schemas/Shelf',
+      } as OpenApiSchemaObject;
+
+      expect(typeCheckDeserializer('Shelf', schemas)).toEqual([]);
+      expect(convert(shelf, [{ dueAt: iso }, {}], context)).toEqual([
+        { dueAt: date },
+        {},
+      ]);
+      expect(
+        convert(shelf, { openedAt: iso, books: [{ dueAt: iso }] }, context),
+      ).toEqual({ openedAt: date, books: [{ dueAt: date }] });
+    });
+
+    it('converts the object beside an array without dates', () => {
+      expect(
+        convert({ anyOf: [names, page] }, { openedAt: iso }, context),
+      ).toEqual({ openedAt: date });
+    });
+
+    it('skips a null value, whichever variant allows it', () => {
+      const items: OpenApiSchemaObject = {
+        anyOf: [{ type: ['array', 'null'], items: at }, page],
+      };
+
+      expect(convert({ type: 'array', items }, [null, [iso]], context)).toEqual(
+        [null, [date]],
+      );
+    });
+
+    it('serializes the array and the object without changing the input', () => {
+      const day: OpenApiSchemaObject = { type: 'string', format: 'date' };
+      const items: OpenApiSchemaObject = {
+        anyOf: [
+          { type: 'array', items: day },
+          { type: 'object', properties: { cleanedOn: day } },
+        ],
+      };
+      const statements = buildRequestDateSerializeStatements({
+        schema: { type: 'array', items },
+        accessor: 'copy',
+        context,
+      });
+      const input = [[date], { cleanedOn: date }, {}];
+      const sandbox = { copy: input, Date };
+      vm.runInNewContext(toScript(statements.join('\n')), sandbox);
+
+      expect(sandbox.copy).toEqual([
+        ['2026-07-01'],
+        { cleanedOn: '2026-07-01' },
+        {},
+      ]);
+      expect(input).toEqual([[date], { cleanedOn: date }, {}]);
+    });
+
+    it.each<[string, OpenApiSchemaObject]>([
+      ['is one', names],
+      ['is one through allOf', { allOf: [names] }],
+      ['allows any value', {}],
+      ['is an array or a string', { type: ['array', 'string'], items: {} }],
+    ])('emits nothing when another variant %s', (_, variant) => {
+      expect(
+        buildDateTransformStatements({
+          schema: { anyOf: [books, variant, page] },
+          accessor: 'data',
+          context,
+        }),
+      ).toEqual([]);
+    });
+
+    it('emits nothing for a tuple, which a request does not convert', () => {
+      expect(
+        buildDateTransformStatements({
+          schema: {
+            anyOf: [{ type: 'array', prefixItems: [at], items: at }, page],
+          },
+          accessor: 'data',
+          context,
+        }),
+      ).toEqual([]);
+    });
+
+    it('emits nothing beside allOf branches or with readonly arrays', () => {
+      const anyOf = [books, page];
+      const build = (schema: OpenApiSchemaObject, context: ContextSpec) =>
+        buildDateTransformStatements({ schema, accessor: 'data', context });
+      const readonlyContext = makeContext(schemas);
+      readonlyContext.output.override.useReadonlyArrays = true;
+
+      expect(
+        build({ allOf: [{ anyOf }, { required: ['id'] }] }, context),
+      ).toEqual([]);
+      expect(build({ anyOf }, readonlyContext)).toEqual([]);
+      expect(
+        build(
+          { anyOf: [{ type: 'array', readOnly: true, items: at }, page] },
+          context,
+        ),
+      ).toEqual([]);
+    });
+
+    it('emits nothing for readOnly objects, in the array or beside it', () => {
+      const entry: OpenApiSchemaObject = {
+        type: 'object',
+        readOnly: true,
+        properties: { dueAt: at },
+      };
+
+      for (const anyOf of [
+        [{ type: 'array', items: entry } as OpenApiSchemaObject, page],
+        [books, entry],
+      ]) {
+        expect(
+          buildDateTransformStatements({
+            schema: { anyOf },
+            accessor: 'data',
+            context,
+          }),
+        ).toEqual([]);
+      }
+    });
+  });
+
+  describe('with a tag', () => {
+    const loans: OpenApiSchemaObject = {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['dueAt'],
+        properties: { dueAt: { type: 'string', format: 'date-time' } },
+      },
+    };
+    const screenings: OpenApiSchemaObject = {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { startsAt: { type: 'string', format: 'date-time' } },
+      },
+    };
+    const makeShelf = (
+      items: OpenApiSchemaObject,
+      tags: Record<string, OpenApiSchemaObject>,
+      required = Object.keys(tags),
+    ): OpenApiNonBooleanSchemaObject => ({
+      type: 'object',
+      required: ['items', ...required],
+      properties: { ...tags, items },
+    });
+    const bookShelf = makeShelf(loans, {
+      type: { type: 'string', enum: ['books'] },
+    });
+    const filmShelf = makeShelf(screenings, {
+      type: { type: 'string', const: 'films' },
+    });
+
+    it('switches on the tag for a property the variants declare differently', () => {
+      const withAgreedDate = (
+        schema: OpenApiNonBooleanSchemaObject,
+      ): OpenApiSchemaObject => ({
+        ...schema,
+        properties: {
+          ...schema.properties,
+          cleanedAt: { type: 'string', format: 'date-time' },
+        },
+      });
+      const statements = buildDateTransformStatements({
+        schema: {
+          oneOf: [withAgreedDate(bookShelf), withAgreedDate(filmShelf)],
+        },
+        accessor: 'data',
+        context: makeContext(),
+      });
+
+      expect(statements).toEqual([
+        'if ("cleanedAt" in data && data.cleanedAt != null) {',
+        "  data.cleanedAt = typeof data.cleanedAt === 'string' ? new Date(data.cleanedAt) : data.cleanedAt;",
+        '}',
+        'switch (data.type) {',
+        '  case "books": {',
+        '    if ("items" in data && data.items != null) {',
+        '      for (let i0 = 0; i0 < data.items.length; i0++) {',
+        '        const item0 = data.items[i0]!;',
+        "        item0.dueAt = typeof item0.dueAt === 'string' ? new Date(item0.dueAt) : item0.dueAt;",
+        '      }',
+        '    }',
+        '    break;',
+        '  }',
+        '  case "films": {',
+        '    if ("items" in data && data.items != null) {',
+        '      for (let i0 = 0; i0 < data.items.length; i0++) {',
+        '        const item0 = data.items[i0]!;',
+        '        if (item0.startsAt != null) {',
+        "          item0.startsAt = typeof item0.startsAt === 'string' ? new Date(item0.startsAt) : item0.startsAt;",
+        '        }',
+        '      }',
+        '    }',
+        '    break;',
+        '  }',
+        '}',
+      ]);
+    });
+
+    it('compiles and converts each variant by its own declaration', () => {
+      const schemas = {
+        BookShelf: bookShelf,
+        FilmShelf: filmShelf,
+        Shelf: {
+          oneOf: [
+            { $ref: '#/components/schemas/BookShelf' },
+            { $ref: '#/components/schemas/FilmShelf' },
+          ],
+        } as OpenApiSchemaObject,
+      };
+      const context = makeContext(schemas);
+      const shelf = {
+        $ref: '#/components/schemas/Shelf',
+      } as OpenApiSchemaObject;
+
+      expect(typeCheckDeserializer('Shelf', schemas)).toEqual([]);
+      expect(
+        convert(shelf, { type: 'books', items: [{ dueAt: iso }] }, context),
+      ).toEqual({ type: 'books', items: [{ dueAt: date }] });
+      expect(
+        convert(
+          shelf,
+          { type: 'films', items: [{ startsAt: iso }, {}] },
+          context,
+        ),
+      ).toEqual({ type: 'films', items: [{ startsAt: date }, {}] });
+    });
+
+    it('converts a date that is plain text in another variant', () => {
+      const schema: OpenApiSchemaObject = {
+        oneOf: [
+          makeShelf(
+            { type: 'string', format: 'date-time' },
+            { type: { type: 'string', enum: ['due', 'overdue'] } },
+          ),
+          makeShelf({ type: 'string' }, { type: { const: 'note' } }),
+        ],
+      };
+
+      expect(convert(schema, { type: 'overdue', items: iso })).toEqual({
+        type: 'overdue',
+        items: date,
+      });
+      expect(convert(schema, { type: 'note', items: iso })).toEqual({
+        type: 'note',
+        items: iso,
+      });
+    });
+
+    it('reads a tag that the variants inherit and narrow', () => {
+      const context = makeContext({
+        Shelf: {
+          type: 'object',
+          required: ['type'],
+          properties: { type: { type: 'string', enum: ['books', 'films'] } },
+        },
+      });
+      const extend = (schema: OpenApiNonBooleanSchemaObject) => ({
+        allOf: [{ $ref: '#/components/schemas/Shelf' }, schema],
+      });
+
+      expect(
+        convert(
+          { oneOf: [extend(bookShelf), extend(filmShelf)] },
+          { type: 'books', items: [{ dueAt: iso }] },
+          context,
+        ),
+      ).toEqual({ type: 'books', items: [{ dueAt: date }] });
+    });
+
+    it('labels a case with only the values every inherited declaration allows', () => {
+      const makeKind = (...values: string[]) =>
+        makeShelf(loans, { type: { type: 'string', enum: values } });
+      const schemas = {
+        Shelf: {
+          oneOf: [
+            { allOf: [makeKind('books', 'films'), makeKind('books', 'maps')] },
+            makeShelf(screenings, { type: { const: 'games' } }),
+          ],
+        } as OpenApiSchemaObject,
+      };
+
+      expect(typeCheckDeserializer('Shelf', schemas)).toEqual([]);
+      expect(
+        convert(schemas.Shelf, { type: 'books', items: [{ dueAt: iso }] }),
+      ).toEqual({ type: 'books', items: [{ dueAt: date }] });
+    });
+
+    it('uses the first property that tells every variant apart', () => {
+      const statements = buildDateTransformStatements({
+        schema: {
+          oneOf: [
+            makeShelf(loans, {
+              builtOn: { type: 'string', format: 'date', enum: ['2024-01-01'] },
+              room: { enum: ['a', 'b'] },
+              'shelf-type': { const: 'books' },
+              kind: { const: 'book' },
+            }),
+            makeShelf(screenings, {
+              builtOn: { type: 'string', format: 'date', enum: ['2025-01-01'] },
+              room: { enum: ['b'] },
+              kind: { const: 'film' },
+              'shelf-type': { const: 'films' },
+            }),
+          ],
+        },
+        accessor: 'data',
+        context: makeContext(),
+      });
+
+      expect(statements).toContain('switch (data["shelf-type"]) {');
+    });
+
+    it.each<[string, OpenApiNonBooleanSchemaObject]>([
+      [
+        'allows null',
+        makeShelf(screenings, {
+          type: { type: ['string', 'null'], enum: ['films', null] },
+        }),
+      ],
+      [
+        'is optional',
+        makeShelf(screenings, { type: { type: 'string', const: 'films' } }, []),
+      ],
+      ['is any string', makeShelf(screenings, { type: { type: 'string' } })],
+      [
+        'shares a value',
+        makeShelf(screenings, { type: { enum: ['books', 'films'] } }),
+      ],
+      ['is not text', makeShelf(screenings, { type: { const: 1 } })],
+      [
+        'is readOnly',
+        makeShelf(screenings, { type: { const: 'films', readOnly: true } }),
+      ],
+    ])('skips the property when the tag %s in one variant', (_, variant) => {
+      expect(
+        buildDateTransformStatements({
+          schema: { oneOf: [bookShelf, variant] },
+          accessor: 'data',
+          context: makeContext(),
+        }),
+      ).toEqual([]);
+    });
+
+    it.each<[string, OpenApiSchemaObject]>([
+      [
+        'properties',
+        { oneOf: [bookShelf, filmShelf], properties: { items: {} } },
+      ],
+      [
+        'an allOf branch',
+        { oneOf: [bookShelf, filmShelf], allOf: [{ properties: {} }] },
+      ],
+    ])('skips the property with %s beside the union', (_, schema) => {
+      expect(
+        buildDateTransformStatements({
+          schema,
+          accessor: 'data',
+          context: makeContext(),
+        }),
+      ).toEqual([]);
+    });
+
+    it('decodes a plain string once when allOf branches share the union', () => {
+      const context = makeContext();
+      context.output.override.formatType = {
+        slug: { type: 'string', decode: 'decodeSlug' },
+      };
+      const slug: OpenApiSchemaObject = { type: 'string', format: 'slug' };
+      const statements = buildDateTransformStatements({
+        schema: {
+          allOf: [
+            {
+              properties: {
+                shelf: {
+                  oneOf: [
+                    makeShelf(slug, { type: { const: 'books' } }),
+                    makeShelf(
+                      { type: 'integer' },
+                      { type: { const: 'films' } },
+                    ),
+                  ],
+                },
+              },
+            },
+            { properties: { shelf: { properties: { items: slug } } } },
+          ],
+        },
+        accessor: 'data',
+        context,
+      });
+
+      expect(statements.join('\n').match(/decodeSlug\(/g)).toHaveLength(1);
+    });
+
+    it('serializes a calendar day by the tag without changing the input', () => {
+      const schema: OpenApiSchemaObject = {
+        oneOf: [
+          makeShelf(
+            { type: 'array', items: { type: 'string', format: 'date' } },
+            { type: { const: 'days' } },
+          ),
+          makeShelf(
+            { type: 'string', format: 'date' },
+            { type: { const: 'day' } },
+          ),
+        ],
+      };
+      const statements = buildRequestDateSerializeStatements({
+        schema,
+        accessor: 'copy',
+        context: makeContext(),
+      });
+      const input = { type: 'days', items: [date] };
+      const sandbox = { copy: { ...input }, Date };
+      vm.runInNewContext(toScript(statements.join('\n')), sandbox);
+
+      expect(sandbox.copy).toEqual({ type: 'days', items: ['2026-07-01'] });
+      expect(input.items).toEqual([date]);
+    });
+  });
 });
 
 const makeResponse = (
@@ -3255,8 +3788,8 @@ describe('buildDateTransformStatements — schema shapes from real-world specs',
     ]);
   });
 
-  it('still skips a genuine multi-branch union without a discriminator', () => {
-    const schema: OpenApiSchemaObject = {
+  it('converts a union of several variants that also allows null', () => {
+    const variants: OpenApiSchemaObject = {
       anyOf: [
         {
           type: 'object',
@@ -3268,15 +3801,61 @@ describe('buildDateTransformStatements — schema shapes from real-world specs',
         },
         { type: 'null' },
       ],
-    } satisfies OpenApiSchemaObject;
+    };
+    const context = makeContext({ Entry: variants });
+    const schema: OpenApiSchemaObject = {
+      type: 'object',
+      required: ['last', 'all', 'byDay'],
+      properties: {
+        last: variants,
+        all: { type: 'array', items: variants },
+        wrapped: {
+          type: 'array',
+          items: {
+            allOf: [
+              { $ref: '#/components/schemas/Entry' },
+              { description: 'An entry of the log' },
+            ],
+          },
+        },
+        byDay: { type: 'object', additionalProperties: variants },
+      },
+    };
+    const makeData = (at: unknown, on: unknown) => ({
+      last: null,
+      all: [null, { at }, { on }],
+      wrapped: [null, { at }, { on }],
+      byDay: { monday: null, tuesday: { on } },
+    });
 
-    expect(
-      buildDateTransformStatements({
-        schema,
-        accessor: 'data',
-        context: makeContext(),
-      }),
-    ).toEqual([]);
+    const data = makeData('2026-07-01T09:30:00.000Z', '2026-07-02');
+    vm.runInNewContext(
+      toScript(
+        buildDateTransformStatements({
+          schema,
+          accessor: 'data',
+          context,
+        }).join('\n'),
+      ),
+      { data, Date },
+    );
+    expect(data).toEqual(
+      makeData(new Date('2026-07-01T09:30:00.000Z'), new Date('2026-07-02')),
+    );
+
+    const at = new Date('2026-07-01T09:30:00.000Z');
+    const sandbox = { copy: makeData(at, new Date('2026-07-02')), Date };
+    vm.runInNewContext(
+      toScript(
+        buildRequestDateSerializeStatements({
+          schema,
+          accessor: 'copy',
+          context,
+        }).join('\n'),
+      ),
+      sandbox,
+    );
+    expect(sandbox.copy).toEqual(makeData(at, '2026-07-02'));
   });
 });
 
@@ -4359,7 +4938,7 @@ describe('generateResponseDateDeserializer', () => {
     expect(result).toBeUndefined();
   });
 
-  it('returns undefined for blob, non-JSON, missing-schema and multi-success responses', () => {
+  it('returns undefined for blob, non-JSON, and missing-schema responses', () => {
     const context = makeContext();
     const blob = makeResponse({
       successTypes: [{ originalSchema: datedSchema }],
@@ -4390,18 +4969,129 @@ describe('generateResponseDateDeserializer', () => {
         context,
       }),
     ).toBeUndefined();
-    expect(
+  });
+
+  describe('with several success responses', () => {
+    const at: OpenApiSchemaObject = { type: 'string', format: 'date-time' };
+    const booking = {
+      value: 'Booking',
+      originalSchema: {
+        type: 'object',
+        required: ['bookedAt', 'until'],
+        properties: { bookedAt: at, until: at },
+      } as OpenApiSchemaObject,
+    };
+    const request = {
+      key: '202',
+      value: 'BookingRequest',
+      originalSchema: {
+        type: 'object',
+        required: ['queuedAt', 'until'],
+        properties: { queuedAt: at, until: { type: 'string' } },
+      } as OpenApiSchemaObject,
+    };
+    const empty = { key: '204', value: 'void', originalSchema: undefined };
+    const iso = '2026-07-01T09:30:00.000Z';
+    const date = new Date(iso);
+
+    type SuccessTypes = NonNullable<
+      Parameters<typeof makeResponse>[0]['successTypes']
+    >;
+    const build = (successTypes: SuccessTypes) =>
       generateResponseDateDeserializer({
-        operationName: 'd',
-        response: makeResponse({
-          successTypes: [
-            { originalSchema: datedSchema },
-            { key: '201', originalSchema: datedSchema },
+        operationName: 'book',
+        response: makeResponse({ successTypes }),
+        context: makeContext(),
+      });
+    const convertBody = (successTypes: SuccessTypes, body: unknown) => {
+      const result = build(successTypes);
+      if (!result) throw new Error('Expected a response deserializer');
+      const deserialize = vm.runInThisContext(
+        `(() => {\n'use strict';\n${toRunnableJs(result.implementation)}\nreturn ${result.name};\n})()`,
+      ) as (data: unknown) => unknown;
+      return deserialize(structuredClone(body));
+    };
+
+    it('converts different bodies as a union', () => {
+      const types = [booking, request, empty];
+
+      expect(convertBody(types, { bookedAt: iso, until: iso })).toEqual({
+        bookedAt: date,
+        until: iso,
+      });
+      expect(convertBody(types, { queuedAt: iso, until: 'Friday' })).toEqual({
+        queuedAt: date,
+        until: 'Friday',
+      });
+    });
+
+    it('converts a body several statuses share', () => {
+      const list = {
+        value: 'Booking[]',
+        originalSchema: { type: 'array', items: booking.originalSchema },
+      } as const;
+
+      expect(
+        convertBody([list, { ...list, key: '201' }], [{ until: iso }]),
+      ).toEqual([{ until: date }]);
+    });
+
+    it.each(['', 'text', null, undefined])(
+      'leaves %j alone when a response can be empty',
+      (body) => {
+        expect(convertBody([booking, empty], body)).toBe(body);
+      },
+    );
+
+    it('converts a bare date and leaves an empty body alone', () => {
+      const types = [{ value: 'Date', originalSchema: at }, empty];
+
+      expect(convertBody(types, iso)).toEqual(date);
+      expect(convertBody(types, '')).toBe('');
+    });
+
+    it('skips bodies of the same type whose format differs', () => {
+      const day = { type: 'string', format: 'date' } as const;
+
+      expect(
+        build([
+          { value: 'Date', originalSchema: day },
+          { key: '201', value: 'Date', originalSchema: at },
+        ]),
+      ).toBeUndefined();
+    });
+
+    it.each<[string, SuccessTypes[number]]>([
+      [
+        'text',
+        { contentType: 'text/plain', originalSchema: request.originalSchema },
+      ],
+      [
+        'another JSON media type',
+        { ...request, contentType: 'application/problem+json' },
+      ],
+      [
+        'several media types',
+        {
+          ...booking,
+          additionalRepresentations: [
+            {
+              contentType: 'application/problem+json',
+              originalSchema: request.originalSchema,
+            },
           ],
-        }),
-        context,
-      }),
-    ).toBeUndefined();
+        },
+      ],
+      ['no schema', { value: 'unknown', originalSchema: undefined }],
+    ])('returns undefined next to a body of %s', (_, other) => {
+      expect(build([booking, { key: '201', ...other }])).toBeUndefined();
+    });
+
+    it('returns undefined for ndjson next to an empty response', () => {
+      expect(
+        build([{ ...booking, contentType: 'application/x-ndjson' }, empty]),
+      ).toBeUndefined();
+    });
   });
 });
 
@@ -8904,6 +9594,117 @@ describe('recursive schemas', () => {
     );
     warn.mockRestore();
   });
+
+  it.each<[string, (item: OpenApiSchemaObject) => OpenApiSchemaObject]>([
+    ['a tagged', (item) => item],
+    [
+      'a nullable',
+      () => ({ anyOf: [ref('Box'), ref('Lid'), { type: 'null' }] }),
+    ],
+    [
+      'an array and object',
+      () => ({ anyOf: [{ type: 'array', items: ref('Box') }, ref('Lid')] }),
+    ],
+  ])(
+    'keeps the dates outside %s union whose recursive converters have no type',
+    (_, makeUnion) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      const text: OpenApiSchemaObject = { type: 'string' };
+      const makeItem = (
+        kind: string,
+        properties: OpenApiNonBooleanSchemaObject['properties'],
+      ): OpenApiSchemaObject => ({
+        type: 'object',
+        required: ['kind'],
+        properties: { kind: { const: kind }, ...properties },
+      });
+      const result = generateResponseDateDeserializer({
+        operationName: 'getShelf',
+        response: makeResponse({
+          successTypes: [
+            {
+              originalSchema: {
+                allOf: [
+                  { type: 'object', properties: { id: text } },
+                  { type: 'object', properties: { box: ref('Box') } },
+                ],
+              },
+            },
+          ],
+        }),
+        context: makeContext({
+          Box: {
+            type: 'object',
+            required: ['packedAt'],
+            properties: { packedAt: instant, item: ref('Item') },
+          },
+          Lid: { type: 'object', properties: { id: text } },
+          Item: makeUnion({
+            oneOf: [
+              makeItem('loan', { due: instant, from: ref('Box') }),
+              makeItem('gift', { due: text, from: text }),
+            ],
+          }),
+        }),
+      });
+
+      expect(result?.implementation).toContain('data.box.packedAt = ');
+      expect(result?.implementation).not.toContain('switch');
+      warn.mockRestore();
+    },
+  );
+
+  it.each<[string, OpenApiSchemaObject[]]>([
+    ['an array', [{ type: 'array', items: ref('Node') }, ref('Note')]],
+    ['a null', [ref('Node'), ref('Note'), { type: 'null' }]],
+    ['a nullable', [ref('NullableNode'), ref('Note')]],
+  ])(
+    'keeps the switch of a union beside one with %s variant it cannot convert',
+    (_, anyOf) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      const text: OpenApiSchemaObject = { type: 'string' };
+      const makeEntry = (
+        kind: string,
+        at: OpenApiSchemaObject,
+        type: OpenApiNonBooleanSchemaObject['type'] = 'object',
+      ): OpenApiSchemaObject => ({
+        type,
+        required: ['kind', 'at'],
+        properties: { kind: { const: kind }, at },
+      });
+      const nodes: OpenApiSchemaObject = { type: 'array', items: ref('Node') };
+      const result = generateResponseDateDeserializer({
+        operationName: 'getShelf',
+        response: makeResponse({
+          successTypes: [
+            {
+              originalSchema: {
+                type: 'object',
+                properties: {
+                  tagged: {
+                    oneOf: [makeEntry('due', instant), makeEntry('note', text)],
+                  },
+                  other: { anyOf },
+                },
+              },
+            },
+          ],
+        }),
+        context: makeContext({
+          Node: {
+            type: 'object',
+            required: ['at'],
+            properties: { at: instant, children: nodes },
+          },
+          NullableNode: makeEntry('node', nodes, ['object', 'null']),
+          Note: makeEntry('note', text),
+        }),
+      });
+
+      expect(result?.implementation).toContain('switch (data.tagged.kind)');
+      warn.mockRestore();
+    },
+  );
 });
 
 describe('recursive schemas — review fixes', () => {

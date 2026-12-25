@@ -127,6 +127,10 @@ export interface NormalizedOutputOptions {
 
 export interface NormalizedContentMapperOptions {
   schemas: boolean;
+  /** The client is served by the content mapper instead of being written. */
+  client: boolean;
+  /** The mocks are served by the content mapper instead of being written. */
+  mock: boolean;
   /** Absolute path of the spec file that the content mapper serves. */
   specPath: string;
   /** Absolute directory that the content mapper's output is written to. */
@@ -601,6 +605,22 @@ export interface ContentMapperOptions {
    * module. Enums default to `union`, as the spec has no runtime values.
    */
   schemas?: boolean;
+  /**
+   * Write no client file either. The client is imported from the input spec,
+   * which serves it with the models as one module: the content mapper serves
+   * it to TypeScript, and the `orval/vite` plugin to the bundle. Requires
+   * `schemas`. Supports every client except `angular`, `angular-query` and
+   * `hono`.
+   * Mocks are still written, beside `output.target`, unless `mock` is set.
+   */
+  client?: boolean;
+  /**
+   * Write no mock file either. The mocks that `output.mock` configures are
+   * imported from the input spec, in the same module as the client. Requires
+   * `client` and `output.mock`. The packages they use, such as `msw` and
+   * `@faker-js/faker`, are resolved from the location of the spec.
+   */
+  mock?: boolean;
   /**
    * Directory to write what the content mapper serves for the spec, so the
    * types TypeScript sees can be checked. Each run writes one file per output
@@ -1871,7 +1891,17 @@ export interface NormalizedMcpHandlerOptions {
 }
 
 export interface McpOptions {
+  /**
+   * Custom server function that `server.ts` calls instead of `serveStdio`.
+   * Cannot be combined with `generateServer: false`.
+   */
   server?: McpServerOptions;
+  /**
+   * Whether to generate `server.ts`, the file that starts the server. Set it
+   * to `false` to start the server from your own file, with the
+   * `createMcpServer` that `mcp-server.ts` exports. Default `true`.
+   */
+  generateServer?: boolean;
   handler?: McpHandlerOptions;
   /**
    * Cache hints the generated server attaches to list and read results on
@@ -1886,7 +1916,7 @@ export interface McpOptions {
   cacheHints?: McpSdkServerOptions['cacheHints'];
   /**
    * Serves a folder of Agent Skills through the MCP Skills extension
-   * (SEP-2640). Requires `@modelcontextprotocol/server` 2.4.0 or later.
+   * (SEP-2640). Requires `@modelcontextprotocol/server` 2.6.0 or later.
    */
   skills?: McpSkillsOptions;
 }
@@ -1908,6 +1938,13 @@ export interface NormalizedMcpSkillsOptions {
 
 export interface NormalizedMcpOptions {
   server?: NormalizedMcpServerOptions;
+  generateServer: boolean;
+  /**
+   * Set by the content mapper, not by the user: everything goes into the target
+   * instead of files that import each other. The caller adds the definition of
+   * the server, from `generateMcpServerDefinition`.
+   */
+  singleModule?: boolean;
   handler?: NormalizedMcpHandlerOptions;
   cacheHints?: McpSdkServerOptions['cacheHints'];
   skills?: NormalizedMcpSkillsOptions;

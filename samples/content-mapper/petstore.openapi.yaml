@@ -6,6 +6,8 @@ paths:
   /pets:
     get:
       operationId: listPets
+      summary: List pets
+      description: Returns the pets, up to `limit`.
       parameters:
         - name: limit
           in: query
@@ -22,6 +24,8 @@ paths:
                   $ref: '#/components/schemas/Pet'
     post:
       operationId: createPet
+      summary: Create a pet
+      description: Adds a pet and returns it with its ID.
       requestBody:
         required: true
         content:
@@ -38,6 +42,8 @@ paths:
   /pets/{petId}:
     get:
       operationId: showPetById
+      summary: Show a pet
+      description: Returns the pet with the given ID.
       parameters:
         - name: petId
           in: path

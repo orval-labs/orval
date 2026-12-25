@@ -1,4 +1,5 @@
 import { getFormDataComponentContexts } from '../getters/form-data-components';
+import { isDateFormatType } from '../getters/scalar';
 import type { ContextSpec } from '../types';
 import { isEmptySchemaObject, isObject, isString } from '../utils/assertion';
 import {
@@ -556,29 +557,21 @@ const requiresUnknownProperty = (
   );
 };
 
-// The string formats that the Zod generator validates as the format, with no
-// literal next to it. Another format, and a const next to `ipv4` or `ipv6`,
-// is validated as the literal.
-const VALIDATED_STRING_FORMATS: ReadonlySet<string> = new Set([
-  'date',
-  'time',
-  'time-local',
-  'date-time',
-  'date-time-local',
-  'email',
-  'uri',
-  'hostname',
-  'uuid',
-]);
-
-// Whether the schema is a string with a const and a format that the Zod
-// generator validates as the format, or as a file for a binary string.
-const isConstWithFormat = (schema: Record<string, unknown>): boolean =>
+// Whether the schema has a const that the Zod generator does not validate as the
+// literal: a composition replaces it, a binary string is validated as a file,
+// a date format typed `Date` as a `Date`, and a value that is not a string
+// under a string type as its string form.
+const isConstWithoutLiteral = (
+  schema: Record<string, unknown>,
+  { context }: ConstructSite,
+): boolean =>
   schema.const !== undefined &&
-  ((isString(schema.format) &&
-    VALIDATED_STRING_FORMATS.has(schema.format) &&
-    reachesString(schema)) ||
-    isBinaryString(schema));
+  (!!(schema.allOf ?? schema.oneOf ?? schema.anyOf) ||
+    isBinaryString(schema) ||
+    (reachesString(schema) && !isString(schema.const)) ||
+    (isString(schema.format) &&
+      isDateFormatType(schema.format, context.output.override) &&
+      reachesString(schema)));
 
 // Whether the schema evaluates properties by a schema of its own, with no
 // `properties` to anchor the object.
@@ -819,9 +812,9 @@ const LOOSE_CONSTRUCTS: readonly LooseConstruct[] = [
   },
   {
     reason:
-      'a const next to a string format is validated as the format, not as the literal',
+      'a const next to allOf, oneOf or anyOf, on a binary string, on a date typed Date, or that is not a string under a string type, is not validated as the literal',
     libraries: ['zod'],
-    isIn: isConstWithFormat,
+    isIn: isConstWithoutLiteral,
   },
   {
     reason:

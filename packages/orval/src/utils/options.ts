@@ -7,7 +7,6 @@ import { styleText } from 'node:util';
 import {
   type AngularBaseUrlOptions,
   type AngularOptions,
-  type ConfigExternal,
   type EffectOptions,
   type FormatTypeImport,
   type FormatTypeMap,
@@ -28,7 +27,6 @@ import {
   type HooksOptions,
   type InputOptions,
   type OpenApiDocument,
-  type InputTransformerFn,
   isBoolean,
   isFunction,
   isNullish,
@@ -174,23 +172,6 @@ const getDefaultMockOptionsForType = async (type: OutputMockType) =>
   (
     await (mockModuleCache ??= import('@orval/mock'))
   ).getDefaultMockOptionsForType(type);
-/**
- * Type helper to make it easier to use orval.config.ts
- * accepts a direct {@link ConfigExternal} object.
- */
-export function defineConfig(options: ConfigExternal): ConfigExternal {
-  return options;
-}
-
-/**
- * Type helper to make it easier to write input transformers.
- * accepts a direct {@link InputTransformerFn} function.
- */
-export function defineTransformer(
-  transformer: InputTransformerFn,
-): InputTransformerFn {
-  return transformer;
-}
 
 function createFormData(
   workspace: string,
@@ -714,7 +695,11 @@ function getRuntimeValidationKey(
 function normalizeContentMapperOption(
   input: unknown,
   normalizedTarget: NormalizedOptions['input']['target'],
-  debugOutputPath: string | undefined,
+  {
+    client,
+    mock,
+    debugOutputPath,
+  }: { client?: boolean; mock?: boolean; debugOutputPath?: string },
   workspace: string,
 ): NormalizedContentMapperOptions {
   if (Array.isArray(input)) {
@@ -729,6 +714,8 @@ function normalizeContentMapperOption(
   }
   return {
     schemas: true,
+    client: client ?? false,
+    mock: mock ?? false,
     specPath: normalizedTarget,
     ...(debugOutputPath
       ? { debugOutputPath: normalizePath(debugOutputPath, workspace) }
@@ -736,7 +723,77 @@ function normalizeContentMapperOption(
   };
 }
 
-// Clients whose models are runtime schemas, which a spec module cannot provide.
+// Clients that the spec cannot serve as one module.
+const CONTENT_MAPPER_UNSUPPORTED_CLIENTS = new Set<string>([
+  OutputClient.ANGULAR,
+  OutputClient.ANGULAR_QUERY,
+  OutputClient.HONO,
+]);
+
+/**
+ * Rejects what `contentMapper.client` cannot serve. The client is generated
+ * into the spec's module, so the settings that split it into files, such as
+ * `mode`, are ignored, and only the mocks are written, unless
+ * `contentMapper.mock` serves them too.
+ */
+function validateContentMapperClient(output: NormalizedOutputOptions): void {
+  if (
+    !isString(output.client) ||
+    CONTENT_MAPPER_UNSUPPORTED_CLIENTS.has(output.client)
+  ) {
+    throw new Error(
+      `\`output.contentMapper.client\` does not support ${isString(output.client) ? `the \`${output.client}\` client` : 'a custom client function'}.`,
+    );
+  }
+  // Only the generated `server.ts` calls it, and no file is written.
+  if (output.client === OutputClient.MCP && output.override.mcp.server) {
+    throw new Error(
+      '`override.mcp.server` cannot be combined with `output.contentMapper.client`: no server file is written to call it. Import `createMcpServer` from the spec in your own file, and pass it to your server function there.',
+    );
+  }
+  if (output.contentMapper?.mock) {
+    validateContentMapperMock(output.mock);
+    return;
+  }
+  if (output.mock.generators.length > 0 && !output.target) {
+    throw new Error(
+      '`output.mock` with `output.contentMapper.client` requires `output.target`: the mocks are written beside it, while the client is not written. Set `output.contentMapper.mock` to import them from the spec instead.',
+    );
+  }
+}
+
+/**
+ * Rejects what `contentMapper.mock` cannot serve. The mocks are part of the
+ * spec's module, so the settings that place their files have no meaning.
+ */
+function validateContentMapperMock(mock: NormalizedMocksConfig): void {
+  if (mock.generators.length === 0) {
+    throw new Error(
+      '`output.contentMapper.mock` requires `output.mock`: it configures the mocks to serve from the spec.',
+    );
+  }
+
+  const entries = mock.generators.filter(
+    (entry): entry is GlobalMockOptions => !isFunction(entry),
+  );
+  const faker = entries.find((entry) => entry.type === OutputMockType.FAKER);
+  const conflicts = [
+    (mock.path ?? entries.some((entry) => entry.path)) && '`mock.path`',
+    mock.indexMockFiles && '`mock.indexMockFiles`',
+    mock.fixtures && '`mock.fixtures`',
+    faker?.importPath && '`importPath` of the faker generator',
+    faker?.schemasPath && '`schemasPath` of the faker generator',
+    faker?.schemasImportPath && '`schemasImportPath` of the faker generator',
+  ].filter(isString);
+  if (conflicts.length > 0) {
+    throw new Error(
+      `\`output.contentMapper.mock\` cannot be combined with ${conflicts.join('; ')}: the mocks are imported from the spec, and no mock file is written.`,
+    );
+  }
+}
+
+// Clients whose models are runtime schemas, which the spec provides only with
+// `contentMapper.client`.
 const RUNTIME_MODEL_CLIENTS = new Set<string>([
   OutputClient.ZOD,
   OutputClient.VALIBOT,
@@ -763,15 +820,18 @@ function validateContentMapper(
     enumGenerationType &&
       enumGenerationType !== 'union' &&
       `\`override.enumGenerationType: '${enumGenerationType}'\` (it emits runtime values)`,
-    isString(output.client) &&
+    !contentMapper.client &&
+      isString(output.client) &&
       RUNTIME_MODEL_CLIENTS.has(output.client) &&
-      `\`client: '${output.client}'\` (its models are runtime schemas)`,
+      `\`client: '${output.client}'\` without \`contentMapper.client\` (its models are runtime schemas)`,
   ].filter(isString);
   if (conflicts.length > 0) {
     throw new Error(
       `\`output.contentMapper.schemas\` cannot be combined with ${conflicts.join('; ')}: the models are imported as types from the spec, which has no runtime values.`,
     );
   }
+
+  if (contentMapper.client) validateContentMapperClient(output);
 
   if (output.clean && output.target) {
     const targetDirectory = getFileInfo(output.target).dirname;
@@ -1781,14 +1841,36 @@ export async function normalizeOptions(
     throw new Error(styleText('red', `Config requires an input target.`));
   }
 
-  if (!normalizedOptions.output.target && !normalizedOptions.output.schemas) {
+  if (
+    outputOptions.contentMapper?.client &&
+    !outputOptions.contentMapper.schemas
+  ) {
+    throw new Error(
+      '`output.contentMapper.client` requires `output.contentMapper.schemas`: the client and the models are served from the spec as one module.',
+    );
+  }
+
+  if (
+    outputOptions.contentMapper?.mock &&
+    !outputOptions.contentMapper.client
+  ) {
+    throw new Error(
+      '`output.contentMapper.mock` requires `output.contentMapper.client`: the mocks and the client are served from the spec as one module.',
+    );
+  }
+
+  if (
+    !normalizedOptions.output.target &&
+    !normalizedOptions.output.schemas &&
+    !outputOptions.contentMapper?.client
+  ) {
     throw new Error(
       styleText('red', `Config requires an output target or schemas.`),
     );
   }
 
-  // Only `schemas` is served by the content mapper so far. Outputs added later
-  // join this check, as `debugOutputPath` writes what they serve.
+  // `client` requires `schemas`, so `schemas` covers every output the content
+  // mapper serves.
   if (
     outputOptions.contentMapper?.debugOutputPath &&
     !outputOptions.contentMapper.schemas
@@ -1802,7 +1884,7 @@ export async function normalizeOptions(
     normalizedOptions.output.contentMapper = normalizeContentMapperOption(
       globalOptions.input ?? inputOptions.target,
       normalizedOptions.input.target,
-      outputOptions.contentMapper.debugOutputPath,
+      outputOptions.contentMapper,
       outputWorkspace,
     );
     validateContentMapper(
@@ -1816,6 +1898,8 @@ export async function normalizeOptions(
 
   if (
     normalizedOptions.output.target &&
+    // The client served from the spec ignores the shared runtime.
+    !normalizedOptions.output.contentMapper?.client &&
     mutatorForOperation &&
     normalizedOptions.output.override.fetch.runtimeImplementationStyle ===
       'shared'
@@ -2667,7 +2751,17 @@ function normalizeMcpOptions(
   mcp: McpOptions = {},
   workspace: string,
 ): NormalizedMcpOptions {
+  const generateServer = mcp.generateServer ?? true;
+
+  // Only `server.ts` calls the custom server, so it would be silently ignored.
+  if (!generateServer && mcp.server) {
+    throw new Error(
+      'override.mcp.server cannot be combined with override.mcp.generateServer: false, because the custom server is called from the generated server file.',
+    );
+  }
+
   return {
+    generateServer,
     ...(mcp.server && {
       server: normalizeMcpModuleOptions(mcp.server, workspace),
     }),

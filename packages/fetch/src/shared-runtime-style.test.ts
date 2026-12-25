@@ -31,6 +31,7 @@ import {
   generateFetchHeader,
   generateRequestFunction,
 } from './index';
+import { createMarker } from './markers';
 import { clientConfigTemplate, RUNTIME_TEMPLATE } from './runtime';
 import {
   generateFetchExtraFiles,
@@ -2640,7 +2641,7 @@ describe('shared runtime with httpClientInjection: factory (#4520)', () => {
     expect(implementation).toContain('export type listPetsResponse =');
     expect(implementation).toContain('export const getListPetsUrl = (');
     expect(implementation).toContain(
-      '/* orval:factory-operation-start */\nconst listPets = (',
+      `${createMarker('factory-operation-start')}\nconst listPets = (`,
     );
     expect(implementation).toContain(FACTORY_EXECUTE_OPTIONS);
     expect(implementation).not.toContain('...(options !== undefined');

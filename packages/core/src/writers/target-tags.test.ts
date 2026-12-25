@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import {
   createSplitModeBuilder,
@@ -85,6 +85,22 @@ describe('generateTargetForTags — tags that collide with Object.prototype', ()
 
     expect([...buckets.keys()].sort()).toEqual(['health', 'pets']);
   });
+});
+
+it('passes the operation to the footer when its tag contains a quoted path', async () => {
+  const builder = builderWith({
+    listPets: createSplitModeOperation({ tags: ["Pets '/mine'"] }),
+  });
+  const footer = vi.spyOn(builder, 'footer');
+
+  await generateTargetForTags(
+    builder,
+    createSplitModeOutput('petstore.ts', { mode: OutputMode.TAGS }),
+  );
+
+  expect(footer).toHaveBeenCalledWith(
+    expect.objectContaining({ operationNames: ['listPets'] }),
+  );
 });
 
 describe('generateTargetForTags: per-tag angular.provideIn (issue #4425)', () => {

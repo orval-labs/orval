@@ -1166,7 +1166,7 @@ The manifest isn't re-exported from the workspace `index.ts`.
 
 ## contentMapper
 
-**Type:** `{ schemas?: Boolean; debugOutputPath?: String }`
+**Type:** `{ schemas?: Boolean; client?: Boolean; mock?: Boolean; debugOutputPath?: String }`
 **Default:** `undefined`
 
 Delivers outputs through Orval's TypeScript 7.1 content mapper instead of writing them as files. To set up the content mapper, see the [TypeScript Content Mapper](/docs/guides/content-mapper) guide.
@@ -1195,11 +1195,47 @@ import type { Pet, ListPetsParams } from '../../petstore.openapi.yaml';
 The spec has no runtime values, so:
 
 - `override.enumGenerationType` defaults to `'union'`. `'const'` and `'enum'` are rejected.
-- `schemas`, `operationSchemas`, `factoryMethods` and the `zod`, `valibot` and `effect` clients are rejected.
+- `schemas`, `operationSchemas` and `factoryMethods` are rejected. The `zod`, `valibot` and `effect` clients are rejected without `client: true`.
 - The input must be one local spec file, not a URL, an inline document or a list of fallbacks.
 - `clean` is rejected when the spec is in the target's directory, as it would remove the spec.
 
 When the tsconfig registers Orval's content mapper (`contentMappers` with `package: 'orval'`), the spec must end with one of its `extensions`. Without such an entry, Orval warns, as TypeScript cannot resolve the imports.
+
+### client
+
+With `client: true` along with `schemas: true`, you can import the client's functions from the spec too, and no file is generated. For the setup, see the [guide](/docs/guides/content-mapper).
+
+```diff title="orval.config.ts"
+ export default defineConfig({
+   petstore: {
+     input: './petstore.openapi.yaml',
+     output: {
+       client: 'fetch',
+       contentMapper: {
+         schemas: true,
++        client: true,
+       },
+     },
+   },
+ });
+```
+
+```ts title="src/index.ts"
+import { listPets, type Pet } from '../petstore.openapi.yaml';
+```
+
+- All clients except `angular`, `angular-query` and `hono` are supported.
+- The generated imports, such as a mutator's, are relative to the spec's location. Paths in the config, such as `override.mutator.path`, are resolved as usual.
+- With `mock`, only the mocks are generated as files, next to `target`. With `contentMapper.mock`, they aren't.
+
+### mock
+
+With `mock: true` along with `schemas: true` and `client: true`, you can import the mocks configured by `output.mock` from the spec too, and no mock file is generated. For the setup, see the [guide](/docs/guides/content-mapper).
+
+- `output.mock` is required.
+- The settings that place files can't be combined with it: `mock.path` (including the `path` of each generator), `mock.indexMockFiles`, `mock.fixtures`, and faker's `importPath`, `schemasPath` and `schemasImportPath`. `mock.inline` is ignored.
+- When both msw and faker are configured, the response mocks are generated with msw's settings, such as `locale`.
+- With faker's `schemas: true`, a schema mock that has the same name as another function is an error. For example, the mocks of the schema `ListPetsResponse` and the operation `listPets` are both named `getListPetsResponseMock`.
 
 ### debugOutputPath
 
@@ -1222,7 +1258,7 @@ export default defineConfig({
 ```
 
 - It is written on every run of `orval`, including `--watch`.
-- The file name is the spec's file name without any of its extensions, followed by `.schemas.ts`. For example, `petstore.openapi.yaml` is written to `.orval/petstore.schemas.ts`.
+- It is written to a file ending in `.schemas.ts` with `schemas: true`, and in `.client.ts` with `client: true` (for example, `.orval/petstore.schemas.ts` and `.orval/petstore.client.ts`).
 - The content is the same as the output of `--print-content-mapper`. The formatter and `hooks` are not applied, and `--outdated` does not compare it.
 - It needs an output served by the content mapper. For now, it is only available with `schemas: true`.
 - Add the directory to `.gitignore`, and don't import from the written files.
@@ -3543,11 +3579,18 @@ export const customServer = (
 };
 ```
 
+### generateServer
+
+**Type:** `Boolean`
+**Default:** `true`
+
+Whether to generate `server.ts`, which starts the server. With `false`, use the `createMcpServer` of `mcp-server.ts` from your own file. Cannot be combined with `server`.
+
 ### handler
 
 **Type:** `Object`
 
-Custom handler function that replaces the default response shaping and error mapping of every generated handler. When set, each handler binds the tool arguments to a `fetcher` and calls your function with it, the tool call context, and a `toStructuredContent` function built in `server.ts` for that operation. It validates the body with the response schema and returns the `safeParse` result: on success `data` is the body as is for a plain object (fields not in the spec dropped), `{ result: body }` for any other response, or `undefined` when the tool declares no `outputSchema`; on failure `error.message` describes the mismatch. The return value is used as the tool result as is.
+Custom handler function that replaces the default response shaping and error mapping of every generated handler. When set, each handler binds the tool arguments to a `fetcher` and calls your function with it, the tool call context, and a `toStructuredContent` function built in `mcp-server.ts` for that operation. It validates the body with the response schema and returns the `safeParse` result: on success `data` is the body as is for a plain object (fields not in the spec dropped), `{ result: body }` for any other response, or `undefined` when the tool declares no `outputSchema`; on failure `error.message` describes the mismatch. The return value is used as the tool result as is.
 
 ```ts title="custom-handler.ts"
 import type {
@@ -3620,7 +3663,7 @@ export default defineConfig({
 **Type:** `Object`
 **Default:** none
 
-Serves a folder of Agent Skills through the MCP Skills extension. orval embeds every file of the folder into a generated `skills.ts` next to `server.ts`, and the server loads the catalog with `strict: true` before serving. Requires `@modelcontextprotocol/server` 2.4.0 or later. See the [MCP guide](/docs/guides/mcp#skills-over-mcp) for the folder layout and how skills are checked.
+Serves a folder of Agent Skills through the MCP Skills extension. orval embeds every file of the folder into a generated `skills.ts` next to `mcp-server.ts`, and the server loads the catalog with `strict: true` before serving. Requires `@modelcontextprotocol/server` 2.6.0 or later. See the [MCP guide](/docs/guides/mcp#skills-over-mcp) for the folder layout and how skills are checked.
 
 - `path` (required): the folder of skills, relative to the config file. Each skill is a folder holding a `SKILL.md`; skills can be nested.
 - `prefix`: an organisational prefix: `'petstore'` serves `skill://petstore/<skill>/…`. Default: none.
@@ -5458,8 +5501,8 @@ previous day at positive UTC offsets.
 A `oneOf`/`anyOf` with an explicit OpenAPI
 [`discriminator`](https://spec.openapis.org/oas/v3.1.0#discriminator-object)
 `mapping` is converted by emitting a `switch` on the discriminator property
-with one `case` per mapping key. Any other union whose variants are all
-object-shaped — each one declaring its own `properties` — is converted
+with one `case` per mapping key. Any other union whose variants, `null` aside,
+are all object-shaped — each one declaring its own `properties` — is converted
 structurally instead: each property a variant declares is guarded by its
 presence on the value (`'key' in value`), which is also what lets TypeScript
 narrow the union. A variant that declares no `properties` of its own — one
@@ -5469,18 +5512,30 @@ whole union, not just itself. A variant that declares its own `properties`
 *and* composes with `allOf` does qualify, but only its own properties are
 converted: dates it inherits through the `allOf` are left as strings even
 though the generated type calls them `Date`. A property the
-variants treat differently is skipped, while the rest of the union still
-converts — because the response direction converts every date format
-identically, a `date`-versus-`date-time` disagreement between variants only
-affects the request direction. A property one variant marks `readOnly` while
-another does not counts as such a disagreement and is skipped too, even though
+variants treat differently is converted in a `switch` on the union's tag: the
+first property that every variant requires and limits, by `enum` or `const`, to
+strings no other variant allows. A tag that is `readOnly` or converted itself
+does not count. The property is skipped, while the rest of the union still
+converts, in a union that has no tag or is combined with `allOf`. It is skipped
+as well when the schema also declares it beside the variants, and in a body with
+a recursive schema the generated code cannot name a type for. Because the
+response direction converts every date format identically, a
+`date`-versus-`date-time` disagreement between variants only affects the request
+direction. A property one variant marks `readOnly` while another does not counts
+as such a disagreement too, even though
 both spell the same `Date`. A date property named after an `Object.prototype`
 member (`constructor`, `toString`, `valueOf`, and so on) is skipped inside a
 structurally-walked union as well, since `'key' in value` is true for every
 object and would convert the field on payloads of a variant that never
-declared it. A union that mixes object variants with array or scalar ones is
-skipped entirely. `additionalProperties` maps are converted with a loop over
-`Object.keys`, unless the schema also declares `properties` — directly, via
+declared it. A union of one array and object variants is told apart with
+`Array.isArray`, so both sides are converted. That union is skipped when the
+array is a tuple or readonly (`readOnly` or `useReadonlyArrays`), when its items
+or an object variant are `readOnly`, or when the union is combined with `allOf`.
+In a body with a recursive schema the generated code cannot name a type for,
+that union is skipped as well, and so is one with a `null` variant. Any other
+union that mixes object variants with array or scalar ones is skipped entirely.
+`additionalProperties` maps are converted with a loop
+over `Object.keys`, unless the schema also declares `properties` — directly, via
 `allOf`, or a sibling `oneOf`/`anyOf` — or declares a `propertyNames` that
 narrows the keys to an enumerable set (`enum` or `const`, inline or via
 `$ref`), in which case those take precedence and it is never walked as a map.
@@ -5492,13 +5547,16 @@ stop at the recursion, for a schema bound through `$dynamicAnchor` or `$defs`
 or referenced outside `#/components/schemas`, and for one only reached through
 a union.
 
-Current limitations: responses with multiple success shapes are skipped. A
-request body with several media types, several JSON media types, or a
-blob body generates no serializer, since there is no single JSON schema to walk;
-a schema that is both array- and object-shaped (OAS 3.1 `type: ['array',
-'object']`, or a stray sibling `properties` on a `type: array` schema) also
-generates no serializer, since the two shapes can't be walked together on the
-request side — the same conflict with a map-valued `additionalProperties` in
+Success responses with different JSON bodies are converted as a `oneOf` of them
+is, so a property they declare differently is skipped. An operation whose
+success responses have several media types is not converted.
+
+Current limitations: a request body with several media types, several JSON media
+types, or a blob body generates no serializer, since there is no single JSON
+schema to walk; a schema that is both array- and object-shaped (OAS 3.1 `type:
+['array', 'object']`, or a stray sibling `properties` on a `type: array` schema)
+also generates no serializer, since the two shapes can't be walked together on
+the request side — the same conflict with a map-valued `additionalProperties` in
 place of `properties` drops both the serializer and the deserializer. `Date`
 values in query and path parameters are still serialized as full ISO datetimes,
 so date-only parameters are not covered, and the `mcp` client is not

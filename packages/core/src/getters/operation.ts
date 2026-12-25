@@ -6,7 +6,7 @@ export function getOperationId(
   route: string,
   verb: Verbs,
 ): string {
-  if (isString(operation.operationId)) {
+  if (isString(operation.operationId) && operation.operationId.trim() !== '') {
     return operation.operationId;
   }
 

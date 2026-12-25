@@ -7,6 +7,7 @@ export default definePackage(
       'src/content-mapper/server.ts',
       'src/index.ts',
       'src/nuxt.ts',
+      'src/vite.ts',
     ],
   },
   {},

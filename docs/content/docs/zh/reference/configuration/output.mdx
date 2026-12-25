@@ -886,7 +886,7 @@ manifest 不会从 workspace 的 `index.ts` 重新导出。
 
 ## contentMapper
 
-**类型：** `{ schemas?: Boolean; debugOutputPath?: String }`
+**类型：** `{ schemas?: Boolean; client?: Boolean; mock?: Boolean; debugOutputPath?: String }`
 **默认值：** `undefined`
 
 通过 Orval 的 TypeScript 7.1 content mapper 提供输出，而不是将其写入文件。content mapper 的配置方法请参阅 [TypeScript Content Mapper](/docs/guides/content-mapper) 指南。
@@ -915,11 +915,47 @@ import type { Pet, ListPetsParams } from '../../petstore.openapi.yaml';
 spec 没有运行时的值，因此：
 
 - `override.enumGenerationType` 默认为 `'union'`，`'const'` 和 `'enum'` 会被拒绝。
-- `schemas`、`operationSchemas`、`factoryMethods` 以及 `zod`、`valibot`、`effect` 客户端会被拒绝。
+- `schemas`、`operationSchemas` 和 `factoryMethods` 会被拒绝。未设置 `client: true` 时，`zod`、`valibot` 和 `effect` 客户端也会被拒绝。
 - 输入必须是一个本地 spec 文件，而不是 URL、内联文档或备选列表。
 - 当 spec 位于 target 所在目录时，`clean` 会被拒绝，因为它会删除 spec。
 
 当 tsconfig 注册了 Orval 的 content mapper（`contentMappers` 中 `package: 'orval'` 的条目）时，spec 必须以其 `extensions` 之一结尾。如果没有这样的条目，Orval 会发出警告，因为 TypeScript 无法解析这些导入。
+
+### client
+
+与 `schemas: true` 一起设置 `client: true` 后，客户端的函数也可以从 spec 导入，并且不会生成文件。配置方法请参阅[指南](/docs/guides/content-mapper)。
+
+```diff title="orval.config.ts"
+ export default defineConfig({
+   petstore: {
+     input: './petstore.openapi.yaml',
+     output: {
+       client: 'fetch',
+       contentMapper: {
+         schemas: true,
++        client: true,
+       },
+     },
+   },
+ });
+```
+
+```ts title="src/index.ts"
+import { listPets, type Pet } from '../petstore.openapi.yaml';
+```
+
+- 支持除 `angular`、`angular-query` 和 `hono` 以外的所有客户端。
+- 生成的导入（例如 mutator 的导入）相对于 spec 所在的位置。配置中的路径（例如 `override.mutator.path`）仍按原来的方式解析。
+- 设置 `mock` 时，只会将 mock 作为文件生成在 `target` 旁边。使用 `contentMapper.mock` 时则不会生成。
+
+### mock
+
+与 `schemas: true` 和 `client: true` 一起设置 `mock: true` 后，通过 `output.mock` 配置的 mock 也可以从 spec 导入，并且不会生成 mock 文件。配置方法请参阅[指南](/docs/guides/content-mapper)。
+
+- 必须设置 `output.mock`。
+- 不能与指定文件输出位置的设置组合使用：`mock.path`（包括各 generator 的 `path`）、`mock.indexMockFiles`、`mock.fixtures`，以及 faker 的 `importPath`、`schemasPath` 和 `schemasImportPath`。`mock.inline` 会被忽略。
+- 同时配置 msw 和 faker 时，响应的 mock 按 msw 的设置（例如 `locale`）生成。
+- 使用 faker 的 `schemas: true` 时，如果 schema 的 mock 与其他函数同名，则会报错。例如，schema `ListPetsResponse` 和 operation `listPets` 的 mock 都名为 `getListPetsResponseMock`。
 
 ### debugOutputPath
 
@@ -942,7 +978,7 @@ export default defineConfig({
 ```
 
 - 每次运行 `orval`（包括 `--watch`）时都会写入。
-- 文件名是去掉 spec 文件名的所有扩展名后加上 `.schemas.ts`。例如，`petstore.openapi.yaml` 会写入 `.orval/petstore.schemas.ts`。
+- `schemas: true` 时写入以 `.schemas.ts` 结尾的文件，`client: true` 时写入以 `.client.ts` 结尾的文件（例如 `.orval/petstore.schemas.ts`、`.orval/petstore.client.ts`）。
 - 内容与 `--print-content-mapper` 的输出相同。不会应用 formatter 和 `hooks`，`--outdated` 也不会比较它。
 - 需要有由 content mapper 提供的输出。目前仅在 `schemas: true` 时可用。
 - 请将该目录添加到 `.gitignore`，并且不要从写入的文件导入。
@@ -2819,11 +2855,18 @@ export const customServer = (
 };
 ```
 
+### generateServer
+
+**类型：** `Boolean`
+**默认值：** `true`
+
+是否生成用于启动 server 的 `server.ts`。设为 `false` 时，可以在自己的文件中使用 `mcp-server.ts` 的 `createMcpServer`。不能与 `server` 同时使用。
+
 ### handler
 
 **类型：** `Object`
 
-自定义 handler 函数，用于替代每个生成的 handler 默认的响应整形和错误映射。设置后，每个 handler 会把工具参数绑定到一个 `fetcher`，并把它、工具调用上下文以及由 `server.ts` 为该操作构建的 `toStructuredContent` 函数一起传给你的函数。该函数会用响应 schema 校验响应体并返回 `safeParse` 的结果：成功时 `data` 对普通对象为原样的响应体（已移除 spec 中不存在的字段），对其他响应为 `{ result: body }`，工具未声明 `outputSchema` 时为 `undefined`；失败时 `error.message` 描述了不匹配之处。返回值会直接作为工具结果使用。
+自定义 handler 函数，用于替代每个生成的 handler 默认的响应整形和错误映射。设置后，每个 handler 会把工具参数绑定到一个 `fetcher`，并把它、工具调用上下文以及由 `mcp-server.ts` 为该操作构建的 `toStructuredContent` 函数一起传给你的函数。该函数会用响应 schema 校验响应体并返回 `safeParse` 的结果：成功时 `data` 对普通对象为原样的响应体（已移除 spec 中不存在的字段），对其他响应为 `{ result: body }`，工具未声明 `outputSchema` 时为 `undefined`；失败时 `error.message` 描述了不匹配之处。返回值会直接作为工具结果使用。
 
 ```ts title="custom-handler.ts"
 import type {
@@ -2896,7 +2939,7 @@ export default defineConfig({
 **类型：** `Object`
 **默认值：** 无
 
-通过 MCP Skills 扩展提供一个 Agent Skills 文件夹。orval 会把该文件夹中的所有文件内嵌到与 `server.ts` 同目录生成的 `skills.ts` 中，server 会在开始提供服务前以 `strict: true` 加载 skill 目录。需要 `@modelcontextprotocol/server` 2.4.0 或更高版本。文件夹结构以及 skill 的检查方式请参阅 [MCP 指南](/docs/guides/mcp#skills-over-mcp)。
+通过 MCP Skills 扩展提供一个 Agent Skills 文件夹。orval 会把该文件夹中的所有文件内嵌到与 `mcp-server.ts` 同目录生成的 `skills.ts` 中，server 会在开始提供服务前以 `strict: true` 加载 skill 目录。需要 `@modelcontextprotocol/server` 2.6.0 或更高版本。文件夹结构以及 skill 的检查方式请参阅 [MCP 指南](/docs/guides/mcp#skills-over-mcp)。
 
 - `path`（必填）：skills 文件夹，相对于配置文件。每个 skill 是一个包含 `SKILL.md` 的文件夹，也可以嵌套。
 - `prefix`：组织前缀：`'petstore'` 会以 `skill://petstore/<skill>/…` 提供。默认值：无。

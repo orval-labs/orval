@@ -169,7 +169,7 @@ export const createAngularOutput = (
       includeSchemaInArguments: false,
       includeZodSchemaInArguments: false,
       suppressReadonlyModifier: false,
-      mcp: {},
+      mcp: { generateServer: true },
     },
     client: 'angular',
     httpClient: 'angular',

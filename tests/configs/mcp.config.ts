@@ -131,6 +131,21 @@ export default defineConfig({
       },
     },
   },
+  withoutServer: {
+    input: '../specifications/empty-response.yaml',
+    output: {
+      target: '../generated/mcp/without-server/handlers.ts',
+      mode: 'single',
+      client: 'mcp',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        mcp: {
+          generateServer: false,
+        },
+      },
+    },
+  },
   skills: {
     input: '../specifications/petstore.yaml',
     output: {

@@ -54,6 +54,7 @@
     "./bin/orval": "./dist/bin/orval.mjs",
     "./content-mapper/server": "./dist/content-mapper/server.mjs",
     "./nuxt": "./dist/nuxt.mjs",
+    "./vite": "./dist/vite.mjs",
     "./package.json": "./package.json"
   },
   "dependencies": {
@@ -94,6 +95,7 @@
     "typedoc-plugin-coverage": "^4.0.2",
     "typedoc-plugin-markdown": "^4.10.0",
     "typescript": "catalog:ts6",
+    "vite": "catalog:",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
@@ -101,7 +103,8 @@
     "@nuxt/schema": ">=3.0.0",
     "prettier": ">=3.0.0",
     "typedoc": "^0.28.19",
-    "typedoc-plugin-markdown": "^4.10.0"
+    "typedoc-plugin-markdown": "^4.10.0",
+    "vite": ">=7.0.0"
   },
   "peerDependenciesMeta": {
     "@nuxt/kit": {
@@ -117,6 +120,9 @@
       "optional": true
     },
     "typedoc-plugin-markdown": {
+      "optional": true
+    },
+    "vite": {
       "optional": true
     }
   },

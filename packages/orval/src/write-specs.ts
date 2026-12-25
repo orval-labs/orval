@@ -19,9 +19,9 @@ import {
   type GeneratedFileTransform,
   getGeneratedFileCheck,
   getImportExtension,
-  getReferencedIdentifiers,
   getFakerEntry,
   getMockFileExtensionByTypeName,
+  generateSingleMode,
   getSchemasImportPath,
   isFunction,
   isObject,
@@ -54,6 +54,7 @@ import {
   writeTagsOperationsSplitMode,
   type NormalizedOutputOptions,
   type WorkspaceExportsFn,
+  type WriteModeProps,
 } from '@orval/core';
 import { execa, ExecaError } from 'execa';
 import type { OptionsReader, TypeDocOptions } from 'typedoc';
@@ -63,6 +64,12 @@ import {
   createPrettierFileTransform,
   formatWithPrettier,
 } from './formatters/prettier';
+import {
+  createSchemasInlineGenerator,
+  isSchemaValidatorClient,
+  loadZodWriters,
+  shouldGenerateSchemasInline,
+} from './inline-schemas';
 import { logger } from './logger';
 import {
   executeHook,
@@ -71,15 +78,6 @@ import {
 } from './utils';
 import { getHeader } from './utils/header';
 import { namesAFile } from './utils/options';
-
-// The Zod writers form a self-contained chunk. Load them only for Zod schema
-// output so ordinary client generation does not evaluate their dependencies.
-let zodWritersModuleCache:
-  | Promise<typeof import('./write-zod-specs')>
-  | undefined;
-
-const loadZodWriters = () =>
-  (zodWritersModuleCache ??= import('./write-zod-specs'));
 
 async function runExternalFormatter(
   bin: string,
@@ -100,6 +98,9 @@ export async function runFormatter(
   formatter: SupportedFormatter | undefined,
   paths: string[],
 ): Promise<void> {
+  // Without paths, biome and oxfmt format the whole working directory.
+  if (paths.length === 0) return;
+
   switch (formatter) {
     case SupportedFormatter.PRETTIER: {
       await formatWithPrettier(paths);
@@ -592,62 +593,6 @@ function isNamedReExportOf(line: string, specifier: string): boolean {
   return match?.[1] === specifier;
 }
 
-function isSchemaValidatorClient(
-  client: NormalizedOptions['output']['client'],
-): boolean {
-  return client === 'zod' || client === 'effect' || client === 'valibot';
-}
-
-function shouldGenerateValibotSchemasInline(
-  output: NormalizedOptions['output'],
-  spec: WriteSpecBuilder['spec'],
-): boolean {
-  // Operations reference the constants by name, so they are written next to
-  // the operations. Without components no file is written.
-  return (
-    output.client === 'valibot' &&
-    !output.schemas &&
-    output.override.valibot.generateReusableSchemas &&
-    Object.keys(spec.components?.schemas ?? {}).length > 0
-  );
-}
-
-function shouldGenerateEffectSchemasInline(
-  output: NormalizedOptions['output'],
-  operations: WriteSpecBuilder['operations'],
-): boolean {
-  // Operations reference the constants by name, so they are written next to
-  // the operations. Without an imported component no file is written.
-  return (
-    output.client === 'effect' &&
-    !output.schemas &&
-    output.override.effect.generateReusableSchemas &&
-    Object.values(operations).some(({ imports }) =>
-      imports.some(({ values, schemaName }) => values && schemaName),
-    )
-  );
-}
-
-function shouldGenerateZodSchemasInline(
-  output: NormalizedOptions['output'],
-  hasOperations: boolean,
-): boolean {
-  if (output.client !== 'zod' || output.schemas) {
-    return false;
-  }
-  // With `generateReusableSchemas`, operations reference component schemas by
-  // name, so the component definitions must be emitted inline alongside the
-  // operations (otherwise the references are dangling). Without the flag,
-  // operations inline their own schemas, so we only emit the component
-  // schemas inline when there are no operations.
-  // `NormalizedOutputOptions` types this as a required `boolean`, so use it
-  // directly (a `=== true` compare trips no-unnecessary-boolean-literal-compare).
-  if (output.override.zod.generateReusableSchemas) {
-    return true;
-  }
-  return !hasOperations;
-}
-
 function shouldGenerateSchemas(
   output: NormalizedOptions['output'],
   hasOperations: boolean,
@@ -657,9 +602,7 @@ function shouldGenerateSchemas(
   if (output.contentMapper?.schemas) return false;
   return (
     (!output.schemas && !isSchemaValidatorClient(output.client)) ||
-    shouldGenerateZodSchemasInline(output, hasOperations) ||
-    shouldGenerateValibotSchemasInline(output, builder.spec) ||
-    shouldGenerateEffectSchemasInline(output, builder.operations)
+    shouldGenerateSchemasInline(builder, output)
   );
 }
 
@@ -1103,91 +1046,24 @@ async function writeSpecsInternal(
 
   // Emit a consolidated faker mock file for `components/schemas` when the
   // faker generator opts in with `schemas: true`. Lives alongside the
-  // generated TS schema types so factories can import them directly.
-  const fakerSchemaPath = await writeFakerSchemaMocks(
-    builder,
-    options,
-    header,
-    schemaTagMap,
-  );
+  // generated TS schema types so factories can import them directly. Under
+  // `contentMapper.mock` the spec serves them.
+  const fakerSchemaPath = output.contentMapper?.mock
+    ? undefined
+    : await writeFakerSchemaMocks(builder, options, header, schemaTagMap);
 
   let implementationPaths: string[] = [];
 
-  if (output.target) {
-    const writeMode = getWriteMode(output.mode);
+  // The client served from the spec is not written, so a target only places
+  // the mocks, unless those are served too.
+  const servesClient = !!output.contentMapper?.client;
+  const writesMocks =
+    output.mock.generators.length > 0 && !output.contentMapper?.mock;
+  if (output.target && (!servesClient || writesMocks)) {
+    const writeMode = servesClient
+      ? writeContentMapperMocks
+      : getWriteMode(output.mode);
     const hasOperations = Object.keys(builder.operations).length > 0;
-    const needZodSchemasInline = shouldGenerateZodSchemasInline(
-      output,
-      hasOperations,
-    );
-    // The zod client's `import * as zod from 'zod'` is a *usage-gated* dependency
-    // import: it's only emitted when an operation's generated schema actually
-    // references the `zod` token. When every operation is a pure-`$ref` alias
-    // (e.g. `export const FooResponse = Bar`), the client emits no zod import —
-    // so the inline schema block (which always uses zod) must supply it itself.
-    // When an operation does use zod the client already imports it, and a second
-    // import would redeclare the `zod` binding — so the inline block omits it.
-    // This only applies to `single` mode where schemas concatenate into the
-    // operation file. In split/tags/tags-split modes the schemas are written to
-    // a separate `.schemas.ts` file that never sees the operation's imports, so
-    // the zod import must always be emitted there.
-    const isSchemasInSeparateFile = output.mode !== OutputMode.SINGLE;
-    const operationsUseZod = Object.values(builder.operations).some(
-      (operation) => /\bzod\b/.test(operation.implementation),
-    );
-    const includeZodImport = isSchemasInSeparateFile || !operationsUseZod;
-
-    // Inline component schemas (when `generateReusableSchemas` is on without a
-    // dedicated `output.schemas` dir) need their own `paramsMutator` resolved
-    // relative to `output.target`. Per-operation mutators in `generateZodRoute`
-    // don't cover the shared `export const Pet = …` definitions emitted here,
-    // so without this the inlined components would silently skip injection.
-    const inlineSchemasParamsMutator =
-      needZodSchemasInline && output.override.zod.params
-        ? await generateMutator({
-            output: output.target,
-            mutator: output.override.zod.params,
-            name: 'zodParams',
-            workspace,
-            tsconfig: output.tsconfig,
-          })
-        : undefined;
-    // Every non-`single` mode (`split` / `tags` / `tags-split`) writes inline
-    // schemas to a separate `.schemas` file alongside the operation file(s),
-    // so they need their own params-mutator import. Only in `single` mode do
-    // the schemas concatenate into the operation file and inherit its import
-    // (emitted via each verb's `mutators` array in `generateZodRoute`) — re-
-    // emitting from inline would produce a duplicate `import` line there.
-    // With no operations at all, even in `single` mode the file builder has
-    // no operation mutators to lean on, so we still emit.
-    const includeParamsImport = !hasOperations || isSchemasInSeparateFile;
-    const zodWriters = needZodSchemasInline
-      ? await loadZodWriters()
-      : undefined;
-
-    // A separate schemas file always imports `valibot`. Inline schemas bring
-    // the import only when no operation already uses `v`.
-    const needValibotSchemasInline = shouldGenerateValibotSchemasInline(
-      output,
-      builder.spec,
-    );
-    const includeValibotImport =
-      needValibotSchemasInline &&
-      (isSchemasInSeparateFile ||
-        !Object.values(builder.operations).some((operation) =>
-          getReferencedIdentifiers(operation.implementation).has('v'),
-        ));
-    const valibotModule = needValibotSchemasInline
-      ? await import('@orval/valibot')
-      : undefined;
-
-    const effectModule = shouldGenerateEffectSchemasInline(
-      output,
-      builder.operations,
-    )
-      ? await import('@orval/effect')
-      : undefined;
-
     implementationPaths = await writeMode({
       builder,
       workspace,
@@ -1197,41 +1073,11 @@ async function writeSpecsInternal(
       needSchema: shouldGenerateSchemas(output, hasOperations, builder),
       schemaTagMap,
       schemaOutputPlan,
-      generateSchemasInline: needZodSchemasInline
-        ? (precedingContent, followingContent) =>
-            // oxlint-disable-next-line typescript/no-non-null-assertion
-            zodWriters!.addFormatTypeImports(
-              // oxlint-disable-next-line typescript/no-non-null-assertion
-              zodWriters!.generateZodSchemasInline(
-                builder,
-                output,
-                includeZodImport,
-                inlineSchemasParamsMutator,
-                includeParamsImport,
-                undefined,
-                undefined,
-                `${precedingContent ?? ''}\n${followingContent ?? ''}`,
-              ),
-              output.override,
-              precedingContent,
-            )
-        : valibotModule
-          ? (precedingContent, followingContent) =>
-              valibotModule.generateValibotSchemasInline(
-                builder,
-                output,
-                includeValibotImport,
-                precedingContent,
-                followingContent,
-              )
-          : effectModule
-            ? (precedingContent) =>
-                effectModule.generateEffectSchemasInline(
-                  builder,
-                  output,
-                  precedingContent,
-                )
-            : undefined,
+      generateSchemasInline: await createSchemasInlineGenerator(
+        builder,
+        output,
+        workspace,
+      ),
     });
   }
 
@@ -1336,7 +1182,8 @@ async function writeSpecsInternal(
       }
     }
 
-    // The spec has no runtime values, so its models are re-exported as types.
+    // With only the models, the spec has no runtime values, so they are
+    // re-exported as types. A served client is re-exported as values.
     const typeOnlyExports = new Set<string>();
     if (output.contentMapper?.schemas) {
       const specExport = upath.getRelativeImportPath(
@@ -1345,7 +1192,7 @@ async function writeSpecsInternal(
         true,
       );
       imports.push(specExport);
-      typeOnlyExports.add(specExport);
+      if (!output.contentMapper.client) typeOnlyExports.add(specExport);
     }
 
     if (output.operationSchemas) {
@@ -1651,6 +1498,37 @@ function isInside(directory: string, file: string): boolean {
     !relative.startsWith(`..${path.sep}`) &&
     !path.isAbsolute(relative)
   );
+}
+
+/**
+ * With `contentMapper.client`, write only the mocks of the `single` mode: the
+ * client is served from the spec, so its file is left out.
+ */
+async function writeContentMapperMocks(
+  props: WriteModeProps,
+): Promise<string[]> {
+  const output: NormalizedOutputOptions = {
+    ...props.output,
+    mode: OutputMode.SINGLE,
+    mock: { ...props.output.mock, inline: false },
+    override: {
+      ...props.output.override,
+      fetch: {
+        ...props.output.override.fetch,
+        runtimeImplementationStyle: 'inline',
+      },
+    },
+  };
+  const targetPath = getFileInfo(output.target, {
+    extension: output.fileExtension,
+  }).path;
+  const mocks = (await generateSingleMode({ ...props, output })).filter(
+    (file) => file.path !== targetPath,
+  );
+  for (const file of mocks) {
+    await writeGeneratedFile(file.path, file.content);
+  }
+  return mocks.map((file) => file.path);
 }
 
 function getWriteMode(mode: OutputMode) {

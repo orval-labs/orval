@@ -9,15 +9,29 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 
-import type { OpenApiDocument, OutputOptions } from '@orval/core';
+import type { McpOptions, OpenApiDocument, OutputOptions } from '@orval/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import { normalizeOptions } from '../utils';
 import {
   generateContentMapperModule,
   generateContentMapperOutput,
+  type ContentMapperModule,
   loadProjectForSpec,
 } from './generate';
+
+/** Each declared name with the schema key or the operation it comes from. */
+const getSources = ({ text, declarations }: ContentMapperModule) =>
+  Object.fromEntries(
+    declarations.map(({ source, start, length }) => [
+      text.slice(start, start + length),
+      source.type === 'schema'
+        ? source.componentName
+        : source.type === 'property'
+          ? `${source.componentName}.${source.propertyName}`
+          : `${source.isOperation ? '' : 'from '}${source.verb} ${source.pathRoute}`,
+    ]),
+  );
 
 const SPEC: OpenApiDocument = {
   openapi: '3.1.0',
@@ -96,7 +110,7 @@ describe('generateContentMapperOutput', () => {
     expect(content).not.toContain('axios');
   });
 
-  it('locates the types generated from component schemas', async () => {
+  it('locates the types generated from schemas and operations', async () => {
     const options = await normalizeOptions(
       {
         input: { target: SPEC },
@@ -107,19 +121,20 @@ describe('generateContentMapperOutput', () => {
       },
       workspace,
     );
-    const { text, declarations } = await generateContentMapperModule(
-      workspace,
-      options,
-    );
+    const module = await generateContentMapperModule(workspace, options);
 
-    // `PetDtoStatus` and `ListPetsParams` come from no component key.
-    expect(
-      declarations.map(({ componentName, start, length }) => [
-        componentName,
-        text.slice(start, start + length),
-      ]),
-    ).toEqual([['Pet', 'PetDto']]);
-    expect(text).toBe(await generateContentMapperOutput(workspace, options));
+    // `PetDtoStatus` comes from a property.
+    expect(getSources(module)).toEqual({
+      PetDto: 'Pet',
+      id: 'Pet.id',
+      name: 'Pet.name',
+      status: 'Pet.status',
+      bornAt: 'Pet.bornAt',
+      ListPetsParams: 'from get /pets',
+    });
+    expect(module.text).toBe(
+      await generateContentMapperOutput(workspace, options),
+    );
   });
 
   it('generates one module of type definitions', async () => {
@@ -201,6 +216,686 @@ describe('generateContentMapperOutput', () => {
     });
 
     expect(content.startsWith('// generated\n')).toBe(true);
+  });
+});
+
+describe('generateContentMapperModule with contentMapper.client', () => {
+  let workspace: string;
+
+  beforeEach(async () => {
+    workspace = await realpath(
+      await mkdtemp(path.join(os.tmpdir(), 'orval-content-mapper-client-')),
+    );
+    await mkdir(path.join(workspace, 'api'));
+    await mkdir(path.join(workspace, 'lib'));
+    await writeFile(
+      path.join(workspace, 'api/petstore.json'),
+      JSON.stringify(SPEC),
+    );
+    await writeFile(
+      path.join(workspace, 'lib/fetcher.ts'),
+      'export const customFetch = async <T>(url: string, init?: RequestInit): Promise<T> => (await fetch(url, init)).json();\n',
+    );
+  });
+
+  afterEach(async () => {
+    await rm(workspace, { recursive: true, force: true });
+  });
+
+  const generate = async (output: OutputOptions = {}) =>
+    generateContentMapperModule(
+      workspace,
+      await normalizeOptions(
+        {
+          input: { target: './api/petstore.json' },
+          output: {
+            client: 'fetch',
+            contentMapper: { schemas: true, client: true },
+            ...output,
+          },
+        },
+        workspace,
+      ),
+    );
+
+  it('returns the client with the models in one module', async () => {
+    const { text } = await generate();
+
+    expect(text).toContain('export const listPets = async (');
+    expect(text).toContain('export interface Pet {');
+    expect(text).toContain("export type PetStatus = 'available' | 'sold';");
+    // The module is the spec, so it imports nothing from it.
+    expect(text).not.toContain('petstore.json');
+  });
+
+  it.each<[string, OutputOptions]>([
+    ['an output target', { target: './api/endpoints.ts' }],
+    ['a mode', { mode: 'tags-split' }],
+    ['mocks', { target: './api/endpoints.ts', mock: true }],
+    [
+      'the shared fetch runtime',
+      { override: { fetch: { runtimeImplementationStyle: 'shared' } } },
+    ],
+  ])('ignores %s', async (_name, output) => {
+    expect((await generate(output)).text).toBe((await generate()).text);
+  });
+
+  it('imports a mutator relative to the spec', async () => {
+    const { text } = await generate({
+      override: { mutator: { path: './lib/fetcher.ts', name: 'customFetch' } },
+    });
+
+    expect(text).toContain("import { customFetch } from '../lib/fetcher';");
+  });
+
+  describe('and the mcp client', () => {
+    const generateMcp = (mcp: McpOptions = {}) =>
+      generate({ client: 'mcp', override: { mcp } });
+
+    it('returns the server definition with all it uses in one module', async () => {
+      const { text } = await generateMcp();
+
+      expect(text).toContain('export interface Pet {');
+      expect(text).toContain('export const listPets = async (');
+      expect(text).toContain('export const ListPetsInput = zod.object({');
+      expect(text).toContain('export const listPetsHandler = async (');
+      expect(text).toContain('export const createMcpServer = (');
+      expect(text).not.toMatch(/from '\./);
+      // Importing the spec must not start the server.
+      expect(text).not.toContain('serveStdio');
+    });
+
+    it('ignores `generateServer`', async () => {
+      expect((await generateMcp({ generateServer: false })).text).toBe(
+        (await generateMcp()).text,
+      );
+    });
+
+    it('imports a custom handler relative to the spec', async () => {
+      const { text } = await generateMcp({
+        handler: { path: './lib/handler.ts', name: 'handle' },
+      });
+
+      expect(text).toContain("import {\n  handle\n} from '../lib/handler';");
+      expect(text).toContain('return handle(fetcher, ctx, ');
+    });
+
+    it('embeds the skills', async () => {
+      await mkdir(path.join(workspace, 'skills/pets'), { recursive: true });
+      await writeFile(
+        path.join(workspace, 'skills/pets/SKILL.md'),
+        '---\nname: pets\ndescription: Pets\n---\n',
+      );
+      const { text } = await generateMcp({ skills: { path: './skills' } });
+
+      expect(text).toContain("'pets/SKILL.md': '---");
+      expect(text).toContain('const skills = await SkillsExtension.load(');
+      expect(text).not.toMatch(/from '\./);
+    });
+
+    it('locates the functions, schemas and handler of an operation', async () => {
+      expect(getSources(await generateMcp())).toMatchObject({
+        Pet: 'Pet',
+        listPets: 'get /pets',
+        ListPetsInput: 'from get /pets',
+        listPetsHandler: 'from get /pets',
+      });
+    });
+
+    it('adds the mocks of `contentMapper.mock`', async () => {
+      const { text } = await generate({
+        client: 'mcp',
+        mock: true,
+        contentMapper: { schemas: true, client: true, mock: true },
+      });
+
+      expect(text).toContain('export const getListPetsMockHandler = (');
+      expect(text).toContain('export const createMcpServer = (');
+    });
+
+    it('defines a server for a spec without operations', async () => {
+      await writeFile(
+        path.join(workspace, 'api/petstore.json'),
+        JSON.stringify({ ...SPEC, paths: {} }),
+      );
+
+      expect((await generateMcp()).text).toContain(
+        'export const createMcpServer = (',
+      );
+    });
+  });
+
+  it('locates the types and functions of schemas and operations', async () => {
+    expect(getSources(await generate())).toEqual({
+      Pet: 'Pet',
+      id: 'Pet.id',
+      name: 'Pet.name',
+      status: 'Pet.status',
+      bornAt: 'Pet.bornAt',
+      ListPetsParams: 'from get /pets',
+      listPetsResponse200: 'from get /pets',
+      listPetsResponseSuccess: 'from get /pets',
+      listPetsResponse: 'from get /pets',
+      getListPetsUrl: 'from get /pets',
+      listPets: 'get /pets',
+    });
+  });
+
+  it('locates a renamed operation', async () => {
+    const sources = getSources(
+      await generate({
+        override: { operations: { listPets: { operationName: () => 'all' } } },
+      }),
+    );
+
+    expect(sources).toMatchObject({
+      all: 'get /pets',
+      getAllUrl: 'from get /pets',
+    });
+  });
+
+  it.each<[string, OutputOptions, string]>([
+    ['axios-functions', { client: 'axios-functions' }, 'listPets'],
+    ['swr', { client: 'swr' }, 'useListPets'],
+    ['swr with axios', { client: 'swr', httpClient: 'axios' }, 'useListPets'],
+    ['react-query', { client: 'react-query' }, 'useListPets'],
+    [
+      'react-query with axios',
+      { client: 'react-query', httpClient: 'axios' },
+      'useListPets',
+    ],
+    ['vue-query', { client: 'vue-query' }, 'useListPets'],
+    ['svelte-query', { client: 'svelte-query' }, 'createListPets'],
+    ['solid-query', { client: 'solid-query' }, 'createListPets'],
+    ['pinia-colada', { client: 'pinia-colada' }, 'useListPets'],
+  ])('serves and locates the %s client', async (_name, output, hook) => {
+    const module = await generate(output);
+
+    expect(module.text).toContain('export interface Pet {');
+    expect(module.text).not.toContain('petstore.json');
+    const sources = getSources(module);
+    expect(sources[hook]).toMatch(/get \/pets$/);
+    expect(sources.listPets).toBe('get /pets');
+  });
+
+  describe.each(['zod', 'valibot', 'effect'] as const)(
+    'and the %s client',
+    (client) => {
+      it('serves and locates the schemas with the models', async () => {
+        const module = await generate({ client });
+
+        expect(module.text).toContain('export interface Pet {');
+        expect(getSources(module)).toMatchObject({
+          Pet: 'Pet',
+          name: 'Pet.name',
+          ListPetsParams: 'from get /pets',
+          ListPetsResponse: 'from get /pets',
+        });
+      });
+
+      it('serves and locates the reusable schemas', async () => {
+        const { text, declarations } = await generate({
+          client,
+          override: { [client]: { generateReusableSchemas: true } },
+        });
+
+        // The type and the schema share the name.
+        expect(text.match(/^export (?:interface|type) Pet\b/gm)).toHaveLength(
+          1,
+        );
+        expect(text.match(/^export const Pet\b/gm)).toHaveLength(1);
+        expect(
+          declarations.filter(
+            ({ start, length }) => text.slice(start, start + length) === 'Pet',
+          ),
+        ).toEqual([
+          expect.objectContaining({
+            source: { type: 'schema', componentName: 'Pet' },
+          }),
+          expect.objectContaining({
+            source: { type: 'schema', componentName: 'Pet' },
+          }),
+        ]);
+      });
+    },
+  );
+
+  it('tells a function from a type of the same name', async () => {
+    const module = await generate({
+      override: { operations: { listPets: { operationName: () => 'Pet' } } },
+    });
+
+    expect(
+      module.declarations
+        .filter(
+          ({ start, length }) =>
+            module.text.slice(start, start + length) === 'Pet',
+        )
+        .map(({ source }) => source),
+    ).toEqual([
+      { type: 'schema', componentName: 'Pet' },
+      { type: 'operation', pathRoute: '/pets', verb: 'get', isOperation: true },
+    ]);
+  });
+
+  it('locates the hook of a mutator that is one', async () => {
+    await writeFile(
+      path.join(workspace, 'lib/use-fetcher.ts'),
+      'export const useCustomFetch = <T>() => async (url: string, init?: RequestInit): Promise<T> => (await fetch(url, init)).json();\n',
+    );
+    const sources = getSources(
+      await generate({
+        override: {
+          mutator: { path: './lib/use-fetcher.ts', name: 'useCustomFetch' },
+        },
+      }),
+    );
+
+    expect(sources.useListPetsHook).toBe('get /pets');
+  });
+
+  it('locates only the types of a fetch client factory', async () => {
+    const sources = getSources(
+      await generate({
+        override: { fetch: { httpClientInjection: 'factory' } },
+      }),
+    );
+
+    expect(sources).toEqual({
+      Pet: 'Pet',
+      id: 'Pet.id',
+      name: 'Pet.name',
+      status: 'Pet.status',
+      bornAt: 'Pet.bornAt',
+      ListPetsParams: 'from get /pets',
+    });
+  });
+
+  describe.each(['axios', 'solid-start'] as const)(
+    'and the %s client, which keeps its functions in one object',
+    (client) => {
+      // The code of the function that a member of the object stands for.
+      const getMember = ({ text }: ContentMapperModule, name: string) =>
+        client === 'axios'
+          ? text.lastIndexOf(name, text.indexOf('}};'))
+          : text.indexOf(`  ${name}: `) + 2;
+
+      const getOperations = ({ declarations }: ContentMapperModule) =>
+        declarations.filter(
+          ({ source }) => source.type === 'operation' && source.isOperation,
+        );
+
+      const expectSortedSegments = ({ declarations }: ContentMapperModule) => {
+        for (const [index, { start }] of declarations.entries()) {
+          const previous = declarations.at(index - 1);
+          if (index === 0 || !previous) continue;
+          expect(start).toBeGreaterThanOrEqual(
+            previous.start + previous.length,
+          );
+        }
+      };
+
+      /** The operations are `listPets` and `createPet`, which sends a form. */
+      const writeFormSpec = () =>
+        writeFile(
+          path.join(workspace, 'api/petstore.json'),
+          JSON.stringify({
+            ...SPEC,
+            paths: {
+              '/pets': {
+                get: SPEC.paths?.['/pets']?.get,
+                post: {
+                  operationId: 'createPet',
+                  requestBody: {
+                    required: true,
+                    content: {
+                      'multipart/form-data': {
+                        schema: { $ref: '#/components/schemas/Pet' },
+                      },
+                    },
+                  },
+                  responses: { '204': { description: 'Created' } },
+                },
+              },
+            },
+          }),
+        );
+
+      it('locates the functions with the types', async () => {
+        const module = await generate({ client });
+
+        expect(module.text).not.toContain('petstore.json');
+        expect(getSources(module)).toEqual({
+          Pet: 'Pet',
+          id: 'Pet.id',
+          name: 'Pet.name',
+          status: 'Pet.status',
+          bornAt: 'Pet.bornAt',
+          ListPetsParams: 'from get /pets',
+          listPets: 'get /pets',
+          ...(client === 'axios' && { getListPetsUrl: 'from get /pets' }),
+        });
+        expect(getOperations(module)).toEqual([
+          expect.objectContaining({ start: getMember(module, 'listPets') }),
+        ]);
+        expectSortedSegments(module);
+      });
+
+      it('locates the functions that call a mutator', async () => {
+        const module = await generate({
+          client,
+          override: {
+            mutator: { path: './lib/fetcher.ts', name: 'customFetch' },
+          },
+        });
+        const sources = getSources(module);
+
+        expect(module.text).toContain('return customFetch<');
+        expect(sources.listPets).toBe('get /pets');
+        expect(sources).not.toHaveProperty('getListPetsUrl');
+      });
+
+      it('locates a renamed operation', async () => {
+        const sources = getSources(
+          await generate({
+            client,
+            override: {
+              operations: { listPets: { operationName: () => 'all' } },
+            },
+          }),
+        );
+
+        expect(sources.all).toBe('get /pets');
+        expect(sources).not.toHaveProperty('listPets');
+      });
+
+      it('tells a function from a variable of the same name', async () => {
+        await writeFormSpec();
+        // `createPet` declares a `formData` variable, before and after which
+        // the function of that name can come.
+        for (const operationId of ['listPets', 'createPet']) {
+          const module = await generate({
+            client,
+            override: {
+              operations: {
+                [operationId]: { operationName: () => 'formData' },
+              },
+            },
+          });
+
+          expect(module.text).toContain('const formData = new FormData();');
+          const nameOf = (name: string) =>
+            name === operationId ? 'formData' : name;
+          expect(
+            Object.fromEntries(
+              getOperations(module).map(({ source, start }) => [
+                source.type === 'operation' && source.verb,
+                start,
+              ]),
+            ),
+          ).toEqual({
+            get: getMember(module, nameOf('listPets')),
+            post: getMember(module, nameOf('createPet')),
+          });
+          expectSortedSegments(module);
+        }
+      });
+
+      it('locates the function and not what its description says', async () => {
+        await writeFile(
+          path.join(workspace, 'api/petstore.json'),
+          JSON.stringify({
+            ...SPEC,
+            paths: {
+              '/pets': {
+                get: {
+                  ...SPEC.paths?.['/pets']?.get,
+                  description:
+                    'Usage:\nreturn {listPets}};\n  listPets: query(load)',
+                },
+              },
+            },
+          }),
+        );
+        const module = await generate({ client });
+
+        const operations = getOperations(module);
+        expect(operations).toHaveLength(1);
+        // The last comment is the description of the only operation.
+        expect(operations[0].start).toBeGreaterThan(
+          module.text.lastIndexOf('*/'),
+        );
+      });
+
+      it('locates the functions with the mocks', async () => {
+        const module = await generate({
+          client,
+          contentMapper: { schemas: true, client: true, mock: true },
+          mock: true,
+        });
+
+        expect(getSources(module)).toMatchObject({
+          listPets: 'get /pets',
+          getListPetsMockHandler: 'from get /pets',
+        });
+        expectSortedSegments(module);
+      });
+    },
+  );
+
+  it('locates an axios function that has the name of a url helper', async () => {
+    await writeFile(
+      path.join(workspace, 'api/petstore.json'),
+      JSON.stringify({
+        ...SPEC,
+        paths: {
+          ...SPEC.paths,
+          '/pets/url': {
+            get: {
+              operationId: 'getListPetsUrl',
+              responses: { '204': { description: 'No content' } },
+            },
+          },
+        },
+      }),
+    );
+
+    expect(getSources(await generate({ client: 'axios' }))).toMatchObject({
+      listPets: 'get /pets',
+      getListPetsUrl: 'get /pets/url',
+    });
+  });
+
+  describe('and contentMapper.mock', () => {
+    const generateMocks = (output: OutputOptions = {}) =>
+      generate({
+        contentMapper: { schemas: true, client: true, mock: true },
+        mock: true,
+        ...output,
+      });
+
+    it('adds the mocks to the module', async () => {
+      const { text } = await generateMocks();
+
+      expect(text).toContain('export const listPets = async (');
+      expect(text).toContain('export const getListPetsMockHandler = (');
+      // MSW and faker both declare the response factories.
+      expect(
+        text.match(/export const getListPetsResponseMock\b/g),
+      ).toHaveLength(1);
+      expect(text).toContain("from 'msw'");
+      expect(text.match(/from '@faker-js\/faker'/g)).toHaveLength(1);
+      expect(text).not.toContain('petstore.json');
+    });
+
+    it('ignores `mock.inline`', async () => {
+      const generators = [{ type: 'msw' as const }];
+
+      expect((await generateMocks({ mock: { generators } })).text).toBe(
+        (await generateMocks({ mock: { generators, inline: true } })).text,
+      );
+    });
+
+    it('adds only the response factories of faker', async () => {
+      const { text } = await generateMocks({
+        mock: { generators: [{ type: 'faker' }] },
+      });
+
+      expect(text).toContain('export const getListPetsResponseMock = (');
+      expect(text).not.toContain('MockHandler');
+      expect(text).not.toContain("from 'msw'");
+    });
+
+    it('adds the mocks of a custom generator', async () => {
+      const { text } = await generateMocks({
+        mock: ({ operationName }) => ({
+          imports: [],
+          implementation: {
+            function: `export const ${operationName}Custom = () => 1;\n`,
+            handler: '',
+            handlerName: '',
+          },
+        }),
+      });
+
+      expect(text).toContain('export const listPetsCustom = () => 1;');
+    });
+
+    it('declares the types of strict mocks once', async () => {
+      const { text } = await generateMocks({
+        override: { mock: { required: true, nonNullable: true } },
+      });
+      const names = Array.from(
+        text.matchAll(/^(?:export )?type (\w+)/gm),
+        ([, name]) => name,
+      );
+
+      expect(text).toContain('PetMock');
+      expect(names).toHaveLength(new Set(names).size);
+    });
+
+    it('locates the mocks of an operation', async () => {
+      expect(getSources(await generateMocks())).toMatchObject({
+        listPets: 'get /pets',
+        getListPetsResponseMock: 'from get /pets',
+        getListPetsMockHandler: 'from get /pets',
+      });
+    });
+
+    describe('with the mocks of the schemas', () => {
+      const FAKER = { type: 'faker', schemas: true } as const;
+
+      const writeSpec = (spec: OpenApiDocument) =>
+        writeFile(
+          path.join(workspace, 'api/petstore.json'),
+          JSON.stringify(spec),
+        );
+
+      it.each<[string, OutputOptions['mock']]>([
+        ['faker', { generators: [FAKER] }],
+        ['msw and faker', { generators: [{ type: 'msw' }, FAKER] }],
+        [
+          'faker without the operations',
+          { generators: [{ ...FAKER, operationResponses: false }] },
+        ],
+        [
+          'a custom generator and faker',
+          {
+            generators: [
+              () => ({
+                imports: [],
+                implementation: { function: '', handler: '', handlerName: '' },
+              }),
+              FAKER,
+            ],
+          },
+        ],
+      ])('adds them for %s', async (_name, mock) => {
+        const { text } = await generateMocks({ mock });
+
+        expect(text.match(/export const getPetMock\b/g)).toHaveLength(1);
+        expect(text.match(/from '@faker-js\/faker'/g)).toHaveLength(1);
+        expect(text).not.toContain('petstore.json');
+        // The types are in the module.
+        expect(text).not.toMatch(/import .*\bPet\b/);
+      });
+
+      it('declares the types of strict mocks once', async () => {
+        const { text } = await generateMocks({
+          mock: { generators: [{ type: 'msw' }, FAKER] },
+          override: { mock: { required: true, nonNullable: true } },
+        });
+        const names = Array.from(
+          text.matchAll(/^(?:export )?type (\w+)/gm),
+          ([, name]) => name,
+        );
+
+        expect(text).toContain('export type PetMock');
+        expect(names).toHaveLength(new Set(names).size);
+      });
+
+      it('adds them for a spec without operations', async () => {
+        await writeSpec({ ...SPEC, paths: {} });
+        const { text } = await generateMocks({ mock: { generators: [FAKER] } });
+
+        expect(text).toContain('export interface Pet {');
+        expect(text).toContain('export const getPetMock = (');
+        expect(text).toContain("from '@faker-js/faker'");
+      });
+
+      it('locates them at the schemas', async () => {
+        const module = await generateMocks({ mock: { generators: [FAKER] } });
+        const sources = getSources(module);
+
+        expect(sources).toMatchObject({
+          Pet: 'Pet',
+          getPetMock: 'Pet',
+          getListPetsResponseMock: 'from get /pets',
+        });
+        // The properties are those of the type, not of the mock.
+        expect(
+          module.declarations.filter(
+            ({ source }) => source.type === 'property',
+          ),
+        ).toHaveLength(4);
+      });
+
+      it('rejects one named as the mock of an operation', async () => {
+        await writeSpec({
+          ...SPEC,
+          components: {
+            schemas: {
+              ...SPEC.components?.schemas,
+              ListPetsResponse: { type: 'object' },
+            },
+          },
+        });
+
+        await expect(
+          generateMocks({ mock: { generators: [FAKER] } }),
+        ).rejects.toThrow(
+          'The mock of the schema `ListPetsResponse` and a mock of the operation `listPets` are both named `getListPetsResponseMock`',
+        );
+      });
+
+      it('rejects one named as the list of the handlers', async () => {
+        await writeSpec({ ...SPEC, info: { title: 'Pet', version: '1.0.0' } });
+
+        await expect(
+          generateMocks({ mock: { generators: [{ type: 'msw' }, FAKER] } }),
+        ).rejects.toThrow(
+          'The mock of the schema `Pet` and another function of the module are both named `getPetMock`',
+        );
+      });
+    });
+  });
+
+  it('writes no file', async () => {
+    await generate();
+
+    expect(await readdir(path.join(workspace, 'api'))).toEqual([
+      'petstore.json',
+    ]);
   });
 });
 

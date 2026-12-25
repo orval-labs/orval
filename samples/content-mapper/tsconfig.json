@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["esnext", "dom"],
+    "jsx": "react-jsx",
     "noEmit": true,
     "declaration": false,
     "declarationMap": false,

@@ -33,8 +33,8 @@ import {
 } from './tags-operations-mode';
 import {
   buildTagHelpersImport,
+  createTransitiveSchemaResolver,
   generateTargetForTagsOperations,
-  resolveTransitiveSchemas,
 } from './target-tags-operations';
 
 /**
@@ -119,6 +119,10 @@ export async function writeTagsOperationsSplitMode({
     await writeGeneratedFile(globalSchemasPath, schemasData);
   }
 
+  // The content mapper serves the models, so none are written here.
+  const resolveSchemas = output.contentMapper?.schemas
+    ? () => []
+    : createTransitiveSchemaResolver(builder.schemas);
   const tagEntries = Object.entries(target).toSorted(([a], [b]) =>
     a.localeCompare(b),
   );
@@ -183,10 +187,7 @@ export async function writeTagsOperationsSplitMode({
             const directSchemaNames = implementationImports
               .filter((imp) => !imp.importPath)
               .map((imp) => imp.name);
-            // The content mapper serves the models, so none are written here.
-            const operationSchemas = output.contentMapper?.schemas
-              ? []
-              : resolveTransitiveSchemas(directSchemaNames, builder.schemas);
+            const operationSchemas = resolveSchemas(directSchemaNames);
             const referencedSchemaNames = new Set(
               operationSchemas.map((s) => s.name),
             );
