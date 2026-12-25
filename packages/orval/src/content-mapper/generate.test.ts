@@ -547,16 +547,19 @@ describe('generateContentMapperModule with contentMapper.client', () => {
           });
 
           expect(module.text).toContain('const formData = new FormData();');
-          const other = operationId === 'listPets' ? 'createPet' : 'listPets';
+          const nameOf = (name: string) =>
+            name === operationId ? 'formData' : name;
           expect(
-            getOperations(module)
-              .map(({ start }) => start)
-              .toSorted((a, b) => a - b),
-          ).toEqual(
-            [getMember(module, 'formData'), getMember(module, other)].toSorted(
-              (a, b) => a - b,
+            Object.fromEntries(
+              getOperations(module).map(({ source, start }) => [
+                source.type === 'operation' && source.verb,
+                start,
+              ]),
             ),
-          );
+          ).toEqual({
+            get: getMember(module, nameOf('listPets')),
+            post: getMember(module, nameOf('createPet')),
+          });
           expectSortedSegments(module);
         }
       });
@@ -579,9 +582,11 @@ describe('generateContentMapperModule with contentMapper.client', () => {
         );
         const module = await generate({ client });
 
-        expect(getOperations(module)).toHaveLength(1);
-        expect(module.text.slice(0, getOperations(module)[0].start)).toContain(
-          '*/',
+        const operations = getOperations(module);
+        expect(operations).toHaveLength(1);
+        // The last comment is the description of the only operation.
+        expect(operations[0].start).toBeGreaterThan(
+          module.text.lastIndexOf('*/'),
         );
       });
 
