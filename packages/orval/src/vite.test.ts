@@ -110,6 +110,42 @@ describe('orval/vite', () => {
     expect(response).toMatchObject({ status: 200, data: { name: 'Tom' } });
   });
 
+  it('serves the mocks of the spec', async () => {
+    // A custom generator, as its mocks import no package.
+    await writeFile(
+      path.join(workspace, 'orval.config.mjs'),
+      `const mock = ({ operationName }) => ({
+  imports: [],
+  implementation: {
+    function: \`export const \${operationName}Mock = () => ({ name: 'Tom' });\\n\`,
+    handler: '',
+    handlerName: '',
+  },
+});
+export default {
+  pets: {
+    input: './pets.openapi.yaml',
+    output: {
+      client: 'fetch',
+      mock,
+      contentMapper: { schemas: true, client: true, mock: true },
+    },
+  },
+};
+`,
+    );
+    await writeFile(
+      path.join(workspace, 'main.ts'),
+      "export { showPetByIdMock } from './pets.openapi.yaml';\n",
+    );
+
+    const { showPetByIdMock } = (await load()) as {
+      showPetByIdMock: () => unknown;
+    };
+
+    expect(showPetByIdMock()).toEqual({ name: 'Tom' });
+  });
+
   it('fails for a spec whose project does not serve the client', async () => {
     await writeConfig({ schemas: true });
 

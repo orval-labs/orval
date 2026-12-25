@@ -886,7 +886,7 @@ manifest 不会从 workspace 的 `index.ts` 重新导出。
 
 ## contentMapper
 
-**类型：** `{ schemas?: Boolean; client?: Boolean; debugOutputPath?: String }`
+**类型：** `{ schemas?: Boolean; client?: Boolean; mock?: Boolean; debugOutputPath?: String }`
 **默认值：** `undefined`
 
 通过 Orval 的 TypeScript 7.1 content mapper 提供输出，而不是将其写入文件。content mapper 的配置方法请参阅 [TypeScript Content Mapper](/docs/guides/content-mapper) 指南。
@@ -946,7 +946,16 @@ import { listPets, type Pet } from '../petstore.openapi.yaml';
 
 - 只支持 `fetch` 客户端。
 - 生成的导入（例如 mutator 的导入）相对于 spec 所在的位置。配置中的路径（例如 `override.mutator.path`）仍按原来的方式解析。
-- 设置 `mock` 时，只会将 mock 作为文件生成在 `target` 旁边。
+- 设置 `mock` 时，只会将 mock 作为文件生成在 `target` 旁边。使用 `contentMapper.mock` 时则不会生成。
+
+### mock
+
+与 `schemas: true` 和 `client: true` 一起设置 `mock: true` 后，通过 `output.mock` 配置的 mock 也可以从 spec 导入，并且不会生成 mock 文件。配置方法请参阅[指南](/docs/guides/content-mapper)。
+
+- 必须设置 `output.mock`。
+- 不能与指定文件输出位置的设置组合使用：`mock.path`（包括各 generator 的 `path`）、`mock.indexMockFiles`、`mock.fixtures`，以及 faker 的 `importPath`、`schemasPath` 和 `schemasImportPath`。`mock.inline` 会被忽略。
+- 同时配置 msw 和 faker 时，响应的 mock 按 msw 的设置（例如 `locale`）生成。
+- 使用 faker 的 `schemas: true` 时，如果 schema 的 mock 与其他函数同名，则会报错。例如，schema `ListPetsResponse` 和 operation `listPets` 的 mock 都名为 `getListPetsResponseMock`。
 
 ### debugOutputPath
 

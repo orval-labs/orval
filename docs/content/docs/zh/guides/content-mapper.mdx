@@ -69,10 +69,11 @@ import { listPets, type Pet } from './petstore.openapi.yaml';
 
 [`output.contentMapper`](/docs/reference/configuration/output#contentmapper) 的各项设置下，从 OpenAPI spec 导入的内容和生成的文件如下。
 
-| 设置                          | 从 OpenAPI spec 导入的内容 | 生成的文件      |
-| ----------------------------- | -------------------------- | --------------- |
-| `schemas: true`               | 类型                       | 客户端          |
-| `schemas: true, client: true` | 类型和 fetch 客户端的函数  | 无（mock 除外） |
+| 设置                                      | 从 OpenAPI spec 导入的内容       | 生成的文件                  |
+| ----------------------------------------- | -------------------------------- | --------------------------- |
+| `schemas: true`                           | 类型                             | 客户端                      |
+| `schemas: true, client: true`             | 类型和 fetch 客户端的函数        | 仅 mock（设置了 `mock` 时） |
+| `schemas: true, client: true, mock: true` | 类型、fetch 客户端的函数和 mock  | 无                          |
 
 ### 类型（`schemas`）
 
@@ -100,7 +101,7 @@ import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 
 ### 客户端（`client`）
 
-再设置 `client: true` 后，客户端的函数也可以从 OpenAPI spec 导入，并且不会生成客户端文件。目前只支持 fetch 客户端。mock 仍会作为文件生成在 `target` 旁边。
+再设置 `client: true` 后，客户端的函数也可以从 OpenAPI spec 导入，并且不会生成客户端文件。目前只支持 fetch 客户端。mock 会作为文件生成在 `target` 旁边。如果也要导入 mock，请使用 [`mock`](#mockmock)。
 
 ```diff title="orval.config.ts"
  import { defineConfig } from 'orval';
@@ -143,6 +144,38 @@ import { listPets, type Pet } from '../petstore.openapi.yaml';
 | `project`    | 当多个 project 以该 OpenAPI spec 作为 `input` 时要使用的 project 名称。                   |
 | `extensions` | 要映射的 OpenAPI spec 扩展名。默认为 `.openapi.yaml` 和 `.openapi.yml`。                  |
 
+### mock（`mock`）
+
+再设置 `mock: true` 后，通过 [`output.mock`](/docs/reference/configuration/output#mock) 配置的 mock 也可以从 OpenAPI spec 导入，并且不会生成 mock 文件。
+
+```diff title="orval.config.ts"
+ import { defineConfig } from 'orval';
+
+ export default defineConfig({
+   petstore: {
+     input: './petstore.openapi.yaml',
+     output: {
+       client: 'fetch',
+       baseUrl: 'https://api.example.com',
++      mock: true,
+-      contentMapper: { schemas: true, client: true },
++      contentMapper: { schemas: true, client: true, mock: true },
+     },
+   },
+ });
+```
+
+```ts title="src/index.test.ts"
+import { setupServer } from 'msw/node';
+
+import { getListPetsMockHandler, listPets } from '../petstore.openapi.yaml';
+
+const server = setupServer(getListPetsMockHandler());
+```
+
+- 请安装 `msw` 和 `@faker-js/faker`，并确保可以从 OpenAPI spec 所在的位置解析到它们。
+- 生产构建会移除未使用的 mock。测试和开发服务器不会移除，因此即使文件没有使用 mock，只要从 OpenAPI spec 导入客户端，就会加载 `msw` 和 `@faker-js/faker`。
+
 ## 查看生成的代码
 
 content mapper 返回的代码不会保存为文件。可以通过以下方式查看：
@@ -152,7 +185,7 @@ content mapper 返回的代码不会保存为文件。可以通过以下方式�
 
 ## 转到定义
 
-对类型名或属性名执行“转到定义”时，会跳转到 OpenAPI spec 中 `components.schemas` 下对应的键。对客户端函数，或 `ListPetsParams` 这类由 operation 生成的类型，会跳转到该 operation 的 `operationId`。如果没有 `operationId`，则跳转到 HTTP 方法的键。
+对类型名或属性名执行“转到定义”时，会跳转到 OpenAPI spec 中 `components.schemas` 下对应的键。对客户端函数，或 `ListPetsParams` 这类由 operation 生成的类型，会跳转到该 operation 的 `operationId`。如果没有 `operationId`，则跳转到 HTTP 方法的键。对 mock 函数，会跳转到其来源 operation 的 `operationId`。对 `getPetMock` 这类 schema 的 mock，会跳转到 `components.schemas` 下的键。
 
 “查找所有引用”也使用同样的映射。重命名不受支持，因为重命名键会破坏指向它的 `$ref`。
 

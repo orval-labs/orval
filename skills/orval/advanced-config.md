@@ -66,7 +66,7 @@ export default defineConfig({
 Other v8 output features:
 
 - **`output.operationManifest`** — Emits a typed manifest of every operation (method, path, params, mock factory, types).
-- **`output.contentMapper`** — Serves generated schemas through Orval's TypeScript content mapper (inspect with `orval --print-content-mapper <spec>`). With `client: true` (fetch only), the client is imported from the spec too and only mocks are written; add the `orval/vite` plugin so it runs in the bundle.
+- **`output.contentMapper`** — Serves generated schemas through Orval's TypeScript content mapper (inspect with `orval --print-content-mapper <spec>`). With `client: true` (fetch only), the client is imported from the spec too and only mocks are written; add the `orval/vite` plugin so it runs in the bundle. Add `mock: true` to import the mocks of `output.mock` from the spec too, with no mock file written.
 - **`output.factoryMethods`** — Emits factory-wrapped clients (`{ mode: 'single' | 'split' }`).
 - **`override.formatType` / `override.includeSchemaInArguments`** — Customize OpenAPI `format` TS types and pass schemas into generated call arguments.
 

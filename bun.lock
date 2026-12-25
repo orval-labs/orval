@@ -424,7 +424,9 @@
       "name": "content-mapper",
       "version": "8.55.0",
       "devDependencies": {
+        "@faker-js/faker": "catalog:tooling",
         "@types/node": "catalog:",
+        "msw": "catalog:tooling",
         "orval": "workspace:*",
         "typescript": "catalog:",
         "vite-plus": "catalog:",

@@ -129,6 +129,8 @@ export interface NormalizedContentMapperOptions {
   schemas: boolean;
   /** The client is served by the content mapper instead of being written. */
   client: boolean;
+  /** The mocks are served by the content mapper instead of being written. */
+  mock: boolean;
   /** Absolute path of the spec file that the content mapper serves. */
   specPath: string;
   /** Absolute directory that the content mapper's output is written to. */
@@ -608,9 +610,16 @@ export interface ContentMapperOptions {
    * which serves it with the models as one module: the content mapper serves
    * it to TypeScript, and the `orval/vite` plugin to the bundle. Requires
    * `schemas` and the `fetch` client. Mocks are still written, beside
-   * `output.target`.
+   * `output.target`, unless `mock` is set.
    */
   client?: boolean;
+  /**
+   * Write no mock file either. The mocks that `output.mock` configures are
+   * imported from the input spec, in the same module as the client. Requires
+   * `client` and `output.mock`. The packages they use, such as `msw` and
+   * `@faker-js/faker`, are resolved from the location of the spec.
+   */
+  mock?: boolean;
   /**
    * Directory to write what the content mapper serves for the spec, so the
    * types TypeScript sees can be checked. Each run writes one file per output

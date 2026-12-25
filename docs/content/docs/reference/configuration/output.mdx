@@ -1166,7 +1166,7 @@ The manifest isn't re-exported from the workspace `index.ts`.
 
 ## contentMapper
 
-**Type:** `{ schemas?: Boolean; client?: Boolean; debugOutputPath?: String }`
+**Type:** `{ schemas?: Boolean; client?: Boolean; mock?: Boolean; debugOutputPath?: String }`
 **Default:** `undefined`
 
 Delivers outputs through Orval's TypeScript 7.1 content mapper instead of writing them as files. To set up the content mapper, see the [TypeScript Content Mapper](/docs/guides/content-mapper) guide.
@@ -1226,7 +1226,16 @@ import { listPets, type Pet } from '../petstore.openapi.yaml';
 
 - Only the `fetch` client is supported.
 - The generated imports, such as a mutator's, are relative to the spec's location. Paths in the config, such as `override.mutator.path`, are resolved as usual.
-- With `mock`, only the mocks are generated as files, next to `target`.
+- With `mock`, only the mocks are generated as files, next to `target`. With `contentMapper.mock`, they aren't.
+
+### mock
+
+With `mock: true` along with `schemas: true` and `client: true`, you can import the mocks configured by `output.mock` from the spec too, and no mock file is generated. For the setup, see the [guide](/docs/guides/content-mapper).
+
+- `output.mock` is required.
+- The settings that place files can't be combined with it: `mock.path` (including the `path` of each generator), `mock.indexMockFiles`, `mock.fixtures`, and faker's `importPath`, `schemasPath` and `schemasImportPath`. `mock.inline` is ignored.
+- When both msw and faker are configured, the response mocks are generated with msw's settings, such as `locale`.
+- With faker's `schemas: true`, a schema mock that has the same name as another function is an error. For example, the mocks of the schema `ListPetsResponse` and the operation `listPets` are both named `getListPetsResponseMock`.
 
 ### debugOutputPath
 

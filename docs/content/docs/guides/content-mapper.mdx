@@ -69,10 +69,11 @@ You can set these values in `options`.
 
 For each setting of [`output.contentMapper`](/docs/reference/configuration/output#contentmapper), this is what you import from the OpenAPI spec and which files are generated.
 
-| Setting                       | Imported from the OpenAPI spec         | Generated files     |
-| ----------------------------- | -------------------------------------- | ------------------- |
-| `schemas: true`               | Types                                  | The client          |
-| `schemas: true, client: true` | Types and the fetch client's functions | None (except mocks) |
+| Setting                                   | Imported from the OpenAPI spec                | Generated files               |
+| ----------------------------------------- | --------------------------------------------- | ----------------------------- |
+| `schemas: true`                           | Types                                         | The client                    |
+| `schemas: true, client: true`             | Types and the fetch client's functions        | Only mocks (if `mock` is set) |
+| `schemas: true, client: true, mock: true` | Types, the fetch client's functions and mocks | None                          |
 
 ### Types (`schemas`)
 
@@ -100,7 +101,7 @@ import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 
 ### Client (`client`)
 
-Add `client: true`, and you can import the client's functions from the OpenAPI spec too, and no client file is generated. Only the fetch client is supported for now. Mocks are still generated as files next to `target`.
+Add `client: true`, and you can import the client's functions from the OpenAPI spec too, and no client file is generated. Only the fetch client is supported for now. Mocks are generated as files next to `target`. To import them too, use [`mock`](#mocks-mock).
 
 ```diff title="orval.config.ts"
  import { defineConfig } from 'orval';
@@ -143,6 +144,38 @@ The plugin's options:
 | `project`    | The name of the project to use when several projects have the OpenAPI spec as their `input`.                                               |
 | `extensions` | The extensions of the OpenAPI specs to map. Defaults to `.openapi.yaml` and `.openapi.yml`.                                                |
 
+### Mocks (`mock`)
+
+Add `mock: true`, and you can import the mocks configured by [`output.mock`](/docs/reference/configuration/output#mock) from the OpenAPI spec too, and no mock file is generated.
+
+```diff title="orval.config.ts"
+ import { defineConfig } from 'orval';
+
+ export default defineConfig({
+   petstore: {
+     input: './petstore.openapi.yaml',
+     output: {
+       client: 'fetch',
+       baseUrl: 'https://api.example.com',
++      mock: true,
+-      contentMapper: { schemas: true, client: true },
++      contentMapper: { schemas: true, client: true, mock: true },
+     },
+   },
+ });
+```
+
+```ts title="src/index.test.ts"
+import { setupServer } from 'msw/node';
+
+import { getListPetsMockHandler, listPets } from '../petstore.openapi.yaml';
+
+const server = setupServer(getListPetsMockHandler());
+```
+
+- Install `msw` and `@faker-js/faker` where they can be resolved from the location of the OpenAPI spec.
+- Production builds drop the mocks you don't use. Tests and the dev server don't, so importing the client from the OpenAPI spec loads `msw` and `@faker-js/faker` even in files that use no mock.
+
 ## Check the generated code
 
 The code a content mapper returns isn't kept as a file. To see it:
@@ -152,7 +185,7 @@ The code a content mapper returns isn't kept as a file. To see it:
 
 ## Go to Definition
 
-Go to Definition on a type or property name opens its key under `components.schemas` in the OpenAPI spec. On a client function, or a type generated from an operation such as `ListPetsParams`, it opens the `operationId` of the operation. Without an `operationId`, it opens the key of the HTTP method.
+Go to Definition on a type or property name opens its key under `components.schemas` in the OpenAPI spec. On a client function, or a type generated from an operation such as `ListPetsParams`, it opens the `operationId` of the operation. Without an `operationId`, it opens the key of the HTTP method. On a mock function, it opens the `operationId` of the operation it comes from. On the mock of a schema, such as `getPetMock`, it opens the key under `components.schemas`.
 
 Find All References uses the same mapping. Rename is left out, because renaming a key breaks the `$ref`s that point to it.
 

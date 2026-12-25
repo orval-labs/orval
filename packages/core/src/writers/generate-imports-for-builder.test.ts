@@ -966,6 +966,7 @@ describe('generateImportsForBuilder', () => {
       contentMapper: {
         schemas: true,
         client: false,
+        mock: false,
         specPath: '/app/petstore.openapi.yaml',
       },
     });

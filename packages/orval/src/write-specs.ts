@@ -102,6 +102,9 @@ export async function runFormatter(
   formatter: SupportedFormatter | undefined,
   paths: string[],
 ): Promise<void> {
+  // Without paths, biome and oxfmt format the whole working directory.
+  if (paths.length === 0) return;
+
   switch (formatter) {
     case SupportedFormatter.PRETTIER: {
       await formatWithPrettier(paths);
@@ -1105,20 +1108,20 @@ async function writeSpecsInternal(
 
   // Emit a consolidated faker mock file for `components/schemas` when the
   // faker generator opts in with `schemas: true`. Lives alongside the
-  // generated TS schema types so factories can import them directly.
-  const fakerSchemaPath = await writeFakerSchemaMocks(
-    builder,
-    options,
-    header,
-    schemaTagMap,
-  );
+  // generated TS schema types so factories can import them directly. Under
+  // `contentMapper.mock` the spec serves them.
+  const fakerSchemaPath = output.contentMapper?.mock
+    ? undefined
+    : await writeFakerSchemaMocks(builder, options, header, schemaTagMap);
 
   let implementationPaths: string[] = [];
 
   // The client served from the spec is not written, so a target only places
-  // the mocks.
+  // the mocks, unless those are served too.
   const servesClient = !!output.contentMapper?.client;
-  if (output.target && (!servesClient || output.mock.generators.length > 0)) {
+  const writesMocks =
+    output.mock.generators.length > 0 && !output.contentMapper?.mock;
+  if (output.target && (!servesClient || writesMocks)) {
     const writeMode = servesClient
       ? writeContentMapperMocks
       : getWriteMode(output.mode);
