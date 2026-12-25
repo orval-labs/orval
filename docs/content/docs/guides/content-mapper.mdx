@@ -72,8 +72,8 @@ For each setting of [`output.contentMapper`](/docs/reference/configuration/outpu
 | Setting                                   | Imported from the OpenAPI spec                | Generated files               |
 | ----------------------------------------- | --------------------------------------------- | ----------------------------- |
 | `schemas: true`                           | Types                                         | The client                    |
-| `schemas: true, client: true`             | Types and the fetch client's functions        | Only mocks (if `mock` is set) |
-| `schemas: true, client: true, mock: true` | Types, the fetch client's functions and mocks | None                          |
+| `schemas: true, client: true`             | Types and the client's functions              | Only mocks (if `mock` is set) |
+| `schemas: true, client: true, mock: true` | Types, the client's functions and mocks       | None                          |
 
 ### Types (`schemas`)
 
@@ -101,7 +101,7 @@ import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 
 ### Client (`client`)
 
-Add `client: true`, and you can import the client's functions from the OpenAPI spec too, and no client file is generated. Only the fetch client is supported for now. Mocks are generated as files next to `target`. To import them too, use [`mock`](#mocks-mock).
+Add `client: true`, and you can import the client's functions from the OpenAPI spec too, and no client file is generated. For the supported clients, see the [reference](/docs/reference/configuration/output#contentmapper). Mocks are generated as files next to `target`. To import them too, use [`mock`](#mocks-mock).
 
 ```diff title="orval.config.ts"
  import { defineConfig } from 'orval';

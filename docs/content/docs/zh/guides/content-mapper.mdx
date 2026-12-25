@@ -72,8 +72,8 @@ import { listPets, type Pet } from './petstore.openapi.yaml';
 | 设置                                      | 从 OpenAPI spec 导入的内容       | 生成的文件                  |
 | ----------------------------------------- | -------------------------------- | --------------------------- |
 | `schemas: true`                           | 类型                             | 客户端                      |
-| `schemas: true, client: true`             | 类型和 fetch 客户端的函数        | 仅 mock（设置了 `mock` 时） |
-| `schemas: true, client: true, mock: true` | 类型、fetch 客户端的函数和 mock  | 无                          |
+| `schemas: true, client: true`             | 类型和客户端的函数               | 仅 mock（设置了 `mock` 时） |
+| `schemas: true, client: true, mock: true` | 类型、客户端的函数和 mock        | 无                          |
 
 ### 类型（`schemas`）
 
@@ -101,7 +101,7 @@ import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 
 ### 客户端（`client`）
 
-再设置 `client: true` 后，客户端的函数也可以从 OpenAPI spec 导入，并且不会生成客户端文件。目前只支持 fetch 客户端。mock 会作为文件生成在 `target` 旁边。如果也要导入 mock，请使用 [`mock`](#mockmock)。
+再设置 `client: true` 后，客户端的函数也可以从 OpenAPI spec 导入，并且不会生成客户端文件。支持的客户端请参阅[参考文档](/docs/reference/configuration/output#contentmapper)。mock 会作为文件生成在 `target` 旁边。如果也要导入 mock，请使用 [`mock`](#mockmock)。
 
 ```diff title="orval.config.ts"
  import { defineConfig } from 'orval';
