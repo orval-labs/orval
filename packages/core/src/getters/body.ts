@@ -24,6 +24,7 @@ import {
 } from '../utils';
 import { schemaRenamesKeys } from './property-renames';
 import { getResReqTypes } from './res-req-types';
+import { avoidFormLocalName } from './route';
 import { findCustomFormatType } from './scalar';
 
 interface GetBodyOptions {
@@ -77,6 +78,8 @@ function buildBody(
       es5keyword: true,
       es5IdentifierName: true,
     });
+    // The form code reads the body by the same name.
+    implementation = avoidFormLocalName(implementation);
     if (isInlineSchema(requestBody)) {
       isOptional = requestBody.required !== true;
     } else {

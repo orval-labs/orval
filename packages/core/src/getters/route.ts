@@ -148,6 +148,10 @@ const FORM_LOCAL_NAMES: ReadonlySet<string> = new Set([
   'formUrlEncoded',
 ]);
 
+/** Prefixes a name that the shared form code declares itself (#4855). */
+export const avoidFormLocalName = (name: string): string =>
+  FORM_LOCAL_NAMES.has(name) ? `_${name}` : name;
+
 /**
  * Derives the generated JS identifier for an OpenAPI path-parameter name
  * (`scope.id` → `scopeId`, `_id` → `id`, `class` → `_class`, `options` →
@@ -157,10 +161,9 @@ const FORM_LOCAL_NAMES: ReadonlySet<string> = new Set([
  */
 export const camelPathParamName = (name: string): string => {
   const identifier = sanitize(camel(name), { es5keyword: true });
-  return RESERVED_PARAM_NAMES.has(identifier) ||
-    FORM_LOCAL_NAMES.has(identifier)
+  return RESERVED_PARAM_NAMES.has(identifier)
     ? `_${identifier}`
-    : identifier;
+    : avoidFormLocalName(identifier);
 };
 
 /**

@@ -131,9 +131,25 @@ export function stringifyTemplateLiteral(
     .join('');
 }
 
+const COMMENT = /\/\/[^\n]*|\/\*[\s\S]*?\*\//y;
+const REGEX_LITERAL = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/[a-z]*/y;
+// A `/` after any of these starts a regular expression, not a division.
+const BEFORE_REGEX = /(?:^|[(,=:[!&|?{;+\-*%~^<>]|\b(?:return|typeof))\s*$/;
+
+/** The comment or regular expression that starts at `source[index]`, if any. */
+function matchCommentOrRegex(source: string, index: number): string {
+  COMMENT.lastIndex = index;
+  const comment = COMMENT.exec(source);
+  if (comment) return comment[0];
+  if (!BEFORE_REGEX.test(source.slice(0, index))) return '';
+  REGEX_LITERAL.lastIndex = index;
+  return REGEX_LITERAL.exec(source)?.[0] ?? '';
+}
+
 /**
- * Rewrites generated code outside its string literals. The expressions of a
- * template literal are code as well; its static text is not.
+ * Rewrites generated code outside its string literals, regular expressions
+ * and comments. The expressions of a template literal are code as well; its
+ * static text is not.
  */
 export function mapCodeOutsideStrings(
   source: string,
@@ -145,6 +161,13 @@ export function mapCodeOutsideStrings(
 
   while (index < source.length) {
     const quote = source[index];
+    const skipped = quote === '/' ? matchCommentOrRegex(source, index) : '';
+    if (skipped) {
+      result += mapper(code) + skipped;
+      code = '';
+      index += skipped.length;
+      continue;
+    }
     if (quote !== "'" && quote !== '"' && quote !== '`') {
       code += quote;
       index++;

@@ -7,6 +7,8 @@
 import type {
   Body,
   Data,
+  FormData,
+  FormUrlEncoded,
   GetLocalsParams,
   GetParamsParams,
   Options,
@@ -333,6 +335,107 @@ export const postForm = async (
 
   const data: postFormResponse['data'] = body ? JSON.parse(body) : {};
   return { data, status: res.status, headers: res.headers } as postFormResponse;
+};
+
+export type postFormDataResponse200 = {
+  data: TextResponse;
+  status: 200;
+};
+
+export type postFormDataResponseSuccess = postFormDataResponse200 & {
+  headers: Headers;
+};
+export type postFormDataResponse = postFormDataResponseSuccess;
+
+export const getPostFormDataUrl = () => {
+  return `/form-data`;
+};
+
+export const postFormData = async (
+  _formData: FormData,
+  options?: RequestInit,
+): Promise<postFormDataResponse> => {
+  const formData = new FormData();
+  if (_formData.formData !== undefined) {
+    formData.append(`formData`, _formData.formData);
+  }
+
+  const res = await fetch(getPostFormDataUrl(), {
+    ...options,
+    method: 'POST',
+    body: formData,
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postFormDataResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as postFormDataResponse;
+};
+
+export type postFormUrlEncodedResponse200 = {
+  data: TextResponse;
+  status: 200;
+};
+
+export type postFormUrlEncodedResponseSuccess =
+  postFormUrlEncodedResponse200 & {
+    headers: Headers;
+  };
+export type postFormUrlEncodedResponse = postFormUrlEncodedResponseSuccess;
+
+export const getPostFormUrlEncodedUrl = (_formUrlEncoded: string) => {
+  return `/form-url-encoded/${_formUrlEncoded}`;
+};
+
+export const postFormUrlEncoded = async (
+  _formUrlEncoded: string,
+  __formUrlEncoded?: FormUrlEncoded,
+  options?: RequestInit,
+): Promise<postFormUrlEncodedResponse> => {
+  const formUrlEncoded =
+    __formUrlEncoded === undefined
+      ? undefined
+      : (() => {
+          const formUrlEncoded = new URLSearchParams();
+          if (__formUrlEncoded?.formUrlEncoded !== undefined) {
+            formUrlEncoded.append(
+              `formUrlEncoded`,
+              __formUrlEncoded.formUrlEncoded,
+            );
+          }
+          return formUrlEncoded;
+        })();
+
+  const requestInit: globalThis.RequestInit = {
+    ...options,
+    method: 'POST',
+    headers: getHeaders(
+      { 'Content-Type': 'application/x-www-form-urlencoded' },
+      options?.headers,
+    ),
+  };
+  if (formUrlEncoded === undefined) {
+    delete requestInit.body;
+  } else {
+    requestInit.body = formUrlEncoded;
+  }
+  const res = await fetch(
+    getPostFormUrlEncodedUrl(_formUrlEncoded),
+    requestInit,
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postFormUrlEncodedResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as postFormUrlEncodedResponse;
 };
 
 export type postRenamedResponse200 = {

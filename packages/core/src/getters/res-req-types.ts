@@ -39,6 +39,7 @@ import { getKey, getPropertyNameCollisionKeys } from './keys';
 import type { FormDataContext } from './object';
 import { getPropertyNamingConvention } from './property-renames';
 import { isComponentRef } from './ref';
+import { avoidFormLocalName } from './route';
 import {
   callFormatTypeFunction,
   findModelFormatType,
@@ -742,8 +743,8 @@ function getSchemaFormDataAndUrlEncoded({
   const context = getNamedValueContext(bodyContext);
   const valueContext = isInlineSchema(schemaObject) ? bodyContext : context;
   const { schema, imports } = resolveSchemaRef(schemaObject, context);
-  const propName = camel(
-    !isRef && !isInlineSchema(schemaObject) ? imports[0].name : name,
+  const propName = avoidFormLocalName(
+    camel(!isRef && !isInlineSchema(schemaObject) ? imports[0].name : name),
   );
 
   const variableName = isUrlEncoded ? 'formUrlEncoded' : 'formData';

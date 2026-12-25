@@ -7,6 +7,8 @@
 
 export * from './body';
 export * from './data';
+export * from './formData';
+export * from './formUrlEncoded';
 export * from './getLocalsParams';
 export * from './getLocalsPathParameters';
 export * from './getOptionsPathParameters';
@@ -14,6 +16,7 @@ export * from './getParamsParams';
 export * from './getParamsPathParameters';
 export * from './options';
 export * from './postFormPathParameters';
+export * from './postFormUrlEncodedPathParameters';
 export * from './postOptionsPathParameters';
 export * from './postRenamedPathParameters';
 export * from './textResponse';

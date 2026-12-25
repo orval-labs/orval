@@ -65,6 +65,28 @@ paths:
           multipart/form-data:
             schema: { $ref: '#/components/schemas/Body' }
       responses: { '200': { $ref: '#/components/responses/Text' } }
+  /form-data:
+    post:
+      operationId: postFormData
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/formData' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /form-url-encoded/{formUrlEncoded}:
+    post:
+      operationId: postFormUrlEncoded
+      parameters:
+        - name: formUrlEncoded
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/formUrlEncoded' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
   /renamed/{options}:
     post:
       operationId: postRenamed
@@ -84,6 +106,14 @@ components:
         application/json:
           schema: { type: string }
   schemas:
+    formData:
+      type: object
+      properties:
+        formData: { type: string }
+    formUrlEncoded:
+      type: object
+      properties:
+        formUrlEncoded: { type: string }
     Options:
       type: object
       properties:

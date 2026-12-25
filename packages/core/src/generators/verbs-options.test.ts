@@ -27,6 +27,21 @@ describe('renameFormIdentifier', () => {
     ).toBe(String.raw`fn("a \" options", 'it\'s options', _options)`);
   });
 
+  it.each([
+    [`((v) => v.replace(/'/g, ""))(options.tag)`],
+    [String.raw`((v) => v.replace(/[/'\]]\/"/g, ''))(options.tag)`],
+    ["/* it's options */ fn(options.tag)"],
+    ["// it's options\nfn(options.tag)"],
+  ])('renames references after a quote in a regex or comment: %s', (form) => {
+    expect(rename(form)).toBe(form.replace('options.tag', '_options.tag'));
+  });
+
+  it('reads a slash after a value as a division', () => {
+    expect(rename("a / options.b + 'x/options' + (c) / options.d")).toBe(
+      "a / _options.b + 'x/options' + (c) / _options.d",
+    );
+  });
+
   it('renames references in template expressions', () => {
     expect(rename('`options ${fn(`options ${options}`)}`')).toBe(
       '`options ${fn(`options ${_options}`)}`',

@@ -10,6 +10,8 @@ import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 import type {
   Body,
   Data,
+  FormData,
+  FormUrlEncoded,
   GetLocalsParams,
   GetParamsParams,
   Options,
@@ -182,6 +184,66 @@ export const getParametersNamedLikeBindingsOfTheGeneratedFunctions = (
       });
   };
 
+  const postFormData = (
+    _formData: FormData,
+    options?: AxiosRequestConfig,
+  ): Promise<AxiosResponse<TextResponse>> => {
+    const formData = new FormData();
+    if (_formData.formData !== undefined) {
+      formData.append(`formData`, _formData.formData);
+    }
+
+    return axiosInstance.post(`/form-data`, formData, options);
+  };
+  const getPostFormDataUrl = () => {
+    return axiosInstance
+      .create({
+        baseURL: '',
+        params: null,
+      })
+      .getUri({
+        url: `/form-data`,
+        baseURL: '',
+      });
+  };
+
+  const postFormUrlEncoded = (
+    _formUrlEncoded: string,
+    __formUrlEncoded?: FormUrlEncoded,
+    options?: AxiosRequestConfig,
+  ): Promise<AxiosResponse<TextResponse>> => {
+    const formUrlEncoded =
+      __formUrlEncoded === undefined
+        ? undefined
+        : (() => {
+            const formUrlEncoded = new URLSearchParams();
+            if (__formUrlEncoded?.formUrlEncoded !== undefined) {
+              formUrlEncoded.append(
+                `formUrlEncoded`,
+                __formUrlEncoded.formUrlEncoded,
+              );
+            }
+            return formUrlEncoded;
+          })();
+
+    return axiosInstance.post(
+      `/form-url-encoded/${_formUrlEncoded}`,
+      formUrlEncoded,
+      options,
+    );
+  };
+  const getPostFormUrlEncodedUrl = (_formUrlEncoded: string) => {
+    return axiosInstance
+      .create({
+        baseURL: '',
+        params: null,
+      })
+      .getUri({
+        url: `/form-url-encoded/${_formUrlEncoded}`,
+        baseURL: '',
+      });
+  };
+
   const postRenamed = (
     _options: string,
     __options?: Data,
@@ -209,6 +271,8 @@ export const getParametersNamedLikeBindingsOfTheGeneratedFunctions = (
     postData,
     postBody,
     postForm,
+    postFormData,
+    postFormUrlEncoded,
     postRenamed,
     getGetOptionsUrl,
     getPostOptionsUrl,
@@ -217,6 +281,8 @@ export const getParametersNamedLikeBindingsOfTheGeneratedFunctions = (
     getPostDataUrl,
     getPostBodyUrl,
     getPostFormUrl,
+    getPostFormDataUrl,
+    getPostFormUrlEncodedUrl,
     getPostRenamedUrl,
   };
 };
@@ -227,4 +293,6 @@ export type GetLocalsResult = AxiosResponse<TextResponse>;
 export type PostDataResult = AxiosResponse<TextResponse>;
 export type PostBodyResult = AxiosResponse<TextResponse>;
 export type PostFormResult = AxiosResponse<TextResponse>;
+export type PostFormDataResult = AxiosResponse<TextResponse>;
+export type PostFormUrlEncodedResult = AxiosResponse<TextResponse>;
 export type PostRenamedResult = AxiosResponse<TextResponse>;
