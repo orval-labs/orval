@@ -373,28 +373,46 @@ const rendersNothing = (
   );
 };
 
-// Whether decoding fills the property when it is missing. The generator drops
-// some defaults, so ask it.
-const fillsDefault = (property: unknown, context: ContextSpec): boolean =>
-  isObject(property) &&
-  property.default !== undefined &&
-  generateEffectValidationSchemaDefinition(
-    property as OpenApiSchemaObject,
-    context,
-    'default',
-    false,
-    // The real pass warns and names the constants.
-    {
-      constNameRegistry: {},
-      merged: true,
-      mergedKeys: {
-        declared: new Set(),
-        defaulted: new Set(),
-        exempt: new Set(),
-        unchecked: new Set(),
-      },
-    },
-  ).functions.some(([fn]) => fn === 'default' || fn === 'encodedDefault');
+const isNullableType = (schema: OpenApiNonBooleanSchemaObject): boolean =>
+  // A null-only type already renders `S.Null`; `S.NullOr` around it is redundant.
+  resolveEffectType(schema) !== 'null' &&
+  Array.isArray(schema.type) &&
+  schema.type.includes('null');
+
+// Whether the schema renders as the literal of its number or boolean const.
+// `NaN` and `Infinity` have no literal, so they keep the plain type.
+const rendersConstLiteral = (
+  schema: OpenApiNonBooleanSchemaObject,
+): boolean => {
+  const type = resolveEffectType(schema);
+  return (
+    !(schema.allOf || schema.oneOf || schema.anyOf) &&
+    type !== 'tuple' &&
+    type !== 'array' &&
+    type !== 'string' &&
+    Object.keys(schema.properties ?? {}).length === 0 &&
+    !(type === 'object' && schema.additionalProperties === undefined) &&
+    !schema.additionalProperties &&
+    !schema.enum &&
+    'const' in schema &&
+    ((isNumber(schema.const) && Number.isFinite(schema.const)) ||
+      isBoolean(schema.const))
+  );
+};
+
+// Whether decoding fills in the default of a missing value. A kept ref and a
+// union of types render without it. A literal accepts the const alone, so a
+// default that differs from it could never decode, nor would it compile.
+const keepsDefault = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+): boolean =>
+  schema.default !== undefined &&
+  !generateRefDefinition(schema, context, false) &&
+  !isObject(resolveEffectType(schema)) &&
+  (!rendersConstLiteral(schema) ||
+    schema.default === schema.const ||
+    (isNullableType(schema) && schema.default === null));
 
 const defaultedKeysOf = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
@@ -404,7 +422,10 @@ const defaultedKeysOf = (
   const node = schema as OpenApiNonBooleanSchemaObject;
   return [
     ...Object.entries(node.properties ?? {}).flatMap(([key, property]) =>
-      fillsDefault(property, context) ? [key] : [],
+      isObject(property) &&
+      keepsDefault(property as OpenApiNonBooleanSchemaObject, context)
+        ? [key]
+        : [],
     ),
     ...compositionMembersOf(node).flatMap((member) =>
       defaultedKeysOf(member, context),
@@ -601,12 +622,7 @@ export const generateEffectValidationSchemaDefinition = (
   const functions: [string, unknown][] = [];
   const type = resolveEffectType(schema);
   const required = rules?.required ?? false;
-  const hasDefault = schema.default !== undefined;
-  // A null-only type already renders `S.Null`; `S.NullOr` around it is redundant.
-  const nullable =
-    type !== 'null' &&
-    Array.isArray(schema.type) &&
-    schema.type.includes('null');
+  const nullable = isNullableType(schema);
   const min =
     type === 'number'
       ? schema.minimum
@@ -930,9 +946,6 @@ export const generateEffectValidationSchemaDefinition = (
     return { functions, consts };
   }
 
-  // Set when a number or boolean const renders as its literal.
-  let isConstLiteral = false;
-
   if (!skipSwitchStatement) {
     switch (type) {
       case 'tuple': {
@@ -1066,6 +1079,12 @@ export const generateEffectValidationSchemaDefinition = (
         break;
       }
       default: {
+        // A number or boolean const allows that one value, like a string const.
+        if (rendersConstLiteral(schema)) {
+          functions.push(['literal', toJsLiteral(schema.const)]);
+          break;
+        }
+
         const hasProperties = !!schema.properties;
         const properties = schema.properties ?? {};
         const hasDefinedProperties = Object.keys(properties).length > 0;
@@ -1138,18 +1157,6 @@ export const generateEffectValidationSchemaDefinition = (
         }
 
         if (schema.enum) {
-          break;
-        }
-
-        // A number or boolean const allows that one value, like a string const.
-        // `NaN` and `Infinity` have no literal, so they keep the plain type.
-        if (
-          'const' in schema &&
-          ((isNumber(schema.const) && Number.isFinite(schema.const)) ||
-            isBoolean(schema.const))
-        ) {
-          functions.push(['literal', toJsLiteral(schema.const)]);
-          isConstLiteral = true;
           break;
         }
 
@@ -1303,15 +1310,8 @@ export const generateEffectValidationSchemaDefinition = (
     }
   }
 
-  // The literal accepts the const alone, so a default that differs from it
-  // could never decode, and the default it renders does not compile: drop it,
-  // and the property is optional like one without a default.
-  const keepsDefault =
-    hasDefault &&
-    (!isConstLiteral ||
-      schema.default === schema.const ||
-      (nullable && schema.default === null));
-  if (!keepsDefault && defaultConst !== undefined) {
+  const hasKeptDefault = keepsDefault(schema, context);
+  if (!hasKeptDefault && defaultConst !== undefined) {
     consts.splice(consts.indexOf(defaultConst), 1);
   }
 
@@ -1319,11 +1319,11 @@ export const generateEffectValidationSchemaDefinition = (
     functions.push(['nullish', undefined]);
   } else if (nullable) {
     functions.push(['nullable', undefined]);
-  } else if (!required && !keepsDefault) {
+  } else if (!required && !hasKeptDefault) {
     functions.push(['optional', undefined]);
   }
 
-  if (keepsDefault) {
+  if (hasKeptDefault) {
     // The spec default is wire-shaped: one that holds a mapped format is
     // decoded through the schema instead of being taken as the decoded value.
     functions.push([

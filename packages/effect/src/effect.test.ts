@@ -1549,10 +1549,11 @@ describe('Effect 4 output', () => {
         { required: ['b'] },
       ];
       const decoderOf = (version: 3 | 4, schema: OpenApiSchemaObject) => {
-        const code = render(version, schema);
+        const { effect, consts } = gen(schema, { isEffectV4: version === 4 });
+        const code = `${consts}\nconst decoded = ${effect}`;
         return version === 4
-          ? S4.decodeUnknownSync(evaluate(code, code))
-          : S3.decodeUnknownSync(evaluateV3(code, code));
+          ? S4.decodeUnknownSync(evaluate(code, 'decoded'))
+          : S3.decodeUnknownSync(evaluateV3(code, 'decoded'));
       };
 
       describe.each([3, 4] as const)('Effect %s', (version) => {
@@ -1725,6 +1726,18 @@ describe('Effect 4 output', () => {
             { allOf: [withA(defaulted), { anyOf: eitherKey }] },
             { allOf: [withA(defaulted)], anyOf: eitherKey },
             { ...withA({ $ref: '#/components/schemas/D' }), anyOf: eitherKey },
+            {
+              ...withA({ type: 'number', const: 1, default: 1 }),
+              anyOf: eitherKey,
+            },
+            {
+              ...withA({
+                type: ['integer', 'null'],
+                const: 1,
+                default: null,
+              }),
+              anyOf: eitherKey,
+            },
           ])(
             'warns instead of checking a key with a default in %j',
             (schema) => {
@@ -1809,6 +1822,7 @@ describe('Effect 4 output', () => {
           { $ref: '#/components/schemas/K' },
           { allOf: [number] },
           { allOf: [member, member] },
+          { type: ['string', 'number'], default: 'x' },
         ])('checks a key whose default %j is discarded', (a) => {
           const context = createTestContextSpec({
             spec: { components: { schemas: { K: number } } },
@@ -1831,6 +1845,22 @@ describe('Effect 4 output', () => {
           expect(warn).not.toHaveBeenCalled();
           warn.mockRestore();
         });
+      });
+
+      // Looking for defaults must not generate a property a second time.
+      it('generates deeply nested defaults', () => {
+        let schema: OpenApiNonBooleanSchemaObject = {
+          type: 'string',
+          default: 'x',
+        };
+        for (let depth = 0; depth < 40; depth++) {
+          schema = {
+            default: {},
+            allOf: [{ type: 'object', properties: { child: schema } }, {}],
+          };
+        }
+
+        expect(genV4(schema).effect).toContain('child');
       });
 
       it('warns about an assertion of a branch next to allOf', () => {
