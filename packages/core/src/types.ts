@@ -609,9 +609,8 @@ export interface ContentMapperOptions {
    * Write no client file either. The client is imported from the input spec,
    * which serves it with the models as one module: the content mapper serves
    * it to TypeScript, and the `orval/vite` plugin to the bundle. Requires
-   * `schemas`. Supports the `fetch`, `axios`, `axios-functions`, `swr`,
-   * `react-query`, `vue-query`, `svelte-query`, `solid-query`, `solid-start`,
-   * `pinia-colada`, `zod`, `valibot` and `effect` clients.
+   * `schemas`. Supports every client except `angular`, `angular-query` and
+   * `hono`.
    * Mocks are still written, beside `output.target`, unless `mock` is set.
    */
   client?: boolean;
@@ -1940,6 +1939,12 @@ export interface NormalizedMcpSkillsOptions {
 export interface NormalizedMcpOptions {
   server?: NormalizedMcpServerOptions;
   generateServer: boolean;
+  /**
+   * Set by the content mapper, not by the user: everything goes into the target
+   * instead of files that import each other. The caller adds the definition of
+   * the server, from `generateMcpServerDefinition`.
+   */
+  singleModule?: boolean;
   handler?: NormalizedMcpHandlerOptions;
   cacheHints?: McpSdkServerOptions['cacheHints'];
   skills?: NormalizedMcpSkillsOptions;

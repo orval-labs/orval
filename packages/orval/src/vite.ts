@@ -1,6 +1,7 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
 
-import type { Config } from '@orval/core';
+import { type Config, OutputClient } from '@orval/core';
 import type { Plugin } from 'vite';
 
 import pkg from '../package.json';
@@ -89,6 +90,20 @@ export default function orval(options: OrvalViteOptions = {}): Plugin {
         ]);
         for (const file of bySpec.get(specPath) ?? []) {
           this.addWatchFile(file);
+        }
+
+        // The module embeds the skills that the MCP server serves.
+        const { client, override } = project.options.output;
+        if (client === OutputClient.MCP && override.mcp.skills) {
+          const entries = await readdir(override.mcp.skills.path, {
+            recursive: true,
+            withFileTypes: true,
+          });
+          for (const entry of entries) {
+            if (entry.isFile()) {
+              this.addWatchFile(path.join(entry.parentPath, entry.name));
+            }
+          }
         }
 
         const { text } = await generateContentMapperModule(

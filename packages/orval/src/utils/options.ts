@@ -723,21 +723,11 @@ function normalizeContentMapperOption(
   };
 }
 
-// Clients that write one module, which the spec can serve.
-const CONTENT_MAPPER_CLIENTS = new Set<string>([
-  OutputClient.FETCH,
-  OutputClient.AXIOS,
-  OutputClient.AXIOS_FUNCTIONS,
-  OutputClient.SWR,
-  OutputClient.REACT_QUERY,
-  OutputClient.VUE_QUERY,
-  OutputClient.SVELTE_QUERY,
-  OutputClient.SOLID_QUERY,
-  OutputClient.SOLID_START,
-  OutputClient.PINIA_COLADA,
-  OutputClient.ZOD,
-  OutputClient.VALIBOT,
-  OutputClient.EFFECT,
+// Clients that the spec cannot serve as one module.
+const CONTENT_MAPPER_UNSUPPORTED_CLIENTS = new Set<string>([
+  OutputClient.ANGULAR,
+  OutputClient.ANGULAR_QUERY,
+  OutputClient.HONO,
 ]);
 
 /**
@@ -747,9 +737,18 @@ const CONTENT_MAPPER_CLIENTS = new Set<string>([
  * `contentMapper.mock` serves them too.
  */
 function validateContentMapperClient(output: NormalizedOutputOptions): void {
-  if (!isString(output.client) || !CONTENT_MAPPER_CLIENTS.has(output.client)) {
+  if (
+    !isString(output.client) ||
+    CONTENT_MAPPER_UNSUPPORTED_CLIENTS.has(output.client)
+  ) {
     throw new Error(
-      `\`output.contentMapper.client\` does not support ${isString(output.client) ? `the \`${output.client}\` client` : 'a custom client function'}. Use one of ${[...CONTENT_MAPPER_CLIENTS].map((client) => `\`${client}\``).join(', ')}.`,
+      `\`output.contentMapper.client\` does not support ${isString(output.client) ? `the \`${output.client}\` client` : 'a custom client function'}.`,
+    );
+  }
+  // Only the generated `server.ts` calls it, and no file is written.
+  if (output.client === OutputClient.MCP && output.override.mcp.server) {
+    throw new Error(
+      '`override.mcp.server` cannot be combined with `output.contentMapper.client`: no server file is written to call it. Import `createMcpServer` from the spec in your own file, and pass it to your server function there.',
     );
   }
   if (output.contentMapper?.mock) {

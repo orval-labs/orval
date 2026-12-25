@@ -13,6 +13,7 @@ import {
 import {
   generateExtraFiles,
   generateMcp,
+  generateMcpServerDefinition,
   generateServer,
   getMcpHeader,
 } from './index';
@@ -879,6 +880,78 @@ export const createMcpServer = (options?: RequestInit, serverOptions?:`,
     expect(skillsFile?.content).toContain(
       "export const skillFiles: Record<string, string | Uint8Array> = {\n  'pets/SKILL.md': ",
     );
+  });
+});
+
+describe('singleModule', () => {
+  const singleContext = createTestContextSpec({
+    spec,
+    output: {
+      target: '/project/api/petstore.yaml.ts',
+      override: {
+        mcp: {
+          singleModule: true,
+          handler: {
+            path: '/project/src/handler.ts',
+            name: 'handle',
+            default: false,
+          },
+        },
+      },
+    },
+  });
+
+  it('writes no other file', async () => {
+    expect(
+      await generateExtraFiles(
+        verbOptions,
+        singleContext.output,
+        singleContext,
+      ),
+    ).toEqual([]);
+  });
+
+  it('puts the client, the schemas and the handler in the operation', async () => {
+    const { implementation, imports } = await generateMcp(
+      verbOptions.listPets,
+      {
+        route: '/',
+        pathRoute: '/',
+        override: singleContext.output.override,
+        context: singleContext,
+        output: singleContext.output.target,
+      },
+      'mcp',
+    );
+
+    expect(implementation).toContain('export const listPets = async (');
+    expect(implementation).toContain(
+      'export const ListPetsInput = zod.object(',
+    );
+    expect(implementation).toContain('export const listPetsHandler = async (');
+    expect(implementation).not.toContain('import ');
+    expect(imports).toContainEqual({
+      name: 'handle',
+      default: false,
+      values: true,
+      importPath: '../src/handler',
+    });
+  });
+
+  it('defines the server as `mcp-server.ts` does', () => {
+    const { implementation, imports } = generateMcpServerDefinition(
+      verbOptions,
+      context.output,
+      context,
+    );
+
+    expect(generateServerFiles(context)['mcp-server.ts']).toContain(
+      implementation,
+    );
+    expect(imports.map(({ name }) => name)).toEqual([
+      'McpServer',
+      'RegisteredTool',
+    ]);
   });
 });
 
