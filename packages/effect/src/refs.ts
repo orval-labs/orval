@@ -153,15 +153,42 @@ export const isUnconstrained = ({ functions }: Definition): boolean =>
         membersOf(arg).every(isUnconstrained)),
   );
 
+/** The definition without its checks and those of its members. */
+export const withoutNestedChecks = (definition: Definition): Definition => ({
+  ...definition,
+  functions: definition.functions.flatMap(([fn, arg]): [string, unknown][] => {
+    if (fn === 'check') return [];
+    return fn === 'allOf' || fn === 'oneOf' || fn === 'anyOf'
+      ? [[fn, membersOf(arg).map(withoutNestedChecks)]]
+      : [[fn, arg]];
+  }),
+});
+
+/** Whether a definition or a member of it checks an assertion. */
+export const hasAssertions = ({ functions }: Definition): boolean =>
+  functions.some(([fn, arg]) =>
+    fn === 'check'
+      ? !(arg as { keys: boolean }).keys
+      : (fn === 'allOf' || fn === 'oneOf' || fn === 'anyOf') &&
+        membersOf(arg).some(hasAssertions),
+  );
+
+/** Whether a definition checks assertions and constrains nothing else. */
+export const isAssertionOnly = (definition: Definition): boolean =>
+  hasAssertions(definition) && isUnconstrained(withoutNestedChecks(definition));
+
 /**
  * Whether a definition accepts `null`: one that constrains nothing does, a
  * union when one of its members does, an intersection when all of them do.
  */
 export const admitsNull = (definition: Definition): boolean =>
-  // A check of required keys passes `null`.
+  // A check passes `null`, unless it is the one of a string const.
   isUnconstrained({
     ...definition,
-    functions: definition.functions.filter(([fn]) => fn !== 'requiredKeys'),
+    functions: definition.functions.filter(
+      ([fn, arg]) =>
+        fn !== 'check' || (arg as { assertion?: string }).assertion === 'const',
+    ),
   }) ||
   definition.functions.some(
     ([fn, arg]) =>

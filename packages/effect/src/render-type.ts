@@ -3,6 +3,7 @@ import { isString } from '@orval/core';
 import type { EffectValidationSchemaDefinition } from '.';
 import {
   admitsNull,
+  isAssertionOnly,
   fieldsOf,
   isDefinition,
   isIdentifierPath,
@@ -53,7 +54,7 @@ const NOT_MERGED: ReadonlySet<string> = new Set([
   'encodedDefault',
   'nullable',
   'nullish',
-  'requiredKeys',
+  'check',
 ]);
 
 const structText = (fields: Iterable<string>, open: boolean): string => {
@@ -158,7 +159,10 @@ export const renderEffectType = (
         const members =
           all.length === 1
             ? all
-            : all.filter((member) => !isUnconstrained(member));
+            : all.filter(
+                (member) =>
+                  !isUnconstrained(member) && !isAssertionOnly(member),
+              );
         if (members.length === 0) return 'unknown';
         if (members.length === 1) return render(members[0], false).text;
         if (!mergesMembers) {

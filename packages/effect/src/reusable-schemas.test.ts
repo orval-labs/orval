@@ -1,3 +1,5 @@
+import { Schema as S4 } from 'effect';
+import { Schema as S3 } from 'effect3';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { createTestContextSpec } from '../../core/src/test-utils';
@@ -5,6 +7,8 @@ import { generateEffectComponents } from './reusable-schemas';
 import { generateEffectSchemasInline } from './schemas-inline';
 import {
   declaredTypeErrors,
+  evaluate,
+  evaluateV3,
   generateModule,
   generateOperation,
   ref,
@@ -378,6 +382,78 @@ describe('declared types of a cyclic allOf', () => {
       Node: { type: 'object', properties: { next: ref('Node') } },
     }).replace('readonly "next"?:', 'readonly "next"?: unknown |');
     expect(declaredTypeErrors(text)).toHaveLength(1);
+  });
+});
+
+describe('assertions of members without a type', () => {
+  const schemas: Schemas = {
+    Short: { maxLength: 3 },
+    Name: { allOf: [{ type: 'string' }, ref('Short'), { minLength: 2 }] },
+    Node: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        next: ref('Node'),
+        name: { allOf: [{ type: 'string' }, ref('Short')] },
+        size: { allOf: [{ type: 'integer' }, { minimum: 1 }] },
+        kind: { allOf: [{ type: 'string' }, { const: 'ab' }] },
+      },
+    },
+  };
+
+  it.each([3, 4] as const)('checks them in Effect %s', (version) => {
+    const code = components(schemas, {}, version);
+    const accepts = (name: string, input: unknown): boolean => {
+      try {
+        if (version === 3) {
+          S3.decodeUnknownSync(evaluateV3(code, name))(input);
+        } else {
+          S4.decodeUnknownSync(evaluate(code, name))(input);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    expect(accepts('Name', 'abc')).toBe(true);
+    expect(accepts('Name', 'a')).toBe(false);
+    expect(accepts('Name', 'abcd')).toBe(false);
+    expect(accepts('Node', { name: 'abc', size: 1 })).toBe(true);
+    expect(accepts('Node', { name: 'abcd' })).toBe(false);
+    expect(accepts('Node', { name: 'a', next: { name: 'abcd' } })).toBe(false);
+    expect(accepts('Node', { name: 'a', size: 0 })).toBe(false);
+  });
+
+  it.each([3, 4] as const)(
+    'skips a malformed assertion in Effect %s',
+    (version) => {
+      const code = components(
+        {
+          Bad: { minLength: '0;process.exit()', maxLength: 2 },
+          Name: {
+            allOf: [{ type: 'string' }, { allOf: [ref('Bad')] }],
+          },
+        } as unknown as Schemas,
+        {},
+        version,
+      );
+      const name =
+        version === 3
+          ? S3.decodeUnknownSync(evaluateV3(code, 'Name'))
+          : S4.decodeUnknownSync(evaluate(code, 'Name'));
+
+      expect(code).not.toContain('process');
+      expect(name('ab')).toBe('ab');
+      expect(() => name('abc')).toThrow();
+    },
+  );
+
+  it('types a checked member like the others', () => {
+    const code = components(schemas);
+
+    expect(code).toContain('readonly "name": string');
+    expect(declaredTypeErrors(code)).toEqual([]);
   });
 });
 

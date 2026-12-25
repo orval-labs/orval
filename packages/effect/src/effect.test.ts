@@ -1921,12 +1921,463 @@ describe('Effect 4 output', () => {
       expect(warn.mock.calls).toEqual([
         [
           expect.stringContaining(
-            'The allOf of test does not check "minProperties", "minLength", "const", "pattern", required "x", required "y" of its members',
+            'The allOf of test does not check "minProperties", required "x", required "y" of its members',
           ),
         ],
       ]);
       warn.mockRestore();
     });
+
+    describe.each([3, 4] as const)(
+      'assertions of members without a type in Effect %s',
+      (version) => {
+        const decoderOf = (schema: OpenApiSchemaObject) => {
+          const { effect, consts } = gen(schema, {
+            isEffectV4: version === 4,
+          });
+          const code = `${consts}\nconst decoded = ${effect}`;
+          return version === 4
+            ? S4.decodeUnknownSync(evaluate(code, 'decoded'))
+            : S3.decodeUnknownSync(evaluateV3(code, 'decoded'));
+        };
+        const string = { type: 'string' } as const;
+        const number = { type: 'number' } as const;
+        const list = { type: 'array', items: string } as const;
+        const object = {
+          type: 'object',
+          properties: { a: string },
+        } as const;
+
+        it.each<[OpenApiSchemaObject, unknown[], unknown[]]>([
+          [{ allOf: [string, { minLength: 3 }] }, ['abc'], ['ab']],
+          [{ allOf: [{ maxLength: 2 }, string] }, ['ab'], ['abc']],
+          [{ allOf: [string, { pattern: '/^a/' }] }, ['ab'], ['ba']],
+          [{ allOf: [string, { const: "it's" }] }, ["it's"], ['its']],
+          [{ allOf: [number, { minimum: 2, maximum: 3 }] }, [2, 3], [1, 4]],
+          [
+            {
+              allOf: [number, { exclusiveMinimum: 2, exclusiveMaximum: 4 }],
+            },
+            [3],
+            [2, 4],
+          ],
+          [{ allOf: [number, { multipleOf: 0.1 }] }, [0.3, 0.7], [0.35]],
+          [{ allOf: [list, { minItems: 1 }] }, [['a']], [[]]],
+          [{ allOf: [list, { maxItems: 1 }] }, [['a']], [['a', 'b']]],
+          [{ allOf: [{ minLength: 3 }, { description: 'd' }] }, [1], ['ab']],
+          [
+            { allOf: [{ oneOf: [string, number] }, { minLength: 3 }] },
+            [5, 'abc'],
+            ['ab'],
+          ],
+          [{ allOf: [string, { allOf: [{ minLength: 2 }] }] }, ['ab'], ['a']],
+          [
+            {
+              allOf: [string, { anyOf: [{ minLength: 3 }, { pattern: 'b' }] }],
+            },
+            ['abc', 'b'],
+            ['a'],
+          ],
+          [
+            { allOf: [string], anyOf: [{ minLength: 3 }, { pattern: 'b' }] },
+            ['abc', 'b'],
+            ['a'],
+          ],
+          [{ allOf: [string, { anyOf: [{ minLength: 3 }, {}] }] }, ['a'], [1]],
+          [
+            { allOf: [{ type: ['string', 'null'] }, { minLength: 3 }] },
+            [null, 'abc'],
+            ['ab'],
+          ],
+          [
+            {
+              type: 'object',
+              properties: {
+                p: { allOf: [string, { minLength: 3 }], default: 'abc' },
+                q: { allOf: [string, { minLength: 3 }] },
+              },
+            },
+            [{ p: 'abcd' }, { p: 'abc', q: 'abc' }],
+            [{ p: 'ab' }, { q: 'ab' }],
+          ],
+          [
+            { allOf: [string, { minLength: 2 }], description: 'd' },
+            ['ab'],
+            ['a'],
+          ],
+          // Each alternative reads the whole value.
+          [
+            {
+              allOf: [
+                { oneOf: [list, string] },
+                { anyOf: [{ minItems: 1 }, { const: 'ab' }, { maximum: 3 }] },
+                { maxLength: 2 },
+              ],
+            },
+            [['a'], 'ab'],
+            ['abc'],
+          ],
+          [
+            { allOf: [string, { pattern: '^(import,export)$' }] },
+            ['import,export'],
+            ['import'],
+          ],
+          // `\\p{...}` and `\\u{...}` take the `u` flag.
+          [{ allOf: [string, { pattern: '^\\p{L}+$' }] }, ['ü'], ['1']],
+          [{ allOf: [string, { pattern: '^\\u{61}$' }] }, ['a'], ['u']],
+          // An alternative without a type need not be an object.
+          [
+            {
+              allOf: [
+                { anyOf: [object, { description: 'd' }] },
+                { minLength: 3 },
+              ],
+            },
+            [{}, 'abc'],
+            ['a'],
+          ],
+          // An object passes an assertion about strings, and so does the union.
+          [
+            { allOf: [object], anyOf: [{ minLength: 3 }, { required: ['a'] }] },
+            [{}, { a: 'x' }],
+            ['abc'],
+          ],
+        ])('checks %j', (schema, good, bad) => {
+          const warn = vi.spyOn(logger, 'warn');
+          const decode = decoderOf(schema);
+
+          for (const value of good) expect(decode(value)).toEqual(value);
+          for (const value of bad) expect(() => decode(value)).toThrow();
+          expect(warn).not.toHaveBeenCalled();
+          warn.mockRestore();
+        });
+
+        it.each<OpenApiSchemaObject>([{ description: 'd' }, { maxLength: 5 }])(
+          'keeps the default of an allOf merged with %j alone',
+          (other) => {
+            const decode = decoderOf({
+              type: 'object',
+              required: ['q'],
+              properties: {
+                q: {
+                  allOf: [
+                    {
+                      allOf: [string, { minLength: 1 }],
+                      default: 'abc',
+                    },
+                    other,
+                  ],
+                },
+              },
+            });
+
+            expect(decode({})).toEqual({ q: 'abc' });
+            expect(() => decode({ q: '' })).toThrow();
+          },
+        );
+
+        it('leaves assertions out of a key that two members declare', () => {
+          const member = (field: OpenApiSchemaObject) => ({
+            type: 'object' as const,
+            required: ['kind'],
+            properties: { kind: field },
+          });
+          const short = { allOf: [string, { maxLength: 9 }] };
+          const dog: OpenApiSchemaObject = { type: 'string', enum: ['dog'] };
+          const nested = (field: OpenApiSchemaObject) =>
+            member({
+              type: 'object',
+              required: ['name'],
+              properties: { name: field },
+            });
+          const own = member(short);
+          const warn = vi.spyOn(logger, 'warn');
+          startRun(createTestContextSpec().spec);
+
+          const decode = decoderOf({
+            allOf: [
+              {
+                ...own,
+                properties: { ...own.properties, id: short },
+              },
+              member(dog),
+            ],
+          });
+          expect(decode({ kind: 'dog', id: 'a' })).toEqual({
+            kind: 'dog',
+            id: 'a',
+          });
+          expect(() => decode({ kind: 'cat', id: 'a' })).toThrow();
+          expect(() => decode({ kind: 'dog', id: 'abcdefghij' })).toThrow();
+
+          const decodeNested = decoderOf({
+            allOf: [nested(short), { anyOf: [nested(dog), nested(dog)] }],
+          });
+          expect(decodeNested({ kind: { name: 'dog' } })).toEqual({
+            kind: { name: 'dog' },
+          });
+          const decodeUnion = decoderOf({
+            allOf: [{ anyOf: [member(short), member(short)] }, member(dog)],
+          });
+          expect(decodeUnion({ kind: 'dog' })).toEqual({ kind: 'dog' });
+          if (version === 3) {
+            expect(warn).toHaveBeenCalledWith(
+              expect.stringContaining('does not check "maxLength" of "kind"'),
+            );
+          }
+          warn.mockRestore();
+        });
+
+        it('skips a multipleOf that is not positive', () => {
+          const warn = vi.spyOn(logger, 'warn');
+          startRun(createTestContextSpec().spec);
+          const decode = decoderOf({ allOf: [number, { multipleOf: 0 }] });
+
+          expect(decode(3)).toBe(3);
+          expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining('does not check "multipleOf"'),
+          );
+          warn.mockRestore();
+        });
+
+        it.each<OpenApiSchemaObject>([
+          { allOf: [object], oneOf: [] },
+          {
+            properties: { a: string },
+            oneOf: [{ type: 'object', properties: { b: string } }],
+            anyOf: [],
+          },
+        ])('merges no empty union beside %j', (schema) => {
+          expect(decoderOf(schema)({ a: 'a' })).toEqual({ a: 'a' });
+        });
+
+        it.each(['oneOf', 'anyOf'] as const)(
+          'takes a %s without members from a direct caller',
+          (keyword) => {
+            const { effect } = gen(
+              { allOf: [object, { [keyword]: [] } as OpenApiSchemaObject] },
+              { isEffectV4: version === 4 },
+            );
+
+            // An empty condition is a syntax error.
+            expect(effect).not.toContain('|| ()');
+          },
+        );
+
+        // Each variant of the other union takes the same check.
+        it('declares the RegExp of a pattern once', () => {
+          const { consts } = gen(
+            {
+              allOf: [
+                { anyOf: [object, { pattern: 'a' }] },
+                {
+                  oneOf: [
+                    { properties: { b: string } },
+                    { properties: { c: string } },
+                  ],
+                },
+              ],
+            },
+            { isEffectV4: version === 4 },
+          );
+
+          expect(consts.match(/new RegExp/g)).toHaveLength(1);
+        });
+
+        it('stops at a reference back to the same component', () => {
+          const loop = { $ref: '#/components/schemas/Loop' };
+          const context = createTestContextSpec({
+            spec: {
+              openapi: '3.1.0',
+              info: { title: 'test', version: '1' },
+              paths: {},
+              components: {
+                schemas: { Loop: { allOf: [loop, { minLength: 2 }] } },
+              },
+            },
+          });
+
+          expect(() =>
+            generateEffectValidationSchemaDefinition(
+              { allOf: [string, loop] },
+              context,
+              'test',
+              false,
+              { required: true },
+            ),
+          ).not.toThrow();
+        });
+
+        // `pipe` of Effect 3 is typed for twenty arguments.
+        it.runIf(version === 3)('splits more than twenty filters', () => {
+          const { effect } = gen({
+            allOf: [
+              string,
+              ...Array.from({ length: 25 }, (_, index) => ({
+                maxLength: 30 - index,
+              })),
+            ],
+          });
+
+          expect(effect.match(/\.pipe\(/g)).toHaveLength(2);
+        });
+
+        // Only Effect 3 merges two strings.
+        it.runIf(version === 3)('merges a nested allOf with a sibling', () => {
+          const decode = decoderOf({
+            allOf: [{ allOf: [string, { minLength: 2 }] }, string],
+          });
+
+          expect(decode('ab')).toBe('ab');
+          expect(() => decode('a')).toThrow();
+        });
+
+        it('leaves the output alone outside a merge', () => {
+          for (const schema of [
+            { minLength: 3 },
+            { allOf: [{ minLength: 3 }] },
+            { oneOf: [{ minLength: 3 }, { maximum: 1 }] },
+          ] satisfies OpenApiSchemaObject[]) {
+            expect(
+              gen(schema, { isEffectV4: version === 4 }).effect,
+            ).not.toContain('value');
+          }
+        });
+
+        it('adds no filter for an object that no assertion is about', () => {
+          const warn = vi.spyOn(logger, 'warn');
+          const { effect, consts } = gen(
+            { allOf: [object, { minLength: 3, maximum: 2, pattern: 'a' }] },
+            { isEffectV4: version === 4 },
+          );
+
+          expect(`${consts}${effect}`).not.toContain('value');
+          expect(warn).not.toHaveBeenCalled();
+          warn.mockRestore();
+        });
+
+        it('warns about an assertion on a value that decodes to a File', () => {
+          const warn = vi.spyOn(logger, 'warn');
+          // Each Effect version warns again.
+          startRun(createTestContextSpec().spec);
+          const { effect } = gen(
+            {
+              allOf: [{ type: 'string', format: 'binary' }, { maxLength: 3 }],
+            },
+            { isEffectV4: version === 4 },
+          );
+
+          expect(effect).toBe('S.instanceOf(File)');
+          expect(warn.mock.calls).toEqual([
+            [
+              expect.stringContaining(
+                'The allOf of test does not check "maxLength" of its members',
+              ),
+            ],
+          ]);
+          warn.mockRestore();
+        });
+
+        it('skips a pattern that is not a RegExp', () => {
+          const warn = vi.spyOn(logger, 'warn');
+          // Each Effect version warns again.
+          startRun(createTestContextSpec().spec);
+          const decode = decoderOf({
+            allOf: [string, { pattern: '(', minLength: 2 }],
+          });
+
+          expect(decode('ab')).toBe('ab');
+          expect(() => decode('a')).toThrow();
+          expect(warn.mock.calls).toEqual([
+            [expect.stringContaining('not a JavaScript RegExp')],
+          ]);
+          warn.mockRestore();
+        });
+
+        it.each([
+          ['minLength', '3'],
+          ['minimum', null],
+          ['minimum', '0;process.exit()'],
+          ['pattern', 5],
+        ])('skips %s: %j and warns about it', (key, value) => {
+          const warn = vi.spyOn(logger, 'warn');
+          startRun(createTestContextSpec().spec);
+          const schema = {
+            allOf: [string, { [key]: value, maxLength: 2 }],
+          } as OpenApiSchemaObject;
+          const decode = decoderOf(schema);
+
+          expect(decode('ab')).toBe('ab');
+          expect(() => decode('abc')).toThrow();
+          const { effect, consts } = gen(schema, {
+            isEffectV4: version === 4,
+          });
+          expect(`${consts}${effect}`).not.toContain('process');
+          expect(warn.mock.calls[0]).toEqual([
+            expect.stringContaining(
+              `The allOf of test does not check "${key}" of its members`,
+            ),
+          ]);
+          warn.mockRestore();
+        });
+
+        it('refuses a bound of a typed schema that is not a number', () => {
+          expect(() =>
+            decoderOf({
+              allOf: [{ type: 'string', minLength: '3' as unknown as number }],
+            }),
+          ).toThrow('not a finite number');
+        });
+
+        it('gives each assertion a filter of its own', () => {
+          const { effect } = gen(
+            { allOf: [string, { minLength: 2, maxLength: 3 }] },
+            { isEffectV4: version === 4 },
+          );
+          const filter = (body: string) =>
+            version === 4
+              ? `S.makeFilter((value: unknown) => ${body}, { expected: 'the assertions of its members' })`
+              : `S.filter((value: unknown) => ${body})`;
+
+          expect(effect).toBe(
+            `S.String.${version === 4 ? 'check' : 'pipe'}(${filter("typeof value !== 'string' || value.length >= 2")}, ${filter("typeof value !== 'string' || value.length <= 3")})`,
+          );
+        });
+
+        it('names the assertions of a union that goes unchecked', () => {
+          const warn = vi.spyOn(logger, 'warn');
+          startRun(createTestContextSpec().spec);
+          gen(
+            {
+              allOf: [
+                string,
+                { anyOf: [{ minLength: 3 }, { required: ['zz'] }] },
+              ],
+            },
+            { isEffectV4: version === 4 },
+          );
+          // A union that matches anything has nothing to check.
+          gen(
+            {
+              allOf: [
+                string,
+                { anyOf: [{ minLength: 3 }, { required: ['zz'] }, {}] },
+              ],
+            },
+            { isEffectV4: version === 4 },
+          );
+
+          expect(warn.mock.calls).toEqual([
+            [
+              expect.stringContaining(
+                'The allOf of test does not check required "zz", "minLength" of its members',
+              ),
+            ],
+          ]);
+          warn.mockRestore();
+        });
+      },
+    );
 
     it('does not warn about annotations, checked keywords or declared keys', () => {
       const warn = vi.spyOn(logger, 'warn');
