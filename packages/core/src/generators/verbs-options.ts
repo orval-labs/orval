@@ -7,6 +7,8 @@ import {
   getProps,
   getQueryParams,
   getResponse,
+  renameBody,
+  renameFormIdentifier,
   RESERVED_PARAM_NAMES,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
@@ -34,7 +36,6 @@ import {
   camel,
   combineMutationInvalidates,
   dynamicImport,
-  escapeRegExp,
   getOperationTagKey,
   getUniqueName,
   isFunction,
@@ -44,7 +45,6 @@ import {
   isVerb,
   operationJsDoc,
   logger,
-  mapCodeOutsideStrings,
   mergeDeep,
   sanitize,
 } from '../utils';
@@ -104,36 +104,6 @@ export interface GenerateVerbOptionsParams {
    */
   reservedMethodNamesByTag?: Map<string, Set<string>>;
 }
-
-/** Renames an identifier in generated code, leaving properties and strings. */
-export const renameFormIdentifier = (form: string, from: string, to: string) =>
-  mapCodeOutsideStrings(form, (code) =>
-    code.replace(
-      new RegExp(`(?<![.\\w$])${escapeRegExp(from)}(?![\\w$])`, 'g'),
-      () => to,
-    ),
-  );
-
-/**
- * Renames the body parameter in its name and in the form code that reads it.
- */
-export const renameBody = (
-  body: GetterBody,
-  implementation: string,
-): GetterBody => ({
-  ...body,
-  implementation,
-  formData:
-    body.formData &&
-    renameFormIdentifier(body.formData, body.implementation, implementation),
-  formUrlEncoded:
-    body.formUrlEncoded &&
-    renameFormIdentifier(
-      body.formUrlEncoded,
-      body.implementation,
-      implementation,
-    ),
-});
 
 // A body parameter named like the generated function shadows it inside hooks
 // that reference `typeof <operationName>`. One named like an argument the

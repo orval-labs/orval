@@ -1326,6 +1326,240 @@ export const usePostFormUrlEncoded = <TError = unknown, TContext = unknown>(
   );
 };
 
+export type postNamedFormResponse200 = {
+  data: TextResponse;
+  status: 200;
+};
+
+export type postNamedFormResponseSuccess = postNamedFormResponse200 & {
+  headers: Headers;
+};
+export type postNamedFormResponse = postNamedFormResponseSuccess;
+
+export const getPostNamedFormUrl = () => {
+  return `/named-form`;
+};
+
+export const postNamedForm = async (
+  _formData: Data,
+  options?: RequestInit,
+): Promise<postNamedFormResponse> => {
+  const formData = new FormData();
+  if (_formData.a !== undefined) {
+    formData.append(`a`, _formData.a);
+  }
+
+  const res = await fetch(getPostNamedFormUrl(), {
+    ...options,
+    method: 'POST',
+    body: formData,
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postNamedFormResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as postNamedFormResponse;
+};
+
+export const getPostNamedFormMutationKey = () => ['postNamedForm'] as const;
+
+export const getPostNamedFormMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postNamedForm>>,
+    TError,
+    PostNamedFormMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof postNamedForm>>,
+  TError,
+  PostNamedFormMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPostNamedFormMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof postNamedForm>>,
+    PostNamedFormMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return postNamedForm(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PostNamedFormMutationResult = NonNullable<
+  Awaited<ReturnType<typeof postNamedForm>>
+>;
+export type PostNamedFormMutationBody = Data;
+export type PostNamedFormMutationError = unknown;
+export type PostNamedFormMutationVariables = { data: Data };
+
+export const usePostNamedForm = <TError = unknown, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof postNamedForm>>,
+      TError,
+      PostNamedFormMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof postNamedForm>>,
+  TError,
+  PostNamedFormMutationVariables,
+  TContext
+> => {
+  return useMutation(getPostNamedFormMutationOptions(options), queryClient);
+};
+
+export type postNamedUrlEncodedResponse200 = {
+  data: TextResponse;
+  status: 200;
+};
+
+export type postNamedUrlEncodedResponseSuccess =
+  postNamedUrlEncodedResponse200 & {
+    headers: Headers;
+  };
+export type postNamedUrlEncodedResponse = postNamedUrlEncodedResponseSuccess;
+
+export const getPostNamedUrlEncodedUrl = () => {
+  return `/named-url-encoded`;
+};
+
+export const postNamedUrlEncoded = async (
+  payload?: Data,
+  options?: RequestInit,
+): Promise<postNamedUrlEncodedResponse> => {
+  const formUrlEncoded =
+    payload === undefined
+      ? undefined
+      : (() => {
+          const formUrlEncoded = new URLSearchParams();
+          if (payload?.a !== undefined) {
+            formUrlEncoded.append(`a`, payload.a);
+          }
+          return formUrlEncoded;
+        })();
+
+  const requestInit: globalThis.RequestInit = {
+    ...options,
+    method: 'POST',
+    headers: getHeaders(
+      { 'Content-Type': 'application/x-www-form-urlencoded' },
+      options?.headers,
+    ),
+  };
+  if (formUrlEncoded === undefined) {
+    delete requestInit.body;
+  } else {
+    requestInit.body = formUrlEncoded;
+  }
+  const res = await fetch(getPostNamedUrlEncodedUrl(), requestInit);
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postNamedUrlEncodedResponse['data'] = body
+    ? JSON.parse(body)
+    : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as postNamedUrlEncodedResponse;
+};
+
+export const getPostNamedUrlEncodedMutationKey = () =>
+  ['postNamedUrlEncoded'] as const;
+
+export const getPostNamedUrlEncodedMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postNamedUrlEncoded>>,
+    TError,
+    PostNamedUrlEncodedMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof postNamedUrlEncoded>>,
+  TError,
+  PostNamedUrlEncodedMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPostNamedUrlEncodedMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof postNamedUrlEncoded>>,
+    PostNamedUrlEncodedMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return postNamedUrlEncoded(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PostNamedUrlEncodedMutationResult = NonNullable<
+  Awaited<ReturnType<typeof postNamedUrlEncoded>>
+>;
+export type PostNamedUrlEncodedMutationBody = Data | undefined;
+export type PostNamedUrlEncodedMutationError = unknown;
+export type PostNamedUrlEncodedMutationVariables = { data?: Data };
+
+export const usePostNamedUrlEncoded = <TError = unknown, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof postNamedUrlEncoded>>,
+      TError,
+      PostNamedUrlEncodedMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof postNamedUrlEncoded>>,
+  TError,
+  PostNamedUrlEncodedMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getPostNamedUrlEncodedMutationOptions(options),
+    queryClient,
+  );
+};
+
 export type postRenamedResponse200 = {
   data: TextResponse;
   status: 200;

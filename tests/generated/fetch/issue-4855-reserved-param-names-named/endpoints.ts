@@ -449,6 +449,102 @@ export const postFormUrlEncoded = async (
   } as postFormUrlEncodedResponse;
 };
 
+export type postNamedFormResponse200 = {
+  data: TextResponse;
+  status: 200;
+};
+
+export type postNamedFormResponseSuccess = postNamedFormResponse200 & {
+  headers: Headers;
+};
+export type postNamedFormResponse = postNamedFormResponseSuccess;
+
+export const getPostNamedFormUrl = () => {
+  return `/named-form`;
+};
+
+export const postNamedForm = async (
+  _formData: Data,
+  options?: RequestInit,
+): Promise<postNamedFormResponse> => {
+  const formData = new FormData();
+  if (_formData.a !== undefined) {
+    formData.append(`a`, _formData.a);
+  }
+
+  const res = await fetch(getPostNamedFormUrl(), {
+    ...options,
+    method: 'POST',
+    body: formData,
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postNamedFormResponse['data'] = body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as postNamedFormResponse;
+};
+
+export type postNamedUrlEncodedResponse200 = {
+  data: TextResponse;
+  status: 200;
+};
+
+export type postNamedUrlEncodedResponseSuccess =
+  postNamedUrlEncodedResponse200 & {
+    headers: Headers;
+  };
+export type postNamedUrlEncodedResponse = postNamedUrlEncodedResponseSuccess;
+
+export const getPostNamedUrlEncodedUrl = () => {
+  return `/named-url-encoded`;
+};
+
+export const postNamedUrlEncoded = async (
+  payload?: Data,
+  options?: RequestInit,
+): Promise<postNamedUrlEncodedResponse> => {
+  const formUrlEncoded =
+    payload === undefined
+      ? undefined
+      : (() => {
+          const formUrlEncoded = new URLSearchParams();
+          if (payload?.a !== undefined) {
+            formUrlEncoded.append(`a`, payload.a);
+          }
+          return formUrlEncoded;
+        })();
+
+  const requestInit: globalThis.RequestInit = {
+    ...options,
+    method: 'POST',
+    headers: getHeaders(
+      { 'Content-Type': 'application/x-www-form-urlencoded' },
+      options?.headers,
+    ),
+  };
+  if (formUrlEncoded === undefined) {
+    delete requestInit.body;
+  } else {
+    requestInit.body = formUrlEncoded;
+  }
+  const res = await fetch(getPostNamedUrlEncodedUrl(), requestInit);
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postNamedUrlEncodedResponse['data'] = body
+    ? JSON.parse(body)
+    : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as postNamedUrlEncodedResponse;
+};
+
 export type postRenamedResponse200 = {
   data: TextResponse;
   status: 200;

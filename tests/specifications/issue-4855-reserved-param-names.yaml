@@ -87,6 +87,25 @@ paths:
           application/x-www-form-urlencoded:
             schema: { $ref: '#/components/schemas/formUrlEncoded' }
       responses: { '200': { $ref: '#/components/responses/Text' } }
+  /named-form:
+    post:
+      operationId: postNamedForm
+      requestBody:
+        x-codegen-request-body-name: formData
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/Data' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /named-url-encoded:
+    post:
+      operationId: postNamedUrlEncoded
+      requestBody:
+        x-codegen-request-body-name: payload
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/Data' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
   /renamed/{options}:
     post:
       operationId: postRenamed

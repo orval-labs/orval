@@ -140,19 +140,26 @@ function findCommentEnd(source: string, start: number): number {
   return isLine ? end : end + 2;
 }
 
+// Enough to hold `return`, the character before it and a space.
+const PRECEDING_CODE_LENGTH = 8;
+
+/** Appends to the end of the code already read, which decides on a `/`. */
+const appendPrecedingCode = (preceding: string, char: string): string =>
+  char.trim() === ''
+    ? preceding.endsWith(' ')
+      ? preceding
+      : `${preceding} `.slice(-PRECEDING_CODE_LENGTH)
+    : (preceding + char).slice(-PRECEDING_CODE_LENGTH);
+
 /**
- * Whether a `/` at `source[index]` starts a regular expression rather than a
- * division, judged by the code before it.
+ * Whether a `/` starts a regular expression rather than a division, judged by
+ * the code before it. A postfix `++`, `--` or `!` ends a value.
  */
-function isRegexStart(source: string, index: number): boolean {
-  let end = index;
-  while (end > 0 && source[end - 1].trim() === '') end--;
-  return (
-    end === 0 ||
-    '(,=:[!&|?{;+-*%~^<>'.includes(source[end - 1]) ||
-    /(?:^|[^\w$.])(?:return|typeof)$/.test(
-      source.slice(Math.max(0, end - 7), end),
-    )
+function isRegexStart(precedingCode: string): boolean {
+  const preceding = precedingCode.trimEnd();
+  if (/(?:\+\+|--|[\w$)\]]!)$/.test(preceding)) return false;
+  return /(?:^|[(,=:[!&|?{;+\-*%~^<>]|(?:^|[^\w$.])(?:return|typeof))$/.test(
+    preceding,
   );
 }
 
@@ -189,12 +196,16 @@ export function mapCodeOutsideStrings(
   let code = '';
   let index = 0;
   let noRegexBefore = 0;
+  let precedingCode = '';
 
   while (index < source.length) {
     const quote = source[index];
     if (quote === '/') {
       let end = findCommentEnd(source, index);
-      if (end === -1 && index >= noRegexBefore && isRegexStart(source, index)) {
+      // A comment separates tokens like a space does.
+      let skipped = ' ';
+      if (end === -1 && index >= noRegexBefore && isRegexStart(precedingCode)) {
+        skipped = '/';
         const regex = scanRegex(source, index);
         if (regex.isClosed) end = regex.end;
         // Not scanning the same line again keeps malformed input linear.
@@ -203,12 +214,14 @@ export function mapCodeOutsideStrings(
       if (end !== -1) {
         result += mapper(code) + source.slice(index, end);
         code = '';
+        precedingCode = appendPrecedingCode(precedingCode, skipped);
         index = end;
         continue;
       }
     }
     if (quote !== "'" && quote !== '"' && quote !== '`') {
       code += quote;
+      precedingCode = appendPrecedingCode(precedingCode, quote);
       index++;
       continue;
     }
@@ -237,6 +250,7 @@ export function mapCodeOutsideStrings(
         : text;
     result += source.slice(end, end + 1);
     code = '';
+    precedingCode = appendPrecedingCode(precedingCode, quote);
     index = end + 1;
   }
 

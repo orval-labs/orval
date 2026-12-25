@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { renameFormIdentifier } from './verbs-options';
+import { renameFormIdentifier } from './body';
 
 describe('renameFormIdentifier', () => {
   const rename = (form: string) =>
@@ -31,6 +31,9 @@ describe('renameFormIdentifier', () => {
     [`((v) => v.replace(/'/g, ""))(options.tag)`],
     [String.raw`((v) => v.replace(/[/'\]]\/"/g, ''))(options.tag)`],
     ["/* it's options */ fn(options.tag)"],
+    [`((v) => v.replace(/* c */ /'/g, ""))(options.tag)`],
+    [`((v) => { return /* c */ /'/g.test(v); })(options.tag)`],
+    [`((v) => { return // c\n /'/g.test(v); })(options.tag)`],
     ["// it's options\nfn(options.tag)"],
   ])('renames references after a quote in a regex or comment: %s', (form) => {
     expect(rename(form)).toBe(form.replace('options.tag', '_options.tag'));
@@ -50,6 +53,18 @@ describe('renameFormIdentifier', () => {
       expect(performance.now() - start).toBeLessThan(2000);
     },
   );
+
+  it.each(['++', '--'])('reads a slash after %s as a division', (operator) => {
+    expect(rename(`((v) => v${operator} / 2 + '/s')(options.rate)`)).toBe(
+      `((v) => v${operator} / 2 + '/s')(_options.rate)`,
+    );
+  });
+
+  it('reads a slash after a non-null assertion as a division', () => {
+    expect(rename("(v! / 2 + '/s')(options.rate) + !/'/.test(options.a)")).toBe(
+      "(v! / 2 + '/s')(_options.rate) + !/'/.test(_options.a)",
+    );
+  });
 
   it('renames references in template expressions', () => {
     expect(rename('`options ${fn(`options ${options}`)}`')).toBe(

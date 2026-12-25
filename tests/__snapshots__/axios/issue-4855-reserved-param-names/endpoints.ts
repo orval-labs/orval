@@ -244,6 +244,58 @@ export const getParametersNamedLikeBindingsOfTheGeneratedFunctions = (
       });
   };
 
+  const postNamedForm = (
+    _formData: Data,
+    options?: AxiosRequestConfig,
+  ): Promise<AxiosResponse<TextResponse>> => {
+    const formData = new FormData();
+    if (_formData.a !== undefined) {
+      formData.append(`a`, _formData.a);
+    }
+
+    return axiosInstance.post(`/named-form`, formData, options);
+  };
+  const getPostNamedFormUrl = () => {
+    return axiosInstance
+      .create({
+        baseURL: '',
+        params: null,
+      })
+      .getUri({
+        url: `/named-form`,
+        baseURL: '',
+      });
+  };
+
+  const postNamedUrlEncoded = (
+    payload?: Data,
+    options?: AxiosRequestConfig,
+  ): Promise<AxiosResponse<TextResponse>> => {
+    const formUrlEncoded =
+      payload === undefined
+        ? undefined
+        : (() => {
+            const formUrlEncoded = new URLSearchParams();
+            if (payload?.a !== undefined) {
+              formUrlEncoded.append(`a`, payload.a);
+            }
+            return formUrlEncoded;
+          })();
+
+    return axiosInstance.post(`/named-url-encoded`, formUrlEncoded, options);
+  };
+  const getPostNamedUrlEncodedUrl = () => {
+    return axiosInstance
+      .create({
+        baseURL: '',
+        params: null,
+      })
+      .getUri({
+        url: `/named-url-encoded`,
+        baseURL: '',
+      });
+  };
+
   const postRenamed = (
     _options: string,
     __options?: Data,
@@ -273,6 +325,8 @@ export const getParametersNamedLikeBindingsOfTheGeneratedFunctions = (
     postForm,
     postFormData,
     postFormUrlEncoded,
+    postNamedForm,
+    postNamedUrlEncoded,
     postRenamed,
     getGetOptionsUrl,
     getPostOptionsUrl,
@@ -283,6 +337,8 @@ export const getParametersNamedLikeBindingsOfTheGeneratedFunctions = (
     getPostFormUrl,
     getPostFormDataUrl,
     getPostFormUrlEncodedUrl,
+    getPostNamedFormUrl,
+    getPostNamedUrlEncodedUrl,
     getPostRenamedUrl,
   };
 };
@@ -295,4 +351,6 @@ export type PostBodyResult = AxiosResponse<TextResponse>;
 export type PostFormResult = AxiosResponse<TextResponse>;
 export type PostFormDataResult = AxiosResponse<TextResponse>;
 export type PostFormUrlEncodedResult = AxiosResponse<TextResponse>;
+export type PostNamedFormResult = AxiosResponse<TextResponse>;
+export type PostNamedUrlEncodedResult = AxiosResponse<TextResponse>;
 export type PostRenamedResult = AxiosResponse<TextResponse>;
