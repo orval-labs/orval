@@ -195,12 +195,66 @@ export const admitsNull = (definition: Definition): boolean =>
     definition.functions.some(
       ([fn, arg]) =>
         fn === 'null' ||
+        (fn === 'literal' && arg === null) ||
         fn === 'nullable' ||
         fn === 'nullish' ||
         ((fn === 'oneOf' || fn === 'anyOf') &&
           membersOf(arg).some(admitsNull)) ||
         (fn === 'allOf' && membersOf(arg).every(admitsNull)),
     ));
+
+const isNull = ({ functions }: Definition): boolean => {
+  const [fn, arg] = functions[0] ?? [];
+  return fn === 'null' || (fn === 'literal' && arg === null);
+};
+
+// A `null` default does not type-check on a schema that rejects `null`.
+const withoutNullDefault = (definition: Definition): Definition => ({
+  ...definition,
+  functions: definition.functions.filter(
+    ([fn, arg]) =>
+      (fn !== 'default' && fn !== 'encodedDefault') ||
+      !definition.consts.includes(`export const ${String(arg)} = null;`),
+  ),
+});
+
+// Cached, so that reading a definition again finds the same objects.
+const stripped = new WeakMap<Definition, Definition>();
+
+const withoutNull = (definition: Definition): Definition => {
+  const known = stripped.get(definition);
+  if (known) return known;
+  const result = withoutNullDefault({
+    ...definition,
+    functions: definition.functions.flatMap(
+      ([fn, arg]): [string, unknown][] => {
+        if (fn === 'nullable') return [];
+        if (fn === 'nullish') return [['optional', arg]];
+        if (fn === 'allOf') return [[fn, membersOf(arg).map(withoutNull)]];
+        if (fn !== 'oneOf' && fn !== 'anyOf') return [[fn, arg]];
+        const members = membersOf(arg).filter((member) => !isNull(member));
+        return [[fn, members.map(withoutNull)]];
+      },
+    ),
+  });
+  stripped.set(definition, result).set(result, result);
+  return result;
+};
+
+/**
+ * The members of an allOf, without `null` when one of them rejects it. The
+ * decoder and the declared type both read them, so neither admits it then.
+ */
+export const allOfMembersOf = (arg: unknown): Definition[] => {
+  const members = membersOf(arg);
+  return members.every(admitsNull) ? members : members.map(withoutNull);
+};
+
+/** An allOf that rejects `null`, without the `null` default beside it. */
+export const withoutRejectedDefault = (definition: Definition): Definition =>
+  definition.functions.some(([fn]) => fn === 'allOf') && !admitsNull(definition)
+    ? withoutNullDefault(definition)
+    : definition;
 
 // The definitions a constructor holds: one, a list of members or fields.
 const childrenOf = (arg: unknown): Definition[] =>

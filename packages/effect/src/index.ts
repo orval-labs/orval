@@ -58,6 +58,8 @@ import { logger, reporter, startRun, warnOnce } from './logger';
 import { createRefPolicy, createRootRefPolicy } from './ref-policy';
 import {
   admitsNull,
+  allOfMembersOf,
+  withoutRejectedDefault,
   collectRefNames,
   fieldsOf,
   generateRefDefinition,
@@ -1856,7 +1858,7 @@ export const parseEffectValidationSchemaDefinition = (
     definition: EffectValidationSchemaDefinition,
     isStructProperty: boolean,
   ): string => {
-    const { functions } = definition;
+    const { functions } = withoutRejectedDefault(definition);
     if (functions.length === 0) return 'S.Unknown';
 
     appendConstsChunk(definition.consts.join('\n'));
@@ -2666,9 +2668,7 @@ export const parseEffectValidationSchemaDefinition = (
       case 'allOf': {
         // A member that constrains nothing adds nothing to the merge. One that
         // is alone still renders, as it may hold a default.
-        const members = renderedMembers(
-          arg as EffectValidationSchemaDefinition[],
-        );
+        const members = renderedMembers(allOfMembersOf(arg));
         const args =
           members.length === 1
             ? members

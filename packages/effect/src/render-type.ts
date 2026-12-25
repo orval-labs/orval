@@ -3,6 +3,8 @@ import { isString } from '@orval/core';
 import type { EffectValidationSchemaDefinition } from '.';
 import {
   admitsNull,
+  allOfMembersOf,
+  withoutRejectedDefault,
   isAssertionOnly,
   fieldsOf,
   isDefinition,
@@ -155,7 +157,7 @@ export const renderEffectType = (
         );
       }
       case 'allOf': {
-        const all = membersOf(arg);
+        const all = allOfMembersOf(arg);
         const members =
           all.length === 1
             ? all
@@ -260,7 +262,7 @@ export const renderEffectType = (
 
   const render = (value: unknown, asProperty: boolean): Rendered => {
     if (!isDefinition(value)) return { text: 'unknown', optionalKey: false };
-    const { functions } = value;
+    const { functions } = withoutRejectedDefault(value);
     const has = (name: string) => functions.some(([fn]) => fn === name);
     const kind = functions
       .map(([fn, arg]) => base(fn, arg))

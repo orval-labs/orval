@@ -57,10 +57,10 @@ describe('renderEffectType', () => {
     const b = def(['null', undefined]);
     expect(render(def(['oneOf', [a, b]]))).toBe('string | null');
     expect(
-      render(def(['allOf', [def(['oneOf', [a, b]]), a]]), {
+      render(def(['allOf', [def(['oneOf', [a, b]]), def(['oneOf', [a, b]])]]), {
         isEffectV4: false,
       }),
-    ).toBe('(string | null) & string');
+    ).toBe('(string | null) & (string | null)');
     expect(render(def(['looseObject', {}]))).toBe(
       '{} & { readonly [x: string]: unknown }',
     );
@@ -116,6 +116,27 @@ describe('renderEffectType', () => {
       [constant, def(['object', { b: def(['string', undefined]) }])],
     ]);
     expect(render(def(['allOf', [nullable, union]]))).not.toContain('null');
+  });
+
+  it('types no null for an allOf once any member rejects it', () => {
+    const string = def(['string', undefined]);
+    const nullable = def(['string', undefined], ['nullable', undefined]);
+    const union = def(['oneOf', [string, def(['null', undefined])]]);
+    const constant = def([
+      'check',
+      { keys: false, code: () => 'true', assertion: 'const' },
+    ]);
+    for (const members of [
+      [nullable, constant],
+      [union, string],
+      [def(['allOf', [nullable, constant]]), nullable],
+    ]) {
+      for (const isEffectV4 of [true, false]) {
+        expect(render(def(['allOf', members]), { isEffectV4 })).not.toContain(
+          'null',
+        );
+      }
+    }
   });
 
   describe('an allOf that merges open and nullable members on Effect 4', () => {

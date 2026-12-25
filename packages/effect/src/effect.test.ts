@@ -3064,6 +3064,28 @@ describe('a union beside an allOf that only requires or asserts', () => {
     expect(() => decoderOf(false, schema)).not.toThrow();
   });
 
+  describe.each([3, 4] as const)('beside a string const in Effect %s', (v) => {
+    const object = { type: ['object', 'null'], ...named };
+    const text = { type: ['string', 'null'] };
+    const constant = { allOf: [{}], const: 'abc' };
+
+    it.each<object>([
+      { allOf: [object, { const: 'abc' }] },
+      { allOf: [text, constant] },
+      { allOf: [{ allOf: [object, constant] }, object] },
+      { allOf: [object, constant], default: null },
+      { allOf: [{ ...text, default: null }, constant] },
+    ])('renders no null for %j', (schema) => {
+      const { effect, consts } = gen(schema as OpenApiSchemaObject, {
+        isEffectV4: v === 4,
+      });
+
+      expect(effect).not.toMatch(/NullOr|Default/);
+      expect(() => decoderOf(v === 4, schema)(null)).toThrow();
+      expect(consts).not.toContain('NullOr');
+    });
+  });
+
   // Effect 3 does not load this schema.
   it('admits no null through a composed string const in Effect 4', () => {
     const decode = decoderOf(true, {
