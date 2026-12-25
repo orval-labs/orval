@@ -517,12 +517,14 @@ const id: number = saved.id;`;
     });
 
     it.each<[string, OutputOptions]>([
+      ['axios', { client: 'axios' }],
       ['axios-functions', { client: 'axios-functions' }],
       ['swr', { client: 'swr' }],
       ['react-query', { client: 'react-query' }],
       ['vue-query', { client: 'vue-query' }],
       ['svelte-query', { client: 'svelte-query' }],
       ['solid-query', { client: 'solid-query' }],
+      ['solid-start', { client: 'solid-start' }],
       ...(['zod', 'valibot', 'effect'] as const).flatMap(
         (client): [string, OutputOptions][] => [
           [client, { client }],

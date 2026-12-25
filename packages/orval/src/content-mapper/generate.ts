@@ -1,6 +1,7 @@
 import path from 'node:path';
 
 import {
+  camel,
   type Config,
   type FakerMockOptions,
   generateImports,
@@ -18,6 +19,7 @@ import {
   isUrl,
   type NormalizedOptions,
   type Options,
+  OutputClient,
   OutputMockType,
   OutputMode,
   pascal,
@@ -351,6 +353,78 @@ function getDeclarationSources({
   return sources;
 }
 
+// The object that the `axios` client returns, and a member of the one that the
+// `solid-start` client exports.
+const RETURNED_NAMES_PATTERN = /^(return \{)(.*)\}\};$/m;
+const SOLID_START_MEMBER_PATTERN = /^( {2})([^\s:]+): (?:query|action)\(/gm;
+
+/**
+ * The functions of a client that keeps them in one object, in the order of the
+ * text. Only the code that names them is read, not the whole text, as a
+ * function body or a comment could hold the same words.
+ */
+function findClientMembers({
+  text,
+  builder: { operationVerbOptions = [], operations },
+  client,
+}: GeneratedText): ModuleDeclaration[] {
+  if (client === OutputClient.AXIOS) {
+    const sources = new Map<string, DeclarationSource>();
+    for (const verbOption of operationVerbOptions) {
+      const { operationName, urlHelperName, pathRoute, verb } = verbOption;
+      const operation = { type: 'operation', pathRoute, verb } as const;
+      const urlName = urlHelperName ?? camel(`get-${operationName}-url`);
+      // An operation can have the name of a helper that is not generated.
+      if (!sources.has(urlName)) {
+        sources.set(urlName, { ...operation, isOperation: false });
+      }
+      sources.set(operationName, { ...operation, isOperation: true });
+    }
+
+    // The names are mapped where the object is returned, as a property is
+    // declared there. The functions above it are local: mapping them too would
+    // only show each twice when its operation is hovered in the spec.
+    const last = Object.values(operations).at(-1)?.implementation ?? '';
+    const end = text.indexOf(last) + last.length;
+    const returned = RETURNED_NAMES_PATTERN.exec(text.slice(end));
+    if (!returned) return [];
+    const [, opening, names] = returned;
+    let start = end + returned.index + opening.length;
+    return names.split(',').flatMap((name) => {
+      const source = sources.get(name);
+      const member = { start, length: name.length };
+      start += name.length + 1;
+      return source ? [{ source, ...member }] : [];
+    });
+  }
+
+  if (client === OutputClient.SOLID_START) {
+    const sources = new Map<string, DeclarationSource>(
+      operationVerbOptions.map(({ operationName, pathRoute, verb }) => [
+        operationName,
+        { type: 'operation', pathRoute, verb, isOperation: true },
+      ]),
+    );
+    let end = 0;
+    return Object.values(operations).flatMap(
+      ({ operationName, implementation }) => {
+        const from = text.indexOf(implementation, end);
+        const source = sources.get(operationName);
+        if (from === -1 || !source) return [];
+        end = from + implementation.length;
+        const member = [
+          ...implementation.matchAll(SOLID_START_MEMBER_PATTERN),
+        ].find(([, , name]) => name === operationName);
+        if (!member) return [];
+        const start = from + member.index + member[1].length;
+        return [{ source, start, length: operationName.length }];
+      },
+    );
+  }
+
+  return [];
+}
+
 /**
  * Generate what the content mapper returns for a single Orval project, without
  * writing any file. It differs from the files a normal run writes: it holds
@@ -436,7 +510,15 @@ export async function generateContentMapperModule(
       }
     }
 
-    return { text, declarations };
+    const members = findClientMembers(generated);
+    // The models are declared before the functions, and the mocks after them.
+    return {
+      text,
+      declarations:
+        members.length > 0
+          ? [...declarations, ...members].toSorted((a, b) => a.start - b.start)
+          : declarations,
+    };
   });
 }
 
@@ -446,6 +528,8 @@ interface GeneratedText {
     WriteSpecBuilder,
     'schemas' | 'operationVerbOptions' | 'operations'
   >;
+  /** The client that the text holds, when there is one. */
+  client?: OutputClient;
   /** Whether the text holds the mocks of faker's `schemas: true`. */
   hasSchemaMocks?: boolean;
   /** Whether the text holds a validation schema per component schema. */
@@ -695,6 +779,8 @@ async function generateClientText(
   return {
     text: file.content,
     builder,
+    // A custom client function is rejected with the options.
+    client: isString(output.client) ? output.client : undefined,
     hasSchemaMocks: !!schemaMocks,
     hasSchemaConstants: !!schemaConstants,
   };

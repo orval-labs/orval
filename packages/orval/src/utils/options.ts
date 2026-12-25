@@ -726,12 +726,14 @@ function normalizeContentMapperOption(
 // Clients that write one module, which the spec can serve.
 const CONTENT_MAPPER_CLIENTS = new Set<string>([
   OutputClient.FETCH,
+  OutputClient.AXIOS,
   OutputClient.AXIOS_FUNCTIONS,
   OutputClient.SWR,
   OutputClient.REACT_QUERY,
   OutputClient.VUE_QUERY,
   OutputClient.SVELTE_QUERY,
   OutputClient.SOLID_QUERY,
+  OutputClient.SOLID_START,
   OutputClient.PINIA_COLADA,
   OutputClient.ZOD,
   OutputClient.VALIBOT,

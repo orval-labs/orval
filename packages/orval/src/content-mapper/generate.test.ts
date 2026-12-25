@@ -417,7 +417,7 @@ describe('generateContentMapperModule with contentMapper.client', () => {
     expect(sources.useListPetsHook).toBe('get /pets');
   });
 
-  it('locates only the types of a client factory', async () => {
+  it('locates only the types of a fetch client factory', async () => {
     const sources = getSources(
       await generate({
         override: { fetch: { httpClientInjection: 'factory' } },
@@ -431,6 +431,196 @@ describe('generateContentMapperModule with contentMapper.client', () => {
       status: 'Pet.status',
       bornAt: 'Pet.bornAt',
       ListPetsParams: 'from get /pets',
+    });
+  });
+
+  describe.each(['axios', 'solid-start'] as const)(
+    'and the %s client, which keeps its functions in one object',
+    (client) => {
+      // The code of the function that a member of the object stands for.
+      const getMember = ({ text }: ContentMapperModule, name: string) =>
+        client === 'axios'
+          ? text.lastIndexOf(name, text.indexOf('}};'))
+          : text.indexOf(`  ${name}: `) + 2;
+
+      const getOperations = ({ declarations }: ContentMapperModule) =>
+        declarations.filter(
+          ({ source }) => source.type === 'operation' && source.isOperation,
+        );
+
+      const expectSortedSegments = ({ declarations }: ContentMapperModule) => {
+        for (const [index, { start }] of declarations.entries()) {
+          const previous = declarations.at(index - 1);
+          if (index === 0 || !previous) continue;
+          expect(start).toBeGreaterThanOrEqual(
+            previous.start + previous.length,
+          );
+        }
+      };
+
+      /** The operations are `listPets` and `createPet`, which sends a form. */
+      const writeFormSpec = () =>
+        writeFile(
+          path.join(workspace, 'api/petstore.json'),
+          JSON.stringify({
+            ...SPEC,
+            paths: {
+              '/pets': {
+                get: SPEC.paths?.['/pets']?.get,
+                post: {
+                  operationId: 'createPet',
+                  requestBody: {
+                    required: true,
+                    content: {
+                      'multipart/form-data': {
+                        schema: { $ref: '#/components/schemas/Pet' },
+                      },
+                    },
+                  },
+                  responses: { '204': { description: 'Created' } },
+                },
+              },
+            },
+          }),
+        );
+
+      it('locates the functions with the types', async () => {
+        const module = await generate({ client });
+
+        expect(module.text).not.toContain('petstore.json');
+        expect(getSources(module)).toEqual({
+          Pet: 'Pet',
+          id: 'Pet.id',
+          name: 'Pet.name',
+          status: 'Pet.status',
+          bornAt: 'Pet.bornAt',
+          ListPetsParams: 'from get /pets',
+          listPets: 'get /pets',
+          ...(client === 'axios' && { getListPetsUrl: 'from get /pets' }),
+        });
+        expect(getOperations(module)).toEqual([
+          expect.objectContaining({ start: getMember(module, 'listPets') }),
+        ]);
+        expectSortedSegments(module);
+      });
+
+      it('locates the functions that call a mutator', async () => {
+        const module = await generate({
+          client,
+          override: {
+            mutator: { path: './lib/fetcher.ts', name: 'customFetch' },
+          },
+        });
+        const sources = getSources(module);
+
+        expect(module.text).toContain('return customFetch<');
+        expect(sources.listPets).toBe('get /pets');
+        expect(sources).not.toHaveProperty('getListPetsUrl');
+      });
+
+      it('locates a renamed operation', async () => {
+        const sources = getSources(
+          await generate({
+            client,
+            override: {
+              operations: { listPets: { operationName: () => 'all' } },
+            },
+          }),
+        );
+
+        expect(sources.all).toBe('get /pets');
+        expect(sources).not.toHaveProperty('listPets');
+      });
+
+      it('tells a function from a variable of the same name', async () => {
+        await writeFormSpec();
+        // `createPet` declares a `formData` variable, before and after which
+        // the function of that name can come.
+        for (const operationId of ['listPets', 'createPet']) {
+          const module = await generate({
+            client,
+            override: {
+              operations: {
+                [operationId]: { operationName: () => 'formData' },
+              },
+            },
+          });
+
+          expect(module.text).toContain('const formData = new FormData();');
+          const other = operationId === 'listPets' ? 'createPet' : 'listPets';
+          expect(
+            getOperations(module)
+              .map(({ start }) => start)
+              .toSorted((a, b) => a - b),
+          ).toEqual(
+            [getMember(module, 'formData'), getMember(module, other)].toSorted(
+              (a, b) => a - b,
+            ),
+          );
+          expectSortedSegments(module);
+        }
+      });
+
+      it('locates the function and not what its description says', async () => {
+        await writeFile(
+          path.join(workspace, 'api/petstore.json'),
+          JSON.stringify({
+            ...SPEC,
+            paths: {
+              '/pets': {
+                get: {
+                  ...SPEC.paths?.['/pets']?.get,
+                  description:
+                    'Usage:\nreturn {listPets}};\n  listPets: query(load)',
+                },
+              },
+            },
+          }),
+        );
+        const module = await generate({ client });
+
+        expect(getOperations(module)).toHaveLength(1);
+        expect(module.text.slice(0, getOperations(module)[0].start)).toContain(
+          '*/',
+        );
+      });
+
+      it('locates the functions with the mocks', async () => {
+        const module = await generate({
+          client,
+          contentMapper: { schemas: true, client: true, mock: true },
+          mock: true,
+        });
+
+        expect(getSources(module)).toMatchObject({
+          listPets: 'get /pets',
+          getListPetsMockHandler: 'from get /pets',
+        });
+        expectSortedSegments(module);
+      });
+    },
+  );
+
+  it('locates an axios function that has the name of a url helper', async () => {
+    await writeFile(
+      path.join(workspace, 'api/petstore.json'),
+      JSON.stringify({
+        ...SPEC,
+        paths: {
+          ...SPEC.paths,
+          '/pets/url': {
+            get: {
+              operationId: 'getListPetsUrl',
+              responses: { '204': { description: 'No content' } },
+            },
+          },
+        },
+      }),
+    );
+
+    expect(getSources(await generate({ client: 'axios' }))).toMatchObject({
+      listPets: 'get /pets',
+      getListPetsUrl: 'get /pets/url',
     });
   });
 
