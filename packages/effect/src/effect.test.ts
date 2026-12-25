@@ -1733,14 +1733,14 @@ describe('Effect 4 output', () => {
                 spec: { components: { schemas: { D: defaulted } } },
                 output: {
                   override: {
-                    effect: { version, generateReusableSchemas: true },
+                    effect: { version },
                   },
                 },
               });
               startRun(context.spec);
               const { effect, consts } = parseEffectValidationSchemaDefinition(
                 generateEffectValidationSchemaDefinition(
-                  schema,
+                  dereference(schema, context),
                   context,
                   'test',
                   false,
@@ -1766,6 +1766,88 @@ describe('Effect 4 output', () => {
           );
         },
       );
+
+      describe.each([3, 4] as const)('Effect %s', (version) => {
+        const annotated = (annotation: object) => [
+          { ...eitherKey[0], ...annotation },
+          eitherKey[1],
+        ];
+
+        it.each([
+          { deprecated: true },
+          { example: { a: 'x' } },
+          { examples: [{ a: 'x' }] },
+          { 'x-note': 1 },
+          { $comment: 'c' },
+          { externalDocs: { url: 'https://orval.dev' } },
+          { readOnly: true },
+          { minProperties: 1 },
+          { default: {} },
+        ])('keeps the check of a branch with %j', (annotation) => {
+          for (const schema of [
+            { allOf: [object], anyOf: annotated(annotation) },
+            { allOf: [object, { oneOf: annotated(annotation) }] },
+            {
+              allOf: [object],
+              anyOf: [{ anyOf: eitherKey, ...annotation }, eitherKey[0]],
+            },
+          ]) {
+            const decode = decoderOf(version, schema);
+
+            expect(() => decode({})).toThrow();
+            expect(decode({ a: 'x' })).toEqual({ a: 'x' });
+            expect(decode({ b: 1 })).toEqual({ b: 1 });
+          }
+        });
+
+        const member = { type: 'object', default: {} } as const;
+        const number = { type: 'number', const: 1, default: 2 } as const;
+
+        it.each<OpenApiSchemaObject>([
+          number,
+          { type: 'boolean', const: true, default: false },
+          { $ref: '#/components/schemas/K' },
+          { allOf: [number] },
+          { allOf: [member, member] },
+        ])('checks a key whose default %j is discarded', (a) => {
+          const context = createTestContextSpec({
+            spec: { components: { schemas: { K: number } } },
+          });
+          const warn = vi.spyOn(logger, 'warn');
+          const decode = decoderOf(
+            version,
+            dereference(
+              {
+                type: 'object',
+                properties: { a, b: { type: 'number' } },
+                anyOf: eitherKey,
+              },
+              context,
+            ),
+          );
+
+          expect(() => decode({})).toThrow();
+          expect(decode({ b: 1 })).toEqual({ b: 1 });
+          expect(warn).not.toHaveBeenCalled();
+          warn.mockRestore();
+        });
+      });
+
+      it('warns about an assertion of a branch next to allOf', () => {
+        const warn = vi.spyOn(logger, 'warn');
+        genV4({
+          allOf: [object],
+          anyOf: [{ ...eitherKey[0], maxProperties: 9 }, eitherKey[1]],
+        });
+        expect(warn.mock.calls).toEqual([
+          [
+            expect.stringContaining(
+              'The allOf of test does not check "maxProperties" of its members',
+            ),
+          ],
+        ]);
+        warn.mockRestore();
+      });
 
       it('does not warn when the keys are checked', () => {
         const warn = vi.spyOn(logger, 'warn');

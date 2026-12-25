@@ -39,7 +39,6 @@ import {
   pascal,
   resolveIsEffectV4,
   resolveRef,
-  resolveSelf,
   toObjectSchema,
   safeNumericConstraint,
   stringify,
@@ -357,38 +356,45 @@ const sharedKeysOf = (
   return [...Object.keys(properties ?? {}), ...allOf.flatMap(sharedKeysOf)];
 };
 
-// Whether a schema constrains nothing but which keys are required.
-const onlyRequires = (
+// Whether a schema renders nothing that `isUnconstrained` would not ignore.
+const rendersNothing = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
-): boolean =>
-  isObject(schema) &&
-  Object.entries(schema).every(
-    ([key, value]) =>
-      value === undefined ||
-      ['required', 'title', 'description'].includes(key) ||
-      (['allOf', 'oneOf', 'anyOf'].includes(key) &&
-        (value as OpenApiSchemaObject[]).every(onlyRequires)),
-  );
-
-// Whether decoding fills the property when it is missing.
-const fillsDefault = (
-  property: unknown,
-  context: ContextSpec,
-  seen = new Set<unknown>(),
 ): boolean => {
-  if (!isObject(property) || seen.has(property)) return false;
-  seen.add(property);
-  if (property.default !== undefined) return true;
-  const node = (
-    '$ref' in property
-      ? resolveSelf(property, context, new Set()).schema
-      : property
-  ) as OpenApiNonBooleanSchemaObject;
+  if (!isObject(schema)) return schema !== false;
+  const node = schema as OpenApiNonBooleanSchemaObject;
   return (
-    node.default !== undefined ||
-    (node.allOf ?? []).some((member) => fillsDefault(member, context, seen))
+    !('$ref' in node) &&
+    node.type === undefined &&
+    node.enum === undefined &&
+    !(node.const === null || isNumber(node.const) || isBoolean(node.const)) &&
+    Object.keys(node.properties ?? {}).length === 0 &&
+    !node.additionalProperties &&
+    compositionMembersOf(node).every(rendersNothing)
   );
 };
+
+// Whether decoding fills the property when it is missing. The generator drops
+// some defaults, so ask it.
+const fillsDefault = (property: unknown, context: ContextSpec): boolean =>
+  isObject(property) &&
+  property.default !== undefined &&
+  generateEffectValidationSchemaDefinition(
+    property as OpenApiSchemaObject,
+    context,
+    'default',
+    false,
+    // The real pass warns and names the constants.
+    {
+      constNameRegistry: {},
+      merged: true,
+      mergedKeys: {
+        declared: new Set(),
+        defaulted: new Set(),
+        exempt: new Set(),
+        unchecked: new Set(),
+      },
+    },
+  ).functions.some(([fn]) => fn === 'default' || fn === 'encodedDefault');
 
 const defaultedKeysOf = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
@@ -452,7 +458,9 @@ const checkBranchKeys = (
   const matchesAnything = definitions.map(isUnconstrained);
   const unchecking = () =>
     definitions.map((definition, index) =>
-      onlyRequires(branches[index]) ? withoutKeyChecks(definition) : definition,
+      rendersNothing(branches[index])
+        ? withoutKeyChecks(definition)
+        : definition,
     );
   if (
     keys.some(
@@ -666,7 +674,7 @@ export const generateEffectValidationSchemaDefinition = (
     const sideUnions =
       separator === 'allOf' || schema.properties || rules?.mergedKeys
         ? [schema.oneOf, schema.anyOf].flatMap((anyOf) =>
-            anyOf && anyOf !== schemas && anyOf.every(onlyRequires)
+            anyOf && anyOf !== schemas && anyOf.every(rendersNothing)
               ? [{ anyOf } as OpenApiSchemaObject]
               : [],
           )
@@ -675,11 +683,13 @@ export const generateEffectValidationSchemaDefinition = (
     const isMerge =
       separator === 'allOf' &&
       schemas.length + sideUnions.length + (schema.properties ? 1 : 0) > 1;
-    if (isMerge && !rules?.merged) {
+    if ((isMerge || schema.properties) && !rules?.merged) {
       const declared = new Set(declaredKeysOf(schema));
       const unchecked = unique([
-        ...schemas.flatMap(droppedAssertionsOf).map((key) => `"${key}"`),
-        ...[...(requiredKeys ?? [])]
+        ...[...schemas, ...sideUnions]
+          .flatMap(droppedAssertionsOf)
+          .map((key) => `"${key}"`),
+        ...[...((isMerge && requiredKeys) || [])]
           .filter((key) => !declared.has(key))
           .map((key) => `required "${key}"`),
       ]);
@@ -744,7 +754,7 @@ export const generateEffectValidationSchemaDefinition = (
       // Only one of allOf, oneOf and anyOf is rendered.
       for (const branches of [schema.oneOf, schema.anyOf]) {
         if (!branches || branches === schemas) continue;
-        if (branches.every(onlyRequires)) continue;
+        if (branches.every(rendersNothing)) continue;
         const keys = branches.map((branch) =>
           requiredKeysOf(branch, name).filter(
             (key) => !mergedKeys.exempt.has(key),
@@ -1789,7 +1799,7 @@ export const parseEffectValidationSchemaDefinition = (
       return checks.length > 0 ? checks.join(' && ') : undefined;
     }
     const [[fn, arg] = [], ...others] = rest.functions.filter(
-      ([fn]) => fn !== 'describe',
+      ([fn]) => fn !== 'describe' && fn !== 'default',
     );
     if (others.length > 0) return undefined;
     if (fn !== 'allOf' && fn !== 'oneOf' && fn !== 'anyOf') return undefined;
