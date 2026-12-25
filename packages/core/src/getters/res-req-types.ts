@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   isBooleanJsonSchema,
   isNullSchema,
@@ -355,8 +357,7 @@ export function getResReqTypes(
             isEnum: false,
             hasReadonlyProps: false,
             dependencies: [name],
-            formData,
-            formUrlEncoded,
+            ...getFormCode(name, formData, formUrlEncoded),
             formatTypeError: formatTypeIssues.errors[0],
             formatTypeWarnings: formatTypeIssues.warnings,
             isRef: true,
@@ -529,8 +530,7 @@ export function getResReqTypes(
             return {
               ...resolvedValue,
               imports: [...resolvedValue.imports, ...additionalImports],
-              formData,
-              formUrlEncoded,
+              ...getFormCode(effectivePropName, formData, formUrlEncoded),
               formatTypeError: formatTypeIssues.errors[0],
               formatTypeWarnings: formatTypeIssues.warnings,
               contentType,
@@ -728,6 +728,26 @@ interface FormatTypeIssues {
   warnings: string[];
 }
 
+// Stands for the body in form code until its final name is known. Form code
+// also holds text of the OpenAPI document and the user's encoders, so the id
+// is random: neither can contain the reference by accident or on purpose.
+const BODY_REFERENCE = `body_${randomUUID().replaceAll('-', '')}`;
+
+/** The form code for the body's default name, and for any other one. */
+function getFormCode(
+  name: string,
+  formData: string | undefined,
+  formUrlEncoded: string | undefined,
+): Pick<ResReqTypesValue, 'formData' | 'formUrlEncoded' | 'renderForm'> {
+  if (!formData && !formUrlEncoded) return { formData, formUrlEncoded };
+  const renderForm = (bodyName: string) => ({
+    formData: formData?.replaceAll(BODY_REFERENCE, () => bodyName),
+    formUrlEncoded: formUrlEncoded?.replaceAll(BODY_REFERENCE, () => bodyName),
+  });
+  return { ...renderForm(avoidFormLocalName(camel(name))), renderForm };
+}
+
+/** Generates form code that reads the body through {@link BODY_REFERENCE}. */
 function getSchemaFormDataAndUrlEncoded({
   name,
   schemaObject,
@@ -743,9 +763,10 @@ function getSchemaFormDataAndUrlEncoded({
   const context = getNamedValueContext(bodyContext);
   const valueContext = isInlineSchema(schemaObject) ? bodyContext : context;
   const { schema, imports } = resolveSchemaRef(schemaObject, context);
-  const propName = avoidFormLocalName(
-    camel(!isRef && !isInlineSchema(schemaObject) ? imports[0].name : name),
+  const bodyName = camel(
+    !isRef && !isInlineSchema(schemaObject) ? imports[0].name : name,
   );
+  const propName = BODY_REFERENCE;
 
   const variableName = isUrlEncoded ? 'formUrlEncoded' : 'formData';
   let form = isUrlEncoded
@@ -773,7 +794,7 @@ function getSchemaFormDataAndUrlEncoded({
             getFormatTypeError(
               variantFormatType.format,
               variantFormatType.config,
-              `operation \`${formatTypeIssues.operationName}\`, the oneOf/anyOf form body \`${propName}\` can't encode it`,
+              `operation \`${formatTypeIssues.operationName}\`, the oneOf/anyOf form body \`${bodyName}\` can't encode it`,
             ).message,
           );
         }

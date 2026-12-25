@@ -21,7 +21,6 @@ import {
   isBinaryContentType,
   isInlineSchema,
   isOctetStreamContentType,
-  mapCodeOutsideStrings,
   sanitize,
 } from '../utils';
 import { schemaRenamesKeys } from './property-renames';
@@ -36,13 +35,10 @@ interface GetBodyOptions {
   contentType?: OverrideOutputContentType;
 }
 
-/** Renames an identifier in generated code, leaving properties and strings. */
 export const renameFormIdentifier = (form: string, from: string, to: string) =>
-  mapCodeOutsideStrings(form, (code) =>
-    code.replace(
-      new RegExp(`(?<![.\\w$])${escapeRegExp(from)}(?![\\w$])`, 'g'),
-      () => to,
-    ),
+  form.replace(
+    new RegExp(`(?<![.\\w$'"\`])${escapeRegExp(from)}(?![\\w$])`, 'g'),
+    () => to,
   );
 
 /**
@@ -51,20 +47,24 @@ export const renameFormIdentifier = (form: string, from: string, to: string) =>
 export const renameBody = (
   body: GetterBody,
   implementation: string,
-): GetterBody => ({
-  ...body,
-  implementation,
-  formData:
-    body.formData &&
-    renameFormIdentifier(body.formData, body.implementation, implementation),
-  formUrlEncoded:
-    body.formUrlEncoded &&
-    renameFormIdentifier(
-      body.formUrlEncoded,
-      body.implementation,
-      implementation,
-    ),
-});
+): GetterBody => {
+  const current = body.renderForm?.(body.implementation);
+  const renamed = body.renderForm?.(implementation);
+  const renameForm = (key: 'formData' | 'formUrlEncoded') => {
+    const form = body[key];
+    // Code that a transformer changed can only be searched for the name.
+    if (!form) return form;
+    return form === current?.[key]
+      ? renamed?.[key]
+      : renameFormIdentifier(form, body.implementation, implementation);
+  };
+  return {
+    ...body,
+    implementation,
+    formData: renameForm('formData'),
+    formUrlEncoded: renameForm('formUrlEncoded'),
+  };
+};
 
 const getBodyName = (name: string) =>
   avoidFormLocalName(
@@ -107,12 +107,9 @@ function buildBody(
         context.output.override.components.requestBodies.suffix
       : camel(getOriginalRequestSchemaName(definition, context.spec));
 
-  // The form code reads the body by this name.
-  const formBodyName = schemaName && getBodyName(schemaName);
   const overrideName = getRequestBodyExtensionName(requestBody, context);
-  const implementation = overrideName
-    ? getBodyName(camel(overrideName))
-    : formBodyName;
+  const bodyName = overrideName ? camel(overrideName) : schemaName;
+  const implementation = bodyName && getBodyName(bodyName);
 
   let isOptional = false;
   if (implementation) {
@@ -125,7 +122,7 @@ function buildBody(
     }
   }
 
-  const body: GetterBody = {
+  return {
     originalSchema: requestBody,
     definition: nonReadonlyDefinition,
     isBlob: filteredBodyTypes.some(
@@ -137,7 +134,7 @@ function buildBody(
             (isOctetStreamContentType(t.originalSchema.contentMediaType) &&
               !t.originalSchema.contentEncoding))),
     ),
-    implementation: formBodyName,
+    implementation,
     imports,
     schemas,
     isOptional,
@@ -158,6 +155,10 @@ function buildBody(
       ? {
           formData: filteredBodyTypes[0].formData,
           formUrlEncoded: filteredBodyTypes[0].formUrlEncoded,
+          ...(filteredBodyTypes[0].renderForm && {
+            ...filteredBodyTypes[0].renderForm(implementation),
+            renderForm: filteredBodyTypes[0].renderForm,
+          }),
           formatTypeError: filteredBodyTypes[0].formatTypeError,
           formatTypeWarnings: filteredBodyTypes[0].formatTypeWarnings,
           contentType: filteredBodyTypes[0].contentType,
@@ -168,9 +169,6 @@ function buildBody(
           contentType: '',
         }),
   };
-  return implementation === formBodyName
-    ? body
-    : renameBody(body, implementation);
 }
 
 export function getBody({

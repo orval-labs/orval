@@ -3087,6 +3087,13 @@ export interface GetterBody {
   formData?: string;
   formUrlEncoded?: string;
   /**
+   * Generates `formData` and `formUrlEncoded` for another name of the body
+   * parameter. Rename a body through `renameBody`, which calls it.
+   */
+  renderForm?: (
+    bodyName: string,
+  ) => Pick<GetterBody, 'formData' | 'formUrlEncoded'>;
+  /**
    * The error for a `formatType` value that `formData` / `formUrlEncoded`
    * can't encode, and the warnings for the ones they send through `String()`
    * for lack of `encode`, raised where a client emits that code.
@@ -3265,6 +3272,7 @@ export type ResolverValue = ScalarValue & {
 export type ResReqTypesValue = ScalarValue & {
   formData?: string;
   formUrlEncoded?: string;
+  renderForm?: GetterBody['renderForm'];
   formatTypeError?: string;
   formatTypeWarnings?: string[];
   isRef?: boolean;
