@@ -54,6 +54,7 @@ import {
   resolveDynamicRef,
   resolveRef,
   safeNumericConstraint,
+  schemaRenamesKeys,
   stringify,
   type ZodCoerceType,
   type ZodVariantOption,
@@ -724,6 +725,124 @@ const getObjectLevel = (
   return { properties, required };
 };
 
+// The schema a default is read with. Keywords beside a ref narrow its target.
+const resolveDefaultSchema = (
+  node: unknown,
+  context: ContextSpec,
+): OpenApiNonBooleanSchemaObject | undefined => {
+  if (!isObject(node)) return undefined;
+  const anchorName = isDynamicReference(node)
+    ? getDynamicAnchorName(node.$dynamicRef)
+    : undefined;
+  const target = anchorName
+    ? toObjectSchema(resolveDynamicRef(anchorName, context).schema)
+    : resolveUnionMemberSchema(node as OpenApiSchemaObject, context);
+  const { $ref: _ref, $dynamicRef: _dynamicRef, ...siblings } = node;
+  return { ...target, ...siblings } as OpenApiNonBooleanSchemaObject;
+};
+
+// Whether a string is validated as a `Date`. An enum is validated as its
+// literal values, so it stays a string.
+const isDateSchema = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+): boolean =>
+  !schema.enum &&
+  [schema, ...(schema.allOf ?? [])].some((layer) => {
+    const own = resolveDefaultSchema(layer, context);
+    return (
+      own &&
+      !own.enum &&
+      [own.type].flat().includes('string') &&
+      isDateFormatType(own.format, context.output.override)
+    );
+  });
+
+// Whether a default can belong to a union member, going by its type and, for an
+// object, by the member's required keys and enum properties.
+const canBeUnionMember = (
+  value: unknown,
+  member: OpenApiNonBooleanSchemaObject | undefined,
+  name: string,
+  context: ContextSpec,
+): boolean => {
+  const valueType = Array.isArray(value) ? 'array' : typeof value;
+  if (!member || ![member.type].flat().some((type) => type === valueType)) {
+    return false;
+  }
+  if (!isObject(value)) return true;
+  const { properties, required } = getObjectLevel(member, name, context);
+  return (
+    required.every((key) => Object.hasOwn(value, key)) &&
+    Object.entries(properties).every(([key, property]) => {
+      const schema = resolveDefaultSchema(property, context);
+      const allowed =
+        schema?.enum ?? (schema?.const === undefined ? [] : [schema.const]);
+      return (
+        !Object.hasOwn(value, key) ||
+        allowed.length === 0 ||
+        allowed.includes(value[key])
+      );
+    })
+  );
+};
+
+/**
+ * Writes a default with its date strings as `Date`s, which is what `zod.date()`
+ * takes. Returns `undefined` when the schema reads none of them as a date.
+ */
+const formatDefaultWithDates = (
+  defaultValue: unknown,
+  defaultSchema: OpenApiSchemaObject | OpenApiReferenceObject,
+  name: string,
+  context: ContextSpec,
+): string | undefined => {
+  let dates = 0;
+
+  const format = (value: unknown, node: unknown): string => {
+    const container = resolveDefaultSchema(node, context);
+    // A union only says how to read the value when a single member fits it.
+    const members = (container?.oneOf ?? container?.anyOf)
+      ?.map((member) => resolveDefaultSchema(member, context))
+      .filter((member) => canBeUnionMember(value, member, name, context));
+    const schema = members?.length === 1 ? members[0] : container;
+
+    if (isString(value)) {
+      if (schema && isDateSchema(schema, context)) {
+        dates += 1;
+        return `new Date(${JSON.stringify(value)})`;
+      }
+      return `${JSON.stringify(value)} as const`;
+    }
+    if (isNumber(value)) return `${value} as const`;
+    if (Array.isArray(value)) {
+      const prefixItems = (schema?.prefixItems ?? []) as unknown[];
+      return `[${value.map((item, index) => format(item, prefixItems[index] ?? schema?.items)).join(', ')}]`;
+    }
+    if (isObject(value)) {
+      // The properties beside a union apply along with those of the member.
+      const properties = {
+        ...(container && getObjectLevel(container, name, context).properties),
+        ...(schema && getObjectLevel(schema, name, context).properties),
+      };
+      const entries = Object.entries(value).map(([key, entry]) => {
+        // A plain `__proto__` key would set the prototype of the literal.
+        const safeKey =
+          key === '__proto__' ? '["__proto__"]' : JSON.stringify(key);
+        const property = Object.hasOwn(properties, key)
+          ? properties[key]
+          : schema?.additionalProperties;
+        return `${safeKey}: ${format(entry, property)}`;
+      });
+      return `{ ${entries.join(', ')} }`;
+    }
+    return String(value);
+  };
+
+  const formatted = format(defaultValue, defaultSchema);
+  return dates > 0 ? formatted : undefined;
+};
+
 // A schema that renders to a single `zod.object({...})` — i.e. not a union,
 // not an intersection (`allOf`), and shaped like an object.
 const isPlainObjectSchema = (
@@ -1179,6 +1298,11 @@ export const generateZodValidationSchemaDefinition = (
      */
     formatChecked?: boolean;
     /**
+     * Set for the members of a `type` array. The default rarely fits every
+     * type, so it goes on the union, but `schemaExtension` still sees it.
+     */
+    defaultOnUnion?: boolean;
+    /**
      * Required keys inherited from sibling `allOf` members. Per JSON Schema /
      * OpenAPI 3.1, a `required` array in one `allOf` member applies to
      * properties contributed by ANY member, so it is collected at the `allOf`
@@ -1300,7 +1424,13 @@ export const generateZodValidationSchemaDefinition = (
       registry[name] = counter;
       const suffix = counter ? pascal(getNumberWord(counter)) : '';
       const defaultVarName = `${name}Default${suffix}`;
-      const defaultLiteral = stringify(siblingSchema.default);
+      const defaultLiteral =
+        formatDefaultWithDates(
+          siblingSchema.default,
+          siblingSchema,
+          name,
+          context,
+        ) ?? stringify(siblingSchema.default);
       const brandedTarget =
         context.output.override.useBrandedTypes &&
         namedRef &&
@@ -1313,7 +1443,9 @@ export const generateZodValidationSchemaDefinition = (
       // transforms and acquire the reusable component's output brand.
       const defaultFn =
         isZodV4 &&
-        (findCustomFormatType(siblingSchema, context) || brandedTarget)
+        (schemaRenamesKeys(siblingSchema, context) ||
+          findCustomFormatType(siblingSchema, context) ||
+          brandedTarget)
           ? 'prefault'
           : 'default';
       if (defaultLiteral !== undefined) {
@@ -1511,8 +1643,6 @@ export const generateZodValidationSchemaDefinition = (
   constNameRegistry[name] = constsCounter;
 
   const functions: [string, unknown][] = [];
-  // Set when this object's keys are renamed by `namingConvention.properties`.
-  let renamesKeys = false;
   // Set when a `formatType` entry converts this string to its mapped type.
   let formatTypeTransform: string | undefined;
 
@@ -1577,7 +1707,7 @@ export const generateZodValidationSchemaDefinition = (
   }
   if (type === 'unknown') reportUncheckedConstraints(schema, context, path);
   const required = rules?.required ?? false;
-  const hasDefault = schema.default !== undefined;
+  const hasDefault = !rules?.defaultOnUnion && schema.default !== undefined;
   // `never` rejects null too, so a `null` entry in `type` doesn't widen it.
   const nullable =
     type !== 'never' &&
@@ -2122,17 +2252,19 @@ export const generateZodValidationSchemaDefinition = (
   }
 
   let defaultVarName: string | undefined;
-  if (schema.default !== undefined) {
+  if (hasDefault) {
     defaultVarName = `${name}Default${constsCounterValue}`;
     let defaultValue: string | undefined;
 
-    const isDateType =
-      schema.type === 'string' &&
-      isDateFormatType(schema.format, context.output.override);
+    const datedDefault = formatDefaultWithDates(
+      schema.default,
+      schema,
+      name,
+      context,
+    );
 
-    if (isDateType) {
-      // OpenApiSchemaObject defines default as 'any'
-      defaultValue = `new Date(${JSON.stringify(schema.default)})`;
+    if (datedDefault && isString(schema.default)) {
+      defaultValue = datedDefault;
     } else if (isObject(schema.default)) {
       // Narrow string literals individually with `as const` so `zod.enum([...])`
       // properties accept the emitted default (#3244). Whole-object/array
@@ -2265,7 +2397,8 @@ export const generateZodValidationSchemaDefinition = (
         })
         .filter((entry) => entry !== undefined)
         .join(', ');
-      defaultValue = entries.length === 0 ? `{}` : `{ ${entries} }`;
+      defaultValue =
+        datedDefault ?? (entries.length === 0 ? `{}` : `{ ${entries} }`);
 
       // If the object default contains a tuple (prefixItems), an array of
       // objects (which may have enum-literal props), or any array with enum
@@ -2279,7 +2412,7 @@ export const generateZodValidationSchemaDefinition = (
       }
     } else {
       // OpenApiSchemaObject defines default as 'any'
-      defaultValue = formatDefaultValue(schema.default);
+      defaultValue = datedDefault ?? formatDefaultValue(schema.default);
 
       // If the schema is an array with enum items, inject inplace to avoid issues with default values.
       // Also keep inline when array items are objects (or $ref to objects)
@@ -2297,14 +2430,14 @@ export const generateZodValidationSchemaDefinition = (
           needsInlineDefault(schema.items));
       const isArrayWithEnumItems =
         Array.isArray(schema.default) &&
-        type === 'array' &&
+        typeList.includes('array') &&
         schema.items &&
         typeof schema.items === 'object' &&
         'enum' in schema.items &&
         schema.default.length > 0;
       const isArrayWithObjectItems =
         Array.isArray(schema.default) &&
-        type === 'array' &&
+        typeList.includes('array') &&
         hasEnumOrObjectItems &&
         schema.default.length > 0;
 
@@ -2317,7 +2450,7 @@ export const generateZodValidationSchemaDefinition = (
       // from the Zod schema, including when the default is an empty tuple.
       const isTupleWithDefault =
         Array.isArray(schema.default) &&
-        (type === 'array' || type === 'tuple') &&
+        (typeList.includes('array') || type === 'tuple') &&
         'prefixItems' in schema;
 
       if (isTupleWithDefault) {
@@ -2329,6 +2462,22 @@ export const generateZodValidationSchemaDefinition = (
       consts.push(`export const ${defaultVarName} = ${defaultValue};`);
     }
   }
+
+  const pushDefault = () => {
+    if (!hasDefault) return;
+    // The spec default is wire-shaped (original keys, mapped formats as
+    // strings). Zod v4 `.default()` short-circuits with an OUTPUT value, which
+    // would skip the key renaming or the formats' conversion and not
+    // type-check; `.prefault()` feeds the value through them as input
+    // instead. Zod v3 `.default()` already behaves that way.
+    const isWireDefault =
+      schemaRenamesKeys(schema, context) ||
+      !!findCustomFormatType(schema, context);
+    functions.push([
+      isWireDefault && isZodV4 ? 'prefault' : 'default',
+      defaultVarName,
+    ]);
+  };
 
   // Handle multi-type schemas (OpenAPI 3.1+ type arrays)
   if (isObject(type) && 'multiType' in type) {
@@ -2358,6 +2507,7 @@ export const generateZodValidationSchemaDefinition = (
           isZodV4,
           {
             required: true,
+            defaultOnUnion: true,
             path,
             formatChecked: true,
             constNameRegistry,
@@ -2374,9 +2524,10 @@ export const generateZodValidationSchemaDefinition = (
       functions.push(['nullish', undefined]);
     } else if (nullable) {
       functions.push(['nullable', undefined]);
-    } else if (!required) {
+    } else if (!required && !hasDefault) {
       functions.push(['optional', undefined]);
     }
+    pushDefault();
 
     pushDescriptionOrMeta();
 
@@ -2829,7 +2980,6 @@ export const generateZodValidationSchemaDefinition = (
           );
           if (renames.length > 0) {
             functions.push(['renameKeys', renames]);
-            renamesKeys = true;
           }
 
           break;
@@ -3139,19 +3289,7 @@ export const generateZodValidationSchemaDefinition = (
     functions.push(['optional', undefined]);
   }
 
-  if (keepsDefault) {
-    // The spec default is wire-shaped (original keys, mapped formats as
-    // strings). Zod v4 `.default()` short-circuits with an OUTPUT value, which
-    // would skip the key renaming or the formats' conversion and not
-    // type-check; `.prefault()` feeds the value through them as input
-    // instead. Zod v3 `.default()` already behaves that way.
-    const isWireDefault =
-      renamesKeys || !!findCustomFormatType(schema, context);
-    functions.push([
-      isWireDefault && isZodV4 ? 'prefault' : 'default',
-      defaultVarName,
-    ]);
-  }
+  if (keepsDefault) pushDefault();
 
   pushDescriptionOrMeta();
 
