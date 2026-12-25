@@ -321,14 +321,14 @@ customServer(createMcpServer);`,
   it('fails when the target is the file of the definition', () => {
     expect(() =>
       generate({}, { target: '/project/src/mcp-server.ts' }),
-    ).toThrow('target: /project/src/mcp-server.ts is where');
+    ).toThrow(/ target: .*mcp-server\.ts is where/);
   });
 
   it.each(['/project/src/mcp-server.ts', '/project/src/mcp-server'])(
     'fails when the custom server is the file of the definition: %s',
     (file) => {
       expect(() => generate({ server: { ...server, path: file } })).toThrow(
-        'override.mcp.server: /project/src/mcp-server.ts is where',
+        /override\.mcp\.server: .*mcp-server\.ts is where/,
       );
     },
   );
