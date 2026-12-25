@@ -800,12 +800,12 @@ const formatDefaultWithDates = (
   let dates = 0;
 
   const format = (value: unknown, node: unknown): string => {
-    let schema = resolveDefaultSchema(node, context);
+    const container = resolveDefaultSchema(node, context);
     // A union only says how to read the value when a single member fits it.
-    const members = (schema?.oneOf ?? schema?.anyOf)
+    const members = (container?.oneOf ?? container?.anyOf)
       ?.map((member) => resolveDefaultSchema(member, context))
       .filter((member) => canBeUnionMember(value, member, name, context));
-    if (members?.length === 1) schema = members[0];
+    const schema = members?.length === 1 ? members[0] : container;
 
     if (isString(value)) {
       if (schema && isDateSchema(schema, context)) {
@@ -820,9 +820,11 @@ const formatDefaultWithDates = (
       return `[${value.map((item, index) => format(item, prefixItems[index] ?? schema?.items)).join(', ')}]`;
     }
     if (isObject(value)) {
-      const properties = schema
-        ? getObjectLevel(schema, name, context).properties
-        : {};
+      // The properties beside a union apply along with those of the member.
+      const properties = {
+        ...(container && getObjectLevel(container, name, context).properties),
+        ...(schema && getObjectLevel(schema, name, context).properties),
+      };
       const entries = Object.entries(value).map(([key, entry]) => {
         // A plain `__proto__` key would set the prototype of the literal.
         const safeKey =

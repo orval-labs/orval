@@ -17771,6 +17771,26 @@ describe('date defaults inside objects and arrays', () => {
       },
       hoisted(`{ "kind": "a" as const, "on": ${date} }`),
     ],
+    [
+      {
+        type: 'object',
+        properties: { on: day },
+        oneOf: [
+          {
+            type: 'object',
+            required: ['kind'],
+            properties: { kind: { type: 'string', enum: ['a'] }, at: day },
+          },
+          {
+            type: 'object',
+            required: ['kind'],
+            properties: { kind: { type: 'string', enum: ['b'] } },
+          },
+        ],
+        default: { kind: 'a', on: '2020-01-01', at: '2020-01-01' },
+      },
+      hoisted(`{ "kind": "a" as const, "on": ${date}, "at": ${date} }`),
+    ],
   ])('writes the date as a Date: %j', (schema, value) => {
     expect(generate(schema).value).toBe(value);
     expect(generate(schema, {}).value).not.toContain('new Date');
