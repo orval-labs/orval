@@ -915,7 +915,7 @@ import type { Pet, ListPetsParams } from '../../petstore.openapi.yaml';
 spec 没有运行时的值，因此：
 
 - `override.enumGenerationType` 默认为 `'union'`，`'const'` 和 `'enum'` 会被拒绝。
-- `schemas`、`operationSchemas`、`factoryMethods` 以及 `zod`、`valibot`、`effect` 客户端会被拒绝。
+- `schemas`、`operationSchemas` 和 `factoryMethods` 会被拒绝。未设置 `client: true` 时，`zod`、`valibot` 和 `effect` 客户端也会被拒绝。
 - 输入必须是一个本地 spec 文件，而不是 URL、内联文档或备选列表。
 - 当 spec 位于 target 所在目录时，`clean` 会被拒绝，因为它会删除 spec。
 
@@ -944,7 +944,7 @@ spec 没有运行时的值，因此：
 import { listPets, type Pet } from '../petstore.openapi.yaml';
 ```
 
-- 支持的客户端为 `fetch`、`axios-functions`、`swr`、`react-query`、`vue-query`、`svelte-query`、`solid-query` 和 `pinia-colada`。
+- 支持的客户端为 `fetch`、`axios-functions`、`swr`、`react-query`、`vue-query`、`svelte-query`、`solid-query`、`pinia-colada`、`zod`、`valibot` 和 `effect`。
 - 生成的导入（例如 mutator 的导入）相对于 spec 所在的位置。配置中的路径（例如 `override.mutator.path`）仍按原来的方式解析。
 - 设置 `mock` 时，只会将 mock 作为文件生成在 `target` 旁边。使用 `contentMapper.mock` 时则不会生成。
 

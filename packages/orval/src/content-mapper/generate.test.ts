@@ -341,6 +341,48 @@ describe('generateContentMapperModule with contentMapper.client', () => {
     expect(sources.listPets).toBe('get /pets');
   });
 
+  describe.each(['zod', 'valibot', 'effect'] as const)(
+    'and the %s client',
+    (client) => {
+      it('serves and locates the schemas with the models', async () => {
+        const module = await generate({ client });
+
+        expect(module.text).toContain('export interface Pet {');
+        expect(getSources(module)).toMatchObject({
+          Pet: 'Pet',
+          name: 'Pet.name',
+          ListPetsParams: 'from get /pets',
+          ListPetsResponse: 'from get /pets',
+        });
+      });
+
+      it('serves and locates the reusable schemas', async () => {
+        const { text, declarations } = await generate({
+          client,
+          override: { [client]: { generateReusableSchemas: true } },
+        });
+
+        // The type and the schema share the name.
+        expect(text.match(/^export (?:interface|type) Pet\b/gm)).toHaveLength(
+          1,
+        );
+        expect(text.match(/^export const Pet\b/gm)).toHaveLength(1);
+        expect(
+          declarations.filter(
+            ({ start, length }) => text.slice(start, start + length) === 'Pet',
+          ),
+        ).toEqual([
+          expect.objectContaining({
+            source: { type: 'schema', componentName: 'Pet' },
+          }),
+          expect.objectContaining({
+            source: { type: 'schema', componentName: 'Pet' },
+          }),
+        ]);
+      });
+    },
+  );
+
   it('tells a function from a type of the same name', async () => {
     const module = await generate({
       override: { operations: { listPets: { operationName: () => 'Pet' } } },

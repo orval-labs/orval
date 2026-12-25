@@ -1195,7 +1195,7 @@ import type { Pet, ListPetsParams } from '../../petstore.openapi.yaml';
 The spec has no runtime values, so:
 
 - `override.enumGenerationType` defaults to `'union'`. `'const'` and `'enum'` are rejected.
-- `schemas`, `operationSchemas`, `factoryMethods` and the `zod`, `valibot` and `effect` clients are rejected.
+- `schemas`, `operationSchemas` and `factoryMethods` are rejected. The `zod`, `valibot` and `effect` clients are rejected without `client: true`.
 - The input must be one local spec file, not a URL, an inline document or a list of fallbacks.
 - `clean` is rejected when the spec is in the target's directory, as it would remove the spec.
 
@@ -1224,7 +1224,7 @@ With `client: true` along with `schemas: true`, you can import the client's func
 import { listPets, type Pet } from '../petstore.openapi.yaml';
 ```
 
-- The supported clients are `fetch`, `axios-functions`, `swr`, `react-query`, `vue-query`, `svelte-query`, `solid-query` and `pinia-colada`.
+- The supported clients are `fetch`, `axios-functions`, `swr`, `react-query`, `vue-query`, `svelte-query`, `solid-query`, `pinia-colada`, `zod`, `valibot` and `effect`.
 - The generated imports, such as a mutator's, are relative to the spec's location. Paths in the config, such as `override.mutator.path`, are resolved as usual.
 - With `mock`, only the mocks are generated as files, next to `target`. With `contentMapper.mock`, they aren't.
 

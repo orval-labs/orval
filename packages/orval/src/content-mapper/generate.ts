@@ -4,6 +4,7 @@ import {
   type Config,
   type FakerMockOptions,
   generateImports,
+  generateInlineModelsWithImports,
   generateModelsInline,
   generateSingleMode,
   type GeneratorMockOutputFull,
@@ -22,10 +23,15 @@ import {
   pascal,
   type Verbs,
   withMutatorSourceCache,
+  type WriteModeProps,
   type WriteSpecBuilder,
 } from '@orval/core';
 
 import { importSpecs } from '../import-specs';
+import {
+  createSchemasInlineGenerator,
+  isSchemaValidatorClient,
+} from '../inline-schemas';
 import {
   findConfigFile,
   getConfigProjects,
@@ -285,6 +291,7 @@ function getOperationSchemas({
 function getDeclarationSources({
   builder: { schemas, operationVerbOptions = [], operations },
   hasSchemaMocks,
+  hasSchemaConstants,
 }: GeneratedText): Map<string, DeclarationSource> {
   const sources = new Map<string, DeclarationSource>();
   const add = (key: string, source: DeclarationSource) => {
@@ -295,6 +302,7 @@ function getDeclarationSources({
     if (componentName !== undefined) {
       const source = { type: 'schema', componentName } as const;
       add(getDeclarationKey('type', name), source);
+      if (hasSchemaConstants) add(getDeclarationKey('value', name), source);
       if (hasSchemaMocks) {
         add(getDeclarationKey('value', getSchemaMockName(name)), source);
       }
@@ -440,6 +448,8 @@ interface GeneratedText {
   >;
   /** Whether the text holds the mocks of faker's `schemas: true`. */
   hasSchemaMocks?: boolean;
+  /** Whether the text holds a validation schema per component schema. */
+  hasSchemaConstants?: boolean;
 }
 
 /** The models and the types derived from the operations, without a client. */
@@ -586,6 +596,32 @@ function assertUniqueSchemaMocks(
 }
 
 /**
+ * The models and the validation schemas of the components. A client of
+ * validation schemas writes no models, but the types of the spec are imported
+ * whatever the client is. A type that the client declares itself, such as one
+ * inferred from its schema, replaces the model of the same name.
+ */
+function withModels(
+  models: GeneratorSchema[],
+  generateSchemas: WriteModeProps['generateSchemasInline'],
+): NonNullable<WriteModeProps['generateSchemasInline']> {
+  return (precedingContent = '', followingContent = '') => {
+    const schemas = generateSchemas?.(precedingContent, followingContent) ?? '';
+    const declared = new Set(
+      findDeclarations(`${schemas}\n${followingContent}`).map(({ key }) => key),
+    );
+    return (
+      generateInlineModelsWithImports(
+        models.filter(
+          ({ name }) => !declared.has(getDeclarationKey('type', name)),
+        ),
+        { precedingContent: `${precedingContent}\n${schemas}` },
+      ) + schemas
+    );
+  };
+}
+
+/**
  * The client with the models, as the `single` mode would write it. It is
  * generated as if written next to the spec, so its relative imports, such as
  * a mutator, resolve from the spec's directory. The models are inline, as
@@ -626,6 +662,11 @@ async function generateClientText(
     { specContent },
   );
   const schemaMocks = await generateSchemaMocks(builder, output, workspace);
+  const schemaConstants = await createSchemasInlineGenerator(
+    builder,
+    output,
+    workspace,
+  );
   const files = await generateSingleMode({
     builder: schemaMocks
       ? {
@@ -640,6 +681,9 @@ async function generateClientText(
     needSchema: true,
     schemaTagMap: builder.schemaTagMap,
     schemaOutputPlan: builder.schemaOutputPlan,
+    generateSchemasInline: isSchemaValidatorClient(output.client)
+      ? withModels(builder.schemas, schemaConstants)
+      : undefined,
   });
   const file = files.find((generated) => generated.path === target);
   if (!file) {
@@ -648,5 +692,10 @@ async function generateClientText(
 
   if (schemaMocks) assertUniqueSchemaMocks(file.content, builder);
 
-  return { text: file.content, builder, hasSchemaMocks: !!schemaMocks };
+  return {
+    text: file.content,
+    builder,
+    hasSchemaMocks: !!schemaMocks,
+    hasSchemaConstants: !!schemaConstants,
+  };
 }

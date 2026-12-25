@@ -5966,6 +5966,9 @@ describe('output.contentMapper', () => {
       'svelte-query',
       'solid-query',
       'pinia-colada',
+      'zod',
+      'valibot',
+      'effect',
     ] as const)('serves the %s client', async (client) => {
       const { output } = await normalizeClient({ client });
 

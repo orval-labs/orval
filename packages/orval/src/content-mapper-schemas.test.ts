@@ -516,18 +516,37 @@ const id: number = saved.id;`;
       );
     });
 
-    it.each([
-      'axios-functions',
-      'swr',
-      'react-query',
-      'vue-query',
-      'svelte-query',
-      'solid-query',
-    ] as const)('serves a %s client that type checks', async (client) => {
+    it.each<[string, OutputOptions]>([
+      ['axios-functions', { client: 'axios-functions' }],
+      ['swr', { client: 'swr' }],
+      ['react-query', { client: 'react-query' }],
+      ['vue-query', { client: 'vue-query' }],
+      ['svelte-query', { client: 'svelte-query' }],
+      ['solid-query', { client: 'solid-query' }],
+      ...(['zod', 'valibot', 'effect'] as const).flatMap(
+        (client): [string, OutputOptions][] => [
+          [client, { client }],
+          [
+            `${client} with reusable schemas`,
+            {
+              client,
+              override: { [client]: { generateReusableSchemas: true } },
+            },
+          ],
+        ],
+      ),
+      [
+        'zod with companion types',
+        { client: 'zod', override: { zod: { generateCompanionTypes: true } } },
+      ],
+    ])('serves a client that type checks: %s', async (_name, output) => {
       const options = await normalizeOptions(
         {
           input: `./${specFile}`,
-          output: { client, contentMapper: { schemas: true, client: true } },
+          output: {
+            ...output,
+            contentMapper: { schemas: true, client: true },
+          },
         },
         workspace,
       );
@@ -538,7 +557,12 @@ const id: number = saved.id;`;
 
       expect(
         typeCheck(
-          { 'specs/client.ts': undefined },
+          {
+            'specs/client.ts': undefined,
+            // The types are served whatever the client is.
+            'specs/consumer.ts':
+              "import type { ListPetsParams, Owner, Pet } from './client';\nexport type Types = [ListPetsParams, Owner, Pet];\n",
+          },
           {
             cwd: workspace,
             compilerOptions: {

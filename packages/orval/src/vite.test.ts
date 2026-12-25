@@ -1,4 +1,11 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -108,6 +115,41 @@ describe('orval/vite', () => {
       expect.objectContaining({ method: 'GET' }),
     );
     expect(response).toMatchObject({ status: 200, data: { name: 'Tom' } });
+  });
+
+  it('serves the schemas of the spec', async () => {
+    await mkdir(path.join(workspace, 'node_modules'));
+    await symlink(
+      path.resolve(import.meta.dirname, '../../../tests/node_modules/zod'),
+      path.join(workspace, 'node_modules/zod'),
+      'junction',
+    );
+    await writeFile(
+      path.join(workspace, 'orval.config.mjs'),
+      `export default ${JSON.stringify({
+        pets: {
+          input: './pets.openapi.yaml',
+          output: {
+            client: 'zod',
+            contentMapper: { schemas: true, client: true },
+            override: { zod: { generateReusableSchemas: true } },
+          },
+        },
+      })};\n`,
+    );
+    await writeFile(
+      path.join(workspace, 'main.ts'),
+      "export { ShowPetByIdResponse } from './pets.openapi.yaml';\n",
+    );
+
+    const { ShowPetByIdResponse } = (await load()) as {
+      ShowPetByIdResponse: {
+        safeParse: (value: unknown) => { success: boolean };
+      };
+    };
+
+    expect(ShowPetByIdResponse.safeParse({ name: 'Tom' }).success).toBe(true);
+    expect(ShowPetByIdResponse.safeParse({ name: 1 }).success).toBe(false);
   });
 
   it('serves the mocks of the spec', async () => {
