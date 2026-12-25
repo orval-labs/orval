@@ -7,6 +7,7 @@ import {
   getProps,
   getQueryParams,
   getResponse,
+  RESERVED_PARAM_NAMES,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
 import type {
@@ -103,19 +104,54 @@ export interface GenerateVerbOptionsParams {
   reservedMethodNamesByTag?: Map<string, Set<string>>;
 }
 
-const renameFormIdentifier = (form: string, from: string, to: string) =>
+/** Renames an identifier in generated code, leaving properties and strings. */
+export const renameFormIdentifier = (form: string, from: string, to: string) =>
   form.replace(
     new RegExp(`(?<![.\\w$'"\`])${escapeRegExp(from)}(?![\\w$])`, 'g'),
     to,
   );
 
+/**
+ * Renames the body parameter in its name and in the form code that reads it.
+ */
+export const renameBody = (
+  body: GetterBody,
+  implementation: string,
+): GetterBody => ({
+  ...body,
+  implementation,
+  formData:
+    body.formData &&
+    renameFormIdentifier(body.formData, body.implementation, implementation),
+  formUrlEncoded:
+    body.formUrlEncoded &&
+    renameFormIdentifier(
+      body.formUrlEncoded,
+      body.implementation,
+      implementation,
+    ),
+});
+
 // A body parameter named like the generated function shadows it inside hooks
-// that reference `typeof <operationName>`.
+// that reference `typeof <operationName>`. One named like an argument the
+// clients declare themselves is a duplicate identifier (#4855).
 const resolveBodyNameShadowing = (
   body: GetterBody,
   operationName: string,
   params: GetterParams,
 ): GetterBody => {
+  if (RESERVED_PARAM_NAMES.has(body.implementation)) {
+    const takenNames = new Set([
+      operationName,
+      ...params.map(({ name }) => name),
+    ]);
+    let implementation = `_${body.implementation}`;
+    while (takenNames.has(implementation)) {
+      implementation = `_${implementation}`;
+    }
+    return renameBody(body, implementation);
+  }
+
   if (!body.implementation || body.implementation !== operationName) {
     return body;
   }
@@ -133,20 +169,7 @@ const resolveBodyNameShadowing = (
     index += 1;
   }
 
-  return {
-    ...body,
-    implementation,
-    formData:
-      body.formData &&
-      renameFormIdentifier(body.formData, body.implementation, implementation),
-    formUrlEncoded:
-      body.formUrlEncoded &&
-      renameFormIdentifier(
-        body.formUrlEncoded,
-        body.implementation,
-        implementation,
-      ),
-  };
+  return renameBody(body, implementation);
 };
 
 async function buildVerbOption({

@@ -556,4 +556,17 @@ export default defineConfig({
       target: '../specifications/date-type.yaml',
     },
   },
+  // https://github.com/orval-labs/orval/issues/4855
+  'issue-4855-reserved-param-names': {
+    output: {
+      target: '../generated/axios/issue-4855-reserved-param-names/endpoints.ts',
+      schemas: '../generated/axios/issue-4855-reserved-param-names/model',
+      client: 'axios',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/issue-4855-reserved-param-names.yaml',
+    },
+  },
 });
