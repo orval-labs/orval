@@ -516,20 +516,65 @@ const id: number = saved.id;`;
       );
     });
 
-    it('writes only the mocks beside the target', async () => {
-      const files = await generateClient({
-        target: './api/endpoints.ts',
-        mock: true,
-      });
-
-      expect(files).toEqual(['api/endpoints.faker.ts', 'api/endpoints.msw.ts']);
-      const mock = await readFile(
-        path.join(workspace, 'api/endpoints.msw.ts'),
-        'utf8',
+    it.each([
+      'axios-functions',
+      'swr',
+      'react-query',
+      'vue-query',
+      'svelte-query',
+      'solid-query',
+    ] as const)('serves a %s client that type checks', async (client) => {
+      const options = await normalizeOptions(
+        {
+          input: `./${specFile}`,
+          output: { client, contentMapper: { schemas: true, client: true } },
+        },
+        workspace,
       );
-      expect(mock).toContain("from '../specs/petstore.openapi.yaml';");
-      expect(mock).not.toContain("from './endpoints'");
+      await writeFile(
+        path.join(workspace, 'specs/client.ts'),
+        await generateContentMapperOutput(workspace, options),
+      );
+
+      expect(
+        typeCheck(
+          { 'specs/client.ts': undefined },
+          {
+            cwd: workspace,
+            compilerOptions: {
+              strict: true,
+              skipLibCheck: true,
+              types: [],
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              target: 'ES2022',
+            },
+          },
+        ),
+      ).toEqual([]);
     });
+
+    it.each(['fetch', 'react-query'] as const)(
+      'writes only the mocks of %s beside the target',
+      async (client) => {
+        const files = await generateClient({
+          client,
+          target: './api/endpoints.ts',
+          mock: true,
+        });
+
+        expect(files).toEqual([
+          'api/endpoints.faker.ts',
+          'api/endpoints.msw.ts',
+        ]);
+        const mock = await readFile(
+          path.join(workspace, 'api/endpoints.msw.ts'),
+          'utf8',
+        );
+        expect(mock).toContain("from '../specs/petstore.openapi.yaml';");
+        expect(mock).not.toContain("from './endpoints'");
+      },
+    );
 
     it.each<[string, OutputOptions['mock']]>([
       ['mock', true],

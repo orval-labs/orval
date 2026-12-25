@@ -723,6 +723,18 @@ function normalizeContentMapperOption(
   };
 }
 
+// Clients that write one module of functions, which the spec can serve.
+const CONTENT_MAPPER_CLIENTS = new Set<string>([
+  OutputClient.FETCH,
+  OutputClient.AXIOS_FUNCTIONS,
+  OutputClient.SWR,
+  OutputClient.REACT_QUERY,
+  OutputClient.VUE_QUERY,
+  OutputClient.SVELTE_QUERY,
+  OutputClient.SOLID_QUERY,
+  OutputClient.PINIA_COLADA,
+]);
+
 /**
  * Rejects what `contentMapper.client` cannot serve. The client is generated
  * into the spec's module, so the settings that split it into files, such as
@@ -730,9 +742,9 @@ function normalizeContentMapperOption(
  * `contentMapper.mock` serves them too.
  */
 function validateContentMapperClient(output: NormalizedOutputOptions): void {
-  if (output.client !== OutputClient.FETCH) {
+  if (!isString(output.client) || !CONTENT_MAPPER_CLIENTS.has(output.client)) {
     throw new Error(
-      `\`output.contentMapper.client\` supports only the \`fetch\` client, not \`${isString(output.client) ? output.client : 'a custom client function'}\`.`,
+      `\`output.contentMapper.client\` does not support ${isString(output.client) ? `the \`${output.client}\` client` : 'a custom client function'}. Use one of ${[...CONTENT_MAPPER_CLIENTS].map((client) => `\`${client}\``).join(', ')}.`,
     );
   }
   if (output.contentMapper?.mock) {

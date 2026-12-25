@@ -317,6 +317,30 @@ describe('generateContentMapperModule with contentMapper.client', () => {
     });
   });
 
+  it.each<[string, OutputOptions, string]>([
+    ['axios-functions', { client: 'axios-functions' }, 'listPets'],
+    ['swr', { client: 'swr' }, 'useListPets'],
+    ['swr with axios', { client: 'swr', httpClient: 'axios' }, 'useListPets'],
+    ['react-query', { client: 'react-query' }, 'useListPets'],
+    [
+      'react-query with axios',
+      { client: 'react-query', httpClient: 'axios' },
+      'useListPets',
+    ],
+    ['vue-query', { client: 'vue-query' }, 'useListPets'],
+    ['svelte-query', { client: 'svelte-query' }, 'createListPets'],
+    ['solid-query', { client: 'solid-query' }, 'createListPets'],
+    ['pinia-colada', { client: 'pinia-colada' }, 'useListPets'],
+  ])('serves and locates the %s client', async (_name, output, hook) => {
+    const module = await generate(output);
+
+    expect(module.text).toContain('export interface Pet {');
+    expect(module.text).not.toContain('petstore.json');
+    const sources = getSources(module);
+    expect(sources[hook]).toMatch(/get \/pets$/);
+    expect(sources.listPets).toBe('get /pets');
+  });
+
   it('tells a function from a type of the same name', async () => {
     const module = await generate({
       override: { operations: { listPets: { operationName: () => 'Pet' } } },

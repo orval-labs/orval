@@ -175,8 +175,9 @@ export interface ContentMapperModule {
   declarations: ModuleDeclaration[];
 }
 
+// Some generators indent their declarations.
 const DECLARATION_PATTERN =
-  /^export (interface|type|const|(?:async )?function) ([A-Za-z_$][\w$]*)/gm;
+  /^[ \t]*export (interface|type|const|(?:async )?function) ([A-Za-z_$][\w$]*)/gm;
 
 interface FoundDeclaration {
   /** The name with its space, as a type and a value can share a name. */
