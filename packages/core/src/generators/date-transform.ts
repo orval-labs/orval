@@ -472,11 +472,12 @@ interface RecursionScope {
   /** Recursive schemas with dates the walk dropped where their cycle closed. */
   dropped: Set<string>;
   /**
-   * Set when a converter had no type, so that a union with an array or `null`
-   * variant is skipped and none gets a `switch` on its tag: what they reach
-   * could close a cycle and drop dates outside the union.
+   * How often a converter had no type, up to twice. What a union reaches could
+   * then close a cycle and drop dates outside it. From the first time on, a
+   * union with an array or `null` variant is skipped, and one that can be
+   * `null` gets no `switch` on its tag. The second time, no union gets one.
    */
-  hasUntyped: boolean;
+  untypedRounds: 0 | 1 | 2;
 }
 
 const COMPONENT_SCHEMA_REF_REGEX = /^#\/components\/schemas\/[^/]+$/;
@@ -1930,7 +1931,7 @@ const buildMappedUnionStatements = ({
  * would silently drop its array-ness at runtime.
  *
  * A `type: 'null'` variant is rejected too, but the walk leaves it out, since
- * its callers skip a `null` value (except under `RecursionScope.hasUntyped`).
+ * its callers skip a `null` value (except in `RecursionScope.untypedRounds`).
  */
 const isObjectVariant = (schema: OpenApiNonBooleanSchemaObject): boolean => {
   if (
@@ -2394,7 +2395,7 @@ const buildUndiscriminatedUnionStatements = ({
 }): BuildResult => {
   const variants = (schema.oneOf ?? schema.anyOf ?? []).filter(
     (variant: SchemaOrRef) =>
-      mode.recursion?.hasUntyped || !isNullTypeSchema(variant),
+      mode.recursion?.untypedRounds || !isNullTypeSchema(variant),
   );
   if (variants.length === 0) return emptyResult();
 
@@ -2664,8 +2665,16 @@ const buildUndiscriminatedUnionStatements = ({
         ),
       ),
   );
+  // A union that can be `null` loses its `switch` before the others do.
+  const untypedRounds = mode.recursion?.untypedRounds ?? 0;
+  const canSwitch =
+    untypedRounds === 0 ||
+    (untypedRounds === 1 &&
+      !variants.some(
+        (variant: SchemaOrRef) => normalizeSchema(variant, context).nullable,
+      ));
   const tag =
-    switchedKeys.length > 0 && !mode.recursion?.hasUntyped
+    switchedKeys.length > 0 && canSwitch
       ? findUnionTag(perVariant, context)
       : undefined;
   if (tag) {
@@ -2710,6 +2719,7 @@ const isArrayVariant = (
     const { schema } = normalizeSchema(variant, context);
     return (
       schema.items != null &&
+      !schema.readOnly &&
       [schema.type ?? []]
         .flat()
         .every((type) => type === 'array' || type === 'null') &&
@@ -2788,7 +2798,7 @@ const buildUnionStatements = ({
 
   const { accessor, context, mode } = params;
   const split =
-    params.shared || mode.recursion?.hasUntyped
+    params.shared || mode.recursion?.untypedRounds
       ? undefined
       : splitArrayVariant(schema, context);
   if (!split) return buildUndiscriminatedUnionStatements({ schema, ...params });
@@ -3352,7 +3362,7 @@ const buildWithRecursion = (
     assumedEmpty: new Set(),
     typedLate: new Set(),
     dropped: new Set(),
-    hasUntyped: false,
+    untypedRounds: 0,
   };
   for (;;) {
     recursion.built.clear();
@@ -3382,8 +3392,8 @@ const buildWithRecursion = (
     findCalls(result.statements.join('\n'));
     const untyped = called.filter((ref) => !recursion.types.has(ref));
     if (untyped.length > 0) {
-      if (!recursion.hasUntyped) {
-        recursion.hasUntyped = true;
+      if (recursion.untypedRounds < 2) {
+        recursion.untypedRounds++;
         recursion.nonEmpty.clear();
         continue;
       }

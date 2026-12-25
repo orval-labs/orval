@@ -3102,6 +3102,12 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
         build({ allOf: [{ anyOf }, { required: ['id'] }] }, context),
       ).toEqual([]);
       expect(build({ anyOf }, readonlyContext)).toEqual([]);
+      expect(
+        build(
+          { anyOf: [{ type: 'array', readOnly: true, items: at }, page] },
+          context,
+        ),
+      ).toEqual([]);
     });
   });
 
@@ -9623,6 +9629,58 @@ describe('recursive schemas', () => {
 
       expect(result?.implementation).toContain('data.box.packedAt = ');
       expect(result?.implementation).not.toContain('switch');
+      warn.mockRestore();
+    },
+  );
+
+  it.each<[string, OpenApiSchemaObject[]]>([
+    ['an array', [{ type: 'array', items: ref('Node') }, ref('Note')]],
+    ['a null', [ref('Node'), ref('Note'), { type: 'null' }]],
+    ['a nullable', [ref('NullableNode'), ref('Note')]],
+  ])(
+    'keeps the switch of a union beside one with %s variant it cannot convert',
+    (_, anyOf) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      const text: OpenApiSchemaObject = { type: 'string' };
+      const makeEntry = (
+        kind: string,
+        at: OpenApiSchemaObject,
+        type: OpenApiNonBooleanSchemaObject['type'] = 'object',
+      ): OpenApiSchemaObject => ({
+        type,
+        required: ['kind', 'at'],
+        properties: { kind: { const: kind }, at },
+      });
+      const nodes: OpenApiSchemaObject = { type: 'array', items: ref('Node') };
+      const result = generateResponseDateDeserializer({
+        operationName: 'getShelf',
+        response: makeResponse({
+          successTypes: [
+            {
+              originalSchema: {
+                type: 'object',
+                properties: {
+                  tagged: {
+                    oneOf: [makeEntry('due', instant), makeEntry('note', text)],
+                  },
+                  other: { anyOf },
+                },
+              },
+            },
+          ],
+        }),
+        context: makeContext({
+          Node: {
+            type: 'object',
+            required: ['at'],
+            properties: { at: instant, children: nodes },
+          },
+          NullableNode: makeEntry('node', nodes, ['object', 'null']),
+          Note: makeEntry('note', text),
+        }),
+      });
+
+      expect(result?.implementation).toContain('switch (data.tagged.kind)');
       warn.mockRestore();
     },
   );

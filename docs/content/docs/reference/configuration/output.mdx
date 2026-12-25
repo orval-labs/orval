@@ -5513,7 +5513,7 @@ structurally-walked union as well, since `'key' in value` is true for every
 object and would convert the field on payloads of a variant that never
 declared it. A union of one array and object variants is told apart with
 `Array.isArray`, so both sides are converted. That union is skipped when the
-array is a tuple or readonly (`useReadonlyArrays`), or when the union is
+array is a tuple or readonly (`readOnly` or `useReadonlyArrays`), or when the union is
 combined with `allOf`. In a body with a recursive schema the generated code
 cannot name a type for, that union is skipped as well, and so is one with a
 `null` variant. Any other union that mixes object variants with array or scalar
