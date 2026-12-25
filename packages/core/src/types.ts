@@ -1905,7 +1905,7 @@ export interface McpOptions {
   cacheHints?: McpSdkServerOptions['cacheHints'];
   /**
    * Serves a folder of Agent Skills through the MCP Skills extension
-   * (SEP-2640). Requires `@modelcontextprotocol/server` 2.4.0 or later.
+   * (SEP-2640). Requires `@modelcontextprotocol/server` 2.6.0 or later.
    */
   skills?: McpSkillsOptions;
 }
