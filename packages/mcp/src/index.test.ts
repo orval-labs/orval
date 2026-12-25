@@ -323,6 +323,53 @@ describe('McpServer cacheHints', () => {
   });
 });
 
+describe('McpServer options of the custom server', () => {
+  const generate = (info?: OpenApiInfoObject) => {
+    const customServerContext = createTestContextSpec({
+      spec: { ...spec, ...(info && { info }) },
+      output: {
+        target: '/project/src/handlers.ts',
+        override: {
+          mcp: {
+            server: {
+              path: '/project/custom-server.ts',
+              name: 'customServer',
+              default: false,
+            },
+          },
+        },
+      },
+    });
+    const [{ content }] = generateServer(
+      verbOptions,
+      customServerContext.output,
+      customServerContext,
+    );
+    return content;
+  };
+
+  it('applies them after the generated options', () => {
+    const content = generate({
+      title: 'Pets',
+      version: '2.0.0',
+      description: 'Pets API.',
+    });
+
+    expect(content).toContain(
+      'const createMcpServer = (options?: RequestInit, serverOptions?: ConstructorParameters<typeof McpServer>[1]):',
+    );
+    expect(content).toContain(
+      "    {\n      instructions: 'Pets API.',\n      ...serverOptions,\n    },\n  );",
+    );
+  });
+
+  it('passes only them without a spec description', () => {
+    expect(generate()).toContain(
+      "new McpServer(\n    {\n      name: 'testServer',\n      version: '1.0.0',\n    },\n    {\n      ...serverOptions,\n    },\n  );",
+    );
+  });
+});
+
 describe('header parameters', () => {
   const headerContext = createTestContextSpec({
     spec: {
@@ -730,7 +777,7 @@ void startMcpServer();
     );
 
     expect(content).toContain(
-      '  customServer((options?: RequestInit) => createMcpServer(skills, options));\n',
+      '  customServer((options?: RequestInit, serverOptions?: ConstructorParameters<typeof McpServer>[1]) => createMcpServer(skills, options, serverOptions));\n',
     );
     expect(content).not.toContain('serveStdio');
   });

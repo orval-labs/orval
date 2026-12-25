@@ -531,6 +531,9 @@ tools.${verbOption.operationName} = server.registerTool(
       ? `instructions: '${jsStringLiteralEscape(instructions)}'`
       : '',
     cacheHints ? `cacheHints: { ${cacheHints} }` : '',
+    // Last, so what the custom server passes, such as `extensions`, takes
+    // precedence over the options above.
+    mcpServerOptions ? '...serverOptions' : '',
   ].filter(Boolean);
   const serverName = `${camel(info.title)}Server`;
   const serverVersion = jsStringEscape(info.version);
@@ -550,13 +553,21 @@ tools.${verbOption.operationName} = server.registerTool(
     version: '${serverVersion}',
   })`;
 
+  // Not `McpServerOptions`: the SDK exports that name only from 2.3.0.
+  const serverOptionsParameter =
+    'serverOptions?: ConstructorParameters<typeof McpServer>[1]';
   const skillsOptions = output.override.mcp.skills;
-  // The catalog is loaded once and shared: `attach` only registers handlers
-  // that read from it, so every server built per connection serves the same
-  // skills.
-  const createMcpServerParameters = skillsOptions
-    ? 'skills: SkillCatalog, options?: RequestInit'
-    : 'options?: RequestInit';
+  const createMcpServerParameters = [
+    // The catalog is loaded once and shared: `attach` only registers handlers
+    // that read from it, so every server built per connection serves the same
+    // skills.
+    skillsOptions ? 'skills: SkillCatalog' : '',
+    'options?: RequestInit',
+    // `serveStdio` calls the factory without arguments.
+    mcpServerOptions ? serverOptionsParameter : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
   const attachSkillsImplementation = skillsOptions
     ? '\n  skills.attach(server);'
     : '';
@@ -600,7 +611,7 @@ ${importSkills}`;
   // cannot be shared across openings.
   const connectImplementation = skillsOptions
     ? mcpServerOptions
-      ? `${serverFunctionName}((options?: RequestInit) => createMcpServer(skills, options));`
+      ? `${serverFunctionName}((options?: RequestInit, ${serverOptionsParameter}) => createMcpServer(skills, options, serverOptions));`
       : `serveStdio(() => createMcpServer(skills).server);`
     : mcpServerOptions
       ? `${serverFunctionName}(createMcpServer);`

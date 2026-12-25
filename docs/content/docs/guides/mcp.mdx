@@ -313,6 +313,7 @@ import { customServer } from '../custom-server';
 
 const createMcpServer = (
   options?: RequestInit,
+  serverOptions?: ConstructorParameters<typeof McpServer>[1],
 ): { server: McpServer; tools: Record<string, RegisteredTool> } => {
   // ...tool registrations
 };
@@ -364,6 +365,32 @@ export const customServer = (
 <Callout type="info">
 Place the custom server file outside the generated output directory. If `clean: true` is set, orval deletes the output directory on each run and will remove any file inside it.
 </Callout>
+
+### McpServer options
+
+`createMcpServer` takes the options of `new McpServer` as its second argument.
+They are applied after the `instructions` and `cacheHints` that orval generates, so they take precedence.
+Use it for options orval has no setting for, such as `extensions` (`@modelcontextprotocol/server` 2.5.0 or later):
+
+```ts title="custom-server.ts"
+import type {
+  McpServer,
+  McpServerOptions,
+  RegisteredTool,
+} from '@modelcontextprotocol/server';
+
+export const customServer = (
+  createMcpServer: (
+    options?: RequestInit,
+    serverOptions?: McpServerOptions,
+  ) => { server: McpServer; tools: Record<string, RegisteredTool> },
+) => {
+  const { server } = createMcpServer(undefined, {
+    extensions: [myExtension],
+  });
+  // ...connect a transport
+};
+```
 
 ## Skills over MCP
 
