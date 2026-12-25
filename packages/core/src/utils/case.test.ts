@@ -53,8 +53,21 @@ describe('pascal case testing', () => {
     expect(pascal('filename_किताब')).toBe('Filenameकिताब');
   });
 
+  it('should keep mixed casing in non-Latin names', () => {
+    expect(pascal('ЗаказДоставка')).toBe('ЗаказДоставка');
+    expect(pascal('ЗАКАЗ_ДОСТАВКА')).toBe('ЗаказДоставка');
+    expect(pascal('заказ_доставка')).toBe('ЗаказДоставка');
+  });
+
   it('should keep combining marks', () => {
     expect(pascal('cafe\u0301')).toBe('Cafe\u0301');
+    expect(pascal('\u0301abc')).toBe('Abc');
+    expect(pascal('a\u20ddb')).toBe('AB');
+  });
+
+  it('should skip leading non-ASCII digits', () => {
+    expect(pascal('\u0661abc')).toBe('Abc');
+    expect(pascal('1abc')).toBe('1abc');
   });
 });
 
@@ -67,6 +80,7 @@ describe('camel case testing', () => {
   it('should keep non-Latin letters', () => {
     expect(camel('状态值')).toBe('状态值');
     expect(camel('Order_доставка')).toBe('orderДоставка');
+    expect(camel('ЗаказДоставка')).toBe('заказДоставка');
   });
 });
 
