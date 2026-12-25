@@ -17,7 +17,6 @@ import type {
 } from '../types';
 import {
   camel,
-  escapeRegExp,
   isBinaryContentType,
   isInlineSchema,
   isOctetStreamContentType,
@@ -35,12 +34,6 @@ interface GetBodyOptions {
   contentType?: OverrideOutputContentType;
 }
 
-export const renameFormIdentifier = (form: string, from: string, to: string) =>
-  form.replace(
-    new RegExp(`(?<![.\\w$'"\`])${escapeRegExp(from)}(?![\\w$])`, 'g'),
-    () => to,
-  );
-
 /**
  * Renames the body parameter in its name and in the form code that reads it.
  */
@@ -48,15 +41,16 @@ export const renameBody = (
   body: GetterBody,
   implementation: string,
 ): GetterBody => {
+  if (implementation === body.implementation) return body;
   const current = body.renderForm?.(body.implementation);
   const renamed = body.renderForm?.(implementation);
   const renameForm = (key: 'formData' | 'formUrlEncoded') => {
     const form = body[key];
-    // Code that a transformer changed can only be searched for the name.
     if (!form) return form;
-    return form === current?.[key]
-      ? renamed?.[key]
-      : renameFormIdentifier(form, body.implementation, implementation);
+    if (form === current?.[key]) return renamed?.[key];
+    // A transformer changed the code, so it can't be rendered again. Pass it
+    // the body by the name it reads, rather than search it for that name.
+    return `const ${key} = ((${body.implementation}: ${body.definition}) => {\n${form}\nreturn ${key};\n})(${implementation});\n`;
   };
   return {
     ...body,

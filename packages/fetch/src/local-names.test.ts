@@ -62,13 +62,17 @@ describe('renameFetchLocals', () => {
     expect(route).toBe('/data/${_data}');
   });
 
-  it('renames the body in its form code, but not the keys it sends', () => {
+  it('renames the body and renders its form code for the new name', () => {
+    const render = (name: string) => ({
+      formData: `formData.append('body', ${name}.body);`,
+    });
     const { body, props } = renameFetchLocals(
       {
         body: makeBody({
           definition: 'Body',
           implementation: 'body',
-          formData: 'formData.append(`body`, body.body);',
+          formData: render('body').formData,
+          renderForm: render,
         }),
         params: [],
         props: [
@@ -85,7 +89,7 @@ describe('renameFetchLocals', () => {
       '/body',
     );
 
-    expect(body.formData).toBe('formData.append(`body`, _body.body);');
+    expect(body.formData).toBe("formData.append('body', _body.body);");
     expect(props[0].implementation).toBe('_body?: Body');
   });
 

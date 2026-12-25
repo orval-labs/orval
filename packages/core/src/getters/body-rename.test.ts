@@ -70,13 +70,27 @@ describe('renameBody', () => {
     expect(renameBody(renameBody(body, '_options'), 'options')).toEqual(body);
   });
 
-  it('keeps form code that a transformer changed', () => {
-    const body = getOptionsBody('toDay');
-    const edited = { ...body, formData: `log(options);\n${body.formData}` };
+  it.each([
+    ['formData', 'multipart/form-data'],
+    ['formUrlEncoded', 'application/x-www-form-urlencoded'],
+  ] as const)(
+    'runs %s code that a transformer changed as it is',
+    (key, type) => {
+      const body = getOptionsBody(
+        '(v) => JSON.stringify({ options: v })',
+        type,
+      );
+      const edited = `log({ options });\n${body[key]}`;
 
-    expect(renameBody(edited, '_options').formData).toMatch(
-      /^log\(_options\);\nconst formData/,
-    );
-    expect(renameBody({ ...body, formData: '' }, '_options').formData).toBe('');
+      expect(renameBody({ ...body, [key]: edited }, '_options')[key]).toBe(
+        `const ${key} = ((options: Options) => {\n${edited}\nreturn ${key};\n})(_options);\n`,
+      );
+    },
+  );
+
+  it('keeps form code that a transformer removed empty', () => {
+    const body = { ...getOptionsBody('toDay'), formData: '' };
+
+    expect(renameBody(body, '_options').formData).toBe('');
   });
 });
