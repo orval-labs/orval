@@ -3109,6 +3109,27 @@ describe('buildDateTransformStatements — undiscriminated unions', () => {
         ),
       ).toEqual([]);
     });
+
+    it('emits nothing for readOnly objects, in the array or beside it', () => {
+      const entry: OpenApiSchemaObject = {
+        type: 'object',
+        readOnly: true,
+        properties: { dueAt: at },
+      };
+
+      for (const anyOf of [
+        [{ type: 'array', items: entry } as OpenApiSchemaObject, page],
+        [books, entry],
+      ]) {
+        expect(
+          buildDateTransformStatements({
+            schema: { anyOf },
+            accessor: 'data',
+            context,
+          }),
+        ).toEqual([]);
+      }
+    });
   });
 
   describe('with a tag', () => {

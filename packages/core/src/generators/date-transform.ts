@@ -2720,6 +2720,7 @@ const isArrayVariant = (
     return (
       schema.items != null &&
       !schema.readOnly &&
+      !normalizeSchema(schema.items, context).schema.readOnly &&
       [schema.type ?? []]
         .flat()
         .every((type) => type === 'array' || type === 'null') &&
@@ -2740,7 +2741,8 @@ const isArrayVariant = (
 /**
  * Splits a union into its one array variant and its object variants, which
  * `Array.isArray` tells apart. Returns undefined when any other variant is not
- * surely an object, and with readonly arrays, which that check does not narrow.
+ * surely an object, with readonly arrays, which that check does not narrow, and
+ * with `readOnly` objects, whose properties cannot be assigned.
  */
 const splitArrayVariant = (
   schema: OpenApiNonBooleanSchemaObject,
@@ -2761,7 +2763,11 @@ const splitArrayVariant = (
   );
   return objects.every((variant) => {
     const object = classifyUnionVariant(variant, context, new Set());
-    return object.kind === 'walkable' && object.objectShaped;
+    return (
+      object.kind === 'walkable' &&
+      object.objectShaped &&
+      !object.schema.readOnly
+    );
   })
     ? { array, objects }
     : undefined;
