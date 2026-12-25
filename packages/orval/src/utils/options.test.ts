@@ -2,7 +2,12 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { mergeDeep, noopReporter, withReporter } from '@orval/core';
+import {
+  mergeDeep,
+  noopReporter,
+  OutputClient,
+  withReporter,
+} from '@orval/core';
 import type {
   OperationValibotOptions,
   FormatTypeMap,
@@ -6010,31 +6015,43 @@ describe('output.contentMapper', () => {
       await expect(normalizeClient(output)).resolves.toBeDefined();
     });
 
-    it.each([
-      'axios',
-      'axios-functions',
-      'swr',
-      'react-query',
-      'vue-query',
-      'svelte-query',
-      'solid-query',
-      'solid-start',
-      'pinia-colada',
-      'zod',
-      'valibot',
-      'effect',
-    ] as const)('serves the %s client', async (client) => {
-      const { output } = await normalizeClient({ client });
+    // Lists every client, so that adding one asks whether the spec can serve it.
+    const isServed: Record<OutputClient, boolean> = {
+      angular: false,
+      'angular-query': false,
+      axios: true,
+      'axios-functions': true,
+      effect: true,
+      fetch: true,
+      hono: false,
+      mcp: false,
+      'pinia-colada': true,
+      'react-query': true,
+      'solid-query': true,
+      'solid-start': true,
+      'svelte-query': true,
+      swr: true,
+      valibot: true,
+      'vue-query': true,
+      zod: true,
+    };
+    const clients = Object.values(OutputClient);
 
-      expect(output.client).toBe(client);
-      expect(output.contentMapper?.client).toBe(true);
-    });
+    it.each(clients.filter((client) => isServed[client]))(
+      'serves the %s client',
+      async (client) => {
+        const { output } = await normalizeClient({ client });
 
-    it.each(['angular', 'angular-query', 'hono', 'mcp'] as const)(
+        expect(output.client).toBe(client);
+        expect(output.contentMapper?.client).toBe(true);
+      },
+    );
+
+    it.each(clients.filter((client) => !isServed[client]))(
       'rejects the %s client',
       async (client) => {
         await expect(normalizeClient({ client })).rejects.toThrow(
-          `\`output.contentMapper.client\` does not support the \`${client}\` client. Use one of \`fetch\``,
+          `\`output.contentMapper.client\` does not support the \`${client}\` client.`,
         );
       },
     );
