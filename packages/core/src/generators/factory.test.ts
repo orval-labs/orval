@@ -5667,6 +5667,21 @@ describe('generateFactory combiners that are not lists', () => {
     },
   );
 
+  it('builds a $ref component that the import marked', () => {
+    expect(model(ref)).toBeUndefined();
+    expect(model({ ...ref, 'x-orval-factory': true })).toContain(
+      'return createA();',
+    );
+  });
+
+  it.each([false, 'true', 1])(
+    'does not take %j for the marker of the import',
+    (value) => {
+      expect(model({ ...ref, 'x-orval-factory': value })).toBeUndefined();
+      expect(model({ ...text, 'x-orval-factory': value })).toBeUndefined();
+    },
+  );
+
   it.each(['oneOf', 'anyOf'])(
     'does not let a broken %s hide the other',
     (key) => {

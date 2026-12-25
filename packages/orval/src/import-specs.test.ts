@@ -6149,6 +6149,25 @@ describe('empty combiners', () => {
     });
 
     it.each(['allOf', 'oneOf', 'anyOf'])(
+      'asks for a factory of a component that is a $ref beside an empty %s',
+      async (key) => {
+        const empty = { ...fooRef, [key]: [] };
+        const holding = (p: unknown) => ({ type: 'object', properties: { p } });
+
+        expect(
+          await importSchemas(
+            { openapi },
+            { Foo: foo, Alias: empty, Holder: holding(empty) },
+          ),
+        ).toStrictEqual({
+          Foo: foo,
+          Alias: { ...fooRef, 'x-orval-factory': true },
+          Holder: holding(fooRef),
+        });
+      },
+    );
+
+    it.each(['allOf', 'oneOf', 'anyOf'])(
       'keeps the type of a nullable schema with an empty %s',
       async (key) => {
         const schemas = await importSchemas(

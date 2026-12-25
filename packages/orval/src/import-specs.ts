@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import nodePath from 'node:path';
 
 import {
+  FACTORY_MARKER,
   dynamicImport,
   isNullOnlyEnum,
   isObject,
@@ -155,6 +156,8 @@ async function resolveSpec(
     ? collectSwagger2FormDataItems(transformedData)
     : undefined;
 
+  const refComponents = findEmptiedRefComponents(transformedData);
+
   // Before the nullable rewrites, which would otherwise attach the null to an
   // empty union. A `$ref` into an `allOf` by index keeps every member in place.
   normalizeNode(
@@ -224,6 +227,8 @@ async function resolveSpec(
   // `importOpenApi` is fully 3.1-shaped (#4115). Runs last so the schemas
   // restored above are normalized too.
   specification = normalizeToOpenApi31(specification) as typeof specification;
+
+  markFactoryComponents(specification, refComponents);
 
   return specification as OpenApiDocument;
 }
@@ -1059,6 +1064,38 @@ function omitEmptyCombiners(
     }
   }
   return result;
+}
+
+/** The components that are a `$ref` beside empty combiners. */
+function findEmptiedRefComponents(spec: unknown): string[] {
+  if (!isObject(spec)) return [];
+  const components = isObject(spec.components) ? spec.components : {};
+  // Swagger 2.0 keeps them in `definitions`.
+  return [components.schemas, spec.definitions].flatMap((schemas) =>
+    Object.entries(isObject(schemas) ? schemas : {}).flatMap(
+      ([name, schema]) => {
+        if (!isObject(schema) || !('$ref' in schema)) return [];
+        const { allOf, oneOf, anyOf } = schema;
+        const combiners = Object.fromEntries(
+          Object.entries({ allOf, oneOf, anyOf }).filter(([, value]) => value),
+        );
+        return isEmptyComposition(combiners) ? [name] : [];
+      },
+    ),
+  );
+}
+
+/** Marks them for the factories, in a way the validators ignore. */
+function markFactoryComponents(spec: unknown, names: string[]): void {
+  if (!isObject(spec) || !isObject(spec.components)) return;
+  const { schemas } = spec.components;
+  if (!isObject(schemas)) return;
+  for (const name of names) {
+    const schema = schemas[name];
+    if (isObject(schema) && '$ref' in schema) {
+      schemas[name] = { ...schema, [FACTORY_MARKER]: true };
+    }
+  }
 }
 
 /** {@link omitEmptyCombiners}, also dropping the `allOf` members it empties. */

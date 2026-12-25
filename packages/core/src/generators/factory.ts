@@ -388,9 +388,16 @@ export function generateFactory(
   };
 }
 
+/**
+ * Set to `true` by the import on a `$ref` component whose empty combiners it
+ * removed. Such a component gets a factory, which a bare `$ref` does not.
+ */
+export const FACTORY_MARKER = 'x-orval-factory';
+
 function canGenerateSchema(schema: OpenApiSchemaObject): boolean {
   if (isBooleanJsonSchema(schema)) return false;
   return (
+    (schema as Record<string, unknown>)[FACTORY_MARKER] === true ||
     schema.type === 'object' ||
     schema.type === 'array' ||
     !!schema.properties ||

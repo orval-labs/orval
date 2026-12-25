@@ -26,6 +26,7 @@ import {
   getKey,
   getNumberWord,
   getPropertyNamingConvention,
+  FACTORY_MARKER,
   getReferencedFormatTypeImports,
   getRefInfo,
   getRenamedPropertyKeys,
@@ -1360,7 +1361,15 @@ export const generateZodValidationSchemaDefinition = (
     typeof schema.$ref === 'string' &&
     isComponentSchemaRef(schema.$ref)
   ) {
-    const siblings = Object.keys(schema).filter((k) => k !== '$ref');
+    // The factory marker says nothing about what the schema accepts.
+    const siblings = Object.keys(schema).filter(
+      (k) =>
+        k !== '$ref' &&
+        !(
+          k === FACTORY_MARKER &&
+          (schema as Record<string, unknown>)[k] === true
+        ),
+    );
     const allSiblingsChainable = siblings.every((k) => isChainable(k));
 
     // A sibling `allOf` member may require a key that the referenced schema
