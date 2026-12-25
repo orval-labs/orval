@@ -2549,18 +2549,34 @@ function unwrapArraySchema(
 function buildMergedArraySchema(
   allOf: SchemaArray,
   context: ContextSpec,
+  ownMinItems = 0,
 ): OpenApiSchemaObject | undefined {
   const arrays = allOf
     .map((member) => unwrapArraySchema(member, context))
     .filter((array) => array !== undefined);
-  if (arrays.length < 2) return undefined;
+  // The set grows while it is read, so it holds each nested member once.
+  const nodes = new Set(allOf.map((member) => resolveMember(member, context)));
+  for (const node of nodes) {
+    if (isBooleanJsonSchema(node)) continue;
+    for (const inner of getSchemas(node.allOf) ?? []) {
+      nodes.add(resolveMember(inner, context));
+    }
+  }
+  const asked = Math.max(
+    ownMinItems,
+    ...[...nodes].map((node) => getExtendedProps(node).minItems ?? 0),
+  );
+  // A single array needs no merge unless the others ask for more of it.
+  if (arrays.length < 2 && !(arrays[0] && asked > arrays[0].minItems)) {
+    return undefined;
+  }
   if (arrays.some(({ schema }) => getExtendedProps(schema).prefixItems)) {
     return undefined;
   }
   const items = arrays.flatMap<OpenApiSchemaObject | OpenApiReferenceObject>(
     ({ schema }) => getItems(schema) ?? [],
   );
-  const minItems = Math.max(0, ...arrays.map((array) => array.minItems));
+  const minItems = Math.max(asked, ...arrays.map((array) => array.minItems));
   const fallback = allowedDefault(allOf, context);
   const distinct = items.some((item) => !isSameSchema(item, items[0]));
   // A wrapper that narrows nothing keeps calling the factory it wraps.
@@ -2828,7 +2844,11 @@ function buildAllOfPayload(
       state.needsCast = true;
       return buildPayload(tuple, context, parents, imports, state);
     }
-    const mergedArray = buildMergedArraySchema(allOf, context);
+    const mergedArray = buildMergedArraySchema(
+      allOf,
+      context,
+      getExtendedProps(owner).minItems,
+    );
     if (mergedArray) {
       return buildPayload(mergedArray, context, parents, imports, state);
     }

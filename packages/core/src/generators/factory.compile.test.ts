@@ -2456,6 +2456,33 @@ it('writes no minItems of the document into the code', () => {
   expect(globals).not.toHaveProperty('PWNED');
 });
 
+it('fills the only array of an allOf to what the others ask for', () => {
+  const three = { minItems: 3 };
+  const { source } = generate(
+    {
+      Tags: list(text),
+      Sibling: allOf(list(text), three),
+      Ref: allOf(ref('Tags'), three),
+      Parent: { ...allOf(list(text)), ...three },
+      Wrapped: allOf(described(ref('Tags')), allOf(three)),
+      Property: object({ p: allOf(list(text), three) }),
+    },
+    variants[0],
+  );
+  const filled = ['', '', ''];
+
+  expect(source).not.toContain('as unknown');
+  expect(compile({ 'sibling.ts': source })).toEqual(new Map());
+  expect(run(source)).toEqual({
+    createTags: [],
+    createSibling: filled,
+    createRef: filled,
+    createParent: filled,
+    createWrapped: filled,
+    createProperty: { p: filled },
+  });
+});
+
 it('fails for a mapped format without decode', () => {
   const schemas = { Holder: object({ id: uuid }) };
   expect(() =>
