@@ -105,6 +105,19 @@ describe('renderEffectType', () => {
     }
   });
 
+  it('types no null for an allOf with a member that checks a string const', () => {
+    const nullable = def(['object', {}], ['nullable', undefined]);
+    const constant = def(
+      ['allOf', [def(['unknown', undefined])]],
+      ['check', { keys: false, code: () => 'true', assertion: 'const' }],
+    );
+    const union = def([
+      'anyOf',
+      [constant, def(['object', { b: def(['string', undefined]) }])],
+    ]);
+    expect(render(def(['allOf', [nullable, union]]))).not.toContain('null');
+  });
+
   describe('an allOf that merges open and nullable members on Effect 4', () => {
     const field = (type = 'string') => def([type, undefined]);
     const object = (fields: Record<string, Definition>) =>

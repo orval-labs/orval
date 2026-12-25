@@ -179,25 +179,28 @@ export const isAssertionOnly = (definition: Definition): boolean =>
 
 /**
  * Whether a definition accepts `null`: one that constrains nothing does, a
- * union when one of its members does, an intersection when all of them do.
+ * union when one of its members does, an intersection when all of them do. One
+ * that checks a string const itself never does.
  */
 export const admitsNull = (definition: Definition): boolean =>
-  // A check passes `null`, unless it is the one of a string const.
-  isUnconstrained({
-    ...definition,
-    functions: definition.functions.filter(
-      ([fn, arg]) =>
-        fn !== 'check' || (arg as { assertion?: string }).assertion === 'const',
-    ),
-  }) ||
-  definition.functions.some(
+  !definition.functions.some(
     ([fn, arg]) =>
-      fn === 'null' ||
-      fn === 'nullable' ||
-      fn === 'nullish' ||
-      ((fn === 'oneOf' || fn === 'anyOf') && membersOf(arg).some(admitsNull)) ||
-      (fn === 'allOf' && membersOf(arg).every(admitsNull)),
-  );
+      fn === 'check' && (arg as { assertion?: string }).assertion === 'const',
+  ) &&
+  // Any other check passes `null`.
+  (isUnconstrained({
+    ...definition,
+    functions: definition.functions.filter(([fn]) => fn !== 'check'),
+  }) ||
+    definition.functions.some(
+      ([fn, arg]) =>
+        fn === 'null' ||
+        fn === 'nullable' ||
+        fn === 'nullish' ||
+        ((fn === 'oneOf' || fn === 'anyOf') &&
+          membersOf(arg).some(admitsNull)) ||
+        (fn === 'allOf' && membersOf(arg).every(admitsNull)),
+    ));
 
 // The definitions a constructor holds: one, a list of members or fields.
 const childrenOf = (arg: unknown): Definition[] =>

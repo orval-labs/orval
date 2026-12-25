@@ -3064,6 +3064,24 @@ describe('a union beside an allOf that only requires or asserts', () => {
     expect(() => decoderOf(false, schema)).not.toThrow();
   });
 
+  // Effect 3 does not load this schema.
+  it('admits no null through a composed string const in Effect 4', () => {
+    const decode = decoderOf(true, {
+      allOf: [
+        { type: ['object', 'null'], ...named },
+        {
+          anyOf: [
+            { allOf: [{}], const: 'abc' },
+            { type: 'object', properties: { b: string } },
+          ],
+        },
+      ],
+    });
+
+    expect(decode({ a: 'x', b: 'y' })).toEqual({ a: 'x', b: 'y' });
+    expect(() => decode(null)).toThrow();
+  });
+
   describe.each([3, 4] as const)('in Effect %s', (version) => {
     it.each<[object, unknown[], unknown]>([
       [
