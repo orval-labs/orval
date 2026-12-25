@@ -5635,3 +5635,44 @@ describe('generateFactory casts for unrecognised compositions', () => {
     ).toBeDefined();
   });
 });
+
+describe('generateFactory combiners that are not lists', () => {
+  const text = { type: 'string' };
+  const A = { type: 'object', properties: { a: text }, required: ['a'] };
+  const ref = { $ref: '#/components/schemas/A' };
+
+  const model = (Shape: Record<string, unknown>) =>
+    generateFactory(
+      Shape as OpenApiSchemaObject,
+      'Shape',
+      createTestContextSpec({
+        target: 'test',
+        workspace: 'test',
+        spec: { components: { schemas: { A, Shape } } } as never,
+        output: {
+          client: OutputClient.FETCH,
+          httpClient: OutputHttpClient.FETCH,
+          factoryMethods: baseFactoryMethods,
+        },
+      }),
+    )?.model;
+
+  it.each([{}, 5, true, 0, false, '', null])(
+    'generates with a %j combiner',
+    (bad) => {
+      expect(model({ ...A, oneOf: bad })).toContain('createShape');
+      expect(model({ allOf: [ref, { ...text, anyOf: bad }] })).toContain(
+        'createShape',
+      );
+    },
+  );
+
+  it.each(['oneOf', 'anyOf'])(
+    'does not let a broken %s hide the other',
+    (key) => {
+      const other = key === 'oneOf' ? 'anyOf' : 'oneOf';
+
+      expect(model({ [key]: {}, [other]: [ref] })).toContain('createA()');
+    },
+  );
+});

@@ -70,8 +70,16 @@ export function getResolvedRef(
   return resolved;
 }
 
+// A combiner that is not a list holds no schemas.
 export function getSchemas(schemas: unknown): SchemaArray | undefined {
-  return schemas as SchemaArray | undefined;
+  return Array.isArray(schemas) ? (schemas as SchemaArray) : undefined;
+}
+
+export function getOptions(schema: {
+  oneOf?: unknown;
+  anyOf?: unknown;
+}): SchemaArray | undefined {
+  return getSchemas(schema.oneOf) ?? getSchemas(schema.anyOf);
 }
 
 export function getExtendedProps(schema: OpenApiSchemaObject): {
@@ -269,7 +277,7 @@ function kindSet(
   }
   if (target.oneOf || target.anyOf) {
     const union = new Set<string>();
-    for (const option of getSchemas(target.oneOf ?? target.anyOf) ?? []) {
+    for (const option of getOptions(target) ?? []) {
       const optionKinds = kindSet(option, context, visited);
       if (!optionKinds) return undefined;
       for (const kind of optionKinds) union.add(kind);
@@ -474,7 +482,7 @@ function literalValues(
     const memberValues = literalValues(member, context, visited);
     if (memberValues) intersect(memberValues);
   }
-  const options = getSchemas(target.oneOf ?? target.anyOf);
+  const options = getOptions(target);
   if (options && options.length > 0) {
     const union = new Set<string>();
     let complete = true;
@@ -510,7 +518,7 @@ export function combinerCarriesPrimitive(
   if (schema.allOf) {
     return membersCarryPrimitive(getSchemas(schema.allOf) ?? [], context);
   }
-  return (getSchemas(schema.oneOf ?? schema.anyOf) ?? []).every(
+  return (getOptions(schema) ?? []).every(
     (option) => kindSet(option, context, new Set<string>()) !== undefined,
   );
 }
@@ -665,7 +673,7 @@ export function isUnknownModel(
       )
     );
   }
-  const options = getSchemas(target.oneOf ?? target.anyOf);
+  const options = getOptions(target);
   if (options) return options.some((option) => unknown(option));
   return (
     target.type === undefined &&

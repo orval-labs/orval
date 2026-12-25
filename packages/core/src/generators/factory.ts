@@ -35,6 +35,7 @@ import {
   detectUnsatisfiable,
   getExtendedProps,
   getResolvedRef,
+  getOptions,
   getSchemas,
   hasCombiner,
   isBigIntModel,
@@ -569,7 +570,7 @@ function buildWrappedDefault(
   if (value === undefined || Object.keys(getProperties(schema)).length > 0) {
     return undefined;
   }
-  const union = getSchemas(schema.oneOf ?? schema.anyOf);
+  const union = getOptions(schema);
   const members =
     getSchemas(schema.allOf) ?? (union?.length === 1 ? union : undefined);
   if (
@@ -659,9 +660,8 @@ function buildPayloadNode(
 
   if (hasProperties && hasCombiner(schema) && !objectLikeCombiner) {
     const required = new Set<string>();
-    const sources = schema.allOf
-      ? (getSchemas(schema.allOf) ?? [])
-      : (getSchemas(schema.oneOf ?? schema.anyOf) ?? []).slice(0, 1);
+    const sources =
+      getSchemas(schema.allOf) ?? (getOptions(schema) ?? []).slice(0, 1);
     for (const source of sources) {
       collectOptionShape(
         source,
@@ -803,7 +803,7 @@ function buildBlobPayload(context: ContextSpec): string {
 
 // A component merging inline enums becomes a TS `enum`, which drops `null`.
 function losesNullInEnum(schema: SchemaNode, context: ContextSpec): boolean {
-  const options = getSchemas(schema.oneOf ?? schema.anyOf) ?? [];
+  const options = getOptions(schema) ?? [];
   return (
     context.output.override.enumGenerationType === 'enum' &&
     options.length > 1 &&
@@ -1008,7 +1008,7 @@ function isPlainModel(
       keys.set(name, [...(keys.get(name) ?? []), property]);
     }
     for (const name of node.required ?? []) required.add(name);
-    const options = getSchemas(node.oneOf ?? node.anyOf);
+    const options = getOptions(node);
     if (
       (options && (node.allOf || (node.oneOf && node.anyOf))) ||
       (isNullable(node) && node !== target) ||
@@ -1106,7 +1106,7 @@ function isKnownGoodShape(
 ): boolean {
   if (isTsEnum(schema, context)) return false;
   if (!hasCombiner(schema)) return isKnownGoodLeaf(schema, context);
-  const options = getSchemas(schema.oneOf ?? schema.anyOf);
+  const options = getOptions(schema);
   const members = (getSchemas(schema.allOf) ?? []).filter(
     (member) =>
       !isInlineSchema(member) ||
@@ -1217,7 +1217,7 @@ function buildBasicPayload(
   const build = (member: SchemaArray[number]): Payload =>
     buildPayload(member, context, parents, imports, state);
   const payloads: Payload[] = [];
-  const [first] = getSchemas(schema.oneOf ?? schema.anyOf) ?? [];
+  const [first] = getOptions(schema) ?? [];
   if (schema.allOf) {
     const operands = (getSchemas(schema.allOf) ?? []).map(build);
     payloads.push(spreadBasic(operands.filter(isObjectPayload)));
@@ -1277,7 +1277,7 @@ function mayOnlyBeNull(
   if (isBooleanJsonSchema(schema)) return false;
   return (
     isNullable(schema) ||
-    !!getSchemas(schema.oneOf ?? schema.anyOf)?.some((option) =>
+    !!getOptions(schema)?.some((option) =>
       isNullable(resolveMember(option, context)),
     )
   );
@@ -1551,7 +1551,7 @@ function buildCombinerPayload(
       schema,
     );
   }
-  const options = getSchemas(schema.oneOf ?? schema.anyOf) ?? [];
+  const options = getOptions(schema) ?? [];
   if (Object.keys(getProperties(schema)).length > 0) {
     const chosen = chooseOptionForOwner(options, schema, context);
     if (chosen) {
@@ -1668,7 +1668,7 @@ function pickUnionOption(
   target: SchemaNode,
   context: ContextSpec,
 ): SchemaArray[number] | undefined {
-  const options = getSchemas(target.oneOf ?? target.anyOf) ?? [];
+  const options = getOptions(target) ?? [];
   if (Object.keys(getProperties(target)).length > 0) {
     return chooseOptionForOwner(options, target, context);
   }
@@ -1691,7 +1691,7 @@ function isCombinerObjectLike(
       isObjectLike(member, context, visited),
     );
   }
-  const options = getSchemas(schema.oneOf ?? schema.anyOf) ?? [];
+  const options = getOptions(schema) ?? [];
   return (
     options.length === 0 ||
     options.some((option) => isObjectLike(option, context, visited))
@@ -2150,7 +2150,7 @@ function isBuildable(
       .map(([, property]) => property),
     ...(prefixItems ?? (minItems && items ? [items] : [])),
   ];
-  const options = getSchemas(target.oneOf ?? target.anyOf);
+  const options = getOptions(target);
   if (
     options &&
     options.length > 0 &&
@@ -2251,7 +2251,7 @@ function buildCycleStopSchema(
       ? { type: 'array', items, minItems }
       : { type: 'array' };
   }
-  const option = getSchemas(resolved.oneOf ?? resolved.anyOf)?.find(
+  const option = getOptions(resolved)?.find(
     (candidate) => !isCircular(candidate),
   );
   if (option) return option;
@@ -2523,9 +2523,9 @@ function unwrapArraySchema(
     if (inferSchemaType(resolved) === 'array') {
       return { schema: resolved, minItems, wrapped: visited.size > 1 };
     }
-    const members = getSchemas(resolved.allOf ?? resolved.oneOf)?.filter(
-      (inner) => !addsOnlyType(inner, context),
-    );
+    const members = (
+      getSchemas(resolved.allOf) ?? getSchemas(resolved.oneOf)
+    )?.filter((inner) => !addsOnlyType(inner, context));
     if (members?.length !== 1 || Object.keys(getProperties(resolved)).length) {
       break;
     }
@@ -2590,7 +2590,7 @@ function unionOptions(
     return undefined;
   }
   visited.add(schema);
-  const union = getSchemas(schema.oneOf ?? schema.anyOf);
+  const union = getOptions(schema);
   if (union) {
     if (schema.type !== undefined) return undefined;
     const options = union.flatMap((option) =>
@@ -2617,7 +2617,7 @@ function requiredOnPath(
   if (schema === resolveMember(option, context)) return [];
   if (isBooleanJsonSchema(schema) || visited.has(schema)) return undefined;
   visited.add(schema);
-  for (const next of getSchemas(schema.oneOf ?? schema.anyOf) ?? []) {
+  for (const next of getOptions(schema) ?? []) {
     const nested = requiredOnPath(next, option, context, visited);
     if (nested) return [...(schema.required ?? []), ...nested];
   }
@@ -3098,9 +3098,9 @@ function findMappedValue(
   const config = getModelFormatType(schema, context);
   if (config) return { format: schema.format, config };
   const children: [unknown, unknown, Set<string>?][] = [
-    ...(schema.allOf ?? []),
-    ...(schema.oneOf ?? []),
-    ...(schema.anyOf ?? []),
+    ...(getSchemas(schema.allOf) ?? []),
+    ...(getSchemas(schema.oneOf) ?? []),
+    ...(getSchemas(schema.anyOf) ?? []),
   ].map((branch) => [branch, value, seenRefs]);
   if (Array.isArray(value)) {
     const { prefixItems } = getExtendedProps(schema);
