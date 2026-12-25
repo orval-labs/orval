@@ -60,7 +60,10 @@ export function pascal(s = '') {
     s = s.toLowerCase();
   }
 
-  const pascalString = (s.match(/[a-zA-Z0-9\u00C0-\u017F]+/g) ?? [])
+  // Keep letters, combining marks and decimal digits from every script, so
+  // non-Latin names (for example `状态` or `доставка`) stay distinct instead
+  // of collapsing into the same generated name.
+  const pascalString = (s.match(/[\p{L}\p{M}\p{Nd}]+/gu) ?? [])
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join('');
 

@@ -44,12 +44,29 @@ describe('pascal case testing', () => {
     expect(pascal('ærlig-ønske-åben')).toBe('ÆrligØnskeÅben');
     expect(pascal('ÆRLIG_ØNSKE_ÅBEN')).toBe('ÆrligØnskeÅben');
   });
+
+  it('should keep letters from non-Latin scripts', () => {
+    expect(pascal('状态')).toBe('状态');
+    expect(pascal('Order_状态')).toBe('Order状态');
+    expect(pascal('Order_тип')).toBe('OrderТип');
+    expect(pascal('order_Δέλτα')).toBe('OrderΔέλτα');
+    expect(pascal('filename_किताब')).toBe('Filenameकिताब');
+  });
+
+  it('should keep combining marks', () => {
+    expect(pascal('cafe\u0301')).toBe('Cafe\u0301');
+  });
 });
 
 describe('camel case testing', () => {
   it('should handle empty values', () => {
     expect(camel('')).toBe('');
     expect(camel()).toBe('');
+  });
+
+  it('should keep non-Latin letters', () => {
+    expect(camel('状态值')).toBe('状态值');
+    expect(camel('Order_доставка')).toBe('orderДоставка');
   });
 });
 
