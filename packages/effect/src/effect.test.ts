@@ -2952,3 +2952,31 @@ describe('ref constructor', () => {
     ).toBe('S.Unknown');
   });
 });
+
+describe('composition and required keywords that hold no list', () => {
+  const object = (key: string) => ({
+    type: 'object',
+    properties: { [key]: { type: 'string' } },
+  });
+  const union = [object('b'), object('c')];
+
+  it.each<object>([
+    { allOf: null, oneOf: union },
+    { allOf: [{ allOf: null, ...object('a') }, object('b')] },
+    { oneOf: null, allOf: union },
+    { anyOf: null, allOf: union },
+    { allOf: union, oneOf: 0 },
+    { allOf: union, anyOf: {} },
+    { oneOf: [{ allOf: '', ...object('a') }, object('b')] },
+    { type: 'array', items: { type: 'string' }, anyOf: true, allOf: union },
+    { required: '', ...object('a'), oneOf: union },
+    { required: null, ...object('a'), oneOf: union },
+    { allOf: union, anyOf: [{ required: true }, { required: ['c'] }] },
+  ])('generates %j', (schema) => {
+    for (const isEffectV4 of [false, true]) {
+      expect(() =>
+        gen(schema as OpenApiSchemaObject, { isEffectV4 }),
+      ).not.toThrow();
+    }
+  });
+});

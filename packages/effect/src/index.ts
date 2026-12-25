@@ -272,20 +272,46 @@ const removeReadOnlyProperties = (
   return schema;
 };
 
+// A keyword that holds a list. Any other value, such as `null`, says nothing.
+const listOf = <T>(value: T[] | undefined): T[] =>
+  Array.isArray(value) ? value : [];
+
+const compositionOf = ({
+  allOf,
+  oneOf,
+  anyOf,
+}: OpenApiNonBooleanSchemaObject) => ({
+  allOf: listOf(allOf),
+  oneOf: listOf(oneOf),
+  anyOf: listOf(anyOf),
+});
+
 // Keys required by the schema and by its nested allOf members. A oneOf or anyOf
-// branch only constrains its own variant, so it adds none.
+// branch only constrains its own variant, so it adds none. An invalid `required`
+// fails the generation where the keys are rendered, not where `read` only
+// decides what to check.
 const requiredKeysOf = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
   name: string,
+  read = getRequiredKeys,
 ): string[] =>
   isObject(schema) && !('$ref' in schema)
     ? [
-        ...(getRequiredKeys(schema as OpenApiSchemaObject, name) as string[]),
-        ...((schema as OpenApiNonBooleanSchemaObject).allOf ?? []).flatMap(
-          (member, index) => requiredKeysOf(member, `${name}.allOf[${index}]`),
+        ...(read(schema as OpenApiSchemaObject, name) as string[]),
+        ...compositionOf(schema as OpenApiNonBooleanSchemaObject).allOf.flatMap(
+          (member, index) =>
+            requiredKeysOf(member, `${name}.allOf[${index}]`, read),
         ),
       ]
     : [];
+
+const listedKeysOf = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  name: string,
+): string[] =>
+  requiredKeysOf(schema, name, (node) =>
+    listOf((node as OpenApiNonBooleanSchemaObject).required),
+  );
 
 // The assertions that a schema without a type renders no check for.
 const UNTYPED_ASSERTIONS = [
@@ -319,11 +345,10 @@ const CHECKED_ASSERTIONS: string[] = [
   ...BOUNDS.map(([key]) => key),
 ];
 
-const compositionMembersOf = ({
-  allOf = [],
-  oneOf = [],
-  anyOf = [],
-}: OpenApiNonBooleanSchemaObject) => [...allOf, ...oneOf, ...anyOf];
+const compositionMembersOf = (schema: OpenApiNonBooleanSchemaObject) => {
+  const { allOf, oneOf, anyOf } = compositionOf(schema);
+  return [...allOf, ...oneOf, ...anyOf];
+};
 
 const isUntyped = (schema: OpenApiNonBooleanSchemaObject): boolean =>
   schema.type === undefined && schema.enum === undefined;
@@ -431,11 +456,10 @@ const mustBeObject = (
   }
   const isRequired = (member: OpenApiSchemaObject | OpenApiReferenceObject) =>
     mustBeObject(member, context, seen);
+  const { allOf, oneOf, anyOf } = compositionOf(node);
   return (
-    !!node.allOf?.some(isRequired) ||
-    [node.oneOf, node.anyOf].some(
-      (union) => !!union?.length && union.every(isRequired),
-    )
+    allOf.some(isRequired) ||
+    [oneOf, anyOf].some((union) => union.length > 0 && union.every(isRequired))
   );
 };
 
@@ -470,8 +494,7 @@ const directionalKeysOf = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
 ): string[] => {
   if (!isObject(schema) || '$ref' in schema) return [];
-  const { properties, allOf, oneOf, anyOf } =
-    schema as OpenApiNonBooleanSchemaObject;
+  const { properties } = schema as OpenApiNonBooleanSchemaObject;
   return [
     ...Object.entries(properties ?? {}).flatMap(([key, property]) =>
       isObject(property) &&
@@ -480,7 +503,7 @@ const directionalKeysOf = (
         ? [key]
         : [],
     ),
-    ...[...(allOf ?? []), ...(oneOf ?? []), ...(anyOf ?? [])].flatMap(
+    ...compositionMembersOf(schema as OpenApiNonBooleanSchemaObject).flatMap(
       directionalKeysOf,
     ),
   ];
@@ -497,8 +520,11 @@ const sharedKeysOf = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
 ): string[] => {
   if (!isObject(schema)) return [];
-  const { properties, allOf = [] } = schema as OpenApiNonBooleanSchemaObject;
-  return [...Object.keys(properties ?? {}), ...allOf.flatMap(sharedKeysOf)];
+  const node = schema as OpenApiNonBooleanSchemaObject;
+  return [
+    ...Object.keys(node.properties ?? {}),
+    ...compositionOf(node).allOf.flatMap(sharedKeysOf),
+  ];
 };
 
 // Whether a schema renders nothing that `isUnconstrained` would not ignore.
@@ -702,7 +728,7 @@ const checkBranchKeys = (
 ): EffectValidationSchemaDefinition[] => {
   const keys = branches.map((branch) => {
     const own = new Set(sharedKeysOf(branch));
-    const required = requiredKeysOf(branch, name).filter(
+    const required = listedKeysOf(branch, name).filter(
       (key) => !exempt.has(key),
     );
     return {
@@ -939,10 +965,13 @@ export const generateEffectValidationSchemaDefinition = (
     // only requires keys is merged as one more member.
     const sideUnions =
       separator === 'allOf' || schema.properties || rules?.mergedKeys
-        ? [schema.oneOf, schema.anyOf].flatMap((anyOf) =>
-            anyOf?.length && anyOf !== schemas && anyOf.every(rendersNothing)
-              ? [{ anyOf } as OpenApiSchemaObject]
-              : [],
+        ? [compositionOf(schema).oneOf, compositionOf(schema).anyOf].flatMap(
+            (anyOf) =>
+              anyOf.length > 0 &&
+              anyOf !== schemas &&
+              anyOf.every(rendersNothing)
+                ? [{ anyOf } as OpenApiSchemaObject]
+                : [],
           )
         : [];
 
@@ -985,7 +1014,7 @@ export const generateEffectValidationSchemaDefinition = (
             ]),
             exempt: new Set([
               ...(inherited?.exempt ?? []),
-              ...requiredKeysOf(schema, name),
+              ...listedKeysOf(schema, name),
               ...directionalKeysOf(schema),
             ]),
             unchecked: inherited?.unchecked ?? new Set(),
@@ -1023,15 +1052,16 @@ export const generateEffectValidationSchemaDefinition = (
         baseSchemas = checkBranchKeys(schemas, baseSchemas, name, mergedKeys);
       }
       // Only one of allOf, oneOf and anyOf is rendered.
-      for (const branches of [schema.oneOf, schema.anyOf]) {
-        if (!branches || branches === schemas) continue;
+      const { oneOf, anyOf } = compositionOf(schema);
+      for (const branches of [oneOf, anyOf]) {
+        if (branches === schemas) continue;
         if (branches.every(rendersNothing)) continue;
         const keys = branches.map((branch) =>
-          requiredKeysOf(branch, name).filter(
+          listedKeysOf(branch, name).filter(
             (key) => !mergedKeys.exempt.has(key),
           ),
         );
-        if (keys.every((required) => required.length > 0)) {
+        if (keys.length > 0 && keys.every((required) => required.length > 0)) {
           for (const key of keys.flat()) {
             mergedKeys.unchecked.add(`required "${key}"`);
           }
