@@ -1539,6 +1539,119 @@ describe('Effect 4 output', () => {
       },
     );
 
+    describe('keys that only oneOf or anyOf branches require', () => {
+      const object: OpenApiNonBooleanSchemaObject = {
+        type: 'object',
+        properties: { a: { type: 'string' }, b: { type: 'number' } },
+      };
+      const eitherKey: OpenApiNonBooleanSchemaObject[] = [
+        { required: ['a'] },
+        { required: ['b'] },
+      ];
+      const decoderOf = (version: 3 | 4, schema: OpenApiSchemaObject) => {
+        const code = render(version, schema);
+        return version === 4
+          ? S4.decodeUnknownSync(evaluate(code, code))
+          : S3.decodeUnknownSync(evaluateV3(code, code));
+      };
+
+      describe.each([3, 4] as const)('Effect %s', (version) => {
+        it.each<OpenApiSchemaObject>([
+          { allOf: [object, { anyOf: eitherKey }] },
+          { allOf: [{ anyOf: eitherKey }, object] },
+          { ...object, anyOf: eitherKey },
+          { allOf: [{ allOf: [object] }, { allOf: [{ oneOf: eitherKey }] }] },
+          { allOf: [object, { anyOf: [eitherKey[0], { anyOf: eitherKey }] }] },
+          {
+            type: ['object', 'null'],
+            properties: object.properties,
+            anyOf: eitherKey,
+          },
+        ])('requires one of them in %j', (schema) => {
+          const decode = decoderOf(version, schema);
+
+          expect(() => decode({})).toThrow();
+          for (const value of [{ a: 'x' }, { b: 1 }, { a: 'x', b: 1 }]) {
+            expect(decode(value)).toEqual(value);
+          }
+        });
+
+        it('requires every key of a branch, next to its properties', () => {
+          const decode = decoderOf(version, {
+            allOf: [
+              object,
+              {
+                anyOf: [
+                  { properties: { c: { type: 'string' } }, required: ['a'] },
+                  { required: ['a', 'b'] },
+                ],
+              },
+            ],
+          });
+
+          expect(() => decode({ b: 1, c: 'y' })).toThrow();
+          expect(decode({ a: 'x', c: 'y' })).toEqual({ a: 'x', c: 'y' });
+        });
+
+        it.each([
+          {},
+          { properties: { c: { type: 'string' } } },
+        ] satisfies OpenApiSchemaObject[])(
+          'requires nothing next to the branch %j',
+          (branch) => {
+            const decode = decoderOf(version, {
+              allOf: [object, { anyOf: [eitherKey[0], branch] }],
+            });
+
+            expect(decode({})).toEqual({});
+            expect(decode({ a: 'x', b: 1 })).toEqual({ a: 'x', b: 1 });
+          },
+        );
+
+        it.each(['readOnly', 'writeOnly'])(
+          'does not require a %s key',
+          (flag) => {
+            const decode = decoderOf(version, {
+              allOf: [
+                { type: 'object', properties: { a: { [flag]: true } } },
+                { anyOf: [eitherKey[0], eitherKey[0]] },
+              ],
+            });
+
+            expect(decode({})).toEqual({});
+          },
+        );
+      });
+
+      it('does not warn when the keys are checked', () => {
+        const warn = vi.spyOn(logger, 'warn');
+        genV4({ allOf: [object, { anyOf: eitherKey }] });
+        genV4({ ...object, anyOf: eitherKey });
+        expect(warn).not.toHaveBeenCalled();
+        warn.mockRestore();
+      });
+
+      it('warns about keys that no member declares for every branch', () => {
+        const warn = vi.spyOn(logger, 'warn');
+        const c = { properties: { c: { type: 'string' } } } as const;
+        const { effect } = genV4({
+          allOf: [
+            object,
+            { oneOf: [{ required: ['x'] }, { ...c, required: ['c'] }] },
+          ],
+        });
+        expect(effect).not.toContain('makeFilter');
+        expect(warn.mock.calls).toEqual([
+          [
+            expect.stringContaining(
+              'The allOf of test does not check required "x", required "c" of its members',
+            ),
+          ],
+        ]);
+        warn.mockRestore();
+      });
+    });
+
     it('warns about the assertions and required keys a merge drops', () => {
       const warn = vi.spyOn(logger, 'warn');
       genV4({
