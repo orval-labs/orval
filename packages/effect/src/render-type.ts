@@ -4,7 +4,6 @@ import type { EffectValidationSchemaDefinition } from '.';
 import {
   admitsNull,
   allOfMembersOf,
-  withoutRejectedDefault,
   isAssertionOnly,
   fieldsOf,
   isDefinition,
@@ -262,7 +261,7 @@ export const renderEffectType = (
 
   const render = (value: unknown, asProperty: boolean): Rendered => {
     if (!isDefinition(value)) return { text: 'unknown', optionalKey: false };
-    const { functions } = withoutRejectedDefault(value);
+    const { functions } = value;
     const has = (name: string) => functions.some(([fn]) => fn === name);
     const kind = functions
       .map(([fn, arg]) => base(fn, arg))

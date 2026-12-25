@@ -59,7 +59,6 @@ import { createRefPolicy, createRootRefPolicy } from './ref-policy';
 import {
   admitsNull,
   allOfMembersOf,
-  withoutRejectedDefault,
   collectRefNames,
   fieldsOf,
   generateRefDefinition,
@@ -1630,7 +1629,15 @@ export const generateEffectValidationSchemaDefinition = (
     }
   }
 
-  const hasKeptDefault = keepsDefault(schema, context);
+  // A `null` default does not type-check on an allOf that rejects `null`.
+  const hasKeptDefault =
+    keepsDefault(schema, context) &&
+    !(
+      schema.default === null &&
+      !nullable &&
+      functions.some(([fn]) => fn === 'allOf') &&
+      !admitsNull({ functions, consts })
+    );
   if (!hasKeptDefault && defaultConst !== undefined) {
     consts.splice(consts.indexOf(defaultConst), 1);
   }
@@ -1858,7 +1865,7 @@ export const parseEffectValidationSchemaDefinition = (
     definition: EffectValidationSchemaDefinition,
     isStructProperty: boolean,
   ): string => {
-    const { functions } = withoutRejectedDefault(definition);
+    const { functions } = definition;
     if (functions.length === 0) return 'S.Unknown';
 
     appendConstsChunk(definition.consts.join('\n'));

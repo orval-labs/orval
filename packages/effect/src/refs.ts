@@ -250,12 +250,6 @@ export const allOfMembersOf = (arg: unknown): Definition[] => {
   return members.every(admitsNull) ? members : members.map(withoutNull);
 };
 
-/** An allOf that rejects `null`, without the `null` default beside it. */
-export const withoutRejectedDefault = (definition: Definition): Definition =>
-  definition.functions.some(([fn]) => fn === 'allOf') && !admitsNull(definition)
-    ? withoutNullDefault(definition)
-    : definition;
-
 // The definitions a constructor holds: one, a list of members or fields.
 const childrenOf = (arg: unknown): Definition[] =>
   isDefinition(arg)

@@ -3086,6 +3086,35 @@ describe('a union beside an allOf that only requires or asserts', () => {
     });
   });
 
+  describe.each([3, 4] as const)('a null default in Effect %s', (version) => {
+    const string = { type: 'string' };
+    const rejecting = { allOf: [string], default: null };
+    const object = (p: object, required?: string[]) => ({
+      type: 'object',
+      properties: { p },
+      ...(required && { required }),
+    });
+
+    it.each<object>([
+      rejecting,
+      { allOf: [{ ...string, default: null }] },
+      { allOf: [{ allOf: [rejecting] }] },
+      { allOf: [{ type: ['string', 'null'], default: null }, { const: 'x' }] },
+    ])('leaves an optional %j out', (property) => {
+      const decode = decoderOf(version === 4, object(property));
+
+      expect(decode({})).toEqual({});
+      expect(decode({ p: 'x' })).toEqual({ p: 'x' });
+      expect(() => decode({ p: null })).toThrow();
+    });
+
+    it('keeps a required property required', () => {
+      const decode = decoderOf(version === 4, object(rejecting, ['p']));
+
+      expect(() => decode({})).toThrow();
+    });
+  });
+
   // Effect 3 does not load this schema.
   it('admits no null through a composed string const in Effect 4', () => {
     const decode = decoderOf(true, {
