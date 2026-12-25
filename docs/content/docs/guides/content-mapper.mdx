@@ -144,6 +144,74 @@ The plugin's options:
 | `project`    | The name of the project to use when several projects have the OpenAPI spec as their `input`.                                               |
 | `extensions` | The extensions of the OpenAPI specs to map. Defaults to `.openapi.yaml` and `.openapi.yml`.                                                |
 
+#### Use with Bun
+
+To run, test or build directly with Bun, use the `orval/bun` plugin. Bun 1.2.22 or later is supported. If you use Vite on Bun, the `orval/vite` plugin above is all you need.
+
+##### Development and tests
+
+Register the plugin in a preload file.
+
+```ts
+// orval-preload.ts
+import { plugin } from 'bun';
+import orval from 'orval/bun';
+
+plugin(orval());
+```
+
+Then set that file as a `preload`. The first `preload` is used when you run a file, such as `bun src/index.ts`, and the one in `[test]` by `bun test`.
+
+```toml
+# bunfig.toml
+preload = ["./orval-preload.ts"]
+
+[test]
+preload = ["./orval-preload.ts"]
+```
+
+`bun --watch` and `bun --hot` don't reload when you change the OpenAPI spec or a file it references. Restart Bun to apply the change.
+
+##### Production
+
+In production, we recommend running a file built with `Bun.build` rather than running the source directly, for two reasons:
+
+1. It starts faster
+
+   Running the source directly generates the code from the OpenAPI spec on every start. The built file already contains the generated code, so nothing is generated at startup.
+
+2. Production needs less
+
+   Running the source directly requires the Orval package, the Orval config file and the OpenAPI spec. Running the built file requires none of them.
+
+Build with the `Bun.build` function, and add the plugin to `plugins`:
+
+```ts
+// build.ts
+import orval from 'orval/bun';
+
+await Bun.build({
+  entrypoints: ['./src/index.ts'],
+  outdir: './dist',
+  target: 'bun',
+  plugins: [orval()],
+});
+```
+
+The build outputs `dist/index.js`.
+
+```bash
+bun build.ts
+```
+
+Deploy only `dist` to production, and run `dist/index.js`.
+
+```bash
+bun dist/index.js
+```
+
+Don't deploy `bunfig.toml` to production. If you do, Bun runs the file set as `preload`, which requires the Orval package.
+
 ### Mocks (`mock`)
 
 Add `mock: true`, and you can import the mocks configured by [`output.mock`](/docs/reference/configuration/output#mock) from the OpenAPI spec too, and no mock file is generated.
