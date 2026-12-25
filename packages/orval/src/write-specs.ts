@@ -102,6 +102,9 @@ export async function runFormatter(
   formatter: SupportedFormatter | undefined,
   paths: string[],
 ): Promise<void> {
+  // Without paths, biome and oxfmt format the whole working directory.
+  if (paths.length === 0) return;
+
   switch (formatter) {
     case SupportedFormatter.PRETTIER: {
       await formatWithPrettier(paths);
