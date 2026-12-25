@@ -6011,12 +6011,14 @@ describe('output.contentMapper', () => {
     });
 
     it.each([
+      'axios',
       'axios-functions',
       'swr',
       'react-query',
       'vue-query',
       'svelte-query',
       'solid-query',
+      'solid-start',
       'pinia-colada',
       'zod',
       'valibot',
@@ -6028,18 +6030,14 @@ describe('output.contentMapper', () => {
       expect(output.contentMapper?.client).toBe(true);
     });
 
-    it.each([
-      'axios',
-      'solid-start',
-      'angular',
-      'angular-query',
-      'hono',
-      'mcp',
-    ] as const)('rejects the %s client', async (client) => {
-      await expect(normalizeClient({ client })).rejects.toThrow(
-        `\`output.contentMapper.client\` does not support the \`${client}\` client. Use one of \`fetch\``,
-      );
-    });
+    it.each(['angular', 'angular-query', 'hono', 'mcp'] as const)(
+      'rejects the %s client',
+      async (client) => {
+        await expect(normalizeClient({ client })).rejects.toThrow(
+          `\`output.contentMapper.client\` does not support the \`${client}\` client. Use one of \`fetch\``,
+        );
+      },
+    );
 
     it('rejects a custom client function', async () => {
       await expect(

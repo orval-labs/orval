@@ -48,14 +48,17 @@ describe('orval/vite', () => {
   let workspace: string;
   let server: ViteDevServer | undefined;
 
-  const writeConfig = (contentMapper: Record<string, boolean>) =>
+  const writeConfig = (
+    contentMapper: Record<string, boolean>,
+    client = 'fetch',
+  ) =>
     writeFile(
       path.join(workspace, 'orval.config.mjs'),
       `export default ${JSON.stringify({
         pets: {
           input: './pets.openapi.yaml',
           output: {
-            client: 'fetch',
+            client,
             baseUrl: 'https://api.example.com',
             ...(contentMapper.client ? {} : { target: './api.ts' }),
             contentMapper,
@@ -115,6 +118,34 @@ describe('orval/vite', () => {
       expect.objectContaining({ method: 'GET' }),
     );
     expect(response).toMatchObject({ status: 200, data: { name: 'Tom' } });
+  });
+
+  it('serves the axios client of the spec', async () => {
+    await mkdir(path.join(workspace, 'node_modules'));
+    await symlink(
+      path.resolve(import.meta.dirname, '../../../tests/node_modules/axios'),
+      path.join(workspace, 'node_modules/axios'),
+      'junction',
+    );
+    await writeConfig({ schemas: true, client: true }, 'axios');
+    await writeFile(
+      path.join(workspace, 'main.ts'),
+      "export { getPets } from './pets.openapi.yaml';\n",
+    );
+
+    const { getPets } = (await load()) as {
+      getPets: (instance: { get: (url: string) => Promise<unknown> }) => {
+        showPetById: (petId: string) => Promise<{ data: unknown }>;
+      };
+    };
+    const get = vi.fn(async () => ({ data: { name: 'Tom' } }));
+    const response = await getPets({ get }).showPetById('1');
+
+    expect(get).toHaveBeenCalledWith(
+      'https://api.example.com/pets/1',
+      undefined,
+    );
+    expect(response.data).toEqual({ name: 'Tom' });
   });
 
   it('serves the schemas of the spec', async () => {
