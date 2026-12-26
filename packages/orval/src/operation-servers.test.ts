@@ -45,15 +45,20 @@ const target: OpenApiDocument = {
   },
 };
 
-const ALL_URLS = [
-  'https://operation.example.com/both',
-  'https://operation.example.com/operation-level',
-  'https://path.example.com/path-level',
-  'https://path.example.com/path-ref',
-  'https://read.example.com/verbs',
-  'https://root.example.com/root-level',
-  'https://write.example.com/verbs',
+const EXPECTED_URLS = [
+  'getBoth https://operation.example.com/both',
+  'getOperationLevel https://operation.example.com/operation-level',
+  'getPathLevel https://path.example.com/path-level',
+  'getPathRef https://path.example.com/path-ref',
+  'getRootLevel https://root.example.com/root-level',
+  'getVerbs https://read.example.com/verbs',
+  'postVerbs https://write.example.com/verbs',
 ];
+
+const OPERATION_OR_URL = new RegExp(
+  `(${EXPECTED_URLS.map((entry) => entry.split(' ')[0]).join('|')})|https://[a-z]+\\.example\\.com/[a-z-]+`,
+  'gi',
+);
 
 describe('servers precedence with getBaseUrlFromSpecification (#4841)', () => {
   let workspace: string;
@@ -68,7 +73,7 @@ describe('servers precedence with getBaseUrlFromSpecification (#4841)', () => {
     await fs.promises.rm(workspace, { recursive: true, force: true });
   });
 
-  /** Every distinct URL written to the generated files. */
+  /** Every distinct `<operation> <url>` pair, from the operation named last before each URL. */
   const generateUrls = async (output: Partial<OutputOptions>) => {
     const options = await normalizeOptions(
       {
@@ -88,16 +93,21 @@ describe('servers precedence with getBaseUrlFromSpecification (#4841)', () => {
     const sources = files
       .filter((file) => file.endsWith('.ts'))
       .map((file) => fs.readFileSync(path.join(directory, file), 'utf8'));
-    const urls = sources
-      .join('\n')
-      .match(/https:\/\/[a-z]+\.example\.com\/[a-z-]+/g);
-    return [...new Set(urls)].toSorted();
+    const pairs = new Set<string>();
+    for (const source of sources) {
+      let operationName = '';
+      for (const [match, name] of source.matchAll(OPERATION_OR_URL)) {
+        if (name) operationName = name[0].toLowerCase() + name.slice(1);
+        else pairs.add(`${operationName} ${match}`);
+      }
+    }
+    return [...pairs].toSorted();
   };
 
   it.each(['fetch', 'axios', 'react-query', 'swr', 'angular', 'mcp'] as const)(
     'uses operation, then path item, then root servers for %s',
     async (client) => {
-      expect(await generateUrls({ client })).toEqual(ALL_URLS);
+      expect(await generateUrls({ client })).toEqual(EXPECTED_URLS);
     },
   );
 
@@ -107,12 +117,12 @@ describe('servers precedence with getBaseUrlFromSpecification (#4841)', () => {
         client: 'angular',
         override: { angular: { retrievalClient: 'both' } },
       }),
-    ).toEqual(ALL_URLS);
+    ).toEqual(EXPECTED_URLS);
   });
 
   it('uses the same precedence in the operation manifest', async () => {
     expect(
       await generateUrls({ client: 'fetch', operationManifest: true }),
-    ).toEqual(ALL_URLS);
+    ).toEqual(EXPECTED_URLS);
   });
 });
