@@ -73,8 +73,14 @@ describe('servers precedence with getBaseUrlFromSpecification (#4841)', () => {
     await fs.promises.rm(workspace, { recursive: true, force: true });
   });
 
-  /** Every distinct `<operation> <url>` pair, from the operation named last before each URL. */
-  const generateUrls = async (output: Partial<OutputOptions>) => {
+  /**
+   * Every distinct `<operation> <url>` pair in the generated files whose name
+   * ends with `suffix`, from the operation named last before each URL.
+   */
+  const generateUrls = async (
+    output: Partial<OutputOptions>,
+    suffix = '.ts',
+  ) => {
     const options = await normalizeOptions(
       {
         input: { target },
@@ -91,7 +97,7 @@ describe('servers precedence with getBaseUrlFromSpecification (#4841)', () => {
     const directory = path.join(workspace, 'out');
     const files = await fs.promises.readdir(directory, { recursive: true });
     const sources = files
-      .filter((file) => file.endsWith('.ts'))
+      .filter((file) => file.endsWith(suffix))
       .map((file) => fs.readFileSync(path.join(directory, file), 'utf8'));
     const pairs = new Set<string>();
     for (const source of sources) {
@@ -111,18 +117,26 @@ describe('servers precedence with getBaseUrlFromSpecification (#4841)', () => {
     },
   );
 
+  // Only the file under test is read: the client file next to it has the same
+  // URLs and would hide a missing one.
   it('uses the same precedence for angular httpResource files', async () => {
     expect(
-      await generateUrls({
-        client: 'angular',
-        override: { angular: { retrievalClient: 'both' } },
-      }),
-    ).toEqual(EXPECTED_URLS);
+      await generateUrls(
+        {
+          client: 'angular',
+          override: { angular: { retrievalClient: 'both' } },
+        },
+        '.resource.ts',
+      ),
+    ).toEqual(EXPECTED_URLS.filter((entry) => entry.startsWith('get')));
   });
 
   it('uses the same precedence in the operation manifest', async () => {
     expect(
-      await generateUrls({ client: 'fetch', operationManifest: true }),
+      await generateUrls(
+        { client: 'fetch', operationManifest: true },
+        '.operations.ts',
+      ),
     ).toEqual(EXPECTED_URLS);
   });
 });
