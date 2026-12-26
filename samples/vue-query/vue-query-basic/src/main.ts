@@ -2,11 +2,15 @@ import { createApp } from 'vue';
 import App from './App.vue';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 
-// NEW
-if (import.meta.env.DEV) {
-  import('./mock');
-}
+const enableMocking = async () => {
+  if (import.meta.env.DEV) {
+    const { worker } = await import('./mock');
+    await worker.start();
+  }
+};
 
-const app = createApp(App);
-app.use(VueQueryPlugin);
-app.mount('#app');
+enableMocking().then(() => {
+  const app = createApp(App);
+  app.use(VueQueryPlugin);
+  app.mount('#app');
+});
