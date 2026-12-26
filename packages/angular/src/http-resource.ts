@@ -1359,7 +1359,23 @@ const buildHttpResourceFunction = (
 
     const getBranchOptions = (type?: ResReqTypesValue) => {
       if (!type) {
-        return `options as ${buildBranchOptionsType(unionReturnType, 'unknown', omitParse)}`;
+        const optionsType = buildBranchOptionsType(
+          unionReturnType,
+          'unknown',
+          omitParse,
+        );
+        const { defaultDebugName } = buildHttpResourceOptionsLiteral(
+          verbOption,
+          'httpResource',
+          output,
+        );
+        return defaultDebugName === undefined
+          ? `options as ${optionsType}`
+          : `${buildHttpResourceOptionsExpression({
+              entries: [],
+              hasDefaultValue: false,
+              defaultDebugName,
+            })} as unknown as ${optionsType}`;
       }
 
       const factory = getSuccessTypeFactory(response, type);

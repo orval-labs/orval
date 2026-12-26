@@ -355,10 +355,10 @@ export function getItemPreviewResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<string | Blob>(
-      buildRequest,
-      options as OrvalHttpResourceOptions<string | Blob, unknown>,
-    );
+    return httpResource<string | Blob>(buildRequest, {
+      debugName: 'getItemPreview',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string | Blob, unknown>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {

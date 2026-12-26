@@ -3933,7 +3933,16 @@ describe('angular httpResource generator', () => {
         expect(header).not.toContain('debugName: "getPetById"');
       });
 
-      it('is set on every content type branch', () => {
+      it.each([
+        [
+          ['Pet', 'application/json'],
+          ['string', 'text/plain'],
+        ],
+        [
+          ['string', 'text/plain'],
+          ['Blob', 'image/png'],
+        ],
+      ])('is set on every content type branch: %j, %j', (...types) => {
         const contentType = (value: string, type: string) => ({
           value,
           type: 'string' as const,
@@ -3951,12 +3960,9 @@ describe('angular httpResource generator', () => {
           undefined,
           {
             ...createVerbOption().response,
-            contentTypes: ['application/json', 'text/plain'],
+            contentTypes: types.map(([, type]) => type),
             types: {
-              success: [
-                contentType('Pet', 'application/json'),
-                contentType('string', 'text/plain'),
-              ],
+              success: types.map(([value, type]) => contentType(value, type)),
               errors: [],
             },
           } as never,
