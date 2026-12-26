@@ -29,11 +29,10 @@ const getUrl = (contextUrl: string): string => {
 };
 
 // NOTE: Add headers
-const getHeaders = (headers?: HeadersInit): HeadersInit => {
-  return {
-    ...headers,
-    Authorization: 'token',
-  };
+const getHeaders = (headers?: HeadersInit): Headers => {
+  const requestHeaders = new Headers(headers);
+  requestHeaders.set('Authorization', 'token');
+  return requestHeaders;
 };
 
 export const customFetch = async <T>(
