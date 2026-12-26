@@ -194,6 +194,7 @@ export function listPetsResource(params: Signal<ListPetsParams | undefined>,
     });
     return applyOrvalRequestExtension(request, options);
   }, {
+    debugName: "listPets",
     ...(options ?? {}),
     parse: Pets.parse
   });
@@ -206,6 +207,7 @@ export function showPetByIdResource(petId: Signal<string | undefined>,
 export function showPetByIdResource(petId: Signal<string | undefined>,
   options?: OrvalHttpResourceOptions<PetOutput, unknown, true>): HttpResourceRef<PetOutput | undefined> {
   return httpResource<PetOutput>(() => (petId() === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId()}`, options)), {
+    debugName: "showPetById",
     ...(options ?? {}),
     parse: Pet.parse
   });
@@ -214,7 +216,10 @@ export function showPetByIdResource(petId: Signal<string | undefined>,
 export function healthCheckResource(options: OrvalHttpResourceOptions<string, string, true> & { defaultValue: NoInfer<string> }): HttpResourceRef<string>;
 export function healthCheckResource(options?: OrvalHttpResourceOptions<string, string, true>): HttpResourceRef<string | undefined>;
 export function healthCheckResource(options?: OrvalHttpResourceOptions<string, string, true>): HttpResourceRef<string | undefined> {
-  return httpResource.text<string>(() => applyOrvalRequestExtension(`/health`, options), options);
+  return httpResource.text<string>(() => applyOrvalRequestExtension(`/health`, options), {
+    debugName: "healthCheck",
+    ...(options ?? {})
+  });
 }
 
 export function showPetWithOwnerResource(petId: Signal<string | undefined>,
@@ -224,6 +229,7 @@ export function showPetWithOwnerResource(petId: Signal<string | undefined>,
 export function showPetWithOwnerResource(petId: Signal<string | undefined>,
   options?: OrvalHttpResourceOptions<PetWithTagOutput, unknown, true>): HttpResourceRef<PetWithTagOutput | undefined> {
   return httpResource<PetWithTagOutput>(() => (petId() === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId()}/owner`, options)), {
+    debugName: "showPetWithOwner",
     ...(options ?? {}),
     parse: PetWithTag.parse
   });

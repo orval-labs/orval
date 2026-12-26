@@ -203,16 +203,16 @@ export function getItemResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<Item>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-    );
+    return httpResource<Item>(buildRequest, {
+      debugName: 'getItem',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Item, unknown>);
   }
 
-  return httpResource<Item>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-  );
+  return httpResource<Item>(buildRequest, {
+    debugName: 'getItem',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<Item, unknown>);
 }
 
 export function getItemImageResource(
@@ -249,23 +249,23 @@ export function getItemImageResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<ImageMetadata>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<ImageMetadata, unknown>,
-    );
+    return httpResource<ImageMetadata>(buildRequest, {
+      debugName: 'getItemImage',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<ImageMetadata, unknown>);
   }
 
   if (accept.startsWith('image/') || accept.includes('blob')) {
-    return httpResource.blob<Blob>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Blob, Blob>,
-    );
+    return httpResource.blob<Blob>(buildRequest, {
+      debugName: 'getItemImage',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Blob, Blob>);
   }
 
-  return httpResource<ImageMetadata>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<ImageMetadata, unknown>,
-  );
+  return httpResource<ImageMetadata>(buildRequest, {
+    debugName: 'getItemImage',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<ImageMetadata, unknown>);
 }
 
 export function getItemFileResource(
@@ -302,23 +302,23 @@ export function getItemFileResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<Item>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-    );
+    return httpResource<Item>(buildRequest, {
+      debugName: 'getItemFile',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Item, unknown>);
   }
 
   if (accept.includes('octet-stream') || accept.includes('pdf')) {
-    return httpResource.arrayBuffer<ArrayBuffer>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
-    );
+    return httpResource.arrayBuffer<ArrayBuffer>(buildRequest, {
+      debugName: 'getItemFile',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>);
   }
 
-  return httpResource<Item>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-  );
+  return httpResource<Item>(buildRequest, {
+    debugName: 'getItemFile',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<Item, unknown>);
 }
 
 export function getItemPreviewResource(
@@ -362,23 +362,23 @@ export function getItemPreviewResource(
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'getItemPreview',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
   if (accept.startsWith('image/') || accept.includes('blob')) {
-    return httpResource.blob<Blob>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Blob, Blob>,
-    );
+    return httpResource.blob<Blob>(buildRequest, {
+      debugName: 'getItemPreview',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Blob, Blob>);
   }
 
-  return httpResource.text<string>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<string, string>,
-  );
+  return httpResource.text<string>(buildRequest, {
+    debugName: 'getItemPreview',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<string, string>);
 }
 
 export function getItemNameResource(
@@ -415,16 +415,16 @@ export function getItemNameResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, unknown>,
-    );
+    return httpResource<string>(buildRequest, {
+      debugName: 'getItemName',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, unknown>);
   }
 
-  return httpResource<string>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<string, unknown>,
-  );
+  return httpResource<string>(buildRequest, {
+    debugName: 'getItemName',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<string, unknown>);
 }
 
 export function getItemLabelResource(
@@ -461,23 +461,23 @@ export function getItemLabelResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, unknown>,
-    );
+    return httpResource<string>(buildRequest, {
+      debugName: 'getItemLabel',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, unknown>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'getItemLabel',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
-  return httpResource<string>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<string, unknown>,
-  );
+  return httpResource<string>(buildRequest, {
+    debugName: 'getItemLabel',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<string, unknown>);
 }
 
 export function getItemArchiveResource(
@@ -514,16 +514,16 @@ export function getItemArchiveResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<Item>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-    );
+    return httpResource<Item>(buildRequest, {
+      debugName: 'getItemArchive',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Item, unknown>);
   }
 
-  return httpResource.blob<Blob>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Blob, Blob>,
-  );
+  return httpResource.blob<Blob>(buildRequest, {
+    debugName: 'getItemArchive',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<Blob, Blob>);
 }
 
 export function getItemDocumentResource(
@@ -560,16 +560,16 @@ export function getItemDocumentResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<Item>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-    );
+    return httpResource<Item>(buildRequest, {
+      debugName: 'getItemDocument',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Item, unknown>);
   }
 
-  return httpResource.blob<Blob>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Blob, Blob>,
-  );
+  return httpResource.blob<Blob>(buildRequest, {
+    debugName: 'getItemDocument',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<Blob, Blob>);
 }
 
 export function getItemReportResource(
@@ -606,23 +606,23 @@ export function getItemReportResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<Item>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-    );
+    return httpResource<Item>(buildRequest, {
+      debugName: 'getItemReport',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Item, unknown>);
   }
 
   if (accept.includes('octet-stream') || accept.includes('pdf')) {
-    return httpResource.arrayBuffer<ArrayBuffer>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
-    );
+    return httpResource.arrayBuffer<ArrayBuffer>(buildRequest, {
+      debugName: 'getItemReport',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>);
   }
 
-  return httpResource<Item>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-  );
+  return httpResource<Item>(buildRequest, {
+    debugName: 'getItemReport',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<Item, unknown>);
 }
 
 export function getItemScanResource(
@@ -644,7 +644,10 @@ export function getItemScanResource(
       id() === undefined
         ? undefined
         : applyOrvalRequestExtension(`/items/${id()}/scan`, options),
-    options,
+    {
+      debugName: 'getItemScan',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -667,7 +670,10 @@ export function getItemSettingsResource(
       id() === undefined
         ? undefined
         : applyOrvalRequestExtension(`/items/${id()}/settings`, options),
-    options,
+    {
+      debugName: 'getItemSettings',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -690,7 +696,10 @@ export function getLatestItemResource(
       id() === undefined
         ? undefined
         : applyOrvalRequestExtension(`/items/${id()}/latest`, options),
-    options,
+    {
+      debugName: 'getLatestItem',
+      ...(options ?? {}),
+    },
   );
 }
 

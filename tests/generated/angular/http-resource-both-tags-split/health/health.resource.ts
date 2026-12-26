@@ -110,7 +110,10 @@ export function healthCheckResource(
 ): HttpResourceRef<string | undefined> {
   return httpResource.text<string>(
     () => applyOrvalRequestExtension(`/health`, options),
-    options,
+    {
+      debugName: 'healthCheck',
+      ...(options ?? {}),
+    },
   );
 }
 

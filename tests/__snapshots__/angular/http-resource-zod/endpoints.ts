@@ -201,7 +201,10 @@ export function listPetsResource(params: Signal<ListPetsParams | undefined>,
       params: filterParams(params?.() ?? {}, new Set<string>([]))
     });
     return applyOrvalRequestExtension(request, options);
-  }, options);
+  }, {
+    debugName: "listPets",
+    ...(options ?? {})
+  });
 }
 
 export function showPetByIdResource(petId: Signal<string | undefined>,
@@ -210,13 +213,19 @@ export function showPetByIdResource(petId: Signal<string | undefined>,
   options?: OrvalHttpResourceOptions<Pet, unknown, true>): HttpResourceRef<Pet | undefined>;
 export function showPetByIdResource(petId: Signal<string | undefined>,
   options?: OrvalHttpResourceOptions<Pet, unknown, true>): HttpResourceRef<Pet | undefined> {
-  return httpResource<Pet>(() => (petId() === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId()}`, options)), options);
+  return httpResource<Pet>(() => (petId() === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId()}`, options)), {
+    debugName: "showPetById",
+    ...(options ?? {})
+  });
 }
 
 export function healthCheckResource(options: OrvalHttpResourceOptions<string, string, true> & { defaultValue: NoInfer<string> }): HttpResourceRef<string>;
 export function healthCheckResource(options?: OrvalHttpResourceOptions<string, string, true>): HttpResourceRef<string | undefined>;
 export function healthCheckResource(options?: OrvalHttpResourceOptions<string, string, true>): HttpResourceRef<string | undefined> {
-  return httpResource.text<string>(() => applyOrvalRequestExtension(`/health`, options), options);
+  return httpResource.text<string>(() => applyOrvalRequestExtension(`/health`, options), {
+    debugName: "healthCheck",
+    ...(options ?? {})
+  });
 }
 
 export function showPetWithOwnerResource(petId: Signal<string | undefined>,
@@ -225,7 +234,10 @@ export function showPetWithOwnerResource(petId: Signal<string | undefined>,
   options?: OrvalHttpResourceOptions<PetWithTag, unknown, true>): HttpResourceRef<PetWithTag | undefined>;
 export function showPetWithOwnerResource(petId: Signal<string | undefined>,
   options?: OrvalHttpResourceOptions<PetWithTag, unknown, true>): HttpResourceRef<PetWithTag | undefined> {
-  return httpResource<PetWithTag>(() => (petId() === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId()}/owner`, options)), options);
+  return httpResource<PetWithTag>(() => (petId() === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId()}/owner`, options)), {
+    debugName: "showPetWithOwner",
+    ...(options ?? {})
+  });
 }
 
 

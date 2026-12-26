@@ -241,23 +241,23 @@ export function listItemsResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<Items>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Items, unknown>,
-    );
+    return httpResource<Items>(buildRequest, {
+      debugName: 'listItems',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Items, unknown>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'listItems',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
-  return httpResource<Items>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Items, unknown>,
-  );
+  return httpResource<Items>(buildRequest, {
+    debugName: 'listItems',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<Items, unknown>);
 }
 
 interface HttpClientOptions {

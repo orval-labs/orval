@@ -258,6 +258,7 @@ export function searchPetsResource(
       return applyOrvalRequestExtension(request, options);
     },
     {
+      debugName: 'searchPets',
       ...(options ?? {}),
       parse: Pets.parse,
     },
@@ -305,19 +306,21 @@ export function listPetsResource(
 
   if (accept.includes('json') || accept.includes('+json')) {
     return httpResource<PetsOutput>(buildRequest, {
+      debugName: 'listPets',
       ...(options ?? {}),
       parse: Pets.parse,
     } as unknown as OrvalHttpResourceOptions<PetsOutput, unknown, true>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string, true>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'listPets',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string, true>);
   }
 
   return httpResource<PetsOutput>(buildRequest, {
+    debugName: 'listPets',
     ...(options ?? {}),
     parse: Pets.parse,
   } as unknown as OrvalHttpResourceOptions<PetsOutput, unknown, true>);
@@ -367,19 +370,21 @@ export function showPetByIdResource(
 
   if (accept.includes('json') || accept.includes('+json')) {
     return httpResource<PetOutput>(buildRequest, {
+      debugName: 'showPetById',
       ...(options ?? {}),
       parse: Pet.parse,
     } as unknown as OrvalHttpResourceOptions<PetOutput, unknown, true>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string, true>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'showPetById',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string, true>);
   }
 
   return httpResource<PetOutput>(buildRequest, {
+    debugName: 'showPetById',
     ...(options ?? {}),
     parse: Pet.parse,
   } as unknown as OrvalHttpResourceOptions<PetOutput, unknown, true>);
@@ -410,7 +415,10 @@ export function showPetTextResource(
             `/v${version?.() ?? 1}/pets/${petId()}/text`,
             options,
           ),
-    options,
+    {
+      debugName: 'showPetText',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -439,7 +447,10 @@ export function downloadFileResource(
             `/v${version?.() ?? 1}/pet/${petId()}/downloadImage`,
             options,
           ),
-    options,
+    {
+      debugName: 'downloadFile',
+      ...(options ?? {}),
+    },
   );
 }
 

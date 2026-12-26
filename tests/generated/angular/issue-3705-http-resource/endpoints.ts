@@ -271,20 +271,26 @@ export function searchCatalogResource(
   params?: Signal<SearchCatalogParams | undefined>,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined> {
-  return httpResource<CatalogItem[]>(() => {
-    if (params && params() === undefined) return undefined;
-    const request = {
-      url: `/catalog-items`,
-      params: filterParams(
-        params?.() ?? {},
-        new Set<string>([]),
-        false,
-        new Set<string>([]),
-        { arg0: 'flatten' } as const,
-      ),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<CatalogItem[]>(
+    () => {
+      if (params && params() === undefined) return undefined;
+      const request = {
+        url: `/catalog-items`,
+        params: filterParams(
+          params?.() ?? {},
+          new Set<string>([]),
+          false,
+          new Set<string>([]),
+          { arg0: 'flatten' } as const,
+        ),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchCatalog',
+      ...(options ?? {}),
+    },
+  );
 }
 
 export function searchCatalogCommaResource(
@@ -301,20 +307,26 @@ export function searchCatalogCommaResource(
   params?: Signal<SearchCatalogCommaParams | undefined>,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined> {
-  return httpResource<CatalogItem[]>(() => {
-    if (params && params() === undefined) return undefined;
-    const request = {
-      url: `/catalog-items/comma`,
-      params: filterParams(
-        params?.() ?? {},
-        new Set<string>([]),
-        false,
-        new Set<string>([]),
-        { arg0: 'comma' } as const,
-      ),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<CatalogItem[]>(
+    () => {
+      if (params && params() === undefined) return undefined;
+      const request = {
+        url: `/catalog-items/comma`,
+        params: filterParams(
+          params?.() ?? {},
+          new Set<string>([]),
+          false,
+          new Set<string>([]),
+          { arg0: 'comma' } as const,
+        ),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchCatalogComma',
+      ...(options ?? {}),
+    },
+  );
 }
 
 export function searchCatalogDeepObjectResource(
@@ -331,20 +343,26 @@ export function searchCatalogDeepObjectResource(
   params?: Signal<SearchCatalogDeepObjectParams | undefined>,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined> {
-  return httpResource<CatalogItem[]>(() => {
-    if (params && params() === undefined) return undefined;
-    const request = {
-      url: `/catalog-items/deep-object`,
-      params: filterParams(
-        params?.() ?? {},
-        new Set<string>([]),
-        false,
-        new Set<string>([]),
-        { arg0: 'deepObject' } as const,
-      ),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<CatalogItem[]>(
+    () => {
+      if (params && params() === undefined) return undefined;
+      const request = {
+        url: `/catalog-items/deep-object`,
+        params: filterParams(
+          params?.() ?? {},
+          new Set<string>([]),
+          false,
+          new Set<string>([]),
+          { arg0: 'deepObject' } as const,
+        ),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchCatalogDeepObject',
+      ...(options ?? {}),
+    },
+  );
 }
 
 export type SearchCatalogResourceResult = NonNullable<CatalogItem[]>;

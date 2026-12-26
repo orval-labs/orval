@@ -175,46 +175,46 @@ export function getItemResource(
   };
 
   if (accept.toLowerCase().includes('json')) {
-    return httpResource<Item>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-    );
+    return httpResource<Item>(buildRequest, {
+      debugName: 'getItem',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Item, unknown>);
   }
 
   if (
     accept.toLowerCase().startsWith('text/') ||
     accept.toLowerCase().includes('xml')
   ) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'getItem',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
   if (
     accept.toLowerCase().startsWith('image/') ||
     accept.toLowerCase().includes('blob')
   ) {
-    return httpResource.blob<Blob>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Blob, Blob>,
-    );
+    return httpResource.blob<Blob>(buildRequest, {
+      debugName: 'getItem',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Blob, Blob>);
   }
 
   if (
     accept.toLowerCase().includes('octet-stream') ||
     accept.toLowerCase().includes('pdf')
   ) {
-    return httpResource.arrayBuffer<ArrayBuffer>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
-    );
+    return httpResource.arrayBuffer<ArrayBuffer>(buildRequest, {
+      debugName: 'getItem',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>);
   }
 
-  return httpResource<Item>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-  );
+  return httpResource<Item>(buildRequest, {
+    debugName: 'getItem',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<Item, unknown>);
 }
 
 export function getNotesResource(
@@ -248,23 +248,23 @@ export function getNotesResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<Item[]>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Item[], unknown>,
-    );
+    return httpResource<Item[]>(buildRequest, {
+      debugName: 'getNotes',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Item[], unknown>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'getNotes',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
-  return httpResource<Item[]>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Item[], unknown>,
-  );
+  return httpResource<Item[]>(buildRequest, {
+    debugName: 'getNotes',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<Item[], unknown>);
 }
 
 export function getReadmeResource(
@@ -280,7 +280,10 @@ export function getReadmeResource(
 ): HttpResourceRef<string | undefined> {
   return httpResource.text<string>(
     () => applyOrvalRequestExtension(`/readme`, options),
-    options,
+    {
+      debugName: 'getReadme',
+      ...(options ?? {}),
+    },
   );
 }
 

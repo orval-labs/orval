@@ -205,14 +205,20 @@ export function listPetsResource(
   params: Signal<ListPetsParams | undefined>,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined> {
-  return httpResource<Pets>(() => {
-    if (params() === undefined) return undefined;
-    const request = {
-      url: `/pets`,
-      params: filterParams(params?.() ?? {}, new Set<string>([])),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<Pets>(
+    () => {
+      if (params() === undefined) return undefined;
+      const request = {
+        url: `/pets`,
+        params: filterParams(params?.() ?? {}, new Set<string>([])),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'listPets',
+      ...(options ?? {}),
+    },
+  );
 }
 
 export function showPetByIdResource(
@@ -234,7 +240,10 @@ export function showPetByIdResource(
       petId() === undefined
         ? undefined
         : applyOrvalRequestExtension(`/pets/${petId()}`, options),
-    options,
+    {
+      debugName: 'showPetById',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -257,7 +266,10 @@ export function showPetWithOwnerResource(
       petId() === undefined
         ? undefined
         : applyOrvalRequestExtension(`/pets/${petId()}/owner`, options),
-    options,
+    {
+      debugName: 'showPetWithOwner',
+      ...(options ?? {}),
+    },
   );
 }
 

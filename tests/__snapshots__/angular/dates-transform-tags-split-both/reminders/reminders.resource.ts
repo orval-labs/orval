@@ -121,6 +121,7 @@ export function getReminderResource(
         ? undefined
         : applyOrvalRequestExtension(`/reminders/${reminderId()}`, options),
     {
+      debugName: 'getReminder',
       ...(options ?? {}),
       parse: (raw: unknown) => deserializeGetReminderResponse(raw as Reminder),
     },

@@ -114,7 +114,10 @@ export function listItemsResource(
 ): HttpResourceRef<Item[] | undefined> {
   return httpResource<Item[]>(
     () => applyOrvalRequestExtension(`/items`, options),
-    options,
+    {
+      debugName: 'listItems',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -131,7 +134,10 @@ export function listNamedItemsResource(
 ): HttpResourceRef<Items | undefined> {
   return httpResource<Items>(
     () => applyOrvalRequestExtension(`/named-items`, options),
-    options,
+    {
+      debugName: 'listNamedItems',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -148,7 +154,10 @@ export function listStringsResource(
 ): HttpResourceRef<string[] | undefined> {
   return httpResource<string[]>(
     () => applyOrvalRequestExtension(`/strings`, options),
-    options,
+    {
+      debugName: 'listStrings',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -165,7 +174,10 @@ export function getItemResource(
 ): HttpResourceRef<Item | undefined> {
   return httpResource<Item>(
     () => applyOrvalRequestExtension(`/item`, options),
-    options,
+    {
+      debugName: 'getItem',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -200,23 +212,23 @@ export function listMultiContentResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<Item[]>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Item[], unknown, true>,
-    );
+    return httpResource<Item[]>(buildRequest, {
+      debugName: 'listMultiContent',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Item[], unknown, true>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string, true>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'listMultiContent',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string, true>);
   }
 
-  return httpResource<Item[]>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Item[], unknown, true>,
-  );
+  return httpResource<Item[]>(buildRequest, {
+    debugName: 'listMultiContent',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<Item[], unknown, true>);
 }
 
 export type ListItemsResourceResult = NonNullable<Item[]>;

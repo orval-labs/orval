@@ -230,6 +230,7 @@ export function listEventsResource(
       return applyOrvalRequestExtension(request, options);
     },
     {
+      debugName: 'listEvents',
       ...(options ?? {}),
       parse: (raw: unknown) => deserializeListEventsResponse(raw as Event[]),
     },
@@ -259,6 +260,7 @@ export function getEventAtResource(
             options,
           ),
     {
+      debugName: 'getEventAt',
       ...(options ?? {}),
       parse: (raw: unknown) => deserializeGetEventAtResponse(raw as Event),
     },
@@ -288,6 +290,7 @@ export function getEventUntilResource(
             options,
           ),
     {
+      debugName: 'getEventUntil',
       ...(options ?? {}),
       parse: (raw: unknown) => deserializeGetEventUntilResponse(raw as Event),
     },

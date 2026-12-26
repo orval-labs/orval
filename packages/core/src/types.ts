@@ -2242,6 +2242,8 @@ export interface AngularHttpResourceOptions {
   defaultValue?: unknown;
   /**
    * Debug name shown in Angular DevTools.
+   *
+   * @default the operation name on Angular 21.1 or later, otherwise unset
    */
   debugName?: string;
   /**

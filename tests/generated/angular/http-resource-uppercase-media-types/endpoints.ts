@@ -147,26 +147,26 @@ export function getItemResource(
   };
 
   if (accept.toLowerCase().includes('json')) {
-    return httpResource<Item>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-    );
+    return httpResource<Item>(buildRequest, {
+      debugName: 'getItem',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Item, unknown>);
   }
 
   if (
     accept.toLowerCase().startsWith('text/') ||
     accept.toLowerCase().includes('xml')
   ) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'getItem',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
-  return httpResource<Item>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-  );
+  return httpResource<Item>(buildRequest, {
+    debugName: 'getItem',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<Item, unknown>);
 }
 
 export type GetItemResourceResult = NonNullable<Item | string>;

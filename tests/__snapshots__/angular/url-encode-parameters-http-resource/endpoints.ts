@@ -205,14 +205,20 @@ export function listPetsResource(
   params: Signal<ListPetsParams | undefined>,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined> {
-  return httpResource<Pets>(() => {
-    if (params() === undefined) return undefined;
-    const request = {
-      url: `/pets`,
-      params: filterParams(params?.() ?? {}, new Set<string>([])),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<Pets>(
+    () => {
+      if (params() === undefined) return undefined;
+      const request = {
+        url: `/pets`,
+        params: filterParams(params?.() ?? {}, new Set<string>([])),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'listPets',
+      ...(options ?? {}),
+    },
+  );
 }
 
 export function showPetByIdResource(
@@ -237,7 +243,10 @@ export function showPetByIdResource(
             `/pets/${encodeURIComponent(String(petId()))}`,
             options,
           ),
-    options,
+    {
+      debugName: 'showPetById',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -254,7 +263,10 @@ export function healthCheckResource(
 ): HttpResourceRef<string | undefined> {
   return httpResource.text<string>(
     () => applyOrvalRequestExtension(`/health`, options),
-    options,
+    {
+      debugName: 'healthCheck',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -280,7 +292,10 @@ export function showPetWithOwnerResource(
             `/pets/${encodeURIComponent(String(petId()))}/owner`,
             options,
           ),
-    options,
+    {
+      debugName: 'showPetWithOwner',
+      ...(options ?? {}),
+    },
   );
 }
 

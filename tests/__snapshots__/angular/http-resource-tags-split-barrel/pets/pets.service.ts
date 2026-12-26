@@ -119,15 +119,21 @@ export function searchPetsResource(
   searchPetsBody?: Signal<SearchPetsBody | undefined>,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined> {
-  return httpResource<Pets>(() => {
-    if (searchPetsBody?.() === undefined) return undefined;
-    const request = {
-      url: `/search`,
-      method: 'POST',
-      body: searchPetsBody(),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<Pets>(
+    () => {
+      if (searchPetsBody?.() === undefined) return undefined;
+      const request = {
+        url: `/search`,
+        method: 'POST',
+        body: searchPetsBody(),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchPets',
+      ...(options ?? {}),
+    },
+  );
 }
 
 export function listPetsResource(
@@ -143,7 +149,10 @@ export function listPetsResource(
 ): HttpResourceRef<Pets | undefined> {
   return httpResource<Pets>(
     () => applyOrvalRequestExtension(`/pets`, options),
-    options,
+    {
+      debugName: 'listPets',
+      ...(options ?? {}),
+    },
   );
 }
 

@@ -118,6 +118,7 @@ export function listItemsResource(
   return httpResource<ItemOutput[]>(
     () => applyOrvalRequestExtension(`/items`, options),
     {
+      debugName: 'listItems',
       ...(options ?? {}),
       parse: zod.array(Item).parse,
     },
@@ -138,6 +139,7 @@ export function listNamedItemsResource(
   return httpResource<ItemsOutput>(
     () => applyOrvalRequestExtension(`/named-items`, options),
     {
+      debugName: 'listNamedItems',
       ...(options ?? {}),
       parse: Items.parse,
     },
@@ -157,7 +159,10 @@ export function listStringsResource(
 ): HttpResourceRef<string[] | undefined> {
   return httpResource<string[]>(
     () => applyOrvalRequestExtension(`/strings`, options),
-    options,
+    {
+      debugName: 'listStrings',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -175,6 +180,7 @@ export function getItemResource(
   return httpResource<ItemOutput>(
     () => applyOrvalRequestExtension(`/item`, options),
     {
+      debugName: 'getItem',
       ...(options ?? {}),
       parse: Item.parse,
     },
@@ -213,19 +219,21 @@ export function listMultiContentResource(
 
   if (accept.includes('json') || accept.includes('+json')) {
     return httpResource<ItemOutput[]>(buildRequest, {
+      debugName: 'listMultiContent',
       ...(options ?? {}),
       parse: zod.array(Item).parse,
     } as unknown as OrvalHttpResourceOptions<ItemOutput[], unknown, true>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string, true>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'listMultiContent',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string, true>);
   }
 
   return httpResource<ItemOutput[]>(buildRequest, {
+    debugName: 'listMultiContent',
     ...(options ?? {}),
     parse: zod.array(Item).parse,
   } as unknown as OrvalHttpResourceOptions<ItemOutput[], unknown, true>);

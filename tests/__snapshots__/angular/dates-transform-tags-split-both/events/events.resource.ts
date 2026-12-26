@@ -215,6 +215,7 @@ export function listEventsResource(
       return applyOrvalRequestExtension(request, options);
     },
     {
+      debugName: 'listEvents',
       ...(options ?? {}),
       parse: (raw: unknown) => deserializeListEventsResponse(raw as Event[]),
     },

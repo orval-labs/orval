@@ -308,6 +308,7 @@ export function listPetsResource(
       return applyOrvalRequestExtension(request, options);
     },
     {
+      debugName: 'listPets',
       ...(options ?? {}),
       parse: (
         (schema) => (raw: unknown) =>
@@ -337,6 +338,7 @@ export function getPetStatusResource(
         ? undefined
         : applyOrvalRequestExtension(`/pets/${petId()}/status`, options),
     {
+      debugName: 'getPetStatus',
       ...(options ?? {}),
       parse: (raw: unknown) => orvalParseStandardSchema(PetStatus, raw),
     },
@@ -357,6 +359,7 @@ export function getHealthResource(
   return httpResource<GetHealth200Output>(
     () => applyOrvalRequestExtension(`/health`, options),
     {
+      debugName: 'getHealth',
       ...(options ?? {}),
       parse: (raw: unknown) => orvalParseStandardSchema(GetHealth200, raw),
     },
@@ -377,6 +380,7 @@ export function getLastErrorResource(
   return httpResource<ErrorOutput>(
     () => applyOrvalRequestExtension(`/errors`, options),
     {
+      debugName: 'getLastError',
       ...(options ?? {}),
       parse: (raw: unknown) => orvalParseStandardSchema(Error, raw),
     },
@@ -397,6 +401,7 @@ export function getTreeResource(
   return httpResource<TreeOutput>(
     () => applyOrvalRequestExtension(`/trees`, options),
     {
+      debugName: 'getTree',
       ...(options ?? {}),
       parse: (raw: unknown) => orvalParseStandardSchema(Tree, raw),
     },

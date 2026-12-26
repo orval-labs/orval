@@ -155,23 +155,23 @@ export function getItemEventsResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<ItemEvents>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<ItemEvents, unknown>,
-    );
+    return httpResource<ItemEvents>(buildRequest, {
+      debugName: 'getItemEvents',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<ItemEvents, unknown>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'getItemEvents',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
-  return httpResource<ItemEvents>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<ItemEvents, unknown>,
-  );
+  return httpResource<ItemEvents>(buildRequest, {
+    debugName: 'getItemEvents',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<ItemEvents, unknown>);
 }
 
 export type GetItemEventsResourceResult = NonNullable<ItemEvents | string>;

@@ -221,6 +221,7 @@ export function listPetsResource(
       return applyOrvalRequestExtension(request, options);
     },
     {
+      debugName: 'listPets',
       ...(options ?? {}),
       parse: (raw) => {
         const result = Pets.safeParse(raw);
@@ -257,6 +258,7 @@ export function showPetByIdResource(
         ? undefined
         : applyOrvalRequestExtension(`/pets/${petId()}`, options),
     {
+      debugName: 'showPetById',
       ...(options ?? {}),
       parse: (raw) => {
         const result = Pet.safeParse(raw);
@@ -286,7 +288,10 @@ export function healthCheckResource(
 ): HttpResourceRef<string | undefined> {
   return httpResource.text<string>(
     () => applyOrvalRequestExtension(`/health`, options),
-    options,
+    {
+      debugName: 'healthCheck',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -310,6 +315,7 @@ export function showPetWithOwnerResource(
         ? undefined
         : applyOrvalRequestExtension(`/pets/${petId()}/owner`, options),
     {
+      debugName: 'showPetWithOwner',
       ...(options ?? {}),
       parse: (raw) => {
         const result = PetWithTag.safeParse(raw);

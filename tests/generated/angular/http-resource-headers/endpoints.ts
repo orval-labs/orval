@@ -210,22 +210,28 @@ export function listPetsResource(
   headers: Signal<ListPetsHeaders>,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined> {
-  return httpResource<Pets>(() => {
-    if (params() === undefined) return undefined;
-    const request = {
-      url: `/pets`,
-      params: filterParams(params?.() ?? {}, new Set<string>([])),
-      headers: Object.fromEntries(
-        Object.entries(headers?.() ?? {})
-          .filter(([, value]) => value !== undefined)
-          .map(([key, value]) => [
-            key,
-            Array.isArray(value) ? value.map(String) : String(value),
-          ]),
-      ),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<Pets>(
+    () => {
+      if (params() === undefined) return undefined;
+      const request = {
+        url: `/pets`,
+        params: filterParams(params?.() ?? {}, new Set<string>([])),
+        headers: Object.fromEntries(
+          Object.entries(headers?.() ?? {})
+            .filter(([, value]) => value !== undefined)
+            .map(([key, value]) => [
+              key,
+              Array.isArray(value) ? value.map(String) : String(value),
+            ]),
+        ),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'listPets',
+      ...(options ?? {}),
+    },
+  );
 }
 
 export function showPetByIdResource(
@@ -247,7 +253,10 @@ export function showPetByIdResource(
       petId() === undefined
         ? undefined
         : applyOrvalRequestExtension(`/pets/${petId()}`, options),
-    options,
+    {
+      debugName: 'showPetById',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -264,7 +273,10 @@ export function healthCheckResource(
 ): HttpResourceRef<string | undefined> {
   return httpResource.text<string>(
     () => applyOrvalRequestExtension(`/health`, options),
-    options,
+    {
+      debugName: 'healthCheck',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -287,7 +299,10 @@ export function showPetWithOwnerResource(
       petId() === undefined
         ? undefined
         : applyOrvalRequestExtension(`/pets/${petId()}/owner`, options),
-    options,
+    {
+      debugName: 'showPetWithOwner',
+      ...(options ?? {}),
+    },
   );
 }
 

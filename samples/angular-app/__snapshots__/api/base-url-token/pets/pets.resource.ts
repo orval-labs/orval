@@ -203,20 +203,26 @@ export function searchPetsResource(
   const baseUrl = options?.injector
     ? options.injector.get(PETSTORE_BASE_URL)
     : inject(PETSTORE_BASE_URL);
-  return httpResource<Pets>(() => {
-    if (params() === undefined) return undefined;
-    const request = {
-      url: `${baseUrl}/v${version?.() ?? 1}/search`,
-      params: filterParams(
-        params?.() ?? {},
-        new Set<string>([
-          'requirednullableString',
-          'requirednullableStringTwo',
-        ]),
-      ),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<Pets>(
+    () => {
+      if (params() === undefined) return undefined;
+      const request = {
+        url: `${baseUrl}/v${version?.() ?? 1}/search`,
+        params: filterParams(
+          params?.() ?? {},
+          new Set<string>([
+            'requirednullableString',
+            'requirednullableStringTwo',
+          ]),
+        ),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchPets',
+      ...(options ?? {}),
+    },
+  );
 }
 
 export function listPetsResource(
@@ -262,23 +268,23 @@ export function listPetsResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<Pets>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Pets, unknown>,
-    );
+    return httpResource<Pets>(buildRequest, {
+      debugName: 'listPets',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Pets, unknown>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'listPets',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
-  return httpResource<Pets>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Pets, unknown>,
-  );
+  return httpResource<Pets>(buildRequest, {
+    debugName: 'listPets',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<Pets, unknown>);
 }
 
 export function showPetByIdResource(
@@ -327,23 +333,23 @@ export function showPetByIdResource(
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<Pet>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Pet, unknown>,
-    );
+    return httpResource<Pet>(buildRequest, {
+      debugName: 'showPetById',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<Pet, unknown>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'showPetById',
+      ...(options ?? {}),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
-  return httpResource<Pet>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Pet, unknown>,
-  );
+  return httpResource<Pet>(buildRequest, {
+    debugName: 'showPetById',
+    ...(options ?? {}),
+  } as unknown as OrvalHttpResourceOptions<Pet, unknown>);
 }
 
 export function showPetTextResource(
@@ -374,7 +380,10 @@ export function showPetTextResource(
             `${baseUrl}/v${version?.() ?? 1}/pets/${petId()}/text`,
             options,
           ),
-    options,
+    {
+      debugName: 'showPetText',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -406,7 +415,10 @@ export function downloadFileResource(
             `${baseUrl}/v${version?.() ?? 1}/pet/${petId()}/downloadImage`,
             options,
           ),
-    options,
+    {
+      debugName: 'downloadFile',
+      ...(options ?? {}),
+    },
   );
 }
 

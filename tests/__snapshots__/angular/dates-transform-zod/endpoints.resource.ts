@@ -205,6 +205,7 @@ export function listEventsResource(
       return applyOrvalRequestExtension(request, options);
     },
     {
+      debugName: 'listEvents',
       ...(options ?? {}),
       parse: (raw: unknown) =>
         zod.array(Event).parse(deserializeListEventsResponse(raw as Event[])),
@@ -235,6 +236,7 @@ export function getEventAtResource(
             options,
           ),
     {
+      debugName: 'getEventAt',
       ...(options ?? {}),
       parse: (raw: unknown) =>
         Event.parse(deserializeGetEventAtResponse(raw as Event)),
@@ -265,6 +267,7 @@ export function getEventUntilResource(
             options,
           ),
     {
+      debugName: 'getEventUntil',
       ...(options ?? {}),
       parse: (raw: unknown) =>
         Event.parse(deserializeGetEventUntilResponse(raw as Event)),

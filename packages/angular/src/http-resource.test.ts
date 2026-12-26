@@ -3869,6 +3869,107 @@ describe('angular httpResource generator', () => {
       expect(header).not.toContain('debugName: "global-level"');
     });
 
+    describe('default debugName', () => {
+      const generateHeader = (
+        packageJson: NormalizedOutputOptions['packageJson'],
+        httpResource?: Parameters<typeof angularOverride>[2],
+        response = createVerbOption().response,
+      ) => {
+        routeRegistry.set('getPetById', '/api/pets/${petId}');
+
+        return generateHttpResourceHeader({
+          title: 'PetService',
+          isRequestOptions: true,
+          isMutator: false,
+          isGlobalMutator: false,
+          provideIn: 'root',
+          hasAwaitedType: false,
+          output: createOutput({
+            packageJson,
+            override: {
+              ...createOutput().override,
+              angular: angularOverride('httpResource', true, httpResource),
+            },
+          }),
+          verbOptions: { getPetById: createVerbOption({ response }) },
+          clientImplementation: '',
+        } as never);
+      };
+
+      it.each([
+        { dependencies: { '@angular/core': '^21.1.0' } },
+        { dependencies: { '@angular/core': '22.0.2' } },
+        {
+          dependencies: { '@angular/core': 'catalog:angular' },
+          resolvedVersions: { '@angular/core': '21.1.0' },
+        },
+      ])('puts the operation name before the caller options: %j', (pkg) => {
+        expect(generateHeader(pkg)).toMatch(
+          /debugName: "getPetById",\s*\.\.\.\(options \?\? \{\}\)/,
+        );
+      });
+
+      it.each([
+        undefined,
+        {},
+        { dependencies: { '@angular/core': '^20.3.0' } },
+        { dependencies: { '@angular/core': '^21.0.0' } },
+        { dependencies: { '@angular/core': 'catalog:angular' } },
+        {
+          dependencies: { '@angular/core': '>=20.0.0' },
+          resolvedVersions: { '@angular/core': '21.0.0' },
+        },
+      ])('is omitted when Angular may not support it: %j', (pkg) => {
+        expect(generateHeader(pkg)).not.toContain('debugName');
+      });
+
+      it('yields to a configured debugName', () => {
+        const header = generateHeader(
+          { dependencies: { '@angular/core': '22.0.2' } },
+          { debugName: 'configured' },
+        );
+
+        expect(header).toContain('debugName: "configured"');
+        expect(header).not.toContain('debugName: "getPetById"');
+      });
+
+      it('is set on every content type branch', () => {
+        const contentType = (value: string, type: string) => ({
+          value,
+          type: 'string' as const,
+          key: '200',
+          contentType: type,
+          isEnum: false,
+          isRef: false,
+          hasReadonlyProps: false,
+          imports: [],
+          schemas: [],
+          dependencies: [],
+        });
+        const header = generateHeader(
+          { dependencies: { '@angular/core': '22.0.2' } },
+          undefined,
+          {
+            ...createVerbOption().response,
+            contentTypes: ['application/json', 'text/plain'],
+            types: {
+              success: [
+                contentType('Pet', 'application/json'),
+                contentType('string', 'text/plain'),
+              ],
+              errors: [],
+            },
+          } as never,
+        );
+
+        const calls = header.match(/return httpResource[^;]*;/g) ?? [];
+        expect(calls.length).toBeGreaterThan(1);
+        for (const call of calls) {
+          expect(call).toContain('debugName: "getPetById"');
+        }
+      });
+    });
+
     it('emits the shared httpResource options helper type', () => {
       const verbOption = createVerbOption();
       routeRegistry.set('getPetById', '/api/pets/${petId}');

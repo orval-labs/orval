@@ -192,14 +192,20 @@ export function listThingsResource(
   params: Signal<ListThingsParams | undefined>,
   options?: OrvalHttpResourceOptions<string[], unknown>,
 ): HttpResourceRef<string[] | undefined> {
-  return httpResource<string[]>(() => {
-    if (params() === undefined) return undefined;
-    const request = {
-      url: `/things`,
-      params: filterParams(params?.() ?? {}, new Set<string>(['cursor'])),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<string[]>(
+    () => {
+      if (params() === undefined) return undefined;
+      const request = {
+        url: `/things`,
+        params: filterParams(params?.() ?? {}, new Set<string>(['cursor'])),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'listThings',
+      ...(options ?? {}),
+    },
+  );
 }
 
 export type ListThingsResourceResult = NonNullable<string[]>;

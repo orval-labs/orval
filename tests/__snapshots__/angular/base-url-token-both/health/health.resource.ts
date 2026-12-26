@@ -116,7 +116,10 @@ export function healthCheckResource(
     : inject(PETSTORE_API_BASE_URL);
   return httpResource.text<string>(
     () => applyOrvalRequestExtension(`${baseUrl}/health`, options),
-    options,
+    {
+      debugName: 'healthCheck',
+      ...(options ?? {}),
+    },
   );
 }
 

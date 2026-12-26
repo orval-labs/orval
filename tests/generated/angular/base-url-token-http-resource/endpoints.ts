@@ -210,14 +210,20 @@ export function listPetsResource(
   const baseUrl = options?.injector
     ? options.injector.get(PETSTORE_API_BASE_URL)
     : inject(PETSTORE_API_BASE_URL);
-  return httpResource<Pets>(() => {
-    if (params() === undefined) return undefined;
-    const request = {
-      url: `${baseUrl}/pets`,
-      params: filterParams(params?.() ?? {}, new Set<string>([])),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<Pets>(
+    () => {
+      if (params() === undefined) return undefined;
+      const request = {
+        url: `${baseUrl}/pets`,
+        params: filterParams(params?.() ?? {}, new Set<string>([])),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'listPets',
+      ...(options ?? {}),
+    },
+  );
 }
 
 export function showPetByIdResource(
@@ -242,7 +248,10 @@ export function showPetByIdResource(
       petId() === undefined
         ? undefined
         : applyOrvalRequestExtension(`${baseUrl}/pets/${petId()}`, options),
-    options,
+    {
+      debugName: 'showPetById',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -262,7 +271,10 @@ export function healthCheckResource(
     : inject(PETSTORE_API_BASE_URL);
   return httpResource.text<string>(
     () => applyOrvalRequestExtension(`${baseUrl}/health`, options),
-    options,
+    {
+      debugName: 'healthCheck',
+      ...(options ?? {}),
+    },
   );
 }
 
@@ -291,7 +303,10 @@ export function showPetWithOwnerResource(
             `${baseUrl}/pets/${petId()}/owner`,
             options,
           ),
-    options,
+    {
+      debugName: 'showPetWithOwner',
+      ...(options ?? {}),
+    },
   );
 }
 

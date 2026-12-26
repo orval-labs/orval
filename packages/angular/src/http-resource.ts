@@ -38,6 +38,7 @@ import {
   getStandardSchemaHelper,
   getTagKey,
   filterUsedMutators,
+  hasPackageVersionAtLeast,
   isObject,
   isSyntheticDefaultImportsAllow,
   isTextContentType,
@@ -971,6 +972,12 @@ const getParseExpression = (
   return resolved ? validate(resolved.schemaRef, 'parse-fn') : undefined;
 };
 
+// Older versions reject `debugName` in `HttpResourceOptions` as an unknown
+// property, so an unknown version counts as unsupported.
+const supportsDebugName = (output: NormalizedOutputOptions): boolean =>
+  hasPackageVersionAtLeast(output.packageJson, '@angular/core', '21.1.0') ??
+  false;
+
 /**
  * Builds the literal option entries that Orval injects into generated
  * `httpResource()` calls.
@@ -987,7 +994,11 @@ const buildHttpResourceOptionsLiteral = (
   output: NormalizedOutputOptions,
   responseTypeOverride?: string,
   deserializer?: DateHelperNames['deserializer'],
-): { entries: string[]; hasDefaultValue: boolean } => {
+): {
+  entries: string[];
+  hasDefaultValue: boolean;
+  defaultDebugName: string | undefined;
+} => {
   const override = getHttpResourceOverride(verbOption, output);
   const parseExpression = getParseExpression(
     verbOption.response,
@@ -1016,6 +1027,10 @@ const buildHttpResourceOptionsLiteral = (
   return {
     entries: optionEntries,
     hasDefaultValue: defaultValueLiteral !== undefined,
+    defaultDebugName:
+      override?.debugName === undefined && supportsDebugName(output)
+        ? verbOption.operationName
+        : undefined,
   };
 };
 
@@ -1060,16 +1075,28 @@ const buildHttpResourceOptionsArgument = (
     : `options?: ${baseType}`;
 };
 
-const buildHttpResourceOptionsExpression = (
-  configuredEntries: readonly string[],
-): string => {
-  if (configuredEntries.length === 0) {
+/**
+ * Configured entries follow the caller's `options` and override them. The
+ * default debug name precedes them, so a caller can replace it.
+ */
+const buildHttpResourceOptionsExpression = ({
+  entries,
+  defaultDebugName,
+}: ReturnType<typeof buildHttpResourceOptionsLiteral>): string => {
+  if (entries.length === 0 && defaultDebugName === undefined) {
     return 'options';
   }
 
+  const properties = [
+    ...(defaultDebugName === undefined
+      ? []
+      : [`debugName: ${JSON.stringify(defaultDebugName)}`]),
+    '...(options ?? {})',
+    ...entries,
+  ];
+
   return `{
-    ...(options ?? {}),
-    ${configuredEntries.join(',\n    ')}
+    ${properties.join(',\n    ')}
   }`;
 };
 
@@ -1342,9 +1369,8 @@ const buildHttpResourceFunction = (
         output,
         type.value,
       );
-      const branchOptionsExpression = buildHttpResourceOptionsExpression(
-        branchOptions.entries,
-      );
+      const branchOptionsExpression =
+        buildHttpResourceOptionsExpression(branchOptions);
 
       return `${branchOptionsExpression} as unknown as ${buildBranchOptionsType(
         getBranchReturnType(type),
@@ -1479,9 +1505,7 @@ export function ${resourceName}(
       omitParse,
     ),
   );
-  const optionsExpression = buildHttpResourceOptionsExpression(
-    resourceOptions.entries,
-  );
+  const optionsExpression = buildHttpResourceOptionsExpression(resourceOptions);
   const resourceCallOptions = optionsExpression ? `, ${optionsExpression}` : '';
 
   // HttpClient-style mutators expect (config, httpClient) — incompatible with

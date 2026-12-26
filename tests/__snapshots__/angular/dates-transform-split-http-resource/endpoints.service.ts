@@ -226,6 +226,7 @@ export function listEventsResource(
       return applyOrvalRequestExtension(request, options);
     },
     {
+      debugName: 'listEvents',
       ...(options ?? {}),
       parse: (raw: unknown) => deserializeListEventsResponse(raw as Event[]),
     },
@@ -252,6 +253,7 @@ export function getReminderResource(
         ? undefined
         : applyOrvalRequestExtension(`/reminders/${reminderId()}`, options),
     {
+      debugName: 'getReminder',
       ...(options ?? {}),
       parse: (raw: unknown) => deserializeGetReminderResponse(raw as Reminder),
     },
