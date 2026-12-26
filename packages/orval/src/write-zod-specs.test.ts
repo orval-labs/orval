@@ -750,6 +750,33 @@ describe('write-zod-specs schemaExtension forwarding', () => {
             },
           },
         },
+        uploadWithFormData: {
+          ...bodyOperation('uploadWithFormData', 'multipart/form-data'),
+          originalOperation: {
+            parameters: [],
+            requestBody: {
+              content: {
+                'application/vnd.api+json': {
+                  schema: {
+                    type: 'object' as const,
+                    properties: { other: { type: 'string' as const } },
+                  },
+                },
+                'multipart/form-data': {
+                  schema: {
+                    type: 'object' as const,
+                    properties: { label: { type: 'string' as const } },
+                  },
+                },
+              },
+            },
+          },
+          body: { contentType: 'multipart/form-data' },
+          override: {
+            splitByContentType: true,
+            zod: { generate: createOutputOptions().override.zod.generate },
+          },
+        },
       } satisfies Parameters<typeof writeZodSchemasFromVerbs>[0];
       const schemasPath = path.join(root, 'schemas');
       await writeZodSchemasFromVerbs(
@@ -768,6 +795,7 @@ describe('write-zod-specs schemaExtension forwarding', () => {
         'SubmitVendorJsonBody',
         'PatchMergeBody',
         'UploadBesideVendorJsonBody',
+        'UploadWithFormDataBody',
       ]) {
         const content = await fs.promises.readFile(
           path.join(schemasPath, `${name}.ts`),
