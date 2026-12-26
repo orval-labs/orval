@@ -349,7 +349,7 @@ export function showPetByIdResource(
 
 ## 上传与下载进度
 
-传入 `observe: 'events'` 即可接收进度事件。启用进度事件的选项取决于 Angular 版本：
+要接收进度事件，请传入 `observe: 'events'` 以及对应 Angular 版本的选项：
 
 - Angular v22 及以上：`reportUploadProgress` 和 `reportDownloadProgress`
 - 更早的版本：`reportProgress`（v22 起已弃用）
@@ -364,7 +364,7 @@ petService
   });
 ```
 
-在 Angular v22 中，使用 `reportUploadProgress` 之前必须配置 `provideHttpClient(withXhr())`。Angular v22 默认使用 `fetch` 发送请求，此时带有 `reportUploadProgress: true` 的请求会抛出错误（NG02824）。`reportDownloadProgress` 在两种方式下都可用。
+在 Angular v22 中，`reportUploadProgress: true` 需要配置 `provideHttpClient(withXhr())`。默认的 `fetch` 后端会抛出 `NG02824`。`reportDownloadProgress` 在两种后端下都可用。
 
 ## httpResource 输出（Angular v20+）
 

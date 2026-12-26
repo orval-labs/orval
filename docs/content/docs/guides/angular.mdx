@@ -422,8 +422,8 @@ field initializer, or `runInInjectionContext`), or pass an explicit
 
 ## Upload and download progress
 
-Pass `observe: 'events'` to receive progress events. The option that turns them
-on depends on your Angular version:
+To receive progress events, pass `observe: 'events'` and the option for your
+Angular version:
 
 - Angular v22 and later: `reportUploadProgress` and `reportDownloadProgress`
 - Earlier versions: `reportProgress`, which v22 deprecates
@@ -438,10 +438,9 @@ petService
   });
 ```
 
-On Angular v22, `reportUploadProgress` requires
-`provideHttpClient(withXhr())`. Angular v22 sends requests with `fetch` by
-default, and a request with `reportUploadProgress: true` then throws an error
-(NG02824). `reportDownloadProgress` works with both.
+On Angular v22, `reportUploadProgress: true` requires
+`provideHttpClient(withXhr())`. The default `fetch` backend throws `NG02824`.
+`reportDownloadProgress` works with both backends.
 
 ## httpResource Output (Angular v20+)
 
