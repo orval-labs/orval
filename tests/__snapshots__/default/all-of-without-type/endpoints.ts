@@ -7,7 +7,7 @@
 import axios from 'axios';
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 
-import type { Get200 } from './model';
+import type { Get200, Holder } from './model';
 
 export const get = (
   options?: AxiosRequestConfig,
@@ -26,4 +26,22 @@ export const getGetUrl = () => {
     });
 };
 
+export const getHolder = (
+  options?: AxiosRequestConfig,
+): Promise<AxiosResponse<Holder>> => {
+  return axios.get(`/holder`, options);
+};
+export const getGetHolderUrl = () => {
+  return axios
+    .create({
+      baseURL: '',
+      params: null,
+    })
+    .getUri({
+      url: `/holder`,
+      baseURL: '',
+    });
+};
+
 export type GetResult = AxiosResponse<Get200>;
+export type GetHolderResult = AxiosResponse<Holder>;

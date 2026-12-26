@@ -738,7 +738,7 @@ describe('schemas.type effect', () => {
         properties: { id: { type: 'string' }, name: { type: 'string' } },
       },
       ItemDetail: {
-        allOf: [{ $ref: '#/components/schemas/Item' }, { required: ['id'] }],
+        allOf: [{ $ref: '#/components/schemas/Item' }, { type: 'string' }],
       },
     };
     const generateFrom = (responseRef: string) => {

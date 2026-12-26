@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import nodePath from 'node:path';
 
 import {
+  FACTORY_MARKER,
   dynamicImport,
   isNullOnlyEnum,
   isObject,
@@ -155,6 +156,18 @@ async function resolveSpec(
     ? collectSwagger2FormDataItems(transformedData)
     : undefined;
 
+  const refComponents = findEmptiedRefComponents(transformedData);
+
+  // Before the nullable rewrites, which would otherwise attach the null to an
+  // empty union. A `$ref` into an `allOf` by index keeps every member in place.
+  normalizeNode(
+    transformedData,
+    { kind: 'oas' },
+    scanRefs(transformedData).pointsIntoAllOf
+      ? omitEmptyCombiners
+      : omitEmptyCombinersAndMembers,
+  );
+
   // Normalize invalid OpenAPI 3.0 nullable references into a valid 3.1 form.
   // A `$ref` with a sibling `nullable: true` is out of spec: per the Reference
   // Object rules, sibling properties on a `$ref` are ignored, so `nullable` has
@@ -214,6 +227,8 @@ async function resolveSpec(
   // `importOpenApi` is fully 3.1-shaped (#4115). Runs last so the schemas
   // restored above are normalized too.
   specification = normalizeToOpenApi31(specification) as typeof specification;
+
+  markFactoryComponents(specification, refComponents);
 
   return specification as OpenApiDocument;
 }
@@ -1033,18 +1048,120 @@ function childContext(context: NodeContext, key: string): NodeContext {
   }
 }
 
+/**
+ * Delete `allOf`, `oneOf` and `anyOf` without members, which constrain nothing.
+ * Copies instead of mutating, since YAML anchors share nodes.
+ */
+function omitEmptyCombiners(
+  obj: Record<string, unknown>,
+): Record<string, unknown> {
+  let result = obj;
+  for (const key of ['allOf', 'oneOf', 'anyOf'] as const) {
+    const members = result[key];
+    if (Array.isArray(members) && members.length === 0) {
+      const { [key]: _, ...rest } = result;
+      result = rest;
+    }
+  }
+  return result;
+}
+
+/** The components that are a `$ref` beside empty combiners. */
+function findEmptiedRefComponents(spec: unknown): string[] {
+  if (!isObject(spec)) return [];
+  const components = isObject(spec.components) ? spec.components : {};
+  // Swagger 2.0 keeps them in `definitions`.
+  return [components.schemas, spec.definitions].flatMap((schemas) =>
+    Object.entries(isObject(schemas) ? schemas : {}).flatMap(
+      ([name, schema]) => {
+        if (!isObject(schema) || !('$ref' in schema)) return [];
+        const { allOf, oneOf, anyOf } = schema;
+        const combiners = Object.fromEntries(
+          Object.entries({ allOf, oneOf, anyOf }).filter(([, value]) => value),
+        );
+        return isEmptyComposition(combiners) ? [name] : [];
+      },
+    ),
+  );
+}
+
+/** Marks them for the factories, in a way the validators ignore. */
+function markFactoryComponents(spec: unknown, names: string[]): void {
+  if (!isObject(spec) || !isObject(spec.components)) return;
+  const { schemas } = spec.components;
+  if (!isObject(schemas)) return;
+  for (const name of names) {
+    const schema = schemas[name];
+    if (isObject(schema) && '$ref' in schema) {
+      schemas[name] = { ...schema, [FACTORY_MARKER]: true };
+    }
+  }
+}
+
+/** {@link omitEmptyCombiners}, also dropping the `allOf` members it empties. */
+function omitEmptyCombinersAndMembers(
+  obj: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!Array.isArray(obj.allOf)) {
+    return omitEmptyCombiners(obj);
+  }
+  const allOf = obj.allOf.filter((member) => !isEmptyComposition(member));
+  return omitEmptyCombiners(
+    allOf.length < obj.allOf.length ? { ...obj, allOf } : obj,
+  );
+}
+
+// Keywords that leave the output of an `allOf` member unchanged.
+const INERT_MEMBER_KEYWORDS = new Set([
+  '$comment',
+  'deprecated',
+  'description',
+  'discriminator',
+  'example',
+  'examples',
+  'externalDocs',
+  'nullable',
+  'title',
+  'xml',
+]);
+
+/** Whether a schema holds empty combiners and inert keywords, and nothing else. */
+function isEmptyComposition(schema: unknown): boolean {
+  if (!isObject(schema)) {
+    return false;
+  }
+  let hasCombiner = false;
+  for (const [key, value] of Object.entries(schema)) {
+    if (INERT_MEMBER_KEYWORDS.has(key) || isExtension(key)) {
+      continue;
+    }
+    const isEmpty =
+      Array.isArray(value) &&
+      (key === 'allOf'
+        ? value.every((member) => isEmptyComposition(member))
+        : (key === 'oneOf' || key === 'anyOf') && value.length === 0);
+    if (!isEmpty) {
+      return false;
+    }
+    hasCombiner = true;
+  }
+  return hasCombiner;
+}
+
 /** Apply every 3.0-residue rule to one schema. May return a replacement node. */
 function normalizeSchemaNode(
   obj: Record<string, unknown>,
   mediaType: string | undefined,
 ): Record<string, unknown> {
+  // Swagger 2.0 `definitions` are only recognised as schemas after `upgrade()`.
+  const schema = omitEmptyCombiners(obj);
   // Runs first so `resolveNullable` has the `type` it needs to attach a
   // sibling `nullable: true` to. The other way round it finds nothing to
   // attach to, drops the keyword as harmless — which it is only while the
   // schema stays typeless — and the `type` added afterwards then excludes the
   // null the author asked for.
-  inferStringForContentKeywords(obj);
-  const withoutNullable = resolveNullable(obj);
+  inferStringForContentKeywords(schema);
+  const withoutNullable = resolveNullable(schema);
   widenEnumForNullableType(withoutNullable);
   convertContentFormat(withoutNullable, mediaType);
   normalizeExclusiveBounds(withoutNullable);
@@ -1716,6 +1833,19 @@ interface RefScan {
    * reference such as `#Pet` — has to go through it.
    */
   needsBundling: boolean;
+  /** Whether a `$ref` addresses an `allOf` member by its index. */
+  pointsIntoAllOf: boolean;
+}
+
+/** Whether the pointer of a `$ref` holds `allOf` followed by an index. */
+function addressesAllOfMember(ref: string): boolean {
+  return ref
+    .split('/')
+    .map(decodeRefToken)
+    .some(
+      (token, index, tokens) =>
+        token === 'allOf' && Number.isInteger(Number(tokens[index + 1])),
+    );
 }
 
 /**
@@ -1724,6 +1854,7 @@ interface RefScan {
 function scanRefs(obj: unknown): RefScan {
   const external = new Set<string>();
   let needsBundling = false;
+  let pointsIntoAllOf = false;
   function walk(val: unknown) {
     if (Array.isArray(val)) {
       val.forEach(walk);
@@ -1735,12 +1866,13 @@ function scanRefs(obj: unknown): RefScan {
           external.add(val.$ref);
         }
         needsBundling ||= !val.$ref.startsWith('#/');
+        pointsIntoAllOf ||= addressesAllOfMember(val.$ref);
       }
       Object.values(val).forEach(walk);
     }
   }
   walk(obj);
-  return { external: [...external], needsBundling };
+  return { external: [...external], needsBundling, pointsIntoAllOf };
 }
 
 /**

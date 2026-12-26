@@ -6,7 +6,7 @@
  */
 import { faker } from '@faker-js/faker';
 
-import type { Get200 } from './model';
+import type { Get200, Holder } from './model';
 
 export const getGetResponseMock = (): Get200 => ({
   ...{
@@ -21,4 +21,64 @@ export const getGetResponseMock = (): Get200 => ({
       (_, i) => i + 1,
     ).map(() => faker.string.alpha({ length: { min: 10, max: 20 } })),
   },
+});
+
+export const getGetHolderResponseMock = (
+  overrideResponse: Partial<Extract<Holder, object>> = {},
+): Holder => ({
+  b: {},
+  s: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  members: faker.helpers.arrayElement([
+    {
+      any: faker.helpers.arrayElement([{}, undefined]),
+      items: faker.helpers.arrayElement([
+        Array.from(
+          { length: faker.number.int({ min: 1, max: 10 }) },
+          (_, i) => i + 1,
+        ).map(() => ({})),
+        undefined,
+      ]),
+      nullable: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      nested: faker.helpers.arrayElement([
+        {
+          ...{
+            baz: faker.helpers.arrayElement([
+              faker.number.float({ fractionDigits: 2 }),
+              undefined,
+            ]),
+          },
+        },
+        undefined,
+      ]),
+    },
+    undefined,
+  ]),
+  readOnlyMember: faker.helpers.arrayElement([
+    {
+      ...{
+        baz: faker.helpers.arrayElement([
+          faker.number.float({ fractionDigits: 2 }),
+          undefined,
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  requiredMember: faker.helpers.arrayElement([
+    { ...{ baz: faker.number.float({ fractionDigits: 2 }) } },
+    undefined,
+  ]),
+  o: faker.helpers.arrayElement([
+    {
+      p: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        undefined,
+      ]),
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
 });

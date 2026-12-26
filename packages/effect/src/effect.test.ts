@@ -6,7 +6,9 @@ import type {
   OpenApiNonBooleanSchemaObject,
   OpenApiSchemaObject,
 } from '@orval/core';
-import { describe, expect, it } from 'vite-plus/test';
+import { Schema as S4 } from 'effect';
+import { Schema as S3 } from 'effect3';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import {
   dereference,
@@ -17,6 +19,8 @@ import {
   parseEffectValidationSchemaDefinition,
 } from '.';
 import { createTestContextSpec } from '../../core/src/test-utils';
+import { logger, startRun } from './logger';
+import { evaluate, evaluateV3 } from './test-helpers';
 
 function makeContext(): ContextSpec {
   return createTestContextSpec();
@@ -953,6 +957,85 @@ describe('multipart file parts', () => {
   });
 });
 
+describe.each([false, true])(
+  'the assertions of a binary member (Effect 4: %s)',
+  (isEffectV4) => {
+    const members = [
+      { type: 'string', format: 'binary' },
+      { type: 'string', contentMediaType: 'application/octet-stream' },
+    ];
+    const bodyOf = (member: object) => {
+      const limited = { allOf: [member, { maxLength: 3 }] };
+      return {
+        type: 'object',
+        required: ['f', 'list'],
+        properties: { f: limited, list: { type: 'array', items: limited } },
+      } as OpenApiNonBooleanSchemaObject;
+    };
+    const build = (
+      member: object,
+      contentType: 'urlencoded' | 'multipart' | 'json',
+    ) => {
+      const context = makeContext();
+      startRun(context.spec);
+      const definition =
+        contentType === 'multipart'
+          ? generateFormDataEffectSchema(
+              bodyOf(member),
+              context,
+              'test',
+              false,
+              undefined,
+            )
+          : generateEffectValidationSchemaDefinition(
+              bodyOf(member),
+              context,
+              'test',
+              false,
+              { required: true, urlEncoded: contentType === 'urlencoded' },
+            );
+      const { effect, consts } = parseEffectValidationSchemaDefinition(
+        definition,
+        context,
+        false,
+        undefined,
+        false,
+        isEffectV4,
+      );
+      return { effect, code: `${consts}\nconst decoded = ${effect}` };
+    };
+
+    it.each(members)('are checked in a url-encoded body: %j', (member) => {
+      const warn = vi.spyOn(logger, 'warn');
+      const { code } = build(member, 'urlencoded');
+      const decode = isEffectV4
+        ? S4.decodeUnknownSync(evaluate(code, 'decoded'))
+        : S3.decodeUnknownSync(evaluateV3(code, 'decoded'));
+
+      const body = { f: 'abc', list: ['abc'] };
+      expect(decode(body)).toEqual(body);
+      expect(() => decode({ ...body, f: 'abcd' })).toThrow();
+      expect(() => decode({ ...body, list: ['abcd'] })).toThrow();
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it.each(members)('are warned about where %j is a File', (member) => {
+      for (const contentType of ['multipart', 'json'] as const) {
+        const warn = vi.spyOn(logger, 'warn');
+        const { effect } = build(member, contentType);
+
+        expect(effect).toContain('S.instanceOf(File)');
+        expect(effect).not.toContain('value.length');
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('does not check "maxLength"'),
+        );
+        warn.mockRestore();
+      }
+    });
+  },
+);
+
 describe('Effect 4 output', () => {
   it('groups filters in .check with the is-prefixed names', () => {
     const { effect } = genV4({ type: 'string', minLength: 1, pattern: '^a' });
@@ -1370,6 +1453,1051 @@ describe('Effect 4 output', () => {
           'merges allOf members as structs',
         );
       }
+    });
+  });
+
+  describe('allOf members that constrain nothing', () => {
+    const a: OpenApiNonBooleanSchemaObject = {
+      type: 'object',
+      required: ['a'],
+      properties: { a: { type: 'string' } },
+    };
+    const b: OpenApiNonBooleanSchemaObject = {
+      type: 'object',
+      properties: { b: { type: 'number' } },
+    };
+    const structA = 'S.Struct({\n  "a": S.String\n})';
+    const structB = 'S.Struct({\n  "b": S.optional(S.Number)\n})';
+    const merged = {
+      3: `S.extend(${structA}, ${structB})`,
+      4: `${structA}.pipe(S.fieldsAssign(${structB}.fields))`,
+    };
+    const unconstrained: OpenApiNonBooleanSchemaObject[] = [
+      {},
+      { required: ['a'] },
+      { readOnly: true },
+      { writeOnly: true },
+      { default: {} },
+      { description: 'd' },
+      { allOf: [] },
+      { allOf: [{}, { readOnly: true }] },
+      { oneOf: [{ required: ['a'] }, { required: ['b'] }] },
+    ];
+    const render = (version: 3 | 4, schema: OpenApiSchemaObject) =>
+      gen(schema, { isEffectV4: version === 4 }).effect;
+
+    describe.each([3, 4] as const)('Effect %s', (version) => {
+      it.each(unconstrained)('leaves %j out of the merge', (member) => {
+        expect(render(version, { allOf: [a, member, b] })).toBe(
+          merged[version],
+        );
+      });
+
+      it('renders the one member left as an allOf of that member', () => {
+        for (const member of [
+          a,
+          { type: 'string' },
+          { type: ['string', 'null'] },
+          { type: 'object' },
+        ] satisfies OpenApiSchemaObject[]) {
+          expect(render(version, { allOf: [{ readOnly: true }, member] })).toBe(
+            render(version, { allOf: [member] }),
+          );
+        }
+      });
+
+      it('renders S.Unknown when no member is left', () => {
+        expect(
+          render(version, { allOf: [{ readOnly: true }, { default: {} }] }),
+        ).toBe('S.Unknown');
+      });
+
+      it('keeps a required key of such a member on the sibling properties', () => {
+        expect(
+          render(version, {
+            type: 'object',
+            properties: { a: { type: 'string' } },
+            allOf: [{ required: ['a'] }],
+          }),
+        ).toBe(structA);
+      });
+
+      it('still refuses a member that is not an object', () => {
+        // Effect 3 extends it and fails when the module loads instead.
+        const schema: OpenApiSchemaObject = {
+          allOf: [a, { readOnly: true }, { type: 'string' }],
+        };
+        if (version === 4) {
+          expect(() => render(version, schema)).toThrow(
+            'and this member is not one: S.String',
+          );
+        } else {
+          expect(render(version, schema)).toBe(
+            `S.extend(${structA}, S.String)`,
+          );
+        }
+      });
+    });
+
+    it('merges an alternative that constrains nothing as no field, last', () => {
+      for (const alternative of [{ required: ['a'] }, { allOf: [] }]) {
+        const schema = { allOf: [a, { oneOf: [alternative, b] }] };
+        expect(genV4(schema).effect).toBe(
+          `S.Union([${merged[4]}, ${structA}])`,
+        );
+        expect(gen(schema).effect).toBe(
+          `S.extend(${structA}, S.Union(${structB}, S.Struct({})))`,
+        );
+      }
+    });
+
+    it.each([3, 4] as const)(
+      'renders an only member with its default on Effect %s',
+      (version) => {
+        const schema = { allOf: [{ default: 42 }] };
+        expect(render(version, schema)).toBe(
+          render(version, { default: 42 }).replace('test', 'testOne'),
+        );
+      },
+    );
+
+    it('merges an alternative of a nested union that adds no field last', () => {
+      const c: OpenApiNonBooleanSchemaObject = {
+        type: 'object',
+        properties: { c: { type: 'string' } },
+      };
+      const structC = 'S.Struct({\n  "c": S.optional(S.String)\n})';
+      const inner = { anyOf: [{}, b] };
+      for (const nested of [inner, { allOf: [inner] }]) {
+        const schema = { allOf: [a, { anyOf: [nested, c] }] };
+        expect(genV4(schema).effect).toBe(
+          `S.Union([${merged[4]}, ${structA}.pipe(S.fieldsAssign(${structC}.fields)), ${structA}])`,
+        );
+        expect(gen(schema).effect).toBe(
+          `S.extend(${structA}, S.Union(${structB}, ${structC}, S.Struct({})))`,
+        );
+      }
+    });
+
+    it.each([3, 4] as const)(
+      'keeps every key of a nested union on Effect %s',
+      (version) => {
+        const required = (key: string): OpenApiNonBooleanSchemaObject => ({
+          type: 'object',
+          required: [key],
+          properties: { [key]: { type: 'string' } },
+        });
+        const optionally = (key: string) => ({
+          anyOf: [{}, required(key)],
+        });
+        const code = render(version, {
+          allOf: [
+            required('a'),
+            {
+              anyOf: [
+                { allOf: [optionally('b'), optionally('d')] },
+                required('c'),
+              ],
+            },
+          ],
+        });
+        const decode =
+          version === 4
+            ? S4.decodeUnknownSync(evaluate(code, code))
+            : S3.decodeUnknownSync(evaluateV3(code, code));
+
+        for (const value of [
+          { a: '1', b: '2' },
+          { a: '1', c: '2' },
+          { a: '1', d: '2' },
+          { a: '1', b: '2', d: '3' },
+          { a: '1' },
+        ]) {
+          expect(decode(value)).toEqual(value);
+        }
+      },
+    );
+
+    describe('keys that only oneOf or anyOf branches require', () => {
+      const object: OpenApiNonBooleanSchemaObject = {
+        type: 'object',
+        properties: { a: { type: 'string' }, b: { type: 'number' } },
+      };
+      const eitherKey: OpenApiNonBooleanSchemaObject[] = [
+        { required: ['a'] },
+        { required: ['b'] },
+      ];
+      const decoderOf = (version: 3 | 4, schema: OpenApiSchemaObject) => {
+        const { effect, consts } = gen(schema, { isEffectV4: version === 4 });
+        const code = `${consts}\nconst decoded = ${effect}`;
+        return version === 4
+          ? S4.decodeUnknownSync(evaluate(code, 'decoded'))
+          : S3.decodeUnknownSync(evaluateV3(code, 'decoded'));
+      };
+
+      describe.each([3, 4] as const)('Effect %s', (version) => {
+        it.each<OpenApiSchemaObject>([
+          { allOf: [object, { anyOf: eitherKey }] },
+          { allOf: [{ anyOf: eitherKey }, object] },
+          { ...object, anyOf: eitherKey },
+          { allOf: [object], anyOf: eitherKey },
+          { allOf: [object, {}], oneOf: [{ anyOf: eitherKey }] },
+          { ...object, oneOf: eitherKey, anyOf: eitherKey },
+          { allOf: [{ allOf: [object], oneOf: eitherKey }] },
+          { allOf: [{ ...object, oneOf: eitherKey, anyOf: eitherKey }] },
+          { allOf: [{ allOf: [object] }, { allOf: [{ oneOf: eitherKey }] }] },
+          { allOf: [object, { anyOf: [eitherKey[0], { anyOf: eitherKey }] }] },
+          {
+            type: ['object', 'null'],
+            properties: object.properties,
+            anyOf: eitherKey,
+          },
+        ])('requires one of them in %j', (schema) => {
+          const decode = decoderOf(version, schema);
+
+          expect(() => decode({})).toThrow();
+          for (const value of [{ a: 'x' }, { b: 1 }, { a: 'x', b: 1 }]) {
+            expect(decode(value)).toEqual(value);
+          }
+        });
+
+        it('requires every key of a branch, next to its properties', () => {
+          const decode = decoderOf(version, {
+            allOf: [
+              object,
+              {
+                anyOf: [
+                  { properties: { c: { type: 'string' } }, required: ['a'] },
+                  { required: ['a', 'b'] },
+                ],
+              },
+            ],
+          });
+
+          expect(() => decode({ b: 1, c: 'y' })).toThrow();
+          expect(decode({ a: 'x', c: 'y' })).toEqual({ a: 'x', c: 'y' });
+        });
+
+        it.each([
+          {},
+          { properties: { c: { type: 'string' } } },
+        ] satisfies OpenApiSchemaObject[])(
+          'requires nothing next to the branch %j',
+          (branch) => {
+            const decode = decoderOf(version, {
+              allOf: [object, { anyOf: [eitherKey[0], branch] }],
+            });
+
+            expect(decode({})).toEqual({});
+            expect(decode({ a: 'x', b: 1 })).toEqual({ a: 'x', b: 1 });
+          },
+        );
+
+        it.each(['readOnly', 'writeOnly'])(
+          'does not require a %s key',
+          (flag) => {
+            const decode = decoderOf(version, {
+              allOf: [
+                { type: 'object', properties: { a: { [flag]: true } } },
+                { anyOf: [eitherKey[0], eitherKey[0]] },
+              ],
+            });
+
+            expect(decode({})).toEqual({});
+          },
+        );
+      });
+
+      const when = (k: string, key: string): OpenApiNonBooleanSchemaObject => ({
+        type: 'object',
+        properties: { k: { type: 'string', enum: [k] } },
+        required: ['k', key],
+      });
+      const abc: OpenApiNonBooleanSchemaObject = {
+        type: 'object',
+        properties: { ...object.properties, c: { type: 'string' } },
+      };
+
+      describe.each([3, 4] as const)(
+        'Effect %s coupled branches',
+        (version) => {
+          it.each<[OpenApiSchemaObject, object[], object[]]>([
+            [
+              {
+                allOf: [
+                  object,
+                  { anyOf: [when('one', 'a'), when('two', 'b')] },
+                ],
+              },
+              [
+                { k: 'one', a: 'x' },
+                { k: 'two', b: 1 },
+              ],
+              [
+                { k: 'two', a: 'x' },
+                { k: 'one', b: 1 },
+              ],
+            ],
+            [
+              {
+                ...abc,
+                anyOf: [
+                  { anyOf: [when('one', 'a'), when('two', 'b')] },
+                  when('three', 'c'),
+                ],
+              },
+              [
+                { k: 'one', a: 'x' },
+                { k: 'two', b: 1 },
+                { k: 'three', c: 'y' },
+              ],
+              [
+                { k: 'two', a: 'x' },
+                { k: 'one', c: 'y' },
+                { k: 'three', a: 'x' },
+              ],
+            ],
+            [
+              {
+                allOf: [
+                  abc,
+                  {
+                    anyOf: [
+                      { ...when('one', 'c'), anyOf: eitherKey },
+                      when('two', 'b'),
+                    ],
+                  },
+                ],
+              },
+              [
+                { k: 'one', c: 'y', a: 'x' },
+                { k: 'two', b: 1 },
+              ],
+              [
+                { k: 'one', c: 'y' },
+                { k: 'one', a: 'x' },
+                { k: 'two', c: 'y' },
+              ],
+            ],
+          ])(
+            'ties each required key to its branch in %j',
+            (schema, good, bad) => {
+              const warn = vi.spyOn(logger, 'warn');
+              const decode = decoderOf(version, schema);
+
+              for (const value of good) expect(decode(value)).toEqual(value);
+              for (const value of bad) expect(() => decode(value)).toThrow();
+              expect(warn).not.toHaveBeenCalled();
+              warn.mockRestore();
+            },
+          );
+
+          const defaulted = { type: 'string', default: 'x' } as const;
+          const withA = (
+            a: OpenApiNonBooleanSchemaObject,
+          ): OpenApiNonBooleanSchemaObject => ({
+            type: 'object',
+            properties: { a, b: { type: 'number' } },
+          });
+
+          it.each<OpenApiSchemaObject>([
+            { ...withA(defaulted), anyOf: eitherKey },
+            { allOf: [withA(defaulted), { anyOf: eitherKey }] },
+            { allOf: [withA(defaulted)], anyOf: eitherKey },
+            { ...withA({ $ref: '#/components/schemas/D' }), anyOf: eitherKey },
+            {
+              ...withA({ type: 'number', const: 1, default: 1 }),
+              anyOf: eitherKey,
+            },
+            {
+              ...withA({
+                type: ['integer', 'null'],
+                const: 1,
+                default: null,
+              }),
+              anyOf: eitherKey,
+            },
+          ])(
+            'warns instead of checking a key with a default in %j',
+            (schema) => {
+              const warn = vi.spyOn(logger, 'warn');
+              const context = createTestContextSpec({
+                spec: { components: { schemas: { D: defaulted } } },
+                output: {
+                  override: {
+                    effect: { version },
+                  },
+                },
+              });
+              startRun(context.spec);
+              const { effect, consts } = parseEffectValidationSchemaDefinition(
+                generateEffectValidationSchemaDefinition(
+                  dereference(schema, context),
+                  context,
+                  'test',
+                  false,
+                  { required: true },
+                ),
+                context,
+                false,
+                undefined,
+                false,
+                version === 4,
+              );
+
+              expect(`${consts}${effect}`).not.toContain('in value');
+              expect(warn.mock.calls).toEqual([
+                [
+                  expect.stringContaining(
+                    'The allOf of test does not check required "a", required "b" of its members',
+                  ),
+                ],
+              ]);
+              warn.mockRestore();
+            },
+          );
+        },
+      );
+
+      describe.each([3, 4] as const)('Effect %s', (version) => {
+        const annotated = (annotation: object) => [
+          { ...eitherKey[0], ...annotation },
+          eitherKey[1],
+        ];
+
+        it.each([
+          { deprecated: true },
+          { example: { a: 'x' } },
+          { examples: [{ a: 'x' }] },
+          { 'x-note': 1 },
+          { $comment: 'c' },
+          { externalDocs: { url: 'https://orval.dev' } },
+          { readOnly: true },
+          { minProperties: 1 },
+          { default: {} },
+        ])('keeps the check of a branch with %j', (annotation) => {
+          for (const schema of [
+            { allOf: [object], anyOf: annotated(annotation) },
+            { allOf: [object, { oneOf: annotated(annotation) }] },
+            {
+              allOf: [object],
+              anyOf: [{ anyOf: eitherKey, ...annotation }, eitherKey[0]],
+            },
+          ]) {
+            const decode = decoderOf(version, schema);
+
+            expect(() => decode({})).toThrow();
+            expect(decode({ a: 'x' })).toEqual({ a: 'x' });
+            expect(decode({ b: 1 })).toEqual({ b: 1 });
+          }
+        });
+
+        const member = { type: 'object', default: {} } as const;
+        const number = { type: 'number', const: 1, default: 2 } as const;
+
+        it.each<OpenApiSchemaObject>([
+          number,
+          { type: 'boolean', const: true, default: false },
+          { $ref: '#/components/schemas/K' },
+          { allOf: [number] },
+          { allOf: [member, member] },
+          { type: ['string', 'number'], default: 'x' },
+        ])('checks a key whose default %j is discarded', (a) => {
+          const context = createTestContextSpec({
+            spec: { components: { schemas: { K: number } } },
+          });
+          const warn = vi.spyOn(logger, 'warn');
+          const decode = decoderOf(
+            version,
+            dereference(
+              {
+                type: 'object',
+                properties: { a, b: { type: 'number' } },
+                anyOf: eitherKey,
+              },
+              context,
+            ),
+          );
+
+          expect(() => decode({})).toThrow();
+          expect(decode({ b: 1 })).toEqual({ b: 1 });
+          expect(warn).not.toHaveBeenCalled();
+          warn.mockRestore();
+        });
+      });
+
+      // Looking for defaults must not generate a property a second time.
+      it('generates deeply nested defaults', () => {
+        let schema: OpenApiNonBooleanSchemaObject = {
+          type: 'string',
+          default: 'x',
+        };
+        for (let depth = 0; depth < 40; depth++) {
+          schema = {
+            default: {},
+            allOf: [{ type: 'object', properties: { child: schema } }, {}],
+          };
+        }
+
+        expect(genV4(schema).effect).toContain('child');
+      });
+
+      it('warns about an assertion of a branch next to allOf', () => {
+        const warn = vi.spyOn(logger, 'warn');
+        genV4({
+          allOf: [object],
+          anyOf: [{ ...eitherKey[0], maxProperties: 9 }, eitherKey[1]],
+        });
+        expect(warn.mock.calls).toEqual([
+          [
+            expect.stringContaining(
+              'The allOf of test does not check "maxProperties" of its members',
+            ),
+          ],
+        ]);
+        warn.mockRestore();
+      });
+
+      it('does not warn when the keys are checked', () => {
+        const warn = vi.spyOn(logger, 'warn');
+        genV4({ allOf: [object, { anyOf: eitherKey }] });
+        genV4({ ...object, anyOf: eitherKey });
+        expect(warn).not.toHaveBeenCalled();
+        warn.mockRestore();
+      });
+
+      it('warns about keys that no member declares for every branch', () => {
+        const warn = vi.spyOn(logger, 'warn');
+        const c = { properties: { c: { type: 'string' } } } as const;
+        const { effect } = genV4({
+          allOf: [
+            object,
+            { oneOf: [{ required: ['x'] }, { ...c, required: ['c'] }] },
+          ],
+        });
+        expect(effect).not.toContain('makeFilter');
+        expect(warn.mock.calls).toEqual([
+          [
+            expect.stringContaining(
+              'The allOf of test does not check required "x" of its members',
+            ),
+          ],
+        ]);
+        warn.mockRestore();
+      });
+    });
+
+    it('warns about the assertions and required keys a merge drops', () => {
+      const warn = vi.spyOn(logger, 'warn');
+      genV4({
+        allOf: [
+          a,
+          { minProperties: 2, required: ['x'] },
+          { allOf: [{ minLength: 2, const: 'k' }, { required: ['y'] }] },
+          { oneOf: [{ pattern: 'p' }, b] },
+        ],
+      });
+      expect(warn.mock.calls).toEqual([
+        [
+          expect.stringContaining(
+            'The allOf of test does not check "minProperties", required "x", required "y" of its members',
+          ),
+        ],
+      ]);
+      warn.mockRestore();
+    });
+
+    describe.each([3, 4] as const)(
+      'assertions of members without a type in Effect %s',
+      (version) => {
+        const decoderOf = (schema: OpenApiSchemaObject) => {
+          const { effect, consts } = gen(schema, {
+            isEffectV4: version === 4,
+          });
+          const code = `${consts}\nconst decoded = ${effect}`;
+          return version === 4
+            ? S4.decodeUnknownSync(evaluate(code, 'decoded'))
+            : S3.decodeUnknownSync(evaluateV3(code, 'decoded'));
+        };
+        const string = { type: 'string' } as const;
+        const number = { type: 'number' } as const;
+        const list = { type: 'array', items: string } as const;
+        const object = {
+          type: 'object',
+          properties: { a: string },
+        } as const;
+
+        it.each<[OpenApiSchemaObject, unknown[], unknown[]]>([
+          [{ allOf: [string, { minLength: 3 }] }, ['abc'], ['ab']],
+          [{ allOf: [{ maxLength: 2 }, string] }, ['ab'], ['abc']],
+          [{ allOf: [string, { pattern: '/^a/' }] }, ['ab'], ['ba']],
+          [{ allOf: [string, { const: "it's" }] }, ["it's"], ['its']],
+          [{ allOf: [number, { minimum: 2, maximum: 3 }] }, [2, 3], [1, 4]],
+          [
+            {
+              allOf: [number, { exclusiveMinimum: 2, exclusiveMaximum: 4 }],
+            },
+            [3],
+            [2, 4],
+          ],
+          [{ allOf: [number, { multipleOf: 0.1 }] }, [0.3, 0.7], [0.35]],
+          [{ allOf: [list, { minItems: 1 }] }, [['a']], [[]]],
+          [{ allOf: [list, { maxItems: 1 }] }, [['a']], [['a', 'b']]],
+          [{ allOf: [{ minLength: 3 }, { description: 'd' }] }, [1], ['ab']],
+          [
+            { allOf: [{ oneOf: [string, number] }, { minLength: 3 }] },
+            [5, 'abc'],
+            ['ab'],
+          ],
+          [{ allOf: [string, { allOf: [{ minLength: 2 }] }] }, ['ab'], ['a']],
+          [
+            {
+              allOf: [string, { anyOf: [{ minLength: 3 }, { pattern: 'b' }] }],
+            },
+            ['abc', 'b'],
+            ['a'],
+          ],
+          [
+            { allOf: [string], anyOf: [{ minLength: 3 }, { pattern: 'b' }] },
+            ['abc', 'b'],
+            ['a'],
+          ],
+          [{ allOf: [string, { anyOf: [{ minLength: 3 }, {}] }] }, ['a'], [1]],
+          [
+            { allOf: [{ type: ['string', 'null'] }, { minLength: 3 }] },
+            [null, 'abc'],
+            ['ab'],
+          ],
+          [
+            {
+              type: 'object',
+              properties: {
+                p: { allOf: [string, { minLength: 3 }], default: 'abc' },
+                q: { allOf: [string, { minLength: 3 }] },
+              },
+            },
+            [{ p: 'abcd' }, { p: 'abc', q: 'abc' }],
+            [{ p: 'ab' }, { q: 'ab' }],
+          ],
+          [
+            { allOf: [string, { minLength: 2 }], description: 'd' },
+            ['ab'],
+            ['a'],
+          ],
+          // Each alternative reads the whole value.
+          [
+            {
+              allOf: [
+                { oneOf: [list, string] },
+                { anyOf: [{ minItems: 1 }, { const: 'ab' }, { maximum: 3 }] },
+                { maxLength: 2 },
+              ],
+            },
+            [['a'], 'ab'],
+            ['abc'],
+          ],
+          [
+            { allOf: [string, { pattern: '^(import,export)$' }] },
+            ['import,export'],
+            ['import'],
+          ],
+          // `\\p{...}` and `\\u{...}` take the `u` flag.
+          [{ allOf: [string, { pattern: '^\\p{L}+$' }] }, ['ü'], ['1']],
+          [{ allOf: [string, { pattern: '^\\u{61}$' }] }, ['a'], ['u']],
+          // An alternative without a type need not be an object.
+          [
+            {
+              allOf: [
+                { anyOf: [object, { description: 'd' }] },
+                { minLength: 3 },
+              ],
+            },
+            [{}, 'abc'],
+            ['a'],
+          ],
+          // An object passes an assertion about strings, and so does the union.
+          [
+            { allOf: [object], anyOf: [{ minLength: 3 }, { required: ['a'] }] },
+            [{}, { a: 'x' }],
+            ['abc'],
+          ],
+        ])('checks %j', (schema, good, bad) => {
+          const warn = vi.spyOn(logger, 'warn');
+          const decode = decoderOf(schema);
+
+          for (const value of good) expect(decode(value)).toEqual(value);
+          for (const value of bad) expect(() => decode(value)).toThrow();
+          expect(warn).not.toHaveBeenCalled();
+          warn.mockRestore();
+        });
+
+        it.each<OpenApiSchemaObject>([{ description: 'd' }, { maxLength: 5 }])(
+          'keeps the default of an allOf merged with %j alone',
+          (other) => {
+            const decode = decoderOf({
+              type: 'object',
+              required: ['q'],
+              properties: {
+                q: {
+                  allOf: [
+                    {
+                      allOf: [string, { minLength: 1 }],
+                      default: 'abc',
+                    },
+                    other,
+                  ],
+                },
+              },
+            });
+
+            expect(decode({})).toEqual({ q: 'abc' });
+            expect(() => decode({ q: '' })).toThrow();
+          },
+        );
+
+        it('leaves assertions out of a key that two members declare', () => {
+          const member = (field: OpenApiSchemaObject) => ({
+            type: 'object' as const,
+            required: ['kind'],
+            properties: { kind: field },
+          });
+          const short = { allOf: [string, { maxLength: 9 }] };
+          const dog: OpenApiSchemaObject = { type: 'string', enum: ['dog'] };
+          const nested = (field: OpenApiSchemaObject) =>
+            member({
+              type: 'object',
+              required: ['name'],
+              properties: { name: field },
+            });
+          const own = member(short);
+          const warn = vi.spyOn(logger, 'warn');
+          startRun(createTestContextSpec().spec);
+
+          const decode = decoderOf({
+            allOf: [
+              {
+                ...own,
+                properties: { ...own.properties, id: short },
+              },
+              member(dog),
+            ],
+          });
+          expect(decode({ kind: 'dog', id: 'a' })).toEqual({
+            kind: 'dog',
+            id: 'a',
+          });
+          expect(() => decode({ kind: 'cat', id: 'a' })).toThrow();
+          expect(() => decode({ kind: 'dog', id: 'abcdefghij' })).toThrow();
+
+          const decodeNested = decoderOf({
+            allOf: [nested(short), { anyOf: [nested(dog), nested(dog)] }],
+          });
+          expect(decodeNested({ kind: { name: 'dog' } })).toEqual({
+            kind: { name: 'dog' },
+          });
+          const decodeUnion = decoderOf({
+            allOf: [{ anyOf: [member(short), member(short)] }, member(dog)],
+          });
+          expect(decodeUnion({ kind: 'dog' })).toEqual({ kind: 'dog' });
+          if (version === 3) {
+            expect(warn).toHaveBeenCalledWith(
+              expect.stringContaining('does not check "maxLength" of "kind"'),
+            );
+          }
+          warn.mockRestore();
+        });
+
+        it('skips a multipleOf that is not positive', () => {
+          const warn = vi.spyOn(logger, 'warn');
+          startRun(createTestContextSpec().spec);
+          const decode = decoderOf({ allOf: [number, { multipleOf: 0 }] });
+
+          expect(decode(3)).toBe(3);
+          expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining('does not check "multipleOf"'),
+          );
+          warn.mockRestore();
+        });
+
+        it.each<OpenApiSchemaObject>([
+          { allOf: [object], oneOf: [] },
+          {
+            properties: { a: string },
+            oneOf: [{ type: 'object', properties: { b: string } }],
+            anyOf: [],
+          },
+        ])('merges no empty union beside %j', (schema) => {
+          expect(decoderOf(schema)({ a: 'a' })).toEqual({ a: 'a' });
+        });
+
+        it.each(['oneOf', 'anyOf'] as const)(
+          'takes a %s without members from a direct caller',
+          (keyword) => {
+            const { effect } = gen(
+              { allOf: [object, { [keyword]: [] } as OpenApiSchemaObject] },
+              { isEffectV4: version === 4 },
+            );
+
+            // An empty condition is a syntax error.
+            expect(effect).not.toContain('|| ()');
+          },
+        );
+
+        // Each variant of the other union takes the same check.
+        it('declares the RegExp of a pattern once', () => {
+          const { consts } = gen(
+            {
+              allOf: [
+                { anyOf: [object, { pattern: 'a' }] },
+                {
+                  oneOf: [
+                    { properties: { b: string } },
+                    { properties: { c: string } },
+                  ],
+                },
+              ],
+            },
+            { isEffectV4: version === 4 },
+          );
+
+          expect(consts.match(/new RegExp/g)).toHaveLength(1);
+        });
+
+        it('stops at a reference back to the same component', () => {
+          const loop = { $ref: '#/components/schemas/Loop' };
+          const context = createTestContextSpec({
+            spec: {
+              openapi: '3.1.0',
+              info: { title: 'test', version: '1' },
+              paths: {},
+              components: {
+                schemas: { Loop: { allOf: [loop, { minLength: 2 }] } },
+              },
+            },
+          });
+
+          expect(() =>
+            generateEffectValidationSchemaDefinition(
+              { allOf: [string, loop] },
+              context,
+              'test',
+              false,
+              { required: true },
+            ),
+          ).not.toThrow();
+        });
+
+        // `pipe` of Effect 3 is typed for twenty arguments.
+        it.runIf(version === 3)('splits more than twenty filters', () => {
+          const { effect } = gen({
+            allOf: [
+              string,
+              ...Array.from({ length: 25 }, (_, index) => ({
+                maxLength: 30 - index,
+              })),
+            ],
+          });
+
+          expect(effect.match(/\.pipe\(/g)).toHaveLength(2);
+        });
+
+        // Only Effect 3 merges two strings.
+        it.runIf(version === 3)('merges a nested allOf with a sibling', () => {
+          const decode = decoderOf({
+            allOf: [{ allOf: [string, { minLength: 2 }] }, string],
+          });
+
+          expect(decode('ab')).toBe('ab');
+          expect(() => decode('a')).toThrow();
+        });
+
+        it('leaves the output alone outside a merge', () => {
+          for (const schema of [
+            { minLength: 3 },
+            { allOf: [{ minLength: 3 }] },
+            { oneOf: [{ minLength: 3 }, { maximum: 1 }] },
+          ] satisfies OpenApiSchemaObject[]) {
+            expect(
+              gen(schema, { isEffectV4: version === 4 }).effect,
+            ).not.toContain('value');
+          }
+        });
+
+        it('adds no filter for an object that no assertion is about', () => {
+          const warn = vi.spyOn(logger, 'warn');
+          const { effect, consts } = gen(
+            { allOf: [object, { minLength: 3, maximum: 2, pattern: 'a' }] },
+            { isEffectV4: version === 4 },
+          );
+
+          expect(`${consts}${effect}`).not.toContain('value');
+          expect(warn).not.toHaveBeenCalled();
+          warn.mockRestore();
+        });
+
+        it('warns about an assertion on a value that decodes to a File', () => {
+          const warn = vi.spyOn(logger, 'warn');
+          // Each Effect version warns again.
+          startRun(createTestContextSpec().spec);
+          const { effect } = gen(
+            {
+              allOf: [{ type: 'string', format: 'binary' }, { maxLength: 3 }],
+            },
+            { isEffectV4: version === 4 },
+          );
+
+          expect(effect).toBe('S.instanceOf(File)');
+          expect(warn.mock.calls).toEqual([
+            [
+              expect.stringContaining(
+                'The allOf of test does not check "maxLength" of its members',
+              ),
+            ],
+          ]);
+          warn.mockRestore();
+        });
+
+        it('skips a pattern that is not a RegExp', () => {
+          const warn = vi.spyOn(logger, 'warn');
+          // Each Effect version warns again.
+          startRun(createTestContextSpec().spec);
+          const decode = decoderOf({
+            allOf: [string, { pattern: '(', minLength: 2 }],
+          });
+
+          expect(decode('ab')).toBe('ab');
+          expect(() => decode('a')).toThrow();
+          expect(warn.mock.calls).toEqual([
+            [expect.stringContaining('not a JavaScript RegExp')],
+          ]);
+          warn.mockRestore();
+        });
+
+        it.each([
+          ['minLength', '3'],
+          ['minimum', null],
+          ['minimum', '0;process.exit()'],
+          ['pattern', 5],
+        ])('skips %s: %j and warns about it', (key, value) => {
+          const warn = vi.spyOn(logger, 'warn');
+          startRun(createTestContextSpec().spec);
+          const schema = {
+            allOf: [string, { [key]: value, maxLength: 2 }],
+          } as OpenApiSchemaObject;
+          const decode = decoderOf(schema);
+
+          expect(decode('ab')).toBe('ab');
+          expect(() => decode('abc')).toThrow();
+          const { effect, consts } = gen(schema, {
+            isEffectV4: version === 4,
+          });
+          expect(`${consts}${effect}`).not.toContain('process');
+          expect(warn.mock.calls[0]).toEqual([
+            expect.stringContaining(
+              `The allOf of test does not check "${key}" of its members`,
+            ),
+          ]);
+          warn.mockRestore();
+        });
+
+        it('refuses a bound of a typed schema that is not a number', () => {
+          expect(() =>
+            decoderOf({
+              allOf: [{ type: 'string', minLength: '3' as unknown as number }],
+            }),
+          ).toThrow('not a finite number');
+        });
+
+        it('gives each assertion a filter of its own', () => {
+          const { effect } = gen(
+            { allOf: [string, { minLength: 2, maxLength: 3 }] },
+            { isEffectV4: version === 4 },
+          );
+          const filter = (body: string) =>
+            version === 4
+              ? `S.makeFilter((value: unknown) => ${body}, { expected: 'the assertions of its members' })`
+              : `S.filter((value: unknown) => ${body})`;
+
+          expect(effect).toBe(
+            `S.String.${version === 4 ? 'check' : 'pipe'}(${filter("typeof value !== 'string' || value.length >= 2")}, ${filter("typeof value !== 'string' || value.length <= 3")})`,
+          );
+        });
+
+        it('names the assertions of a union that goes unchecked', () => {
+          const warn = vi.spyOn(logger, 'warn');
+          startRun(createTestContextSpec().spec);
+          gen(
+            {
+              allOf: [
+                string,
+                { anyOf: [{ minLength: 3 }, { required: ['zz'] }] },
+              ],
+            },
+            { isEffectV4: version === 4 },
+          );
+          // A union that matches anything has nothing to check.
+          gen(
+            {
+              allOf: [
+                string,
+                { anyOf: [{ minLength: 3 }, { required: ['zz'] }, {}] },
+              ],
+            },
+            { isEffectV4: version === 4 },
+          );
+
+          expect(warn.mock.calls).toEqual([
+            [
+              expect.stringContaining(
+                'The allOf of test does not check required "zz", "minLength" of its members',
+              ),
+            ],
+          ]);
+          warn.mockRestore();
+        });
+      },
+    );
+
+    it('does not warn about annotations, checked keywords or declared keys', () => {
+      const warn = vi.spyOn(logger, 'warn');
+      genV4({
+        type: 'object',
+        properties: { x: { type: 'string' } },
+        allOf: [
+          a,
+          {},
+          { description: 'd', title: 't', readOnly: true, example: 1 },
+          { required: ['a', 'b', 'x'] },
+          { oneOf: [{ required: ['a'] }, b] },
+          { type: 'object', minProperties: 1 },
+        ],
+      });
+      // Nothing is merged.
+      genV4({ allOf: [{ minLength: 2 }] });
+      genV4({ type: 'object', required: ['z'], properties: {} });
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('admits null only when every other member does', () => {
+      const nullableA: OpenApiSchemaObject = {
+        ...a,
+        type: ['object', 'null'],
+      };
+      const nullableB: OpenApiSchemaObject = {
+        ...b,
+        type: ['object', 'null'],
+      };
+      const readOnly = { readOnly: true };
+      expect(genV4({ allOf: [nullableA, nullableB, readOnly] }).effect).toBe(
+        `S.NullOr(${merged[4]})`,
+      );
+      expect(genV4({ allOf: [nullableA, b, readOnly] }).effect).toBe(merged[4]);
+      expect(
+        genV4({
+          allOf: [{ allOf: [nullableA, readOnly] }, nullableB],
+        }).effect,
+      ).toBe(`S.NullOr(${merged[4]})`);
     });
   });
 
@@ -1902,4 +3030,317 @@ describe('ref constructor', () => {
       gen({ $ref: '#/components/schemas/Pet' } as OpenApiSchemaObject).effect,
     ).toBe('S.Unknown');
   });
+});
+
+describe('composition and required keywords that hold no list', () => {
+  const object = (key: string) => ({
+    type: 'object',
+    properties: { [key]: { type: 'string' } },
+  });
+  const union = [object('b'), object('c')];
+
+  it.each<object>([
+    { allOf: null, oneOf: union },
+    { allOf: [{ allOf: null, ...object('a') }, object('b')] },
+    { oneOf: null, allOf: union },
+    { anyOf: null, allOf: union },
+    { allOf: union, oneOf: 0 },
+    { allOf: union, anyOf: {} },
+    { oneOf: [{ allOf: '', ...object('a') }, object('b')] },
+    { type: 'array', items: { type: 'string' }, anyOf: true, allOf: union },
+    { required: '', ...object('a'), oneOf: union },
+    { required: null, ...object('a'), oneOf: union },
+    { allOf: union, anyOf: [{ required: true }, { required: ['c'] }] },
+  ])('generates %j', (schema) => {
+    for (const isEffectV4 of [false, true]) {
+      expect(() =>
+        gen(schema as OpenApiSchemaObject, { isEffectV4 }),
+      ).not.toThrow();
+    }
+  });
+});
+
+describe('a union beside an allOf that only requires or asserts', () => {
+  const string = { type: 'string' };
+  const long = { type: 'string', minLength: 1 };
+  const named = { properties: { a: string } };
+  const nested = (
+    member: object,
+    union: object,
+    sibling: object = string,
+  ): object => ({ allOf: [{ allOf: [member], ...union }, sibling] });
+  const not = { oneOf: [{ not: { enum: ['a'] } }] };
+  const requiresKey = { oneOf: [{ required: ['k'] }] };
+  // The text of the guard that the key checks of a merge start with.
+  const guardText = "typeof value !== 'object' || value === null || ";
+
+  const decoderOf = (isEffectV4: boolean, schema: object) => {
+    const { effect, consts } = gen(schema as OpenApiSchemaObject, {
+      isEffectV4,
+    });
+    const code = `${consts}\nconst decoded = ${effect}`;
+    return isEffectV4
+      ? S4.decodeUnknownSync(evaluate(code, 'decoded'))
+      : S3.decodeUnknownSync(evaluateV3(code, 'decoded'));
+  };
+
+  // Effect 4 merges no members that are not structs.
+  it.each<[object, unknown, unknown]>([
+    [nested({ enum: ['x', 'y'] }, requiresKey, long), 'x', 'q'],
+    [nested({ enum: ['x'] }, requiresKey), 'x', 'q'],
+    [nested({ ...string, enum: ['x', 'y'] }, requiresKey, long), 'x', 'q'],
+    [nested(string, not), 'x', 1],
+    [nested(string, { anyOf: [{ description: 'd' }] }), 'x', 1],
+    [
+      nested(string, {
+        anyOf: [{ description: 'd' }, { required: ['a'] }],
+      }),
+      'x',
+      1,
+    ],
+    [nested(string, { anyOf: [{ required: ['a'] }] }), 'x', 1],
+    [
+      nested(
+        string,
+        { anyOf: [{ not: { enum: ['a'] } }, { not: { enum: ['b'] } }] },
+        long,
+      ),
+      'x',
+      1,
+    ],
+    [nested({ type: 'number' }, not, { type: 'number' }), 1, 'x'],
+    [
+      nested(string, {
+        oneOf: [{ required: ['k'], minLength: 2 }],
+      }),
+      'xy',
+      'x',
+    ],
+    [
+      nested(
+        string,
+        { enum: ['x'], oneOf: [{ const: 'x' }, { const: 'y' }] },
+        long,
+      ),
+      'x',
+      1,
+    ],
+  ])('merges %j in Effect 3', (schema, valid, invalid) => {
+    const decode = decoderOf(false, schema);
+    expect(decode(valid)).toEqual(valid);
+    expect(() => decode(invalid)).toThrow();
+  });
+
+  it.each<object>([
+    nested(string, {
+      type: 'object',
+      oneOf: [{ required: ['k'], minLength: 2 }],
+    }),
+    nested(string, {
+      oneOf: [{ description: 'd' }, { required: ['a'] }],
+    }),
+  ])('loads %j, which no value satisfies, in Effect 3', (schema) => {
+    expect(() => decoderOf(false, schema)).not.toThrow();
+  });
+
+  describe.each([3, 4] as const)('beside a string const in Effect %s', (v) => {
+    const object = { type: ['object', 'null'], ...named };
+    const text = { type: ['string', 'null'] };
+    const constant = { allOf: [{}], const: 'abc' };
+
+    it.each<object>([
+      { allOf: [object, { const: 'abc' }] },
+      { allOf: [text, constant] },
+      { allOf: [{ allOf: [object, constant] }, object] },
+      { allOf: [object, constant], default: null },
+      { allOf: [{ ...text, default: null }, constant] },
+    ])('renders no null for %j', (schema) => {
+      const { effect, consts } = gen(schema as OpenApiSchemaObject, {
+        isEffectV4: v === 4,
+      });
+
+      expect(effect).not.toMatch(/NullOr|Default/);
+      expect(() => decoderOf(v === 4, schema)(null)).toThrow();
+      expect(consts).not.toContain('NullOr');
+    });
+  });
+
+  describe.each([3, 4] as const)('a null default in Effect %s', (version) => {
+    const string = { type: 'string' };
+    const rejecting = { allOf: [string], default: null };
+    const object = (p: object, required?: string[]) => ({
+      type: 'object',
+      properties: { p },
+      ...(required && { required }),
+    });
+
+    it.each<object>([
+      rejecting,
+      { allOf: [{ ...string, default: null }] },
+      { allOf: [{ allOf: [rejecting] }] },
+      { allOf: [{ type: ['string', 'null'], default: null }, { const: 'x' }] },
+    ])('leaves an optional %j out', (property) => {
+      const decode = decoderOf(version === 4, object(property));
+
+      expect(decode({})).toEqual({});
+      expect(decode({ p: 'x' })).toEqual({ p: 'x' });
+      expect(() => decode({ p: null })).toThrow();
+    });
+
+    it('keeps a required property required', () => {
+      const decode = decoderOf(version === 4, object(rejecting, ['p']));
+
+      expect(() => decode({})).toThrow();
+    });
+  });
+
+  // Effect 3 does not load this schema.
+  it('admits no null through a composed string const in Effect 4', () => {
+    const decode = decoderOf(true, {
+      allOf: [
+        { type: ['object', 'null'], ...named },
+        {
+          anyOf: [
+            { allOf: [{}], const: 'abc' },
+            { type: 'object', properties: { b: string } },
+          ],
+        },
+      ],
+    });
+
+    expect(decode({ a: 'x', b: 'y' })).toEqual({ a: 'x', b: 'y' });
+    expect(() => decode(null)).toThrow();
+  });
+
+  describe.each([3, 4] as const)('in Effect %s', (version) => {
+    it.each<[object, unknown[], unknown]>([
+      [
+        {
+          allOf: [{ type: ['object', 'string'], ...named }],
+          anyOf: [{ required: ['a'] }],
+        },
+        [{ a: 'x' }, 'x'],
+        {},
+      ],
+      [
+        {
+          allOf: [{ type: ['object', 'array'], ...named, items: string }],
+          anyOf: [{ required: ['a'] }],
+        },
+        [{ a: 'x' }, ['x']],
+        {},
+      ],
+      [
+        {
+          allOf: [{ type: ['object', 'array'], ...named, items: string }],
+          anyOf: [{ required: ['a'] }, { const: 'x' }],
+        },
+        [{ a: 'x' }, ['x'], []],
+        {},
+      ],
+      [
+        { allOf: [{ minLength: 3 }], anyOf: [{ description: 'd' }] },
+        ['abc'],
+        'ab',
+      ],
+      [
+        {
+          allOf: [{ minLength: 3 }],
+          anyOf: [{}, { required: ['a'] }],
+        },
+        ['abc'],
+        'ab',
+      ],
+      [{ allOf: [{ const: 'x' }], oneOf: [{ title: 't' }] }, ['x'], 'y'],
+      [{ allOf: [{ minimum: 3 }], anyOf: [{ minimum: 1 }, {}] }, [4], 1],
+      [{ allOf: [{ minLength: 3 }], anyOf: [{ minLength: 1 }] }, ['abc'], 'ab'],
+      [
+        {
+          allOf: [{ minLength: 3 }, { description: 'q' }],
+          anyOf: [{ description: 'd' }],
+        },
+        ['abc'],
+        'ab',
+      ],
+      [
+        {
+          allOf: [
+            {
+              type: ['object', 'array'],
+              properties: { [guardText]: string },
+              items: string,
+            },
+          ],
+          anyOf: [{ required: [guardText] }],
+        },
+        [{ [guardText]: 'x' }, ['x']],
+        {},
+      ],
+    ])('checks %j', (schema, valid, invalid) => {
+      const decode = decoderOf(version === 4, schema);
+      for (const value of valid) expect(decode(value)).toEqual(value);
+      expect(() => decode(invalid)).toThrow();
+    });
+  });
+});
+
+describe('references nested in compositions', () => {
+  const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+  const object = (key: string) => ({
+    type: 'object',
+    properties: { [key]: { type: 'string' } },
+  });
+
+  // Reading each reference once per level above it doubles the work per level,
+  // and none of these would finish within the test timeout.
+  it.each<[string, (below: object) => object]>([
+    ['one member', (below) => ({ allOf: [below], oneOf: [below, below] })],
+    [
+      'members beside a struct',
+      (below) => ({
+        allOf: [below, object('b')],
+        oneOf: [below, object('a')],
+      }),
+    ],
+  ])(
+    'generates %s 21 levels deep',
+    async (_, level) => {
+      const schemas: Record<string, OpenApiSchemaObject> = {
+        C0: object('x') as OpenApiSchemaObject,
+      };
+      for (let i = 1; i <= 21; i++)
+        schemas[`C${i}`] = level(ref(`C${i - 1}`)) as OpenApiSchemaObject;
+      const context = createTestContextSpec({
+        spec: {
+          paths: {
+            '/pets': {
+              get: {
+                responses: {
+                  '200': {
+                    description: 'ok',
+                    content: { 'application/json': { schema: ref('C21') } },
+                  },
+                },
+              },
+            },
+          },
+          components: { schemas },
+        },
+        output: { override: { effect: { generate: { response: true } } } },
+      });
+
+      const { implementation } = await generateEffect(
+        {
+          typeName: 'listPets',
+          operationName: 'listPets',
+          verb: 'get',
+          override: context.output.override,
+        } as GeneratorVerbOptions,
+        { pathRoute: '/pets', context } as GeneratorOptions,
+        'effect',
+      );
+      expect(implementation).toContain('export const ListPetsResponse');
+    },
+    5_000,
+  );
 });

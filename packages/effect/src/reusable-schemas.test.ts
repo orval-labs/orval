@@ -1,3 +1,5 @@
+import { Schema as S4 } from 'effect';
+import { Schema as S3 } from 'effect3';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { createTestContextSpec } from '../../core/src/test-utils';
@@ -5,6 +7,8 @@ import { generateEffectComponents } from './reusable-schemas';
 import { generateEffectSchemasInline } from './schemas-inline';
 import {
   declaredTypeErrors,
+  evaluate,
+  evaluateV3,
   generateModule,
   generateOperation,
   ref,
@@ -200,10 +204,53 @@ describe('component constants', () => {
     expect(() =>
       components({
         A: { allOf: [ref('B'), { type: 'object' }] },
-        B: { allOf: [ref('A'), { type: 'object' }] },
+        B: { allOf: [ref('A'), { type: 'string' }] },
       }),
     ).toThrow(/component [AB] cannot be generated/);
   });
+
+  // The reference that closes the cycle is inlined as an empty schema.
+  it('merges a cycle of allOf as the other members', () => {
+    const text = components({
+      A: { allOf: [ref('B'), { type: 'object' }] },
+      B: { allOf: [ref('A'), { type: 'object' }] },
+    });
+
+    expect(declaredNames(text).toSorted()).toEqual(['A', 'B']);
+    expect(text).toContain(
+      'export const A = S.StructWithRest(S.Struct({}), [S.Record(S.String, S.Unknown)])',
+    );
+  });
+
+  it.each([3, 4] as const)(
+    'leaves a reference to an unknown component out of an Effect %s merge',
+    (version) => {
+      const text = components(
+        {
+          Base: {
+            type: 'object',
+            required: ['a'],
+            properties: { a: { type: 'string' } },
+          },
+          Any: {},
+          Merged: { allOf: [ref('Base'), ref('Any')] },
+          Either: {
+            allOf: [ref('Base'), { oneOf: [ref('Any'), ref('Base')] }],
+          },
+        },
+        {},
+        version,
+      );
+      const struct = 'S.Struct({\n  "a": S.String\n})';
+
+      expect(text).toContain(`export const Merged = ${struct}`);
+      expect(text).toContain(
+        version === 4
+          ? `export const Either = S.Union([${struct}.pipe(S.fieldsAssign(${struct}.fields)), ${struct}])`
+          : `export const Either = S.extend(${struct}, S.Union(${struct}, S.Struct({})))`,
+      );
+    },
+  );
 });
 
 describe('declared types of a cyclic allOf', () => {
@@ -335,6 +382,154 @@ describe('declared types of a cyclic allOf', () => {
       Node: { type: 'object', properties: { next: ref('Node') } },
     }).replace('readonly "next"?:', 'readonly "next"?: unknown |');
     expect(declaredTypeErrors(text)).toHaveLength(1);
+  });
+});
+
+describe('declared types beside a filter of required keys', () => {
+  const object = {
+    type: 'object',
+    properties: { a: ref('Node') },
+  } as const;
+  const requiresKey = { anyOf: [{ required: ['a'] }] };
+  const keyed = (other: string, rest: object = requiresKey) => ({
+    type: ['object', other],
+    properties: object.properties,
+    ...rest,
+  });
+
+  it.each<[string, object, unknown, unknown]>([
+    ['a string', { Node: keyed('string') }, 'x', 5],
+    [
+      'null',
+      { Node: { ...keyed('string'), type: ['object', 'string', 'null'] } },
+      null,
+      5,
+    ],
+    ['an array', { Node: keyed('array') }, ['x'], 'x'],
+    [
+      'two required branches',
+      {
+        Node: {
+          ...keyed('string', {
+            anyOf: [{ required: ['a'] }, { required: ['b'] }],
+          }),
+          properties: { ...object.properties, b: { type: 'string' } },
+        },
+      },
+      'x',
+      5,
+    ],
+    [
+      'a required list',
+      { Node: keyed('string', { required: ['a'], ...requiresKey }) },
+      'x',
+      5,
+    ],
+    ['an outer allOf', { Node: { allOf: [keyed('string')] } }, 'x', 5],
+    [
+      'a $ref to it',
+      { Union: keyed('string'), Node: { allOf: [ref('Union')] } },
+      'x',
+      5,
+    ],
+  ])('types %s as the schema does', (_name, schemas, other, invalid) => {
+    const text = components(schemas as Schemas);
+    const decode = S4.decodeUnknownSync(evaluate(text, 'Node'));
+
+    const probes = `${text}
+export const accepted: Node = ${JSON.stringify(other)};
+// @ts-expect-error
+export const rejected: Node = ${JSON.stringify(invalid)};`;
+    expect(declaredTypeErrors(probes)).toEqual([]);
+    expect(decode(other)).toEqual(other);
+    expect(decode({ a: other })).toEqual({ a: other });
+    expect(() => decode({})).toThrow();
+    expect(() => decode(invalid)).toThrow();
+  });
+
+  it.each<[string, object]>([
+    ['alone', { allOf: [object, { required: ['a'] }] }],
+    [
+      'next to a union',
+      { allOf: [object, { required: ['a'] }], ...requiresKey },
+    ],
+  ])('keeps a key required by a member %s', (_name, node) => {
+    const text = components({ Node: node } as Schemas);
+
+    expect(declaredTypeErrors(text)).toEqual([]);
+    expect(text).toContain('export type Node = { readonly "a": Node };');
+  });
+});
+
+describe('assertions of members without a type', () => {
+  const schemas: Schemas = {
+    Short: { maxLength: 3 },
+    Name: { allOf: [{ type: 'string' }, ref('Short'), { minLength: 2 }] },
+    Node: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        next: ref('Node'),
+        name: { allOf: [{ type: 'string' }, ref('Short')] },
+        size: { allOf: [{ type: 'integer' }, { minimum: 1 }] },
+        kind: { allOf: [{ type: 'string' }, { const: 'ab' }] },
+      },
+    },
+  };
+
+  it.each([3, 4] as const)('checks them in Effect %s', (version) => {
+    const code = components(schemas, {}, version);
+    const accepts = (name: string, input: unknown): boolean => {
+      try {
+        if (version === 3) {
+          S3.decodeUnknownSync(evaluateV3(code, name))(input);
+        } else {
+          S4.decodeUnknownSync(evaluate(code, name))(input);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    expect(accepts('Name', 'abc')).toBe(true);
+    expect(accepts('Name', 'a')).toBe(false);
+    expect(accepts('Name', 'abcd')).toBe(false);
+    expect(accepts('Node', { name: 'abc', size: 1 })).toBe(true);
+    expect(accepts('Node', { name: 'abcd' })).toBe(false);
+    expect(accepts('Node', { name: 'a', next: { name: 'abcd' } })).toBe(false);
+    expect(accepts('Node', { name: 'a', size: 0 })).toBe(false);
+  });
+
+  it.each([3, 4] as const)(
+    'skips a malformed assertion in Effect %s',
+    (version) => {
+      const code = components(
+        {
+          Bad: { minLength: '0;process.exit()', maxLength: 2 },
+          Name: {
+            allOf: [{ type: 'string' }, { allOf: [ref('Bad')] }],
+          },
+        } as unknown as Schemas,
+        {},
+        version,
+      );
+      const name =
+        version === 3
+          ? S3.decodeUnknownSync(evaluateV3(code, 'Name'))
+          : S4.decodeUnknownSync(evaluate(code, 'Name'));
+
+      expect(code).not.toContain('process');
+      expect(name('ab')).toBe('ab');
+      expect(() => name('abc')).toThrow();
+    },
+  );
+
+  it('types a checked member like the others', () => {
+    const code = components(schemas);
+
+    expect(code).toContain('readonly "name": string');
+    expect(declaredTypeErrors(code)).toEqual([]);
   });
 });
 

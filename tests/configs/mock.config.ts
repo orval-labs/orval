@@ -3,6 +3,19 @@ import { defineConfig } from 'orval';
 
 export default defineConfig({
   logLevel: 'error',
+  emptyCombiners: {
+    output: {
+      target: '../generated/mock/empty-combiners/endpoints.ts',
+      mock: {
+        generators: [{ type: 'faker' }],
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/all-of-without-type.yaml',
+    },
+  },
   petstore: {
     output: {
       target: '../generated/mock/petstore/endpoints.ts',

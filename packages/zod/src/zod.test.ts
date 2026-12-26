@@ -7779,6 +7779,29 @@ describe('generateZodValidationSchemaDefinition`', () => {
   });
 
   describe('useReusableSchemas mode', () => {
+    it('names a $ref that only has the marker of the factories beside it', () => {
+      const result = generateZodValidationSchemaDefinition(
+        {
+          $ref: '#/components/schemas/Pet',
+          'x-orval-factory': true,
+        } as OpenApiSchemaObject,
+        makeContextSpec({
+          spec: {
+            components: {
+              schemas: { Pet: { type: 'object', properties: {} } },
+            },
+          },
+        }),
+        'someField',
+        false,
+        false,
+        { required: true, useReusableSchemas: true },
+      );
+      expect(result.functions).toEqual([
+        ['namedRef', { name: 'Pet', sourceRef: '#/components/schemas/Pet' }],
+      ]);
+    });
+
     it('emits namedRef for a plain $ref to components/schemas', () => {
       const context = makeContextSpec({
         spec: {
