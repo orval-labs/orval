@@ -1,0 +1,89 @@
+<app-demo-page-frame
+  eyebrow="Runtime validation playground"
+  title="Zod runtime validation"
+  description="With runtimeValidation enabled, the generated HttpClient service parses JSON responses with their Zod schema."
+  why="Use this mode to stop malformed backend data before it reaches your components."
+  badge="ZOD"
+  [highlights]="highlights"
+>
+  <div class="demo-grid demo-grid--even">
+    <app-demo-panel
+      title="searchPets()"
+      description="Validated with Pets.parse(data)."
+    >
+      <app-badge
+        panel-badge
+        [tone]="searchError() ? 'error' : searchPets() ? 'success' : 'neutral'"
+        >{{ searchError() ? 'ZodError' : searchPets() ? 'valid' : '…' }}</app-badge
+      >
+
+      <app-pet-list
+        label="Validated pets list"
+        [pets]="searchPets() ?? []"
+        [loading]="!searchPets() && !searchError()"
+        [error]="searchError() ?? undefined"
+      />
+    </app-demo-panel>
+
+    <app-demo-panel
+      title="showPetById()"
+      description="The JSON overload runs Pet.parse(data)."
+    >
+      <app-badge
+        panel-badge
+        [tone]="showPetError() ? 'error' : singlePet() ? 'success' : 'neutral'"
+        >{{ showPetError() ? 'ZodError' : singlePet() ? 'valid' : '…' }}</app-badge
+      >
+
+      @if (showPetError()) {
+      <p class="error" role="alert">{{ showPetError() }}</p>
+      } @else if (singlePet()) {
+      <pre>{{ singlePet() | json }}</pre>
+      } @else {
+      <app-loading label="Loading pet…" />
+      }
+    </app-demo-panel>
+
+    <app-demo-panel
+      title="createPets()"
+      description="The response is void, so there is nothing to parse."
+    >
+      <app-badge panel-badge tone="neutral">void</app-badge>
+
+      <button
+        class="btn"
+        type="button"
+        (click)="createPet()"
+        [disabled]="createLoading()"
+      >
+        {{ createLoading() ? 'Creating…' : 'Create pet' }}
+      </button>
+      <app-action-result [result]="createResult()" />
+    </app-demo-panel>
+
+    <app-demo-panel
+      title="Observe modes"
+      description="body, response, and terminal events all validate JSON payloads."
+    >
+      <app-badge panel-badge tone="neutral">3 requests</app-badge>
+
+      @if (observeResults().length) {
+      <div class="observe-grid" role="list">
+        @for (result of observeResults(); track result.mode) {
+        <div
+          class="observe-row"
+          role="listitem"
+          [class.observe-error]="result.status.startsWith('❌')"
+          [class.observe-ok]="result.status.startsWith('✅')"
+        >
+          <code>{{ result.mode }}</code>
+          <span>{{ result.status }}</span>
+        </div>
+        }
+      </div>
+      } @else {
+      <app-loading label="Running requests…" />
+      }
+    </app-demo-panel>
+  </div>
+</app-demo-page-frame>

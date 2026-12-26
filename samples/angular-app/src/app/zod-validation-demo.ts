@@ -11,8 +11,14 @@ import { z } from 'zod';
 import { PetsService as ZodPetsService } from '../api/endpoints-zod/pets/pets.service';
 import type { Pets } from '../api/endpoints-zod/model';
 import { DemoPageFrameComponent } from './demo-page-frame.component';
+import {
+  ActionResultComponent,
+  type ActionResult,
+} from './ui/action-result.component';
 import { BadgeComponent } from './ui/badge.component';
-import { PetCardComponent } from './ui/pet-card.component';
+import { DemoPanelComponent } from './ui/demo-panel.component';
+import { LoadingComponent } from './ui/loading.component';
+import { PetListComponent } from './ui/pet-list.component';
 
 /**
  * Demo component showing Zod runtime validation with Angular HttpClient services.
@@ -27,512 +33,39 @@ import { PetCardComponent } from './ui/pet-card.component';
  */
 @Component({
   selector: 'app-zod-validation-demo',
-  imports: [JsonPipe, BadgeComponent, DemoPageFrameComponent, PetCardComponent],
-  template: `
-    <app-demo-page-frame
-      eyebrow="Runtime validation playground"
-      title="Zod runtime validation"
-      description="This page showcases generated Angular HttpClient services with runtimeValidation enabled, so eligible JSON responses are validated at runtime and malformed data throws a ZodError before it reaches your UI code."
-      why="Use this mode when compile-time types are not enough and you want the generated client to guard your components against invalid backend payloads."
-      badge="ZOD"
-      [highlights]="highlights"
-    >
-      <div class="zod-demo panels">
-        <!-- Section 1 -->
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-num">01</span>
-            <h2 class="panel-title">searchPets()</h2>
-            <app-badge
-              shape="tag"
-              size="xs"
-              [tone]="
-                searchError()
-                  ? 'error'
-                  : searchPets().length
-                    ? 'success'
-                    : 'neutral'
-              "
-            >
-              {{
-                searchError()
-                  ? 'ZodError'
-                  : !searchError() && searchPets().length
-                    ? 'valid'
-                    : '…'
-              }}
-            </app-badge>
-          </div>
-          <div class="panel-meta">
-            Response validated via <code>Pets.parse(data)</code>
-          </div>
-          <div class="panel-body">
-            @if (searchError()) {
-              <div class="result-error" role="alert">
-                <span class="result-icon" aria-hidden="true">⚠</span>
-                <span>{{ searchError() }}</span>
-              </div>
-            } @else if (searchPets().length) {
-              <div
-                class="pet-grid"
-                role="list"
-                aria-label="Validated pets list"
-              >
-                @for (pet of searchPets(); track pet.id) {
-                  <app-pet-card [pet]="pet" />
-                }
-              </div>
-            } @else {
-              <div class="loading" aria-busy="true">
-                <span class="loading-dot"></span>
-                <span class="loading-dot"></span>
-                <span class="loading-dot"></span>
-                <span>fetching</span>
-              </div>
-            }
-          </div>
-        </div>
-
-        <!-- Section 2 -->
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-num">02</span>
-            <h2 class="panel-title">showPetById()</h2>
-            <app-badge
-              shape="tag"
-              size="xs"
-              [tone]="
-                showPetError() ? 'error' : singlePet() ? 'success' : 'neutral'
-              "
-            >
-              {{
-                showPetError()
-                  ? 'ZodError'
-                  : !showPetError() && singlePet()
-                    ? 'valid'
-                    : '…'
-              }}
-            </app-badge>
-          </div>
-          <div class="panel-meta">
-            Multi-content-type — JSON branch runs <code>Pet.parse(data)</code>
-          </div>
-          <div class="panel-body">
-            @if (showPetError()) {
-              <div class="result-error" role="alert">
-                <span class="result-icon" aria-hidden="true">⚠</span>
-                <span>{{ showPetError() }}</span>
-              </div>
-            } @else if (singlePet()) {
-              <pre class="code-block">{{ singlePet() | json }}</pre>
-            } @else {
-              <div class="loading" aria-busy="true">
-                <span class="loading-dot"></span>
-                <span class="loading-dot"></span>
-                <span class="loading-dot"></span>
-                <span>fetching</span>
-              </div>
-            }
-          </div>
-        </div>
-
-        <!-- Section 3 -->
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-num">03</span>
-            <h2 class="panel-title">createPets()</h2>
-            <app-badge shape="tag" size="xs" tone="neutral">void</app-badge>
-          </div>
-          <div class="panel-meta">
-            Response is <code>void</code> — <code>.parse()</code> is correctly
-            skipped
-          </div>
-          <div class="panel-body">
-            <button
-              class="btn"
-              (click)="createPet()"
-              [disabled]="createLoading()"
-            >
-              <span class="btn-icon" aria-hidden="true">{{ createLoading() ? '⟳' : '↗' }}</span>
-              {{ createLoading() ? 'Creating…' : 'Create Pet' }}
-            </button>
-            @if (createResult()) {
-              <div
-                class="result-inline"
-                [class.result-ok]="createResult()!.success"
-                [class.result-err]="!createResult()!.success"
-                role="alert"
-              >
-                {{ createResult()!.success ? '✓' : '✕' }}&nbsp;{{
-                  createResult()!.message
-                }}
-              </div>
-            }
-          </div>
-        </div>
-
-        <!-- Section 4 -->
-        <div class="panel panel--wide">
-          <div class="panel-header">
-            <span class="panel-num">04</span>
-            <h2 class="panel-title">Observe Modes</h2>
-            <app-badge shape="tag" size="xs" tone="neutral"
-              >3 requests</app-badge
-            >
-          </div>
-          <div class="panel-meta">
-            <code>body</code>, terminal <code>events</code>, and
-            <code>response</code> flows all validate eligible JSON payloads
-          </div>
-          <div class="panel-body">
-            @if (observeResults().length) {
-              <div class="observe-grid" role="list">
-                @for (result of observeResults(); track $index) {
-                  <div
-                    class="observe-row"
-                    role="listitem"
-                    [class.observe-error]="result.status.startsWith('❌')"
-                    [class.observe-ok]="result.status.startsWith('✅')"
-                  >
-                    <code class="observe-mode">{{ result.mode }}</code>
-                    <span class="observe-status">{{ result.status }}</span>
-                  </div>
-                }
-              </div>
-            } @else {
-              <div class="loading" aria-busy="true">
-                <span class="loading-dot"></span>
-                <span class="loading-dot"></span>
-                <span class="loading-dot"></span>
-                <span>running</span>
-              </div>
-            }
-          </div>
-        </div>
-      </div>
-    </app-demo-page-frame>
-  `,
-  styles: `
-    .zod-demo {
-      display: grid;
-      gap: 16px;
-    }
-
-    /* ── Panels ── */
-    .panels {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
-    }
-
-    .panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-      transition:
-        border-color 0.2s ease,
-        box-shadow 0.2s ease;
-
-      &:hover {
-        border-color: var(--border-2);
-        box-shadow: 0 4px 24px oklch(0 0 0 / 0.4);
-      }
-    }
-
-    .panel--wide {
-      grid-column: 1 / -1;
-    }
-
-    .panel-header {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 12px 16px;
-      background: var(--surface-2);
-      border-bottom: 1px solid var(--border);
-    }
-
-    .panel-num {
-      font-family: var(--font-mono);
-      font-size: 0.7rem;
-      font-weight: 600;
-      color: var(--text-3);
-      letter-spacing: 0.05em;
-    }
-
-    .panel-title {
-      margin: 0;
-      font-family: var(--font-mono);
-      font-size: 0.9rem;
-      font-weight: 600;
-      color: var(--text);
-      flex: 1;
-    }
-
-    .panel-meta {
-      padding: 8px 16px;
-      font-size: 0.8rem;
-      color: var(--text-3);
-      border-bottom: 1px solid var(--border);
-    }
-
-    .panel-meta code {
-      font-family: var(--font-mono);
-      font-size: 0.8em;
-      color: var(--text-2);
-      background: var(--surface-2);
-      padding: 1px 4px;
-      border-radius: 3px;
-    }
-
-    .panel-body {
-      padding: 16px;
-    }
-
-    /* ── Result states ── */
-    .result-error {
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      background: var(--error-dim);
-      border: 1px solid oklch(0.68 0.22 22 / 0.3);
-      border-radius: 6px;
-      padding: 10px 14px;
-      color: var(--error);
-      font-family: var(--font-mono);
-      font-size: 0.82rem;
-      line-height: 1.5;
-      animation: fadeIn 0.3s ease;
-    }
-
-    .result-icon {
-      flex-shrink: 0;
-      font-size: 1rem;
-      line-height: 1.4;
-    }
-
-    /* ── Pet list ── */
-    .pet-grid {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    /* ── Code block ── */
-    .code-block {
-      font-family: var(--font-mono);
-      font-size: 0.8rem;
-      line-height: 1.6;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 12px 14px;
-      overflow-x: auto;
-      color: var(--success);
-    }
-
-    /* ── Loading ── */
-    .loading {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-family: var(--font-mono);
-      font-size: 0.8rem;
-      color: var(--text-3);
-    }
-
-    .loading-dot {
-      width: 5px;
-      height: 5px;
-      border-radius: 50%;
-      background: var(--accent);
-      animation: pulse 1.2s ease-in-out infinite;
-      opacity: 0.6;
-
-      &:nth-child(2) {
-        animation-delay: 0.2s;
-      }
-      &:nth-child(3) {
-        animation-delay: 0.4s;
-      }
-    }
-
-    /* ── Create pet button ── */
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 8px 18px;
-      background: var(--surface-2);
-      border: 1px solid var(--border-2);
-      border-radius: 6px;
-      color: var(--text);
-      font-family: var(--font-sans);
-      font-size: 0.875rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition:
-        background 0.15s ease,
-        border-color 0.15s ease,
-        box-shadow 0.15s ease;
-
-      &:hover:not(:disabled) {
-        background: var(--accent-dim);
-        border-color: var(--accent-glow);
-        color: var(--accent);
-        box-shadow: 0 0 12px var(--accent-glow);
-      }
-
-      &:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-      }
-
-      &:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
-      }
-    }
-
-    .btn-icon {
-      font-size: 1rem;
-      line-height: 1;
-    }
-
-    .result-inline {
-      margin-top: 10px;
-      padding: 8px 12px;
-      border-radius: 6px;
-      font-family: var(--font-mono);
-      font-size: 0.82rem;
-      animation: fadeIn 0.3s ease;
-
-      &.result-ok {
-        background: var(--success-dim);
-        border: 1px solid oklch(0.75 0.16 148 / 0.3);
-        color: var(--success);
-      }
-
-      &.result-err {
-        background: var(--error-dim);
-        border: 1px solid oklch(0.68 0.22 22 / 0.3);
-        color: var(--error);
-      }
-    }
-
-    /* ── Observe modes ── */
-    .observe-grid {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .observe-row {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      padding: 8px 14px;
-      border-radius: 6px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      font-size: 0.875rem;
-      animation: slideIn 0.2s ease;
-
-      &.observe-error {
-        background: var(--error-dim);
-        border-color: oklch(0.68 0.22 22 / 0.3);
-      }
-
-      &.observe-ok {
-        background: var(--success-dim);
-        border-color: oklch(0.75 0.16 148 / 0.3);
-      }
-    }
-
-    .observe-mode {
-      font-family: var(--font-mono);
-      font-size: 0.8rem;
-      font-weight: 600;
-      color: var(--accent);
-      background: var(--accent-dim);
-      padding: 1px 7px;
-      border-radius: 3px;
-      min-width: 70px;
-      text-align: center;
-    }
-
-    .observe-status {
-      color: var(--text-2);
-      font-size: 0.875rem;
-    }
-
-    /* ── Animations ── */
-    @keyframes fadeIn {
-      from {
-        opacity: 0;
-        transform: translateY(4px);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    @keyframes slideIn {
-      from {
-        opacity: 0;
-        transform: translateX(-6px);
-      }
-      to {
-        opacity: 1;
-        transform: translateX(0);
-      }
-    }
-
-    @keyframes pulse {
-      0%,
-      100% {
-        opacity: 0.3;
-        transform: scale(0.8);
-      }
-      50% {
-        opacity: 1;
-        transform: scale(1.2);
-      }
-    }
-
-    @media (max-width: 860px) {
-      .panels {
-        grid-template-columns: 1fr;
-      }
-      .panel--wide {
-        grid-column: auto;
-      }
-    }
-  `,
+  imports: [
+    JsonPipe,
+    ActionResultComponent,
+    BadgeComponent,
+    DemoPageFrameComponent,
+    DemoPanelComponent,
+    LoadingComponent,
+    PetListComponent,
+  ],
+  templateUrl: './zod-validation-demo.html',
+  styleUrls: [
+    './demo-page.styles.css',
+    './ui/button.css',
+    './zod-validation-demo.css',
+  ],
 })
 export class ZodValidationDemo implements OnInit {
   private readonly petsService = inject(ZodPetsService);
   private readonly demoVersion = 1;
 
   protected readonly highlights = [
-    'Generated Angular HttpClient services with runtimeValidation enabled',
-    'How ZodError surfaces for invalid JSON responses before component code consumes them',
-    'How body, response, and terminal events flows each validate eligible JSON responses',
+    'Invalid JSON responses surface as a ZodError on the error channel',
+    'body, response, and terminal events flows all validate',
   ] as const;
 
-  protected readonly searchPets = signal<Pets>([]);
+  protected readonly searchPets = signal<Pets | null>(null);
   protected readonly searchError = signal<string | null>(null);
 
   protected readonly singlePet = signal<Record<string, unknown> | null>(null);
   protected readonly showPetError = signal<string | null>(null);
 
   protected readonly createLoading = signal(false);
-  protected readonly createResult = signal<{
-    success: boolean;
-    message: string;
-  } | null>(null);
+  protected readonly createResult = signal<ActionResult | null>(null);
 
   protected readonly observeResults = signal<
     { mode: string; status: string }[]

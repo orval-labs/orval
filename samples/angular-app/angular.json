@@ -98,8 +98,7 @@
           "options": {
             "tsConfig": "tsconfig.spec.json",
             "runner": "vitest",
-            "buildTarget": "::development",
-            "setupFiles": ["vitest.setup.ts"]
+            "buildTarget": "::development"
           }
         }
       }

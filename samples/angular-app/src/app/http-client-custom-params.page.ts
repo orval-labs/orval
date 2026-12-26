@@ -8,7 +8,7 @@ import { DemoPageFrameComponent } from './demo-page-frame.component';
 import { toLoadState } from './load-state';
 import { BadgeComponent } from './ui/badge.component';
 import { DemoPanelComponent } from './ui/demo-panel.component';
-import { PetCardComponent } from './ui/pet-card.component';
+import { PetListComponent } from './ui/pet-list.component';
 
 @Component({
   selector: 'app-http-client-custom-params-page',
@@ -18,61 +18,15 @@ import { PetCardComponent } from './ui/pet-card.component';
     BadgeComponent,
     DemoPageFrameComponent,
     DemoPanelComponent,
-    PetCardComponent,
+    PetListComponent,
   ],
   templateUrl: './http-client-custom-params.page.html',
+  styleUrl: './demo-page.styles.css',
   styles: `
-    .demo-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px;
-    }
-
-    .panel-note {
-      color: var(--text-2);
-      font-size: 0.9rem;
-    }
-
     .panel-note {
       margin-top: 12px;
-    }
-
-    .pet-grid {
-      display: grid;
-      gap: 10px;
-    }
-
-    pre {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px 14px;
-    }
-
-    pre,
-    code {
-      font-family: var(--font-mono);
-    }
-
-    pre {
-      font-size: 0.82rem;
-      line-height: 1.6;
-      color: var(--text);
-      overflow-x: auto;
-    }
-
-    .muted {
       color: var(--text-2);
-    }
-
-    .error {
-      color: var(--error);
-    }
-
-    @media (max-width: 960px) {
-      .demo-grid {
-        grid-template-columns: 1fr;
-      }
+      font-size: 0.9rem;
     }
   `,
 })
@@ -81,9 +35,8 @@ export class HttpClientCustomParamsPage {
   private readonly version = 1;
 
   protected readonly highlights = [
-    'The same generated HttpClient shape as the default Angular client',
     'Custom query parameter serialization for nullable and unusual params',
-    'A concrete example of extending Orval output without changing consumer-facing service calls',
+    'Service calls look the same as with the default client',
   ] as const;
 
   protected readonly queryParams = {
