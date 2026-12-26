@@ -110,6 +110,8 @@ it('returns pet by id', () => {
 });
 ```
 
+Generated handlers work with MSW 2 and MSW 3. In MSW 3, pass `onUnhandledFrame` instead of `onUnhandledRequest` to `server.listen()` and `worker.start()`, and run `npx msw init <public-dir>` after upgrading to refresh `mockServiceWorker.js`. For the other differences, see the [MSW guide](https://orval.dev/docs/guides/msw#msw-2-and-3).
+
 ## Mock Customization & v8 Options
 
 ```ts
