@@ -39,11 +39,6 @@
     "vite-plus": "catalog:",
     "vitest": "4.1.11"
   },
-  "dependenciesMeta": {
-    "msw": {
-      "built": true
-    }
-  },
   "msw": {
     "workerDirectory": [
       "public"

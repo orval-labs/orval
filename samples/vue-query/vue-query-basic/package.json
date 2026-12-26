@@ -32,11 +32,6 @@
     "vite-plus": "catalog:",
     "vue-tsc": "catalog:vue"
   },
-  "dependenciesMeta": {
-    "msw": {
-      "built": true
-    }
-  },
   "msw": {
     "workerDirectory": "public"
   }

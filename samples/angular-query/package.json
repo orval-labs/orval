@@ -42,10 +42,5 @@
     "workerDirectory": [
       "public"
     ]
-  },
-  "dependenciesMeta": {
-    "msw": {
-      "built": true
-    }
   }
 }
