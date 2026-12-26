@@ -3302,9 +3302,8 @@ Name shown in Angular DevTools.
 
 On Angular 21.1 or later, Orval uses the operation name (`showPetById`) when you
 do not set this option. A `debugName` passed in the resource function's
-`options` argument replaces that default. Orval reads the Angular version from
-the installed `@angular/core`, or from the range in your `package.json`. It
-omits the default when it cannot determine the version.
+`options` argument replaces that default. Orval omits the default when
+it cannot determine the Angular version.
 
 #### injector
 
