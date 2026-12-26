@@ -725,6 +725,58 @@ describe('write-zod-specs schemaExtension forwarding', () => {
           'submitForm',
           'Application/X-WWW-Form-Urlencoded',
         ),
+        submitVendorJson: bodyOperation(
+          'submitVendorJson',
+          'application/vnd.api+json',
+        ),
+        patchMerge: bodyOperation(
+          'patchMerge',
+          'application/merge-patch+json; charset=utf-8',
+        ),
+        uploadBesideVendorJson: {
+          ...bodyOperation('uploadBesideVendorJson', 'multipart/form-data'),
+          originalOperation: {
+            parameters: [],
+            requestBody: {
+              content: {
+                'application/vnd.api+json': {},
+                'multipart/form-data': {
+                  schema: {
+                    type: 'object' as const,
+                    properties: { label: { type: 'string' as const } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        uploadWithFormData: {
+          ...bodyOperation('uploadWithFormData', 'multipart/form-data'),
+          originalOperation: {
+            parameters: [],
+            requestBody: {
+              content: {
+                'application/vnd.api+json': {
+                  schema: {
+                    type: 'object' as const,
+                    properties: { other: { type: 'string' as const } },
+                  },
+                },
+                'multipart/form-data': {
+                  schema: {
+                    type: 'object' as const,
+                    properties: { label: { type: 'string' as const } },
+                  },
+                },
+              },
+            },
+          },
+          body: { contentType: 'multipart/form-data' },
+          override: {
+            splitByContentType: true,
+            zod: { generate: createOutputOptions().override.zod.generate },
+          },
+        },
       } satisfies Parameters<typeof writeZodSchemasFromVerbs>[0];
       const schemasPath = path.join(root, 'schemas');
       await writeZodSchemasFromVerbs(
@@ -736,7 +788,15 @@ describe('write-zod-specs schemaExtension forwarding', () => {
         context,
       );
 
-      for (const name of ['SubmitJsonBody', 'UploadBody', 'SubmitFormBody']) {
+      for (const name of [
+        'SubmitJsonBody',
+        'UploadBody',
+        'SubmitFormBody',
+        'SubmitVendorJsonBody',
+        'PatchMergeBody',
+        'UploadBesideVendorJsonBody',
+        'UploadWithFormDataBody',
+      ]) {
         const content = await fs.promises.readFile(
           path.join(schemasPath, `${name}.ts`),
           'utf8',
