@@ -84,10 +84,10 @@ export const getHeaders = (
   >;
 };
 
-export type KyRequestOptions = Omit<
-  import('ky').Options,
-  'json' | 'throwHttpErrors'
->;
+export type KyRequestOptions = import('ky').Options & {
+  json?: never;
+  throwHttpErrors?: never;
+};
 
 export type KyRequestError<T> = import('ky').KyError &
   Partial<Pick<import('ky').HTTPError<T>, 'data' | 'request' | 'response'>>;

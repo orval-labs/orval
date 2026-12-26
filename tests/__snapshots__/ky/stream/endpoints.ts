@@ -119,7 +119,10 @@ const toNdJsonStream = <T>(
     },
   });
 
-type KyRequestOptions = Omit<import('ky').Options, 'json' | 'throwHttpErrors'>;
+type KyRequestOptions = import('ky').Options & {
+  json?: never;
+  throwHttpErrors?: never;
+};
 
 export type streamResponse200 = {
   stream: TypedResponse<StreamEntry> & AsyncIterable<StreamEntry>;

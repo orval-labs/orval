@@ -93,7 +93,10 @@ export type HTTPStatusCodes =
   | HTTPStatusCode4xx
   | HTTPStatusCode5xx;
 
-type KyRequestOptions = Omit<import('ky').Options, 'json' | 'throwHttpErrors'>;
+type KyRequestOptions = import('ky').Options & {
+  json?: never;
+  throwHttpErrors?: never;
+};
 
 export type createPetsResponse200 = {
   data: Pet;

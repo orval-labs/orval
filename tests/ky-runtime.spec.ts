@@ -9,7 +9,10 @@ import {
   listPets,
   showPetById,
 } from './generated/ky/petstore/endpoints';
-import { createPets as createPetsWithInstance } from './generated/ky/react-query-mutator/endpoints';
+import {
+  createPets as createPetsWithInstance,
+  deletePetById as deletePetByIdWithInstance,
+} from './generated/ky/react-query-mutator/endpoints';
 import { getShowPetByIdQueryOptions } from './generated/ky/react-query/endpoints';
 import { stream } from './generated/ky/stream/endpoints';
 
@@ -196,4 +199,10 @@ test('a mutator sends the request with its own ky instance', async () => {
   expect(request.headers.get('x-client')).toBe('custom-ky');
   expect(request.headers.get('x-trace')).toBe('abc');
   expect(request.headers.get('content-type')).toBe('application/json');
+});
+
+test('a mutator reads an empty response with a JSON content type', async () => {
+  vi.stubGlobal('fetch', respondWith(204, null).fetch);
+
+  expect((await deletePetByIdWithInstance('1')).status).toBe(204);
 });

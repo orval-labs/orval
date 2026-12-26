@@ -185,8 +185,9 @@ export const KY_DEPENDENCIES: GeneratorDependency[] = [
 // helpers file that has no imports.
 
 // `json` would replace the generated body, and `throwHttpErrors: false` would
-// return an error response typed as a success.
-const KY_REQUEST_OPTIONS = `type KyRequestOptions = Omit<import('ky').Options, 'json' | 'throwHttpErrors'>;\n\n`;
+// return an error response typed as a success. `Omit` would still accept a
+// variable that has them.
+const KY_REQUEST_OPTIONS = `type KyRequestOptions = import('ky').Options & { json?: never; throwHttpErrors?: never };\n\n`;
 
 // Any error of ky: only an `HTTPError` is sure to have these members. Not a
 // union, as an `HTTPError` has every member of a `TimeoutError`, so checking
@@ -310,6 +311,9 @@ const generateRequestFunctionParts = (
     { response, mutator, override },
     context,
   );
+  const isKyHttpClient = context.output.httpClient === OutputHttpClient.KY;
+  // A mutator issues the request itself, usually with the user's ky instance.
+  const usesKy = isKyHttpClient && !mutator;
   const specNames = { body: specBody, params: specParams, props: specProps };
   // A mutator issues the request itself, so the function declares no locals.
   const {
@@ -319,7 +323,7 @@ const generateRequestFunctionParts = (
     route: renamedRoute,
   } = mutator && !isEventStream
     ? { ...specNames, route: specRoute }
-    : renameFetchLocals(specNames, specRoute);
+    : renameFetchLocals(specNames, specRoute, usesKy);
   const route = encodeRouteParameters(
     renamedRoute,
     params,
@@ -331,9 +335,6 @@ const generateRequestFunctionParts = (
   const isFormData = !override.formData.disabled;
   const isFormUrlEncoded = override.formUrlEncoded !== false;
   const isFactoryMode = isFetchFactoryMode(context.output);
-  const isKyHttpClient = context.output.httpClient === OutputHttpClient.KY;
-  // A mutator issues the request itself, usually with the user's ky instance.
-  const usesKy = isKyHttpClient && !mutator;
   if (usesKy && isEventStream) {
     throw new Error(
       `\`httpClient: 'ky'\` does not support the event stream of \`${operationName}\`. Set a mutator for this operation that calls ky with \`throwHttpErrors: false\` and returns the raw \`Response\` (see https://orval.dev/docs/guides/stream-sse#custom-mutator), or exclude it with \`input.filters\`.`,

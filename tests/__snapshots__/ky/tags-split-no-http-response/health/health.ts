@@ -6,7 +6,10 @@
  */
 import ky from 'ky';
 
-type KyRequestOptions = Omit<import('ky').Options, 'json' | 'throwHttpErrors'>;
+type KyRequestOptions = import('ky').Options & {
+  json?: never;
+  throwHttpErrors?: never;
+};
 
 export const getHealthCheckUrl = () => {
   return `/health`;

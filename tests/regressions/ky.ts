@@ -1,6 +1,10 @@
-import { type HTTPError, isHTTPError, isTimeoutError } from 'ky';
+import { type HTTPError, isHTTPError, isTimeoutError, type Options } from 'ky';
 
-import { createPets, listPets } from '../generated/ky/petstore/endpoints';
+import {
+  createPets,
+  listPets,
+  showPetById,
+} from '../generated/ky/petstore/endpoints';
 import { useShowPetById as useShowPetByIdWithMutator } from '../generated/ky/react-query-mutator/endpoints';
 import {
   type Error as ApiError,
@@ -29,6 +33,24 @@ export const rejectedOptions = () => [
   // @ts-expect-error `json` would replace the generated body.
   createPets({ name: 'Rex', tag: 'dog' }, params, headers, { json: {} }),
 ];
+
+// Also when a variable has them.
+export const rejectedVariables = (options: Options) => {
+  const throwing = { retry: 0, throwHttpErrors: false };
+  const replacing = { retry: 0, json: {} };
+  const { signal } = new AbortController();
+  const accepted = { retry: 0, headers: { 'X-Trace': 'abc' }, signal };
+
+  return [
+    showPetById('1', accepted),
+    // @ts-expect-error It would type an error response as a success.
+    showPetById('1', throwing),
+    // @ts-expect-error It would replace the generated body.
+    showPetById('1', replacing),
+    // @ts-expect-error The type allows both.
+    showPetById('1', options),
+  ];
+};
 
 // `isHTTPError` narrows to the error body of the spec.
 export const usePetError = () => {

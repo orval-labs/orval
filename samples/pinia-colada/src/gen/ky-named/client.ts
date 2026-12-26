@@ -87,7 +87,7 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
   return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
 };
 
-type KyRequestOptions = Omit<import('ky').Options, 'json' | 'throwHttpErrors'>;
+type KyRequestOptions = import('ky').Options & { json?: never; throwHttpErrors?: never };
 
 type KyRequestError<T> = import('ky').KyError &
   Partial<Pick<import('ky').HTTPError<T>, 'data' | 'request' | 'response'>>;

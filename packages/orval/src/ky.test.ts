@@ -91,7 +91,7 @@ describe('httpClient: ky', () => {
 
     expect(source).toMatch(/^import ky\b.* from 'ky'/m);
     expect(source).toContain(
-      "type KyRequestOptions = Omit<import('ky').Options, 'json' | 'throwHttpErrors'>;",
+      "type KyRequestOptions = import('ky').Options & { json?: never; throwHttpErrors?: never };",
     );
     expect(source).not.toContain('KyRequestError');
     expect(source).toContain('Promise<getPetResponseSuccess>');
@@ -117,6 +117,44 @@ describe('httpClient: ky', () => {
       expect(source).not.toMatch(/\bfetch\(|fetchOptions|axios/);
     },
   );
+
+  it('renames parameters called ky, but only where ky is called', async () => {
+    const input: OpenApiDocument = {
+      ...spec,
+      paths: {
+        '/pets/{ky}': {
+          get: {
+            operationId: 'getPet',
+            parameters: [
+              { name: 'ky', in: 'path', required: true, schema: {} },
+            ],
+            responses: { 200: json('Options') },
+          },
+        },
+        '/pets': {
+          post: {
+            operationId: 'createPet',
+            requestBody: {
+              ...json('Options'),
+              'x-codegen-request-body-name': 'ky',
+            },
+            responses: { 200: json('Options') },
+          },
+        },
+      },
+    };
+
+    const source = await generate({ client: 'fetch' }, input);
+    expect(source).toContain('await ky(getGetPetUrl(_ky)');
+    expect(source).toContain('body: JSON.stringify(_ky)');
+
+    const withFetch = await generate(
+      { client: 'fetch', httpClient: 'fetch' },
+      input,
+    );
+    expect(withFetch).toContain('await fetch(getGetPetUrl(ky)');
+    expect(withFetch).not.toContain('_ky');
+  });
 
   it('imports nothing from ky when a mutator issues every request', async () => {
     const source = await generate({

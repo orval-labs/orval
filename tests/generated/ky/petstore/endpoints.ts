@@ -256,7 +256,10 @@ const getHeaders = (
   >;
 };
 
-type KyRequestOptions = Omit<import('ky').Options, 'json' | 'throwHttpErrors'>;
+type KyRequestOptions = import('ky').Options & {
+  json?: never;
+  throwHttpErrors?: never;
+};
 
 export type listPetsResponse200 = {
   data: Pets;
