@@ -751,7 +751,7 @@ Adjust `importPath` so it resolves from the generated client file to your module
 
 **Type:** `Boolean`
 
-Read the base URL from the OpenAPI `servers` field instead of a fixed string. When `true`, Orval resolves it from the spec’s `servers` entry (optionally with `variables` and `index` below).
+Read the base URL from the OpenAPI `servers` field instead of a fixed string. When `true`, Orval resolves it from the spec’s `servers` entry (optionally with `variables` and `index` below). `servers` on an operation override those on its path item, which override those at the root of the spec.
 
 ```ts title="orval.config.ts"
 export default defineConfig({

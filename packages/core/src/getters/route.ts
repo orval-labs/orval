@@ -1,17 +1,22 @@
 import jsesc from 'jsesc';
 
+import { resolveRef } from '../resolvers/ref';
 import type {
   BaseUrlFromConstant,
   BaseUrlFromSpec,
   BaseUrlRuntime,
+  ContextSpec,
   GeneratorImport,
+  GeneratorVerbOptions,
   GetterParams,
   NormalizedOutputOptions,
+  OpenApiPathItemObject,
   OpenApiServerObject,
   VariableRuntimeValue,
 } from '../types';
 import {
   camel,
+  isInlineSchema,
   isObject,
   isString,
   logger,
@@ -311,6 +316,27 @@ export function resolveServerUrl(
   }
 
   return url;
+}
+
+/**
+ * The `servers` that apply to one operation. The most specific level wins, as
+ * the OpenAPI specification requires: operation, then path item, then root.
+ */
+export function getOperationServers(
+  {
+    pathRoute,
+    originalOperation,
+  }: Pick<GeneratorVerbOptions, 'pathRoute' | 'originalOperation'>,
+  context: ContextSpec,
+): OpenApiServerObject[] | undefined {
+  if (originalOperation.servers) return originalOperation.servers;
+
+  const rawPathItem = context.spec.paths?.[pathRoute];
+  const pathItem =
+    rawPathItem && !isInlineSchema(rawPathItem)
+      ? resolveRef<OpenApiPathItemObject>(rawPathItem, context).schema
+      : rawPathItem;
+  return pathItem?.servers ?? context.spec.servers;
 }
 
 /**

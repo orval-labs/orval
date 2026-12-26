@@ -17,6 +17,7 @@ import {
   getContentMapperSchemasImportPath,
   getImportExtension,
   getFullRoute,
+  getOperationServers,
   getOrvalGeneratedTypes,
   getParamsInPath,
   GetterPropType,
@@ -886,7 +887,7 @@ const generateHttpClientFiles = async (
     Object.values(verbOptions).map(async (verbOption) => {
       const fullRoute = getFullRoute(
         verbOption.route,
-        context.spec.servers,
+        getOperationServers(verbOption, context),
         output.baseUrl,
       );
 
