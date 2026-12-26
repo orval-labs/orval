@@ -128,11 +128,11 @@ Fetch output already has its own URL helper and is unchanged by this feature.
 
 ## httpClient
 
-**Type:** `'fetch' | 'axios' | 'angular'`
+**Type:** `'fetch' | 'axios' | 'ky' | 'angular'`
 **Default:** `'fetch'`
 
-HTTP transport used by compatible generated clients. Use `fetch` or `axios` for
-query clients, and `angular` for `angular` and `angular-query` output.
+HTTP transport used by compatible generated clients. Use `fetch`, `axios` or
+`ky` for query clients, and `angular` for `angular` and `angular-query` output.
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -143,6 +143,60 @@ export default defineConfig({
     },
   },
 });
+```
+
+### ky
+
+`httpClient: 'ky'` sends requests with [ky](https://github.com/sindresorhus/ky)
+2, which you install in your project. It works with the clients `fetch`,
+`react-query`, `vue-query`, `svelte-query`, `solid-query`, `swr` and
+`pinia-colada`.
+
+ky throws on an error response, so the generated functions return only the
+success types. The error of a hook is an `HTTPError` with the parsed body in
+`data`, or a timeout or network error without a `response`. Check
+`isHTTPError(error)` from ky before you read either.
+
+By default, ky retries `GET`, `PUT`, `DELETE` and `HEAD` requests twice after a
+network error or a status such as 503, and times out after 10 seconds. TanStack
+Query and SWR retry as well, so set `retry: 0` to leave retries to them:
+
+```ts
+useListPets(params, { ky: { retry: 0, timeout: 30_000 } });
+```
+
+Pinia Colada takes these options as `request` instead of `ky`.
+
+Differences from `fetch`:
+
+- `useRuntimeFetcher`, `httpClientInjection: 'factory'` and
+  `runtimeImplementationStyle: 'shared'` are rejected.
+- `runtimeValidation.errorResponses` has no effect, and `jsonReviver` does not
+  apply to error bodies.
+- An operation that only returns `text/event-stream` needs its own mutator that
+  calls ky with `throwHttpErrors: false` and returns the raw `Response`, as in
+  [Custom Mutator](/docs/guides/stream-sse#custom-mutator).
+
+To use your own ky instance, call it from a [mutator](#mutator):
+
+```ts title="custom-ky.ts"
+import ky, { type HTTPError, type KyError, type Options } from 'ky';
+
+const api = ky.create({ prefix: 'https://api.example.com' });
+
+export const customKy = async <T>(
+  url: string,
+  options?: Options,
+): Promise<T> => {
+  const res = await api(url, options);
+  const isJson = res.headers.get('content-type')?.includes('json');
+  const data = isJson ? await res.json() : await res.text();
+
+  return { data, status: res.status, headers: res.headers } as T;
+};
+
+export type ErrorType<Error> = KyError &
+  Partial<Pick<HTTPError<Error>, 'data' | 'request' | 'response'>>;
 ```
 
 ## schemas

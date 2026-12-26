@@ -84,10 +84,10 @@ Fetch 输出已有自己的 URL helper，此功能不会改变 Fetch 的行为�
 
 ## httpClient
 
-**类型：** `'fetch' | 'axios' | 'angular'`
+**类型：** `'fetch' | 'axios' | 'ky' | 'angular'`
 **默认值：** `'fetch'`
 
-为兼容的生成 client 指定底层 HTTP 传输层。查询类 client 可使用 `fetch` 或 `axios`，而 `angular` 与 `angular-query` 输出应使用 `angular`。
+为兼容的生成 client 指定底层 HTTP 传输层。查询类 client 可使用 `fetch`、`axios` 或 `ky`，而 `angular` 与 `angular-query` 输出应使用 `angular`。
 
 ```ts title="orval.config.ts"
 export default defineConfig({

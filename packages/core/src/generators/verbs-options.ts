@@ -55,6 +55,7 @@ import {
   getLockedRequestOptionsUnsupportedReason,
   combineLockedHeaders,
   getGeneratedRequestOptionKeys,
+  isFetchBasedHttpClient,
   usesFetchRequestBuilder,
 } from './options';
 import { getSchemaLibrary } from './runtime-validation';
@@ -206,7 +207,8 @@ async function buildVerbOption({
         ? override.angular.runtimeValidation.enabled
         : output.client === 'angular-query'
           ? override.query.runtimeValidation?.enabled
-          : (output.client === 'fetch' || output.httpClient === 'fetch') &&
+          : (output.client === 'fetch' ||
+              isFetchBasedHttpClient(output.httpClient)) &&
             override.fetch.runtimeValidation.enabled),
   });
 
@@ -495,6 +497,11 @@ export async function generateVerbOptions({
     mergeDeep(output.override, overrideTag),
     overrideOperation ?? {},
   ) as NormalizedOverrideOutput;
+
+  // ky throws on an error response, so a request only returns the success types.
+  if (output.httpClient === 'ky') {
+    override.fetch = { ...override.fetch, forceSuccessResponse: true };
+  }
 
   const included =
     !deprecated || output.override.useDeprecatedOperations !== false;

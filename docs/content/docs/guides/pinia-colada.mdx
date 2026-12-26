@@ -18,7 +18,7 @@ export default defineConfig({
     output: {
       target: './src/api/pets.ts',
       client: 'pinia-colada',
-      httpClient: 'fetch', // or 'axios'
+      httpClient: 'fetch', // or 'axios', 'ky'
       override: { fetch: { includeHttpResponseReturnType: false } },
     },
   },
@@ -310,7 +310,7 @@ modes. For Nuxt, see the [Nuxt guide](/docs/guides/nuxt).
 
 ### Hook mutators
 
-With `httpClient: 'fetch'` and the default inline runtime, a mutator named `use*` that takes no arguments and
+With `httpClient: 'fetch'` or `'ky'` and the default inline runtime, a mutator named `use*` that takes no arguments and
 returns the request function is called once in the composable's setup, so it can
 use `inject` or other composables. The options helpers then become composables
 too: `useGetPetQueryOptions()` and `useListPetsInfiniteQueryOptions()` return

@@ -160,7 +160,7 @@ describe('pinia-colada generation', () => {
     }
   });
 
-  it.each(['fetch', 'axios'] as const)(
+  it.each(['fetch', 'axios', 'ky'] as const)(
     'generates queries and mutations with %s',
     async (httpClient) => {
       const workspace = await mkdtemp(
@@ -196,6 +196,13 @@ describe('pinia-colada generation', () => {
         expect(source).toContain('coladaOptions_');
         expect(source).not.toContain('staleTime: 60_000');
         if (httpClient === 'fetch') expect(source).toContain('!res.ok');
+        if (httpClient === 'ky') {
+          expect(source).toContain('await ky(');
+          expect(source).toContain('TError = KyRequestError<');
+          expect(source).toContain('type KyRequestError<T> =');
+          expect(source).not.toContain('!res.ok');
+          expect(source).not.toMatch(/\bfetch\(/);
+        }
       } finally {
         await rm(path.join(workspace, 'client.ts'), { force: true });
         await rmdir(workspace);
@@ -374,7 +381,7 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
 
   it('rejects a hook mutator with axios', async () => {
     await expect(generateWithHookMutator('axios')).rejects.toThrow(
-      'pinia-colada supports hook mutators only with the fetch HTTP client.',
+      'pinia-colada supports hook mutators only with the fetch and ky HTTP clients.',
     );
   });
 

@@ -1,9 +1,16 @@
-import { generateDependencyImports, type PackageJson } from '@orval/core';
+import {
+  generateDependencyImports,
+  OutputHttpClient,
+  type PackageJson,
+} from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
   getAngularQueryDependencies,
   getAngularQueryPackageName,
+  getReactQueryDependencies,
+  getSolidQueryDependencies,
+  getSvelteQueryDependencies,
   getVueQueryDependencies,
   isQueryV5,
   isQueryV5WithDataTagError,
@@ -448,3 +455,37 @@ describe('getAngularQueryPackageName', () => {
     expect(imports).not.toContain('angular-query-experimental');
   });
 });
+
+it.each([
+  ['react-query', getReactQueryDependencies],
+  ['vue-query', getVueQueryDependencies],
+  ['svelte-query', getSvelteQueryDependencies],
+  ['solid-query', getSolidQueryDependencies],
+])(
+  '%s imports ky, unless a mutator issues every request',
+  (_client, getDependencies) => {
+    const importsFor = (implementation: string, hasGlobalMutator: boolean) =>
+      generateDependencyImports(
+        implementation,
+        getDependencies(
+          hasGlobalMutator,
+          false,
+          undefined,
+          OutputHttpClient.KY,
+          false,
+          undefined,
+          implementation,
+        ),
+        undefined,
+        false,
+        true,
+      );
+
+    expect(importsFor('const listPets = () => ky(url);', false)).toContain(
+      "import ky from 'ky'",
+    );
+    expect(
+      importsFor('const getPet = (ky: string) => customKy(ky);', true),
+    ).not.toContain("'ky'");
+  },
+);
