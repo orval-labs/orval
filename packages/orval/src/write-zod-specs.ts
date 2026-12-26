@@ -1666,7 +1666,13 @@ function generateZodSchemasFromVerbs(
     // operations whose only payload is multipart (e.g. file uploads). Without
     // this, endpoints that import `${OperationName}Body` from the zod schemas
     // path resolve to a missing export. (issue #3066)
-    const jsonBodyMedia = findMediaType(requestBodyContent, 'application/json');
+    const jsonBodyMedia =
+      findMediaType(requestBodyContent, 'application/json') ??
+      Object.entries(requestBodyContent ?? {}).find(([contentType]) =>
+        /^application\/[^/;]+\+json$/.test(
+          contentType.split(';')[0].trim().toLowerCase(),
+        ),
+      )?.[1];
     const formDataBodyMedia = findMediaType(
       requestBodyContent,
       'multipart/form-data',
