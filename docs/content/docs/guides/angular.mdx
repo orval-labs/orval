@@ -438,8 +438,10 @@ petService
   });
 ```
 
-Angular v22 sends requests with `fetch` by default, which does not report upload
-progress. Use `provideHttpClient(withXhr())` if you need it.
+On Angular v22, `reportUploadProgress` requires
+`provideHttpClient(withXhr())`. Angular v22 sends requests with `fetch` by
+default, and a request with `reportUploadProgress: true` then throws an error
+(NG02824). `reportDownloadProgress` works with both.
 
 ## httpResource Output (Angular v20+)
 

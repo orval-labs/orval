@@ -364,7 +364,7 @@ petService
   });
 ```
 
-Angular v22 默认使用 `fetch` 发送请求，而 `fetch` 不会报告上传进度。如需上传进度，请使用 `provideHttpClient(withXhr())`。
+在 Angular v22 中，使用 `reportUploadProgress` 之前必须配置 `provideHttpClient(withXhr())`。Angular v22 默认使用 `fetch` 发送请求，此时带有 `reportUploadProgress: true` 的请求会抛出错误（NG02824）。`reportDownloadProgress` 在两种方式下都可用。
 
 ## httpResource 输出（Angular v20+）
 
