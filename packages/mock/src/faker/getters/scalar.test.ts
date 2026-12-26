@@ -2388,6 +2388,45 @@ describe('getMockScalar (format lookup is own-property only)', () => {
   });
 });
 
+describe('getMockScalar (enum and const next to a format)', () => {
+  const getValue = (item: Record<string, unknown>, useDates = false) =>
+    getScalar({
+      item: { type: 'string', name: 'value', ...item },
+      imports: [],
+      operationId: 'getItem',
+      tags: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+      context: scalarContext({ useDates }),
+    }).value;
+
+  it.each([
+    ['uri', 'https://a.example'],
+    ['uuid', '7f2c3b0e-8b1f-4c56-9d0a-1f2e3d4c5b6a'],
+    ['email', 'a@example.com'],
+    ['date', '2026-01-01'],
+    ['date-time', '2026-01-01T00:00:00Z'],
+  ])('only picks the listed values of a %s', (format, value) => {
+    expect(getValue({ format, enum: [value] })).toBe(
+      `faker.helpers.arrayElement(['${value}'] as const)`,
+    );
+    expect(getValue({ format, const: value })).toBe(`"${value}"`);
+  });
+
+  it('only uses the const of a date with useDates, which types enums as Date', () => {
+    expect(getValue({ format: 'date', const: '2026-01-01' }, true)).toBe(
+      '"2026-01-01"',
+    );
+    expect(getValue({ format: 'date', enum: ['2026-01-01'] }, true)).toBe(
+      'new Date(faker.date.past().toISOString().slice(0, 10))',
+    );
+  });
+
+  it('keeps the format mock without an enum or const', () => {
+    expect(getValue({ format: 'uri' })).toBe('faker.internet.url()');
+  });
+});
+
 describe('getMockScalar (formatType)', () => {
   const baseArg = {
     imports: [],
