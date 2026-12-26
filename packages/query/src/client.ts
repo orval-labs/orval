@@ -304,6 +304,16 @@ export const generateAngularHttpRequestFunction = (
         : `http.${verb}${httpGeneric}(url${optionsStr})`;
       break;
     }
+    case 'query': {
+      // `HttpClient.query()` exists from Angular 22.3 on; `request()` sends the
+      // same request on every version.
+      const queryOptions = [
+        ...httpOptions,
+        ...(bodyArg ? [`body: ${bodyArg}`] : []),
+      ];
+      httpCall = `http.request${httpGeneric}('QUERY', url${queryOptions.length > 0 ? `, { ${queryOptions.join(', ')} }` : ''})`;
+      break;
+    }
     default: {
       // post, put, patch
       httpCall = `http.${verb}${httpGeneric}(url, ${bodyArg || 'undefined'}${optionsStr})`;

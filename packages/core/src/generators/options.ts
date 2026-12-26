@@ -1013,17 +1013,19 @@ export function generateOptions({
       : `{${axiosOptions}}`
     : '';
 
-  if (verb === Verbs.DELETE) {
+  // Angular sends a QUERY through `HttpClient.request()`, which takes the body
+  // as an option, like `delete()`.
+  if (verb === Verbs.DELETE || (isAngular && verb === Verbs.QUERY)) {
     if (!bodyIdentifier) {
       return `\n      \`${route}\`${optionsArgument ? `,${optionsArgument}` : ''}\n    `;
     }
 
-    const deleteBodyOptions = isRawOptionsArgument
+    const optionsWithoutBody = isRawOptionsArgument
       ? `...${optionsArgument}`
       : axiosOptions;
-    const deleteBodyField = `${isAngular ? 'body' : 'data'}: ${bodyIdentifier}`;
+    const bodyField = `${isAngular ? 'body' : 'data'}: ${bodyIdentifier}`;
 
-    return `\n      \`${route}\`,{${deleteBodyField}${axiosOptions ? `,${deleteBodyOptions}` : ''}}\n    `;
+    return `\n      \`${route}\`,{${bodyField}${axiosOptions ? `,${optionsWithoutBody}` : ''}}\n    `;
   }
 
   const bodyOrOptions = getIsBodyVerb(verb)
