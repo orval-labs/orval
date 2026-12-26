@@ -144,6 +144,74 @@ import { listPets, type Pet } from '../petstore.openapi.yaml';
 | `project`    | 当多个 project 以该 OpenAPI spec 作为 `input` 时要使用的 project 名称。                   |
 | `extensions` | 要映射的 OpenAPI spec 扩展名。默认为 `.openapi.yaml` 和 `.openapi.yml`。                  |
 
+#### 在 Bun 中使用
+
+直接使用 Bun 运行、测试或构建时，请使用 `orval/bun` 插件。支持 Bun 1.2.22 或更高版本。如果在 Bun 上使用 Vite，只需上述的 `orval/vite` 插件即可。
+
+##### 开发与测试
+
+在预加载文件中注册插件。
+
+```ts
+// orval-preload.ts
+import { plugin } from 'bun';
+import orval from 'orval/bun';
+
+plugin(orval());
+```
+
+然后将该文件设置为 `preload`。第一个 `preload` 在运行文件时（例如 `bun src/index.ts`）使用，`[test]` 中的 `preload` 由 `bun test` 使用。
+
+```toml
+# bunfig.toml
+preload = ["./orval-preload.ts"]
+
+[test]
+preload = ["./orval-preload.ts"]
+```
+
+修改 OpenAPI spec 或其引用的文件时，`bun --watch` 和 `bun --hot` 不会重新加载。请重启 Bun 以应用更改。
+
+##### 生产环境
+
+在生产环境中，推荐运行用 `Bun.build` 构建的文件，而不是直接运行源代码。原因有两个：
+
+1. 启动更快
+
+   直接运行源代码时，每次启动都会从 OpenAPI spec 生成代码。构建后的文件已包含生成的代码，因此启动时无需再生成。
+
+2. 生产环境所需的内容更少
+
+   直接运行源代码需要 Orval 包、Orval 配置文件和 OpenAPI spec。运行构建后的文件则都不需要。
+
+使用 `Bun.build` 函数进行构建，并将插件添加到 `plugins` 中：
+
+```ts
+// build.ts
+import orval from 'orval/bun';
+
+await Bun.build({
+  entrypoints: ['./src/index.ts'],
+  outdir: './dist',
+  target: 'bun',
+  plugins: [orval()],
+});
+```
+
+构建后会输出 `dist/index.js`。
+
+```bash
+bun build.ts
+```
+
+只将 `dist` 部署到生产环境，并运行 `dist/index.js`。
+
+```bash
+bun dist/index.js
+```
+
+请不要将 `bunfig.toml` 部署到生产环境。否则 Bun 会运行 `preload` 中指定的文件，从而需要 Orval 包。
+
 ### mock（`mock`）
 
 再设置 `mock: true` 后，通过 [`output.mock`](/docs/reference/configuration/output#mock) 配置的 mock 也可以从 OpenAPI spec 导入，并且不会生成 mock 文件。

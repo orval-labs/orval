@@ -123,7 +123,7 @@ describe('orval/vite', () => {
   it('serves the axios client of the spec', async () => {
     await mkdir(path.join(workspace, 'node_modules'));
     await symlink(
-      path.resolve(import.meta.dirname, '../../../tests/node_modules/axios'),
+      path.resolve(import.meta.dirname, '../../../../tests/node_modules/axios'),
       path.join(workspace, 'node_modules/axios'),
       'junction',
     );
@@ -151,7 +151,7 @@ describe('orval/vite', () => {
   it('serves the schemas of the spec', async () => {
     await mkdir(path.join(workspace, 'node_modules'));
     await symlink(
-      path.resolve(import.meta.dirname, '../../../tests/node_modules/zod'),
+      path.resolve(import.meta.dirname, '../../../../tests/node_modules/zod'),
       path.join(workspace, 'node_modules/zod'),
       'junction',
     );
@@ -189,7 +189,11 @@ describe('orval/vite', () => {
     });
     for (const name of ['zod', '@modelcontextprotocol/server']) {
       await symlink(
-        path.resolve(import.meta.dirname, '../../../tests/node_modules', name),
+        path.resolve(
+          import.meta.dirname,
+          '../../../../tests/node_modules',
+          name,
+        ),
         path.join(workspace, 'node_modules', name),
         'junction',
       );

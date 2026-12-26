@@ -52,6 +52,7 @@
   "exports": {
     ".": "./dist/index.mjs",
     "./bin/orval": "./dist/bin/orval.mjs",
+    "./bun": "./dist/bun.mjs",
     "./content-mapper/server": "./dist/content-mapper/server.mjs",
     "./nuxt": "./dist/nuxt.mjs",
     "./vite": "./dist/vite.mjs",

@@ -2,13 +2,15 @@ import { definePackage } from '../vite.config.base';
 
 export default definePackage(
   {
-    entry: [
-      'src/bin/orval.ts',
-      'src/content-mapper/server.ts',
-      'src/index.ts',
-      'src/nuxt.ts',
-      'src/vite.ts',
-    ],
+    // The names of the exports, which `src/plugins` is not a part of.
+    entry: {
+      'bin/orval': 'src/bin/orval.ts',
+      bun: 'src/plugins/bun.ts',
+      'content-mapper/server': 'src/content-mapper/server.ts',
+      index: 'src/index.ts',
+      nuxt: 'src/nuxt.ts',
+      vite: 'src/plugins/vite.ts',
+    },
   },
   {},
   [
