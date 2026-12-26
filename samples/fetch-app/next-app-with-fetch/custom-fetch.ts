@@ -33,7 +33,6 @@ const getHeaders = (headers?: HeadersInit): HeadersInit => {
   return {
     ...headers,
     Authorization: 'token',
-    'Content-Type': 'multipart/form-data',
   };
 };
 
