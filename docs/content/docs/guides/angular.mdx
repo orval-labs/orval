@@ -420,11 +420,31 @@ field initializer, or `runInInjectionContext`), or pass an explicit
   the token still falls back to the spec-level `servers` entry (selected via
   `index`/`variables`), not a per-path override.
 
-## httpResource Output (Angular v19.2+)
+## Upload and download progress
+
+Pass `observe: 'events'` to receive progress events. The option that turns them
+on depends on your Angular version:
+
+- Angular v22 and later: `reportUploadProgress` and `reportDownloadProgress`
+- Earlier versions: `reportProgress`, which v22 deprecates
+
+```ts
+petService
+  .uploadPhoto(file, { observe: 'events', reportUploadProgress: true })
+  .subscribe((event) => {
+    if (event.type === HttpEventType.UploadProgress) {
+      console.log(event.loaded, event.total);
+    }
+  });
+```
+
+Angular v22 sends requests with `fetch` by default, which does not report upload
+progress. Use `provideHttpClient(withXhr())` if you need it.
+
+## httpResource Output (Angular v20+)
 
 Enable the `httpResource` retrieval mode with `override.angular.retrievalClient`.
-This mode targets Angular's `httpResource` API, which is available in Angular
-v19.2+:
+The generated code requires Angular v20 or later:
 
 ```ts title="orval.config.ts"
 import { defineConfig } from 'orval';
@@ -665,7 +685,7 @@ export default defineConfig({
 Common options:
 
 - `defaultValue` — initial value exposed while the resource is idle/loading
-- `debugName` — name shown in Angular DevTools
+- `debugName` — name shown in Angular DevTools (requires Angular v21.1 or later)
 
 Advanced options:
 

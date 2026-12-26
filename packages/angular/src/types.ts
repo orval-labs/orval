@@ -15,6 +15,8 @@ export const HTTP_CLIENT_OPTIONS_TEMPLATE = `interface HttpClientOptions {
         | HttpParams
       | Record<string, string | number | boolean | Array<string | number | boolean>>;
   readonly reportProgress?: boolean;
+  readonly reportUploadProgress?: boolean;
+  readonly reportDownloadProgress?: boolean;
   readonly withCredentials?: boolean;
   readonly credentials?: RequestCredentials;
   readonly keepalive?: boolean;
