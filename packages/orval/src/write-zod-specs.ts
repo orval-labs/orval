@@ -1668,10 +1668,12 @@ function generateZodSchemasFromVerbs(
     // path resolve to a missing export. (issue #3066)
     const jsonBodyMedia =
       findMediaType(requestBodyContent, 'application/json') ??
-      Object.entries(requestBodyContent ?? {}).find(([contentType]) =>
-        /^application\/[^/;]+\+json$/.test(
-          contentType.split(';')[0].trim().toLowerCase(),
-        ),
+      Object.entries(requestBodyContent ?? {}).find(
+        ([contentType, media]) =>
+          media.schema !== undefined &&
+          /^application\/[^/;]+\+json$/.test(
+            contentType.split(';')[0].trim().toLowerCase(),
+          ),
       )?.[1];
     const formDataBodyMedia = findMediaType(
       requestBodyContent,

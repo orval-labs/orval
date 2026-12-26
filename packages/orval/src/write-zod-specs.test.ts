@@ -733,6 +733,23 @@ describe('write-zod-specs schemaExtension forwarding', () => {
           'patchMerge',
           'application/merge-patch+json; charset=utf-8',
         ),
+        uploadBesideVendorJson: {
+          ...bodyOperation('uploadBesideVendorJson', 'multipart/form-data'),
+          originalOperation: {
+            parameters: [],
+            requestBody: {
+              content: {
+                'application/vnd.api+json': {},
+                'multipart/form-data': {
+                  schema: {
+                    type: 'object' as const,
+                    properties: { label: { type: 'string' as const } },
+                  },
+                },
+              },
+            },
+          },
+        },
       } satisfies Parameters<typeof writeZodSchemasFromVerbs>[0];
       const schemasPath = path.join(root, 'schemas');
       await writeZodSchemasFromVerbs(
@@ -750,6 +767,7 @@ describe('write-zod-specs schemaExtension forwarding', () => {
         'SubmitFormBody',
         'SubmitVendorJsonBody',
         'PatchMergeBody',
+        'UploadBesideVendorJsonBody',
       ]) {
         const content = await fs.promises.readFile(
           path.join(schemasPath, `${name}.ts`),
