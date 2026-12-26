@@ -11,6 +11,7 @@ import {
   getDeepObjectParameters,
   getExplodeParameters,
   getOperationParameters,
+  getOperationServers,
   getStaticBaseUrl,
   isExplodeOnly,
   parseRoutePath,
@@ -111,9 +112,8 @@ export function getOperationManifestEntry(
   context: ContextSpec,
 ): OperationManifestEntry {
   const { output } = context;
-  const pathItem = context.spec.paths?.[verbOptions.pathRoute];
   const base = getStaticBaseUrl(
-    pathItem?.servers ?? context.spec.servers,
+    getOperationServers(verbOptions, context),
     output.baseUrl,
   );
 

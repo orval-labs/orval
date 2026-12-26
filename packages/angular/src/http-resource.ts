@@ -30,6 +30,7 @@ import {
   getFormatTypeFunctionImports,
   getImportExtension,
   getFullRoute,
+  getOperationServers,
   GetterPropType,
   getOperationTagKey,
   getContentMapperSchemasImportPath,
@@ -1995,7 +1996,7 @@ const buildHttpResourceFile = (
   const builtResources = retrievals.map((verbOption) => {
     const fullRoute = getFullRoute(
       verbOption.route,
-      context.spec.servers,
+      getOperationServers(verbOption, context),
       output.baseUrl,
     );
     const dateHelpers = getDateHelpers(verbOption, context, {

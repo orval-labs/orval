@@ -14,6 +14,7 @@ import {
   type GeneratorApiOperations,
   type GeneratorSchema,
   getFullRoute,
+  getOperationServers,
   getRoute,
   GetterPropType,
   hasStreamingSuccessResponse,
@@ -449,7 +450,7 @@ export async function getApiBuilder({
 
   const api = await asyncReduce(
     resolvedPathEntries,
-    async (acc, { pathRoute, route, resolvedVerbs, verbsOptions }) => {
+    async (acc, { pathRoute, route, verbsOptions }) => {
       const resolvedVerbOptions = verbsOptions.map((verbOption) => {
         const urlHelperName = helperNamesByOption.get(verbOption);
         return urlHelperName ? { ...verbOption, urlHelperName } : verbOption;
@@ -477,11 +478,6 @@ export async function getApiBuilder({
         schemas.push(...body.schemas, ...response.schemas);
       }
 
-      const fullRoute = getFullRoute(
-        route,
-        resolvedVerbs.servers ?? context.spec.servers,
-        output.baseUrl,
-      );
       acc.schemas.push(...schemas);
       for (const verbOption of resolvedVerbOptions) {
         acc.verbOptions[verbOption.operationId] = verbOption;
@@ -493,26 +489,33 @@ export async function getApiBuilder({
       if (!output.target) {
         return acc;
       }
-      const pathOperations = await generateOperations(
-        output.client,
-        resolvedVerbOptions,
-        {
-          route: fullRoute,
-          pathRoute,
-          override: output.override,
-          context,
-          output: output.target,
-        },
-        output,
-      );
+      // One call per verb: verbs of the same path can have different `servers`.
+      for (const verbOption of resolvedVerbOptions) {
+        const verbOperations = await generateOperations(
+          output.client,
+          [verbOption],
+          {
+            route: getFullRoute(
+              route,
+              getOperationServers(verbOption, context),
+              output.baseUrl,
+            ),
+            pathRoute,
+            override: output.override,
+            context,
+            output: output.target,
+          },
+          output,
+        );
 
-      for (const [key, value] of Object.entries(pathOperations)) {
-        let operationKey = key;
-        let counter = 1;
-        while (Object.hasOwn(acc.operations, operationKey)) {
-          operationKey = `${key}::${++counter}`;
+        for (const [key, value] of Object.entries(verbOperations)) {
+          let operationKey = key;
+          let counter = 1;
+          while (Object.hasOwn(acc.operations, operationKey)) {
+            operationKey = `${key}::${++counter}`;
+          }
+          acc.operations[operationKey] = value;
         }
-        acc.operations[operationKey] = value;
       }
 
       return acc;
