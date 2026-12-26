@@ -7,11 +7,11 @@ import { TestBed } from '@angular/core/testing';
 
 import { PetsService } from '../api/http-client/pets/pets.service';
 
-// Issue #3712: a query param the spec declares required+nullable must still
+// A query param the spec declares required+nullable must still
 // reach the wire when its runtime value is null, or the request violates the
 // OpenAPI contract. Without a paramsSerializer, orval now sends such a value
 // as an empty string (`?key=`) instead of silently dropping the key.
-describe('required+nullable query params (issue #3712)', () => {
+describe('required+nullable query params', () => {
   let httpMock: HttpTestingController;
   let petsService: PetsService;
 

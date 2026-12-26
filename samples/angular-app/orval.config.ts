@@ -24,202 +24,129 @@ const createShowPetMock = () => ({
   ]),
 });
 
+const versionedInput = {
+  target: './petstore.yaml',
+  override: {
+    transformer: 'src/orval/transformer/add-version.ts',
+  },
+};
+
+const baseOutput = {
+  mode: 'tags-split' as const,
+  client: 'angular' as const,
+  tsconfig: './tsconfig.app.json',
+  formatter: 'prettier' as const,
+  clean: true,
+};
+
+const mswMock = {
+  indexMockFiles: true,
+  generators: [{ type: 'msw' as const }],
+};
+
+const mockOverride = {
+  operations: {
+    listPets: {
+      mock: {
+        properties: () => {
+          return {
+            id: () => faker.number.int({ min: 1, max: 99999 }),
+          };
+        },
+      },
+    },
+    showPetById: {
+      mock: {
+        data: createShowPetMock,
+      },
+    },
+  },
+  mock: {
+    properties: {
+      '/tag|name/': () => faker.person.lastName(),
+      '/phone/': createValidPhone,
+    },
+  },
+};
+
 export default defineConfig({
   petstore: {
     output: {
-      mode: 'tags-split',
+      ...baseOutput,
       target: 'src/api/http-client/petstoreFromFileSpecWithTransformer.ts',
       schemas: 'src/api/http-client/model',
-      client: 'angular',
-      mock: { indexMockFiles: true, generators: [{ type: 'msw' }] },
-      tsconfig: './tsconfig.app.json',
-      formatter: 'prettier',
-      clean: true,
+      mock: mswMock,
       override: {
+        ...mockOverride,
         operations: {
+          ...mockOverride.operations,
           listPets: {
+            ...mockOverride.operations.listPets,
             mutator: 'src/orval/mutator/response-type.ts',
-            mock: {
-              properties: () => {
-                return {
-                  id: () => faker.number.int({ min: 1, max: 99999 }),
-                };
-              },
-            },
-          },
-          showPetById: {
-            mock: {
-              data: createShowPetMock,
-            },
-          },
-        },
-        mock: {
-          properties: {
-            '/tag|name/': () => faker.person.lastName(),
-            '/phone/': createValidPhone,
           },
         },
       },
     },
-    input: {
-      target: './petstore.yaml',
-      override: {
-        transformer: 'src/orval/transformer/add-version.ts',
-      },
-    },
+    input: versionedInput,
   },
   petstoreCustomParamsSerializer: {
     output: {
-      mode: 'tags-split',
+      ...baseOutput,
       target: 'src/api/http-client-custom-params/petstore.ts',
       schemas: 'src/api/http-client-custom-params/model',
-      client: 'angular',
-      mock: { indexMockFiles: true, generators: [{ type: 'msw' }] },
-      tsconfig: './tsconfig.app.json',
-      formatter: 'prettier',
-      clean: true,
+      mock: mswMock,
       override: {
         paramsSerializer: 'src/orval/mutator/custom-params-serializer.ts',
-        operations: {
-          listPets: {
-            mock: {
-              properties: () => {
-                return {
-                  id: () => faker.number.int({ min: 1, max: 99999 }),
-                };
-              },
-            },
-          },
-          showPetById: {
-            mock: {
-              data: createShowPetMock,
-            },
-          },
-        },
-        mock: {
-          properties: {
-            '/tag|name/': () => faker.person.lastName(),
-            '/phone/': createValidPhone,
-          },
-        },
+        ...mockOverride,
       },
     },
-    input: {
-      target: './petstore.yaml',
-      override: {
-        transformer: 'src/orval/transformer/add-version.ts',
-      },
-    },
+    input: versionedInput,
   },
   petstoreZod: {
     output: {
-      mode: 'tags-split',
+      ...baseOutput,
       target: 'src/api/endpoints-zod/petstore.ts',
       schemas: {
         type: 'zod',
         path: 'src/api/endpoints-zod/model',
       },
-      client: 'angular',
-      mock: { indexMockFiles: true, generators: [{ type: 'msw' }] },
-      tsconfig: './tsconfig.app.json',
-      formatter: 'prettier',
-      clean: true,
+      mock: mswMock,
       override: {
         angular: {
           runtimeValidation: true,
         },
-        operations: {
-          listPets: {
-            mock: {
-              properties: () => {
-                return {
-                  id: () => faker.number.int({ min: 1, max: 99999 }),
-                };
-              },
-            },
-          },
-          showPetById: {
-            mock: {
-              data: createShowPetMock,
-            },
-          },
-        },
-        mock: {
-          properties: {
-            '/tag|name/': () => faker.person.lastName(),
-            '/phone/': createValidPhone,
-          },
-        },
+        ...mockOverride,
       },
     },
-    input: {
-      target: './petstore.yaml',
-      override: {
-        transformer: 'src/orval/transformer/add-version.ts',
-      },
-    },
+    input: versionedInput,
   },
   petstoreZodBoth: {
     output: {
-      mode: 'tags-split',
+      ...baseOutput,
       target: 'src/api/endpoints-zod-both/petstore.ts',
       schemas: {
         type: 'zod',
         path: 'src/api/endpoints-zod-both/model',
       },
-      client: 'angular',
-      mock: { indexMockFiles: true, generators: [{ type: 'msw' }] },
-      tsconfig: './tsconfig.app.json',
-      formatter: 'prettier',
-      clean: true,
+      mock: mswMock,
       override: {
         angular: {
           // `both` strategy: safeParse -> console.error(raw ZodError) -> throw.
           runtimeValidation: { strategy: 'both' },
         },
-        operations: {
-          listPets: {
-            mock: {
-              properties: () => {
-                return {
-                  id: () => faker.number.int({ min: 1, max: 99999 }),
-                };
-              },
-            },
-          },
-          showPetById: {
-            mock: {
-              data: createShowPetMock,
-            },
-          },
-        },
-        mock: {
-          properties: {
-            '/tag|name/': () => faker.person.lastName(),
-            '/phone/': createValidPhone,
-          },
-        },
+        ...mockOverride,
       },
     },
-    input: {
-      target: './petstore.yaml',
-      override: {
-        transformer: 'src/orval/transformer/add-version.ts',
-      },
-    },
+    input: versionedInput,
   },
   petstoreZodRequestBodies: {
     output: {
-      mode: 'tags-split',
+      ...baseOutput,
       target: 'src/api/endpoints-zod-request-bodies/petstore.ts',
       schemas: {
         type: 'zod',
         path: 'src/api/endpoints-zod-request-bodies/model',
       },
-      client: 'angular',
-      tsconfig: './tsconfig.app.json',
-      formatter: 'prettier',
-      clean: true,
       override: {
         angular: {
           // Mutations stay HttpClient methods under `both`, so this also
@@ -229,168 +156,69 @@ export default defineConfig({
         },
       },
     },
-    input: {
-      target: './petstore.yaml',
-      override: {
-        transformer: 'src/orval/transformer/add-version.ts',
-      },
-    },
+    input: versionedInput,
   },
   petstoreHttpResource: {
     output: {
-      mode: 'tags-split',
+      ...baseOutput,
       target: 'src/api/http-resource/petstore.ts',
       schemas: 'src/api/http-resource/model',
-      client: 'angular',
-      mock: { indexMockFiles: true, generators: [{ type: 'msw' }] },
-      tsconfig: './tsconfig.app.json',
-      formatter: 'prettier',
-      clean: true,
+      mock: mswMock,
       override: {
         angular: {
           retrievalClient: 'httpResource',
         },
-        operations: {
-          listPets: {
-            // Note: response-type mutator is HttpClient-specific (requires HttpClient
-            // as second arg) and is incompatible with httpResource. Omitted here.
-            mock: {
-              properties: () => {
-                return {
-                  id: () => faker.number.int({ min: 1, max: 99999 }),
-                };
-              },
-            },
-          },
-          showPetById: {
-            mock: {
-              data: createShowPetMock,
-            },
-          },
-        },
-        mock: {
-          properties: {
-            '/tag|name/': () => faker.person.lastName(),
-            '/phone/': createValidPhone,
-          },
-        },
+        // The response-type mutator needs HttpClient as its second argument, so
+        // it can't be used with httpResource.
+        ...mockOverride,
       },
     },
-    input: {
-      target: './petstore.yaml',
-      override: {
-        transformer: 'src/orval/transformer/add-version.ts',
-      },
-    },
+    input: versionedInput,
   },
   petstoreHttpResourceZod: {
     output: {
-      mode: 'tags-split',
+      ...baseOutput,
       target: 'src/api/http-resource-zod/petstore.ts',
       schemas: {
         type: 'zod',
         path: 'src/api/http-resource-zod/model',
       },
-      client: 'angular',
-      mock: { indexMockFiles: true, generators: [{ type: 'msw' }] },
-      tsconfig: './tsconfig.app.json',
-      formatter: 'prettier',
-      clean: true,
+      mock: mswMock,
       override: {
         angular: {
           retrievalClient: 'httpResource',
           runtimeValidation: true,
         },
-        operations: {
-          listPets: {
-            mock: {
-              properties: () => {
-                return {
-                  id: () => faker.number.int({ min: 1, max: 99999 }),
-                };
-              },
-            },
-          },
-          showPetById: {
-            mock: {
-              data: createShowPetMock,
-            },
-          },
-        },
-        mock: {
-          properties: {
-            '/tag|name/': () => faker.person.lastName(),
-            '/phone/': createValidPhone,
-          },
-        },
+        ...mockOverride,
       },
     },
-    input: {
-      target: './petstore.yaml',
-      override: {
-        transformer: 'src/orval/transformer/add-version.ts',
-      },
-    },
+    input: versionedInput,
   },
   petstoreHttpBoth: {
     output: {
-      mode: 'tags-split',
+      ...baseOutput,
       target: 'src/api/http-both/petstore.ts',
       schemas: 'src/api/http-both/model',
-      client: 'angular',
-      mock: { indexMockFiles: true, generators: [{ type: 'msw' }] },
-      tsconfig: './tsconfig.app.json',
-      formatter: 'prettier',
-      clean: true,
+      mock: mswMock,
       override: {
         angular: {
           retrievalClient: 'both',
         },
-        operations: {
-          listPets: {
-            mock: {
-              properties: () => {
-                return {
-                  id: () => faker.number.int({ min: 1, max: 99999 }),
-                };
-              },
-            },
-          },
-          showPetById: {
-            mock: {
-              data: createShowPetMock,
-            },
-          },
-        },
-        mock: {
-          properties: {
-            '/tag|name/': () => faker.person.lastName(),
-            '/phone/': createValidPhone,
-          },
-        },
+        ...mockOverride,
       },
     },
-    input: {
-      target: './petstore.yaml',
-      override: {
-        transformer: 'src/orval/transformer/add-version.ts',
-      },
-    },
+    input: versionedInput,
   },
   petstoreBaseUrlToken: {
     output: {
-      mode: 'tags-split',
+      ...baseOutput,
       target: 'src/api/base-url-token/petstore.ts',
       schemas: 'src/api/base-url-token/model',
-      client: 'angular',
       // Test-driven output for the `override.angular.baseUrl` DI token
-      // feature (issue #3702, see `src/app/base-url-token.spec.ts`): no MSW
+      // feature (see `src/app/base-url-token.spec.ts`): no MSW
       // mocks are wired up since the token composes an absolute/gateway
       // prefix that MSW's relative-route matching doesn't need to see.
       mock: false,
-      tsconfig: './tsconfig.app.json',
-      formatter: 'prettier',
-      clean: true,
       override: {
         angular: {
           retrievalClient: 'both',
@@ -398,24 +226,18 @@ export default defineConfig({
         },
       },
     },
-    input: {
-      target: './petstore.yaml',
-      override: {
-        transformer: 'src/orval/transformer/add-version.ts',
-      },
-    },
+    input: versionedInput,
   },
-  // Artifact groups (#3832): one run writes the client, schemas, MSW and
+  // Artifact groups: one run writes the client, schemas, MSW and
   // Faker groups to their own directories, each with its own barrel. The
   // `@artifact-groups/*` specifiers are mapped in `tsconfig.json`, standing in
   // for separate packages. `artifact-groups.node.spec.ts` loads the MSW barrel
   // in Node and checks that it never loads `@angular/core`.
   petstoreArtifactGroups: {
     output: {
-      mode: 'tags-split',
+      ...baseOutput,
       target: 'src/api/artifact-groups/angular',
       indexFiles: true,
-      client: 'angular',
       schemas: {
         path: 'src/api/artifact-groups/schemas',
         importPath: '@artifact-groups/schemas',
@@ -433,9 +255,6 @@ export default defineConfig({
           },
         ],
       },
-      tsconfig: './tsconfig.app.json',
-      formatter: 'prettier',
-      clean: true,
     },
     input: {
       target: './petstore.yaml',

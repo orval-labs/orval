@@ -14,7 +14,7 @@ import { DemoPageFrameComponent } from './demo-page-frame.component';
 import { toLoadState } from './load-state';
 import { BadgeComponent } from './ui/badge.component';
 import { DemoPanelComponent } from './ui/demo-panel.component';
-import { PetCardComponent } from './ui/pet-card.component';
+import { PetListComponent } from './ui/pet-list.component';
 
 @Component({
   selector: 'app-base-url-token-page',
@@ -23,7 +23,7 @@ import { PetCardComponent } from './ui/pet-card.component';
     BadgeComponent,
     DemoPageFrameComponent,
     DemoPanelComponent,
-    PetCardComponent,
+    PetListComponent,
   ],
   // No providers here on purpose: `providePetstoreBaseUrl('/gateway/petstore')`
   // is registered once at application root in `app.config.ts`, which is where
@@ -37,9 +37,8 @@ export class BaseUrlTokenPage {
   protected readonly resolvedBaseUrl = inject(PETSTORE_BASE_URL);
 
   protected readonly highlights = [
-    'A single providePetstoreBaseUrl() call redirects every generated call site',
-    'Both the HttpClient service and the httpResource function read the same DI token',
-    'The embedded absolute spec URL is overridden with a same-origin gateway path',
+    'One providePetstoreBaseUrl() call redirects every generated call site',
+    'The HttpClient service and the httpResource function read the same DI token',
   ] as const;
 
   protected readonly version = signal(1);

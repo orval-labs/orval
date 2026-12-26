@@ -6,7 +6,7 @@ import {
 } from '../api/http-resource/pets/pets.service';
 
 // Exercises the emitted `applyOrvalRequestExtension`/`mergeOrvalResourceHeaders`
-// runtime helpers directly (see #3710). These are asserted only as substrings
+// runtime helpers directly. These are asserted only as substrings
 // of generated text elsewhere (tests/api-generation.spec.ts); this file
 // verifies the actual merge/precedence/short-circuit behavior at runtime.
 //
@@ -116,7 +116,7 @@ describe('applyOrvalRequestExtension (generated runtime helper)', () => {
     expect(result.headers).toEqual({ 'X-Base': 'b', 'X-Extra': 'from-fn' });
   });
 
-  // #3909 tightened the merge helper to a non-nullable `extra`, so the call
+  // The merge helper takes a non-nullable `extra`, so the call
   // site is what keeps `undefined` away from it. Record bases and `HttpHeaders`
   // bases take different branches inside the helper, so both are pinned here.
   it('keeps the base headers when the function form returns undefined', () => {

@@ -9,7 +9,7 @@ import { TestBed } from '@angular/core/testing';
 import { providePetstoreBaseUrl } from '../api/base-url-token/petstore.base-url';
 import { BaseUrlTokenPage } from './base-url-token.page';
 
-// Page-level coverage for the override.angular.baseUrl DI feature (#3711):
+// Page-level coverage for the override.angular.baseUrl DI feature:
 // token-resolution mechanics (default value, normalization, resolver
 // precedence) are already covered by base-url-token.spec.ts. This spec only
 // checks that an application-level providePetstoreBaseUrl() redirects both

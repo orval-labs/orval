@@ -4,7 +4,7 @@ import { CardComponent } from './card.component';
 
 type PetStatus = 'available' | 'pending' | 'sold';
 
-type PetCardData = Readonly<{
+export type PetCardData = Readonly<{
   id: number | string;
   name: string;
   tag?: string | null;

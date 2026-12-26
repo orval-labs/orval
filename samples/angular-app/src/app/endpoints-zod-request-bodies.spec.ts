@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { PetsService } from '../api/endpoints-zod-request-bodies/pets/pets.service';
 
 /**
- * Runtime behaviour of `runtimeValidation: { requestBodies: true }` (#4145):
+ * Runtime behaviour of `runtimeValidation: { requestBodies: true }`:
  * JSON request bodies are parsed with the generated Zod schema before the
  * request is sent, and a failure errors the observable without sending one.
  */

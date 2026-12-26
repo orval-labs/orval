@@ -110,7 +110,7 @@ describe('HttpResourcePage', () => {
     await fixture.whenStable();
 
     // Changing the path-param signal must refetch showPetByIdResource, even
-    // though it is a multi-content-type resource (#3713). `whenStable()`
+    // though it is a multi-content-type resource. `whenStable()`
     // only resolves once in-flight HTTP requests are flushed, so flush
     // before awaiting it (mirrors the pattern used above).
     fixture.componentInstance['petId'].set('2');
@@ -131,7 +131,7 @@ describe('HttpResourcePage', () => {
   });
 });
 
-// Integration coverage for the emitted request-extension helper (#3710),
+// Integration coverage for the emitted request-extension helper,
 // driven end-to-end through Angular's reactive `httpResource` machinery and
 // `HttpTestingController` rather than as a substring check of generated
 // text (see tests/api-generation.spec.ts for the generation-shape check).
@@ -148,7 +148,7 @@ class RequestExtensionHostComponent {
   });
 }
 
-describe('generated httpResource request extension (#3710)', () => {
+describe('generated httpResource request extension', () => {
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {
