@@ -1678,6 +1678,33 @@ describe('generateOptions', () => {
     expect(result).not.toContain('{\n      data,{{');
   });
 
+  it('puts the body of an Angular QUERY after the caller options', () => {
+    const result = generateOptions({
+      route: '/pets',
+      body: minimalBody,
+      response: {
+        imports: [],
+        definition: { success: 'Pet', errors: 'unknown' },
+        isBlob: false,
+        types: { success: [], errors: [] },
+        contentTypes: ['application/json'],
+        schemas: [],
+        originalSchema: {},
+      },
+      verb: Verbs.QUERY,
+      requestOptions: true,
+      isFormData: false,
+      isFormUrlEncoded: false,
+      isAngular: true,
+      angularObserve: 'body',
+      isExactOptionalPropertyTypes: false,
+      hasSignal: false,
+    });
+
+    expect(result).toMatch(/\.\.\..*options[\s\S]*body: data/);
+    expect(result).not.toMatch(/,\s*,/);
+  });
+
   describe('axios request Content-Type', () => {
     const generate = (
       contentType: string,

@@ -162,10 +162,10 @@ export class HTTPQUERYMethodService {
     );
 
     return this.http.request<TData>('QUERY', `/pets`, {
-      body: petFilter,
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
       params: filteredParams,
+      body: petFilter,
     });
   }
   queryPetsEvent<TData = Pet[]>(
@@ -179,10 +179,10 @@ export class HTTPQUERYMethodService {
     );
 
     return this.http.request<TData>('QUERY', `/pets`, {
-      body: petFilter,
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'events',
       params: filteredParams,
+      body: petFilter,
     });
   }
   queryPetsResponse<TData = Pet[]>(
@@ -196,10 +196,10 @@ export class HTTPQUERYMethodService {
     );
 
     return this.http.request<TData>('QUERY', `/pets`, {
-      body: petFilter,
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'response',
       params: filteredParams,
+      body: petFilter,
     });
   }
   queryPetReport(

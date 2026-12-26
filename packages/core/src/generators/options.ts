@@ -1025,7 +1025,13 @@ export function generateOptions({
       : axiosOptions;
     const bodyField = `${isAngular ? 'body' : 'data'}: ${bodyIdentifier}`;
 
-    return `\n      \`${route}\`,{${bodyField}${axiosOptions ? `,${optionsWithoutBody}` : ''}}\n    `;
+    // A stray `body` in the caller's options must not replace the QUERY body.
+    const fields =
+      verb === Verbs.QUERY
+        ? [optionsWithoutBody.trimEnd().replace(/,$/, ''), bodyField]
+        : [bodyField, optionsWithoutBody];
+
+    return `\n      \`${route}\`,{${axiosOptions ? fields.join(',') : bodyField}}\n    `;
   }
 
   const bodyOrOptions = getIsBodyVerb(verb)
