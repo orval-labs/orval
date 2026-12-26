@@ -409,19 +409,29 @@ const droppedAssertionReader = (unchecked: boolean) => {
 const allAssertionsOf = droppedAssertionReader(true);
 const uncheckedAssertionsOf = droppedAssertionReader(false);
 
+// Whether a string schema decodes to a `File`. A URL-encoded body holds strings
+// only.
+const isFileString = (
+  schema: OpenApiNonBooleanSchemaObject,
+  urlEncoded: boolean,
+): boolean =>
+  !urlEncoded &&
+  (schema.format === 'binary' ||
+    (isOctetStreamContentType(schema.contentMediaType) &&
+      !schema.contentEncoding));
+
 // Whether a string schema decodes to something else, which a check on the
 // result would read in place of the string.
 const isConverted = (
   schema: OpenApiNonBooleanSchemaObject,
   context: ContextSpec,
+  urlEncoded: boolean,
 ): boolean =>
   [schema.type].flat().includes('string') &&
   !schema.enum &&
-  (schema.format === 'binary' ||
+  (isFileString(schema, urlEncoded) ||
     isDateFormatType(schema.format, context.output.override) ||
-    !!getCustomFormatType(schema, context.output.override) ||
-    (isOctetStreamContentType(schema.contentMediaType) &&
-      !schema.contentEncoding));
+    !!getCustomFormatType(schema, context.output.override));
 
 // A walk of a composition through its references. What it finds is kept per
 // object, unless it met a reference: the answer then depends on where the walk
@@ -468,16 +478,19 @@ const composedWalk = <S>(
 };
 
 // Whether a schema of a composition decodes to something else.
-const hasConverted = composedWalk<true>(
-  (node, context, visit) =>
-    isConverted(node, context) ||
-    compositionMembersOf(node).some((member) => visit(member)),
-  (seen, ref, walk) => {
-    if (seen.has(ref)) return false;
-    seen.set(ref, true);
-    return walk();
-  },
-);
+const convertedWalk = (urlEncoded: boolean) =>
+  composedWalk<true>(
+    (node, context, visit) =>
+      isConverted(node, context, urlEncoded) ||
+      compositionMembersOf(node).some((member) => visit(member)),
+    (seen, ref, walk) => {
+      if (seen.has(ref)) return false;
+      seen.set(ref, true);
+      return walk();
+    },
+  );
+const hasConverted = convertedWalk(false);
+const hasConvertedUrlEncoded = convertedWalk(true);
 
 // Whether every instance of the schema is an object, or `null`.
 const mustBeObject = composedWalk<boolean>(
@@ -511,8 +524,10 @@ type CheckedAssertions = 'all' | 'const' | 'none';
 const checkedAssertionsOf = (
   schema: OpenApiNonBooleanSchemaObject,
   context: ContextSpec,
+  urlEncoded: boolean,
 ): CheckedAssertions => {
-  if (hasConverted(schema, context)) return 'none';
+  const converted = urlEncoded ? hasConvertedUrlEncoded : hasConverted;
+  if (converted(schema, context)) return 'none';
   return mustBeObject(schema, context) ? 'const' : 'all';
 };
 
@@ -1022,7 +1037,7 @@ export const generateEffectValidationSchemaDefinition = (
       schemas.length + sideUnions.length + (schema.properties ? 1 : 0) > 1;
     const inherited = rules?.mergedKeys;
     const assertions =
-      inherited?.assertions ?? checkedAssertionsOf(schema, context);
+      inherited?.assertions ?? checkedAssertionsOf(schema, context, urlEncoded);
     if ((isMerge || schema.properties) && !rules?.merged) {
       const declared = new Set(declaredKeysOf(schema));
       const unchecked = unique([
@@ -1360,16 +1375,7 @@ export const generateEffectValidationSchemaDefinition = (
           break;
         }
 
-        if (!urlEncoded && schema.format === 'binary') {
-          functions.push(['instanceof', 'File']);
-          break;
-        }
-
-        if (
-          !urlEncoded &&
-          isOctetStreamContentType(schema.contentMediaType) &&
-          !schema.contentEncoding
-        ) {
+        if (isFileString(schema, urlEncoded)) {
           functions.push(['instanceof', 'File']);
           break;
         }

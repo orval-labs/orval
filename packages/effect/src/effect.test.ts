@@ -957,6 +957,85 @@ describe('multipart file parts', () => {
   });
 });
 
+describe.each([false, true])(
+  'the assertions of a binary member (Effect 4: %s)',
+  (isEffectV4) => {
+    const members = [
+      { type: 'string', format: 'binary' },
+      { type: 'string', contentMediaType: 'application/octet-stream' },
+    ];
+    const bodyOf = (member: object) => {
+      const limited = { allOf: [member, { maxLength: 3 }] };
+      return {
+        type: 'object',
+        required: ['f', 'list'],
+        properties: { f: limited, list: { type: 'array', items: limited } },
+      } as OpenApiNonBooleanSchemaObject;
+    };
+    const build = (
+      member: object,
+      contentType: 'urlencoded' | 'multipart' | 'json',
+    ) => {
+      const context = makeContext();
+      startRun(context.spec);
+      const definition =
+        contentType === 'multipart'
+          ? generateFormDataEffectSchema(
+              bodyOf(member),
+              context,
+              'test',
+              false,
+              undefined,
+            )
+          : generateEffectValidationSchemaDefinition(
+              bodyOf(member),
+              context,
+              'test',
+              false,
+              { required: true, urlEncoded: contentType === 'urlencoded' },
+            );
+      const { effect, consts } = parseEffectValidationSchemaDefinition(
+        definition,
+        context,
+        false,
+        undefined,
+        false,
+        isEffectV4,
+      );
+      return { effect, code: `${consts}\nconst decoded = ${effect}` };
+    };
+
+    it.each(members)('are checked in a url-encoded body: %j', (member) => {
+      const warn = vi.spyOn(logger, 'warn');
+      const { code } = build(member, 'urlencoded');
+      const decode = isEffectV4
+        ? S4.decodeUnknownSync(evaluate(code, 'decoded'))
+        : S3.decodeUnknownSync(evaluateV3(code, 'decoded'));
+
+      const body = { f: 'abc', list: ['abc'] };
+      expect(decode(body)).toEqual(body);
+      expect(() => decode({ ...body, f: 'abcd' })).toThrow();
+      expect(() => decode({ ...body, list: ['abcd'] })).toThrow();
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it.each(members)('are warned about where %j is a File', (member) => {
+      for (const contentType of ['multipart', 'json'] as const) {
+        const warn = vi.spyOn(logger, 'warn');
+        const { effect } = build(member, contentType);
+
+        expect(effect).toContain('S.instanceOf(File)');
+        expect(effect).not.toContain('value.length');
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('does not check "maxLength"'),
+        );
+        warn.mockRestore();
+      }
+    });
+  },
+);
+
 describe('Effect 4 output', () => {
   it('groups filters in .check with the is-prefixed names', () => {
     const { effect } = genV4({ type: 'string', minLength: 1, pattern: '^a' });
