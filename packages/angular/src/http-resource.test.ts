@@ -3934,48 +3934,65 @@ describe('angular httpResource generator', () => {
       });
 
       it.each([
-        [
-          ['Pet', 'application/json'],
-          ['string', 'text/plain'],
-        ],
-        [
-          ['string', 'text/plain'],
-          ['Blob', 'image/png'],
-        ],
-      ])('is set on every content type branch: %j, %j', (...types) => {
-        const contentType = (value: string, type: string) => ({
-          value,
-          type: 'string' as const,
-          key: '200',
-          contentType: type,
-          isEnum: false,
-          isRef: false,
-          hasReadonlyProps: false,
-          imports: [],
-          schemas: [],
-          dependencies: [],
-        });
-        const response = {
-          ...createVerbOption().response,
-          contentTypes: types.map(([, type]) => type),
-          types: {
-            success: types.map(([value, type]) => contentType(value, type)),
-            errors: [],
-          },
-        } as never;
-        for (const debugName of [undefined, 'configured']) {
-          const header = generateHeader(
-            { dependencies: { '@angular/core': '22.0.2' } },
-            debugName ? { debugName } : undefined,
-            response,
-          );
-          const calls = header.match(/return httpResource[^;]*;/g) ?? [];
-          expect(calls.length).toBeGreaterThan(1);
-          for (const call of calls) {
-            expect(call).toContain(`debugName: "${debugName ?? 'getPetById'}"`);
+        {
+          types: [
+            ['Pet', 'application/json'],
+            ['string', 'text/plain'],
+          ],
+          expectedFactories: ['httpResource.text<string>('],
+        },
+        {
+          types: [
+            ['string', 'text/plain'],
+            ['Blob', 'image/png'],
+          ],
+          expectedFactories: [
+            'httpResource.text<string>(',
+            'httpResource.blob<Blob>(',
+          ],
+        },
+      ])(
+        'is set on every content type branch: $types',
+        ({ types, expectedFactories }) => {
+          const contentType = (value: string, type: string) => ({
+            value,
+            type: 'string' as const,
+            key: '200',
+            contentType: type,
+            isEnum: false,
+            isRef: false,
+            hasReadonlyProps: false,
+            imports: [],
+            schemas: [],
+            dependencies: [],
+          });
+          const response = {
+            ...createVerbOption().response,
+            contentTypes: types.map(([, type]) => type),
+            types: {
+              success: types.map(([value, type]) => contentType(value, type)),
+              errors: [],
+            },
+          } as never;
+          for (const debugName of [undefined, 'configured']) {
+            const header = generateHeader(
+              { dependencies: { '@angular/core': '22.0.2' } },
+              debugName ? { debugName } : undefined,
+              response,
+            );
+            for (const factory of expectedFactories) {
+              expect(header).toContain(factory);
+            }
+            const calls = header.match(/return httpResource[^;]*;/g) ?? [];
+            expect(calls.length).toBeGreaterThan(1);
+            for (const call of calls) {
+              expect(call).toContain(
+                `debugName: "${debugName ?? 'getPetById'}"`,
+              );
+            }
           }
-        }
-      });
+        },
+      );
     });
 
     it('emits the shared httpResource options helper type', () => {
