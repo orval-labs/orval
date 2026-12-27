@@ -1,5 +1,5 @@
-// Type-checks every committed fixture that imports Angular against the latest
-// release of one Angular version range:
+// Generates every fixture that imports Angular as a project on one Angular
+// version range would, and type-checks it against that version:
 //
 //   node ./scripts/typecheck-angular.mjs 21
 import { execFileSync } from 'node:child_process';
@@ -12,6 +12,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
+
+import { dynamicImport } from '@orval/core';
 
 const angular = process.argv[2];
 if (!angular) {
@@ -30,34 +33,65 @@ const { catalogs, packageManager } =
   );
 
 /**
- * The `generated/<client>/<fixture>` directories with a file that matches.
+ * The `generated/<client>/<fixture>` directories of `root` with a file that
+ * matches.
  *
+ * @param {string} root
  * @param {RegExp} pattern
  */
-const findFixtures = (pattern) => [
+const findFixtures = (root, pattern) => [
   ...new Set(
-    readdirSync(join(testsRoot, 'generated'), { recursive: true })
+    readdirSync(join(root, 'generated'), { recursive: true })
       .map(String)
       .filter(
         (file) =>
           file.endsWith('.ts') &&
-          pattern.test(
-            readFileSync(join(testsRoot, 'generated', file), 'utf8'),
-          ),
+          pattern.test(readFileSync(join(root, 'generated', file), 'utf8')),
       )
       .map((file) => ['generated', ...file.split(sep).slice(0, 2)].join('/')),
   ),
 ];
 
-const fixtures = findFixtures(/['"]@(angular|tanstack\/angular-query)/);
-
 // Inside `tests`, so that `zod`, `msw` and the other packages that do not
 // depend on Angular resolve from `tests/node_modules`.
 const project = mkdtempSync(join(testsRoot, '.tmp-angular-'));
+process.on('exit', () => {
+  rmSync(project, { recursive: true, force: true });
+});
+process.on('SIGINT', () => {
+  process.exit(1);
+});
 
 /** @param {string} command @param {string[]} args */
 const run = (command, args) =>
   execFileSync(command, args, { cwd: project, stdio: 'inherit' });
+
+/** @param {string} config @param {string[]} projects @param {string} version */
+const generate = (config, projects, version) => {
+  const log = stripVTControlCharacters(
+    execFileSync(
+      'node',
+      [
+        join(repoRoot, 'packages/orval/dist/bin/orval.mjs'),
+        '--verbose',
+        `--config=configs/${config}`,
+        '--project',
+        ...projects,
+      ],
+      {
+        cwd: project,
+        encoding: 'utf8',
+        maxBuffer: Infinity,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      },
+    ),
+  );
+  if (!log.includes(`Detected @angular/core v${version}\n`)) {
+    throw new Error(
+      `Orval did not detect the installed @angular/core ${version} for ${config}`,
+    );
+  }
+};
 
 /** @param {string[]} include @param {Record<string, unknown>} [options] */
 const typecheck = (include, options) => {
@@ -79,13 +113,13 @@ const typecheck = (include, options) => {
   run('node', ['node_modules/typescript/bin/tsc', '--noEmit']);
 };
 
-// Ctrl+C also stops the running command, which throws and ends in `finally`.
-process.on('SIGINT', () => {
-  process.exitCode = 1;
-});
-
 try {
-  for (const path of ['mutators', ...fixtures]) {
+  for (const path of [
+    'configs',
+    'mutators',
+    'specifications',
+    'transformers',
+  ]) {
     cpSync(join(testsRoot, path), join(project, path), { recursive: true });
   }
 
@@ -113,28 +147,49 @@ try {
     '--ignore-scripts',
   ]);
 
-  for (const name of ['@angular/core', 'typescript']) {
-    const { version } = /** @type {{ version: string }} */ (
+  /** @param {string} name */
+  const installedVersion = (name) =>
+    /** @type {{ version: string }} */ (
       JSON.parse(
         readFileSync(
           join(project, 'node_modules', name, 'package.json'),
           'utf8',
         ),
       )
+    ).version;
+  const version = installedVersion('@angular/core');
+  console.log(`@angular/core ${version}`);
+  console.log(`typescript ${installedVersion('typescript')}`);
+
+  // Orval reads the installed version of each dependency that the package.json
+  // above the config declares, so it needs the ones the fixtures use as well.
+  cpSync(join(testsRoot, 'package.json'), join(project, 'package.json'));
+  for (const config of readdirSync(join(project, 'configs'))) {
+    /** @type {Record<string, { output?: { client?: string } }>} */
+    const options = await dynamicImport(join(project, 'configs', config));
+    const projects = Object.keys(options).filter((name) =>
+      options[name].output?.client?.startsWith('angular'),
     );
-    console.log(`${name} ${version}`);
+    if (projects.length > 0) generate(config, projects, version);
+  }
+
+  const importsAngular = /['"]@(angular|tanstack\/angular-query)/;
+  const fixtures = findFixtures(project, importsAngular);
+  const missing = findFixtures(testsRoot, importsAngular).filter(
+    (fixture) => !fixtures.includes(fixture),
+  );
+  if (missing.length > 0) {
+    throw new Error(`Not generated: ${missing.join(', ')}`);
   }
 
   typecheck(fixtures);
   // The gate of #3909, which typecheck-generated.mjs runs on the workspace
   // version. `HttpClient` services do not compile under this flag.
-  typecheck(findFixtures(/\bhttpResource\b/), {
+  typecheck(findFixtures(project, /\bhttpResource\b/), {
     exactOptionalPropertyTypes: true,
   });
   console.log(`The Angular fixtures compile on Angular ${angular}`);
 } catch (error) {
   process.exitCode = 1;
   console.error(error instanceof Error ? error.message : error);
-} finally {
-  rmSync(project, { recursive: true, force: true });
 }

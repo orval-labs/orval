@@ -82,8 +82,8 @@ jobs:
 
   # `pr-checks` compiles the generated Angular code on the version in the root
   # catalog only. This job covers every major that Orval supports, as listed in
-  # docs/content/docs/guides/angular.mdx. It needs no build, because `pr-checks`
-  # verifies that the committed fixtures match the generator.
+  # docs/content/docs/guides/angular.mdx. The output can depend on the installed
+  # Angular version, so each leg generates its own fixtures.
   angular-versions:
     runs-on: ubuntu-latest
     strategy:
@@ -102,6 +102,9 @@ jobs:
 
       - name: Install dependencies
         run: vp install --frozen-lockfile
+
+      - name: Build packages
+        run: vp run -w build:release
 
       - name: Typecheck Angular fixtures
         run: vp run -F orval-tests typecheck:angular ${{ matrix.angular }}
