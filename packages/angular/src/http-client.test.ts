@@ -391,6 +391,44 @@ describe('angular HttpClient generator', () => {
       expect(header).not.toContain('HttpClientResponseOptions');
     });
 
+    it('omits the observe option types when every operation has several response content types', () => {
+      const multiContent = createVerbOption({
+        response: {
+          ...baseResponse(),
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              createSuccessType('string', 'text/plain'),
+            ],
+            errors: [],
+          },
+          contentTypes: ['application/json', 'text/plain'],
+        },
+      });
+
+      const header = generateAngularHeader(
+        createHeaderParams({ verbOptions: { getPetById: multiContent } }),
+      );
+      expect(header).toContain('interface HttpClientOptions');
+      expect(header).not.toMatch(
+        /HttpClient(Body|Event|Response|Observe)Options/,
+      );
+
+      const mixedHeader = generateAngularHeader(
+        createHeaderParams({
+          verbOptions: {
+            getPetById: multiContent,
+            listPets: createVerbOption({
+              operationId: 'listPets',
+              operationName: 'listPets',
+            }),
+          },
+        }),
+      );
+      expect(mixedHeader).toContain('type HttpClientEventOptions');
+      expect(mixedHeader).toContain('type HttpClientObserveOptions');
+    });
+
     it('keeps event and response option types when observeOverloads is enabled', () => {
       const header = generateAngularHeader(createHeaderParams());
 

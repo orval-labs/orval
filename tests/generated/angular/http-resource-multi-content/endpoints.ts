@@ -316,22 +316,6 @@ interface HttpClientOptions {
   readonly timeout?: number;
 }
 
-type HttpClientBodyOptions = HttpClientOptions & {
-  readonly observe?: 'body';
-};
-
-type HttpClientEventOptions = HttpClientOptions & {
-  readonly observe: 'events';
-};
-
-type HttpClientResponseOptions = HttpClientOptions & {
-  readonly observe: 'response';
-};
-
-type HttpClientObserveOptions = HttpClientOptions & {
-  readonly observe?: 'body' | 'events' | 'response';
-};
-
 @Injectable({ providedIn: 'root' })
 export class AngularMultiContentQueryParamsTestService {
   private readonly http = inject(HttpClient);

@@ -515,22 +515,24 @@ export const getHttpClientObserveOptions = (
     }
   }
 
-  const hasObserveOverloads = verbs.some(
+  // Only these methods use the observe option types. Methods with several
+  // response content types take `HttpClientOptions` instead.
+  const observeVerbs = verbs.filter(
+    (verb) =>
+      !verb.mutator &&
+      verb.override.requestOptions !== false &&
+      getUniqueContentTypes(verb.response.types.success).length <= 1,
+  );
+  const hasObserveOverloads = observeVerbs.some(
     ({ override }) =>
       override.angular.observeMode === 'overloads' ||
       (override.angular.observeMode === undefined &&
         override.angular.observeOverloads !== false),
   );
-  const hasLegacyObserveOptions = verbs.some(
+  const hasLegacyObserveOptions = observeVerbs.some(
     ({ override }) =>
       override.angular.observeMode === undefined ||
       override.angular.observeMode === 'overloads',
-  );
-  const needsBodyOptions = verbs.some(
-    (verb) =>
-      !verb.mutator &&
-      verb.override.requestOptions !== false &&
-      getUniqueContentTypes(verb.response.types.success).length <= 1,
   );
 
   return {
@@ -538,7 +540,7 @@ export const getHttpClientObserveOptions = (
     ...(!verbs.length || hasLegacyObserveOptions
       ? {}
       : {
-          observeOptionsTemplate: needsBodyOptions
+          observeOptionsTemplate: observeVerbs.length
             ? HTTP_CLIENT_BODY_OPTIONS_TEMPLATE
             : '',
         }),
