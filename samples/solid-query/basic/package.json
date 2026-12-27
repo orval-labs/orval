@@ -23,8 +23,5 @@
     "axios": "catalog:axios",
     "msw": "catalog:tooling",
     "solid-js": "^1.9.11"
-  },
-  "msw": {
-    "workerDirectory": "public"
   }
 }

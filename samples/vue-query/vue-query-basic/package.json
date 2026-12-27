@@ -31,8 +31,5 @@
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "vue-tsc": "catalog:vue"
-  },
-  "msw": {
-    "workerDirectory": "public"
   }
 }

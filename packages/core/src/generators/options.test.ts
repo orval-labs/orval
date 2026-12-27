@@ -1705,6 +1705,40 @@ describe('generateOptions', () => {
     expect(result).not.toMatch(/,\s*,/);
   });
 
+  it.each([
+    { isAngular: true, field: 'body: data' },
+    { isAngular: false, field: 'data: data' },
+  ])(
+    'puts the body of a DELETE after the caller options: $field',
+    ({ isAngular, field }) => {
+      const result = generateOptions({
+        route: '/pets',
+        body: minimalBody,
+        response: {
+          imports: [],
+          definition: { success: 'Pet', errors: 'unknown' },
+          isBlob: false,
+          types: { success: [], errors: [] },
+          contentTypes: ['application/json'],
+          schemas: [],
+          originalSchema: {},
+        },
+        verb: Verbs.DELETE,
+        requestOptions: true,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        isAngular,
+        angularObserve: isAngular ? 'body' : undefined,
+        isExactOptionalPropertyTypes: false,
+        hasSignal: false,
+      });
+
+      expect(result.indexOf('options')).toBeGreaterThan(-1);
+      expect(result.indexOf(field)).toBeGreaterThan(result.indexOf('options'));
+      expect(result).not.toMatch(/,\s*,/);
+    },
+  );
+
   describe('axios request Content-Type', () => {
     const generate = (
       contentType: string,

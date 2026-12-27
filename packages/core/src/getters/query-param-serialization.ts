@@ -210,6 +210,13 @@ export const getDeepObjectParameters = (parameters: OpenApiParameterObject[]) =>
       parameterObject.style === 'deepObject',
   );
 
+/** Query params declared with `content`, whose objects and arrays are sent as JSON. */
+export const getJsonParameters = (parameters: OpenApiParameterObject[]) =>
+  parameters.filter(
+    (parameterObject) =>
+      parameterObject.in === 'query' && !isSchemaParameter(parameterObject),
+  );
+
 /**
  * Whether every query param falls into one of the serialized groups, so the
  * generated URL helpers drop values that none of them handle.

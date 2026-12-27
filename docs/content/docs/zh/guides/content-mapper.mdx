@@ -12,9 +12,8 @@ import { listPets, type Pet } from './petstore.openapi.yaml';
 类型和函数由 Orval 在 TypeScript 读取 OpenAPI spec 时生成，因此无需生成和提交文件。编辑 OpenAPI spec 后，即使尚未保存，类型也会更新。
 
 <video
-  src="https://github.com/user-attachments/assets/9890976b-9320-4a86-8cca-26f9f42a6c4a"
+  src="https://github.com/user-attachments/assets/793074ab-580d-4988-8898-5adcae3db379"
   controls
-  muted
   playsInline
 />
 
@@ -250,6 +249,16 @@ content mapper 返回的代码不会保存为文件。可以通过以下方式�
 
 - 使用 `orval --print-content-mapper ./petstore.openapi.yaml` 输出到标准输出。
 - 使用 [`output.contentMapper.debugOutputPath`](/docs/reference/configuration/output#debugoutputpath) 写入文件。
+
+## 与编码代理一起使用
+
+content mapper 的输出不会保存为文件，因此需要告诉编码代理如何查看。如果设置了 `schemas: true` 和 `client: true`，请将以下内容添加到 `AGENTS.md`：
+
+```md title="AGENTS.md"
+- API 的类型和函数直接从 `*.openapi.yaml` 导入，没有生成的文件。
+- 使用 `orval --print-content-mapper <spec> | grep '^ *export '` 查找名称。不要输出全部内容，详细信息用 `grep -A8 <名称>` 查看。
+- 修改后运行 `tsc --noEmit --runExternalCode`。
+```
 
 ## 转到定义
 

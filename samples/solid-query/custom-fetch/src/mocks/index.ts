@@ -4,10 +4,6 @@ export async function initMocks() {
     server.listen();
   } else {
     const { worker } = await import('./browser');
-    await worker.start({
-      serviceWorker: {
-        url: '/mockServiceWorker.js',
-      },
-    });
+    await worker.start();
   }
 }

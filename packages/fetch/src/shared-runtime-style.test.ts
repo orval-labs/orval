@@ -56,6 +56,7 @@ type TestParameter = {
   // Record keeps widened fixture objects assignable. OpenApiSchemaObject
   // adds JSON Schema booleans, which Record<string, unknown> rejects.
   schema?: OpenApiSchemaObject | Record<string, unknown>;
+  content?: Record<string, unknown>;
 };
 
 const successType = (
@@ -480,6 +481,39 @@ describe('generateSharedRequestFunction', () => {
       ),
     ).toBe(
       `number=2&tags=a&tags=b&range=${encodeURIComponent('since,2026-01-02T00:00:00.000Z,limit,null')}`,
+    );
+  });
+
+  it('sends objects and arrays declared with `content` as JSON', () => {
+    const implementation = generateSharedRequestFunction(
+      makeVerbOptions({ queryParams: STUB_QUERY_PARAMS, props: params }),
+      makeSharedOptions([
+        {
+          name: 'filter',
+          in: 'query',
+          content: { 'application/json': { schema: { type: 'object' } } },
+        },
+        {
+          name: 'ids',
+          in: 'query',
+          content: { 'application/json': { schema: { type: 'array' } } },
+        },
+      ]),
+    );
+    expect(implementation).toContain(
+      'const stringifiedParams = serializeQuery(params, { json: ["filter","ids"] });',
+    );
+
+    const outputText = toCommonJsScript(RUNTIME_TEMPLATE);
+    const exports: { serializeQuery?: SerializeQuery } = {};
+    runInNewContext(outputText, { exports, URLSearchParams, Date });
+    expect(
+      exports.serializeQuery?.(
+        { filter: { limit: 2 }, ids: [1, 2] },
+        { json: ['filter', 'ids'] },
+      ),
+    ).toBe(
+      new URLSearchParams({ filter: '{"limit":2}', ids: '[1,2]' }).toString(),
     );
   });
 

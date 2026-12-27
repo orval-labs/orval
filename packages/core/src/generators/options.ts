@@ -1025,13 +1025,13 @@ export function generateOptions({
       : axiosOptions;
     const bodyField = `${isAngular ? 'body' : 'data'}: ${bodyIdentifier}`;
 
-    // A stray `body` in the caller's options must not replace the QUERY body.
-    const fields =
-      verb === Verbs.QUERY
-        ? [optionsWithoutBody.trimEnd().replace(/,$/, ''), bodyField]
-        : [bodyField, optionsWithoutBody];
+    // The body goes last, so the caller's options cannot replace it. POST, PUT
+    // and PATCH take the body as an argument, which has the same effect.
+    const fields = axiosOptions
+      ? `${optionsWithoutBody.trimEnd().replace(/,$/, '')},${bodyField}`
+      : bodyField;
 
-    return `\n      \`${route}\`,{${axiosOptions ? fields.join(',') : bodyField}}\n    `;
+    return `\n      \`${route}\`,{${fields}}\n    `;
   }
 
   const bodyOrOptions = getIsBodyVerb(verb)

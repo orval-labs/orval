@@ -12,9 +12,8 @@ import { listPets, type Pet } from './petstore.openapi.yaml';
 Orval generates the types and functions when TypeScript reads the OpenAPI spec, so there are no files to generate and commit. Editing the OpenAPI spec updates the types, even before you save it.
 
 <video
-  src="https://github.com/user-attachments/assets/9890976b-9320-4a86-8cca-26f9f42a6c4a"
+  src="https://github.com/user-attachments/assets/793074ab-580d-4988-8898-5adcae3db379"
   controls
-  muted
   playsInline
 />
 
@@ -250,6 +249,16 @@ The code a content mapper returns isn't kept as a file. To see it:
 
 - Print it with `orval --print-content-mapper ./petstore.openapi.yaml`.
 - Write it to a file with [`output.contentMapper.debugOutputPath`](/docs/reference/configuration/output#debugoutputpath).
+
+## Use with coding agents
+
+The output of the content mapper isn't kept as files, so you need to tell coding agents how to check it. If you set `schemas: true` and `client: true`, add this to your `AGENTS.md`:
+
+```md title="AGENTS.md"
+- Import the API types and functions straight from `*.openapi.yaml`. There are no generated files.
+- Find names with `orval --print-content-mapper <spec> | grep '^ *export '`. Don't print the whole output; use `grep -A8 <name>` for details.
+- After a change, run `tsc --noEmit --runExternalCode`.
+```
 
 ## Go to Definition
 

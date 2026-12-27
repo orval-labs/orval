@@ -935,6 +935,7 @@ export interface QueryMeta {
   deepObject?: string[];
   flattenObject?: string[];
   commaObject?: string[];
+  json?: string[];
 }
 
 const stringifyValue = (value: unknown) =>
@@ -957,6 +958,10 @@ export const serializeQuery = (
   const encodedEntries: string[] = [];
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    if (typeof value === 'object' && meta.json?.includes(key)) {
+      normalizedParams.append(key, JSON.stringify(value));
+      return;
+    }
     if (Array.isArray(value)) {
       const delimiter = meta.pipeDelimited?.includes(key)
         ? '%7C'

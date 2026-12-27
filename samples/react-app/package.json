@@ -31,8 +31,5 @@
     "typescript": "catalog:ts6",
     "vite": "catalog:",
     "vite-plus": "catalog:"
-  },
-  "msw": {
-    "workerDirectory": "public"
   }
 }
