@@ -13,5 +13,9 @@ const factory = createFactory();
 export const createPetsHandlers = factory.createHandlers(
   zValidator('json', CreatePetsBody),
   zValidator('response', CreatePetsResponse),
-  async (c: CreatePetsContext) => {},
+  async (c: CreatePetsContext) => {
+    const [pet] = c.req.valid('json');
+
+    return c.json({ ...pet, id: 3, type: 'cat' });
+  },
 );

@@ -13,5 +13,16 @@ const factory = createFactory();
 export const showPetByIdHandlers = factory.createHandlers(
   zValidator('param', ShowPetByIdParams),
   zValidator('response', ShowPetByIdResponse),
-  async (c: ShowPetByIdContext) => {},
+  async (c: ShowPetByIdContext) => {
+    const { petId } = c.req.valid('param');
+
+    return c.json({
+      id: Number(petId),
+      name: 'doggie',
+      tag: 'dog',
+      type: 'dog',
+      breed: 'Dachshund',
+      length: 40,
+    });
+  },
 );
