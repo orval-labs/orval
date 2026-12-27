@@ -9,7 +9,6 @@ export async function initMocks() {
         serviceWorker: {
           url: '/mockServiceWorker.js',
         },
-        onUnhandledRequest: 'warn',
       });
       console.log('✅ MSW worker started successfully');
     } catch (error) {

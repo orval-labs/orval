@@ -268,6 +268,16 @@ export { server };
 
 If both `msw` and `faker` generators are configured with `indexMockFiles: true`, you also get an `index.faker.ts` alongside `index.msw.ts`.
 
+## MSW 2 and 3
+
+The generated handlers work with MSW 2 and MSW 3. When you upgrade to MSW 3, read the [migration guide](https://mswjs.io/docs/migrations/2.x-to-3.x) and check these points in your own setup:
+
+- **Unhandled requests.** `onUnhandledRequest` is now `onUnhandledFrame`.
+- **Worker script.** MSW 3 no longer updates `mockServiceWorker.js` on install. Run `npx msw init <public-dir>` after an upgrade, or serve the script with the [`msw/vite`](https://mswjs.io/docs/integrations/vite) plugin.
+- **Path casing.** Paths are case-sensitive. `/Pets/1` no longer matches a handler for `/pets/:petId`.
+- **Two parameters in one segment.** The first parameter now takes the shortest match. For `/files/{name}.{ext}`, a request to `/files/file.tar.gz` gives `ext: 'tar.gz'` in `info.params`. MSW 2 gives `ext: 'gz'`.
+- **Paths that now work.** MSW 3 matches `/items({id})`, `/Items('{id}')` and `/a+b/{id}`. MSW 2 never matches the first two, and throws an error for the third.
+
 ## MSW Best Practices
 
 The generated code follows [MSW best practices](https://mswjs.io/docs/best-practices):

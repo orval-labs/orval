@@ -19,10 +19,5 @@
     "prettier": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
-  },
-  "dependenciesMeta": {
-    "msw": {
-      "built": true
-    }
   }
 }
