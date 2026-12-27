@@ -405,6 +405,20 @@ export function showPetByIdResource(
 
 由于 Orval 返回的是 Angular 原生 `HttpResourceRef`，你可以直接使用 Angular 的资源 API，例如 `hasValue()`、`status()`、`error()`、`reload()` 以及资源快照 API 来做更高级的组合。
 
+### 链式 resource（Angular v22+）
+
+当项目使用 Angular v22 或更高版本时，每个输入的类型是接收 Angular resource 上下文的函数，而不是 `Signal`。使用上下文中的 `chain` 函数，可以用一个 resource 的值加载另一个 resource：
+
+```ts title="pet.page.ts"
+readonly petId = signal('1');
+readonly pet = showPetByIdResource(this.petId, 'application/json');
+readonly image = downloadFileResource(({ chain }) => chain(this.pet)?.id);
+```
+
+`pet` 加载时，`image` 处于加载状态；`pet` 失败时，`image` 处于错误状态。signal 仍可作为输入传入。`multipart/form-data` 或 `application/x-www-form-urlencoded` 请求体的输入仍为 `Signal`。详见 Angular 文档中的 [Chaining resources](https://angular.dev/guide/signals/resource#chaining-resources)。
+
+Orval 从已安装的包或 `package.json` 读取 Angular 版本。如果版本较旧或无法确定，输入仍使用上文所示的 `Signal` 类型。
+
 ### 哪些 operation 会变成 `httpResource` 函数？
 
 Orval 会为检索型 operation 生成 `httpResource` helper。

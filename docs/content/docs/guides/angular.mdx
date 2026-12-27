@@ -495,6 +495,27 @@ const petId = signal<string | undefined>(undefined);
 const pet = showPetByIdResource(petId); // idle until petId is set
 ```
 
+### Chain resources (Angular v22+)
+
+When your project uses Angular v22 or later, each input is a function that
+receives Angular's resource context instead of a `Signal`. Use its `chain`
+function to load a resource with the value of another one:
+
+```ts title="pet.page.ts"
+readonly petId = signal('1');
+readonly pet = showPetByIdResource(this.petId, 'application/json');
+readonly image = downloadFileResource(({ chain }) => chain(this.pet)?.id);
+```
+
+`image` is loading while `pet` loads and has an error when `pet` fails. Signals
+still work as inputs. The input for a `multipart/form-data` or
+`application/x-www-form-urlencoded` body stays a `Signal`. See
+[Chaining resources](https://angular.dev/guide/signals/resource#chaining-resources)
+in the Angular docs.
+
+Orval reads the Angular version from your installed packages or `package.json`.
+If the version is older or unknown, inputs keep the `Signal` type shown above.
+
 ### Which operations become `httpResource` functions?
 
 Orval generates `httpResource` helpers for retrieval-style operations.
