@@ -18,6 +18,7 @@ export const listPetsHandlers = factory.createHandlers(
       {
         id: 1,
         name: 'doggie',
+        tag: 'dog',
       },
     ]);
   },

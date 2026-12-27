@@ -3203,12 +3203,13 @@ export default defineConfig({
 
 With separate methods, mock libraries can infer the body method's return type
 from its single signature. Use the other methods for progress events or
-response metadata.
+response metadata. Before Angular v22, use `reportProgress` instead of
+`reportDownloadProgress`.
 
 ```ts
 vi.spyOn(petService, 'showPetById').mockReturnValue(of(pet));
 
-petService.showPetByIdEvent('123', { reportProgress: true });
+petService.showPetByIdEvent('123', { reportDownloadProgress: true });
 petService.showPetByIdResponse('123').subscribe((response) => {
   console.log(response.status, response.headers.get('ETag'));
 });
@@ -3298,12 +3299,11 @@ generated overloads return `HttpResourceRef<T>` instead of
 
 **Type:** `String`
 
-Name shown in Angular DevTools.
+Name shown in Angular DevTools. Requires Angular v21.1 or later.
 
-On Angular 21.1 or later, Orval uses the operation name (`showPetById`) when you
-do not set this option. A `debugName` passed in the resource function's
-`options` argument replaces that default. Orval omits the default when
-it cannot determine the Angular version.
+Orval uses the operation name (`showPetById`) when you do not set this option. A
+`debugName` passed in the resource function's `options` argument replaces that
+default. Orval omits the default when it cannot determine the Angular version.
 
 #### injector
 

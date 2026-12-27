@@ -1,9 +1,9 @@
 if (typeof window === 'undefined') {
   import('./server').then(({ server }) =>
-    server.listen({ onUnhandledRequest: 'bypass' }),
+    server.listen({ onUnhandledFrame: 'bypass' }),
   );
 } else {
   import('./browser').then(({ worker }) =>
-    worker.start({ onUnhandledRequest: 'bypass' }).catch(console.warn),
+    worker.start({ onUnhandledFrame: 'bypass' }).catch(console.warn),
   );
 }

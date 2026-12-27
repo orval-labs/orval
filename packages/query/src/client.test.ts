@@ -1261,6 +1261,16 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
     expect(implementation).not.toContain('Promise<Pets>');
   });
 
+  // `HttpClient.query()` does not exist before Angular 22.3.
+  it('sends a QUERY operation through HttpClient.request()', () => {
+    const implementation = generateAngularHttpRequestFunction(
+      makeVerbOptions({ verb: 'query' }),
+      makeAngularOptions(),
+    );
+
+    expect(implementation).toContain("http.request<PetsOutput>('QUERY', url)");
+  });
+
   it('references the ErrorSchema value alias for an `Error` response schema', () => {
     const implementation = generateAngularHttpRequestFunction(
       makeVerbOptions({ response: makeResponse('Error') }),

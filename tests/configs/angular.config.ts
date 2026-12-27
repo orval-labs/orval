@@ -1069,4 +1069,31 @@ export default defineConfig({
       target: '../specifications/typed-header-parameters.yaml',
     },
   },
+  queryMethod: {
+    output: {
+      target: '../generated/angular/query-method/endpoints.ts',
+      schemas: '../generated/angular/query-method/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-method.yaml',
+    },
+  },
+  queryMethodSeparate: {
+    output: {
+      target: '../generated/angular/query-method-separate/endpoints.ts',
+      schemas: '../generated/angular/query-method-separate/model',
+      client: 'angular',
+      override: {
+        angular: { observeMode: 'separate' },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-method.yaml',
+    },
+  },
 });

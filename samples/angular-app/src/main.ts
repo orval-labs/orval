@@ -5,16 +5,18 @@ import { AppShell } from './app/app.shell';
 
 async function prepareApp() {
   if (isDevMode()) {
-    const { worker } = await import('./orval/browser');
+    const [{ worker }, { HttpNetworkFrame }] = await Promise.all([
+      import('./orval/browser'),
+      import('msw/experimental'),
+    ]);
     return worker.start({
-      onUnhandledRequest(request, print) {
-        const pathname = new URL(request.url).pathname;
-
-        if (!pathname.startsWith('/v')) {
-          return;
+      onUnhandledFrame({ frame, defaults }) {
+        if (
+          frame instanceof HttpNetworkFrame &&
+          new URL(frame.data.request.url).pathname.startsWith('/v')
+        ) {
+          defaults.warn();
         }
-
-        print.warning();
       },
     });
   }

@@ -29,7 +29,7 @@
     "vite-plus": "catalog:"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.19.0"
   },
   "msw": {
     "workerDirectory": "public"
