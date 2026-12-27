@@ -579,6 +579,36 @@ describe('getHookOptions - fetcher support', () => {
     );
   });
 
+  // Angular passes `http` as the second argument of the mutator, so a declared
+  // `requestOptions` fails to compile under `noUnusedLocals`.
+  it('should extract the request option for every client but angular', () => {
+    const mutator = {
+      name: 'customInstance',
+      path: './mutator',
+      default: false,
+      hasErrorType: false,
+      errorTypeName: 'ErrorType',
+      hasSecondArg: true,
+      hasThirdArg: false,
+      isHook: false,
+    };
+    const hookOptions = (httpClient: OutputHttpClient) =>
+      getHookOptions({ isRequestOptions: true, httpClient, mutator });
+    const mutationOptions = (httpClient: OutputHttpClient) =>
+      getHooksOptionImplementation(true, httpClient, 'getKey', mutator);
+
+    expect(hookOptions(OutputHttpClient.AXIOS)).toContain(
+      'request: requestOptions',
+    );
+    expect(mutationOptions(OutputHttpClient.AXIOS)).toContain(
+      'request: requestOptions',
+    );
+    expect(hookOptions(OutputHttpClient.ANGULAR)).toBe(
+      'const {query: queryOptions} = options ?? {};',
+    );
+    expect(mutationOptions(OutputHttpClient.ANGULAR)).not.toContain('request');
+  });
+
   it('should not extract fetcherFn when isRequestOptions is false', () => {
     const result = getHookOptions({
       isRequestOptions: false,
@@ -1259,6 +1289,27 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
     expect(implementation).toContain('http.get<PetsOutput>(url)');
     expect(implementation).toContain('Pets.parse(data)');
     expect(implementation).not.toContain('Promise<Pets>');
+  });
+
+  it('leaves out undefined params under exactOptionalPropertyTypes', () => {
+    const verbOptions = makeVerbOptions({
+      queryParams: {
+        schema: { name: 'ListPetsParams', model: '', imports: [] },
+        deps: [],
+        isOptional: true,
+      },
+    });
+    const options = makeAngularOptions();
+    expect(generateAngularHttpRequestFunction(verbOptions, options)).toContain(
+      '(url, { params: httpParams })',
+    );
+
+    options.context.output.tsconfig = {
+      compilerOptions: { exactOptionalPropertyTypes: true },
+    };
+    expect(generateAngularHttpRequestFunction(verbOptions, options)).toContain(
+      '(url, { ...(httpParams ? { params: httpParams } : {}) })',
+    );
   });
 
   // `HttpClient.query()` does not exist before Angular 22.3.
