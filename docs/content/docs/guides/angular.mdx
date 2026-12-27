@@ -1404,11 +1404,12 @@ export default defineConfig({
 // values for you — return exactly the shape Angular's HttpParams should see.
 export const filterPetstoreParams = (
   params: Record<string, unknown>,
-): Record<string, unknown> => {
-  const result: Record<string, unknown> = {};
+): Record<string, string> => {
+  const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined) continue;
-    result[key] = value;
+    if (value === undefined || value === null) continue;
+    result[key] =
+      typeof value === 'object' ? JSON.stringify(value) : String(value);
   }
   return result;
 };
