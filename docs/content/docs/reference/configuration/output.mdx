@@ -173,6 +173,8 @@ Differences from `fetch`:
   `runtimeImplementationStyle: 'shared'` are rejected.
 - `runtimeValidation.errorResponses` has no effect, and `jsonReviver` does not
   apply to error bodies.
+- As with `fetch`, passing `undefined` for a generated header such as
+  `Content-Type` keeps the generated value. ky itself would remove it.
 - An operation that only returns `text/event-stream` needs its own mutator that
   calls ky with `throwHttpErrors: false` and returns the raw `Response`, as in
   [Custom Mutator](/docs/guides/stream-sse#custom-mutator).
@@ -192,9 +194,13 @@ export const customKy = async <T>(
   options?: Options,
 ): Promise<T> => {
   const res = await api(url, options);
-  const isJson = res.headers.get('content-type')?.includes('json');
-  const body = (await res.text()) || undefined;
-  const data = body && isJson ? JSON.parse(body) : body;
+  const type = res.headers.get('content-type')?.toLowerCase() ?? '';
+  const isEmpty = [204, 205].includes(res.status);
+  const body = await res.text();
+  // Only a text response has a value when its body is empty.
+  const text = body || (!isEmpty && type.startsWith('text/') ? '' : undefined);
+  const data: unknown =
+    text && type.includes('json') ? JSON.parse(text) : text;
 
   return { data, status: res.status, headers: res.headers } as T;
 };

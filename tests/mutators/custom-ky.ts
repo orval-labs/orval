@@ -10,13 +10,12 @@ export const customKy = async <T>(
   options?: Options,
 ): Promise<T> => {
   const res = await api(url, options);
+  const type = res.headers.get('content-type')?.toLowerCase() ?? '';
   const isEmpty = [204, 205].includes(res.status);
-  const isJson = res.headers.get('content-type')?.includes('json');
-  const data = isEmpty
-    ? undefined
-    : isJson
-      ? await res.json()
-      : await res.text();
+  const body = await res.text();
+  // Only a text response has a value when its body is empty.
+  const text = body || (!isEmpty && type.startsWith('text/') ? '' : undefined);
+  const data: unknown = text && type.includes('json') ? JSON.parse(text) : text;
 
   return { data, status: res.status, headers: res.headers } as T;
 };

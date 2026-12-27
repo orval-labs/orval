@@ -211,3 +211,14 @@ test.each([204, 205])(
     expect(response.status).toBe(status);
   },
 );
+
+test.each([
+  ['parses JSON whatever the case', 'Application/JSON', '{"id":1}', { id: 1 }],
+  ['reads an empty JSON body as undefined', 'application/json', '', undefined],
+  ['keeps an empty text body', 'text/plain', '', ''],
+])('a mutator %s', async (_name, contentType, body, expected) => {
+  vi.stubGlobal('fetch', respondWith(200, body, contentType).fetch);
+
+  const { data } = await deletePetByIdWithInstance('1');
+  expect(data).toEqual(expected);
+});
