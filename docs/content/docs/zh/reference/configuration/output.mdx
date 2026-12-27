@@ -2615,6 +2615,8 @@ export default defineConfig({
 
 显示在 Angular DevTools 中的名称。需要 Angular v21.1 或更高版本。
 
+如果未设置此选项，Orval 会使用操作名称（`showPetById`）。通过资源函数的 `options` 参数传入的 `debugName` 会替换该默认值。无法确定 Angular 版本时，不会生成该默认值。
+
 #### injector
 
 **类型：** `String`

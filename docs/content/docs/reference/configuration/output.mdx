@@ -3301,6 +3301,10 @@ generated overloads return `HttpResourceRef<T>` instead of
 
 Name shown in Angular DevTools. Requires Angular v21.1 or later.
 
+Orval uses the operation name (`showPetById`) when you do not set this option. A
+`debugName` passed in the resource function's `options` argument replaces that
+default. Orval omits the default when it cannot determine the Angular version.
+
 #### injector
 
 **Type:** `String`

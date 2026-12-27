@@ -41,6 +41,36 @@ export type OrvalHttpResourceOptions<
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
 
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
+
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -118,7 +148,8 @@ export function listItemsResource(
   return httpResource<ItemOutput[]>(
     () => applyOrvalRequestExtension(`/items`, options),
     {
-      ...(options ?? {}),
+      debugName: 'listItems',
+      ...copyOrvalResourceOptions(options),
       parse: zod.array(Item).parse,
     },
   );
@@ -138,7 +169,8 @@ export function listNamedItemsResource(
   return httpResource<ItemsOutput>(
     () => applyOrvalRequestExtension(`/named-items`, options),
     {
-      ...(options ?? {}),
+      debugName: 'listNamedItems',
+      ...copyOrvalResourceOptions(options),
       parse: Items.parse,
     },
   );
@@ -157,7 +189,10 @@ export function listStringsResource(
 ): HttpResourceRef<string[] | undefined> {
   return httpResource<string[]>(
     () => applyOrvalRequestExtension(`/strings`, options),
-    options,
+    {
+      debugName: 'listStrings',
+      ...copyOrvalResourceOptions(options),
+    },
   );
 }
 
@@ -175,7 +210,8 @@ export function getItemResource(
   return httpResource<ItemOutput>(
     () => applyOrvalRequestExtension(`/item`, options),
     {
-      ...(options ?? {}),
+      debugName: 'getItem',
+      ...copyOrvalResourceOptions(options),
       parse: Item.parse,
     },
   );
@@ -213,20 +249,22 @@ export function listMultiContentResource(
 
   if (accept.includes('json') || accept.includes('+json')) {
     return httpResource<ItemOutput[]>(buildRequest, {
-      ...(options ?? {}),
+      debugName: 'listMultiContent',
+      ...copyOrvalResourceOptions(options),
       parse: zod.array(Item).parse,
     } as unknown as OrvalHttpResourceOptions<ItemOutput[], unknown, true>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string, true>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'listMultiContent',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<string, string, true>);
   }
 
   return httpResource<ItemOutput[]>(buildRequest, {
-    ...(options ?? {}),
+    debugName: 'listMultiContent',
+    ...copyOrvalResourceOptions(options),
     parse: zod.array(Item).parse,
   } as unknown as OrvalHttpResourceOptions<ItemOutput[], unknown, true>);
 }

@@ -74,6 +74,13 @@ describe('resolveInstalledVersions', () => {
     expect(result['@faker-js/faker']).toMatch(/^\d+\.\d+\.\d+/);
   });
 
+  it('resolves Angular from a parent workspace when the package does not declare it', () => {
+    const dir = path.join(projectDir, '../../samples/angular-app/src');
+    expect(resolveInstalledVersions({}, dir)['@angular/core']).toMatch(
+      /^\d+\.\d+\.\d+/,
+    );
+  });
+
   it('returns empty object when nothing resolves', () => {
     const result = resolveInstalledVersions({}, '/nonexistent/path');
     expect(result).toEqual({});
