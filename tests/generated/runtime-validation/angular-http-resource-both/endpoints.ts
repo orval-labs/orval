@@ -20,7 +20,11 @@ import type {
 } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
@@ -228,25 +232,25 @@ function filterParams(
   return filteredParams;
 }
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options: OrvalHttpResourceOptions<PetsOutput, unknown, true> & {
     defaultValue: NoInfer<PetsOutput>;
   },
 ): HttpResourceRef<PetsOutput>;
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options?: OrvalHttpResourceOptions<PetsOutput, unknown, true>,
 ): HttpResourceRef<PetsOutput | undefined>;
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options?: OrvalHttpResourceOptions<PetsOutput, unknown, true>,
 ): HttpResourceRef<PetsOutput | undefined> {
   return httpResource<PetsOutput>(
-    () => {
-      if (params() === undefined) return undefined;
+    (ctx) => {
+      if (params(ctx) === undefined) return undefined;
       const request = {
         url: `/pets`,
-        params: filterParams(params?.() ?? {}, new Set<string>([])),
+        params: filterParams(params?.(ctx) ?? {}, new Set<string>([])),
       };
       return applyOrvalRequestExtension(request, options);
     },
@@ -269,24 +273,24 @@ export function listPetsResource(
 }
 
 export function showPetByIdResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<PetOutput, unknown, true> & {
     defaultValue: NoInfer<PetOutput>;
   },
 ): HttpResourceRef<PetOutput>;
 export function showPetByIdResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetOutput, unknown, true>,
 ): HttpResourceRef<PetOutput | undefined>;
 export function showPetByIdResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetOutput, unknown, true>,
 ): HttpResourceRef<PetOutput | undefined> {
   return httpResource<PetOutput>(
-    () =>
-      petId() === undefined
+    (ctx) =>
+      petId(ctx) === undefined
         ? undefined
-        : applyOrvalRequestExtension(`/pets/${petId()}`, options),
+        : applyOrvalRequestExtension(`/pets/${petId(ctx)}`, options),
     {
       debugName: 'showPetById',
       ...copyOrvalResourceOptions(options),
@@ -326,24 +330,24 @@ export function healthCheckResource(
 }
 
 export function showPetWithOwnerResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<PetWithTagOutput, unknown, true> & {
     defaultValue: NoInfer<PetWithTagOutput>;
   },
 ): HttpResourceRef<PetWithTagOutput>;
 export function showPetWithOwnerResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetWithTagOutput, unknown, true>,
 ): HttpResourceRef<PetWithTagOutput | undefined>;
 export function showPetWithOwnerResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetWithTagOutput, unknown, true>,
 ): HttpResourceRef<PetWithTagOutput | undefined> {
   return httpResource<PetWithTagOutput>(
-    () =>
-      petId() === undefined
+    (ctx) =>
+      petId(ctx) === undefined
         ? undefined
-        : applyOrvalRequestExtension(`/pets/${petId()}/owner`, options),
+        : applyOrvalRequestExtension(`/pets/${petId(ctx)}/owner`, options),
     {
       debugName: 'showPetWithOwner',
       ...copyOrvalResourceOptions(options),

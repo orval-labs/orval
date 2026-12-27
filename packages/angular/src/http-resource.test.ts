@@ -4024,6 +4024,523 @@ describe('angular httpResource generator', () => {
       );
     });
 
+    describe('chained resources', () => {
+      const angular22 = { dependencies: { '@angular/core': '22.0.2' } };
+
+      const generateHeader = (
+        verbOption: GeneratorVerbOptions,
+        packageJson: NormalizedOutputOptions['packageJson'],
+        route = '/api/pets/${petId}',
+      ) => {
+        routeRegistry.set('getPetById', route);
+
+        return asHeaderString(
+          generateHttpResourceHeader(
+            createHeaderParams({
+              output: createOutput({ packageJson }),
+              verbOptions: { getPetById: verbOption },
+            }),
+          ),
+        ).replaceAll(/\s+/g, ' ');
+      };
+
+      const createProp = (
+        name: string,
+        type: string,
+        propType: GetterPropType,
+        required = true,
+      ) =>
+        ({
+          name,
+          definition: `${name}${required ? '' : '?'}: ${type}`,
+          implementation: `${name}${required ? '' : '?'}: ${type}`,
+          default: false,
+          required,
+          type: propType,
+        }) as GeneratorVerbOptions['props'][number];
+
+      const queryParams = {
+        schema: { name: 'ListPetsParams', model: '', imports: [] },
+        deps: [],
+        isOptional: true,
+        originalSchema: {} as never,
+        requiredNullableKeys: [],
+        nonPrimitiveKeys: [],
+      };
+      const jsonBody = (isOptional: boolean) => ({
+        ...createVerbOption().body,
+        implementation: 'searchBody',
+        definition: 'SearchBody',
+        contentType: 'application/json',
+        isOptional,
+      });
+      const multiContent = baseResponse({
+        contentTypes: ['application/json', 'text/plain'],
+        types: {
+          success: [
+            createSuccessType('Pet', 'application/json'),
+            createSuccessType('string', 'text/plain'),
+          ],
+          errors: [],
+        },
+      });
+      const mutator = {
+        name: 'customRequest',
+        path: './custom-request',
+        default: false,
+        hasErrorType: false,
+        errorTypeName: '',
+        hasSecondArg: false,
+        hasThirdArg: false,
+        isHook: false,
+      };
+      const defaultParam = {
+        name: 'version',
+        definition: 'version?: number',
+        implementation: 'version: number = 1',
+        default: 1,
+        required: false,
+        imports: [],
+      };
+
+      const inputKinds: {
+        kind: string;
+        overrides: Partial<GeneratorVerbOptions>;
+        route?: string;
+        wide: string[];
+        narrow: string[];
+      }[] = [
+        {
+          kind: 'path param',
+          overrides: {},
+          wide: [
+            'petId: (ctx: ResourceParamsContext) => string | undefined,',
+            'httpResource<Pet>((ctx) => (petId(ctx) === undefined ? undefined : applyOrvalRequestExtension(`/api/pets/${petId(ctx)}`, options))',
+          ],
+          narrow: [
+            'petId: Signal<string | undefined>,',
+            'httpResource<Pet>(() => (petId() === undefined ? undefined : applyOrvalRequestExtension(`/api/pets/${petId()}`, options))',
+          ],
+        },
+        {
+          kind: 'path param with a default',
+          route: '/v${version}/pets',
+          overrides: {
+            params: [defaultParam],
+            props: [{ ...defaultParam, type: GetterPropType.PARAM }],
+          },
+          wide: [
+            // Without the parentheses, `| undefined` would belong to the
+            // return type and the argument could not be `undefined`.
+            'version: ((ctx: ResourceParamsContext) => number) | undefined,',
+            'version?: (ctx: ResourceParamsContext) => number,',
+            '((ctx) => applyOrvalRequestExtension(`/v${version?.(ctx) ?? 1}/pets`, options)',
+          ],
+          narrow: [
+            'version: Signal<number> | undefined,',
+            'version?: Signal<number>,',
+            '(() => applyOrvalRequestExtension(`/v${version?.() ?? 1}/pets`, options)',
+          ],
+        },
+        {
+          kind: 'named path params',
+          overrides: {
+            props: [
+              {
+                ...createProp(
+                  'pathParams',
+                  'GetPetByIdPathParams',
+                  GetterPropType.NAMED_PATH_PARAMS,
+                ),
+                schema: { name: 'GetPetByIdPathParams' },
+              } as never,
+            ],
+          },
+          wide: [
+            'pathParams: (ctx: ResourceParamsContext) => GetPetByIdPathParams | undefined,',
+            '(ctx) => (pathParams(ctx) === undefined',
+            '`/api/pets/${pathParams(ctx)?.petId}`',
+          ],
+          narrow: [
+            'pathParams: Signal<GetPetByIdPathParams | undefined>,',
+            '() => (pathParams() === undefined',
+            '`/api/pets/${pathParams()?.petId}`',
+          ],
+        },
+        {
+          kind: 'optional query params',
+          route: '/api/pets',
+          overrides: {
+            params: [],
+            queryParams,
+            props: [
+              createProp(
+                'params',
+                'ListPetsParams',
+                GetterPropType.QUERY_PARAM,
+                false,
+              ),
+            ],
+          },
+          wide: [
+            'params: ((ctx: ResourceParamsContext) => ListPetsParams | undefined) | undefined,',
+            'params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,',
+            '(ctx) => { if (params && params(ctx) === undefined) return undefined;',
+            'filterParams(params?.(ctx) ?? {}',
+          ],
+          narrow: [
+            'params: Signal<ListPetsParams | undefined> | undefined,',
+            'params?: Signal<ListPetsParams | undefined>,',
+            '() => { if (params && params() === undefined) return undefined;',
+            'filterParams(params?.() ?? {}',
+          ],
+        },
+        {
+          kind: 'headers',
+          route: '/api/pets',
+          overrides: {
+            params: [],
+            headers: queryParams as never,
+            props: [
+              createProp('headers', 'ListPetsHeaders', GetterPropType.HEADER),
+            ],
+          },
+          wide: [
+            'headers: (ctx: ResourceParamsContext) => ListPetsHeaders,',
+            '(ctx) => { const request',
+            'Object.entries(headers?.(ctx) ?? {})',
+          ],
+          narrow: [
+            'headers: Signal<ListPetsHeaders>,',
+            '() => { const request',
+            'Object.entries(headers?.() ?? {})',
+          ],
+        },
+        {
+          kind: 'required body with a mutator',
+          route: '/api/pets/search',
+          overrides: {
+            verb: Verbs.POST,
+            params: [],
+            body: jsonBody(false),
+            mutator,
+            props: [
+              createProp('searchBody', 'SearchBody', GetterPropType.BODY),
+            ],
+          },
+          wide: [
+            'searchBody: (ctx: ResourceParamsContext) => SearchBody | undefined,',
+            '(ctx) => { if (searchBody(ctx) === undefined) return undefined;',
+            'body: searchBody(ctx)',
+            'applyOrvalRequestExtension(customRequest(request), options)',
+          ],
+          narrow: [
+            'searchBody: Signal<SearchBody | undefined>,',
+            '() => { if (searchBody() === undefined) return undefined;',
+            'body: searchBody()',
+            'applyOrvalRequestExtension(customRequest(request), options)',
+          ],
+        },
+        {
+          kind: 'several response media types with an optional body',
+          overrides: {
+            verb: Verbs.POST,
+            body: jsonBody(true),
+            response: multiContent,
+            props: [
+              createVerbOption().props[0],
+              createProp(
+                'searchBody',
+                'SearchBody',
+                GetterPropType.BODY,
+                false,
+              ),
+            ],
+          },
+          wide: [
+            "petId: (ctx: ResourceParamsContext) => string, accept: 'text/plain', searchBody?: (ctx: ResourceParamsContext) => SearchBody,",
+            'const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {',
+            'url: `/api/pets/${petId(ctx)}`',
+            'body: searchBody?.(ctx)',
+          ],
+          narrow: [
+            "petId: Signal<string>, accept: 'text/plain', searchBody?: Signal<SearchBody>,",
+            'const buildRequest = (): HttpResourceRequest => {',
+            'url: `/api/pets/${petId()}`',
+            'body: searchBody?.()',
+          ],
+        },
+      ];
+
+      it.each(inputKinds)(
+        'passes the Angular 22 context: $kind',
+        ({ overrides, route, wide }) => {
+          const header = generateHeader(
+            createVerbOption(overrides),
+            angular22,
+            route,
+          );
+
+          for (const expected of wide) expect(header).toContain(expected);
+          expect(header).not.toContain('Signal<');
+        },
+      );
+
+      it.each(inputKinds)(
+        'keeps the signal type before Angular 22: $kind',
+        ({ overrides, route, narrow }) => {
+          const header = generateHeader(
+            createVerbOption(overrides),
+            { dependencies: { '@angular/core': '^21.2.0' } },
+            route,
+          );
+
+          for (const expected of narrow) expect(header).toContain(expected);
+          expect(header).not.toContain('ctx');
+          expect(header).not.toContain('ResourceParamsContext');
+        },
+      );
+
+      it.each([
+        undefined,
+        {},
+        { dependencies: { '@angular/core': 'catalog:angular' } },
+        { dependencies: { '@angular/core': '^20.3.0' } },
+        {
+          dependencies: { '@angular/core': '>=21.0.0' },
+          resolvedVersions: { '@angular/core': '21.2.28' },
+        },
+      ])('keeps signals when Angular may be older than 22: %j', (pkg) => {
+        const header = generateHeader(createVerbOption(), pkg);
+
+        expect(header).toContain('petId: Signal<string | undefined>');
+        expect(header).not.toContain('ResourceParamsContext');
+      });
+
+      it('uses the installed version over the declared range', () => {
+        const header = generateHeader(createVerbOption(), {
+          dependencies: { '@angular/core': 'catalog:angular' },
+          resolvedVersions: { '@angular/core': '22.0.0' },
+        });
+
+        expect(header).toContain('petId: (ctx: ResourceParamsContext) =>');
+      });
+
+      it('declares no context when an operation has no inputs', () => {
+        const header = generateHeader(
+          createVerbOption({ params: [], props: [] }),
+          angular22,
+          '/api/health',
+        );
+
+        expect(header).toContain('httpResource<Pet>(() =>');
+        expect(header).not.toContain('ctx');
+      });
+
+      it('encodes a path param read with the context', () => {
+        routeRegistry.set('getPetById', '/api/pets/${petId}');
+        const header = generateHttpResourceHeader(
+          createHeaderParams({
+            output: createOutput({
+              packageJson: angular22,
+              urlEncodeParameters: true,
+            }),
+          }),
+        );
+
+        expect(header).toContain(
+          '`/api/pets/${encodeURIComponent(String(petId(ctx)))}`',
+        );
+      });
+
+      it('does not shadow an input named ctx', () => {
+        const [param] = createVerbOption().params;
+        const ctx = {
+          ...param,
+          name: 'ctx',
+          definition: 'ctx: string',
+          implementation: 'ctx: string',
+        };
+        const header = generateHeader(
+          createVerbOption({
+            params: [ctx],
+            props: [{ ...ctx, type: GetterPropType.PARAM }],
+          }),
+          angular22,
+          '/api/pets/${ctx}',
+        );
+
+        expect(header).toContain('(ctx2) => (ctx(ctx2) === undefined');
+        expect(header).toContain('`/api/pets/${ctx(ctx2)}`');
+      });
+
+      it.each<{
+        kind: string;
+        overrides: Partial<GeneratorVerbOptions>;
+        route?: string;
+        read: string;
+      }>([
+        {
+          kind: 'mutator',
+          overrides: { mutator: { ...mutator, name: 'ctx' } },
+          read: 'applyOrvalRequestExtension(ctx(request), options)',
+        },
+        {
+          kind: 'params serializer',
+          overrides: {
+            queryParams,
+            paramsSerializer: { ...mutator, name: 'ctx' },
+          },
+          read: 'params: params?.(ctx2) ? ctx(',
+        },
+        {
+          kind: 'params filter',
+          overrides: { queryParams, paramsFilter: { ...mutator, name: 'ctx' } },
+          read: 'params: ctx(params?.(ctx2) ?? {})',
+        },
+        {
+          kind: 'form data mutator',
+          overrides: {
+            verb: Verbs.POST,
+            body: { ...jsonBody(false), formData: 'form' },
+            formData: { ...mutator, name: 'ctx' },
+            override: {
+              ...createVerbOption().override,
+              formData: { disabled: false, arrayHandling: 'serialize' },
+            },
+          },
+          read: 'const formData = ctx(searchBody)',
+        },
+        {
+          kind: 'path param encoder',
+          overrides: {
+            params: [
+              {
+                ...createVerbOption().params[0],
+                formatTypeEncoding: { encode: 'ctx' },
+              },
+            ],
+          },
+          read: '`/api/pets/${ctx(petId(ctx2))}`',
+        },
+        {
+          kind: 'query param encoder',
+          overrides: {
+            queryParams: {
+              ...queryParams,
+              formatTypeEncoding: {
+                statements: ['encodedParams.day = ctx(encodedParams.day);'],
+              },
+            },
+          },
+          read: 'encodedParams.day = ctx(encodedParams.day);',
+        },
+        {
+          kind: 'runtime base URL',
+          overrides: {},
+          route: '${ctx.baseUrl}/pets/${petId}',
+          read: '`${ctx.baseUrl}/pets/${petId(ctx2)}`',
+        },
+        {
+          kind: 'body input after a route ending in a dot',
+          route: '/api/search.',
+          overrides: {
+            verb: Verbs.POST,
+            params: [],
+            body: { ...jsonBody(false), implementation: 'ctx' },
+            props: [createProp('ctx', 'SearchBody', GetterPropType.BODY)],
+          },
+          read: 'body: ctx(ctx2)',
+        },
+        {
+          kind: 'mutator after a route ending in a dot',
+          route: '/api/pets/${petId}.',
+          overrides: { mutator: { ...mutator, name: 'ctx' } },
+          read: 'applyOrvalRequestExtension(ctx(request), options)',
+        },
+        {
+          kind: 'path param encoder after a route ending in a dot',
+          route: '/api/pets/${petId}.',
+          overrides: {
+            params: [
+              {
+                ...createVerbOption().params[0],
+                formatTypeEncoding: { encode: 'ctx' },
+              },
+            ],
+          },
+          read: '`/api/pets/${ctx(petId(ctx2))}.`',
+        },
+      ])('does not shadow a $kind named ctx', ({ overrides, route, read }) => {
+        const header = generateHeader(
+          createVerbOption(overrides),
+          angular22,
+          route,
+        );
+
+        expect(header).toContain('httpResource<Pet>((ctx2) =>');
+        expect(header).toContain(read);
+      });
+
+      // The form is built from the input itself, so it never receives the
+      // context.
+      it('keeps the signal type of a form body', () => {
+        const header = generateHeader(
+          createVerbOption({
+            verb: Verbs.POST,
+            params: [],
+            body: {
+              ...jsonBody(false),
+              contentType: 'multipart/form-data',
+              formData: 'const formData = new FormData();',
+            },
+            override: {
+              ...createVerbOption().override,
+              formData: { disabled: false, arrayHandling: 'serialize' },
+            },
+            props: [
+              createProp('searchBody', 'SearchBody', GetterPropType.BODY),
+            ],
+          }),
+          angular22,
+          '/api/pets/search',
+        );
+
+        expect(header).toContain('searchBody: Signal<SearchBody>,');
+        expect(header).not.toContain('ctx');
+      });
+
+      it.each([
+        { packageJson: angular22, count: 1 },
+        {
+          packageJson: { dependencies: { '@angular/core': '^21.2.0' } },
+          count: 0,
+        },
+      ])(
+        'imports the context type $count time(s) in a resource file',
+        async ({ packageJson, count }) => {
+          const output = createOutput({ packageJson });
+          const [file] = await generateHttpResourceExtraFiles(
+            {
+              getPetById: createVerbOption(),
+              getOwnerById: createVerbOption({
+                operationId: 'getOwnerById',
+                operationName: 'getOwnerById',
+              }),
+            },
+            output,
+            createContextSpec(output),
+          );
+          const imports =
+            file.content.match(/import[^;]*from '@angular\/core';/g) ?? [];
+
+          expect(
+            imports.join('\n').match(/\bResourceParamsContext\b/g) ?? [],
+          ).toHaveLength(count);
+        },
+      );
+    });
+
     it('emits the shared httpResource options helper type', () => {
       const verbOption = createVerbOption();
       routeRegistry.set('getPetById', '/api/pets/${petId}');

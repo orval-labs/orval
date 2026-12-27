@@ -16,7 +16,11 @@ import type {
 } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type { Observable } from 'rxjs';
 
@@ -140,24 +144,24 @@ export function applyOrvalRequestExtension(
   return options.request ? options.request(next) : next;
 }
 export function getReminderResource(
-  reminderId: Signal<string | undefined>,
+  reminderId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<Reminder, unknown, true> & {
     defaultValue: NoInfer<Reminder>;
   },
 ): HttpResourceRef<Reminder>;
 export function getReminderResource(
-  reminderId: Signal<string | undefined>,
+  reminderId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Reminder, unknown, true>,
 ): HttpResourceRef<Reminder | undefined>;
 export function getReminderResource(
-  reminderId: Signal<string | undefined>,
+  reminderId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Reminder, unknown, true>,
 ): HttpResourceRef<Reminder | undefined> {
   return httpResource<Reminder>(
-    () =>
-      reminderId() === undefined
+    (ctx) =>
+      reminderId(ctx) === undefined
         ? undefined
-        : applyOrvalRequestExtension(`/reminders/${reminderId()}`, options),
+        : applyOrvalRequestExtension(`/reminders/${reminderId(ctx)}`, options),
     {
       debugName: 'getReminder',
       ...copyOrvalResourceOptions(options),

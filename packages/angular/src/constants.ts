@@ -44,6 +44,7 @@ export const ANGULAR_HTTP_RESOURCE_DEPENDENCIES = [
     exports: [
       { name: 'Signal' },
       { name: 'ResourceStatus' },
+      { name: 'ResourceParamsContext' },
       { name: 'inject', values: true },
     ],
     dependency: '@angular/core',

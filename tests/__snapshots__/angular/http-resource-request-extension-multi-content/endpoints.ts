@@ -13,7 +13,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type { GetItemEventsHeaders, ItemEvents } from './model';
 
@@ -139,30 +143,30 @@ export const GetItemEventsAccept = {
 } as const;
 
 export function getItemEventsResource(
-  itemId: Signal<string>,
-  headers: Signal<GetItemEventsHeaders>,
+  itemId: (ctx: ResourceParamsContext) => string,
+  headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<ItemEvents, unknown>,
 ): HttpResourceRef<ItemEvents | undefined>;
 export function getItemEventsResource(
-  itemId: Signal<string>,
-  headers: Signal<GetItemEventsHeaders>,
+  itemId: (ctx: ResourceParamsContext) => string,
+  headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
   accept: 'text/plain',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function getItemEventsResource(
-  itemId: Signal<string>,
-  headers: Signal<GetItemEventsHeaders>,
+  itemId: (ctx: ResourceParamsContext) => string,
+  headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
   accept: GetItemEventsAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ItemEvents, unknown>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<ItemEvents | string | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
+  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
     const request = {
-      url: `/items/${itemId()}/events`,
+      url: `/items/${itemId(ctx)}/events`,
       headers: Object.fromEntries(
-        Object.entries(headers?.() ?? {})
+        Object.entries(headers?.(ctx) ?? {})
           .filter(([, value]) => value !== undefined)
           .map(([key, value]) => [
             key,

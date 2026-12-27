@@ -20,7 +20,11 @@ import type {
 } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
@@ -224,23 +228,25 @@ function filterParams(
   return filteredParams;
 }
 export function listEventsResource(
-  params: Signal<ListEventsParams | undefined> | undefined,
+  params:
+    | ((ctx: ResourceParamsContext) => ListEventsParams | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<Event[], unknown, true> & {
     defaultValue: NoInfer<Event[]>;
   },
 ): HttpResourceRef<Event[]>;
 export function listEventsResource(
-  params?: Signal<ListEventsParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => ListEventsParams | undefined,
   options?: OrvalHttpResourceOptions<Event[], unknown, true>,
 ): HttpResourceRef<Event[] | undefined>;
 export function listEventsResource(
-  params?: Signal<ListEventsParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => ListEventsParams | undefined,
   options?: OrvalHttpResourceOptions<Event[], unknown, true>,
 ): HttpResourceRef<Event[] | undefined> {
   return httpResource<Event[]>(
-    () => {
-      if (params && params() === undefined) return undefined;
-      const encodedParams = { ...params?.() };
+    (ctx) => {
+      if (params && params(ctx) === undefined) return undefined;
+      const encodedParams = { ...params?.(ctx) };
       if (encodedParams.after != null) {
         encodedParams.after =
           typeof encodedParams.after === 'string'
@@ -264,24 +270,24 @@ export function listEventsResource(
 }
 
 export function getReminderResource(
-  reminderId: Signal<string | undefined>,
+  reminderId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<Reminder, unknown, true> & {
     defaultValue: NoInfer<Reminder>;
   },
 ): HttpResourceRef<Reminder>;
 export function getReminderResource(
-  reminderId: Signal<string | undefined>,
+  reminderId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Reminder, unknown, true>,
 ): HttpResourceRef<Reminder | undefined>;
 export function getReminderResource(
-  reminderId: Signal<string | undefined>,
+  reminderId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Reminder, unknown, true>,
 ): HttpResourceRef<Reminder | undefined> {
   return httpResource<Reminder>(
-    () =>
-      reminderId() === undefined
+    (ctx) =>
+      reminderId(ctx) === undefined
         ? undefined
-        : applyOrvalRequestExtension(`/reminders/${reminderId()}`, options),
+        : applyOrvalRequestExtension(`/reminders/${reminderId(ctx)}`, options),
     {
       debugName: 'getReminder',
       ...copyOrvalResourceOptions(options),

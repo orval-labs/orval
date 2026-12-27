@@ -12,7 +12,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type { ListThingsParams } from './model';
 
@@ -209,25 +213,25 @@ function filterParams(
   return filteredParams;
 }
 export function listThingsResource(
-  params: Signal<ListThingsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListThingsParams | undefined,
   options: OrvalHttpResourceOptions<string[], unknown> & {
     defaultValue: NoInfer<string[]>;
   },
 ): HttpResourceRef<string[]>;
 export function listThingsResource(
-  params: Signal<ListThingsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListThingsParams | undefined,
   options?: OrvalHttpResourceOptions<string[], unknown>,
 ): HttpResourceRef<string[] | undefined>;
 export function listThingsResource(
-  params: Signal<ListThingsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListThingsParams | undefined,
   options?: OrvalHttpResourceOptions<string[], unknown>,
 ): HttpResourceRef<string[] | undefined> {
   return httpResource<string[]>(
-    () => {
-      if (params() === undefined) return undefined;
+    (ctx) => {
+      if (params(ctx) === undefined) return undefined;
       const request = {
         url: `/things`,
-        params: filterParams(params?.() ?? {}, new Set<string>(['cursor'])),
+        params: filterParams(params?.(ctx) ?? {}, new Set<string>(['cursor'])),
       };
       return applyOrvalRequestExtension(request, options);
     },

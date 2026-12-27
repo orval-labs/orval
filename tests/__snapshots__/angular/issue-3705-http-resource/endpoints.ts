@@ -12,7 +12,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type {
   CatalogItem,
@@ -288,26 +292,28 @@ function filterParams(
   return filteredParams;
 }
 export function searchCatalogResource(
-  params: Signal<SearchCatalogParams | undefined> | undefined,
+  params:
+    | ((ctx: ResourceParamsContext) => SearchCatalogParams | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<CatalogItem[], unknown> & {
     defaultValue: NoInfer<CatalogItem[]>;
   },
 ): HttpResourceRef<CatalogItem[]>;
 export function searchCatalogResource(
-  params?: Signal<SearchCatalogParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => SearchCatalogParams | undefined,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined>;
 export function searchCatalogResource(
-  params?: Signal<SearchCatalogParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => SearchCatalogParams | undefined,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined> {
   return httpResource<CatalogItem[]>(
-    () => {
-      if (params && params() === undefined) return undefined;
+    (ctx) => {
+      if (params && params(ctx) === undefined) return undefined;
       const request = {
         url: `/catalog-items`,
         params: filterParams(
-          params?.() ?? {},
+          params?.(ctx) ?? {},
           new Set<string>([]),
           false,
           new Set<string>([]),
@@ -324,26 +330,28 @@ export function searchCatalogResource(
 }
 
 export function searchCatalogCommaResource(
-  params: Signal<SearchCatalogCommaParams | undefined> | undefined,
+  params:
+    | ((ctx: ResourceParamsContext) => SearchCatalogCommaParams | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<CatalogItem[], unknown> & {
     defaultValue: NoInfer<CatalogItem[]>;
   },
 ): HttpResourceRef<CatalogItem[]>;
 export function searchCatalogCommaResource(
-  params?: Signal<SearchCatalogCommaParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => SearchCatalogCommaParams | undefined,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined>;
 export function searchCatalogCommaResource(
-  params?: Signal<SearchCatalogCommaParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => SearchCatalogCommaParams | undefined,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined> {
   return httpResource<CatalogItem[]>(
-    () => {
-      if (params && params() === undefined) return undefined;
+    (ctx) => {
+      if (params && params(ctx) === undefined) return undefined;
       const request = {
         url: `/catalog-items/comma`,
         params: filterParams(
-          params?.() ?? {},
+          params?.(ctx) ?? {},
           new Set<string>([]),
           false,
           new Set<string>([]),
@@ -360,26 +368,34 @@ export function searchCatalogCommaResource(
 }
 
 export function searchCatalogDeepObjectResource(
-  params: Signal<SearchCatalogDeepObjectParams | undefined> | undefined,
+  params:
+    | ((
+        ctx: ResourceParamsContext,
+      ) => SearchCatalogDeepObjectParams | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<CatalogItem[], unknown> & {
     defaultValue: NoInfer<CatalogItem[]>;
   },
 ): HttpResourceRef<CatalogItem[]>;
 export function searchCatalogDeepObjectResource(
-  params?: Signal<SearchCatalogDeepObjectParams | undefined>,
+  params?: (
+    ctx: ResourceParamsContext,
+  ) => SearchCatalogDeepObjectParams | undefined,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined>;
 export function searchCatalogDeepObjectResource(
-  params?: Signal<SearchCatalogDeepObjectParams | undefined>,
+  params?: (
+    ctx: ResourceParamsContext,
+  ) => SearchCatalogDeepObjectParams | undefined,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined> {
   return httpResource<CatalogItem[]>(
-    () => {
-      if (params && params() === undefined) return undefined;
+    (ctx) => {
+      if (params && params(ctx) === undefined) return undefined;
       const request = {
         url: `/catalog-items/deep-object`,
         params: filterParams(
-          params?.() ?? {},
+          params?.(ctx) ?? {},
           new Set<string>([]),
           false,
           new Set<string>([]),
