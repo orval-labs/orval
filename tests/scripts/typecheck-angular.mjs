@@ -66,9 +66,11 @@ const project = mkdtempSync(join(testsRoot, '.tmp-angular-'));
 process.on('exit', () => {
   rmSync(project, { recursive: true, force: true });
 });
-process.on('SIGINT', () => {
-  process.exit(1);
-});
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    process.exit(1);
+  });
+}
 
 /** @param {string} command @param {string[]} args */
 const run = (command, args) =>
