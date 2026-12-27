@@ -3193,6 +3193,12 @@ export interface GetterQueryParam {
     key: string;
     strategy: 'flatten' | 'comma' | 'deepObject';
   }[];
+  /**
+   * Names of query parameters declared with `content`. Used by Angular
+   * generators to send their objects and arrays as JSON, when no
+   * `paramsSerializer`/`paramsFilter` is configured.
+   */
+  jsonKeys?: string[];
 }
 
 export type GetterPropType =

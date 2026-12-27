@@ -1216,6 +1216,35 @@ describe('angular httpResource generator', () => {
         expect(header).toContain('params: filterParams(encodedParams');
       });
 
+      it('encodes `content` query values as JSON', () => {
+        const verbOption = createVerbOption({
+          queryParams: {
+            schema: { name: 'GetPetByIdParams', model: '', imports: [] },
+            deps: [],
+            isOptional: true,
+            jsonKeys: ['filter'],
+          },
+        });
+        routeRegistry.set('getPetById', '/api/pets/${petId}');
+
+        const header = generateHttpResourceHeader({
+          title: 'PetService',
+          isRequestOptions: true,
+          isMutator: false,
+          isGlobalMutator: false,
+          provideIn: 'root',
+          hasAwaitedType: false,
+          output: createOutput(),
+          verbOptions: { getPetById: verbOption },
+          clientImplementation: '',
+        } as never);
+
+        expect(header).toContain(
+          'params: filterParams(Object.fromEntries(Object.entries({ ...params?.() ?? {} })',
+        );
+        expect(header).toContain('["filter"].includes(key)');
+      });
+
       it('passes nonPrimitiveKeys through when a paramsSerializer is configured', () => {
         const verbOption = createVerbOption({
           queryParams: {

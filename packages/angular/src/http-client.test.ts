@@ -925,6 +925,25 @@ describe('angular HttpClient generator', () => {
       );
     });
 
+    it('encodes `content` query values as JSON before merging options.params', () => {
+      const impl = generateHttpClientImplementation(
+        createVerbOption({
+          queryParams: {
+            schema: { name: 'GetPetByIdParams', model: '', imports: [] },
+            deps: [],
+            isOptional: true,
+            jsonKeys: ['filter'],
+          },
+        }),
+        createGeneratorOptions(),
+      );
+
+      expect(impl).toContain('["filter"].includes(key)');
+      expect(impl).toMatch(
+        /filterParams\(\{\.\.\.Object\.fromEntries\(.*JSON\.stringify\(value\).*, \.\.\.paramsToObject\(options\?\.params\)\}/,
+      );
+    });
+
     it('filters an encoded copy of formatType query values for a mutator', () => {
       const verbOption = createVerbOption({
         queryParams: {

@@ -85,6 +85,14 @@ export default defineConfig({
     },
     overrides: [
       {
+        // Objects of `content` params are sent as JSON before the `String(value)`
+        // fallback, which the key check does not tell the type checker.
+        files: ['tests/generated/solid-start/json-query-params/**'],
+        rules: {
+          'typescript/no-base-to-string': 'off',
+        },
+      },
+      {
         // Samples and generated orval output — relax the rules
         files: ['samples/**', 'tests/generated/**'],
         rules: {

@@ -25,6 +25,7 @@ import {
   generateVerbImports,
   type GeneratorVerbOptions,
   getAngularHeadersExpression,
+  getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   getDefaultContentType,
   type GeneratedDateDeserializer,
@@ -970,12 +971,22 @@ export const generateHttpClientImplementation = (
       paramsFilter || paramsSerializer
         ? undefined
         : getQueryParamsEncoding(queryParams, 'params');
+    const operationParams = getAngularJsonParamsExpression({
+      paramsExpression: paramsEncoding
+        ? 'encodedParams'
+        : isRequestOptions
+          ? 'params'
+          : 'params ?? {}',
+      queryParams,
+      paramsSerializer,
+      paramsFilter,
+      queryObjectSerialization: override.angular.queryObjectSerialization,
+      useBigInt: override.useBigInt,
+    });
     const filterExpr = buildAngularParamsFilterExpression({
       paramsExpression: isRequestOptions
-        ? `{...${paramsEncoding ? 'encodedParams' : 'params'}, ...paramsToObject(options?.params)}`
-        : paramsEncoding
-          ? 'encodedParams'
-          : 'params ?? {}',
+        ? `{...${operationParams}, ...paramsToObject(options?.params)}`
+        : operationParams,
       requiredNullableParamKeys: queryParams.requiredNullableKeys ?? [],
       preserveRequiredNullables: !!paramsSerializer,
       // Only pass non-primitive params through the built-in `filterParams`

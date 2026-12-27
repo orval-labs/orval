@@ -23,6 +23,7 @@ import {
   type GeneratorImport,
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
+  getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   getQueryParamsEncoding,
   getFileInfo,
@@ -716,9 +717,16 @@ const buildResourceRequest = (
   });
   const filteredParamsValue = paramsAccess
     ? buildAngularParamsFilterExpression({
-        paramsExpression: paramsEncoding
-          ? 'encodedParams'
-          : `${paramsAccess} ?? {}`,
+        paramsExpression: getAngularJsonParamsExpression({
+          paramsExpression: paramsEncoding
+            ? 'encodedParams'
+            : `${paramsAccess} ?? {}`,
+          queryParams,
+          paramsSerializer,
+          paramsFilter,
+          queryObjectSerialization: override.angular.queryObjectSerialization,
+          useBigInt: override.useBigInt,
+        }),
         requiredNullableParamKeys: queryParams?.requiredNullableKeys ?? [],
         preserveRequiredNullables: !!paramsSerializer,
         // Only pass non-primitive params through the built-in `filterParams`

@@ -1366,6 +1366,25 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
     expect(implementation).toContain('fromObject: filterParams(encodedParams');
   });
 
+  it('encodes `content` query values as JSON', () => {
+    const implementation = generateAngularHttpRequestFunction(
+      makeVerbOptions({
+        queryParams: {
+          schema: { name: 'ListPetsParams', model: '', imports: [] },
+          deps: [],
+          isOptional: true,
+          jsonKeys: ['filter'],
+        },
+      }),
+      makeAngularOptions(),
+    );
+
+    expect(implementation).toContain(
+      'fromObject: filterParams(Object.fromEntries(Object.entries({ ...params })',
+    );
+    expect(implementation).toContain('["filter"].includes(key)');
+  });
+
   it('filters an encoded copy of formatType query values for a mutator', () => {
     const implementation = generateAngularHttpRequestFunction(
       makeVerbOptions({
