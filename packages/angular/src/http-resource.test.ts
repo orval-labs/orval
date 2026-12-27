@@ -1534,6 +1534,38 @@ describe('angular httpResource generator', () => {
 
   // ─── Tag scoping (modes: tags, tags-split) ────────────────────────
 
+  it.each([
+    { version: '22.0.0', angularType: true },
+    { version: '21.2.28', angularType: false },
+  ])(
+    'declares HttpClientOptions for mutations on Angular $version (#4898)',
+    ({ version, angularType }) => {
+      const header = asHeaderString(
+        generateHttpResourceHeader(
+          createHeaderParams({
+            output: createOutput({
+              packageJson: { dependencies: { '@angular/core': version } },
+            }),
+            verbOptions: {
+              createPet: createVerbOption({
+                operationId: 'createPet',
+                operationName: 'createPet',
+                verb: Verbs.POST,
+              }),
+            },
+          }),
+        ),
+      );
+
+      expect(header.includes('interface HttpClientOptions')).toBe(!angularType);
+      expect(
+        header.includes(
+          "type HttpClientOptions = Omit<HttpClientCommonOptions, 'observe' | 'responseType'>;",
+        ),
+      ).toBe(angularType);
+    },
+  );
+
   describe('tag scoping', () => {
     // https://github.com/orval-labs/orval/issues/3209 — in `tags`/`tags-split`
     // modes each tag file is written with per-tag imports; emitting every

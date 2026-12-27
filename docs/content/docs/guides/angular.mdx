@@ -67,6 +67,11 @@ Mutation-style operations such as create, update, delete, and most imperative
 If you need different behavior for a specific operation, use an operation-level
 Angular override.
 
+On Angular v22 and later, the `options` parameter of the generated service
+methods uses Angular's own `HttpClientCommonOptions` type. On earlier versions,
+or when Orval cannot detect the version, Orval writes the list of options into
+the generated file.
+
 Register the generated service via DI (standalone or module-based apps both
 work):
 
