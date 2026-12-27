@@ -69,16 +69,16 @@
       "typescript": "6.0.3"
     },
     "angular": {
-      "@angular/core": "22.0.2",
-      "@angular/common": "22.0.2",
-      "@angular/compiler": "22.0.2",
-      "@angular/compiler-cli": "22.0.2",
-      "@angular/platform-browser": "22.0.2",
-      "@angular/forms": "22.0.2",
-      "@angular/router": "22.0.2",
+      "@angular/core": "22.3.4",
+      "@angular/common": "22.3.4",
+      "@angular/compiler": "22.3.4",
+      "@angular/compiler-cli": "22.3.4",
+      "@angular/platform-browser": "22.3.4",
+      "@angular/forms": "22.3.4",
+      "@angular/router": "22.3.4",
       "rxjs": "7.8.2",
-      "@angular/build": "22.0.3",
-      "@angular/cli": "22.0.3",
+      "@angular/build": "22.3.2",
+      "@angular/cli": "22.3.2",
       "@tanstack/angular-query": "5.108.0"
     },
     "axios": {
