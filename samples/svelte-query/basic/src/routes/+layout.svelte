@@ -4,7 +4,7 @@
 
   onMount(() => {
     void import('../mocks/browser').then(({ worker }) =>
-      worker.start({ onUnhandledRequest: 'bypass' }).catch(console.warn),
+      worker.start({ onUnhandledFrame: 'bypass' }).catch(console.warn),
     );
   });
 </script>
