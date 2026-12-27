@@ -181,4 +181,29 @@ export default defineConfig({
       target: './params-hooks.yaml',
     },
   },
+  nullableHeaders: {
+    output: {
+      target: 'src/api/endpoints-nullable-headers/items.ts',
+      schemas: 'src/api/model-nullable-headers',
+      client: 'angular-query',
+      httpClient: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useDates: true,
+        operations: {
+          createItem: {
+            mutator: {
+              path: 'src/api/mutator/forward-headers.ts',
+              name: 'forwardHeaders',
+            },
+          },
+        },
+      },
+    },
+    input: {
+      target: '../../tests/specifications/nullable-header-parameters.yaml',
+    },
+  },
 });
