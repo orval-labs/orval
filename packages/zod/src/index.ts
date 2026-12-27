@@ -546,7 +546,117 @@ const decodeDiscriminatorSeparator = (
   };
 };
 
-// Follow a single `$ref` to its target; pass concrete schemas through as-is.
+// Whether a schema declares properties or closes its object shape at its own
+// object level, directly or through `allOf`.
+const isObjectLevel = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+  seen = new Set<object>(),
+): boolean => {
+  if (
+    Object.keys(getObjectLevel(schema, 'schema', context).properties).length > 0
+  ) {
+    return true;
+  }
+  if (seen.has(schema)) return false;
+  seen.add(schema);
+  if (
+    schema.additionalProperties === false &&
+    (schema.type === undefined ||
+      schema.type === 'object' ||
+      (Array.isArray(schema.type) && schema.type.includes('object')))
+  ) {
+    return true;
+  }
+  return (schema.allOf ?? []).some((member) => {
+    const resolved = resolveUnionMemberSchema(member, context);
+    return !!resolved && isObjectLevel(resolved, context, seen);
+  });
+};
+
+// Whether a schema's own object level holds a union of objects, directly,
+// through `allOf` members, via constraint-only union branches, or as an
+// OpenAPI 3.1 multi-type schema containing `'object'`.
+const hasObjectUnion = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+  seen = new Set<object>(),
+): boolean => {
+  if (seen.has(schema)) return false;
+  seen.add(schema);
+  if (schema.allOf || schema.oneOf || schema.anyOf) {
+    const members = schema.allOf ?? schema.oneOf ?? schema.anyOf ?? [];
+    const hasOwnProperties =
+      !schema.allOf &&
+      isObject(schema.properties) &&
+      Object.keys(schema.properties).length > 0;
+    return members.some((member) => {
+      if (hasOwnProperties && isConstraintOnlyMember(member)) return true;
+      const resolved = resolveUnionMemberSchema(member, context);
+      return (
+        !!resolved &&
+        ((!schema.allOf && isObjectLevel(resolved, context)) ||
+          hasObjectUnion(resolved, context, seen))
+      );
+    });
+  }
+  const type = resolveZodType(schema);
+  return (
+    isObject(type) &&
+    'multiType' in type &&
+    type.multiType.includes('object') &&
+    isObjectLevel(schema, context)
+  );
+};
+
+// Whether a sibling `allOf` member requires a key that `target` declares but
+// leaves optional.
+const isRequiredBySibling = (
+  target: OpenApiSchemaObject | undefined,
+  refLabel: string,
+  additionalRequired: string[],
+  context: ContextSpec,
+): boolean => {
+  if (typeof target !== 'object') return false;
+  const targetLevel = getObjectLevel(target, refLabel, context);
+  const separator = target.oneOf ? 'oneOf' : 'anyOf';
+  const declared = new Set([
+    ...Object.keys(targetLevel.properties),
+    ...(target.oneOf ?? target.anyOf ?? []).flatMap((branch, index) => {
+      const resolved = resolveUnionMemberSchema(branch, context);
+      if (!resolved) return [];
+      const branchName =
+        isObject(branch) && typeof branch.$ref === 'string'
+          ? branch.$ref
+          : `${refLabel}.${separator}[${index}]`;
+      return Object.keys(
+        getObjectLevel(resolved, branchName, context).properties,
+      );
+    }),
+  ]);
+  return additionalRequired.some(
+    (key) => declared.has(key) && !targetLevel.required.includes(key),
+  );
+};
+
+// Whether a referenced schema has to be inlined one level to merge with strict
+// siblings. Zod 3 rejects every key that one side of an intersection lacks, and
+// `namingConvention.properties` wraps objects in a `.transform(...)` pipe that
+// drops renamed keys across `.and()`, so a plain object has to merge there too.
+const shouldInlineForStrictSiblings = (
+  target: OpenApiSchemaObject | undefined,
+  hasStrictSiblings: boolean,
+  isZodV4: boolean,
+  context: ContextSpec,
+): boolean =>
+  hasStrictSiblings &&
+  isObject(target) &&
+  (hasObjectUnion(target, context) ||
+    ((!isZodV4 || !!context.output.override.namingConvention.properties) &&
+      isObjectLevel(target, context)));
+
+// Follow a single `$ref` or `$dynamicRef` to its target; pass concrete schemas
+// through as-is.
 const resolveUnionMemberSchema = (
   member: OpenApiSchemaObject | OpenApiReferenceObject,
   context: ContextSpec,
@@ -557,6 +667,17 @@ const resolveUnionMemberSchema = (
   if ('$ref' in member && typeof member.$ref === 'string') {
     const resolved = tryResolveRefSchema(member.$ref, context);
     return resolved ? toObjectSchema(resolved) : undefined;
+  }
+  if (isDynamicReference(member)) {
+    const anchorName = getDynamicAnchorName(member.$dynamicRef);
+    if (!anchorName) return undefined;
+    const { resolvedTypeName, schema: resolved } = resolveDynamicRef(
+      anchorName,
+      context,
+    );
+    return resolvedTypeName !== 'unknown'
+      ? toObjectSchema(resolved)
+      : undefined;
   }
   return member;
 };
@@ -920,6 +1041,12 @@ const siblingPropertyOverrides = new WeakMap<
   OpenApiNonBooleanSchemaObject,
   Record<string, ZodValidationSchemaDefinition>
 >();
+
+// Object definitions whose source schema explicitly set
+// `additionalProperties: false`, so `lossyAllOfMerge` can tell them apart from
+// plain strict objects even inside nested unions.
+const explicitlyClosedDefinitions =
+  new WeakSet<ZodValidationSchemaDefinition>();
 
 // Extracts the property names a member forbids via `not`. JSON Schema forbids a
 // key when `not` lists any subschema that `required`s it — i.e.
@@ -1317,6 +1444,12 @@ export const generateZodValidationSchemaDefinition = (
      * Forwarded with it, and kept named if met again. (#4402)
      */
     inlinedRefs?: string[];
+    /**
+     * Set in strict mode when sibling schemas apply to the same object. A `$ref`
+     * whose strict schema would reject the siblings' keys is inlined there, so
+     * the schemas can merge.
+     */
+    hasStrictSiblings?: boolean;
 
     schemaExtension?: SchemaExtension;
     /** The schema `schemaExtension` sees, when keywords were dropped from it. */
@@ -1516,30 +1649,28 @@ export const generateZodValidationSchemaDefinition = (
       !inlinedRefs.includes(schema.$ref)
         ? tryResolveRefSchema(schema.$ref, context)
         : undefined;
-    const requiredBySibling = ((): boolean => {
-      if (typeof target !== 'object') return false;
-      const targetLevel = getObjectLevel(target, schema.$ref, context);
-      const separator = target.oneOf ? 'oneOf' : 'anyOf';
-      const declared = new Set([
-        ...Object.keys(targetLevel.properties),
-        ...(target.oneOf ?? target.anyOf ?? []).flatMap((branch, index) => {
-          const resolved = resolveUnionMemberSchema(branch, context);
-          if (!resolved) return [];
-          const branchName =
-            isObject(branch) && typeof branch.$ref === 'string'
-              ? branch.$ref
-              : `${schema.$ref}.${separator}[${index}]`;
-          return Object.keys(
-            getObjectLevel(resolved, branchName, context).properties,
-          );
-        }),
-      ]);
-      return additionalRequired.some(
-        (key) => declared.has(key) && !targetLevel.required.includes(key),
-      );
-    })();
+    const requiredBySibling = isRequiredBySibling(
+      target,
+      schema.$ref,
+      additionalRequired,
+      context,
+    );
 
-    if (allSiblingsChainable && !requiredBySibling) {
+    const inlineTarget =
+      target ??
+      (allSiblingsChainable &&
+      rules.hasStrictSiblings &&
+      !inlinedRefs.includes(schema.$ref)
+        ? tryResolveRefSchema(schema.$ref, context)
+        : undefined);
+    const mergesWithSiblings = shouldInlineForStrictSiblings(
+      inlineTarget,
+      rules.hasStrictSiblings === true,
+      isZodV4,
+      context,
+    );
+
+    if (allSiblingsChainable && !requiredBySibling && !mergesWithSiblings) {
       const refName = getRefInfo(schema.$ref, context).name;
       const functions: [string, unknown][] = [
         ['namedRef', { name: refName, sourceRef: schema.$ref }],
@@ -1559,16 +1690,16 @@ export const generateZodValidationSchemaDefinition = (
       return { functions, consts };
     }
 
-    if (requiredBySibling) {
+    if (requiredBySibling || mergesWithSiblings) {
       // Inline only this level, so nested `$ref`s (recursive ones included)
       // stay named references instead of being dereferenced to `{}`.
       logger.verbose(
-        `$ref ${schema.$ref} has properties required by a sibling allOf member; inlining one level.`,
+        `$ref ${schema.$ref} has to be merged with its sibling schemas; inlining one level.`,
       );
       inlinedRefs = [...inlinedRefs, schema.$ref];
       const { $ref: _, ...refSiblings } = schema;
       schema = {
-        ...(target as OpenApiNonBooleanSchemaObject),
+        ...(inlineTarget as OpenApiNonBooleanSchemaObject),
         ...refSiblings,
       };
     } else {
@@ -1588,19 +1719,41 @@ export const generateZodValidationSchemaDefinition = (
   // anchor and emit a namedRef sentinel if the target is a concrete component
   // schema. The SCC pipeline then decides direct vs zod.lazy().
   if (rules?.useReusableSchemas && isDynamicReference(schema)) {
+    let inlinedDynamicSchema: OpenApiNonBooleanSchemaObject | undefined;
     const anchorName = getDynamicAnchorName(schema.$dynamicRef);
     if (anchorName) {
-      const { resolvedTypeName, schemaName } = resolveDynamicRef(
-        anchorName,
-        context,
-      );
+      const {
+        resolvedTypeName,
+        schemaName,
+        schema: dynamicTarget,
+      } = resolveDynamicRef(anchorName, context);
 
       if (resolvedTypeName !== 'unknown' && schemaName) {
+        const sourceRef = `${COMPONENT_SCHEMAS_PREFIX}${encodeJsonPointerSegment(schemaName)}`;
         const siblings = Object.keys(schema).filter((k) => k !== '$dynamicRef');
         const allSiblingsChainable = siblings.every((k) => isChainable(k));
+        const additionalRequired = rules.additionalRequired ?? [];
+        const canInline =
+          allSiblingsChainable && !inlinedRefs.includes(sourceRef);
+        const requiredBySibling =
+          canInline &&
+          additionalRequired.length > 0 &&
+          isRequiredBySibling(
+            dynamicTarget,
+            sourceRef,
+            additionalRequired,
+            context,
+          );
+        const mergesWithSiblings =
+          canInline &&
+          shouldInlineForStrictSiblings(
+            dynamicTarget,
+            rules.hasStrictSiblings === true,
+            isZodV4,
+            context,
+          );
 
-        if (allSiblingsChainable) {
-          const sourceRef = `${COMPONENT_SCHEMAS_PREFIX}${encodeJsonPointerSegment(schemaName)}`;
+        if (allSiblingsChainable && !requiredBySibling && !mergesWithSiblings) {
           const functions: [string, unknown][] = [
             ['namedRef', { name: resolvedTypeName, sourceRef }],
           ];
@@ -1619,10 +1772,22 @@ export const generateZodValidationSchemaDefinition = (
           return { functions, consts };
         }
 
-        logger.verbose(
-          `$dynamicRef ${schema.$dynamicRef} has non-chainable siblings ` +
-            `[${siblings.filter((s) => !isChainable(s)).join(', ')}]; falling back to inlining.`,
-        );
+        if (requiredBySibling || mergesWithSiblings) {
+          logger.verbose(
+            `$dynamicRef ${schema.$dynamicRef} has to be merged with its sibling schemas; inlining one level.`,
+          );
+          inlinedRefs = [...inlinedRefs, sourceRef];
+          const { $dynamicRef: _, ...refSiblings } = schema;
+          inlinedDynamicSchema = {
+            ...(dynamicTarget as OpenApiNonBooleanSchemaObject),
+            ...refSiblings,
+          };
+        } else {
+          logger.verbose(
+            `$dynamicRef ${schema.$dynamicRef} has non-chainable siblings ` +
+              `[${siblings.filter((s) => !isChainable(s)).join(', ')}]; falling back to inlining.`,
+          );
+        }
       }
     }
 
@@ -1630,11 +1795,13 @@ export const generateZodValidationSchemaDefinition = (
     // or external ref) — dereference now so the main body sees a resolved
     // schema with a proper type instead of the raw $dynamicRef (which
     // resolveZodType classifies as 'unknown').
-    schema = dereference(
-      schema as OpenApiSchemaObject | OpenApiReferenceObject,
-      context,
-      path,
-    );
+    schema =
+      inlinedDynamicSchema ??
+      dereference(
+        schema as OpenApiSchemaObject | OpenApiReferenceObject,
+        context,
+        path,
+      );
   }
 
   const useReusableSchemas = rules?.useReusableSchemas ?? false;
@@ -1906,7 +2073,10 @@ export const generateZodValidationSchemaDefinition = (
     // Keys required by an outer `allOf` this schema is a member of apply to the
     // same object, so they reach these members too, `oneOf`/`anyOf` branches
     // included. The union's own `required` is not added: its branches are
-    // alternatives. (#4402)
+    // alternatives. (#4402) Strict mode does add it when the union has sibling
+    // `properties`, as those are merged into each branch.
+    const mergesProperties =
+      strict && !schema.allOf && isObject(schema.properties);
     const allOfRequired = schema.allOf
       ? [
           ...new Set([
@@ -1914,7 +2084,20 @@ export const generateZodValidationSchemaDefinition = (
             ...(rules?.additionalRequired ?? []),
           ]),
         ]
-      : rules?.additionalRequired;
+      : mergesProperties
+        ? [
+            ...new Set([
+              ...getRequiredKeys(schema, name),
+              ...(rules?.additionalRequired ?? []),
+            ]),
+          ]
+        : rules?.additionalRequired;
+    const hasStrictSiblings =
+      rules?.hasStrictSiblings === true ||
+      mergesProperties ||
+      (strict &&
+        !!schema.allOf &&
+        (schema.allOf.length > 1 || isObject(schema.properties)));
 
     // Constraint-only branches have to be rendered against the composing
     // schema's `properties`, otherwise their `required` is lost. Only for
@@ -1985,7 +2168,8 @@ export const generateZodValidationSchemaDefinition = (
           // A key that is both forbidden and required contradicts itself; emit
           // the required form (no optional) so the `never` still rejects any
           // value while the key is expected to be absent.
-          const isForbiddenAndRequired = required.includes(key);
+          const isForbiddenAndRequired =
+            required.includes(key) || (allOfRequired?.includes(key) ?? false);
           propertyOverrides[key] = {
             functions: [
               ['never', undefined],
@@ -2061,6 +2245,7 @@ export const generateZodValidationSchemaDefinition = (
           path: pathOf(index),
           additionalRequired: allOfRequired,
           inlinedRefs,
+          hasStrictSiblings,
           propertyOverrides: (() => {
             const rewritten = withSiblingProperties(schema, pathOf(index));
             return isObject(rewritten)
@@ -2110,8 +2295,22 @@ export const generateZodValidationSchemaDefinition = (
         ))
         ? 'anyOf'
         : separator;
+    // A discriminated-union option must stay a plain `ZodObject`, so an `allOf`
+    // branch whose merged result is nullable or defaulted falls back to a plain
+    // union.
+    const hasNonPlainAllOfBranch = baseSchemas.some((member) => {
+      if (member.functions[0]?.[0] !== 'allOf') return false;
+      const inner = member.functions[0][1] as ZodValidationSchemaDefinition[];
+      const merged = mergeAllOfObjectParts(
+        flattenAllOf(inner),
+        inner.every(isNullablePart),
+        mergeAllOfDefaults(inner),
+      );
+      return merged !== null && (merged.nullable || !!merged.defaultEntry);
+    });
     const unionSeparator =
       discriminatorProperty &&
+      !hasNonPlainAllOfBranch &&
       (isZodV4 ||
         (!baseSchemas.some(hasRootRefinements) &&
           !hasPotentialReusableRefinements))
@@ -2224,15 +2423,20 @@ export const generateZodValidationSchemaDefinition = (
       functions.push([unionSeparator, baseSchemas]);
     }
     if (isUnsupportedError(context)) {
+      const allOfArgs = (functions.find(([fn]) => fn === 'allOf')?.[1] ??
+        []) as ZodValidationSchemaDefinition[];
+      if (strict && exceedsDistributionLimit(allOfArgs)) {
+        reportUnsupported(
+          context,
+          `Strict \`allOf\` combines more than ${MAX_DISTRIBUTED_ALTERNATIVES} union alternatives, so the union members are not merged and valid objects are rejected.`,
+          path,
+        );
+      }
       // Strict mode and discriminated union members merge an `allOf` of
       // objects into one object.
+      const strictMerges = strict ? strictAllOfMerges(allOfArgs, isZodV4) : [];
       const merged = [
-        ...(strict && separator === 'allOf'
-          ? [
-              (functions.find(([fn]) => fn === 'allOf')?.[1] ??
-                []) as ZodValidationSchemaDefinition[],
-            ]
-          : []),
+        ...strictMerges,
         ...(decodeDiscriminatorSeparator(unionSeparator)
           ? baseSchemas.flatMap((member) =>
               member.functions[0]?.[0] === 'allOf'
@@ -2241,19 +2445,24 @@ export const generateZodValidationSchemaDefinition = (
             )
           : []),
       ];
-      // An explicit `additionalProperties: false` on a top-level member is
-      // lost when an open member opens the merge.
+      // An explicit `additionalProperties: false` on a top-level member, or
+      // next to a union, is lost when an open member opens the merge.
       const closed =
         strict &&
-        separator === 'allOf' &&
-        (schema.allOf ?? []).some(
+        (separator === 'allOf' ? (schema.allOf ?? []) : [schema]).some(
           (member) =>
             isObject(member) &&
             (member as OpenApiNonBooleanSchemaObject).additionalProperties ===
               false,
         );
       for (const [index, parts] of merged.entries()) {
-        const reason = lossyAllOfMerge(parts, closed && index === 0);
+        const isClosed =
+          index < strictMerges.length &&
+          (closed ||
+            flattenAllOf(parts).some((part) =>
+              explicitlyClosedDefinitions.has(part),
+            ));
+        const reason = lossyAllOfMerge(parts, isClosed);
         if (reason) reportUnsupported(context, reason, path);
       }
     }
@@ -3302,7 +3511,14 @@ export const generateZodValidationSchemaDefinition = (
 
   pushDescriptionOrMeta();
 
-  return { functions, consts: unique(consts) };
+  const result: ZodValidationSchemaDefinition = {
+    functions,
+    consts: unique(consts),
+  };
+  if (schema.additionalProperties === false) {
+    explicitlyClosedDefinitions.add(result);
+  }
+  return result;
 };
 
 /**
@@ -3334,10 +3550,114 @@ export interface ZodParamsInjection extends Pick<
 // true` / `{}`, or the `.catchall()` schema for a typed `additionalProperties`.
 type AdditionalKeys = 'any' | ZodValidationSchemaDefinition | undefined;
 
+interface MergedDefault {
+  fn: 'default' | 'prefault';
+  expr: string;
+  consts: string[];
+}
+
 interface MergedAllOfObject {
   properties: Record<string, ZodValidationSchemaDefinition>;
   additional: AdditionalKeys;
+  nullable: boolean;
+  defaultEntry?: MergedDefault;
 }
+
+const isObjectFunction = (fn: string, args: unknown): boolean =>
+  fn === 'object' ||
+  fn === 'strictObject' ||
+  (fn === 'looseObject' && isObject(args) && Object.keys(args).length > 0);
+
+const isPlainObjectPart = (part: ZodValidationSchemaDefinition): boolean =>
+  part.functions.length > 0 &&
+  isObjectFunction(part.functions[0][0], part.functions[0][1]);
+
+const isNullablePart = (part: ZodValidationSchemaDefinition): boolean => {
+  if (hasFunction(part, ['nullable', 'nullish'])) return true;
+  if (part.functions[0]?.[0] === 'allOf') {
+    const inner = part.functions[0][1] as ZodValidationSchemaDefinition[];
+    return inner.length > 0 && inner.every(isNullablePart);
+  }
+  return false;
+};
+
+const getDefaultEntry = (
+  part: ZodValidationSchemaDefinition,
+): { fn: 'default' | 'prefault'; expr: string } | undefined => {
+  const entry = part.functions.find(
+    ([fn]) => fn === 'default' || fn === 'prefault',
+  );
+  if (!entry || typeof entry[1] !== 'string') return undefined;
+  return { fn: entry[0] as 'default' | 'prefault', expr: entry[1] };
+};
+
+const readDefaultRhs = (expr: string, consts: string[]): string => {
+  const decl = consts.find((line) =>
+    line.trimStart().startsWith(`export const ${expr} = `),
+  );
+  if (!decl) return expr.trim();
+  return decl
+    .slice(decl.indexOf('=') + 1)
+    .trim()
+    .replace(/;$/, '');
+};
+
+const mergeAllOfDefaults = (
+  parts: ZodValidationSchemaDefinition[],
+): MergedDefault | undefined => {
+  if (parts.length === 0) return undefined;
+  const resolved: {
+    fn: 'default' | 'prefault';
+    expr: string;
+    rhs: string;
+    consts: string[];
+  }[] = [];
+  for (const part of parts) {
+    const entry = getDefaultEntry(part);
+    if (!entry) return undefined;
+    resolved.push({
+      fn: entry.fn,
+      expr: entry.expr,
+      rhs: readDefaultRhs(entry.expr, part.consts),
+      consts: part.consts,
+    });
+  }
+  const fn = resolved.some((item) => item.fn === 'prefault')
+    ? 'prefault'
+    : 'default';
+  if (resolved.every((item) => item.rhs.startsWith('{'))) {
+    return {
+      fn,
+      expr: `{ ${resolved.map((item) => `...${item.expr}`).join(', ')} }`,
+      consts: resolved.flatMap((item) => item.consts),
+    };
+  }
+  const uniqueValues = new Set(resolved.map((item) => item.rhs));
+  if (uniqueValues.size === 1) {
+    return { fn, expr: resolved[0].expr, consts: resolved[0].consts };
+  }
+  return undefined;
+};
+
+// Split a part's functions at its first `nullable`/`nullish`, so refinements
+// declared after nullability stay outside `.nullable()` when parts merge.
+const splitFunctionsAtNullable = (
+  fns: ZodValidationSchemaDefinition['functions'],
+): {
+  before: ZodValidationSchemaDefinition['functions'];
+  after: ZodValidationSchemaDefinition['functions'];
+} => {
+  const nullableIndex = fns.findIndex(
+    ([fn]) => fn === 'nullable' || fn === 'nullish',
+  );
+  if (nullableIndex === -1) {
+    return { before: fns, after: [] };
+  }
+  return {
+    before: fns.slice(0, nullableIndex),
+    after: fns.slice(nullableIndex + 1),
+  };
+};
 
 // Flatten an `allOf` of object definitions into one property set, or null
 // when a part isn't a plain object (the caller then falls back to an
@@ -3346,6 +3666,8 @@ interface MergedAllOfObject {
 // and the extra keys `additionalProperties` allows all survive. (#4305)
 const mergeAllOfObjectParts = (
   allOfArgs: ZodValidationSchemaDefinition[],
+  nullableOverride?: boolean,
+  defaultEntry?: MergedDefault,
 ): MergedAllOfObject | null => {
   if (allOfArgs.length === 0) return null;
 
@@ -3355,19 +3677,15 @@ const mergeAllOfObjectParts = (
   for (const { functions } of allOfArgs) {
     if (functions.length === 0) return null;
     const [firstFn, objectArgs] = functions[0];
+    // A loose object without properties is a bare `type: object`, which is
+    // kept out of the merge as before.
+    if (!isObjectFunction(firstFn, objectArgs)) {
+      return null;
+    }
     const partProperties = isObject(objectArgs)
       ? (objectArgs as Record<string, ZodValidationSchemaDefinition>)
       : {};
     const hasPartProperties = Object.keys(partProperties).length > 0;
-    // A loose object without properties is a bare `type: object`, which is
-    // kept out of the merge as before.
-    if (
-      firstFn !== 'object' &&
-      firstFn !== 'strictObject' &&
-      !(firstFn === 'looseObject' && hasPartProperties)
-    ) {
-      return null;
-    }
     for (const [key, definition] of Object.entries(partProperties)) {
       const earlier = Object.hasOwn(properties, key)
         ? properties[key]
@@ -3397,7 +3715,319 @@ const mergeAllOfObjectParts = (
   return {
     properties,
     additional: allowsAny ? 'any' : catchall,
+    nullable: nullableOverride ?? allOfArgs.every(isNullablePart),
+    defaultEntry,
   };
+};
+
+const isUnionFunction = (fn: string): boolean =>
+  fn === 'oneOf' || fn === 'anyOf' || !!decodeDiscriminatorSeparator(fn);
+
+// Whether a definition can render as an object. A named schema is rendered
+// elsewhere, so it counts. A bare `type: object` declares no key to share.
+const mayBeObject = ({ functions }: ZodValidationSchemaDefinition): boolean => {
+  if (functions.length === 0) return false;
+  const [fn, args] = functions[0];
+  if (fn === 'namedRef') return true;
+  if (fn === 'allOf' || isUnionFunction(fn)) {
+    return (args as ZodValidationSchemaDefinition[]).some(mayBeObject);
+  }
+  return isObjectFunction(fn, args);
+};
+
+const isFlattenableAllOf = (part: ZodValidationSchemaDefinition): boolean =>
+  part.functions[0]?.[0] === 'allOf' &&
+  part.functions
+    .slice(1)
+    .every(
+      ([fn]) =>
+        fn === 'refine' || fn === 'nullable' || ANNOTATION_FUNCTIONS.has(fn),
+    );
+
+const flattenAllOf = (
+  parts: ZodValidationSchemaDefinition[],
+): ZodValidationSchemaDefinition[] =>
+  parts.flatMap((part) => {
+    if (!isFlattenableAllOf(part)) return [part];
+    const rawInner = part.functions[0][1] as ZodValidationSchemaDefinition[];
+    const innerAcceptsNull =
+      rawInner.length > 0 && rawInner.every(isNullablePart);
+    const inner = flattenAllOf(rawInner);
+    const tail = part.functions.slice(1);
+    const tailNullableIdx = tail.findIndex(([fn]) => fn === 'nullable');
+    const preRefines: ZodValidationSchemaDefinition['functions'] = [];
+    const postRefines: ZodValidationSchemaDefinition['functions'] = [];
+    for (let idx = 0; idx < tail.length; idx++) {
+      const entry = tail[idx];
+      if (entry[0] !== 'refine') continue;
+      if (
+        innerAcceptsNull ||
+        (tailNullableIdx !== -1 && idx > tailNullableIdx)
+      ) {
+        postRefines.push(entry);
+      } else {
+        preRefines.push(entry);
+      }
+    }
+    const partClosed = explicitlyClosedDefinitions.has(part);
+    if (
+      preRefines.length === 0 &&
+      postRefines.length === 0 &&
+      part.consts.length === 0 &&
+      !partClosed
+    ) {
+      return inner;
+    }
+    const last = inner.at(-1);
+    if (!last) return [part];
+    const lastNullableIdx = last.functions.findIndex(
+      ([fn]) => fn === 'nullable' || fn === 'nullish',
+    );
+    const firstAnnotationIdx = last.functions.findIndex(([fn]) =>
+      ANNOTATION_FUNCTIONS.has(fn),
+    );
+    let nextFunctions: ZodValidationSchemaDefinition['functions'];
+    if (lastNullableIdx !== -1) {
+      const beforeNullable = last.functions.slice(0, lastNullableIdx);
+      const afterNullable = last.functions.slice(lastNullableIdx + 1);
+      const afterAnnotationIdx = afterNullable.findIndex(([fn]) =>
+        ANNOTATION_FUNCTIONS.has(fn),
+      );
+      nextFunctions = [
+        ...beforeNullable,
+        ...preRefines,
+        last.functions[lastNullableIdx],
+        ...(afterAnnotationIdx === -1
+          ? [...afterNullable, ...postRefines]
+          : [
+              ...afterNullable.slice(0, afterAnnotationIdx),
+              ...postRefines,
+              ...afterNullable.slice(afterAnnotationIdx),
+            ]),
+      ];
+    } else {
+      const allRefines = [...preRefines, ...postRefines];
+      nextFunctions =
+        firstAnnotationIdx === -1
+          ? [...last.functions, ...allRefines]
+          : [
+              ...last.functions.slice(0, firstAnnotationIdx),
+              ...allRefines,
+              ...last.functions.slice(firstAnnotationIdx),
+            ];
+    }
+    const updated: ZodValidationSchemaDefinition = {
+      functions: nextFunctions,
+      consts: [...last.consts, ...part.consts],
+    };
+    if (partClosed || explicitlyClosedDefinitions.has(last)) {
+      explicitlyClosedDefinitions.add(updated);
+    }
+    return [...inner.slice(0, -1), updated];
+  });
+
+// Cap the Cartesian product when an `allOf` combines multiple unions, so a
+// schema with many independent `anyOf`/`oneOf` groups cannot blow up. Single
+// unions, even large or nested ones, distribute linearly and are not capped.
+const MAX_DISTRIBUTED_ALTERNATIVES = 64;
+
+const countDistributedAlternatives = (
+  parts: ZodValidationSchemaDefinition[],
+  limit = MAX_DISTRIBUTED_ALTERNATIVES,
+): number => {
+  let total = 1;
+  for (const part of flattenAllOf(parts)) {
+    if (
+      part.functions.length > 0 &&
+      isUnionFunction(part.functions[0][0]) &&
+      mayBeObject(part)
+    ) {
+      const members = part.functions[0][1] as ZodValidationSchemaDefinition[];
+      let branchTotal = 0;
+      for (const member of members) {
+        branchTotal += countDistributedAlternatives([member], limit);
+        if (total * branchTotal > limit) return limit + 1;
+      }
+      total *= Math.max(branchTotal, 1);
+      if (total > limit) return limit + 1;
+    }
+  }
+  return total;
+};
+
+const exceedsDistributionLimit = (
+  allOfArgs: ZodValidationSchemaDefinition[],
+): boolean => {
+  const parts = flattenAllOf(allOfArgs);
+  const objectUnions = parts.filter(
+    (part) =>
+      part.functions.length > 0 &&
+      isUnionFunction(part.functions[0][0]) &&
+      mayBeObject(part),
+  );
+  return (
+    objectUnions.length > 1 &&
+    countDistributedAlternatives(objectUnions) > MAX_DISTRIBUTED_ALTERNATIVES
+  );
+};
+
+// Mark a part list as carrying an explicit `additionalProperties: false`
+// closure by cloning its last part into `explicitlyClosedDefinitions`.
+const withExplicitClosure = (
+  parts: ZodValidationSchemaDefinition[],
+): ZodValidationSchemaDefinition[] => {
+  const last = parts.at(-1);
+  if (!last || explicitlyClosedDefinitions.has(last)) return parts;
+  const copy: ZodValidationSchemaDefinition = {
+    functions: [...last.functions],
+    consts: [...last.consts],
+  };
+  explicitlyClosedDefinitions.add(copy);
+  return [...parts.slice(0, -1), copy];
+};
+
+// Strict union members reject the keys that the other `allOf` parts declare,
+// so `union([A, B]).and(C)` accepts nothing. Move the other parts into each
+// member instead: `union([A & C, B & C])`. Null when there is no such union.
+const distributeOverUnion = (
+  allOfArgs: ZodValidationSchemaDefinition[],
+  isZodV4: boolean,
+): ZodValidationSchemaDefinition | null => {
+  const allNullable = allOfArgs.length > 0 && allOfArgs.every(isNullablePart);
+  const mergedDefault = mergeAllOfDefaults(allOfArgs);
+  const parts = flattenAllOf(allOfArgs);
+  const objectUnions = parts.filter(
+    (part) =>
+      part.functions.length > 0 &&
+      isUnionFunction(part.functions[0][0]) &&
+      mayBeObject(part),
+  );
+  const union = objectUnions.at(0);
+  if (!union) return null;
+  const rawRest = parts.filter((part) => part !== union);
+  if (!rawRest.some(mayBeObject)) return null;
+  if (
+    objectUnions.length > 1 &&
+    countDistributedAlternatives(objectUnions) > MAX_DISTRIBUTED_ALTERNATIVES
+  ) {
+    return null;
+  }
+
+  // When the outer union itself becomes `.nullable()`, lift any post-nullable
+  // refinements from `rest` onto the outer union so `null` cannot bypass them.
+  const liftedPostNullableRefines: ZodValidationSchemaDefinition['functions'] =
+    [];
+  const rest = allNullable
+    ? rawRest.map((part) => {
+        const { before, after } = splitFunctionsAtNullable(part.functions);
+        const postRefines = after.filter(([fn]) => fn === 'refine');
+        if (postRefines.length === 0) return part;
+        liftedPostNullableRefines.push(...postRefines);
+        const nullableEntry = part.functions[before.length];
+        const copy: ZodValidationSchemaDefinition = {
+          functions: [
+            ...before,
+            nullableEntry,
+            ...after.filter(([fn]) => fn !== 'refine'),
+          ],
+          consts: part.consts,
+        };
+        if (explicitlyClosedDefinitions.has(part)) {
+          explicitlyClosedDefinitions.add(copy);
+        }
+        return copy;
+      })
+    : rawRest;
+
+  const unionClosed = explicitlyClosedDefinitions.has(union);
+  const [[separator, members], ...modifiers] = union.functions;
+  const { before: modBeforeNull, after: modAfterNull } =
+    splitFunctionsAtNullable(modifiers);
+  const alternatives = (members as ZodValidationSchemaDefinition[]).map(
+    (member) => {
+      const altNullable =
+        !allNullable && [...rest, member].every(isNullablePart);
+      // The last declaration of a property wins the merge. That is the
+      // member's, unless only the other order keeps every constraint.
+      const memberLast = flattenAllOf([...rest, member]);
+      const memberFirst = flattenAllOf([member, ...rest]);
+      const baseParts =
+        lossyAllOfMerge(memberLast) && !lossyAllOfMerge(memberFirst)
+          ? memberFirst
+          : memberLast;
+      const chosenParts = unionClosed
+        ? withExplicitClosure(baseParts)
+        : baseParts;
+      const merged = mergeAllOfObjectParts(chosenParts, altNullable);
+      // Unmerged members such as a `namedRef` or non-object keep their own
+      // annotations when rendered inside `.and(...)`. Only carry annotations
+      // onto the wrapper when the member is merged or flattened away.
+      const memberKeepsOwnAnnotations =
+        merged === null && chosenParts.includes(member);
+      return {
+        parts: chosenParts,
+        merged,
+        annotations: memberKeepsOwnAnnotations
+          ? []
+          : member.functions.filter(([fn]) => ANNOTATION_FUNCTIONS.has(fn)),
+      };
+    },
+  );
+  const discriminator = decodeDiscriminatorSeparator(separator);
+  // Every option of a discriminated union has to stay a plain non-nullable
+  // object without a default wrapper.
+  const keepsDiscriminator = alternatives.every(
+    ({ parts: altParts, merged }) =>
+      merged !== null &&
+      !merged.nullable &&
+      !merged.defaultEntry &&
+      (isZodV4 ||
+        !altParts.some((part) => hasFunction(part, ['refine', 'renameKeys']))),
+  );
+  return {
+    functions: [
+      [
+        discriminator && !keepsDiscriminator ? discriminator.base : separator,
+        alternatives.map(({ parts: altParts, annotations }) => ({
+          functions: [['allOf', altParts], ...annotations],
+          consts: [],
+        })),
+      ],
+      ...modBeforeNull.filter(([fn]) => fn === 'refine'),
+      ...(allNullable
+        ? ([['nullable', undefined]] as [string, unknown][])
+        : []),
+      ...modAfterNull.filter(([fn]) => fn === 'refine'),
+      ...liftedPostNullableRefines,
+      ...(mergedDefault
+        ? ([[mergedDefault.fn, mergedDefault.expr]] as [string, unknown][])
+        : []),
+      ...modifiers.filter(([fn]) => ANNOTATION_FUNCTIONS.has(fn)),
+    ],
+    consts: mergedDefault ? mergedDefault.consts : [],
+  };
+};
+
+// The object merges that strict mode renders for an `allOf`.
+const strictAllOfMerges = (
+  allOfArgs: ZodValidationSchemaDefinition[],
+  isZodV4: boolean,
+): ZodValidationSchemaDefinition[][] => {
+  const flat = flattenAllOf(allOfArgs);
+  if (mergeAllOfObjectParts(flat) !== null) return [flat];
+  const distributed = distributeOverUnion(allOfArgs, isZodV4);
+  if (distributed) {
+    return (
+      distributed.functions[0][1] as ZodValidationSchemaDefinition[]
+    ).flatMap(({ functions }) =>
+      strictAllOfMerges(
+        functions[0][1] as ZodValidationSchemaDefinition[],
+        isZodV4,
+      ),
+    );
+  }
+  const objectParts = flat.filter(isPlainObjectPart);
+  return objectParts.length >= 2 ? [objectParts] : [flat];
 };
 
 const CONST_DECLARATION = /^export const (\w+) = ([\s\S]*);$/;
@@ -3542,6 +4172,13 @@ const widensPresence = (
     !hasFunction(earlier, ['nullable', 'nullish'])) ||
   (hasFunction(later, ['optional', 'nullish']) &&
     !hasFunction(earlier, ['optional', 'nullish']));
+
+const withoutPresence = (
+  definition: ZodValidationSchemaDefinition,
+): ZodValidationSchemaDefinition => ({
+  ...definition,
+  functions: constraints(definition),
+});
 
 const constraints = (
   definition: ZodValidationSchemaDefinition,
@@ -3738,6 +4375,15 @@ const isNarrowing = (
   later: ZodValidationSchemaDefinition,
 ): boolean => {
   if (widensPresence(earlier, later)) return false;
+  // The same schema made required, or a key that is forbidden altogether.
+  if (
+    later.functions[0]?.[0] === 'never' ||
+    (comparable(withoutPresence(earlier)) ===
+      comparable(withoutPresence(later)) &&
+      coversInt32Bounds(withoutPresence(later), withoutPresence(earlier)))
+  ) {
+    return true;
+  }
   const before = constraints(earlier).filter((entry) => !isInt32Bound(entry));
   const after = literalValuesOf(constraints(later));
   if (!after) return false;
@@ -3819,7 +4465,8 @@ const lossyAllOfMerge = (
   allOfArgs: ZodValidationSchemaDefinition[],
   closed = false,
 ): string | undefined => {
-  if (mergeAllOfObjectParts(allOfArgs) === null) return undefined;
+  const parts = flattenAllOf(allOfArgs);
+  if (mergeAllOfObjectParts(parts) === null) return undefined;
   const seen = new Map<
     string,
     { rendered: string; definition: ZodValidationSchemaDefinition }
@@ -3831,7 +4478,7 @@ const lossyAllOfMerge = (
     args: Record<string, ZodValidationSchemaDefinition>;
     catchall?: ZodValidationSchemaDefinition;
   }[] = [];
-  for (const { functions } of allOfArgs) {
+  for (const { functions } of parts) {
     const [, objectArgs] = functions[0];
     const args = isObject(objectArgs)
       ? (objectArgs as Record<string, ZodValidationSchemaDefinition>)
@@ -3888,7 +4535,7 @@ const lossyAllOfMerge = (
   // rendered parts cannot tell an explicit `additionalProperties: false` from
   // a member that says nothing.
   const extraKeyRules = new Set(
-    allOfArgs.flatMap(({ functions }): string[] => {
+    parts.flatMap(({ functions }): string[] => {
       const [fn, objectArgs] = functions[0];
       if (!isObject(objectArgs) || Object.keys(objectArgs).length === 0) {
         return [];
@@ -4300,16 +4947,31 @@ ${Object.entries(objectArgs)
     // when a part isn't a plain object. Mirrors `mergeAllOfObjectsClassic`.
     const mergeAllOfObjectsMini = (
       allOfArgs: ZodValidationSchemaDefinition[],
+      nullableOverride?: boolean,
     ): MiniRendered | null => {
-      const merged = mergeAllOfObjectParts(allOfArgs);
+      const allNullable =
+        nullableOverride ??
+        (allOfArgs.length > 0 && allOfArgs.every(isNullablePart));
+      const defaultEntry = mergeAllOfDefaults(allOfArgs);
+      const parts = flattenAllOf(allOfArgs);
+      const merged = mergeAllOfObjectParts(parts, allNullable, defaultEntry);
       if (!merged) return null;
 
-      for (const partSchema of allOfArgs) {
+      for (const partSchema of parts) {
         if (partSchema.consts.length > 0) {
           appendConstsChunk(partSchema.consts.join('\n'));
         }
       }
-      const { properties: mergedProperties, additional } = merged;
+      if (defaultEntry) {
+        for (const chunk of defaultEntry.consts) {
+          appendConstsChunk(chunk);
+        }
+      }
+      const {
+        properties: mergedProperties,
+        additional,
+        nullable: mergedNullable,
+      } = merged;
       let rendered: MiniRendered;
       if (additional === 'any') {
         rendered = renderObject(mergedProperties, 'looseObject');
@@ -4331,16 +4993,45 @@ ${Object.entries(objectArgs)
       }
       rendered = renameMiniKeys(
         rendered,
-        mergePropertyRenames(allOfArgs, Object.keys(mergedProperties)),
+        mergePropertyRenames(parts, Object.keys(mergedProperties)),
       );
-      for (const part of allOfArgs) {
+      const splitParts = parts.map((part) =>
+        splitFunctionsAtNullable(part.functions),
+      );
+      for (const { before } of splitParts) {
         rendered = {
           ...rendered,
           expr: appendZodRefinements(
             rendered.expr,
-            part.functions,
+            before,
             variant,
             isZodV4 ? 4 : 3,
+          ),
+        };
+      }
+      if (mergedNullable) {
+        rendered = {
+          ...rendered,
+          expr: zodMiniCall('nullable', rendered.expr),
+        };
+      }
+      for (const { after } of splitParts) {
+        rendered = {
+          ...rendered,
+          expr: appendZodRefinements(
+            rendered.expr,
+            after,
+            variant,
+            isZodV4 ? 4 : 3,
+          ),
+        };
+      }
+      if (defaultEntry) {
+        rendered = {
+          ...rendered,
+          expr: zodMiniCall(
+            defaultEntry.fn === 'default' ? '_default' : defaultEntry.fn,
+            `${rendered.expr}, ${defaultEntry.expr}`,
           ),
         };
       }
@@ -4357,12 +5048,24 @@ ${Object.entries(objectArgs)
           member.functions[0][1] as ZodValidationSchemaDefinition[],
         );
         if (merged !== null) {
-          return appendZodRefinements(
+          let result = appendZodRefinements(
             merged.expr,
             member.functions,
             variant,
             isZodV4 ? 4 : 3,
           );
+          for (const [fn, fnArgs] of member.functions) {
+            if (fn === 'describe') {
+              const combinedArgs = buildCombinedArgs(fn, fnArgs, fieldPath);
+              result = `${result}.check(${zodMiniCall(fn, combinedArgs)})`;
+            } else if (fn === 'meta') {
+              const metaArgs = buildMetaArgs(fnArgs as ZodMetaArgs);
+              if (metaArgs) {
+                result = `${result}.check(${zodMiniCall(fn, metaArgs)})`;
+              }
+            }
+          }
+          return result;
         }
       }
       appendConstsChunk(member.consts.join('\n'));
@@ -4416,6 +5119,52 @@ ${Object.entries(objectArgs)
         if (merged !== null) {
           current = merged;
           continue;
+        }
+
+        const distributed = strict
+          ? distributeOverUnion(allOfArgs, isZodV4)
+          : null;
+        if (distributed) {
+          for (const chunk of distributed.consts) {
+            appendConstsChunk(chunk);
+          }
+          current = renderMiniDefinition(distributed, fieldPath);
+          continue;
+        }
+
+        if (strict) {
+          const allNullable =
+            allOfArgs.length > 0 && allOfArgs.every(isNullablePart);
+          const flat = flattenAllOf(allOfArgs);
+          const objectParts = flat.filter(isPlainObjectPart);
+          if (objectParts.length >= 2) {
+            const mergedObjects = mergeAllOfObjectsMini(
+              objectParts,
+              allNullable || objectParts.every(isNullablePart),
+            );
+            if (mergedObjects !== null) {
+              let emittedMerged = false;
+              const renderedParts: string[] = [];
+              for (const part of flat) {
+                if (isPlainObjectPart(part)) {
+                  if (!emittedMerged) {
+                    renderedParts.push(mergedObjects.expr);
+                    emittedMerged = true;
+                  }
+                  continue;
+                }
+                appendConstsChunk(part.consts.join('\n'));
+                renderedParts.push(renderMiniDefinition(part, fieldPath).expr);
+              }
+              current = {
+                expr: renderedParts.reduce((acc, value) =>
+                  acc ? zodMiniCall('intersection', `${acc}, ${value}`) : value,
+                ),
+                kind: 'intersection',
+              };
+              continue;
+            }
+          }
         }
 
         const rendered = allOfArgs.map((partSchema) => {
@@ -4716,24 +5465,31 @@ ${Object.entries(objectArgs)
   function mergeAllOfObjectsClassic(
     allOfArgs: ZodValidationSchemaDefinition[],
     fieldPath: readonly string[],
+    nullableOverride?: boolean,
   ): string | null {
     // Zod v3 renders a strict object as `object(...).strict()`, so the object
     // constructor is still the first function of each part.
-    const merged = mergeAllOfObjectParts(allOfArgs);
+    const allNullable =
+      nullableOverride ??
+      (allOfArgs.length > 0 && allOfArgs.every(isNullablePart));
+    const defaultEntry = mergeAllOfDefaults(allOfArgs);
+    const parts = flattenAllOf(allOfArgs);
+    const merged = mergeAllOfObjectParts(parts, allNullable, defaultEntry);
     if (!merged) return null;
 
-    let allConsts = '';
-    for (const partSchema of allOfArgs) {
-      if (partSchema.consts.length > 0) {
-        allConsts += partSchema.consts.join('\n');
-      }
+    // One chunk per part, as a part can be merged into several union members.
+    for (const partSchema of parts) {
+      appendConstsChunk(partSchema.consts.join('\n'));
+    }
+    if (defaultEntry) {
+      appendConstsChunk(defaultEntry.consts.join('\n'));
     }
 
-    if (allConsts.length > 0) {
-      appendConstsChunk(allConsts);
-    }
-
-    const { properties: mergedProperties, additional } = merged;
+    const {
+      properties: mergedProperties,
+      additional,
+      nullable: mergedNullable,
+    } = merged;
     const objectType =
       additional === 'any' && isZodV4
         ? 'looseObject'
@@ -4760,20 +5516,34 @@ ${Object.entries(mergedProperties)
     } else if (strict && !isZodV4) {
       objectString += '.strict()';
     }
-    const renames = mergePropertyRenames(
-      allOfArgs,
-      Object.keys(mergedProperties),
-    );
+    const renames = mergePropertyRenames(parts, Object.keys(mergedProperties));
     if (renames.length > 0) {
       objectString += `.transform(${renderRenameTransform(renames)})`;
     }
-    for (const part of allOfArgs) {
+    const splitParts = parts.map((part) =>
+      splitFunctionsAtNullable(part.functions),
+    );
+    for (const { before } of splitParts) {
       objectString = appendZodRefinements(
         objectString,
-        part.functions,
+        before,
         variant,
         isZodV4 ? 4 : 3,
       );
+    }
+    if (mergedNullable) {
+      objectString += '.nullable()';
+    }
+    for (const { after } of splitParts) {
+      objectString = appendZodRefinements(
+        objectString,
+        after,
+        variant,
+        isZodV4 ? 4 : 3,
+      );
+    }
+    if (defaultEntry) {
+      objectString += `.${defaultEntry.fn}(${defaultEntry.expr})`;
     }
     return objectString;
   }
@@ -4793,12 +5563,18 @@ ${Object.entries(mergedProperties)
         fieldPath,
       );
       if (merged !== null) {
-        return appendZodRefinements(
+        let result = appendZodRefinements(
           merged,
           member.functions,
           variant,
           isZodV4 ? 4 : 3,
         );
+        for (const entry of member.functions) {
+          if (ANNOTATION_FUNCTIONS.has(entry[0])) {
+            result += parseProperty(entry, fieldPath);
+          }
+        }
+        return result;
       }
     }
     appendConstsChunk(member.consts.join('\n'));
@@ -4862,6 +5638,43 @@ ${Object.entries(mergedProperties)
         const merged = mergeAllOfObjectsClassic(allOfArgs, fieldPath);
         if (merged !== null) {
           return merged;
+        }
+        const distributed = distributeOverUnion(allOfArgs, isZodV4);
+        if (distributed) {
+          for (const chunk of distributed.consts) {
+            appendConstsChunk(chunk);
+          }
+          return parsePropertyChain(distributed.functions, fieldPath);
+        }
+        const allNullable =
+          allOfArgs.length > 0 && allOfArgs.every(isNullablePart);
+        const flat = flattenAllOf(allOfArgs);
+        const objectParts = flat.filter(isPlainObjectPart);
+        if (objectParts.length >= 2) {
+          const mergedObjects = mergeAllOfObjectsClassic(
+            objectParts,
+            fieldPath,
+            allNullable || objectParts.every(isNullablePart),
+          );
+          if (mergedObjects !== null) {
+            let emittedMerged = false;
+            const renderedParts: string[] = [];
+            for (const part of flat) {
+              if (isPlainObjectPart(part)) {
+                if (!emittedMerged) {
+                  renderedParts.push(mergedObjects);
+                  emittedMerged = true;
+                }
+                continue;
+              }
+              appendConstsChunk(part.consts.join('\n'));
+              const value = parsePropertyChain(part.functions, fieldPath);
+              renderedParts.push(
+                `${value.startsWith('.') ? 'zod' : ''}${value}`,
+              );
+            }
+            return renderedParts.reduce((acc, value) => `${acc}.and(${value})`);
+          }
         }
       }
 
