@@ -1,16 +1,17 @@
-// Type-checks the committed `angular` and `angular-query` fixtures against the
-// latest release of one Angular version range:
+// Type-checks every committed fixture that imports Angular against the latest
+// release of one Angular version range:
 //
 //   node ./scripts/typecheck-angular.mjs 21
 import { execFileSync } from 'node:child_process';
 import {
   cpSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 
 const angular = process.argv[2];
 if (!angular) {
@@ -28,6 +29,28 @@ const { catalogs, packageManager } =
     JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))
   );
 
+/**
+ * The `generated/<client>/<fixture>` directories with a file that matches.
+ *
+ * @param {RegExp} pattern
+ */
+const findFixtures = (pattern) => [
+  ...new Set(
+    readdirSync(join(testsRoot, 'generated'), { recursive: true })
+      .map(String)
+      .filter(
+        (file) =>
+          file.endsWith('.ts') &&
+          pattern.test(
+            readFileSync(join(testsRoot, 'generated', file), 'utf8'),
+          ),
+      )
+      .map((file) => ['generated', ...file.split(sep).slice(0, 2)].join('/')),
+  ),
+];
+
+const fixtures = findFixtures(/['"]@(angular|tanstack\/angular-query)/);
+
 // Inside `tests`, so that `zod`, `msw` and the other packages that do not
 // depend on Angular resolve from `tests/node_modules`.
 const project = mkdtempSync(join(testsRoot, '.tmp-angular-'));
@@ -36,12 +59,33 @@ const project = mkdtempSync(join(testsRoot, '.tmp-angular-'));
 const run = (command, args) =>
   execFileSync(command, args, { cwd: project, stdio: 'inherit' });
 
+/** @param {string[]} include @param {Record<string, unknown>} [options] */
+const typecheck = (include, options) => {
+  console.log(
+    `Type-checking ${include.length} fixtures ${JSON.stringify(options ?? {})}`,
+  );
+  writeFileSync(
+    join(project, 'tsconfig.json'),
+    JSON.stringify({
+      extends: '../tsconfig.json',
+      compilerOptions: {
+        // The date fixtures use `Temporal`.
+        lib: ['es2022', 'dom', 'esnext.temporal'],
+        ...options,
+      },
+      include,
+    }),
+  );
+  run('node', ['node_modules/typescript/bin/tsc', '--noEmit']);
+};
+
+// Ctrl+C also stops the running command, which throws and ends in `finally`.
+process.on('SIGINT', () => {
+  process.exitCode = 1;
+});
+
 try {
-  for (const path of [
-    'generated/angular',
-    'generated/angular-query',
-    'mutators',
-  ]) {
+  for (const path of ['mutators', ...fixtures]) {
     cpSync(join(testsRoot, path), join(project, path), { recursive: true });
   }
 
@@ -60,16 +104,6 @@ try {
       },
     }),
   );
-  writeFileSync(
-    join(project, 'tsconfig.json'),
-    JSON.stringify({
-      extends: '../tsconfig.json',
-      // The date fixtures use `Temporal`.
-      compilerOptions: { lib: ['es2022', 'dom', 'esnext.temporal'] },
-      include: ['generated'],
-    }),
-  );
-
   // The root bunfig.toml sets `minimumReleaseAge`. Bun only reads it from the
   // working directory unless told otherwise.
   run('bun', [
@@ -91,7 +125,12 @@ try {
     console.log(`${name} ${version}`);
   }
 
-  run('node', ['node_modules/typescript/bin/tsc', '--noEmit']);
+  typecheck(fixtures);
+  // The gate of #3909, which typecheck-generated.mjs runs on the workspace
+  // version. `HttpClient` services do not compile under this flag.
+  typecheck(findFixtures(/\bhttpResource\b/), {
+    exactOptionalPropertyTypes: true,
+  });
   console.log(`The Angular fixtures compile on Angular ${angular}`);
 } catch (error) {
   process.exitCode = 1;
