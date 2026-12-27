@@ -38,6 +38,7 @@ import {
   getStandardSchemaHelper,
   getTagKey,
   filterUsedMutators,
+  hasPackageVersionAtLeast,
   isObject,
   isSyntheticDefaultImportsAllow,
   isTextContentType,
@@ -971,6 +972,12 @@ const getParseExpression = (
   return resolved ? validate(resolved.schemaRef, 'parse-fn') : undefined;
 };
 
+// Older versions reject `debugName` in `HttpResourceOptions` as an unknown
+// property, so an unknown version counts as unsupported.
+const supportsDebugName = (output: NormalizedOutputOptions): boolean =>
+  hasPackageVersionAtLeast(output.packageJson, '@angular/core', '21.1.0') ??
+  false;
+
 /**
  * Builds the literal option entries that Orval injects into generated
  * `httpResource()` calls.
@@ -987,7 +994,10 @@ const buildHttpResourceOptionsLiteral = (
   output: NormalizedOutputOptions,
   responseTypeOverride?: string,
   deserializer?: DateHelperNames['deserializer'],
-): { entries: string[]; hasDefaultValue: boolean } => {
+): {
+  entries: string[];
+  hasDefaultValue: boolean;
+} => {
   const override = getHttpResourceOverride(verbOption, output);
   const parseExpression = getParseExpression(
     verbOption.response,
@@ -1006,9 +1016,6 @@ const buildHttpResourceOptionsLiteral = (
   const optionEntries = [
     parseExpression ? `parse: ${parseExpression}` : undefined,
     defaultValueLiteral ? `defaultValue: ${defaultValueLiteral}` : undefined,
-    override?.debugName === undefined
-      ? undefined
-      : `debugName: ${JSON.stringify(override.debugName)}`,
     override?.injector ? `injector: ${override.injector}` : undefined,
     override?.equal ? `equal: ${override.equal}` : undefined,
   ].filter((value): value is string => value !== undefined);
@@ -1058,19 +1065,6 @@ const buildHttpResourceOptionsArgument = (
   return options.requiresDefaultValue
     ? `options: ${baseType} & { defaultValue: NoInfer<${valueType}> }`
     : `options?: ${baseType}`;
-};
-
-const buildHttpResourceOptionsExpression = (
-  configuredEntries: readonly string[],
-): string => {
-  if (configuredEntries.length === 0) {
-    return 'options';
-  }
-
-  return `{
-    ...(options ?? {}),
-    ${configuredEntries.join(',\n    ')}
-  }`;
 };
 
 const buildHttpResourceFunctionSignatures = (
@@ -1144,6 +1138,36 @@ const buildHttpResourceFunction = (
   dateHelpers: DateHelperNames = {},
 ): { implementation: string; resourceAlias: string } => {
   const { typeName, response, props, params, mutator } = verbOption;
+
+  const configuredName = getHttpResourceOverride(verbOption, output)?.debugName;
+  const defaultName =
+    configuredName === undefined && supportsDebugName(output)
+      ? verbOption.operationName
+      : undefined;
+
+  const buildOptionsExpression = (entries: string[] = []) => {
+    if (
+      !entries.length &&
+      configuredName === undefined &&
+      defaultName === undefined
+    ) {
+      return 'options';
+    }
+
+    const properties = [
+      ...(defaultName === undefined
+        ? []
+        : [`debugName: ${JSON.stringify(defaultName)}`]),
+      '...copyOrvalResourceOptions(options)',
+      ...entries,
+      ...(configuredName === undefined
+        ? []
+        : [`debugName: ${JSON.stringify(configuredName)}`]),
+    ];
+    return `{
+    ${properties.join(',\n    ')}
+  }`;
+  };
 
   const dataType = response.definition.success || 'unknown';
   const isZodOutput = isZodSchemaOutput(output);
@@ -1332,7 +1356,12 @@ const buildHttpResourceFunction = (
 
     const getBranchOptions = (type?: ResReqTypesValue) => {
       if (!type) {
-        return `options as ${buildBranchOptionsType(unionReturnType, 'unknown', omitParse)}`;
+        const optionsType = buildBranchOptionsType(
+          unionReturnType,
+          'unknown',
+          omitParse,
+        );
+        return `${buildOptionsExpression()} as unknown as ${optionsType}`;
       }
 
       const factory = getSuccessTypeFactory(response, type);
@@ -1342,7 +1371,7 @@ const buildHttpResourceFunction = (
         output,
         type.value,
       );
-      const branchOptionsExpression = buildHttpResourceOptionsExpression(
+      const branchOptionsExpression = buildOptionsExpression(
         branchOptions.entries,
       );
 
@@ -1479,9 +1508,7 @@ export function ${resourceName}(
       omitParse,
     ),
   );
-  const optionsExpression = buildHttpResourceOptionsExpression(
-    resourceOptions.entries,
-  );
+  const optionsExpression = buildOptionsExpression(resourceOptions.entries);
   const resourceCallOptions = optionsExpression ? `, ${optionsExpression}` : '';
 
   // HttpClient-style mutators expect (config, httpClient) — incompatible with
@@ -1535,7 +1562,36 @@ export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resour
   };
 };
 
-const buildHttpResourceOptionsUtilities = (omitParse: boolean): string => `
+const copyResourceOptionsHelper = `
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of ['injector', 'defaultValue', 'debugName', 'parse', 'equal']) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
+`;
+
+const buildHttpResourceOptionsUtilities = (
+  omitParse: boolean,
+  resources: string,
+): string => `
 export interface ${HTTP_RESOURCE_REQUEST_EXTENSION_TYPE_NAME} {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
   headers?: HttpResourceRequest['headers'] | (() => HttpResourceRequest['headers']);
@@ -1550,7 +1606,7 @@ export type ${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<TValue, TRaw = unknown, TOmitPars
     ? Omit<HttpResourceOptions<TValue, TRaw>, 'parse'>
     : HttpResourceOptions<TValue, TRaw>) &
   ${HTTP_RESOURCE_REQUEST_EXTENSION_TYPE_NAME};
-
+${resources.includes('copyOrvalResourceOptions(') ? copyResourceOptionsHelper : ''}
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -1844,7 +1900,7 @@ ${mutationImplementation}
 `
     : '';
 
-  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output))}${filterParamsHelper}${acceptHelpers ? `${acceptHelpers}\n\n` : ''}${resources}${classImplementation}${resourceTypes ? `\n${resourceTypes}\n` : ''}`;
+  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources)}${filterParamsHelper}${acceptHelpers ? `${acceptHelpers}\n\n` : ''}${resources}${classImplementation}${resourceTypes ? `\n${resourceTypes}\n` : ''}`;
 };
 
 /**
@@ -2017,7 +2073,7 @@ const buildHttpResourceFile = (
   // The `Accept` helpers are not declared here: the service sibling already
   // exports them, and the resource file imports them (see
   // `buildAcceptHelperImports`).
-  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output))}${filterParamsHelper}${resources}${dateHelperImplementations}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`;
+  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources)}${filterParamsHelper}${resources}${dateHelperImplementations}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`;
 };
 
 /**

@@ -142,6 +142,36 @@ export type OrvalHttpResourceOptions<
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
 
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
+
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -308,7 +338,8 @@ export function listPetsResource(
       return applyOrvalRequestExtension(request, options);
     },
     {
-      ...(options ?? {}),
+      debugName: 'listPets',
+      ...copyOrvalResourceOptions(options),
       parse: (
         (schema) => (raw: unknown) =>
           orvalParseStandardSchema(schema, raw)
@@ -337,7 +368,8 @@ export function getPetStatusResource(
         ? undefined
         : applyOrvalRequestExtension(`/pets/${petId()}/status`, options),
     {
-      ...(options ?? {}),
+      debugName: 'getPetStatus',
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) => orvalParseStandardSchema(PetStatus, raw),
     },
   );
@@ -357,7 +389,8 @@ export function getHealthResource(
   return httpResource<GetHealth200Output>(
     () => applyOrvalRequestExtension(`/health`, options),
     {
-      ...(options ?? {}),
+      debugName: 'getHealth',
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) => orvalParseStandardSchema(GetHealth200, raw),
     },
   );
@@ -377,7 +410,8 @@ export function getLastErrorResource(
   return httpResource<ErrorOutput>(
     () => applyOrvalRequestExtension(`/errors`, options),
     {
-      ...(options ?? {}),
+      debugName: 'getLastError',
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) => orvalParseStandardSchema(Error, raw),
     },
   );
@@ -397,7 +431,8 @@ export function getTreeResource(
   return httpResource<TreeOutput>(
     () => applyOrvalRequestExtension(`/trees`, options),
     {
-      ...(options ?? {}),
+      debugName: 'getTree',
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) => orvalParseStandardSchema(Tree, raw),
     },
   );

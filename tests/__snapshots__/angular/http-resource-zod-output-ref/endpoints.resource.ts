@@ -48,6 +48,30 @@ export type OrvalHttpResourceOptions<TValue, TRaw = unknown, TOmitParse extends 
     : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
 
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of ['injector', 'defaultValue', 'debugName', 'parse', 'equal']) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
+
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -194,7 +218,8 @@ export function listPetsResource(params: Signal<ListPetsParams | undefined>,
     });
     return applyOrvalRequestExtension(request, options);
   }, {
-    ...(options ?? {}),
+    debugName: "listPets",
+    ...copyOrvalResourceOptions(options),
     parse: Pets.parse
   });
 }
@@ -206,7 +231,8 @@ export function showPetByIdResource(petId: Signal<string | undefined>,
 export function showPetByIdResource(petId: Signal<string | undefined>,
   options?: OrvalHttpResourceOptions<PetOutput, unknown, true>): HttpResourceRef<PetOutput | undefined> {
   return httpResource<PetOutput>(() => (petId() === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId()}`, options)), {
-    ...(options ?? {}),
+    debugName: "showPetById",
+    ...copyOrvalResourceOptions(options),
     parse: Pet.parse
   });
 }
@@ -214,7 +240,10 @@ export function showPetByIdResource(petId: Signal<string | undefined>,
 export function healthCheckResource(options: OrvalHttpResourceOptions<string, string, true> & { defaultValue: NoInfer<string> }): HttpResourceRef<string>;
 export function healthCheckResource(options?: OrvalHttpResourceOptions<string, string, true>): HttpResourceRef<string | undefined>;
 export function healthCheckResource(options?: OrvalHttpResourceOptions<string, string, true>): HttpResourceRef<string | undefined> {
-  return httpResource.text<string>(() => applyOrvalRequestExtension(`/health`, options), options);
+  return httpResource.text<string>(() => applyOrvalRequestExtension(`/health`, options), {
+    debugName: "healthCheck",
+    ...copyOrvalResourceOptions(options)
+  });
 }
 
 export function showPetWithOwnerResource(petId: Signal<string | undefined>,
@@ -224,7 +253,8 @@ export function showPetWithOwnerResource(petId: Signal<string | undefined>,
 export function showPetWithOwnerResource(petId: Signal<string | undefined>,
   options?: OrvalHttpResourceOptions<PetWithTagOutput, unknown, true>): HttpResourceRef<PetWithTagOutput | undefined> {
   return httpResource<PetWithTagOutput>(() => (petId() === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId()}/owner`, options)), {
-    ...(options ?? {}),
+    debugName: "showPetWithOwner",
+    ...copyOrvalResourceOptions(options),
     parse: PetWithTag.parse
   });
 }

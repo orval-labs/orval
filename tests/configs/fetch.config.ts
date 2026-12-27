@@ -292,6 +292,39 @@ export default defineConfig({
       target: '../specifications/typed-header-parameters.yaml',
     },
   },
+  bigIntJson: {
+    output: {
+      target: '../generated/fetch/bigint-json/endpoints.ts',
+      schemas: '../generated/fetch/bigint-json/model',
+      client: 'fetch',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+      },
+    },
+    input: {
+      target: '../specifications/bigint-json.yaml',
+    },
+  },
+  bigIntJsonShared: {
+    output: {
+      target: '../generated/fetch/bigint-json-shared/endpoints.ts',
+      schemas: '../generated/fetch/bigint-json-shared/model',
+      client: 'fetch',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+        fetch: {
+          runtimeImplementationStyle: 'shared',
+        },
+      },
+    },
+    input: {
+      target: '../specifications/bigint-json.yaml',
+    },
+  },
   typedHeaderParametersShared: {
     output: {
       target: '../generated/fetch/typed-header-parameters-shared/endpoints.ts',

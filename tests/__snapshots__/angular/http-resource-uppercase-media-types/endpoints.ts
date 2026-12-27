@@ -37,6 +37,36 @@ export type OrvalHttpResourceOptions<
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
 
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
+
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -147,26 +177,26 @@ export function getItemResource(
   };
 
   if (accept.toLowerCase().includes('json')) {
-    return httpResource<Item>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-    );
+    return httpResource<Item>(buildRequest, {
+      debugName: 'getItem',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<Item, unknown>);
   }
 
   if (
     accept.toLowerCase().startsWith('text/') ||
     accept.toLowerCase().includes('xml')
   ) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'getItem',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
-  return httpResource<Item>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<Item, unknown>,
-  );
+  return httpResource<Item>(buildRequest, {
+    debugName: 'getItem',
+    ...copyOrvalResourceOptions(options),
+  } as unknown as OrvalHttpResourceOptions<Item, unknown>);
 }
 
 export type GetItemResourceResult = NonNullable<Item | string>;

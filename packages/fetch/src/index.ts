@@ -24,6 +24,7 @@ import {
   getOperationTagKey,
   getFormObjectQueryImplementation,
   getJsonParameters,
+  getJsonReplacerArgument,
   getQueryParamsEncoding,
   getExplodeParameters,
   getOperationParameters,
@@ -439,6 +440,9 @@ const generateRequestFunctionParts = (
       `
       : '';
 
+  const { useBigInt } = context.output.override;
+  const jsonReplacer = getJsonReplacerArgument(useBigInt);
+
   const jsonParameterNames = getJsonParameters(parameterObjects).map(
     (parameter) => parameter.name,
   );
@@ -447,7 +451,7 @@ const generateRequestFunctionParts = (
       ? `const jsonParameters = ${JSON.stringify(jsonParameterNames)};
 
     if (typeof value === 'object' && jsonParameters.includes(key)) {
-      normalizedParams.append(key, JSON.stringify(value));
+      normalizedParams.append(key, JSON.stringify(value${jsonReplacer}));
       return;
     }
       `
@@ -463,7 +467,9 @@ const generateRequestFunctionParts = (
         operationName,
       );
   const formObjectImplementation =
-    formObjectParameters.length > 0 ? getFormObjectQueryImplementation() : '';
+    formObjectParameters.length > 0
+      ? getFormObjectQueryImplementation(useBigInt)
+      : '';
 
   const paramsEncoding = paramsSerializer
     ? undefined
@@ -1003,9 +1009,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const fetchBodyOption =
     requestBodyParams && !isOptionalFormBody
       ? bodyEncoding === 'json'
-        ? `body: JSON.stringify(${requestBodyParams})`
+        ? `body: JSON.stringify(${requestBodyParams}${jsonReplacer})`
         : bodyEncoding === 'stringOrJson'
-          ? `body: typeof ${requestBodyParams} === 'string' ? ${requestBodyParams} : JSON.stringify(${requestBodyParams})`
+          ? `body: typeof ${requestBodyParams} === 'string' ? ${requestBodyParams} : JSON.stringify(${requestBodyParams}${jsonReplacer})`
           : `body: ${requestBodyParams}`
       : '';
   const schemaValueRef =
@@ -1939,6 +1945,7 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
         `const ${ndJsonHelperName}`,
       ).replace(/^ {2}/gm, '')}\n`
     : '';
+  const jsonReplacer = getJsonReplacerArgument(output.override.useBigInt);
   const jsonRequestOptionsName =
     jsonRequestCount > 1 && helperName
       ? getUniqueName('jsonRequestOptions', reservedNames)
@@ -1948,7 +1955,7 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
       ? `const ${jsonRequestOptionsName} = <Method extends string>(method: Method, body: unknown, headers: globalThis.Parameters<typeof ${helperName}>[number]) => ({
   method,
   headers: ${helperName}(${JSON_REQUEST_HEADERS}, headers),
-  body: JSON.stringify(body),
+  body: JSON.stringify(body${jsonReplacer}),
 });\n\n`
       : '';
 
@@ -1965,7 +1972,7 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
                 ? `\n${indent}...${jsonRequestOptionsName}('${method}', ${body}, options?.headers)`
                 : `\n${indent}method: '${method}',
 ${indent}headers: ${helperName}(${JSON_REQUEST_HEADERS}, options?.headers),
-${indent}body: JSON.stringify(${body})`,
+${indent}body: JSON.stringify(${body}${jsonReplacer})`,
           )
           .replaceAll(FETCH_HEADERS_REFERENCE, `${helperName}(`);
       }

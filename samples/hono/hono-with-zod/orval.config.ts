@@ -12,9 +12,6 @@ export default defineConfig({
           handlers: 'src/handlers',
         },
         zod: {
-          strict: {
-            response: true,
-          },
           preprocess: {
             response: {
               name: 'stripNill',

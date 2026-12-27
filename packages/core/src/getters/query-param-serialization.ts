@@ -307,6 +307,17 @@ export const getFormObjectParameters = (
 };
 
 /**
+ * The replacer argument of a generated `JSON.stringify` call, `''` without
+ * `useBigInt`. `JSON.stringify` throws on a `bigint`, so it is sent as a JSON
+ * number, which rounds values beyond `Number.MAX_SAFE_INTEGER`. A schema named
+ * `Number` can shadow the global in a generated file, hence `globalThis`.
+ */
+export const getJsonReplacerArgument = (useBigInt: boolean | undefined) =>
+  useBigInt
+    ? `, (_key, v: unknown) => typeof v === 'bigint' ? globalThis.Number(v) : v`
+    : '';
+
+/**
  * The generated `forEach` branch that serializes the {@link getFormObjectParameters}
  * params, read from a `formObjectParameters` map of key to strategy. Shared by the
  * fetch and solid-start URL builders, and mirrored by the fetch shared runtime's
@@ -315,15 +326,15 @@ export const getFormObjectParameters = (
  * Undefined properties are skipped, and an object with none left adds no key.
  * Array properties repeat the property key (`flatten`) or append their items
  * (`comma`), `Date` values use `toISOString()`, `null` is `'null'`, and nested
- * objects are JSON-encoded.
+ * objects are JSON-encoded, see {@link getJsonReplacerArgument}.
  */
-export const getFormObjectQueryImplementation = () =>
+export const getFormObjectQueryImplementation = (useBigInt?: boolean) =>
   `if (typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date) && formObjectParameters.has(key)) {
       const commaParts: string[] = [];
       Object.entries(value).forEach(([subKey, subValue]) => {
         const items = (Array.isArray(subValue) ? subValue : [subValue])
           .filter((v) => v !== undefined)
-          .map((v: unknown) => v === null ? 'null' : v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v));
+          .map((v: unknown) => v === null ? 'null' : v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v${getJsonReplacerArgument(useBigInt)}) : String(v));
         if (formObjectParameters.get(key) === 'flatten') {
           items.forEach((item) => normalizedParams.append(subKey, item));
         } else if (items.length > 0) {

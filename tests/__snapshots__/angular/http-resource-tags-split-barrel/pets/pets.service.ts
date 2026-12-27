@@ -42,6 +42,36 @@ export type OrvalHttpResourceOptions<
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
 
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
+
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -119,15 +149,21 @@ export function searchPetsResource(
   searchPetsBody?: Signal<SearchPetsBody | undefined>,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined> {
-  return httpResource<Pets>(() => {
-    if (searchPetsBody?.() === undefined) return undefined;
-    const request = {
-      url: `/search`,
-      method: 'POST',
-      body: searchPetsBody(),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<Pets>(
+    () => {
+      if (searchPetsBody?.() === undefined) return undefined;
+      const request = {
+        url: `/search`,
+        method: 'POST',
+        body: searchPetsBody(),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchPets',
+      ...copyOrvalResourceOptions(options),
+    },
+  );
 }
 
 export function listPetsResource(
@@ -143,7 +179,10 @@ export function listPetsResource(
 ): HttpResourceRef<Pets | undefined> {
   return httpResource<Pets>(
     () => applyOrvalRequestExtension(`/pets`, options),
-    options,
+    {
+      debugName: 'listPets',
+      ...copyOrvalResourceOptions(options),
+    },
   );
 }
 

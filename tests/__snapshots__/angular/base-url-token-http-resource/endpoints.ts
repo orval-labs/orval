@@ -51,6 +51,36 @@ export type OrvalHttpResourceOptions<
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
 
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
+
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -210,14 +240,20 @@ export function listPetsResource(
   const baseUrl = options?.injector
     ? options.injector.get(PETSTORE_API_BASE_URL)
     : inject(PETSTORE_API_BASE_URL);
-  return httpResource<Pets>(() => {
-    if (params() === undefined) return undefined;
-    const request = {
-      url: `${baseUrl}/pets`,
-      params: filterParams(params?.() ?? {}, new Set<string>([])),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<Pets>(
+    () => {
+      if (params() === undefined) return undefined;
+      const request = {
+        url: `${baseUrl}/pets`,
+        params: filterParams(params?.() ?? {}, new Set<string>([])),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'listPets',
+      ...copyOrvalResourceOptions(options),
+    },
+  );
 }
 
 export function showPetByIdResource(
@@ -242,7 +278,10 @@ export function showPetByIdResource(
       petId() === undefined
         ? undefined
         : applyOrvalRequestExtension(`${baseUrl}/pets/${petId()}`, options),
-    options,
+    {
+      debugName: 'showPetById',
+      ...copyOrvalResourceOptions(options),
+    },
   );
 }
 
@@ -262,7 +301,10 @@ export function healthCheckResource(
     : inject(PETSTORE_API_BASE_URL);
   return httpResource.text<string>(
     () => applyOrvalRequestExtension(`${baseUrl}/health`, options),
-    options,
+    {
+      debugName: 'healthCheck',
+      ...copyOrvalResourceOptions(options),
+    },
   );
 }
 
@@ -291,7 +333,10 @@ export function showPetWithOwnerResource(
             `${baseUrl}/pets/${petId()}/owner`,
             options,
           ),
-    options,
+    {
+      debugName: 'showPetWithOwner',
+      ...copyOrvalResourceOptions(options),
+    },
   );
 }
 

@@ -424,14 +424,17 @@ describe('generateRequestFunction — form-style object query parameters', () =>
     >['objectQueryParams'],
     params: Record<string, unknown>,
     useDates = false,
+    useBigInt = false,
   ) => {
     const verbOptions = makeVerbOptions({
       queryParams: { ...STUB_QUERY_PARAMS, objectQueryParams },
       props: [QUERY_PARAMS_PROP],
     });
+    const context = makeContext(parameters, useDates);
+    context.output.override.useBigInt = useBigInt;
     const implementation = generateImplementation(
       verbOptions,
-      makeOptions(makeContext(parameters, useDates)),
+      makeOptions(context),
     );
     const urlHelper = /export const getListPetsUrl = [\s\S]*?\n}\n/.exec(
       implementation,
@@ -484,6 +487,38 @@ describe('generateRequestFunction — form-style object query parameters', () =>
     ).toBe(
       `/pets?${new URLSearchParams({ filter: '{"limit":2}' }).toString()}`,
     );
+  });
+
+  it('sends bigints of `content` params as JSON numbers with useBigInt', () => {
+    const json = (name: string, type: 'object' | 'array') => ({
+      name,
+      in: 'query',
+      content: { 'application/json': { schema: { type } } },
+    });
+
+    expect(
+      buildUrl(
+        [json('filter', 'object'), json('ids', 'array')],
+        undefined,
+        { filter: { owner: { id: 3n } }, ids: [1n, 2n] },
+        false,
+        true,
+      ),
+    ).toBe(
+      `/pets?${new URLSearchParams({ filter: '{"owner":{"id":3}}', ids: '[1,2]' }).toString()}`,
+    );
+  });
+
+  it('sends bigints nested in a form object param as JSON numbers with useBigInt', () => {
+    expect(
+      buildUrl(
+        [pageParameter],
+        [{ key: 'page', strategy: 'flatten' }],
+        { page: { cursor: { id: 1n } } },
+        false,
+        true,
+      ),
+    ).toBe(`/pets?${new URLSearchParams({ cursor: '{"id":1}' }).toString()}`);
   });
 
   it('spreads an object param into its properties (form, explode: true)', () => {
@@ -1776,6 +1811,72 @@ describe('generateRequestFunction — getHeaders helper (#4034)', () => {
     );
 
     expect(implementation).not.toContain('const getHeaders');
+  });
+});
+
+describe('useBigInt JSON request bodies', () => {
+  // `scope` declares names a generated file can import, such as schemas.
+  const sendBody = async (contentType: string, body: unknown, scope = '') => {
+    const context = makeContext();
+    context.output.override.useBigInt = true;
+    const implementation = generateImplementation(
+      makeVerbOptions({
+        verb: Verbs.POST,
+        operationId: 'createPet',
+        operationName: 'createPet',
+        body: {
+          definition: 'CreatePetBody',
+          implementation: 'createPetBody',
+          contentType,
+          isOptional: false,
+        },
+        props: [
+          {
+            name: 'createPetBody',
+            definition: 'createPetBody: CreatePetBody',
+            implementation: 'createPetBody: CreatePetBody',
+            default: false,
+            required: true,
+            type: GetterPropType.BODY,
+          },
+        ],
+      }),
+      makeOptions(context),
+    );
+    const fetch = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.resolve(new Response('[]')),
+    );
+    const createPet = runInNewContext(
+      `(() => { ${scope}\n${toCommonJsScript(implementation)}; return createPet; })()`,
+      { exports: {}, fetch, Headers },
+    ) as (body: unknown) => Promise<unknown>;
+    await createPet(body);
+    return fetch.mock.calls[0]?.[1].body;
+  };
+
+  it.each(['application/json', 'application/xml'])(
+    'sends the bigints of a %s body as JSON numbers',
+    async (contentType) => {
+      expect(
+        await sendBody(contentType, {
+          id: 1n,
+          name: 'Pet',
+          tags: [{ id: 2n }],
+        }),
+      ).toBe('{"id":1,"name":"Pet","tags":[{"id":2}]}');
+    },
+  );
+
+  it('is not affected by a schema named Number', async () => {
+    expect(
+      await sendBody('application/json', { id: 1n }, 'const Number = {};'),
+    ).toBe('{"id":1}');
+  });
+
+  it('rounds a bigint beyond Number.MAX_SAFE_INTEGER', async () => {
+    expect(await sendBody('application/json', { id: 9007199254740993n })).toBe(
+      '{"id":9007199254740992}',
+    );
   });
 });
 

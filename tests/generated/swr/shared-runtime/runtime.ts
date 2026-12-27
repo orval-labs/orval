@@ -193,6 +193,11 @@ export interface QueryMeta {
   json?: string[];
 }
 
+const stringifyJson = (value: unknown) =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    typeof v === 'bigint' ? globalThis.Number(v) : v,
+  );
+
 const stringifyValue = (value: unknown) =>
   value instanceof Date
     ? value.toISOString()
@@ -203,7 +208,7 @@ const stringifyValue = (value: unknown) =>
           typeof value === 'boolean' ||
           typeof value === 'bigint'
         ? String(value)
-        : JSON.stringify(value);
+        : stringifyJson(value);
 
 export const serializeQuery = (
   params: Record<string, unknown> | undefined,
@@ -214,7 +219,7 @@ export const serializeQuery = (
 
   Object.entries(params || {}).forEach(([key, value]) => {
     if (typeof value === 'object' && meta.json?.includes(key)) {
-      normalizedParams.append(key, JSON.stringify(value));
+      normalizedParams.append(key, stringifyJson(value));
       return;
     }
     if (Array.isArray(value)) {
@@ -990,7 +995,7 @@ const encodeRequestBody = (args: ExecuteArgs): RequestInit['body'] => {
   if (args.body === undefined) return undefined;
   if (args.encodeBody) return args.encodeBody(args.body as never);
   if (!args.contentType || args.contentType.toLowerCase().includes('json')) {
-    return JSON.stringify(args.body);
+    return stringifyJson(args.body);
   }
   return args.body as NonNullable<RequestInit['body']>;
 };
