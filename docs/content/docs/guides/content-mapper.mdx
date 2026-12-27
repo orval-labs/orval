@@ -251,6 +251,16 @@ The code a content mapper returns isn't kept as a file. To see it:
 - Print it with `orval --print-content-mapper ./petstore.openapi.yaml`.
 - Write it to a file with [`output.contentMapper.debugOutputPath`](/docs/reference/configuration/output#debugoutputpath).
 
+## Use with coding agents
+
+The output of the content mapper isn't kept as files, so you need to tell coding agents how to check it. Add this to your `AGENTS.md`:
+
+```md title="AGENTS.md"
+- Import the API types and functions straight from `*.openapi.yaml`. There are no generated files.
+- Find names with `orval --print-content-mapper <spec> | grep '^export '`. Don't print the whole output; use `grep -A8 <name>` for details.
+- After a change, run `tsc --noEmit --runExternalCode`.
+```
+
 ## Go to Definition
 
 Go to Definition on a type or property name opens its key under `components.schemas` in the OpenAPI spec. On a client function, or a type generated from an operation such as `ListPetsParams`, it opens the `operationId` of the operation. Without an `operationId`, it opens the key of the HTTP method. On a mock function, it opens the `operationId` of the operation it comes from. On the mock of a schema, such as `getPetMock`, it opens the key under `components.schemas`.

@@ -251,6 +251,16 @@ content mapper 返回的代码不会保存为文件。可以通过以下方式�
 - 使用 `orval --print-content-mapper ./petstore.openapi.yaml` 输出到标准输出。
 - 使用 [`output.contentMapper.debugOutputPath`](/docs/reference/configuration/output#debugoutputpath) 写入文件。
 
+## 与编码代理一起使用
+
+content mapper 的输出不会保存为文件，因此需要告诉编码代理如何查看。请将以下内容添加到 `AGENTS.md`：
+
+```md title="AGENTS.md"
+- API 的类型和函数直接从 `*.openapi.yaml` 导入，没有生成的文件。
+- 使用 `orval --print-content-mapper <spec> | grep '^export '` 查找名称。不要输出全部内容，详细信息用 `grep -A8 <名称>` 查看。
+- 修改后运行 `tsc --noEmit --runExternalCode`。
+```
+
 ## 转到定义
 
 对类型名或属性名执行“转到定义”时，会跳转到 OpenAPI spec 中 `components.schemas` 下对应的键。对客户端函数，或 `ListPetsParams` 这类由 operation 生成的类型，会跳转到该 operation 的 `operationId`。如果没有 `operationId`，则跳转到 HTTP 方法的键。对 mock 函数，会跳转到其来源 operation 的 `operationId`。对 `getPetMock` 这类 schema 的 mock，会跳转到 `components.schemas` 下的键。
