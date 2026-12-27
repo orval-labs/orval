@@ -11,6 +11,7 @@ import {
   getListItemsQueryOptions,
   getListItemsSerializedQueryOptions,
   getListItemsWithMutatorQueryOptions,
+  listItemsSerialized,
 } from '../api/endpoints-params-hooks/items';
 
 describe('override.paramsFilter and override.paramsSerializer', () => {
@@ -80,6 +81,23 @@ describe('override.paramsFilter and override.paramsSerializer', () => {
         }),
       ),
       '/items/serialized?serialized={"filter":"a","where":{"color":"red"}}',
+    );
+  });
+
+  it('passes every value but undefined and null to paramsSerializer as it is', async () => {
+    // Not through a query, whose key cannot hold a `bigint`.
+    await expectRequest(
+      listItemsSerialized(http, {
+        after: { iso: '2026-01-01' },
+        days: [{ iso: '2026-01-02' }],
+        id: 1n,
+        ids: [2n],
+        nested: [['a'], ['b', 'c']],
+        json: [],
+        note: null,
+        filter: undefined,
+      }),
+      '/items/serialized?serialized={"after":{"iso":"2026-01-01"},"days":[{"iso":"2026-01-02"}],"id":"1n","ids":["2n"],"nested":[["a"],["b","c"]],"json":[]}',
     );
   });
 

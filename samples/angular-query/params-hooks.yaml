@@ -18,6 +18,51 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Filter'
         - $ref: '#/components/parameters/Where'
+        - name: after
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: days
+          in: query
+          schema:
+            type: array
+            items:
+              type: string
+              format: date-time
+        - name: id
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: ids
+          in: query
+          schema:
+            type: array
+            items:
+              type: integer
+              format: int64
+        - name: nested
+          in: query
+          schema:
+            type: array
+            items:
+              type: array
+              items:
+                type: string
+        - name: note
+          in: query
+          schema:
+            type: string
+            nullable: true
+        - name: json
+          in: query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
       responses:
         '200':
           $ref: '#/components/responses/Items'

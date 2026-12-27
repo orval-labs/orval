@@ -155,6 +155,13 @@ export default defineConfig({
       clean: true,
       formatter: 'prettier',
       override: {
+        useBigInt: true,
+        formatType: {
+          'date-time': {
+            type: '{ iso: string }',
+            encode: '(value: { iso: string }) => value.iso',
+          },
+        },
         operations: {
           listItems: { paramsFilter },
           listItemsSerialized: { paramsSerializer },

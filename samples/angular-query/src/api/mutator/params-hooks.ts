@@ -15,4 +15,10 @@ export const paramsFilter = (
 
 /** Sends all params as JSON in one `serialized` param. */
 export const paramsSerializer = (params: Record<string, unknown>) =>
-  new HttpParams({ fromObject: { serialized: JSON.stringify(params) } });
+  new HttpParams({
+    fromObject: {
+      serialized: JSON.stringify(params, (_, value: unknown) =>
+        typeof value === 'bigint' ? `${value}n` : value,
+      ),
+    },
+  });

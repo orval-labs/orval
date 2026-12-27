@@ -238,44 +238,46 @@ export const generateAngularHttpRequestFunction = (
 
   // Build URL with query params - use httpParams to avoid shadowing the 'params' variable
   const hasQueryParams = queryParams?.schema.name;
+  const httpParamsSerializer =
+    context.output.httpClient === OutputHttpClient.ANGULAR
+      ? paramsSerializer
+      : undefined;
+  const hasParamsHook = !!(paramsFilter ?? httpParamsSerializer);
   // The queryParams variable from function props is always named 'params'
-  // A `paramsFilter` or `paramsSerializer` takes the values as they are.
-  const hasParamsHook = !!(paramsFilter ?? paramsSerializer);
   const paramsEncoding =
     hasQueryParams && !hasParamsHook
       ? getQueryParamsEncoding(queryParams, 'params')
       : undefined;
-  const filteredParamsExpression = buildAngularParamsFilterExpression({
-    paramsExpression: getAngularJsonParamsExpression({
-      paramsExpression: paramsEncoding
-        ? 'encodedParams'
-        : hasParamsHook
-          ? 'params ?? {}'
-          : 'params',
-      queryParams,
-      paramsSerializer,
-      paramsFilter,
-      queryObjectSerialization: override.angular.queryObjectSerialization,
-      useBigInt: override.useBigInt,
-    }),
-    requiredNullableParamKeys: queryParams?.requiredNullableKeys,
-    preserveRequiredNullables: !!paramsSerializer,
-    // Only a `paramsSerializer` can encode the objects the built-in filter
-    // would otherwise drop.
-    nonPrimitiveKeys: paramsSerializer ? queryParams?.nonPrimitiveKeys : [],
-    objectParamStrategies: getAngularObjectParamStrategies({
-      queryParams,
-      paramsSerializer,
-      paramsFilter,
-      queryObjectSerialization: override.angular.queryObjectSerialization,
-    }),
-    paramsFilter,
-    useSharedHelper: true,
-  });
+  // Either hook gets the values as they are. A `paramsFilter` gets all of
+  // them. A `paramsSerializer` gets what the filter returns or, without one,
+  // all but the missing values.
+  const filteredParamsExpression =
+    httpParamsSerializer && !paramsFilter
+      ? getPresentParamsExpression(queryParams?.requiredNullableKeys)
+      : buildAngularParamsFilterExpression({
+          paramsExpression: hasParamsHook
+            ? 'params ?? {}'
+            : getAngularJsonParamsExpression({
+                paramsExpression: paramsEncoding ? 'encodedParams' : 'params',
+                queryParams,
+                queryObjectSerialization:
+                  override.angular.queryObjectSerialization,
+                useBigInt: override.useBigInt,
+              }),
+          requiredNullableParamKeys: queryParams?.requiredNullableKeys,
+          objectParamStrategies: getAngularObjectParamStrategies({
+            queryParams,
+            paramsSerializer,
+            paramsFilter,
+            queryObjectSerialization: override.angular.queryObjectSerialization,
+          }),
+          paramsFilter,
+          useSharedHelper: true,
+        });
   // As in the `angular` client, the hooks also run when the caller passes no
   // params, and `HttpClient` gets what they return.
-  const httpParamsExpression = paramsSerializer
-    ? `${paramsSerializer.name}(${filteredParamsExpression})`
+  const httpParamsExpression = httpParamsSerializer
+    ? `${httpParamsSerializer.name}(${filteredParamsExpression})`
     : paramsFilter
       ? filteredParamsExpression
       : `params ? new HttpParams({ fromObject: ${filteredParamsExpression} }) : undefined`;
@@ -408,6 +410,18 @@ export const generateAngularHttpRequestFunction = (
     return lastValueFrom(request$);
   }
 ${dateHelpersImplementation}`;
+};
+
+/**
+ * The query params without `undefined` and `null` values. A required nullable
+ * param keeps its `null`.
+ */
+const getPresentParamsExpression = (requiredNullableKeys: string[] = []) => {
+  const keepsNull =
+    requiredNullableKeys.length > 0
+      ? ` || (value === null && ${JSON.stringify(requiredNullableKeys)}.includes(key))`
+      : '';
+  return `Object.fromEntries(Object.entries(params ?? {}).filter(([${keepsNull ? 'key' : ''}, value]) => value != null${keepsNull}))`;
 };
 
 /**
@@ -1021,9 +1035,13 @@ export const getQueryHeader: ClientHeaderBuilder = (params) => {
     const relevantVerbs = Object.values(params.verbOptions).filter(
       (verbOption) => isOperationInTagBucket(verbOption, params.tag),
     );
-    // An operation with a `paramsFilter` never calls the helper.
+    // A `paramsFilter` replaces the helper, and so does a `paramsSerializer`
+    // unless a mutator sends the request.
     const usesFilterParams = relevantVerbs.some(
-      (v) => v.queryParams && !v.paramsFilter,
+      (v) =>
+        v.queryParams &&
+        !v.paramsFilter &&
+        (!v.paramsSerializer || !!v.mutator),
     );
     // Object query params (deepObject, exploded form) need the helper's
     // object-serialization overload, as in the Angular client.

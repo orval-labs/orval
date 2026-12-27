@@ -10,4 +10,12 @@ import type { WhereParameter } from './whereParameter';
 export type ListItemsSerializedParams = {
   filter?: FilterParameter;
   where?: WhereParameter;
+  after?: { iso: string };
+  days?: { iso: string }[];
+  id?: bigint;
+  ids?: bigint[];
+  nested?: string[][];
+  /** @nullable */
+  note?: string | null;
+  json?: string[];
 };
