@@ -22,6 +22,7 @@ import {
   getArrayResponseSchema,
   getErrorResponseSchemas,
   getFormObjectParameters,
+  getJsonParameters,
   getExplodeParameters,
   getOperationParameters,
   getQueryParamsEncoding,
@@ -563,6 +564,7 @@ export const generateSharedRequestFunction = (
     commaObject: formObject
       .filter(({ strategy }) => strategy === 'comma')
       .map(({ key }) => key),
+    json: getJsonParameters(parameters).map(({ name }) => name),
   })
     .filter(([, names]) => names.length > 0)
     .map(([key, names]) => `${key}: ${JSON.stringify(names)}`);
