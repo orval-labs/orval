@@ -49,6 +49,7 @@ import {
   jsDoc,
   jsStringLiteralEscape,
   mapTemplateExpressions,
+  parseTemplateLiteral,
   type NormalizedOutputOptions,
   type OpenApiInfoObject,
   OutputMode,
@@ -347,6 +348,7 @@ const HTTP_RESOURCE_REQUEST_EXTENSION_TYPE_NAME =
 const RESOURCE_STATE_TYPE_NAME = 'ResourceState';
 const RESOLVED_RESOURCE_STATE_TYPE_NAME = 'ResolvedResourceState';
 const APPLY_REQUEST_EXTENSION_FUNCTION_NAME = 'applyOrvalRequestExtension';
+const SET_ACCEPT_HEADER_FUNCTION_NAME = 'setOrvalAcceptHeader';
 const TO_RESOURCE_STATE_FUNCTION_NAME = 'toResourceState';
 
 /**
@@ -469,9 +471,10 @@ const supportsResourceContext = (output: NormalizedOutputOptions): boolean =>
   hasPackageVersionAtLeast(output.packageJson, '@angular/core', '22.0.0') ??
   false;
 
-// The request function's own parameter must not shadow a name its body reads:
-// an input, or a function or value the user's config brings into the file.
-const getContextName = (
+// A name the generator declares in a resource helper must not shadow a name its
+// request function reads: an input, or a function or value the user's config
+// brings into the file.
+const getReservedNames = (
   {
     props,
     params,
@@ -484,11 +487,13 @@ const getContextName = (
     paramsFilter,
   }: GeneratorVerbOptions,
   route: string,
-): string => {
+): Set<string> => {
   // Scanned one by one: in a joined text, a source that ends in a dot would
   // make the next one look like a member name.
   const expressions = [
-    route,
+    ...parseTemplateLiteral(route).flatMap((part) =>
+      part.kind === 'expression' ? [part.source] : [],
+    ),
     body.formData ?? '',
     body.formUrlEncoded ?? '',
     ...(queryParams?.formatTypeEncoding?.statements ?? []),
@@ -506,14 +511,11 @@ const getContextName = (
     paramsSerializer,
     paramsFilter,
   ];
-  return getUniqueName(
-    'ctx',
-    new Set([
-      ...props.map((prop) => prop.name),
-      ...functions.flatMap((used) => (used ? [used.name] : [])),
-      ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
-    ]),
-  );
+  return new Set([
+    ...props.map((prop) => prop.name),
+    ...functions.flatMap((used) => (used ? [used.name] : [])),
+    ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
+  ]);
 };
 
 const getInputType = (type: string, receivesContext: boolean): string =>
@@ -1321,9 +1323,10 @@ const buildHttpResourceFunction = (
   const receivesContext = (prop: GeneratorVerbOptions['props'][number]) =>
     supportsResourceContext(output) &&
     (prop.type !== GetterPropType.BODY || isDirectRequestBody(verbOption));
+  const reservedNames = getReservedNames(verbOption, route);
   // Empty when no input takes the context, so `noUnusedParameters` holds.
   const contextName = props.some((prop) => receivesContext(prop))
-    ? getContextName(verbOption, route)
+    ? getUniqueName('ctx', reservedNames)
     : '';
   const signalRoute = applySignalRoute(
     route,
@@ -1368,6 +1371,17 @@ const buildHttpResourceFunction = (
     dateHelpers,
     contextName,
   );
+
+  // HttpClient-style mutators expect (config, httpClient) — incompatible with
+  // standalone httpResource functions which have no HttpClient instance.
+  // Only apply mutators that accept a single argument (request config only).
+  if (mutator?.hasSecondArg) {
+    logger.warn(
+      `${verbOption.operationName}: httpResource skipped the two-argument mutator ${mutator.name}; httpResource has no HttpClient instance to pass to it.`,
+    );
+  }
+  const isResourceCompatibleMutator =
+    mutator !== undefined && !mutator.hasSecondArg;
 
   if (uniqueContentTypes.length > 1) {
     const defaultContentType = jsonContentType ?? defaultSuccess.contentType;
@@ -1508,22 +1522,25 @@ const buildHttpResourceFunction = (
       arrayBufferType ??
       blobType;
 
+    const buildRequestName = getUniqueName('buildRequest', reservedNames);
+    const requestName = getUniqueName('request', reservedNames);
+
     const buildFallbackReturn = (type: ResReqTypesValue): string => {
       const factory = getSuccessTypeFactory(response, type);
       const returnType =
         factory === 'httpResource'
           ? getBranchReturnType(type)
           : getHttpResourceRawType(factory);
-      return `return ${factory}<${returnType}>(buildRequest, ${getBranchOptions(type)});`;
+      return `return ${factory}<${returnType}>(${buildRequestName}, ${getBranchOptions(type)});`;
     };
 
     const fallbackReturn = fallbackType
       ? buildFallbackReturn(fallbackType)
-      : `return httpResource<${parsedDataType}>(buildRequest, ${getBranchOptions()});`;
+      : `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`;
 
-    const normalizeRequest = isUrlOnly
-      ? `const normalizedRequest: HttpResourceRequest = { url: request };`
-      : `const normalizedRequest: HttpResourceRequest = request;`;
+    const baseRequest = isResourceCompatibleMutator
+      ? `${mutator.name}(${requestName})`
+      : requestName;
     const acceptExpression = getAcceptExpression(uniqueContentTypes);
 
     return {
@@ -1531,27 +1548,20 @@ const buildHttpResourceFunction = (
 export function ${resourceName}(
     ${implementationArgsWithDefault}
 ): HttpResourceRef<${unionReturnType} | undefined> {
-  ${baseUrlDeclaration}const buildRequest = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest => {
+  ${baseUrlDeclaration}const ${buildRequestName} = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest => {
     ${bodyForm ? `${bodyForm};` : ''}
-    const request = ${request};
-    ${normalizeRequest}
-    const extendedRequest = applyOrvalRequestExtension(normalizedRequest, options);
-    return {
-      ...extendedRequest,
-      headers: extendedRequest.headers instanceof HttpHeaders
-        ? extendedRequest.headers.set('Accept', accept)
-        : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
+    const ${requestName} = ${request};
+    return ${SET_ACCEPT_HEADER_FUNCTION_NAME}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), accept);
   };
 
   if (${buildAcceptJsonCondition(uniqueContentTypes)}) {
-    return httpResource<${jsonType ? getBranchReturnType(jsonType) : parsedDataType}>(buildRequest, ${getBranchOptions(jsonType)});
+    return httpResource<${jsonType ? getBranchReturnType(jsonType) : parsedDataType}>(${buildRequestName}, ${getBranchOptions(jsonType)});
   }
 
   ${
     textType
       ? `if (${buildAcceptTextCondition(uniqueContentTypes)}) {
-    return httpResource.text<string>(buildRequest, ${getBranchOptions(textType)});
+    return httpResource.text<string>(${buildRequestName}, ${getBranchOptions(textType)});
   }
 
   `
@@ -1559,7 +1569,7 @@ export function ${resourceName}(
   }${
     blobType
       ? `if (${acceptExpression}.startsWith('image/') || ${acceptExpression}.includes('blob')) {
-    return httpResource.blob<Blob>(buildRequest, ${getBranchOptions(blobType)});
+    return httpResource.blob<Blob>(${buildRequestName}, ${getBranchOptions(blobType)});
   }
 
   `
@@ -1567,7 +1577,7 @@ export function ${resourceName}(
   }${
     arrayBufferType
       ? `if (${acceptExpression}.includes('octet-stream') || ${acceptExpression}.includes('pdf')) {
-    return httpResource.arrayBuffer<ArrayBuffer>(buildRequest, ${getBranchOptions(arrayBufferType)});
+    return httpResource.arrayBuffer<ArrayBuffer>(${buildRequestName}, ${getBranchOptions(arrayBufferType)});
   }
 
   `
@@ -1612,16 +1622,6 @@ export function ${resourceName}(
   const optionsExpression = buildOptionsExpression(resourceOptions.entries);
   const resourceCallOptions = optionsExpression ? `, ${optionsExpression}` : '';
 
-  // HttpClient-style mutators expect (config, httpClient) — incompatible with
-  // standalone httpResource functions which have no HttpClient instance.
-  // Only apply mutators that accept a single argument (request config only).
-  if (mutator?.hasSecondArg) {
-    logger.warn(
-      `${verbOption.operationName}: httpResource skipped the two-argument mutator ${mutator.name}; httpResource has no HttpClient instance to pass to it.`,
-    );
-  }
-  const isResourceCompatibleMutator =
-    mutator !== undefined && !mutator.hasSecondArg;
   const returnExpression = isResourceCompatibleMutator
     ? `${mutator.name}(request)`
     : 'request';
@@ -1686,6 +1686,27 @@ function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
     delete copy['debugName'];
   }
   return copy;
+}
+`;
+
+// Header names are case-insensitive but object keys are not, so the helper drops
+// an `accept` key from a mutator or the caller before it sets `Accept`.
+const setAcceptHeaderHelper = `
+function ${SET_ACCEPT_HEADER_FUNCTION_NAME}(
+  request: HttpResourceRequest,
+  accept: string,
+): HttpResourceRequest {
+  const { headers } = request;
+  if (headers instanceof HttpHeaders) {
+    return { ...request, headers: headers.set('Accept', accept) };
+  }
+  const otherHeaders = Object.entries(headers ?? {}).filter(
+    ([key]) => key.toLowerCase() !== 'accept',
+  );
+  return {
+    ...request,
+    headers: { ...Object.fromEntries(otherHeaders), Accept: accept },
+  };
 }
 `;
 
@@ -1767,7 +1788,7 @@ export function ${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(
   }
   return options.request ? options.request(next) : next;
 }
-`;
+${resources.includes(`${SET_ACCEPT_HEADER_FUNCTION_NAME}(`) ? setAcceptHeaderHelper : ''}`;
 
 const getContentTypeReturnType = (
   contentType: string | undefined,

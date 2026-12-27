@@ -743,6 +743,8 @@ expect(req.request.context.get(BYPASS_GLOBAL_ERROR_HANDLER)).toBe(true);
 
 `httpResource` 输出支持与 request 兼容的 mutator，但不支持那种必须把生成出来的 `HttpClient` 实例作为额外参数传入的 `HttpClient` 风格 mutator。如果你的 mutator 依赖这个注入进来的 `HttpClient` 参数，那么该 operation 更适合使用 `httpClient` 或 `both` 模式。
 
+对于只接受一个参数的 mutator，Orval 会用 request 调用它，该 request 是 URL 字符串或 `HttpResourceRequest`。具有多种响应内容类型的 operation 也是如此，此时 Orval 会在 mutator 运行之后再设置所选的 `Accept` header。对于接受两个参数的 mutator，Orval 会跳过它，并在生成代码时输出警告。
+
 ## httpResource + Zod schema 类型
 
 当 `schemas.type` 设为 `zod` 时，Orval 可以在生成基于 Zod 的模型文件的同时，生成 Angular `httpResource` 函数。生成出来的 Resource 仍然返回 Angular 原生 `HttpResourceRef`，因此最重要的实践并没有变：读取 `value()` 时依然应该先用 `hasValue()` 保护，同时也要像测试其他 `httpResource` 一样，覆盖加载态和错误态。

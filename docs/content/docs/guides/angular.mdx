@@ -914,6 +914,12 @@ expect(req.request.context.get(BYPASS_GLOBAL_ERROR_HANDLER)).toBe(true);
 an extra argument. If your mutator depends on that injected `HttpClient`
 parameter, prefer `httpClient` or `both` mode for that operation.
 
+Orval calls a mutator that takes one argument with the request, which is a URL
+string or an `HttpResourceRequest`. This also applies to operations with
+multiple response content types, where Orval sets the chosen `Accept` header
+after the mutator has run. Orval skips a two-argument mutator and logs a warning
+when it generates the code.
+
 ## httpResource + Zod schema types
 
 When `schemas.type` is set to `zod`, Orval can generate Angular `httpResource`

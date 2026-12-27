@@ -589,6 +589,33 @@ export default defineConfig({
       target: '../specifications/angular-multi-content-query-params.yaml',
     },
   },
+  httpResourceMultiContentMutator: {
+    output: {
+      target:
+        '../generated/angular/http-resource-multi-content-mutator/endpoints.ts',
+      schemas: '../generated/angular/http-resource-multi-content-mutator/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+        },
+        mutator: {
+          path: '../mutators/custom-http-resource-request.ts',
+          name: 'addTenant',
+        },
+        operations: {
+          confirmReservation: {
+            angular: { retrievalClient: 'httpResource' },
+          },
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-query-params.yaml',
+    },
+  },
   uppercaseMediaTypes: {
     output: {
       target: '../generated/angular/uppercase-media-types/endpoints.ts',

@@ -32,6 +32,8 @@ import type {
   SearchPetsParams,
 } from '../model';
 
+import { addTenant } from '../../../orval/mutator/add-tenant';
+
 export interface OrvalHttpResourceRequestExtension {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
   headers?:
@@ -144,6 +146,23 @@ export function applyOrvalRequestExtension(
     next = { ...next, context };
   }
   return options.request ? options.request(next) : next;
+}
+
+function setOrvalAcceptHeader(
+  request: HttpResourceRequest,
+  accept: string,
+): HttpResourceRequest {
+  const { headers } = request;
+  if (headers instanceof HttpHeaders) {
+    return { ...request, headers: headers.set('Accept', accept) };
+  }
+  const otherHeaders = Object.entries(headers ?? {}).filter(
+    ([key]) => key.toLowerCase() !== 'accept',
+  );
+  return {
+    ...request,
+    headers: { ...Object.fromEntries(otherHeaders), Accept: accept },
+  };
 }
 
 type AngularHttpParamValue =
@@ -321,18 +340,10 @@ export function listPetsResource(
       url: `/v${version?.(ctx) ?? 1}/pets`,
       params: filterParams(params?.(ctx) ?? {}, new Set<string>([])),
     };
-    const normalizedRequest: HttpResourceRequest = request;
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
@@ -383,18 +394,10 @@ export function showPetByIdResource(
 ): HttpResourceRef<string | Pet | undefined> {
   const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
     const request = `/v${version?.(ctx) ?? 1}/pets/${petId(ctx)}`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(addTenant(request), options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
