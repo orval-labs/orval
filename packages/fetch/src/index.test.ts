@@ -52,6 +52,7 @@ type TestParameter = {
   // Record keeps widened fixture objects assignable. OpenApiSchemaObject
   // adds JSON Schema booleans, which Record<string, unknown> rejects.
   schema?: OpenApiSchemaObject | Record<string, unknown>;
+  content?: OpenApiParameterObject['content'];
 };
 
 const successType = (
@@ -444,6 +445,44 @@ describe('generateRequestFunction — form-style object query parameters', () =>
     }) as (params: Record<string, unknown>) => string;
     return getListPetsUrl(params);
   };
+
+  it('sends objects and arrays declared with `content` as JSON', () => {
+    const json = (name: string, type: 'object' | 'array') => ({
+      name,
+      in: 'query',
+      content: { 'application/json': { schema: { type } } },
+    });
+
+    expect(
+      buildUrl(
+        [
+          json('filter', 'object'),
+          json('ids', 'array'),
+          { name: 'page', in: 'query', schema: { type: 'integer' } },
+        ],
+        undefined,
+        { filter: { limit: 2, name: 'a&b' }, ids: [1, 2], page: 3 },
+      ),
+    ).toBe(
+      `/pets?${new URLSearchParams({ filter: '{"limit":2,"name":"a&b"}', ids: '[1,2]', page: '3' })}`,
+    );
+  });
+
+  it('keeps a `content` value that is already a JSON string', () => {
+    expect(
+      buildUrl(
+        [
+          {
+            name: 'filter',
+            in: 'query',
+            content: { 'application/json': { schema: { type: 'object' } } },
+          },
+        ],
+        undefined,
+        { filter: '{"limit":2}' },
+      ),
+    ).toBe(`/pets?${new URLSearchParams({ filter: '{"limit":2}' })}`);
+  });
 
   it('spreads an object param into its properties (form, explode: true)', () => {
     expect(
