@@ -37,6 +37,7 @@ import {
   getIsBodyVerb,
   getQueryParamsEncoding,
   type GetterProp,
+  getUniqueName,
   isTextContentType,
   isObject,
   omitBy,
@@ -895,13 +896,22 @@ export const generateHttpClientImplementation = (
       `${operationName}: the request body is sent unparsed. \`namingConvention.properties\` renames its keys, so the parsed body would not have the keys the server expects.`,
     );
   }
+  // A parameter or a hook can already use the name.
+  const declaredHeadersName = getUniqueName(
+    'declaredHeaders',
+    new Set(
+      [...props, ...params, paramsFilter, paramsSerializer].flatMap((used) =>
+        used ? [used.name] : [],
+      ),
+    ),
+  );
   const takenNames = new Set([
     ...props.map((prop) => prop.name),
     'options',
     'headers',
     'accept',
     'filteredParams',
-    'declaredHeaders',
+    declaredHeadersName,
     ...(paramsSerializer ? [paramsSerializer.name] : []),
   ]);
   const baseParsedBodyName = `parsed${pascal(body.implementation)}`;
@@ -970,7 +980,7 @@ export const generateHttpClientImplementation = (
   // The options of each `observe` branch read the converted headers twice.
   const angularHeadersRef =
     headers && isRequestOptions && !hasMultipleContentTypes
-      ? 'declaredHeaders'
+      ? declaredHeadersName
       : undefined;
   const headersDeclaration =
     angularHeadersRef && headers
@@ -1325,10 +1335,10 @@ export const generateHttpClientImplementation = (
     const fixedAcceptHeaders = !isRequestOptions
       ? `const requestHeaders = { ${declaredHeaders ? `...${declaredHeaders}, ` : ''}Accept: accept };`
       : declaredHeaders
-        ? `const declaredHeaders = ${declaredHeaders};
+        ? `const ${declaredHeadersName} = ${declaredHeaders};
     const requestHeaders = options?.headers instanceof HttpHeaders
-      ? Object.entries(declaredHeaders).reduce((merged, [key, value]) => merged.has(key) ? merged : merged.set(key, value), options.headers).set('Accept', accept)
-      : { ...declaredHeaders, ...(options?.headers ?? {}), Accept: accept };`
+      ? Object.entries(${declaredHeadersName}).reduce((merged, [key, value]) => merged.has(key) ? merged : merged.set(key, value), options.headers).set('Accept', accept)
+      : { ...${declaredHeadersName}, ...(options?.headers ?? {}), Accept: accept };`
         : acceptHeaders;
     const acceptDispatch = (
       observe?: Observe,

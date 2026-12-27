@@ -2931,6 +2931,41 @@ describe('angular HttpClient generator', () => {
       );
     });
 
+    it.each(['overloads', 'separate', 'body'] as const)(
+      'keeps the header variable apart from a parameter of that name in %s mode',
+      (observeMode) => {
+        const base = createVerbOption();
+        const parameter = (name: string, type: GetterPropType) => ({
+          name,
+          definition: `${name}: string`,
+          implementation: `${name}: string`,
+          default: undefined,
+          required: true,
+          type,
+        });
+        const impl = generateHttpClientImplementation(
+          createVerbOption({
+            headers: createQueryParams({
+              schema: { name: 'GetPetHeaders', model: '', imports: [] },
+            }),
+            props: [
+              parameter('declaredHeaders', GetterPropType.PARAM),
+              parameter('headers', GetterPropType.HEADER),
+            ] as GeneratorVerbOptions['props'],
+            override: {
+              ...base.override,
+              angular: { ...base.override.angular, observeMode },
+            },
+          }),
+          createGeneratorOptions(),
+        );
+
+        expect(impl).toContain('const declaredHeaders2 = ');
+        expect(impl).toContain('{...declaredHeaders2, ...options?.headers}');
+        expect(impl).not.toContain('const declaredHeaders = ');
+      },
+    );
+
     it('uses the shared query filter helper for mutator configs', () => {
       const verbOption = createVerbOption({
         queryParams: createQueryParams({
