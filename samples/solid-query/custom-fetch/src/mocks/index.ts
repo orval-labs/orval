@@ -8,7 +8,6 @@ export async function initMocks() {
       serviceWorker: {
         url: '/mockServiceWorker.js',
       },
-      onUnhandledRequest: 'warn',
     });
   }
 }

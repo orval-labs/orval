@@ -5,6 +5,6 @@ import type { ClientInit } from '@sveltejs/kit/hooks';
 export const init: ClientInit = async () => {
   if (import.meta.env.DEV) {
     const { worker } = await import('./mocks/browser');
-    await worker.start({ onUnhandledRequest: 'bypass' }).catch(console.warn);
+    await worker.start({ onUnhandledFrame: 'bypass' }).catch(console.warn);
   }
 };

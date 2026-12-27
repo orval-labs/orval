@@ -13,7 +13,7 @@ import {
 // The handlers of every operation, imported from the spec with the client.
 const server = setupServer(...getPetstoreMock());
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 

@@ -29,11 +29,6 @@
     "vite": "catalog:",
     "vite-plus": "catalog:"
   },
-  "dependenciesMeta": {
-    "msw": {
-      "built": true
-    }
-  },
   "msw": {
     "workerDirectory": "public"
   }
