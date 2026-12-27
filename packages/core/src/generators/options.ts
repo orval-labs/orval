@@ -601,7 +601,10 @@ export const getAngularJsonParamsExpression = ({
   ) {
     return paramsExpression;
   }
-  return `Object.fromEntries(Object.entries({ ...${paramsExpression} }).map(([key, value]) => [key, typeof value === 'object' && ${JSON.stringify(queryParams.jsonKeys)}.includes(key) ? JSON.stringify(value${getJsonReplacerArgument(useBigInt)}) : value]))`;
+  const jsonKeys = queryParams.jsonKeys
+    .map((key) => `'${jsStringLiteralEscape(key)}'`)
+    .join(', ');
+  return `Object.fromEntries(Object.entries({ ...${paramsExpression} }).map(([key, value]) => [key, typeof value === 'object' && [${jsonKeys}].includes(key) ? JSON.stringify(value${getJsonReplacerArgument(useBigInt)}) : value]))`;
 };
 
 interface GenerateFormDataAndUrlEncodedFunctionOptions {

@@ -938,7 +938,7 @@ describe('angular HttpClient generator', () => {
         createGeneratorOptions(),
       );
 
-      expect(impl).toContain('["filter"].includes(key)');
+      expect(impl).toContain("['filter'].includes(key)");
       expect(impl).toMatch(
         /filterParams\(\{\.\.\.Object\.fromEntries\(.*JSON\.stringify\(value\).*, \.\.\.paramsToObject\(options\?\.params\)\}/,
       );

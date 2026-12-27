@@ -237,11 +237,11 @@ export const generateAngularHttpRequestFunction = (
     ? getQueryParamsEncoding(queryParams, 'params')
     : undefined;
   const filteredParamsExpression = getAngularFilteredParamsCallExpression(
+    // These request functions call no `paramsSerializer` or `paramsFilter`, so
+    // leaving the values to one would drop them.
     getAngularJsonParamsExpression({
       paramsExpression: paramsEncoding ? 'encodedParams' : 'params',
       queryParams,
-      paramsSerializer,
-      paramsFilter,
       queryObjectSerialization: override.angular.queryObjectSerialization,
       useBigInt: override.useBigInt,
     }),

@@ -1242,7 +1242,7 @@ describe('angular httpResource generator', () => {
         expect(header).toContain(
           'params: filterParams(Object.fromEntries(Object.entries({ ...params?.() ?? {} })',
         );
-        expect(header).toContain('["filter"].includes(key)');
+        expect(header).toContain("['filter'].includes(key)");
       });
 
       it('passes nonPrimitiveKeys through when a paramsSerializer is configured', () => {

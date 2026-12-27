@@ -1030,6 +1030,22 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
       expect({ ...encode(undefined) }).toEqual({});
     });
 
+    it('escapes the parameter names', () => {
+      const key = "it's\u2028\\";
+      const expression = getAngularJsonParamsExpression({
+        paramsExpression: 'params',
+        queryParams: { ...minimalQueryParam, jsonKeys: [key] },
+        queryObjectSerialization: 'spec',
+      });
+
+      expect(expression).not.toContain('\u2028');
+      expect({
+        ...(runInNewContext(`(${expression})`, {
+          params: { [key]: [1] },
+        }) as Record<string, unknown>),
+      }).toEqual({ [key]: '[1]' });
+    });
+
     it('sends bigints as JSON numbers with useBigInt', () => {
       expect({ ...encode({ ids: [1n] }, true) }).toEqual({ ids: '[1]' });
     });
