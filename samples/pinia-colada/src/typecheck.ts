@@ -28,6 +28,7 @@ import {
   useListPetsInfinite,
 } from './gen/infinite-fetch/client';
 import { useListPetsInfinite as useListPetsInfiniteWithAxios } from './gen/infinite-axios/client';
+import { useGetPet as useGetPetWithKy } from './gen/ky-named/client';
 import {
   useListPetsInfinite as useListPetsInfiniteWithHook,
   useListPetsInfiniteQueryOptions,
@@ -125,6 +126,17 @@ export function checkInfiniteQueryTypes() {
     query: { ...query, initialPageParam: 1 },
   });
   return { pages, pageParams, more, axiosPages, hookPages, options, key };
+}
+
+export function checkKyTypes() {
+  const { error } = useGetPetWithKy(
+    { petId: 1 },
+    { request: { retry: 0, timeout: 5000 } },
+  );
+  const status: number | undefined = error.value?.response?.status;
+  // @ts-expect-error A timeout or network error has no response.
+  const unchecked: number | undefined = error.value?.response.status;
+  return { status, unchecked };
 }
 
 export function checkHookMutatorTypes() {

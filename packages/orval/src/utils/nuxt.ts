@@ -122,6 +122,7 @@ export const withNuxtDefaults = (
   if (
     (output.client === 'vue-query' || output.client === 'pinia-colada') &&
     output.httpClient !== 'axios' &&
+    output.httpClient !== 'ky' &&
     !override.mutator &&
     !override.mutatorForOperation &&
     override.fetch?.includeHttpResponseReturnType !== true &&

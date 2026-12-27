@@ -1365,7 +1365,36 @@ export function getLockedRequestOptionsUnsupportedReason(
   return undefined;
 }
 
-/** Clients that build their requests with `@orval/fetch` when `httpClient` is fetch. */
+/**
+ * Whether `@orval/fetch` generates the requests of an HTTP client: fetch, and
+ * ky, which wraps it and is called the same way.
+ */
+export const isFetchBasedHttpClient = (
+  httpClient: OutputHttpClient | undefined,
+): boolean =>
+  httpClient === OutputHttpClient.FETCH || httpClient === OutputHttpClient.KY;
+
+/**
+ * Name and type of the request options a generated hook takes, such as
+ * `axios?: AxiosRequestConfig`.
+ */
+export const getHttpClientOptions = (
+  httpClient: OutputHttpClient,
+): { name: string; type: string } => {
+  switch (httpClient) {
+    case OutputHttpClient.AXIOS: {
+      return { name: 'axios', type: 'AxiosRequestConfig' };
+    }
+    case OutputHttpClient.KY: {
+      return { name: 'ky', type: 'KyRequestOptions' };
+    }
+    default: {
+      return { name: 'fetch', type: 'RequestInit' };
+    }
+  }
+};
+
+/** Clients that build their requests with `@orval/fetch` when `httpClient` is fetch or ky. */
 export const FETCH_HTTP_CLIENTS: ReadonlySet<string> = new Set([
   OutputClient.REACT_QUERY,
   OutputClient.VUE_QUERY,
@@ -1394,18 +1423,18 @@ export const usesFetchRequestBuilder = (
   }
   return (
     FETCH_HTTP_CLIENTS.has(output.client) &&
-    output.httpClient === OutputHttpClient.FETCH
+    isFetchBasedHttpClient(output.httpClient)
   );
 };
 
-/** Whether the generated request functions call `fetch` rather than axios. */
+/** Whether the generated request functions call `fetch` or ky rather than axios. */
 export function isFetchRequestFunction({
   client,
   httpClient,
 }: Pick<NormalizedOutputOptions, 'client' | 'httpClient'>): boolean {
   return (
     client === OutputClient.FETCH ||
-    (httpClient === OutputHttpClient.FETCH &&
+    (isFetchBasedHttpClient(httpClient) &&
       client !== OutputClient.AXIOS &&
       client !== OutputClient.AXIOS_FUNCTIONS)
   );

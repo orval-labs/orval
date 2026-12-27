@@ -3225,3 +3225,150 @@ describe('generateRequestFunction - lockedRequestOptions', () => {
     expect(implementation).not.toContain("credentials: 'omit'");
   });
 });
+
+describe('generateRequestFunction — httpClient: ky', () => {
+  const generate = (
+    overrides: Parameters<typeof makeVerbOptions>[0] = {},
+    httpClient: OutputHttpClient = OutputHttpClient.KY,
+  ) => {
+    const context = makeContext();
+    context.output.httpClient = httpClient;
+    const { override, ...rest } = overrides;
+    return generateImplementation(
+      makeVerbOptions({
+        response: {
+          definition: { success: 'Pet[]', errors: 'Error' },
+          contentTypes: ['application/json'],
+          types: {
+            success: [successType({ key: '200', value: 'Pet[]' })],
+            errors: [successType({ key: 'default', value: 'Error' })],
+          },
+        },
+        ...rest,
+        override: {
+          requestOptions: true,
+          fetch: {
+            includeHttpResponseReturnType: true,
+            // Set by `generateVerbOptions` for ky.
+            forceSuccessResponse: true,
+          },
+          ...override,
+        },
+      }),
+      makeOptions(context),
+    );
+  };
+
+  const body = {
+    definition: 'CreatePetBody',
+    implementation: 'createPetBody',
+    contentType: 'application/json',
+    isOptional: false,
+  };
+
+  const mutator = {
+    name: 'customKy',
+    path: './custom-ky',
+    default: false,
+    hasErrorType: false,
+    errorTypeName: '',
+    hasSecondArg: true,
+    hasThirdArg: false,
+    isHook: false,
+  };
+
+  it('issues the request with ky and its options', () => {
+    const implementation = generate();
+
+    expect(implementation).toContain('const res = await ky(getListPetsUrl(');
+    expect(implementation).toContain('options?: KyRequestOptions');
+    expect(implementation).toContain('...options,');
+    expect(implementation).not.toMatch(/\bfetch\(/);
+    expect(implementation).not.toContain('RequestInit');
+  });
+
+  it('returns the success response only and leaves throwing to ky', () => {
+    const implementation = generate();
+
+    expect(implementation).toContain('Promise<listPetsResponseSuccess>');
+    expect(implementation).not.toContain('.ok');
+    expect(implementation).not.toContain('new globalThis.Error()');
+    // The same operation throws by itself with fetch.
+    expect(generate({}, OutputHttpClient.FETCH)).toContain('if (!res.ok)');
+  });
+
+  it('merges the headers of the caller into the generated ones', () => {
+    expect(generate({ verb: Verbs.POST, body })).toContain(
+      "getHeaders({ 'Content-Type': 'application/json' }, options?.headers as RequestInit['headers'])",
+    );
+  });
+
+  it('omits locked keys from the options of ky', () => {
+    expect(
+      generate({
+        override: { requestOptions: true, lockedRequestOptions: { retry: 0 } },
+      }),
+    ).toContain("options?: Omit<NonNullable<KyRequestOptions>, 'retry'>");
+  });
+
+  it('streams an ndjson response from ky', () => {
+    const implementation = generate({
+      response: {
+        definition: { success: 'Pet', errors: '' },
+        contentTypes: ['application/x-ndjson'],
+        types: {
+          success: [
+            successType({
+              key: '200',
+              value: 'Pet',
+              contentType: 'application/x-ndjson',
+            }),
+          ],
+          errors: [],
+        },
+      },
+    });
+
+    expect(implementation).toContain('const stream = await ky(');
+    expect(implementation).not.toContain('stream.ok');
+  });
+
+  it('leaves the request and its options to a mutator', () => {
+    const implementation = generate({ mutator });
+
+    expect(implementation).toContain(
+      'return customKy<listPetsResponseSuccess>(',
+    );
+    expect(implementation).toContain(
+      'options?: Parameters<typeof customKy>[1]',
+    );
+    expect(implementation).not.toContain('await ky(');
+    expect(implementation).not.toContain('KyRequestOptions');
+    // It may take the options of ky, whose headers allow more than `RequestInit`.
+    expect(generate({ verb: Verbs.POST, body, mutator })).toContain(
+      "options?.headers as RequestInit['headers']",
+    );
+  });
+
+  it('rejects an event stream, unless a mutator issues the request', () => {
+    const response = {
+      definition: { success: 'Pet', errors: '' },
+      contentTypes: ['text/event-stream'],
+      types: {
+        success: [
+          successType({
+            key: '200',
+            value: 'Pet',
+            contentType: 'text/event-stream',
+          }),
+        ],
+        errors: [],
+      },
+    };
+
+    expect(() => generate({ response })).toThrow(
+      /event stream of `listPets`.*for this operation.*`throwHttpErrors: false`/,
+    );
+    expect(generate({ response, mutator })).toContain('customKy');
+  });
+});

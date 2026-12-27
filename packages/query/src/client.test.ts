@@ -23,6 +23,7 @@ import {
   generateRequestOptionsArguments,
   getHookOptions,
   getHooksOptionImplementation,
+  getMutationRequestArgs,
   getQueryArgumentsRequestType,
   getQueryHeader,
   getQueryErrorType,
@@ -1854,5 +1855,98 @@ describe('getQueryArgumentsRequestType with locked request options', () => {
         locked,
       ),
     ).toBe("axios?: Omit<NonNullable<AxiosRequestConfig>, 'operationId'>");
+  });
+});
+
+describe('ky http client', () => {
+  const mutator: GeneratorMutator = {
+    name: 'customKy',
+    path: './mutator.ts',
+    default: false,
+    hasErrorType: true,
+    errorTypeName: 'ErrorType',
+    hasSecondArg: true,
+    hasThirdArg: false,
+    isHook: false,
+  };
+
+  it('types the hook option with the options of ky, or of a mutator', () => {
+    expect(getQueryArgumentsRequestType(OutputHttpClient.KY)).toBe(
+      'ky?: KyRequestOptions',
+    );
+    expect(getQueryArgumentsRequestType(OutputHttpClient.KY, mutator)).toBe(
+      'request?: SecondParameter<typeof customKy>',
+    );
+    expect(
+      getQueryArgumentsRequestType(OutputHttpClient.KY, undefined, false, {
+        timeout: 1,
+      }),
+    ).toBe("ky?: Omit<NonNullable<KyRequestOptions>, 'timeout'>");
+  });
+
+  it('passes the hook option and the signal to a query', () => {
+    expect(
+      getHookOptions({
+        isRequestOptions: true,
+        httpClient: OutputHttpClient.KY,
+      }),
+    ).toBe('const {query: queryOptions, ky: kyOptions} = options ?? {};');
+
+    const query = {
+      isRequestOptions: true,
+      isExactOptionalPropertyTypes: false,
+      hasSignal: true,
+      httpClient: OutputHttpClient.KY,
+    };
+    expect(getQueryOptions(query)).toBe('{ signal, ...kyOptions }');
+    expect(getQueryOptions({ ...query, hasSignal: false })).toBe('kyOptions');
+    expect(getQueryOptions({ ...query, hasSignalParam: true })).toBe(
+      '{ signal: querySignal, ...kyOptions }',
+    );
+    expect(getQueryOptions({ ...query, isRequestOptions: false })).toBe(
+      '{ signal }',
+    );
+    expect(getQueryOptions({ ...query, mutator })).toBe(
+      '{ signal, ...requestOptions }',
+    );
+  });
+
+  it('passes the hook option to a mutation', () => {
+    const implementation = getHooksOptionImplementation(
+      true,
+      OutputHttpClient.KY,
+      'getCreatePetsMutationKey',
+    );
+
+    expect(implementation).toContain(
+      'const {mutation: mutationOptions, ky: kyOptions}',
+    );
+    expect(implementation).toContain(
+      '{mutation: { mutationKey, }, ky: undefined}',
+    );
+    expect(getMutationRequestArgs(true, OutputHttpClient.KY)).toBe('kyOptions');
+  });
+
+  it('wraps the error type in the errors of ky', () => {
+    const response = {
+      definition: { success: 'Pets', errors: 'NotFound | Invalid' },
+    } as Parameters<typeof getQueryErrorType>[1];
+
+    expect(getQueryErrorType('ListPets', response, OutputHttpClient.KY)).toBe(
+      'KyRequestError<NotFound | Invalid>',
+    );
+    // ky always throws, so the fetch error of `forceSuccessResponse` never applies.
+    expect(
+      getQueryErrorType(
+        'ListPets',
+        response,
+        OutputHttpClient.KY,
+        undefined,
+        true,
+      ),
+    ).toBe('KyRequestError<NotFound | Invalid>');
+    expect(
+      getQueryErrorType('ListPets', response, OutputHttpClient.KY, mutator),
+    ).toBe('ErrorType<NotFound | Invalid>');
   });
 });

@@ -1,9 +1,9 @@
 import {
   type ContextSpec,
   type GeneratorVerbOptions,
+  isFetchBasedHttpClient,
   type OutputClient,
   type OutputClientFunc,
-  OutputHttpClient,
   STREAMED_QUERY_HELPER_NAME,
   Verbs,
 } from '@orval/core';
@@ -26,8 +26,9 @@ const STREAMED_QUERY_DATA_TYPE_NAME = '$StreamedQueryData';
  * Whether a `GET` operation's queries are built on TanStack Query's
  * `experimental_streamedQuery`: the installed version ships it, and the
  * generated request function resolves to an `AsyncIterable`. That is only the
- * fetch client's: axios and Angular's `HttpClient` buffer the body. A hook
- * mutator is left out, since its request function is not a module-level one.
+ * fetch and ky clients': axios and Angular's `HttpClient` buffer the body. A
+ * hook mutator is left out, since its request function is not a module-level
+ * one.
  */
 export const isStreamedQueryOperation = (
   verbOptions: GeneratorVerbOptions,
@@ -38,7 +39,7 @@ export const isStreamedQueryOperation = (
   const { version } = verbOptions.override.query;
   if (
     verbOptions.verb !== Verbs.GET ||
-    (output.httpClient !== OutputHttpClient.FETCH &&
+    (!isFetchBasedHttpClient(output.httpClient) &&
       !isSharedRuntimeStyle(output)) ||
     (version !== undefined && version < 5) ||
     !isQueryV5WithStreamedQuery(output.packageJson, outputClient)

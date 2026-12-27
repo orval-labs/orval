@@ -9,8 +9,10 @@ import {
   type GeneratorMutator,
   type GeneratorOptions,
   type GeneratorVerbOptions,
+  getHttpClientOptions,
   type GetterResponse,
   GetterPropType,
+  isFetchBasedHttpClient,
   isSyntheticDefaultImportsAllow,
   OutputHttpClient,
   toObjectString,
@@ -179,9 +181,8 @@ export const getSwrRequestOptions = (
   mutator?: GeneratorMutator,
 ) => {
   if (!mutator) {
-    return httpClient === OutputHttpClient.AXIOS
-      ? 'axios?: AxiosRequestConfig'
-      : 'fetch?: RequestInit';
+    const { name, type } = getHttpClientOptions(httpClient);
+    return `${name}?: ${type}`;
   } else if (mutator.hasSecondArg) {
     return `request?: SecondParameter<typeof ${mutator.name}>`;
   } else {
@@ -200,6 +201,8 @@ export const getSwrErrorType = (
       : response.definition.errors || 'unknown';
   } else if (httpClient === OutputHttpClient.AXIOS) {
     return `AxiosError<${response.definition.errors || 'unknown'}>`;
+  } else if (httpClient === OutputHttpClient.KY) {
+    return `KyRequestError<${response.definition.errors || 'unknown'}>`;
   } else {
     return response.definition.errors || 'unknown';
   }
@@ -210,9 +213,8 @@ export const getSwrRequestSecondArg = (
   mutator?: GeneratorMutator,
 ) => {
   if (!mutator) {
-    return httpClient === OutputHttpClient.AXIOS
-      ? 'axios: axiosOptions'
-      : 'fetch: fetchOptions';
+    const { name } = getHttpClientOptions(httpClient);
+    return `${name}: ${name}Options`;
   } else if (mutator.hasSecondArg) {
     return 'request: requestOptions';
   } else {
@@ -225,9 +227,7 @@ export const getHttpRequestSecondArg = (
   mutator?: GeneratorMutator,
 ) => {
   if (!mutator) {
-    return httpClient === OutputHttpClient.AXIOS
-      ? `axiosOptions`
-      : `fetchOptions`;
+    return `${getHttpClientOptions(httpClient).name}Options`;
   } else if (mutator.hasSecondArg) {
     return 'requestOptions';
   } else {
@@ -240,9 +240,7 @@ export const getSwrMutationFetcherOptionType = (
   mutator?: GeneratorMutator,
 ) => {
   if (!mutator) {
-    return httpClient === OutputHttpClient.AXIOS
-      ? 'AxiosRequestConfig'
-      : 'RequestInit';
+    return getHttpClientOptions(httpClient).type;
   } else if (mutator.hasSecondArg) {
     return `SecondParameter<typeof ${mutator.name}>`;
   } else {
@@ -257,14 +255,19 @@ export const getSwrMutationFetcherType = (
   typeName: string,
   mutator?: GeneratorMutator,
 ) => {
-  if (httpClient === OutputHttpClient.FETCH) {
+  if (isFetchBasedHttpClient(httpClient)) {
     const responseType = fetchResponseTypeName(
       includeHttpResponseReturnType,
       response.definition.success,
       typeName,
     );
+    // ky throws on an error response, so only the success envelope is exported.
+    const isSuccessOnly =
+      httpClient === OutputHttpClient.KY &&
+      includeHttpResponseReturnType &&
+      response.types.success.length > 0;
 
-    return `Promise<${responseType}>`;
+    return `Promise<${responseType}${isSuccessOnly ? 'Success' : ''}>`;
   } else if (mutator) {
     return `Promise<${response.definition.success || 'unknown'}>`;
   } else {
@@ -273,7 +276,7 @@ export const getSwrMutationFetcherType = (
 };
 
 export const getSwrHeader: ClientHeaderBuilder = (params) => {
-  return params.output.httpClient === OutputHttpClient.FETCH
+  return isFetchBasedHttpClient(params.output.httpClient)
     ? generateFetchHeader(params)
     : '';
 };

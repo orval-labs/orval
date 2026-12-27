@@ -41,6 +41,18 @@ export default defineConfig({
       ]),
     ),
   ),
+  kyNamed: {
+    input: './openapi.json',
+    output: {
+      target: 'src/gen/ky-named/client.ts',
+      client: 'pinia-colada',
+      httpClient: 'ky',
+      override: {
+        useNamedParameters: true,
+        fetch: { includeHttpResponseReturnType: false },
+      },
+    },
+  },
   splitKey: {
     input: './openapi.json',
     output: {

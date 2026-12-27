@@ -195,6 +195,10 @@ export const customFetch = async <T>(
 export default customFetch;
 ```
 
+## ky
+
+With `httpClient: 'ky'`, functions return only the success types, because ky throws on an error response; check `isHTTPError(error)` before reading `error.response` or `error.data`. Hooks take ky options as `ky`, or as `request` with a mutator (Pinia Colada: always `request`). See the [ky reference](https://orval.dev/docs/reference/configuration/output#ky) for retries, unsupported options, and a mutator for a custom ky instance.
+
 ## Fetch Client Config & v8 Options
 
 Native Fetch API — zero runtime dependencies (browsers, Node.js, Cloudflare Workers, Deno):

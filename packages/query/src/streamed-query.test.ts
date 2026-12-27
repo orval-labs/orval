@@ -169,6 +169,22 @@ describe('generateQuery — streamed queries', () => {
     expect(implementation).toContain(')($queryContext)) ?? []');
   });
 
+  it('collects the chunks of an ndjson GET sent with ky', async () => {
+    const { implementation } = await generateQuery(
+      makeVerbOptions('application/x-ndjson', {
+        query: { signal: true, useQuery: true },
+      }),
+      makeOptions('5.86.0', OutputHttpClient.KY),
+      'react-query',
+    );
+
+    expect(implementation).toContain('const stream = await ky(');
+    expect(implementation).toContain(
+      '(await experimental_streamedQuery({ streamFn: ({ signal }) => $toQueryStream(watch(',
+    );
+    expect(implementation).toContain('{ signal, ...kyOptions }');
+  });
+
   it.each([
     ['an older TanStack Query', makeOptions('5.85.9')],
     ['axios', makeOptions('5.86.0', OutputHttpClient.AXIOS)],

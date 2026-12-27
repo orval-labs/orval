@@ -7,6 +7,7 @@ import {
   getSchemaLibrary,
   getSchemaNamespaceImport,
   hasSchemaImport,
+  isFetchBasedHttpClient,
   isPrimitiveResponseType,
   mergeDeep,
   type NormalizedOutputOptions,
@@ -176,7 +177,7 @@ export const generateQuery: ClientBuilder = async (
   // the Angular HttpClient pipeline built below (#4136, #4137).
   const fetchValidationImports =
     !adapter.isAngularHttp &&
-    options.context.output.httpClient === OutputHttpClient.FETCH
+    isFetchBasedHttpClient(options.context.output.httpClient)
       ? getFetchResponseValidationImports(verbOptions, options)
       : undefined;
 

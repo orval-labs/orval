@@ -21,6 +21,7 @@ await describeApiGenerationSnapshots({
     generated('effect-schemas'),
     generated('fetch'),
     generated('hono'),
+    generated('ky'),
     generated('mcp'),
     generated('mock'),
     generated('multi-files'),

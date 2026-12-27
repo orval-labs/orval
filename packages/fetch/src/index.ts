@@ -59,6 +59,7 @@ import {
   type OpenApiReferenceObject,
   type OpenApiSchemaObject,
   OutputClient,
+  OutputHttpClient,
   OutputMode,
   toObjectSchema,
   pascal,
@@ -173,15 +174,46 @@ const getFetchZodDependency = (
   dependency: getZodNamespaceImportSource(override),
 });
 
+export const KY_DEPENDENCIES: GeneratorDependency[] = [
+  {
+    exports: [{ name: 'ky', default: true, values: true }],
+    dependency: 'ky',
+  },
+];
+
+// Both types refer to ky inline, as the `tags-operations` modes write them to a
+// helpers file that has no imports.
+
+// `json` would replace the generated body, and `throwHttpErrors: false` would
+// return an error response typed as a success. `Omit` would still accept a
+// variable that has them.
+const KY_REQUEST_OPTIONS = `type KyRequestOptions = import('ky').Options & { json?: never; throwHttpErrors?: never };\n\n`;
+
+// Any error of ky: only an `HTTPError` is sure to have these members. Not a
+// union, as an `HTTPError` has every member of a `TimeoutError`, so checking
+// `isTimeoutError` first would rule out both.
+const KY_REQUEST_ERROR = `type KyRequestError<T> = import('ky').KyError &
+  Partial<Pick<import('ky').HTTPError<T>, 'data' | 'request' | 'response'>>;\n\n`;
+
+const getKyTypes = (clientImplementation: string) =>
+  `${clientImplementation.includes('KyRequestOptions') ? KY_REQUEST_OPTIONS : ''}${
+    clientImplementation.includes('KyRequestError<') ? KY_REQUEST_ERROR : ''
+  }`;
+
 /** Returns the list of generator dependencies required by the fetch client (e.g. zod). */
 export const getFetchDependencies: ClientDependenciesBuilder = (
-  _hasGlobalMutator,
+  hasGlobalMutator,
   _hasParamsSerializerOptions,
   _packageJson,
-  _httpClient,
+  httpClient,
   _hasTagsMutator,
   override,
-) => [getFetchZodDependency(override)];
+) => [
+  ...(!hasGlobalMutator && httpClient === OutputHttpClient.KY
+    ? KY_DEPENDENCIES
+    : []),
+  getFetchZodDependency(override),
+];
 
 // A JSON body is encoded, a text/plain or string body is sent as it is, and a
 // body of another media type with a named schema (which may be a string, such
@@ -196,9 +228,13 @@ const getRequestBodyEncoding = ({ contentType, definition }: GetterBody) => {
 const getRequestOptionsType = (
   mutator?: GeneratorMutator,
   lockedRequestOptions?: Record<string, unknown>,
+  usesKy = false,
 ) => {
   if (!mutator || !mutator.hasSecondArg) {
-    return omitLockedRequestOptions('RequestInit', lockedRequestOptions);
+    return omitLockedRequestOptions(
+      usesKy ? 'KyRequestOptions' : 'RequestInit',
+      lockedRequestOptions,
+    );
   }
 
   return omitLockedRequestOptions(
@@ -275,6 +311,9 @@ const generateRequestFunctionParts = (
     { response, mutator, override },
     context,
   );
+  const isKyHttpClient = context.output.httpClient === OutputHttpClient.KY;
+  // A mutator issues the request itself, usually with the user's ky instance.
+  const usesKy = isKyHttpClient && !mutator;
   const specNames = { body: specBody, params: specParams, props: specProps };
   // A mutator issues the request itself, so the function declares no locals.
   const {
@@ -284,7 +323,7 @@ const generateRequestFunctionParts = (
     route: renamedRoute,
   } = mutator && !isEventStream
     ? { ...specNames, route: specRoute }
-    : renameFetchLocals(specNames, specRoute);
+    : renameFetchLocals(specNames, specRoute, usesKy);
   const route = encodeRouteParameters(
     renamedRoute,
     params,
@@ -296,6 +335,11 @@ const generateRequestFunctionParts = (
   const isFormData = !override.formData.disabled;
   const isFormUrlEncoded = override.formUrlEncoded !== false;
   const isFactoryMode = isFetchFactoryMode(context.output);
+  if (usesKy && isEventStream) {
+    throw new Error(
+      `\`httpClient: 'ky'\` does not support the event stream of \`${operationName}\`. Set a mutator for this operation that calls ky with \`throwHttpErrors: false\` and returns the raw \`Response\` (see https://orval.dev/docs/guides/stream-sse#custom-mutator), or exclude it with \`input.filters\`.`,
+    );
+  }
 
   const getUrlFnName = camel(`get-${operationName}-url`);
   const getUrlFnProps = toObjectString(
@@ -835,7 +879,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const optionsParam = isRequestOptions
     ? isEventStream
       ? `options?: ${getRequestOptionsType(mutator, lockedRequestOptions)} & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean; retryInitial?: boolean; shouldRetry?: (response: Response, attempt: number) => boolean; onRetry?: (error: unknown, attempt: number) => void; onOpen?: (response: Response) => void; onDisconnect?: (error?: unknown) => void }`
-      : `options?: ${getRequestOptionsType(mutator, lockedRequestOptions)}`
+      : `options?: ${getRequestOptionsType(mutator, lockedRequestOptions, usesKy)}`
     : isSignalOnlyOptions
       ? "options?: Pick<RequestInit, 'signal'>"
       : '';
@@ -988,7 +1032,13 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const fetchHeadersOption = usesHeadersHelper
     ? `headers: ${headersCall}${[
         ...headerSources,
-        ...(isRequestOptions ? [`${sseOptionsVar}?.headers`] : []),
+        ...(isRequestOptions
+          ? [
+              // ky's options, which a mutator may take too, also allow readonly
+              // entries: the helper handles them, but its type does not.
+              `${sseOptionsVar}?.headers${isKyHttpClient ? " as RequestInit['headers']" : ''}`,
+            ]
+          : []),
         ...(lockedFetchHeaders ? [lockedFetchHeaders] : []),
       ].join(', ')})`
     : headerSources.length > 0
@@ -1066,6 +1116,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   // per file. Only mark an initializer that can share a helper in its module.
   const canShareJsonRequestOptions =
     hoistHeadersHelper &&
+    !isKyHttpClient &&
     !isEventStream &&
     context.output.client === OutputClient.FETCH &&
     context.output.mode !== OutputMode.TAGS_OPERATIONS &&
@@ -1111,7 +1162,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   // Some mutators do not declare body in their options type.
   const requestInitType = mutator?.hasSecondArg
     ? `{ body?: unknown } & ${includeZodSchema ? `Omit<${mutatorOptionsType}, 'schema'>` : mutatorOptionsType}`
-    : 'globalThis.RequestInit';
+    : usesKy
+      ? 'KyRequestOptions'
+      : 'globalThis.RequestInit';
   const requestInitImplementation = isOptionalFormBody
     ? `const ${requestInitName}: ${requestInitType} = ${getFetchRequestInit()};
   if (${requestBodyParams} === undefined) {
@@ -1218,7 +1271,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   )
     ? response.definition.errors
     : `${errorName}['data']`;
-  const throwOnErrorImplementation = `if (!${isNdJson ? 'stream' : 'res'}.ok) {
+  const throwOnErrorImplementation = usesKy
+    ? ''
+    : `if (!${isNdJson ? 'stream' : 'res'}.ok) {
     ${throwOnErrorInnerDeclarations}
     const err: globalThis.Error & {info?: ${hasError ? `${override.fetch.includeHttpResponseReturnType ? errorEnvelopeInfoType : responseTypeName}` : 'any'}, status?: number} = new globalThis.Error();
     err.status = ${isNdJson ? 'stream' : 'res'}.status;
@@ -1233,7 +1288,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     ? 'fetchFn'
     : useRuntimeFetcher && isRequestOptions
       ? '(fetchFn ?? fetch)'
-      : 'fetch';
+      : usesKy
+        ? 'ky'
+        : 'fetch';
   // Drop `set-cookie`: a dehydrated cache reaches the client. Names are lowercased.
   const responseHeadersValue = (responseVarName: string) =>
     override.fetch.serializeResponseHeaders
@@ -1872,7 +1929,11 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
         hoistFactoryOperations(source, title),
     };
   }
-  const implementation = isFactoryMode ? getFactoryOpening(title) : '';
+  const implementation = isFactoryMode
+    ? getFactoryOpening(title)
+    : output.httpClient === OutputHttpClient.KY
+      ? getKyTypes(clientImplementation)
+      : '';
   // Factory mode moves the response types to the footer, out of the
   // implementation scanned here, so they are assumed to need the status codes.
   const needsStatusCodeTypes = isFactoryMode

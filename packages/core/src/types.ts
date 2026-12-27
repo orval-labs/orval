@@ -706,6 +706,7 @@ export type OutputClient = (typeof OutputClient)[keyof typeof OutputClient];
 export const OutputHttpClient = {
   AXIOS: 'axios',
   FETCH: 'fetch',
+  KY: 'ky',
   ANGULAR: 'angular',
 } as const;
 

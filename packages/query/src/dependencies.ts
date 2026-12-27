@@ -11,8 +11,19 @@ import {
   OutputHttpClient,
   type PackageJson,
 } from '@orval/core';
+import { KY_DEPENDENCIES } from '@orval/fetch';
 
 import { ANGULAR_HTTP_DEPENDENCIES, AXIOS_DEPENDENCIES } from './client';
+
+/** What the request functions import, unless a mutator issues every request. */
+const getHttpClientDependencies = (
+  hasGlobalMutator: boolean,
+  httpClient: OutputHttpClient | undefined,
+): readonly GeneratorDependency[] => {
+  if (hasGlobalMutator) return [];
+  if (httpClient === OutputHttpClient.AXIOS) return AXIOS_DEPENDENCIES;
+  return httpClient === OutputHttpClient.KY ? KY_DEPENDENCIES : [];
+};
 
 const REACT_DEPENDENCIES: GeneratorDependency[] = [
   {
@@ -119,9 +130,7 @@ export const getSvelteQueryDependencies: ClientDependenciesBuilder = (
   const hasSvelteQueryV3 = isSvelteQueryV3(packageJson);
 
   return [
-    ...(!hasGlobalMutator && httpClient === OutputHttpClient.AXIOS
-      ? AXIOS_DEPENDENCIES
-      : []),
+    ...getHttpClientDependencies(hasGlobalMutator, httpClient),
     ...(hasParamsSerializerOptions ? PARAMS_SERIALIZER_DEPENDENCIES : []),
     ...(hasSvelteQueryV3
       ? SVELTE_QUERY_DEPENDENCIES_V3
@@ -222,9 +231,7 @@ export const getReactQueryDependencies: ClientDependenciesBuilder = (
     ...(hasGlobalMutator || hasTagsMutator || override?.mutatorForOperation
       ? REACT_DEPENDENCIES
       : []),
-    ...(!hasGlobalMutator && httpClient === OutputHttpClient.AXIOS
-      ? AXIOS_DEPENDENCIES
-      : []),
+    ...getHttpClientDependencies(hasGlobalMutator, httpClient),
     ...(hasParamsSerializerOptions ? PARAMS_SERIALIZER_DEPENDENCIES : []),
     ...(useReactQueryV3
       ? REACT_QUERY_DEPENDENCIES_V3
@@ -480,9 +487,7 @@ export const getVueQueryDependencies: ClientDependenciesBuilder = (
   const hasVueQueryV3 = isVueQueryV3(packageJson);
 
   return [
-    ...(!hasGlobalMutator && httpClient === OutputHttpClient.AXIOS
-      ? AXIOS_DEPENDENCIES
-      : []),
+    ...getHttpClientDependencies(hasGlobalMutator, httpClient),
     ...(hasParamsSerializerOptions ? PARAMS_SERIALIZER_DEPENDENCIES : []),
     ...(hasVueQueryV3 ? VUE_QUERY_DEPENDENCIES_V3 : VUE_QUERY_DEPENDENCIES),
   ];
@@ -495,9 +500,7 @@ export const getSolidQueryDependencies: ClientDependenciesBuilder = (
   httpClient?: OutputHttpClient,
 ) => {
   return [
-    ...(!hasGlobalMutator && httpClient === OutputHttpClient.AXIOS
-      ? AXIOS_DEPENDENCIES
-      : []),
+    ...getHttpClientDependencies(hasGlobalMutator, httpClient),
     ...(hasParamsSerializerOptions ? PARAMS_SERIALIZER_DEPENDENCIES : []),
     ...getSolidQueryImports(
       isSolidQueryWithUsePrefix(packageJson) ? 'use' : 'create',

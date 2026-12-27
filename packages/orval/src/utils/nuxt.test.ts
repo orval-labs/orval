@@ -46,13 +46,15 @@ describe('withNuxtDefaults', () => {
     },
   );
 
-  it.each(['vue-query', 'pinia-colada'] as const)(
-    'leaves %s on axios alone',
-    (client) => {
-      const { output } = resolve({ client, httpClient: 'axios' });
-      expect(output.override).toBeUndefined();
-    },
-  );
+  it.each([
+    ['vue-query', 'axios'],
+    ['vue-query', 'ky'],
+    ['pinia-colada', 'axios'],
+    ['pinia-colada', 'ky'],
+  ] as const)('leaves %s on %s alone', (client, httpClient) => {
+    const { output } = resolve({ client, httpClient });
+    expect(output.override).toBeUndefined();
+  });
 
   it('keeps the default fetch for event streams with media type parameters', () => {
     const { mutator: used } = resolve(
