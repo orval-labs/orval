@@ -5,11 +5,7 @@ export async function initMocks() {
   } else {
     const { worker } = await import('./browser');
     try {
-      await worker.start({
-        serviceWorker: {
-          url: '/mockServiceWorker.js',
-        },
-      });
+      await worker.start();
       console.log('✅ MSW worker started successfully');
     } catch (error) {
       console.error('❌ Failed to start MSW worker:', error);

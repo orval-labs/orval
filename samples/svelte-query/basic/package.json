@@ -40,8 +40,5 @@
   "dependencies": {
     "@tanstack/svelte-query": "catalog:svelte",
     "axios": "catalog:axios"
-  },
-  "msw": {
-    "workerDirectory": "static"
   }
 }
