@@ -27,6 +27,6 @@
     "postcss": "8.5.23",
     "prettier": "catalog:",
     "tailwindcss": "^3.4.17",
-    "typescript": "catalog:"
+    "typescript": "catalog:ts6"
   }
 }
