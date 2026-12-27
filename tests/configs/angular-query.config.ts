@@ -34,6 +34,33 @@ const datesTransform = (
   },
 });
 
+// #4919: `paramsFilter`, then `paramsSerializer`, on a string and an object
+// query param.
+const paramsHooks = (name: string, override: OverrideOutput = {}) => ({
+  output: {
+    target: `../generated/angular-query/${name}/endpoints.ts`,
+    schemas: `../generated/angular-query/${name}/model`,
+    client: 'angular-query' as const,
+    httpClient: 'angular' as const,
+    override: {
+      paramsFilter: {
+        path: '../mutators/params-filter.ts',
+        name: 'flattenParamsFilter',
+      },
+      paramsSerializer: {
+        path: '../mutators/params-serializer.ts',
+        name: 'customParamsSerializer',
+      },
+      ...override,
+    },
+    clean: true,
+    formatter: 'prettier' as const,
+  },
+  input: {
+    target: '../specifications/issue-3326.yaml',
+  },
+});
+
 export default defineConfig({
   logLevel: 'error',
   basic: {
@@ -220,4 +247,11 @@ export default defineConfig({
       target: '../specifications/query-method.yaml',
     },
   },
+  paramsHooks: paramsHooks('params-hooks'),
+  paramsHooksMutator: paramsHooks('params-hooks-mutator', {
+    mutator: {
+      path: '../mutators/custom-client-angular-query.ts',
+      name: 'customClient',
+    },
+  }),
 });

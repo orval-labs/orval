@@ -1,0 +1,65 @@
+openapi: 3.0.3
+info:
+  title: Query param hooks
+  version: 1.0.0
+paths:
+  /items:
+    get:
+      operationId: listItems
+      parameters:
+        - $ref: '#/components/parameters/Filter'
+        - $ref: '#/components/parameters/Where'
+      responses:
+        '200':
+          $ref: '#/components/responses/Items'
+  /items/serialized:
+    get:
+      operationId: listItemsSerialized
+      parameters:
+        - $ref: '#/components/parameters/Filter'
+        - $ref: '#/components/parameters/Where'
+      responses:
+        '200':
+          $ref: '#/components/responses/Items'
+  /items/filtered-and-serialized:
+    get:
+      operationId: listItemsFilteredAndSerialized
+      parameters:
+        - $ref: '#/components/parameters/Filter'
+        - $ref: '#/components/parameters/Where'
+      responses:
+        '200':
+          $ref: '#/components/responses/Items'
+  /items/mutator:
+    get:
+      operationId: listItemsWithMutator
+      parameters:
+        - $ref: '#/components/parameters/Filter'
+        - $ref: '#/components/parameters/Where'
+      responses:
+        '200':
+          $ref: '#/components/responses/Items'
+components:
+  parameters:
+    Filter:
+      name: filter
+      in: query
+      schema:
+        type: string
+    Where:
+      name: where
+      in: query
+      schema:
+        type: object
+        properties:
+          color:
+            type: string
+  responses:
+    Items:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              type: string

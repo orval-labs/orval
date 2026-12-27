@@ -161,6 +161,41 @@ describe('getQueryHeader', () => {
 
     expect(header).toContain('type AngularObjectParamStrategy');
   });
+
+  const makeHookHeader = (listPetsHooks: object, searchPetsHooks: object) =>
+    getQueryHeader({
+      output: { httpClient: OutputHttpClient.ANGULAR },
+      clientImplementation: '',
+      verbOptions: {
+        listPets: {
+          tags: ['pets'],
+          queryParams: { schema: { name: 'ListPetsParams' } },
+          ...listPetsHooks,
+        },
+        searchPets: {
+          tags: ['pets'],
+          queryParams: { schema: { name: 'SearchPetsParams' } },
+          ...searchPetsHooks,
+        },
+      },
+    } as never);
+
+  it('does not emit filterParams when every operation with query params uses a paramsFilter', () => {
+    const paramsFilter = { name: 'customFilter' };
+
+    expect(makeHookHeader({ paramsFilter }, { paramsFilter })).toBe('');
+    expect(makeHookHeader({ paramsFilter }, {})).toContain(
+      'function filterParams',
+    );
+  });
+
+  it('emits filterParams for a paramsSerializer', () => {
+    const paramsSerializer = { name: 'customSerializer' };
+
+    expect(
+      makeHookHeader({ paramsSerializer }, { paramsSerializer }),
+    ).toContain('function filterParams');
+  });
 });
 
 describe('getQueryOptions', () => {
@@ -1429,17 +1464,9 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
     expect(implementation).toContain('fromObject: filterParams(encodedParams');
   });
 
-  it.each([
-    ['', {}],
-    [' with a paramsFilter, which is not called', { paramsFilter: hook }],
-    [
-      ' with a paramsSerializer, which is not called',
-      { paramsSerializer: hook },
-    ],
-  ])('encodes `content` query values as JSON%s', (_, overrides) => {
+  it('encodes `content` query values as JSON', () => {
     const implementation = generateAngularHttpRequestFunction(
       makeVerbOptions({
-        ...overrides,
         queryParams: {
           schema: { name: 'ListPetsParams', model: '', imports: [] },
           deps: [],
@@ -1454,6 +1481,101 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
       'fromObject: filterParams(Object.fromEntries(Object.entries({ ...params })',
     );
     expect(implementation).toContain("['filter'].includes(key)");
+  });
+
+  describe('params hooks (#4919)', () => {
+    const paramsFilter = { ...hook, name: 'customFilter' };
+    const paramsSerializer = { ...hook, name: 'customSerializer' };
+    const mutator = { ...hook, name: 'customInstance' };
+
+    // `name` is a string param, `where` an object one.
+    const generate = (
+      overrides: Parameters<typeof createTestGeneratorVerbOptions>[0],
+    ) =>
+      generateAngularHttpRequestFunction(
+        makeVerbOptions({
+          queryParams: {
+            schema: { name: 'ListPetsParams', model: '', imports: [] },
+            deps: [],
+            isOptional: true,
+            nonPrimitiveKeys: ['where'],
+            objectQueryParams: [{ key: 'where', strategy: 'deepObject' }],
+          },
+          ...overrides,
+        }),
+        makeAngularOptions(),
+      );
+
+    it.each([
+      [
+        'paramsFilter',
+        { paramsFilter },
+        'const httpParams = customFilter(params ?? {});',
+      ],
+      [
+        'paramsSerializer after the built-in filter',
+        { paramsSerializer },
+        'const httpParams = customSerializer(filterParams(params ?? {}, new Set<string>([]), true, new Set<string>(["where"])));',
+      ],
+      [
+        'paramsFilter, then paramsSerializer',
+        { paramsFilter, paramsSerializer },
+        'const httpParams = customSerializer(customFilter(params ?? {}));',
+      ],
+    ])('calls %s with HttpClient', (_, overrides, expected) => {
+      const implementation = generate(overrides);
+
+      expect(implementation).toContain(expected);
+      expect(implementation).toContain('params: httpParams');
+      expect(implementation).not.toContain('new HttpParams(');
+      for (const { name } of Object.values(overrides)) {
+        expect(implementation.split(`${name}(`)).toHaveLength(2);
+      }
+    });
+
+    it.each([
+      ['paramsFilter', { paramsFilter }],
+      [
+        'paramsFilter without the paramsSerializer, which the mutator replaces',
+        { paramsFilter, paramsSerializer },
+      ],
+    ])('calls %s with a mutator', (_, overrides) => {
+      const implementation = generate({ ...overrides, mutator });
+
+      expect(implementation).toContain('params: customFilter(params ?? {})');
+      expect(implementation.split('customFilter(')).toHaveLength(2);
+      expect(implementation).not.toContain('filterParams(');
+      expect(implementation).not.toContain('customSerializer');
+    });
+
+    it('keeps the built-in filter for a mutator with only a paramsSerializer', () => {
+      const implementation = generate({ paramsSerializer, mutator });
+
+      expect(implementation).toContain('params: filterParams(params ?? {}');
+      expect(implementation).not.toContain('customSerializer');
+    });
+
+    it.each([
+      ['paramsFilter', { paramsFilter }],
+      ['paramsSerializer', { paramsSerializer }],
+      ['paramsFilter and a mutator', { paramsFilter, mutator }],
+    ])('passes mapped and `content` values as they are to %s', (_, hooks) => {
+      const implementation = generate({
+        ...hooks,
+        queryParams: {
+          schema: { name: 'ListPetsParams', model: '', imports: [] },
+          deps: [],
+          isOptional: true,
+          jsonKeys: ['where'],
+          formatTypeEncoding: {
+            statements: ['encodedParams.after = toIso(encodedParams.after);'],
+          },
+        },
+      });
+
+      expect(implementation).not.toContain('encodedParams');
+      expect(implementation).not.toContain('JSON.stringify');
+    });
   });
 
   it('filters an encoded copy of formatType query values for a mutator', () => {
