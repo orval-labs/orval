@@ -37,6 +37,24 @@ export type OrvalHttpResourceOptions<
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
 
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy = { ...options };
+  // Spread skips inherited getters and non-enumerable properties.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  return copy;
+}
+
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -157,20 +175,20 @@ export function getItemEventsResource(
   if (accept.includes('json') || accept.includes('+json')) {
     return httpResource<ItemEvents>(buildRequest, {
       debugName: 'getItemEvents',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<ItemEvents, unknown>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
     return httpResource.text<string>(buildRequest, {
       debugName: 'getItemEvents',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
   return httpResource<ItemEvents>(buildRequest, {
     debugName: 'getItemEvents',
-    ...(options ?? {}),
+    ...copyOrvalResourceOptions(options),
   } as unknown as OrvalHttpResourceOptions<ItemEvents, unknown>);
 }
 

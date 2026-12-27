@@ -39,6 +39,24 @@ export type OrvalHttpResourceOptions<
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
 
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy = { ...options };
+  // Spread skips inherited getters and non-enumerable properties.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  return copy;
+}
+
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -209,7 +227,7 @@ export function listPetsResource(
     },
     {
       debugName: 'listPets',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     },
   );
 }
@@ -238,7 +256,7 @@ export function showPetByIdResource(
         : applyOrvalRequestExtension(`${baseUrl}/pets/${petId()}`, options),
     {
       debugName: 'showPetById',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     },
   );
 }
@@ -270,7 +288,7 @@ export function showPetWithOwnerResource(
           ),
     {
       debugName: 'showPetWithOwner',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     },
   );
 }

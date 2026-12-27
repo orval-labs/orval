@@ -50,6 +50,24 @@ export type OrvalHttpResourceOptions<
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
 
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy = { ...options };
+  // Spread skips inherited getters and non-enumerable properties.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  return copy;
+}
+
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -259,7 +277,7 @@ export function searchPetsResource(
     },
     {
       debugName: 'searchPets',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
       parse: Pets.parse,
     },
   );
@@ -307,7 +325,7 @@ export function listPetsResource(
   if (accept.includes('json') || accept.includes('+json')) {
     return httpResource<PetsOutput>(buildRequest, {
       debugName: 'listPets',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
       parse: Pets.parse,
     } as unknown as OrvalHttpResourceOptions<PetsOutput, unknown, true>);
   }
@@ -315,13 +333,13 @@ export function listPetsResource(
   if (accept.startsWith('text/') || accept.includes('xml')) {
     return httpResource.text<string>(buildRequest, {
       debugName: 'listPets',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<string, string, true>);
   }
 
   return httpResource<PetsOutput>(buildRequest, {
     debugName: 'listPets',
-    ...(options ?? {}),
+    ...copyOrvalResourceOptions(options),
     parse: Pets.parse,
   } as unknown as OrvalHttpResourceOptions<PetsOutput, unknown, true>);
 }
@@ -371,7 +389,7 @@ export function showPetByIdResource(
   if (accept.includes('json') || accept.includes('+json')) {
     return httpResource<PetOutput>(buildRequest, {
       debugName: 'showPetById',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
       parse: Pet.parse,
     } as unknown as OrvalHttpResourceOptions<PetOutput, unknown, true>);
   }
@@ -379,13 +397,13 @@ export function showPetByIdResource(
   if (accept.startsWith('text/') || accept.includes('xml')) {
     return httpResource.text<string>(buildRequest, {
       debugName: 'showPetById',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<string, string, true>);
   }
 
   return httpResource<PetOutput>(buildRequest, {
     debugName: 'showPetById',
-    ...(options ?? {}),
+    ...copyOrvalResourceOptions(options),
     parse: Pet.parse,
   } as unknown as OrvalHttpResourceOptions<PetOutput, unknown, true>);
 }
@@ -417,7 +435,7 @@ export function showPetTextResource(
           ),
     {
       debugName: 'showPetText',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     },
   );
 }
@@ -449,7 +467,7 @@ export function downloadFileResource(
           ),
     {
       debugName: 'downloadFile',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     },
   );
 }

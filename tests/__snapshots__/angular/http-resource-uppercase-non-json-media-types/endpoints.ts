@@ -43,6 +43,24 @@ export type OrvalHttpResourceOptions<
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
 
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy = { ...options };
+  // Spread skips inherited getters and non-enumerable properties.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  return copy;
+}
+
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -177,7 +195,7 @@ export function getItemResource(
   if (accept.toLowerCase().includes('json')) {
     return httpResource<Item>(buildRequest, {
       debugName: 'getItem',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<Item, unknown>);
   }
 
@@ -187,7 +205,7 @@ export function getItemResource(
   ) {
     return httpResource.text<string>(buildRequest, {
       debugName: 'getItem',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
@@ -197,7 +215,7 @@ export function getItemResource(
   ) {
     return httpResource.blob<Blob>(buildRequest, {
       debugName: 'getItem',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<Blob, Blob>);
   }
 
@@ -207,13 +225,13 @@ export function getItemResource(
   ) {
     return httpResource.arrayBuffer<ArrayBuffer>(buildRequest, {
       debugName: 'getItem',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>);
   }
 
   return httpResource<Item>(buildRequest, {
     debugName: 'getItem',
-    ...(options ?? {}),
+    ...copyOrvalResourceOptions(options),
   } as unknown as OrvalHttpResourceOptions<Item, unknown>);
 }
 
@@ -250,20 +268,20 @@ export function getNotesResource(
   if (accept.includes('json') || accept.includes('+json')) {
     return httpResource<Item[]>(buildRequest, {
       debugName: 'getNotes',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<Item[], unknown>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
     return httpResource.text<string>(buildRequest, {
       debugName: 'getNotes',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
   return httpResource<Item[]>(buildRequest, {
     debugName: 'getNotes',
-    ...(options ?? {}),
+    ...copyOrvalResourceOptions(options),
   } as unknown as OrvalHttpResourceOptions<Item[], unknown>);
 }
 
@@ -282,7 +300,7 @@ export function getReadmeResource(
     () => applyOrvalRequestExtension(`/readme`, options),
     {
       debugName: 'getReadme',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     },
   );
 }

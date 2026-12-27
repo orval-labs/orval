@@ -38,6 +38,24 @@ export type OrvalHttpResourceOptions<
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
 
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy = { ...options };
+  // Spread skips inherited getters and non-enumerable properties.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  return copy;
+}
+
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -116,7 +134,7 @@ export function listItemsResource(
     () => applyOrvalRequestExtension(`/items`, options),
     {
       debugName: 'listItems',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     },
   );
 }
@@ -136,7 +154,7 @@ export function listNamedItemsResource(
     () => applyOrvalRequestExtension(`/named-items`, options),
     {
       debugName: 'listNamedItems',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     },
   );
 }
@@ -156,7 +174,7 @@ export function listStringsResource(
     () => applyOrvalRequestExtension(`/strings`, options),
     {
       debugName: 'listStrings',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     },
   );
 }
@@ -176,7 +194,7 @@ export function getItemResource(
     () => applyOrvalRequestExtension(`/item`, options),
     {
       debugName: 'getItem',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     },
   );
 }
@@ -214,20 +232,20 @@ export function listMultiContentResource(
   if (accept.includes('json') || accept.includes('+json')) {
     return httpResource<Item[]>(buildRequest, {
       debugName: 'listMultiContent',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<Item[], unknown, true>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
     return httpResource.text<string>(buildRequest, {
       debugName: 'listMultiContent',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<string, string, true>);
   }
 
   return httpResource<Item[]>(buildRequest, {
     debugName: 'listMultiContent',
-    ...(options ?? {}),
+    ...copyOrvalResourceOptions(options),
   } as unknown as OrvalHttpResourceOptions<Item[], unknown, true>);
 }
 

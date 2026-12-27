@@ -3905,7 +3905,7 @@ describe('angular httpResource generator', () => {
         },
       ])('puts the operation name before the caller options: %j', (pkg) => {
         expect(generateHeader(pkg)).toMatch(
-          /debugName: "getPetById",\s*\.\.\.\(options \?\? \{\}\)/,
+          /debugName: "getPetById",\s*\.\.\.copyOrvalResourceOptions\(options\)/,
         );
       });
 
@@ -3955,23 +3955,25 @@ describe('angular httpResource generator', () => {
           schemas: [],
           dependencies: [],
         });
-        const header = generateHeader(
-          { dependencies: { '@angular/core': '22.0.2' } },
-          undefined,
-          {
-            ...createVerbOption().response,
-            contentTypes: types.map(([, type]) => type),
-            types: {
-              success: types.map(([value, type]) => contentType(value, type)),
-              errors: [],
-            },
-          } as never,
-        );
-
-        const calls = header.match(/return httpResource[^;]*;/g) ?? [];
-        expect(calls.length).toBeGreaterThan(1);
-        for (const call of calls) {
-          expect(call).toContain('debugName: "getPetById"');
+        const response = {
+          ...createVerbOption().response,
+          contentTypes: types.map(([, type]) => type),
+          types: {
+            success: types.map(([value, type]) => contentType(value, type)),
+            errors: [],
+          },
+        } as never;
+        for (const debugName of [undefined, 'configured']) {
+          const header = generateHeader(
+            { dependencies: { '@angular/core': '22.0.2' } },
+            debugName ? { debugName } : undefined,
+            response,
+          );
+          const calls = header.match(/return httpResource[^;]*;/g) ?? [];
+          expect(calls.length).toBeGreaterThan(1);
+          for (const call of calls) {
+            expect(call).toContain(`debugName: "${debugName ?? 'getPetById'}"`);
+          }
         }
       });
     });

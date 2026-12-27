@@ -142,6 +142,24 @@ export type OrvalHttpResourceOptions<
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
 
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy = { ...options };
+  // Spread skips inherited getters and non-enumerable properties.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  return copy;
+}
+
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -309,7 +327,7 @@ export function listPetsResource(
     },
     {
       debugName: 'listPets',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
       parse: (
         (schema) => (raw: unknown) =>
           orvalParseStandardSchema(schema, raw)
@@ -339,7 +357,7 @@ export function getPetStatusResource(
         : applyOrvalRequestExtension(`/pets/${petId()}/status`, options),
     {
       debugName: 'getPetStatus',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) => orvalParseStandardSchema(PetStatus, raw),
     },
   );
@@ -360,7 +378,7 @@ export function getHealthResource(
     () => applyOrvalRequestExtension(`/health`, options),
     {
       debugName: 'getHealth',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) => orvalParseStandardSchema(GetHealth200, raw),
     },
   );
@@ -381,7 +399,7 @@ export function getLastErrorResource(
     () => applyOrvalRequestExtension(`/errors`, options),
     {
       debugName: 'getLastError',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) => orvalParseStandardSchema(Error, raw),
     },
   );
@@ -402,7 +420,7 @@ export function getTreeResource(
     () => applyOrvalRequestExtension(`/trees`, options),
     {
       debugName: 'getTree',
-      ...(options ?? {}),
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) => orvalParseStandardSchema(Tree, raw),
     },
   );
