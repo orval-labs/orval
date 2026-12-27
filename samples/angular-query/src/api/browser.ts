@@ -1,6 +1,6 @@
 import { setupWorker } from 'msw/browser';
-import { getPetsMock } from './endpoints/pets/pets.msw';
+import { handlers } from './handlers';
 
-const worker = setupWorker(...getPetsMock());
+const worker = setupWorker(...handlers);
 
 export { worker };

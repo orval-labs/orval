@@ -155,7 +155,7 @@ import { injectListPets as injectListPetsCustom } from '../api/endpoints-custom-
         <section class="section">
           <h2>🔧 No-Transformer Endpoint</h2>
           <p class="subtitle">
-            endpoints-no-transformer - native HttpClient, no mocks
+            endpoints-no-transformer - native HttpClient
           </p>
           <p class="notice">
             <strong>NG0203 Bug Test:</strong> If you see pets loading, the fix
