@@ -14,6 +14,13 @@ If you want the short version:
 - enable `override.angular.runtimeValidation` when you generate Zod schemas and
   want runtime response validation
 
+## Supported Angular versions
+
+Orval supports the Angular versions that
+[Angular itself supports](https://angular.dev/reference/releases), on the latest
+minor of each major. Today that is 21.2 and the latest 22.x. When Angular 21
+leaves LTS in June 2027, the minimum becomes 22.
+
 ## Configuration
 
 Set `output.client` to `angular` to enable Orval's Angular generator:
@@ -442,10 +449,9 @@ On Angular v22, `reportUploadProgress: true` requires
 `provideHttpClient(withXhr())`. The default `fetch` backend throws `NG02824`.
 `reportDownloadProgress` works with both backends.
 
-## httpResource Output (Angular v20+)
+## httpResource Output
 
-Enable the `httpResource` retrieval mode with `override.angular.retrievalClient`.
-The generated code requires Angular v20 or later:
+Enable the `httpResource` retrieval mode with `override.angular.retrievalClient`:
 
 ```ts title="orval.config.ts"
 import { defineConfig } from 'orval';

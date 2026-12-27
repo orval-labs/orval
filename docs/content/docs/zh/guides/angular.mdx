@@ -12,6 +12,10 @@ description: 从 OpenAPI 生成带有 HttpClient 和 httpResource 函数的 Angu
 - 既想要基于 resource 的读取，又想要基于 service 的写入时选 `both`
 - 当你生成 Zod schema 且希望在运行时校验响应时，启用 `override.angular.runtimeValidation`
 
+## 支持的 Angular 版本
+
+Orval 支持 [Angular 官方仍在支持](https://angular.dev/reference/releases)的版本，且要求使用各主版本的最新次版本。目前是 21.2 和最新的 22.x。Angular 21 的 LTS 于 2027 年 6 月结束后，最低版本将变为 22。
+
 ## 配置
 
 将 `output.client` 设为 `angular` 以启用 Orval 的 Angular generator：
@@ -366,9 +370,9 @@ petService
 
 在 Angular v22 中，`reportUploadProgress: true` 需要配置 `provideHttpClient(withXhr())`。默认的 `fetch` 后端会抛出 `NG02824`。`reportDownloadProgress` 在两种后端下都可用。
 
-## httpResource 输出（Angular v20+）
+## httpResource 输出
 
-通过 `override.angular.retrievalClient` 可以启用 `httpResource` 检索模式。生成的代码需要 Angular v20 或更高版本：
+通过 `override.angular.retrievalClient` 可以启用 `httpResource` 检索模式：
 
 ```ts title="orval.config.ts"
 import { defineConfig } from 'orval';
