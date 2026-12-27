@@ -176,6 +176,12 @@ describe('httpClient: ky', () => {
       input,
     );
     expect(withFetch).toContain('export const ky = async');
+
+    const withMutator = await generate(
+      { client: 'fetch', override: { mutator } },
+      input,
+    );
+    expect(withMutator).toContain('export const ky = async');
   });
 
   it('imports nothing from ky when a mutator issues every request', async () => {

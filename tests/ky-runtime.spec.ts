@@ -206,6 +206,8 @@ test.each([204, 205])(
   async (status) => {
     vi.stubGlobal('fetch', respondWith(status, null).fetch);
 
-    expect((await deletePetByIdWithInstance('1')).status).toBe(status);
+    const response = await deletePetByIdWithInstance('1');
+    expect(response.data).toBeUndefined();
+    expect(response.status).toBe(status);
   },
 );

@@ -142,11 +142,14 @@ export async function getApiBuilder({
     output.mock.generators.length > 0 ? await loadMockModule() : undefined;
   // Module-level helpers that generated files may declare alongside the
   // operations; an `operationName` override could otherwise return one.
-  // With `httpClient: 'ky'` the files import `ky`.
+  // With `httpClient: 'ky'` the files import `ky`, unless a global mutator
+  // issues the requests.
   const helperOperationNames = [
     DATE_STRUCTURAL_SHARING_HELPER_NAME,
     STREAMED_QUERY_HELPER_NAME,
-    ...(output.httpClient === OutputHttpClient.KY ? ['ky'] : []),
+    ...(output.httpClient === OutputHttpClient.KY && !output.override.mutator
+      ? ['ky']
+      : []),
   ];
   const renamedOperationNames = new Map<string, string>();
   const renamedTypeNames = new Map<string, string>();
