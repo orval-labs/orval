@@ -42,8 +42,6 @@ export default defineConfig({
       '**/node_modules',
       'docs',
       'packages/hono/src/zValidator.ts',
-      // MSW's generated worker starts with a blanket eslint-disable.
-      '**/mockServiceWorker.js',
       // Committed TypeDoc bundles: minified vendor output, not lintable source.
       'samples/react-app/docs-html/assets',
       'samples/react-app/docs-html-plugin/assets',

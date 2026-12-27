@@ -22,10 +22,5 @@
     "@tanstack/solid-query": "^5.90.21",
     "msw": "catalog:tooling",
     "solid-js": "^1.9.11"
-  },
-  "msw": {
-    "workerDirectory": [
-      "public"
-    ]
   }
 }
