@@ -4441,6 +4441,36 @@ describe('angular httpResource generator', () => {
           route: '${ctx.baseUrl}/pets/${petId}',
           read: '`${ctx.baseUrl}/pets/${petId(ctx2)}`',
         },
+        {
+          kind: 'body input after a route ending in a dot',
+          route: '/api/search.',
+          overrides: {
+            verb: Verbs.POST,
+            params: [],
+            body: { ...jsonBody(false), implementation: 'ctx' },
+            props: [createProp('ctx', 'SearchBody', GetterPropType.BODY)],
+          },
+          read: 'body: ctx(ctx2)',
+        },
+        {
+          kind: 'mutator after a route ending in a dot',
+          route: '/api/pets/${petId}.',
+          overrides: { mutator: { ...mutator, name: 'ctx' } },
+          read: 'applyOrvalRequestExtension(ctx(request), options)',
+        },
+        {
+          kind: 'path param encoder after a route ending in a dot',
+          route: '/api/pets/${petId}.',
+          overrides: {
+            params: [
+              {
+                ...createVerbOption().params[0],
+                formatTypeEncoding: { encode: 'ctx' },
+              },
+            ],
+          },
+          read: '`/api/pets/${ctx(petId(ctx2))}.`',
+        },
       ])('does not shadow a $kind named ctx', ({ overrides, route, read }) => {
         const header = generateHeader(
           createVerbOption(overrides),

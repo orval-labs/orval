@@ -484,22 +484,35 @@ const getContextName = (
   }: GeneratorVerbOptions,
   route: string,
 ): string => {
-  const sources = [
+  // Scanned one by one: in a joined text, a source that ends in a dot would
+  // make the next one look like a member name.
+  const expressions = [
     route,
-    body.formData,
-    body.formUrlEncoded,
+    body.formData ?? '',
+    body.formUrlEncoded ?? '',
     ...(queryParams?.formatTypeEncoding?.statements ?? []),
+    // An `encode` is a function name or an inline function.
     ...params.map(({ formatTypeEncoding }) =>
       formatTypeEncoding && 'encode' in formatTypeEncoding
         ? formatTypeEncoding.encode
-        : undefined,
-    ),
-    ...props.map((prop) => prop.name),
-    ...[mutator, formData, formUrlEncoded, paramsSerializer, paramsFilter].map(
-      (used) => used?.name,
+        : '',
     ),
   ];
-  return getUniqueName('ctx', getReferencedIdentifiers(sources.join('\n')));
+  const functions = [
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  ];
+  return getUniqueName(
+    'ctx',
+    new Set([
+      ...props.map((prop) => prop.name),
+      ...functions.flatMap((used) => (used ? [used.name] : [])),
+      ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
+    ]),
+  );
 };
 
 const getInputType = (type: string, receivesContext: boolean): string =>
