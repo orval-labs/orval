@@ -5312,10 +5312,12 @@ export default defineConfig({
 });
 ```
 
+The `HttpClient` services of the `angular` client, and `angular-query` with `httpClient: 'angular'`, ignore `paramsSerializer` when a [`mutator`](#mutator) is set. The mutator gets the filtered query params.
+
 For Axios and Angular the function receives the params object and can return any value Axios/Angular accepts. For the fetch client it must return a `string` (the raw query string without the leading `?`):
 
 ```ts title="custom-params-serializer-fn.ts"
-// Axios / Angular
+// Axios
 export const customParamsSerializerFn = (
   params: Record<string, any>,
 ): string => {
@@ -5324,7 +5326,19 @@ export const customParamsSerializerFn = (
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join('&');
 };
+```
 
+```ts title="custom-params-serializer-fn.ts"
+// Angular: returns what the `params` option of `HttpClient` accepts
+import { HttpParams } from '@angular/common/http';
+
+export const customParamsSerializerFn = (
+  params: Record<string, unknown>,
+): HttpParams =>
+  new HttpParams({ fromObject: { query: JSON.stringify(params) } });
+```
+
+```ts title="custom-params-serializer-fn.ts"
 // fetch client — must return a string
 export const customParamsSerializer = (
   params: Record<string, unknown> | undefined,
@@ -5405,12 +5419,12 @@ export default defineConfig({
 ```ts title="custom-params-filter-fn.ts"
 export const customParamsFilterFn = (
   params: Record<string, unknown>,
-): Record<string, unknown> => {
-  const result: Record<string, unknown> = {};
+): Record<string, string> => {
+  const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined) {
-      result[key] = value;
-    }
+    if (value === undefined || value === null) continue;
+    result[key] =
+      typeof value === 'object' ? JSON.stringify(value) : String(value);
   }
   return result;
 };
