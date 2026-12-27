@@ -1581,8 +1581,8 @@ function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
     }
   }
   // An undefined debugName must not suppress the generated default.
-  if (copy.debugName === undefined) {
-    delete copy.debugName;
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
   }
   return copy;
 }
