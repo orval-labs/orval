@@ -79,37 +79,34 @@ export class TypedHeaderParametersService {
     headers: ListItemsHeaders,
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
+    const declaredHeaders = Object.fromEntries(
+      Object.entries(headers ?? {}).flatMap(([key, value]) => {
+        const values = ([value] as unknown[])
+          .flat()
+          .filter((item) => item != null)
+          .map((item) =>
+            item instanceof Date
+              ? item.toISOString()
+              : String(item as string | number),
+          );
+        return values.length > 0
+          ? [[key, Array.isArray(value) ? values : String(values[0])]]
+          : [];
+      }),
+    );
+
     if (options?.observe === 'events') {
       return this.http.get<TData>(`/items`, {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
         headers:
           options?.headers instanceof HttpHeaders
-            ? Object.entries(
-                Object.fromEntries(
-                  Object.entries(headers ?? {})
-                    .filter(([, value]) => value !== undefined)
-                    .map(([key, value]) => [
-                      key,
-                      Array.isArray(value) ? value.map(String) : String(value),
-                    ]),
-                ),
-              ).reduce(
+            ? Object.entries(declaredHeaders).reduce(
                 (merged, [key, value]) =>
                   merged.has(key) ? merged : merged.set(key, value),
                 options.headers,
               )
-            : {
-                ...Object.fromEntries(
-                  Object.entries(headers ?? {})
-                    .filter(([, value]) => value !== undefined)
-                    .map(([key, value]) => [
-                      key,
-                      Array.isArray(value) ? value.map(String) : String(value),
-                    ]),
-                ),
-                ...options?.headers,
-              },
+            : { ...declaredHeaders, ...options?.headers },
       });
     }
 
@@ -119,31 +116,12 @@ export class TypedHeaderParametersService {
         observe: 'response',
         headers:
           options?.headers instanceof HttpHeaders
-            ? Object.entries(
-                Object.fromEntries(
-                  Object.entries(headers ?? {})
-                    .filter(([, value]) => value !== undefined)
-                    .map(([key, value]) => [
-                      key,
-                      Array.isArray(value) ? value.map(String) : String(value),
-                    ]),
-                ),
-              ).reduce(
+            ? Object.entries(declaredHeaders).reduce(
                 (merged, [key, value]) =>
                   merged.has(key) ? merged : merged.set(key, value),
                 options.headers,
               )
-            : {
-                ...Object.fromEntries(
-                  Object.entries(headers ?? {})
-                    .filter(([, value]) => value !== undefined)
-                    .map(([key, value]) => [
-                      key,
-                      Array.isArray(value) ? value.map(String) : String(value),
-                    ]),
-                ),
-                ...options?.headers,
-              },
+            : { ...declaredHeaders, ...options?.headers },
       });
     }
 
@@ -152,31 +130,12 @@ export class TypedHeaderParametersService {
       observe: 'body',
       headers:
         options?.headers instanceof HttpHeaders
-          ? Object.entries(
-              Object.fromEntries(
-                Object.entries(headers ?? {})
-                  .filter(([, value]) => value !== undefined)
-                  .map(([key, value]) => [
-                    key,
-                    Array.isArray(value) ? value.map(String) : String(value),
-                  ]),
-              ),
-            ).reduce(
+          ? Object.entries(declaredHeaders).reduce(
               (merged, [key, value]) =>
                 merged.has(key) ? merged : merged.set(key, value),
               options.headers,
             )
-          : {
-              ...Object.fromEntries(
-                Object.entries(headers ?? {})
-                  .filter(([, value]) => value !== undefined)
-                  .map(([key, value]) => [
-                    key,
-                    Array.isArray(value) ? value.map(String) : String(value),
-                  ]),
-              ),
-              ...options?.headers,
-            },
+          : { ...declaredHeaders, ...options?.headers },
     });
   }
 }

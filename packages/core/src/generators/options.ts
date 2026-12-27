@@ -29,8 +29,32 @@ import {
  */
 export type AngularObjectParamStrategy = 'flatten' | 'comma' | 'deepObject';
 
-export const getAngularHeadersExpression = (headersExpression: string) =>
-  `Object.fromEntries(Object.entries(${headersExpression}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, Array.isArray(value) ? value.map(String) : String(value)]))`;
+/**
+ * Converts header parameters to what Angular's `HttpHeaders` accepts. `null`
+ * and `undefined` have no header form, so those values and array items are left
+ * out, and so is an array that has no items left. A `Date` is sent as ISO text.
+ *
+ * A `null` for a required nullable header is still sent as the text `null`:
+ * the server expects the header, and OpenAPI does not say how to send `null`.
+ *
+ * `stringify: false` is for a mutator: it gets the other values, and the `null`
+ * of a required header, as the caller passed them.
+ */
+export const getAngularHeadersExpression = (
+  headersExpression: string,
+  requiredNullableKeys: string[] = [],
+  { stringify = true }: { stringify?: boolean } = {},
+) => {
+  const keepsRequiredNull =
+    requiredNullableKeys.length > 0
+      ? ` || (value === null && ${JSON.stringify(requiredNullableKeys)}.includes(key))`
+      : '';
+
+  return `Object.fromEntries(Object.entries(${headersExpression}).flatMap(([key, value]) => {
+    const values = ([value] as unknown[]).flat().filter((item) => item != null${keepsRequiredNull}).map((item) => item instanceof Date ? item.toISOString() : ${stringify ? 'String(item as string | number)' : 'item'});
+    return values.length > 0 ? [[key, Array.isArray(value) ? values : ${stringify ? 'String(values[0])' : 'values[0]'}]] : [];
+  }))`;
+};
 
 /**
  * Filters query params for Angular's HttpClient.
@@ -641,6 +665,8 @@ interface GenerateAxiosOptions {
   isExactOptionalPropertyTypes: boolean;
   angularObserve?: 'body' | 'events' | 'response';
   angularParamsRef?: string;
+  /** Variable that holds the converted header parameters. */
+  angularHeadersRef?: string;
   requiredNullableQueryParamKeys?: string[];
   nonPrimitiveQueryParamKeys?: string[];
   objectQueryParamStrategies?: Readonly<
@@ -648,6 +674,7 @@ interface GenerateAxiosOptions {
   >;
   queryParams?: GeneratorSchema;
   headers?: GeneratorSchema;
+  requiredNullableHeaderKeys?: string[];
   /** Request body media type to send as `Content-Type`. */
   contentType?: string;
   requestOptions?: object | boolean;
@@ -718,11 +745,13 @@ export function generateAxiosOptions({
   isExactOptionalPropertyTypes,
   angularObserve,
   angularParamsRef,
+  angularHeadersRef,
   requiredNullableQueryParamKeys,
   nonPrimitiveQueryParamKeys,
   objectQueryParamStrategies,
   queryParams,
   headers,
+  requiredNullableHeaderKeys,
   contentType,
   requestOptions,
   lockedRequestOptions,
@@ -823,7 +852,7 @@ export function generateAxiosOptions({
     }
 
     if (headers && isAngular) {
-      value += `\n        headers: ${getAngularHeadersExpression('headers ?? {}')},`;
+      value += `\n        headers: ${getAngularHeadersExpression('headers ?? {}', requiredNullableHeaderKeys)},`;
     } else if (contentType) {
       value += `\n        headers: {${contentTypeHeader}${headers ? ', ...headers' : ''}},`;
     } else if (headers) {
@@ -914,7 +943,12 @@ export function generateAxiosOptions({
     }
 
     if (headers && isAngular) {
-      const headersExpression = getAngularHeadersExpression('headers ?? {}');
+      const headersExpression =
+        angularHeadersRef ??
+        getAngularHeadersExpression(
+          'headers ?? {}',
+          requiredNullableHeaderKeys,
+        );
       value += `\n        headers: options?.headers instanceof HttpHeaders
           ? Object.entries(${headersExpression}).reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options.headers)
           : {...${headersExpression}, ...options?.headers},`;
@@ -968,6 +1002,8 @@ interface GenerateOptionsOptions {
   body: GetterBody;
   angularObserve?: 'body' | 'events' | 'response';
   angularParamsRef?: string;
+  /** Variable that holds the converted header parameters. */
+  angularHeadersRef?: string;
   headers?: GetterQueryParam;
   queryParams?: GetterQueryParam;
   /**
@@ -998,6 +1034,7 @@ export function generateOptions({
   body,
   angularObserve,
   angularParamsRef,
+  angularHeadersRef,
   headers,
   queryParams,
   objectQueryParamStrategies,
@@ -1041,11 +1078,13 @@ export function generateOptions({
     response,
     angularObserve,
     angularParamsRef,
+    angularHeadersRef,
     requiredNullableQueryParamKeys: queryParams?.requiredNullableKeys,
     nonPrimitiveQueryParamKeys: queryParams?.nonPrimitiveKeys,
     objectQueryParamStrategies,
     queryParams: queryParams?.schema,
     headers: headers?.schema,
+    requiredNullableHeaderKeys: headers?.requiredNullableKeys,
     contentType,
     requestOptions,
     lockedRequestOptions,
@@ -1192,20 +1231,24 @@ export function getMutatorConfigHeaders({
 }): string {
   const shouldSetContentType =
     body.contentType && !(isAngular && isFormDataContentType(body.contentType));
+  const headersExpression =
+    headers && isAngular
+      ? `${getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys, { stringify: false })} as typeof headers`
+      : 'headers';
 
   if (accept) {
     return `{${
       shouldSetContentType
         ? `'Content-Type': '${jsStringLiteralEscape(body.contentType)}', `
         : ''
-    }${headers ? '...headers, ' : ''}Accept: ${accept}}`;
+    }${headers ? `...${headersExpression}, ` : ''}Accept: ${accept}}`;
   }
   if (shouldSetContentType) {
     return `{'Content-Type': '${jsStringLiteralEscape(
       body.contentType,
-    )}', ${headers ? '...headers' : ''}}`;
+    )}', ${headers ? `...${headersExpression}` : ''}}`;
   }
-  return headers ? 'headers' : '';
+  return headers ? headersExpression : '';
 }
 
 export function generateMutatorConfig({

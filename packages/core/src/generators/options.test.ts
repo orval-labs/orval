@@ -31,6 +31,7 @@ import {
   getAngularFilteredParamsExpression,
   getAngularFilteredParamsHelperBody,
   getAngularHeadersExpression,
+  getMutatorConfigHeaders,
   getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   omitLockedRequestOptions,
@@ -1984,20 +1985,120 @@ describe('Angular header parameters', () => {
     originalSchema: {},
   };
 
-  it('stringifies values and drops undefined ones', () => {
-    const headers = {
-      'X-Tenant-Id': 42,
-      'X-Dry-Run': false,
-      'X-Tags': [1, 'a'],
-      'X-Trace': undefined,
-    };
+  const evaluate = (expression: string, headers: unknown): unknown =>
+    runInNewContext(toScript(`(${expression})`), { headers, Date });
 
+  it('stringifies values and drops missing ones', () => {
     expect(
-      runInNewContext(getAngularHeadersExpression('headers'), { headers }),
+      evaluate(getAngularHeadersExpression('headers'), {
+        'X-Tenant-Id': 42,
+        'X-Dry-Run': false,
+        'X-Tags': [1, 'a', null, undefined],
+        'X-Since': new Date(0),
+        'X-Days': [new Date(0)],
+        'X-Null-Text': 'null',
+        'X-Empty-Text': '',
+        'X-Null': null,
+        'X-Undefined': undefined,
+        'X-No-Tags': [],
+        'X-Null-Tags': [null],
+      }),
     ).toEqual({
       'X-Tenant-Id': '42',
       'X-Dry-Run': 'false',
       'X-Tags': ['1', 'a'],
+      'X-Since': '1970-01-01T00:00:00.000Z',
+      'X-Days': ['1970-01-01T00:00:00.000Z'],
+      'X-Null-Text': 'null',
+      'X-Empty-Text': '',
+    });
+  });
+
+  it('keeps null for the required nullable headers only', () => {
+    expect(
+      evaluate(getAngularHeadersExpression('headers', ['X-Required']), {
+        'X-Required': null,
+        'X-Optional': null,
+      }),
+    ).toEqual({ 'X-Required': 'null' });
+    expect(
+      evaluate(getAngularHeadersExpression('headers', ['X-Required']), {
+        'X-Required': [null],
+      }),
+    ).toEqual({});
+  });
+
+  describe('with a mutator', () => {
+    const mutatorHeaders = (
+      body: Partial<GetterBody> = {},
+      requiredNullableKeys: string[] = [],
+    ) =>
+      getMutatorConfigHeaders({
+        body: { ...minimalBody, contentType: '', ...body },
+        headers: { ...minimalQueryParam, requiredNullableKeys },
+        isAngular: true,
+      });
+
+    it('drops missing values and keeps the type of the others', () => {
+      expect(
+        evaluate(
+          mutatorHeaders({ contentType: 'application/json' }, ['X-Required']),
+          {
+            'X-Tenant-Id': 42,
+            'X-Tags': [1, null],
+            'X-Since': new Date(0),
+            'X-Required': null,
+            'X-Null': null,
+            'X-Undefined': undefined,
+            'X-No-Tags': [],
+          },
+        ),
+      ).toEqual({
+        'Content-Type': 'application/json',
+        'X-Tenant-Id': 42,
+        'X-Tags': [1],
+        'X-Since': '1970-01-01T00:00:00.000Z',
+        'X-Required': null,
+      });
+      expect(evaluate(mutatorHeaders(), undefined)).toEqual({});
+    });
+
+    it('stays assignable to the header type of the mutator', () => {
+      expect(
+        typeCheckFiles(
+          {
+            'mutator-headers.ts': `
+type Headers = { 'X-Tenant': string; 'X-Trace'?: string };
+declare const mutator: (config: { headers?: Record<string, string> }) => void;
+declare const typedMutator: (config: { headers: Headers }) => void;
+export const send = (headers: Headers) => {
+  mutator({ headers: ${mutatorHeaders()} });
+  mutator({ headers: ${mutatorHeaders({ contentType: 'application/json' })} });
+  typedMutator({ headers: ${mutatorHeaders()} });
+};
+`,
+          },
+          {
+            compilerOptions: {
+              strict: true,
+              exactOptionalPropertyTypes: true,
+              noUncheckedIndexedAccess: true,
+              target: 'ES2020',
+              lib: ['es2020'],
+              types: [],
+            },
+          },
+        ),
+      ).toEqual([]);
+    });
+
+    it('passes headers as they are without Angular', () => {
+      expect(
+        getMutatorConfigHeaders({
+          body: { ...minimalBody, contentType: '' },
+          headers: minimalQueryParam,
+        }),
+      ).toBe('headers');
     });
   });
 
@@ -2027,9 +2128,9 @@ describe('Angular header parameters', () => {
         return new HttpHeaders({ ...this.entries, [key]: value });
       }
     }
-    const headers = { 'X-Tenant-Id': 42, 'X-Trace': 'param' };
+    const headers = { 'X-Tenant-Id': 42, 'X-Trace': 'param', 'X-Note': null };
     const run = (options: unknown): unknown =>
-      runInNewContext(headersExpression ?? '', {
+      runInNewContext(toScript(`(${headersExpression})`), {
         headers,
         options,
         HttpHeaders,
