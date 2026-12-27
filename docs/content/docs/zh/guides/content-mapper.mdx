@@ -12,7 +12,7 @@ import { listPets, type Pet } from './petstore.openapi.yaml';
 类型和函数由 Orval 在 TypeScript 读取 OpenAPI spec 时生成，因此无需生成和提交文件。编辑 OpenAPI spec 后，即使尚未保存，类型也会更新。
 
 <video
-  src="https://github.com/user-attachments/assets/3f5bb594-94f0-482b-b35b-034ecec244a6"
+  src="https://github.com/user-attachments/assets/793074ab-580d-4988-8898-5adcae3db379"
   controls
   playsInline
 />
@@ -252,7 +252,7 @@ content mapper 返回的代码不会保存为文件。可以通过以下方式�
 
 ## 与编码代理一起使用
 
-content mapper 的输出不会保存为文件，因此需要告诉编码代理如何查看。请将以下内容添加到 `AGENTS.md`：
+content mapper 的输出不会保存为文件，因此需要告诉编码代理如何查看。如果设置了 `schemas: true` 和 `client: true`，请将以下内容添加到 `AGENTS.md`：
 
 ```md title="AGENTS.md"
 - API 的类型和函数直接从 `*.openapi.yaml` 导入，没有生成的文件。
