@@ -36,9 +36,14 @@ export const customInstance = <T>(
         }
       : { ...configOrUrl };
 
-  const promise = AXIOS_INSTANCE(resolvedConfig).then(({ data }) => data);
-
-  return promise;
+  return AXIOS_INSTANCE(resolvedConfig).then(
+    ({ data, status, headers }) =>
+      ({
+        data,
+        status,
+        headers: new Headers(headers as Record<string, string>),
+      }) as T,
+  );
 };
 
 export default customInstance;
