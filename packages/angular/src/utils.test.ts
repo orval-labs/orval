@@ -177,7 +177,6 @@ describe('buildServiceClassOpen', () => {
       isGlobalMutator: true,
       provideIn: 'root',
       hasQueryParams: true,
-      packageJson: undefined,
     });
 
     expect(result).toContain('function filterParams');
@@ -192,7 +191,6 @@ describe('buildServiceClassOpen', () => {
       isGlobalMutator: true,
       provideIn: 'root',
       hasQueryParams: false,
-      packageJson: undefined,
     });
 
     expect(result).not.toContain('function filterParams');

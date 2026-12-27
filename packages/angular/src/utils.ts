@@ -232,7 +232,7 @@ export const buildServiceClassOpen = ({
   /** Emitted verbatim before the class; callers add their own trailing blank line. */
   acceptHelpers?: string;
   /** Decides whether `HttpClientOptions` comes from Angular or is written out. */
-  packageJson: NormalizedOutputOptions['packageJson'];
+  packageJson?: NormalizedOutputOptions['packageJson'];
 }): string => {
   const provideInValue = provideIn
     ? `{ providedIn: '${isBoolean(provideIn) ? 'root' : provideIn}' }`
