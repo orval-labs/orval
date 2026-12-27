@@ -3052,6 +3052,24 @@ describe('angular HttpClient generator', () => {
       },
     );
 
+    it.each(['formData', 'formUrlEncoded'] as const)(
+      'keeps the header variable apart from a %s hook of that name',
+      (hook) => {
+        const impl = generateHttpClientImplementation(
+          createVerbOption({
+            headers: createQueryParams({
+              schema: { name: 'GetPetHeaders', model: '', imports: [] },
+            }),
+            [hook]: { name: 'declaredHeaders' },
+          } as Parameters<typeof createVerbOption>[0]),
+          createGeneratorOptions(),
+        );
+
+        expect(impl).toContain('const declaredHeaders2 = ');
+        expect(impl).not.toContain('const declaredHeaders = ');
+      },
+    );
+
     it('uses the shared query filter helper for mutator configs', () => {
       const verbOption = createVerbOption({
         queryParams: createQueryParams({

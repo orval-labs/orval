@@ -901,9 +901,14 @@ export const generateHttpClientImplementation = (
   const declaredHeadersName = getUniqueName(
     'declaredHeaders',
     new Set(
-      [...props, ...params, paramsFilter, paramsSerializer].flatMap((used) =>
-        used ? [used.name] : [],
-      ),
+      [
+        ...props,
+        ...params,
+        paramsFilter,
+        paramsSerializer,
+        formData,
+        formUrlEncoded,
+      ].flatMap((used) => (used ? [used.name] : [])),
     ),
   );
   const takenNames = new Set([
