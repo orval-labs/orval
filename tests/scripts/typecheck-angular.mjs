@@ -33,22 +33,30 @@ const { catalogs, packageManager } =
   );
 
 /**
- * The `generated/<client>/<fixture>` directories of `root` with a file that
- * matches.
+ * The `.ts` files that match, relative to the `generated` directory of `root`.
  *
  * @param {string} root
  * @param {RegExp} pattern
  */
-const findFixtures = (root, pattern) => [
+const findFiles = (root, pattern) =>
+  readdirSync(join(root, 'generated'), { recursive: true })
+    .map(String)
+    .filter(
+      (file) =>
+        file.endsWith('.ts') &&
+        pattern.test(readFileSync(join(root, 'generated', file), 'utf8')),
+    );
+
+/**
+ * The `generated/<client>/<fixture>` directories that hold the files.
+ *
+ * @param {string[]} files
+ */
+const toFixtures = (files) => [
   ...new Set(
-    readdirSync(join(root, 'generated'), { recursive: true })
-      .map(String)
-      .filter(
-        (file) =>
-          file.endsWith('.ts') &&
-          pattern.test(readFileSync(join(root, 'generated', file), 'utf8')),
-      )
-      .map((file) => ['generated', ...file.split(sep).slice(0, 2)].join('/')),
+    files.map((file) =>
+      ['generated', ...file.split(sep).slice(0, 2)].join('/'),
+    ),
   ),
 ];
 
@@ -174,22 +182,28 @@ try {
   }
 
   const importsAngular = /['"]@(angular|tanstack\/angular-query)/;
-  const fixtures = findFixtures(project, importsAngular);
-  const missing = findFixtures(testsRoot, importsAngular).filter(
-    (fixture) => !fixtures.includes(fixture),
+  const files = findFiles(project, importsAngular);
+  const missing = findFiles(testsRoot, importsAngular).filter(
+    (file) => !files.includes(file),
   );
   if (missing.length > 0) {
-    throw new Error(`Not generated: ${missing.join(', ')}`);
+    throw new Error(
+      `Committed files that import Angular, but were not generated or no longer import it:\n${missing.join('\n')}`,
+    );
   }
 
-  typecheck(fixtures);
+  typecheck(toFixtures(files));
   // The gate of #3909, which typecheck-generated.mjs runs on the workspace
   // version. `HttpClient` services do not compile under this flag.
-  typecheck(findFixtures(project, /\bhttpResource\b/), {
+  typecheck(toFixtures(findFiles(project, /\bhttpResource\b/)), {
     exactOptionalPropertyTypes: true,
   });
   console.log(`The Angular fixtures compile on Angular ${angular}`);
 } catch (error) {
   process.exitCode = 1;
+  // Orval reports its errors on stdout, which `generate` captures.
+  if (error instanceof Error && 'stdout' in error && error.stdout) {
+    console.error(error.stdout);
+  }
   console.error(error instanceof Error ? error.message : error);
 }
