@@ -38,6 +38,7 @@ import {
   getSchemasImportPath,
   getStandardSchemaHelper,
   getTagKey,
+  getTargetFileInfo,
   filterUsedMutators,
   hasPackageVersionAtLeast,
   isObject,
@@ -2119,8 +2120,8 @@ const buildSchemaImportDependencies = (
   schemaTagMap?: Map<string, string>,
   schemaOutputPlan?: SchemaOutputPlan,
 ): GeneratorDependency[] => {
-  // Without emitted schemas, `relativeSchemasPath` is the single generated
-  // `*.schemas` file and not a directory, so per-schema routing does not apply.
+  // Without a schemas directory, all models come from one module, so
+  // per-schema routing does not apply.
   //
   // Imports arrive already tagged: an operation that parses a schema at runtime
   // sets `values: true` (see `getHttpResourceVerbImports`); everything else —
@@ -2207,6 +2208,7 @@ const getHttpResourceServiceFilePath = (
 const getHttpResourceSchemasModule = (
   output: NormalizedOutputOptions,
   outputPath: string,
+  spec: ContextSpec['spec'],
 ): string => {
   const contentMapperImportPath = getContentMapperSchemasImportPath(
     output,
@@ -2231,16 +2233,17 @@ const getHttpResourceSchemasModule = (
     return upath.getRelativeImportPath(outputPath, schemasPath, true);
   }
 
-  // Same specifier the mode writers give the sibling service file, so both
-  // name the `<target>.schemas<schemaFileExtension>` file actually written.
-  const { dirname, filename } = getFileInfo(output.target, {
-    extension: output.fileExtension,
-  });
+  const { dirname, filename } = getTargetFileInfo(spec, output);
+  // Single mode writes the models into the service file itself.
+  const extension =
+    output.mode === OutputMode.SINGLE
+      ? output.fileExtension
+      : `.schemas${output.schemaFileExtension}`;
   return upath.getRelativeImportPath(
     outputPath,
     upath.joinSafe(
       dirname,
-      `${filename}.schemas${getImportExtension(output.schemaFileExtension, output.tsconfig)}`,
+      filename + getImportExtension(extension, output.tsconfig),
     ),
     true,
   );
@@ -2321,7 +2324,7 @@ const buildHttpResourceExtraFile = (
   const schemaImports = buildSchemaImportDependencies(
     output,
     schemaVerbImports,
-    getHttpResourceSchemasModule(output, outputPath),
+    getHttpResourceSchemasModule(output, outputPath, context.spec),
     schemaTagMap,
     schemaOutputPlan,
   );
