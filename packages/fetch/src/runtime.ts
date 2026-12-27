@@ -1,4 +1,7 @@
-import { HTTP_STATUS_CODE_SHARED_TYPES } from '@orval/core';
+import {
+  getJsonReplacerArgument,
+  HTTP_STATUS_CODE_SHARED_TYPES,
+} from '@orval/core';
 
 import { NDJSON_CONTENT_TYPE_REGEX } from './response-helpers';
 
@@ -776,7 +779,7 @@ const statusCodeTypes = HTTP_STATUS_CODE_SHARED_TYPES.filter(
 // (a download's error body is text, decoded by the declared error media
 // types), and otherwise like a success body. An empty error body skips
 // `validateResponse`: there is nothing to validate.
-export const RUNTIME_TEMPLATE = `${statusCodeTypes}
+const createRuntimeTemplate = (jsonReplacer: string) => `${statusCodeTypes}
 
 export type HttpMethod =
   | 'GET'
@@ -948,7 +951,7 @@ const stringifyValue = (value: unknown) =>
           typeof value === 'boolean' ||
           typeof value === 'bigint'
         ? String(value)
-        : JSON.stringify(value);
+        : JSON.stringify(value${jsonReplacer});
 
 export const serializeQuery = (
   params: Record<string, unknown> | undefined,
@@ -959,7 +962,7 @@ export const serializeQuery = (
 
   Object.entries(params || {}).forEach(([key, value]) => {
     if (typeof value === 'object' && meta.json?.includes(key)) {
-      normalizedParams.append(key, JSON.stringify(value));
+      normalizedParams.append(key, JSON.stringify(value${jsonReplacer}));
       return;
     }
     if (Array.isArray(value)) {
@@ -1045,7 +1048,7 @@ const encodeRequestBody = (args: ExecuteArgs): RequestInit['body'] => {
   if (args.body === undefined) return undefined;
   if (args.encodeBody) return args.encodeBody(args.body as never);
   if (!args.contentType || args.contentType.toLowerCase().includes('json')) {
-    return JSON.stringify(args.body);
+    return JSON.stringify(args.body${jsonReplacer});
   }
   return args.body as NonNullable<RequestInit['body']>;
 };
@@ -1344,6 +1347,11 @@ export const execute = async <R>(
   return (args.returnData ? data : { data, status: res.status, headers }) as R;
 };
 `;
+
+export const getRuntimeTemplate = (useBigInt?: boolean) =>
+  createRuntimeTemplate(getJsonReplacerArgument(useBigInt));
+
+export const RUNTIME_TEMPLATE = getRuntimeTemplate();
 
 /**
  * Builds the global-mutator adapter. Inferred mutators are specialized by each

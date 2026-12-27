@@ -5732,7 +5732,9 @@ export default defineConfig({
 
 Type OpenAPI `int64` and `uint64` formats as `bigint` instead of `number` in generated TypeScript types.
 
-This changes types only; Orval does not convert values at runtime. Plain `JSON.parse` returns these fields as `number` and loses precision beyond `Number.MAX_SAFE_INTEGER`, so preserving exact 64-bit values requires a bigint-aware JSON parser. Zod schemas (`schemas: { type: 'zod' }` or the `zod` client) keep validating these fields with `zod.int()`, so their inferred types stay `number`. Valibot schemas do the same, with `v.integer()`, and `schemas: { type: 'valibot' }` and `{ type: 'effect' }` reject this option.
+This changes the types; response values are not converted at runtime. Plain `JSON.parse` returns these fields as `number` and loses precision beyond `Number.MAX_SAFE_INTEGER`, so preserving exact 64-bit values requires a bigint-aware JSON parser. Zod schemas (`schemas: { type: 'zod' }` or the `zod` client) keep validating these fields with `zod.int()`, so their inferred types stay `number`. Valibot schemas do the same, with `v.integer()`, and `schemas: { type: 'valibot' }` and `{ type: 'effect' }` reject this option.
+
+`JSON.stringify` throws on a `bigint`, so the `fetch` request builder and the `solid-start` client convert the `bigint` values of a JSON request to `number`. Values beyond `Number.MAX_SAFE_INTEGER` lose precision.
 
 ```ts title="orval.config.ts"
 export default defineConfig({

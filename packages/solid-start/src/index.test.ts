@@ -1169,6 +1169,27 @@ describe('generateSolidStart — form bodies', () => {
     expect(implementation).not.toContain('JSON.stringify');
   });
 
+  it('converts the bigints of a JSON body to numbers with useBigInt', async () => {
+    const context = makeContext();
+    context.output.override.useBigInt = true;
+    const implementation = await generateImplementation(
+      makeVerbOptions({
+        verb: Verbs.POST,
+        body: {
+          definition: 'CreatePetBody',
+          implementation: 'createPetBody',
+          contentType: 'application/json',
+          isOptional: false,
+        },
+      }),
+      makeOptions(context),
+    );
+
+    expect(implementation).toContain(
+      "body: JSON.stringify(createPetBody, (_key, v: unknown) => typeof v === 'bigint' ? Number(v) : v)",
+    );
+  });
+
   it('keeps sending a JSON body as JSON', async () => {
     const implementation = await generateCreatePet({
       contentType: 'application/json',
