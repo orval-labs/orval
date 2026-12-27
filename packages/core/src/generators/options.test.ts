@@ -1683,7 +1683,11 @@ describe('generateOptions', () => {
     { verb: Verbs.DELETE, isAngular: true, key: 'body' },
     { verb: Verbs.DELETE, isAngular: false, key: 'data' },
   ])('$verb with a $key option', ({ verb, isAngular, key }) => {
-    const generate = (body: GetterBody, requestOptions: boolean | object) =>
+    const generate = (
+      body: GetterBody,
+      requestOptions: boolean | object,
+      queryParams?: GetterQueryParam,
+    ) =>
       generateOptions({
         route: '/pets',
         body,
@@ -1698,7 +1702,7 @@ describe('generateOptions', () => {
         },
         verb,
         requestOptions,
-        queryParams: requestOptions === true ? undefined : minimalQueryParam,
+        queryParams,
         isFormData: false,
         isFormUrlEncoded: false,
         isAngular,
@@ -1716,11 +1720,24 @@ describe('generateOptions', () => {
       expect(result).not.toMatch(/,\s*,/);
     });
 
-    it('omits a conflicting static option and keeps the other defaults', () => {
-      const result = generate(minimalBody, { [key]: 'stray', timeout: 500 });
-      expect(result).not.toContain('stray');
-      expect(result).toContain('timeout: 500');
-      expect(result).toContain(`${key}: data`);
+    it.each([undefined, minimalQueryParam])(
+      'keeps unrelated defaults with query params %j',
+      (queryParams) => {
+        const result = generate(
+          minimalBody,
+          { [key]: 'stray', timeout: 500 },
+          queryParams,
+        );
+        expect(result).not.toContain('stray');
+        expect(result).toContain('timeout: 500');
+        expect(result).toContain(`${key}: data`);
+      },
+    );
+
+    it('uses the caller options alone when the body replaces the only static key', () => {
+      expect(generate(minimalBody, { [key]: 'stray' })).toBe(
+        generate(minimalBody, true),
+      );
     });
 
     it('keeps the static option when the operation has no body', () => {

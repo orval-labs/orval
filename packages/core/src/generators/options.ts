@@ -717,7 +717,12 @@ export function generateAxiosOptions({
   const lockedHeaders = lockedSplit.headers;
   const locked = generateLockedRequestOptions(lockedRequestOptions);
 
+  const hasStaticOptions =
+    isObject(requestOptions) &&
+    Object.keys(requestOptions).some((key) => key !== bodyOptionKey);
+
   if (
+    !hasStaticOptions &&
     !locked &&
     !lockedHeaders &&
     !queryParams &&
