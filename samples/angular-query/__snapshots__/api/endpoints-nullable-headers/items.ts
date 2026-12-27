@@ -156,18 +156,15 @@ export const createItem = (
       headers: {
         'Content-Type': 'application/json',
         ...(Object.fromEntries(
-          Object.entries(headers ?? {}).flatMap(([key, value]) => {
-            const values = ([value] as unknown[])
-              .flat()
-              .filter((item) => item != null)
-              .map((item) =>
-                item instanceof Date ? item.toISOString() : item,
-              );
-            return values.length > 0
-              ? [[key, Array.isArray(value) ? values : values[0]]]
-              : [];
-          }),
-        ) as typeof headers),
+          Object.entries(headers ?? {})
+            .filter(([, value]) => value != null)
+            .map(([key, value]) => [
+              key,
+              Array.isArray(value)
+                ? value.filter((item) => item != null)
+                : value,
+            ]),
+        ) as NonNullable<typeof headers>),
       },
       data: createItemBody,
       signal,

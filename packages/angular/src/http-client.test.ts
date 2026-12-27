@@ -6,12 +6,7 @@ import type {
   OpenApiSchemaObject,
   ResReqTypesValue,
 } from '@orval/core';
-import {
-  getAngularHeadersExpression,
-  GetterPropType,
-  logger as coreLogger,
-  Verbs,
-} from '@orval/core';
+import { GetterPropType, logger as coreLogger, Verbs } from '@orval/core';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { ANGULAR_HTTP_CLIENT_DEPENDENCIES } from './constants';
@@ -2931,8 +2926,8 @@ describe('angular HttpClient generator', () => {
       );
 
       expect(impl).toContain("accept: GetPetFileAccept = 'application/json'");
-      expect(impl).toContain(
-        `headers: {...${getAngularHeadersExpression('headers ?? {}', [], { stringify: false })} as typeof headers, Accept: accept}`,
+      expect(impl).toMatch(
+        /headers: \{\.\.\.Object\.fromEntries\(.*\) as NonNullable<typeof headers>, Accept: accept\}/,
       );
     });
 

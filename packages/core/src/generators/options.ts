@@ -29,6 +29,11 @@ import {
  */
 export type AngularObjectParamStrategy = 'flatten' | 'comma' | 'deepObject';
 
+const getRequiredNullCondition = (requiredNullableKeys: string[]) =>
+  requiredNullableKeys.length > 0
+    ? ` || (value === null && ${JSON.stringify(requiredNullableKeys)}.includes(key))`
+    : '';
+
 /**
  * Converts header parameters to what Angular's `HttpHeaders` accepts. `null`
  * and `undefined` have no header form, so those values and array items are left
@@ -36,25 +41,26 @@ export type AngularObjectParamStrategy = 'flatten' | 'comma' | 'deepObject';
  *
  * A `null` for a required nullable header is still sent as the text `null`:
  * the server expects the header, and OpenAPI does not say how to send `null`.
- *
- * `stringify: false` is for a mutator: it gets the other values, and the `null`
- * of a required header, as the caller passed them.
  */
 export const getAngularHeadersExpression = (
   headersExpression: string,
   requiredNullableKeys: string[] = [],
-  { stringify = true }: { stringify?: boolean } = {},
-) => {
-  const keepsRequiredNull =
-    requiredNullableKeys.length > 0
-      ? ` || (value === null && ${JSON.stringify(requiredNullableKeys)}.includes(key))`
-      : '';
-
-  return `Object.fromEntries(Object.entries(${headersExpression}).flatMap(([key, value]) => {
-    const values = ([value] as unknown[]).flat().filter((item) => item != null${keepsRequiredNull}).map((item) => item instanceof Date ? item.toISOString() : ${stringify ? 'String(item as string | number)' : 'item'});
-    return values.length > 0 ? [[key, Array.isArray(value) ? values : ${stringify ? 'String(values[0])' : 'values[0]'}]] : [];
+) =>
+  `Object.fromEntries(Object.entries(${headersExpression}).flatMap(([key, value]) => {
+    const values = ([value] as unknown[]).flat().filter((item) => item != null${getRequiredNullCondition(requiredNullableKeys)}).map((item) => item instanceof Date ? item.toISOString() : String(item as string | number));
+    return values.length > 0 ? [[key, Array.isArray(value) ? values : String(values[0])]] : [];
   }))`;
-};
+
+/**
+ * The header parameters for an Angular mutator, which converts the values
+ * itself. Only `null` and `undefined` are left out, so what remains still has
+ * the declared type: a `Date` stays a `Date`, an array stays even when it is
+ * empty, and a required nullable header keeps its `null`.
+ */
+const getAngularMutatorHeadersExpression = (
+  requiredNullableKeys: string[] = [],
+) =>
+  `Object.fromEntries(Object.entries(headers ?? {}).filter(([${requiredNullableKeys.length > 0 ? 'key' : ''}, value]) => value != null${getRequiredNullCondition(requiredNullableKeys)}).map(([key, value]) => [key, Array.isArray(value) ? value.filter((item) => item != null) : value])) as NonNullable<typeof headers>`;
 
 /**
  * Filters query params for Angular's HttpClient.
@@ -1233,7 +1239,7 @@ export function getMutatorConfigHeaders({
     body.contentType && !(isAngular && isFormDataContentType(body.contentType));
   const headersExpression =
     headers && isAngular
-      ? `${getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys, { stringify: false })} as typeof headers`
+      ? getAngularMutatorHeadersExpression(headers.requiredNullableKeys)
       : 'headers';
 
   if (accept) {

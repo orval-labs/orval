@@ -37,10 +37,16 @@ describe('nullable header parameters', () => {
     httpMock.verify();
   });
 
-  const clients: [string, (headers: ListItemsHeaders) => void, object][] = [
+  const clients: [
+    name: string,
+    send: (headers: ListItemsHeaders) => void,
+    extraHeaders: object,
+    emptyTags: object,
+  ][] = [
     [
       'HttpClient service',
       (headers) => service.listItems(headers).subscribe(),
+      {},
       {},
     ],
     [
@@ -50,6 +56,7 @@ describe('nullable header parameters', () => {
           .listItems(headers, { headers: new HttpHeaders({ 'X-Extra': 'e' }) })
           .subscribe(),
       { 'X-Extra': ['e'] },
+      {},
     ],
     [
       'httpResource',
@@ -58,15 +65,18 @@ describe('nullable header parameters', () => {
         TestBed.tick();
       },
       {},
+      {},
     ],
     [
       'custom mutator',
       (headers) => service.createItem({ name: 'a' }, headers).subscribe(),
       { 'Content-Type': ['application/json'] },
+      // The mutator gets the empty array and decides what to do with it.
+      { 'X-Tags': [] },
     ],
   ];
 
-  describe.each(clients)('%s', (_name, send, extraHeaders) => {
+  describe.each(clients)('%s', (_name, send, extraHeaders, emptyTags) => {
     const sentHeaders = (headers: ListItemsHeaders) => {
       send(headers);
       const testRequest = httpMock.expectOne('/items');
@@ -109,10 +119,11 @@ describe('nullable header parameters', () => {
       });
     });
 
-    it.each([[[]], [[null]]])('omits the array %j', (tags) => {
+    it.each([[[]], [[null]]])('sends no items for the array %j', (tags) => {
       expect(sentHeaders({ 'X-Tenant': 'a', 'X-Tags': tags })).toEqual({
         ...extraHeaders,
         'X-Tenant': ['a'],
+        ...emptyTags,
       });
     });
 

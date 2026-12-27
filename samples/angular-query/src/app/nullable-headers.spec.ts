@@ -40,19 +40,22 @@ describe('nullable header parameters', () => {
   };
 
   const clients: [
-    string,
-    (headers: ListItemsHeaders) => Promise<string[]>,
-    object,
+    name: string,
+    send: (headers: ListItemsHeaders) => Promise<string[]>,
+    extraHeaders: object,
+    emptyTags: object,
   ][] = [
-    ['request function', (headers) => listItems(http, headers), {}],
+    ['request function', (headers) => listItems(http, headers), {}, {}],
     [
       'custom mutator',
       (headers) => createItem({ name: 'a' }, headers, http),
       { 'Content-Type': ['application/json'] },
+      // The mutator gets the empty array and decides what to do with it.
+      { 'X-Tags': [] },
     ],
   ];
 
-  describe.each(clients)('%s', (_name, send, extraHeaders) => {
+  describe.each(clients)('%s', (_name, send, extraHeaders, emptyTags) => {
     const sentHeaders = (headers: ListItemsHeaders) =>
       readRequest(send(headers), '/items');
 
@@ -90,10 +93,11 @@ describe('nullable header parameters', () => {
       });
     });
 
-    it.each([[[]], [[null]]])('omits the array %j', async (tags) => {
+    it.each([[[]], [[null]]])('sends no items for the array %j', async (tags) => {
       expect(await sentHeaders({ 'X-Tenant': 'a', 'X-Tags': tags })).toEqual({
         ...extraHeaders,
         'X-Tenant': ['a'],
+        ...emptyTags,
       });
     });
 

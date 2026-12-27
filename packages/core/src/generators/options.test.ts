@@ -2039,26 +2039,31 @@ describe('Angular header parameters', () => {
         isAngular: true,
       });
 
-    it('drops missing values and keeps the type of the others', () => {
+    it('drops missing values and keeps the others as they are', () => {
+      const since = new Date(0);
+
       expect(
         evaluate(
           mutatorHeaders({ contentType: 'application/json' }, ['X-Required']),
           {
             'X-Tenant-Id': 42,
             'X-Tags': [1, null],
-            'X-Since': new Date(0),
+            'X-Since': since,
             'X-Required': null,
             'X-Null': null,
             'X-Undefined': undefined,
             'X-No-Tags': [],
+            'X-Null-Tags': [null],
           },
         ),
       ).toEqual({
         'Content-Type': 'application/json',
         'X-Tenant-Id': 42,
         'X-Tags': [1],
-        'X-Since': '1970-01-01T00:00:00.000Z',
+        'X-Since': since,
         'X-Required': null,
+        'X-No-Tags': [],
+        'X-Null-Tags': [],
       });
       expect(evaluate(mutatorHeaders(), undefined)).toEqual({});
     });
@@ -2069,12 +2074,29 @@ describe('Angular header parameters', () => {
           {
             'mutator-headers.ts': `
 type Headers = { 'X-Tenant': string; 'X-Trace'?: string };
+type OptionalHeaders = { 'X-Trace'?: string };
+type RichHeaders = {
+  'X-Since': Date;
+  'X-Tags': string[];
+  'X-Limit': number;
+  'X-Note'?: string | null;
+  'X-Labels'?: (string | null)[] | null;
+};
 declare const mutator: (config: { headers?: Record<string, string> }) => void;
-declare const typedMutator: (config: { headers: Headers }) => void;
+declare const typedMutator: <T>(config: { headers?: T }) => void;
 export const send = (headers: Headers) => {
   mutator({ headers: ${mutatorHeaders()} });
   mutator({ headers: ${mutatorHeaders({ contentType: 'application/json' })} });
-  typedMutator({ headers: ${mutatorHeaders()} });
+  typedMutator<Headers>({ headers: ${mutatorHeaders()} });
+};
+export const sendOptional = (headers?: OptionalHeaders) => {
+  mutator({ headers: ${mutatorHeaders()} });
+  mutator({ headers: ${mutatorHeaders({ contentType: 'application/json' })} });
+  typedMutator<OptionalHeaders>({ headers: ${mutatorHeaders()} });
+};
+export const sendRich = (headers: RichHeaders) => {
+  typedMutator<RichHeaders>({ headers: ${mutatorHeaders()} });
+  typedMutator<RichHeaders>({ headers: ${mutatorHeaders({}, ['X-Tenant'])} });
 };
 `,
           },
