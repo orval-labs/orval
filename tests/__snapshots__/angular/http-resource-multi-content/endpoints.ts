@@ -256,23 +256,26 @@ export const ConfirmReservationAccept = {
 } as const;
 
 export function listItemsResource(
-  params: (ctx: ResourceParamsContext) => ListItemsParams,
+  params: (ctx: ResourceParamsContext) => ListItemsParams | undefined,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<Items, unknown>,
 ): HttpResourceRef<Items | undefined>;
 export function listItemsResource(
-  params: (ctx: ResourceParamsContext) => ListItemsParams,
+  params: (ctx: ResourceParamsContext) => ListItemsParams | undefined,
   accept: 'text/plain',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function listItemsResource(
-  params: (ctx: ResourceParamsContext) => ListItemsParams,
+  params: (ctx: ResourceParamsContext) => ListItemsParams | undefined,
   accept: ListItemsAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Items, unknown>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<Items | string | undefined> {
-  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (params(ctx) === undefined) return undefined;
     const request = {
       url: `/items`,
       params: filterParams(params?.(ctx) ?? {}, new Set<string>([])),

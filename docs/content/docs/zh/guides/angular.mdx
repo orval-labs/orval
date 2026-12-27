@@ -498,12 +498,12 @@ const petName = computed(() => {
 
 ```ts title="pets.service.ts"
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'application/json',
 ): HttpResourceRef<Pet | undefined>;
 
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'text/plain',
 ): HttpResourceRef<string | undefined>;
 ```
@@ -515,6 +515,8 @@ export function showPetByIdResource(
 <Callout title="Tip" type="info">
 由于 `accept` 只会在创建时读取一次，不要把它包成 signal；如果需要在运行时切换内容类型，请用不同的 `accept` 值重新调用 resource 函数。
 </Callout>
+
+当必填输入的值为 `undefined` 时，这类 resource 也会保持 idle 状态，不发送请求。如果省略可选的请求体，resource 会发送不带请求体的请求。
 
 ### `both` 模式
 

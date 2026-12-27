@@ -176,32 +176,32 @@ export const GetNotesAccept = {
 } as const;
 
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<Item, unknown>,
 ): HttpResourceRef<Item | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'TEXT/PLAIN',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'APPLICATION/XML',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'IMAGE/PNG',
   options?: OrvalHttpResourceOptions<Blob, Blob>,
 ): HttpResourceRef<Blob | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'Application/PDF',
   options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
 ): HttpResourceRef<ArrayBuffer | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Item, unknown>
@@ -209,7 +209,10 @@ export function getItemResource(
     | OrvalHttpResourceOptions<Blob, Blob>
     | OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
 ): HttpResourceRef<Item | string | Blob | ArrayBuffer | undefined> {
-  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
     const request = `/items/${id(ctx)}`;
     return setOrvalAcceptHeader(
       applyOrvalRequestExtension(request, options),
@@ -274,7 +277,7 @@ export function getNotesResource(
     | OrvalHttpResourceOptions<Item[], unknown>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<Item[] | string | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
+  const buildRequest = (): HttpResourceRequest | undefined => {
     const request = `/notes`;
     return setOrvalAcceptHeader(
       applyOrvalRequestExtension(request, options),

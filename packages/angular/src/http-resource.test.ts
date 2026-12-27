@@ -2061,7 +2061,7 @@ describe('angular httpResource generator', () => {
         ]) {
           expect(header).toMatch(
             new RegExp(
-              `params: Signal<GetPetByIdParams>,\\s*${accept},\\s*version\\?: Signal<${type}>,`,
+              `params: Signal<GetPetByIdParams \\| undefined>,\\s*${accept},\\s*version\\?: Signal<${type}>,`,
             ),
           );
         }
@@ -2512,7 +2512,7 @@ describe('angular httpResource generator', () => {
       } as never) as string;
 
       const buildRequestIndex = header.indexOf(
-        'const buildRequest = (): HttpResourceRequest =>',
+        'const buildRequest = (): HttpResourceRequest | undefined =>',
       );
       expect(buildRequestIndex).toBeGreaterThan(-1);
       expect(header.indexOf('params?.()')).toBeGreaterThan(buildRequestIndex);
@@ -3144,11 +3144,29 @@ describe('angular httpResource generator', () => {
       expect(header).not.toContain('petId() === undefined');
     });
 
-    it('does not guard multi-content resources, whose request is built eagerly', () => {
+    it('keeps multi-content resources idle before it builds a form or calls the mutator', () => {
       routeRegistry.set('getPetById', '/api/pets/${petId}');
       const header = generate(
         createVerbOption({
           queryParams: createQueryParams(),
+          verb: Verbs.POST,
+          body: {
+            ...createVerbOption().body,
+            definition: 'SearchBody',
+            implementation: 'searchBody',
+            formData: 'const formData = new FormData();',
+          },
+          override: {
+            ...createVerbOption().override,
+            formData: { disabled: false, arrayHandling: 'serialize' },
+          },
+          mutator: {
+            name: 'addTenant',
+            path: './add-tenant.ts',
+            default: false,
+            hasSecondArg: false,
+            hasThirdArg: false,
+          } as GeneratorMutator,
           response: baseResponse({
             definition: { success: 'string | Pet', errors: 'Error' },
             types: {
@@ -3163,9 +3181,14 @@ describe('angular httpResource generator', () => {
         }),
       );
 
-      expect(header).toContain('petId: Signal<string>,');
-      expect(header).not.toContain('Signal<string | undefined>');
-      expect(header).not.toContain('return undefined;');
+      expect(header).toContain('petId: Signal<string | undefined>,');
+      const guard = header.indexOf(
+        'if (petId() === undefined) return undefined;',
+      );
+      const form = header.indexOf('const formData = new FormData();');
+      expect(guard).toBeGreaterThan(-1);
+      expect(form).toBeGreaterThan(guard);
+      expect(header.indexOf('addTenant(request)')).toBeGreaterThan(form);
     });
   });
 
@@ -4361,14 +4384,14 @@ describe('angular httpResource generator', () => {
             ],
           },
           wide: [
-            "petId: (ctx: ResourceParamsContext) => string, accept: 'text/plain', searchBody?: (ctx: ResourceParamsContext) => SearchBody,",
-            'const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {',
+            "petId: (ctx: ResourceParamsContext) => string | undefined, accept: 'text/plain', searchBody?: (ctx: ResourceParamsContext) => SearchBody | undefined,",
+            'const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest | undefined => { if (petId(ctx) === undefined) return undefined; if (searchBody && searchBody(ctx) === undefined) return undefined; const request',
             'url: `/api/pets/${petId(ctx)}`',
             'body: searchBody?.(ctx)',
           ],
           narrow: [
-            "petId: Signal<string>, accept: 'text/plain', searchBody?: Signal<SearchBody>,",
-            'const buildRequest = (): HttpResourceRequest => {',
+            "petId: Signal<string | undefined>, accept: 'text/plain', searchBody?: Signal<SearchBody | undefined>,",
+            'const buildRequest = (): HttpResourceRequest | undefined => { if (petId() === undefined) return undefined; if (searchBody && searchBody() === undefined) return undefined; const request',
             'url: `/api/pets/${petId()}`',
             'body: searchBody?.()',
           ],

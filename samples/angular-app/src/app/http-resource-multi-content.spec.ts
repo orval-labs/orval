@@ -1,9 +1,17 @@
-import { HttpHeaders, provideHttpClient } from '@angular/common/http';
+import {
+  HttpHeaders,
+  type HttpResourceRef,
+  provideHttpClient,
+} from '@angular/common/http';
 import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { showPetByIdResource } from '../api/http-resource/pets/pets.service';
@@ -82,5 +90,39 @@ describe('httpResource helpers with several response media types', () => {
     expect(request.headers.get('X-Tenant')).toBe('1');
     expect(request.headers.get('X-Extra')).toBe('e');
     expect(request.headers.getAll('Accept')).toEqual(['text/plain']);
+  });
+
+  const expectIdleUntilSet = (
+    petId: WritableSignal<string | undefined>,
+    resource: HttpResourceRef<unknown>,
+    accept: string,
+  ) => {
+    TestBed.tick();
+    expect(resource.status()).toBe('idle');
+    httpMock.expectNone(() => true);
+
+    petId.set('1');
+    TestBed.tick();
+    expect(resource.status()).toBe('loading');
+    const { request } = httpMock.expectOne('/v1/pets/1');
+    expect(request.headers.get('Accept')).toBe(accept);
+  };
+
+  it('stays idle until the input is set for JSON', () => {
+    const petId = signal<string | undefined>(undefined);
+    const resource = TestBed.runInInjectionContext(() =>
+      showPetByIdResource(petId, 'application/json'),
+    );
+
+    expectIdleUntilSet(petId, resource, 'application/json');
+  });
+
+  it('stays idle until the input is set for text', () => {
+    const petId = signal<string | undefined>(undefined);
+    const resource = TestBed.runInInjectionContext(() =>
+      showPetByIdResource(petId, 'text/plain'),
+    );
+
+    expectIdleUntilSet(petId, resource, 'text/plain');
   });
 });

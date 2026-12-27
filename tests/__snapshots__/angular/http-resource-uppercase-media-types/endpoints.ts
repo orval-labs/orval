@@ -160,28 +160,31 @@ export const GetItemAccept = {
 } as const;
 
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/JSON',
   options?: OrvalHttpResourceOptions<Item, unknown>,
 ): HttpResourceRef<Item | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/VND.API+JSON',
   options?: OrvalHttpResourceOptions<Item, unknown>,
 ): HttpResourceRef<Item | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'text/plain',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemAccept = 'application/JSON',
   options?:
     | OrvalHttpResourceOptions<Item, unknown>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<Item | string | undefined> {
-  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
     const request = `/items/${id(ctx)}`;
     return setOrvalAcceptHeader(
       applyOrvalRequestExtension(request, options),

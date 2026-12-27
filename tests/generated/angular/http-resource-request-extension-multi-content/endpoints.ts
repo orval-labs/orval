@@ -160,26 +160,29 @@ export const GetItemEventsAccept = {
 } as const;
 
 export function getItemEventsResource(
-  itemId: (ctx: ResourceParamsContext) => string,
+  itemId: (ctx: ResourceParamsContext) => string | undefined,
   headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<ItemEvents, unknown>,
 ): HttpResourceRef<ItemEvents | undefined>;
 export function getItemEventsResource(
-  itemId: (ctx: ResourceParamsContext) => string,
+  itemId: (ctx: ResourceParamsContext) => string | undefined,
   headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
   accept: 'text/plain',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function getItemEventsResource(
-  itemId: (ctx: ResourceParamsContext) => string,
+  itemId: (ctx: ResourceParamsContext) => string | undefined,
   headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
   accept: GetItemEventsAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ItemEvents, unknown>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<ItemEvents | string | undefined> {
-  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (itemId(ctx) === undefined) return undefined;
     const request = {
       url: `/items/${itemId(ctx)}/events`,
       headers: Object.fromEntries(

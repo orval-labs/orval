@@ -248,7 +248,7 @@ export function listMultiContentResource(
     | OrvalHttpResourceOptions<ItemOutput[], unknown, true>
     | OrvalHttpResourceOptions<string, string, true>,
 ): HttpResourceRef<ItemOutput[] | string | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
+  const buildRequest = (): HttpResourceRequest | undefined => {
     const request = `/multi-content`;
     return setOrvalAcceptHeader(
       applyOrvalRequestExtension(request, options),

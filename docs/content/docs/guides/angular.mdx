@@ -614,12 +614,12 @@ different `Accept` values.
 
 ```ts title="pets.service.ts"
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'application/json',
 ): HttpResourceRef<Pet | undefined>;
 
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'text/plain',
 ): HttpResourceRef<string | undefined>;
 ```
@@ -640,6 +640,10 @@ Because `accept` is read once at creation time, don't wrap it in a signal —
 call the resource function again with a different `accept` value if you need
 to switch content types at runtime.
 </Callout>
+
+These resources also stay idle and send no request while a required input holds
+`undefined`. If you leave out an optional request body, the resource sends the
+request without a body.
 
 ### `both` mode
 

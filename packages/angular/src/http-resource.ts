@@ -571,39 +571,50 @@ const hasRouteDefault = (param: GeneratorVerbOptions['params'][number]) =>
 interface IdleInput {
   readonly name: string;
   readonly optional: boolean;
-  readonly isBody: boolean;
+  readonly idleWhenOmitted: boolean;
 }
 
 // The inputs a request can't be built without. Each one accepts `undefined`,
 // and while one holds it the request factory returns `undefined`, so the
 // resource stays idle like an Angular `resource` whose params are `undefined`
-// (#4423). Only the lazily built single content-type factory can return
-// `undefined` (see `buildResourceRequest`); path params with a default and
-// form bodies keep their current behaviour.
+// (#4423). Path params with a default and form bodies never keep it idle.
 const getIdleInputs = (
   verbOption: GeneratorVerbOptions,
-  { supportsIdleGuard }: { readonly supportsIdleGuard: boolean },
+  { idleWithoutBody }: { readonly idleWithoutBody: boolean },
 ): IdleInput[] => {
-  if (!supportsIdleGuard) return [];
   const routeDefaults = new Set(
     verbOption.params.filter(hasRouteDefault).map((param) => param.name),
   );
   return verbOption.props.flatMap((prop): IdleInput[] => {
     switch (prop.type) {
       case GetterPropType.NAMED_PATH_PARAMS: {
-        return [{ name: 'pathParams', optional: false, isBody: false }];
+        return [
+          { name: 'pathParams', optional: false, idleWhenOmitted: false },
+        ];
       }
       case GetterPropType.PARAM: {
         return routeDefaults.has(prop.name)
           ? []
-          : [{ name: prop.name, optional: false, isBody: false }];
+          : [{ name: prop.name, optional: false, idleWhenOmitted: false }];
       }
       case GetterPropType.QUERY_PARAM: {
-        return [{ name: prop.name, optional: !prop.required, isBody: false }];
+        return [
+          {
+            name: prop.name,
+            optional: !prop.required,
+            idleWhenOmitted: false,
+          },
+        ];
       }
       case GetterPropType.BODY: {
         return isDirectRequestBody(verbOption)
-          ? [{ name: prop.name, optional: !prop.required, isBody: true }]
+          ? [
+              {
+                name: prop.name,
+                optional: !prop.required,
+                idleWhenOmitted: idleWithoutBody,
+              },
+            ]
           : [];
       }
       default: {
@@ -613,14 +624,14 @@ const getIdleInputs = (
   });
 };
 
-// An omitted optional body keeps the resource idle (#3700); an omitted optional
-// query-params signal still sends the request without them.
+// An omitted optional input still sends the request without it, except for the
+// body of a helper with one response media type (#3700).
 const buildIdleCondition = (
-  { name, optional, isBody }: IdleInput,
+  { name, optional, idleWhenOmitted }: IdleInput,
   contextName: string,
 ): string => {
   if (!optional) return `${name}(${contextName}) === undefined`;
-  return isBody
+  return idleWhenOmitted
     ? `${name}?.(${contextName}) === undefined`
     : `${name} && ${name}(${contextName}) === undefined`;
 };
@@ -753,17 +764,11 @@ const buildResourceRequest = (
   const hasFormData = isFormData && body.formData;
   const hasFormUrlEncoded = isFormUrlEncoded && body.formUrlEncoded;
 
-  // Idle guards (see `getIdleInputs`) are only emitted where the request is
-  // built lazily inside the factory (single response content-type). The
-  // multi-content path builds the request eagerly at the function-body level,
-  // where returning `undefined` would violate the function's `HttpResourceRef`
-  // return type — there an optional body keeps the optional-call (`?.()`) form,
-  // which is already runtime-safe.
   const idleGuards = idleInputs.map(
     (input) =>
       `if (${buildIdleCondition(input, contextName)}) return undefined;`,
   );
-  const isBodyGuarded = idleInputs.some((input) => input.isBody);
+  const isBodyGuarded = idleInputs.some((input) => input.idleWhenOmitted);
 
   const bodyRead =
     body.isOptional && !isBodyGuarded
@@ -1316,7 +1321,8 @@ const buildHttpResourceFunction = (
     (prop) => prop.type === GetterPropType.NAMED_PATH_PARAMS,
   );
   const idleInputs = getIdleInputs(verbOption, {
-    supportsIdleGuard: uniqueContentTypes.length <= 1,
+    // Helpers with several media types send the request without the body.
+    idleWithoutBody: uniqueContentTypes.length <= 1,
   });
   // A form is built from the body input without calling it, so that input has
   // no use for the context.
@@ -1371,6 +1377,13 @@ const buildHttpResourceFunction = (
     dateHelpers,
     contextName,
   );
+
+  // Statements emitted at the top of the request factory, before the request
+  // object is assembled: the idle guards (when present) followed by any
+  // form-data/url-encoded body construction.
+  const factoryPrelude = [...idleGuards, bodyForm ? `${bodyForm};` : undefined]
+    .filter(Boolean)
+    .join('\n    ');
 
   // HttpClient-style mutators expect (config, httpClient) — incompatible with
   // standalone httpResource functions which have no HttpClient instance.
@@ -1548,8 +1561,8 @@ const buildHttpResourceFunction = (
 export function ${resourceName}(
     ${implementationArgsWithDefault}
 ): HttpResourceRef<${unionReturnType} | undefined> {
-  ${baseUrlDeclaration}const ${buildRequestName} = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest => {
-    ${bodyForm ? `${bodyForm};` : ''}
+  ${baseUrlDeclaration}const ${buildRequestName} = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest | undefined => {
+    ${factoryPrelude}
     const ${requestName} = ${request};
     return ${SET_ACCEPT_HEADER_FUNCTION_NAME}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), accept);
   };
@@ -1641,13 +1654,6 @@ export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resour
       resourceAlias,
     };
   }
-
-  // Statements emitted at the top of the request factory, before the request
-  // object is assembled: the idle guards (when present) followed by any
-  // form-data/url-encoded body construction.
-  const factoryPrelude = [...idleGuards, bodyForm ? `${bodyForm};` : undefined]
-    .filter(Boolean)
-    .join('\n    ');
 
   return {
     implementation: `${functionSignatures};
