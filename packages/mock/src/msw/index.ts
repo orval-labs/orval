@@ -41,6 +41,18 @@ import {
 } from '../mock-types';
 import { getMockDefinition, getMockOptionsDataOverride } from './mocks';
 
+/** The methods of MSW's `http` object. `query` is not one of them. */
+const MSW_HTTP_METHODS: ReadonlySet<string> = new Set([
+  'all',
+  'head',
+  'get',
+  'post',
+  'put',
+  'delete',
+  'patch',
+  'options',
+]);
+
 /**
  * Resolves an OpenAPI response key to the numeric status the generated handler
  * emits.
@@ -77,6 +89,7 @@ function assertSafeStatusCode(status: string): number {
 }
 
 function getMSWDependencies(
+  implementation: string,
   options?: GlobalMockOptions,
 ): GeneratorDependency[] {
   const locale = options?.locale;
@@ -90,12 +103,20 @@ function getMSWDependencies(
     options && isMswMock(options) ? options.delay !== false : true;
 
   const exports = [
-    { name: 'http', values: true },
     { name: 'HttpResponse', values: true },
     { name: 'RequestHandlerOptions', values: false },
     { name: 'HttpResponseResolver', values: false },
     { name: 'PathParams', values: false },
   ];
+
+  // The import builder keeps every name it finds in the text, so a route such
+  // as `http://localhost` would keep `http`. Look for the handler calls instead.
+  if (/\breturn http\./.test(implementation)) {
+    exports.push({ name: 'http', values: true });
+  }
+  if (/\breturn new HttpHandler\(/.test(implementation)) {
+    exports.push({ name: 'HttpHandler', values: true });
+  }
 
   if (hasDelay) {
     exports.push({ name: 'delay', values: true });
@@ -114,7 +135,7 @@ export const generateMSWImports: GenerateMockImports = ({
 }) => {
   return generateDependencyImports(
     implementation,
-    [...getMSWDependencies(options), ...imports],
+    [...getMSWDependencies(implementation, options), ...imports],
     projectName,
     hasSchemaDir,
     isAllowSyntheticDefaultImports,
@@ -567,10 +588,15 @@ function generateDefinition(
 
   const typeArguments = getMSWTypeArguments(pathRoute, body.definition);
   const infoType = `Parameters<HttpResponseResolver${typeArguments}>[0]`;
+  // The `HttpHandler` constructor takes no type arguments, so only the
+  // annotation on `info` types those resolvers.
+  const handlerCall = MSW_HTTP_METHODS.has(verb)
+    ? `http.${verb}${typeArguments}(`
+    : `new HttpHandler('${verb.toUpperCase()}', `;
 
   const handlerImplementation = `
 export const ${handlerName} = (overrideResponse?: ${returnType} | ((${infoParam}: ${infoType}) => Promise<${returnType}> | ${returnType}), options?: RequestHandlerOptions) => {
-  return http.${verb}${typeArguments}('${route}', async (${infoParam}: ${infoType}) => {${
+  return ${handlerCall}'${route}', async (${infoParam}: ${infoType}) => {${
     delay === false
       ? ''
       : `await delay(${isFunction(delay) ? `(${String(delay)})()` : String(delay)});`
