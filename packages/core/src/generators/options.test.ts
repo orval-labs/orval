@@ -1749,6 +1749,67 @@ describe('generateOptions', () => {
     });
   });
 
+  describe('Angular static observe option', () => {
+    const generate = (requestOptions: boolean | object) =>
+      generateOptions({
+        route: '/pets',
+        body: { ...minimalBody, implementation: '' },
+        response: {
+          imports: [],
+          definition: { success: 'Pet', errors: 'unknown' },
+          isBlob: false,
+          types: { success: [], errors: [] },
+          contentTypes: ['application/json'],
+          schemas: [],
+          originalSchema: {},
+        },
+        verb: Verbs.GET,
+        requestOptions,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        isAngular: true,
+        angularObserve: 'body',
+        isExactOptionalPropertyTypes: false,
+        hasSignal: false,
+      });
+
+    it('omits a static observe that duplicates the generated one', () => {
+      const result = generate({ observe: 'events', timeout: 500 });
+      expect(result).not.toContain("observe: 'events'");
+      expect(result).toContain("observe: 'body'");
+      expect(result).toContain('timeout: 500');
+      expect(result).not.toMatch(/,\s*,/);
+    });
+
+    it('keeps the shortcut when observe is the only static key', () => {
+      expect(generate({ observe: 'events' })).toBe(generate(true));
+    });
+
+    it('keeps a static observe when no angularObserve is generated', () => {
+      const result = generateOptions({
+        route: '/pets',
+        body: { ...minimalBody, implementation: '' },
+        response: {
+          imports: [],
+          definition: { success: 'Pet', errors: 'unknown' },
+          isBlob: false,
+          types: { success: [], errors: [] },
+          contentTypes: ['application/json'],
+          schemas: [],
+          originalSchema: {},
+        },
+        verb: Verbs.GET,
+        requestOptions: { observe: 'events' },
+        isFormData: false,
+        isFormUrlEncoded: false,
+        isAngular: true,
+        isExactOptionalPropertyTypes: false,
+        hasSignal: false,
+      });
+      expect(result).toContain("observe: 'events'");
+    });
+  });
+
   describe('axios request Content-Type', () => {
     const generate = (
       contentType: string,

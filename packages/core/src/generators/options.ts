@@ -717,9 +717,15 @@ export function generateAxiosOptions({
   const lockedHeaders = lockedSplit.headers;
   const locked = generateLockedRequestOptions(lockedRequestOptions);
 
+  const generatedKeys = new Set(
+    [bodyOptionKey, isAngular && angularObserve ? 'observe' : undefined].filter(
+      (key): key is string => key !== undefined,
+    ),
+  );
+
   const hasStaticOptions =
     isObject(requestOptions) &&
-    Object.keys(requestOptions).some((key) => key !== bodyOptionKey);
+    Object.keys(requestOptions).some((key) => !generatedKeys.has(key));
 
   if (
     !hasStaticOptions &&
@@ -813,13 +819,14 @@ export function generateAxiosOptions({
     : {};
 
   if (isObject(requestOptions)) {
-    // The operation body and locked options each supply their own key.
+    // The operation body, generated observe, and locked options each supply
+    // their own key.
     const lockedKeys = new Set(
       Object.keys(splitLockedRequestOptions(lockedRequestOptions).rest),
     );
     const staticMembers = Object.fromEntries(
       Object.entries(mergesHeaders ? staticOptions : requestOptions).filter(
-        ([key]) => key !== bodyOptionKey && !lockedKeys.has(key),
+        ([key]) => !generatedKeys.has(key) && !lockedKeys.has(key),
       ),
     );
     value += `\n ${stringify(staticMembers)?.slice(1, -1)}`;
