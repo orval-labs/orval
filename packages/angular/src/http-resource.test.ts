@@ -5525,6 +5525,27 @@ describe('angular httpResource generator', () => {
     const CROSS_PACKAGE_TARGET =
       '/libs/data-access/src/lib/generated/client/pets.ts';
 
+    it.each([
+      ['single', '/tmp/api.ts', {}, './api'],
+      [
+        'single',
+        '/tmp/api.ts',
+        { compilerOptions: { module: 'NodeNext' } },
+        './api.js',
+      ],
+      ['single', '/tmp/out', {}, './pets'],
+      ['split', '/tmp/api.ts', {}, './api.schemas'],
+    ] as const)(
+      'imports schemas in %s mode for %s with tsconfig %j from %s (#4923)',
+      async (mode, target, tsconfig, specifier) => {
+        const resourceFile = await generateResource(
+          createOutput({ target, mode, schemas: undefined, tsconfig }),
+        );
+
+        expect(resourceFile.content).toContain(`from '${specifier}'`);
+      },
+    );
+
     it('emits the package specifier verbatim instead of a relative path', async () => {
       const resourceFile = await generateResource(
         createOutput({

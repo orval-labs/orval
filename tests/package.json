@@ -35,6 +35,7 @@
     "test:snapshots": "vp test run --config vitest.snapshots.ts",
     "test:snapshots:update": "vp run test:snapshots --update",
     "build": "node ./scripts/typecheck-generated.mjs && vp run verify:mock-generated",
+    "typecheck:angular": "node ./scripts/typecheck-angular.mjs",
     "verify:mock-generated": "node ./scripts/verify-mock-generated.mjs",
     "clean": "rimraf .turbo dist generated",
     "nuke": "rimraf .turbo dist generated node_modules"
