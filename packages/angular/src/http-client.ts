@@ -45,6 +45,7 @@ import {
   toObjectString,
   type EnumMember,
   EnumGeneration,
+  Verbs,
 } from '@orval/core';
 
 import {
@@ -1228,25 +1229,32 @@ export const generateHttpClientImplementation = (
       })
       .join('\n');
 
+  // `HttpClient.query()` exists from Angular 22.3 on; `request()` sends the
+  // same request on every version.
+  const isQueryVerb = verb === Verbs.QUERY;
+  const httpMethod = isQueryVerb ? 'request' : verb;
+  const methodArgument = isQueryVerb ? "'QUERY', " : '';
+  const sendsBodyAsOption = isQueryVerb || verb === Verbs.DELETE;
+
   if (hasMultipleContentTypes) {
     const bodyIdentifier = generateBodyOptions(
       sentBody,
       isFormData,
       isFormUrlEncoded,
     );
-    const deleteBodyOption =
-      verb === 'delete' && bodyIdentifier ? `body: ${bodyIdentifier}` : '';
+    const bodyOption =
+      sendsBodyAsOption && bodyIdentifier ? `body: ${bodyIdentifier}` : '';
     const buildOptionsObject = (responseType: string, observe?: Observe) => `{
         ${!fixedObserve || isRequestOptions ? '...options,' : ''}${observe ? `\n        observe: '${observe}',` : ''}
         responseType: '${responseType}',
         ${fixedObserve && (!isRequestOptions || headers) ? 'headers: requestHeaders,' : 'headers,'}
         ${angularParamsRef ? `params: ${angularParamsRef},` : ''}
-        ${deleteBodyOption ? `${deleteBodyOption},` : ''}
+        ${bodyOption ? `${bodyOption},` : ''}
       }`;
     const buildHttpClientCall = (typeArg: string, optionsObject: string) =>
-      getIsBodyVerb(verb) && verb !== 'delete'
+      getIsBodyVerb(verb) && !sendsBodyAsOption
         ? `this.http.${verb}${typeArg}(\`${route}\`, ${bodyIdentifier ?? 'undefined'}, ${optionsObject})`
-        : `this.http.${verb}${typeArg}(\`${route}\`, ${optionsObject})`;
+        : `this.http.${httpMethod}${typeArg}(${methodArgument}\`${route}\`, ${optionsObject})`;
 
     const {
       requiredNonBody: requiredNonBodyImplProps,
@@ -1351,7 +1359,7 @@ export const generateHttpClientImplementation = (
     pipes: string,
   ) => {
     if (hasInjectedResponseType(optionsArgument)) {
-      const callExpression = `this.http.${verb}(${optionsArgument})`;
+      const callExpression = `this.http.${httpMethod}(${methodArgument}${optionsArgument})`;
       if (
         fixedObserve &&
         ((observableDataType === 'string' &&
@@ -1365,7 +1373,7 @@ export const generateHttpClientImplementation = (
       return pipes ? `(${call})${pipes}` : call;
     }
 
-    return `this.http.${verb}<${observableDataType}>(${optionsArgument})${pipes}`;
+    return `this.http.${httpMethod}<${observableDataType}>(${methodArgument}${optionsArgument})${pipes}`;
   };
   if (fixedObserve) {
     const pipes = {

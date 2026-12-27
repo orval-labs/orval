@@ -347,9 +347,28 @@ export function showPetByIdResource(
 - **`apiId` 始终是显式的。** 它不会从规范的 `info.title` 或目标文件名推导，因此即使重命名规范或输出文件，生成的 DI token 名称也不会悄悄变化。
 - 只有规范顶层的 `servers` 字段会被内嵌为回退 URL。如果你的规范在 path 或 operation 级别定义了 `servers`，token 仍只会回退到规范顶层的 `servers` 配置（通过 `index`/`variables` 选中），不会使用 path 级别的覆盖。
 
-## httpResource 输出（Angular v19.2+）
+## 上传与下载进度
 
-通过 `override.angular.retrievalClient` 可以启用 `httpResource` 检索模式。该模式面向 Angular v19.2+ 提供的 `httpResource` API：
+要接收进度事件，请传入 `observe: 'events'` 以及对应 Angular 版本的选项：
+
+- Angular v22 及以上：`reportUploadProgress` 和 `reportDownloadProgress`
+- 更早的版本：`reportProgress`（v22 起已弃用）
+
+```ts
+petService
+  .uploadPhoto(file, { observe: 'events', reportUploadProgress: true })
+  .subscribe((event) => {
+    if (event.type === HttpEventType.UploadProgress) {
+      console.log(event.loaded, event.total);
+    }
+  });
+```
+
+在 Angular v22 中，`reportUploadProgress: true` 需要配置 `provideHttpClient(withXhr())`。默认的 `fetch` 后端会抛出 `NG02824`。`reportDownloadProgress` 在两种后端下都可用。
+
+## httpResource 输出（Angular v20+）
+
+通过 `override.angular.retrievalClient` 可以启用 `httpResource` 检索模式。生成的代码需要 Angular v20 或更高版本：
 
 ```ts title="orval.config.ts"
 import { defineConfig } from 'orval';
@@ -550,7 +569,7 @@ export default defineConfig({
 常见选项：
 
 - `defaultValue`：resource 在 idle/loading 时暴露的初始值
-- `debugName`：在 Angular DevTools 中显示的名称
+- `debugName`：在 Angular DevTools 中显示的名称（需要 Angular v21.1 或更高版本）
 
 高级选项：
 

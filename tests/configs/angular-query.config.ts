@@ -194,4 +194,17 @@ export default defineConfig({
     { query: { signal: true, runtimeValidation: true } },
     'zod',
   ),
+  queryMethod: {
+    output: {
+      target: '../generated/angular-query/query-method/endpoints.ts',
+      schemas: '../generated/angular-query/query-method/model',
+      client: 'angular-query',
+      httpClient: 'angular',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-method.yaml',
+    },
+  },
 });

@@ -258,6 +258,19 @@ describe('angular HttpClient generator', () => {
     });
   });
 
+  // `HttpClient.query()` does not exist before Angular 22.3.
+  it('sends a QUERY operation through HttpClient.request()', () => {
+    const operation = createVerbOption({ verb: 'query' });
+
+    const source = generateHttpClientImplementation(
+      operation,
+      createGeneratorOptions(),
+    );
+
+    expect(source).toMatch(/this\.http\.request<TData>\('QUERY',\s*`/);
+    expect(source).not.toContain('this.http.query');
+  });
+
   describe('getAngularDependencies', () => {
     it('returns the HttpClient dependency array', () => {
       const deps = getAngularDependencies(false, false);
