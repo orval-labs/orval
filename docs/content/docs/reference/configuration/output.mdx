@@ -177,7 +177,10 @@ Differences from `fetch`:
   calls ky with `throwHttpErrors: false` and returns the raw `Response`, as in
   [Custom Mutator](/docs/guides/stream-sse#custom-mutator).
 
-To use your own ky instance, call it from a [mutator](#mutator):
+To use your own ky instance, call it from a [mutator](#mutator).
+This one reads JSON and text responses. Read binary and NDJSON responses
+yourself, and return only `data` with
+`override.fetch.includeHttpResponseReturnType: false`:
 
 ```ts title="custom-ky.ts"
 import ky, { type HTTPError, type KyError, type Options } from 'ky';
