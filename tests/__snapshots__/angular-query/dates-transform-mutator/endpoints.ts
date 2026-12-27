@@ -201,7 +201,7 @@ export const getListEventsQueryOptions = <
     request?: SecondParameter<typeof customClient>;
   },
 ) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
+  const { query: queryOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListEventsQueryKey(params);
 
@@ -334,13 +334,13 @@ export const getCreateEventMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateEventMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
+  const { mutation: mutationOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
+    : { mutation: { mutationKey } };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createEvent>>,
@@ -436,7 +436,7 @@ export const getGetReminderQueryOptions = <
     request?: SecondParameter<typeof customClient>;
   },
 ) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
+  const { query: queryOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetReminderQueryKey(reminderId);
 
@@ -569,13 +569,13 @@ export const getUpdateReminderMutationOptions = <
   TContext
 > => {
   const mutationKey = getUpdateReminderMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
+  const { mutation: mutationOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
+    : { mutation: { mutationKey } };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateReminder>>,

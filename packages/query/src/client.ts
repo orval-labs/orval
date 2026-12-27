@@ -151,10 +151,11 @@ export const generateAngularHttpRequestFunction = (
     ? { ...body, implementation: `${serializer.name}(${body.implementation})` }
     : body;
 
+  const isExactOptionalPropertyTypes =
+    !!context.output.tsconfig?.compilerOptions?.exactOptionalPropertyTypes;
+
   // Handle mutator case
   if (mutator) {
-    const isExactOptionalPropertyTypes =
-      !!context.output.tsconfig?.compilerOptions?.exactOptionalPropertyTypes;
     const isAngular = context.output.httpClient === OutputHttpClient.ANGULAR;
     // The built-in Angular params filter would drop a mapped value.
     const paramsEncoding = isAngular
@@ -263,7 +264,11 @@ export const generateAngularHttpRequestFunction = (
   // Build request options
   const httpOptions: string[] = [];
   if (hasQueryParams) {
-    httpOptions.push('params: httpParams');
+    httpOptions.push(
+      isExactOptionalPropertyTypes
+        ? '...(httpParams ? { params: httpParams } : {})'
+        : 'params: httpParams',
+    );
   }
   if (headers) {
     httpOptions.push(
@@ -825,6 +830,13 @@ export const getQueryOptions = ({
   return '';
 };
 
+// Angular passes `http` as the mutator's second argument, so its output never
+// reads the `request` option.
+const usesMutatorRequestOptions = (
+  httpClient: OutputHttpClient,
+  mutator?: GeneratorMutator,
+) => !!mutator?.hasSecondArg && httpClient !== OutputHttpClient.ANGULAR;
+
 export const getHookOptions = ({
   isRequestOptions,
   httpClient,
@@ -852,7 +864,7 @@ export const getHookOptions = ({
     }
   }
 
-  if (mutator?.hasSecondArg) {
+  if (usesMutatorRequestOptions(httpClient, mutator)) {
     value += ', request: requestOptions';
   }
 
@@ -938,7 +950,7 @@ export const getHooksOptionImplementation = (
     ? `const mutationKey = ${mutationKeyFnName}();
 const {mutation: mutationOptions${
         mutator
-          ? mutator.hasSecondArg
+          ? usesMutatorRequestOptions(httpClient, mutator)
             ? ', request: requestOptions'
             : ''
           : options
@@ -946,7 +958,7 @@ const {mutation: mutationOptions${
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
       : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }${mutator?.hasSecondArg ? ', request: undefined' : ''}${mutator ? '' : httpClient === OutputHttpClient.AXIOS ? ', axios: undefined' : ', fetch: undefined'}};`
+      : {mutation: { mutationKey, }${usesMutatorRequestOptions(httpClient, mutator) ? ', request: undefined' : ''}${mutator ? '' : httpClient === OutputHttpClient.AXIOS ? ', axios: undefined' : ', fetch: undefined'}};`
     : '';
 };
 
