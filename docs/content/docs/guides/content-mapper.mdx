@@ -256,7 +256,7 @@ The output of the content mapper isn't kept as files, so you need to tell coding
 
 ```md title="AGENTS.md"
 - Import the API types and functions straight from `*.openapi.yaml`. There are no generated files.
-- Find names with `orval --print-content-mapper <spec> | grep '^export '`. Don't print the whole output; use `grep -A8 <name>` for details.
+- Find names with `orval --print-content-mapper <spec> | grep '^ *export '`. Don't print the whole output; use `grep -A8 <name>` for details.
 - After a change, run `tsc --noEmit --runExternalCode`.
 ```
 

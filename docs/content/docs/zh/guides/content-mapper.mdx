@@ -256,7 +256,7 @@ content mapper 的输出不会保存为文件，因此需要告诉编码代理�
 
 ```md title="AGENTS.md"
 - API 的类型和函数直接从 `*.openapi.yaml` 导入，没有生成的文件。
-- 使用 `orval --print-content-mapper <spec> | grep '^export '` 查找名称。不要输出全部内容，详细信息用 `grep -A8 <名称>` 查看。
+- 使用 `orval --print-content-mapper <spec> | grep '^ *export '` 查找名称。不要输出全部内容，详细信息用 `grep -A8 <名称>` 查看。
 - 修改后运行 `tsc --noEmit --runExternalCode`。
 ```
 
