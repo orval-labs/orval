@@ -2262,6 +2262,61 @@ export default defineConfig({
       target: '../specifications/issue-4855-reserved-param-names.yaml',
     },
   },
+  queryKeyHeaders: {
+    output: {
+      target: '../generated/react-query/query-key-headers/endpoints.ts',
+      schemas: '../generated/react-query/query-key-headers/model',
+      client: 'react-query',
+      httpClient: 'fetch',
+      headers: true,
+      override: {
+        query: {
+          queryKeyHeaders: ['x-tenant', 'accept-language'],
+          useInvalidate: true,
+          useSetQueryData: true,
+          useGetQueryData: true,
+        },
+        operations: {
+          searchProjects: { query: { useQuery: true } },
+          listRegions: { query: { queryKeyHeaders: [] } },
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-key-headers.yaml',
+    },
+  },
+  queryKeyHeadersWithQueryOptionsMutator: {
+    output: {
+      target:
+        '../generated/react-query/query-key-headers-with-query-options-mutator/endpoints.ts',
+      schemas:
+        '../generated/react-query/query-key-headers-with-query-options-mutator/model',
+      client: 'react-query',
+      httpClient: 'fetch',
+      headers: true,
+      override: {
+        query: {
+          queryKeyHeaders: ['x-tenant', 'accept-language'],
+          useInvalidate: true,
+          useSetQueryData: true,
+          useGetQueryData: true,
+          queryOptions: {
+            path: '../mutators/custom-query-options-with-headers.ts',
+            name: 'customQueryOptionsWithHeaders',
+          },
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-key-headers.yaml',
+      filters: { tags: ['projects'] },
+    },
+  },
   // https://github.com/orval-labs/orval/issues/4976
   'cache-helper-headers-query-options': {
     output: {

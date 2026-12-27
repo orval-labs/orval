@@ -699,6 +699,15 @@ export async function generateVerbOptions({
       mutationInvalidates: combineMutationInvalidates(invalidatesLevels),
     };
   }
+  // `mergeDeep` concatenates arrays, but the most specific allowlist replaces the others.
+  const queryKeyHeaders = [
+    output.override.query.queryKeyHeaders,
+    ...tagInvalidates.map(({ query }) => query?.queryKeyHeaders),
+    overrideOperation?.query?.queryKeyHeaders,
+  ].findLast((level) => level !== undefined);
+  if (queryKeyHeaders) {
+    override.query = { ...override.query, queryKeyHeaders };
+  }
   if (overrideOperation?.zod?.schemaExtension !== undefined) {
     override.zod.schemaExtension = overrideOperation.zod.schemaExtension;
   }

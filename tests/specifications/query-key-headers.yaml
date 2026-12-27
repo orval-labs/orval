@@ -1,0 +1,87 @@
+openapi: 3.0.3
+info:
+  title: Query key headers
+  version: 1.0.0
+paths:
+  /projects:
+    get:
+      operationId: listProjects
+      tags: [projects]
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+        - in: header
+          name: Authorization
+          required: true
+          schema:
+            type: string
+        - in: header
+          name: X-Request-ID
+          schema:
+            type: string
+        - in: header
+          name: X-Tenant
+          schema:
+            type: string
+        - in: header
+          name: Accept-Language
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  /projects/search:
+    post:
+      operationId: searchProjects
+      parameters:
+        - in: header
+          name: X-Tenant
+          schema:
+            type: string
+        - in: header
+          name: Accept-Language
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                term:
+                  type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  /regions:
+    get:
+      operationId: listRegions
+      parameters:
+        - in: header
+          name: X-Tenant
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string

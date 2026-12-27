@@ -1516,6 +1516,10 @@ For Fetch clients, header names are compared case-insensitively when merging
 generated headers with per-call overrides. The value passed in
 `options.headers` takes precedence over generated defaults and header parameters.
 
+The query keys of the TanStack Query and SWR clients leave header parameters out.
+When a response varies by a header, add it to the TanStack Query keys with
+[`override.query.queryKeyHeaders`](#querykeyheaders).
+
 This is unrelated to [`override.header`](#header), which controls the comment
 block written at the top of each generated file.
 
@@ -2523,6 +2527,41 @@ Only for `pinia-colada`. Take the request body as `data` in the mutation variabl
 **Default:** `false`
 
 Use operation ID instead of route path for query keys.
+
+### queryKeyHeaders
+
+**Type:** `String[]`
+
+Header parameters to include in the generated query keys. Names are matched
+case-insensitively, and [`headers`](#headers) must be enabled. Headers that are
+not listed stay out of the keys. Ignored when `queryKey` is set.
+
+A list on a tag or an operation replaces the global one, so an empty list turns
+the headers off there.
+
+The keys of an operation with a listed header always hold an object for the
+query parameters, one for the body and one for the headers, such as
+`['/projects', {}, { headers: { 'X-Tenant': 'acme' } }]`. A key without the
+parameters, the body or a header matches the entries of all their values.
+
+The keys use the header parameters of the operation. A value that is set
+through per-call request options, or by a mutator, is not part of them, even
+when it overrides the header parameter.
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      headers: true,
+      override: {
+        query: {
+          queryKeyHeaders: ['X-Tenant', 'Accept-Language'],
+        },
+      },
+    },
+  },
+});
+```
 
 ### version
 

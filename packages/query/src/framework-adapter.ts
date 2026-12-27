@@ -399,6 +399,9 @@ export interface FrameworkAdapter {
     body: { implementation: string },
   ): string;
 
+  /** Render the query key element holding the allowlisted headers. */
+  getQueryKeyHeadersElement(headerNames: readonly string[]): string;
+
   // --- Prefetch Generation ---
   /**
    * Generate the prefetch function for a query.
@@ -460,6 +463,7 @@ type DefaultableFields =
   | 'getQueryKeyRouteString'
   | 'generateEnabledOption'
   | 'getQueryPropertyForProp'
+  | 'getQueryKeyHeadersElement'
   | 'getInfiniteQueryHttpProps'
   | 'generateQueryInit'
   | 'generateQueryInvocationArgs'
