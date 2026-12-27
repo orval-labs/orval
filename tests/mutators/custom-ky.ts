@@ -10,8 +10,9 @@ export const customKy = async <T>(
   options?: Options,
 ): Promise<T> => {
   const res = await api(url, options);
-  const type = res.status === 204 ? '' : res.headers.get('content-type');
-  const data = type?.includes('json') ? await res.json() : await res.text();
+  const isEmpty = [204, 205].includes(res.status);
+  const isJson = !isEmpty && res.headers.get('content-type')?.includes('json');
+  const data = isJson ? await res.json() : await res.text();
 
   return { data, status: res.status, headers: res.headers } as T;
 };

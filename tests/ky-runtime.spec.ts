@@ -201,8 +201,11 @@ test('a mutator sends the request with its own ky instance', async () => {
   expect(request.headers.get('content-type')).toBe('application/json');
 });
 
-test('a mutator reads an empty response with a JSON content type', async () => {
-  vi.stubGlobal('fetch', respondWith(204, null).fetch);
+test.each([204, 205])(
+  'a mutator reads an empty %i response with a JSON content type',
+  async (status) => {
+    vi.stubGlobal('fetch', respondWith(status, null).fetch);
 
-  expect((await deletePetByIdWithInstance('1')).status).toBe(204);
-});
+    expect((await deletePetByIdWithInstance('1')).status).toBe(status);
+  },
+);

@@ -156,6 +156,28 @@ describe('httpClient: ky', () => {
     expect(withFetch).not.toContain('_ky');
   });
 
+  it('renames an operation called ky, but not with another httpClient', async () => {
+    const input: OpenApiDocument = {
+      ...spec,
+      paths: {
+        '/ky': {
+          get: { operationId: 'ky', responses: { 200: json('Options') } },
+        },
+      },
+    };
+
+    const source = await generate({ client: 'fetch' }, input);
+    expect(source).toContain('export const ky2 = async');
+    expect(source).not.toMatch(/export const ky\b/);
+    expect(source).toContain('await ky(');
+
+    const withFetch = await generate(
+      { client: 'fetch', httpClient: 'fetch' },
+      input,
+    );
+    expect(withFetch).toContain('export const ky = async');
+  });
+
   it('imports nothing from ky when a mutator issues every request', async () => {
     const source = await generate({
       client: 'react-query',
