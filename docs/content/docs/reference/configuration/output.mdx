@@ -192,13 +192,9 @@ export const customKy = async <T>(
   options?: Options,
 ): Promise<T> => {
   const res = await api(url, options);
-  const isEmpty = [204, 205].includes(res.status);
   const isJson = res.headers.get('content-type')?.includes('json');
-  const data = isEmpty
-    ? undefined
-    : isJson
-      ? await res.json()
-      : await res.text();
+  const body = (await res.text()) || undefined;
+  const data = body && isJson ? JSON.parse(body) : body;
 
   return { data, status: res.status, headers: res.headers } as T;
 };
