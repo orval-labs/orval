@@ -597,6 +597,7 @@ export function generateBodyOptions(
 }
 
 interface GenerateAxiosOptions {
+  bodyOptionKey?: 'body' | 'data';
   response: GetterResponse;
   isExactOptionalPropertyTypes: boolean;
   angularObserve?: 'body' | 'events' | 'response';
@@ -673,6 +674,7 @@ export function generateAxiosUrl({
 }
 
 export function generateAxiosOptions({
+  bodyOptionKey,
   response,
   isExactOptionalPropertyTypes,
   angularObserve,
@@ -806,13 +808,13 @@ export function generateAxiosOptions({
     : {};
 
   if (isObject(requestOptions)) {
-    // Locked keys win over static ones, and a repeated key is a type error.
+    // The operation body and locked options each supply their own key.
     const lockedKeys = new Set(
       Object.keys(splitLockedRequestOptions(lockedRequestOptions).rest),
     );
     const staticMembers = Object.fromEntries(
       Object.entries(mergesHeaders ? staticOptions : requestOptions).filter(
-        ([key]) => !lockedKeys.has(key),
+        ([key]) => key !== bodyOptionKey && !lockedKeys.has(key),
       ),
     );
     value += `\n ${stringify(staticMembers)?.slice(1, -1)}`;
@@ -979,7 +981,12 @@ export function generateOptions({
       ? body.contentType
       : undefined;
 
+  const sendsBodyAsOption =
+    verb === Verbs.DELETE || (isAngular && verb === Verbs.QUERY);
+  const bodyOptionKey = isAngular ? 'body' : 'data';
   const axiosOptions = generateAxiosOptions({
+    bodyOptionKey:
+      sendsBodyAsOption && bodyIdentifier ? bodyOptionKey : undefined,
     response,
     angularObserve,
     angularParamsRef,
@@ -1015,7 +1022,7 @@ export function generateOptions({
 
   // Angular sends a QUERY through `HttpClient.request()`, which takes the body
   // as an option, like `delete()`.
-  if (verb === Verbs.DELETE || (isAngular && verb === Verbs.QUERY)) {
+  if (sendsBodyAsOption) {
     if (!bodyIdentifier) {
       return `\n      \`${route}\`${optionsArgument ? `,${optionsArgument}` : ''}\n    `;
     }
@@ -1023,7 +1030,7 @@ export function generateOptions({
     const optionsWithoutBody = isRawOptionsArgument
       ? `...${optionsArgument}`
       : axiosOptions;
-    const bodyField = `${isAngular ? 'body' : 'data'}: ${bodyIdentifier}`;
+    const bodyField = `${bodyOptionKey}: ${bodyIdentifier}`;
 
     // The body goes last, so the caller's options cannot replace it. POST, PUT
     // and PATCH take the body as an argument, which has the same effect.

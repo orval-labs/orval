@@ -1678,42 +1678,15 @@ describe('generateOptions', () => {
     expect(result).not.toContain('{\n      data,{{');
   });
 
-  it('puts the body of an Angular QUERY after the caller options', () => {
-    const result = generateOptions({
-      route: '/pets',
-      body: minimalBody,
-      response: {
-        imports: [],
-        definition: { success: 'Pet', errors: 'unknown' },
-        isBlob: false,
-        types: { success: [], errors: [] },
-        contentTypes: ['application/json'],
-        schemas: [],
-        originalSchema: {},
-      },
-      verb: Verbs.QUERY,
-      requestOptions: true,
-      isFormData: false,
-      isFormUrlEncoded: false,
-      isAngular: true,
-      angularObserve: 'body',
-      isExactOptionalPropertyTypes: false,
-      hasSignal: false,
-    });
-
-    expect(result).toMatch(/\.\.\..*options[\s\S]*body: data/);
-    expect(result).not.toMatch(/,\s*,/);
-  });
-
-  it.each([
-    { isAngular: true, field: 'body: data' },
-    { isAngular: false, field: 'data: data' },
-  ])(
-    'puts the body of a DELETE after the caller options: $field',
-    ({ isAngular, field }) => {
-      const result = generateOptions({
+  describe.each([
+    { verb: Verbs.QUERY, isAngular: true, key: 'body' },
+    { verb: Verbs.DELETE, isAngular: true, key: 'body' },
+    { verb: Verbs.DELETE, isAngular: false, key: 'data' },
+  ])('$verb with a $key option', ({ verb, isAngular, key }) => {
+    const generate = (body: GetterBody, requestOptions: boolean | object) =>
+      generateOptions({
         route: '/pets',
-        body: minimalBody,
+        body,
         response: {
           imports: [],
           definition: { success: 'Pet', errors: 'unknown' },
@@ -1723,8 +1696,9 @@ describe('generateOptions', () => {
           schemas: [],
           originalSchema: {},
         },
-        verb: Verbs.DELETE,
-        requestOptions: true,
+        verb,
+        requestOptions,
+        queryParams: requestOptions === true ? undefined : minimalQueryParam,
         isFormData: false,
         isFormUrlEncoded: false,
         isAngular,
@@ -1733,11 +1707,30 @@ describe('generateOptions', () => {
         hasSignal: false,
       });
 
+    it('puts the operation body after the caller options', () => {
+      const result = generate(minimalBody, true);
       expect(result.indexOf('options')).toBeGreaterThan(-1);
-      expect(result.indexOf(field)).toBeGreaterThan(result.indexOf('options'));
+      expect(result.indexOf(`${key}: data`)).toBeGreaterThan(
+        result.indexOf('options'),
+      );
       expect(result).not.toMatch(/,\s*,/);
-    },
-  );
+    });
+
+    it('omits a conflicting static option and keeps the other defaults', () => {
+      const result = generate(minimalBody, { [key]: 'stray', timeout: 500 });
+      expect(result).not.toContain('stray');
+      expect(result).toContain('timeout: 500');
+      expect(result).toContain(`${key}: data`);
+    });
+
+    it('keeps the static option when the operation has no body', () => {
+      const result = generate(
+        { ...minimalBody, implementation: '' },
+        { [key]: 'fallback' },
+      );
+      expect(result).toContain(`${key}: 'fallback'`);
+    });
+  });
 
   describe('axios request Content-Type', () => {
     const generate = (
