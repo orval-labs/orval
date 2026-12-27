@@ -1557,4 +1557,18 @@ export default defineConfig({
       target: '../specifications/issue-4728.yaml',
     },
   },
+  mswQueryMethod: {
+    output: {
+      target: '../generated/mock/msw-query-method/endpoints.ts',
+      schemas: '../generated/mock/msw-query-method/model',
+      client: 'fetch',
+      baseUrl: 'http://localhost',
+      mock: true,
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/msw-query-method.yaml',
+    },
+  },
 });

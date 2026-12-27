@@ -3,7 +3,8 @@ import type {
   GeneratorVerbOptions,
   OpenApiSchemaObject,
 } from '@orval/core';
-import { OutputMockType, PropertySortOrder } from '@orval/core';
+import { OutputMockType, PropertySortOrder, Verbs } from '@orval/core';
+import { http } from 'msw';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -13,7 +14,7 @@ import {
   createTestResReqTypesValue,
 } from '../../../core/src/test-utils';
 import { generateFaker } from '../faker';
-import { generateMSW } from './index';
+import { generateMSW, generateMSWImports } from './index';
 
 describe('generateMSW', () => {
   const mockVerbOptions = createTestGeneratorVerbOptions({
@@ -2745,5 +2746,101 @@ describe('response status key safety', () => {
     expect(() => generateMSW(verbOptions(statusKey), options)).toThrow(
       /not a status code/,
     );
+  });
+});
+
+describe('generateMSW for verbs without an http method', () => {
+  const generate = (verb: Verbs, mock?: GeneratorOptions['mock']) =>
+    generateMSW(
+      createTestGeneratorVerbOptions({
+        operationName: 'queryItems',
+        verb,
+        response: {
+          imports: [],
+          definition: { success: 'string[]' },
+          types: { success: [{ key: '200', value: 'string[]' }] },
+          contentTypes: ['application/json'],
+        },
+        body: { definition: 'QueryItemsBody' },
+      }),
+      {
+        ...createTestGeneratorOptions({
+          route: '/items/{itemId}',
+          pathRoute: '/items/{itemId}',
+          context: { target: 'test' },
+        }),
+        mock,
+      },
+    ).implementation.handler;
+
+  const importsFor = (implementation: string) =>
+    generateMSWImports({
+      implementation,
+      imports: [],
+      hasSchemaDir: false,
+      isAllowSyntheticDefaultImports: false,
+    });
+
+  it('constructs an HttpHandler for a query operation', () => {
+    const handler = generate(Verbs.QUERY, {
+      type: OutputMockType.MSW,
+      delay: 100,
+    });
+
+    expect(handler).toContain(
+      "return new HttpHandler('QUERY', '*/items/:itemId', async (info: Parameters<HttpResponseResolver<{ itemId: string }, QueryItemsBody>>[0]) => {await delay(100);",
+    );
+    expect(handler).toContain('}, options)');
+    expect(handler).not.toContain('http.query');
+  });
+
+  it('does the same for any other verb that http does not have', () => {
+    expect(generate('trace' as Verbs)).toContain(
+      "return new HttpHandler('TRACE', ",
+    );
+  });
+
+  it('imports HttpHandler only for a handler that uses it', () => {
+    expect(importsFor(generate(Verbs.QUERY))).toMatch(
+      /import \{[^}]*\bHttpHandler\b[^}]*\} from 'msw';/,
+    );
+    expect(importsFor(generate(Verbs.GET))).not.toContain('HttpHandler');
+  });
+
+  const mswValueImports = (implementation: string) =>
+    /import \{([^}]*)\} from 'msw';/
+      .exec(importsFor(implementation))?.[1]
+      .split(',')
+      .map((name) => name.trim());
+
+  const withBaseUrl = (verb: Verbs, baseUrl: string) =>
+    generate(verb, { type: OutputMockType.MSW, baseUrl });
+
+  it('does not import http for a base URL that starts with http', () => {
+    expect(
+      mswValueImports(withBaseUrl(Verbs.QUERY, 'http://localhost')),
+    ).toEqual(['HttpHandler', 'HttpResponse']);
+  });
+
+  it('does not import HttpHandler for a base URL that names it', () => {
+    expect(
+      mswValueImports(withBaseUrl(Verbs.GET, 'http://HttpHandler')),
+    ).toEqual(['HttpResponse', 'http']);
+  });
+
+  it('imports both for a file with both kinds of handler', () => {
+    expect(
+      mswValueImports(generate(Verbs.GET) + generate(Verbs.QUERY)),
+    ).toEqual(['HttpHandler', 'HttpResponse', 'http']);
+  });
+
+  it('writes an http call only for the methods of the installed msw', () => {
+    const verbs = [...Object.keys(http), ...Object.values(Verbs)] as Verbs[];
+
+    for (const verb of verbs) {
+      expect(generate(verb).includes(`return http.${verb}<`), verb).toBe(
+        verb in http,
+      );
+    }
   });
 });
