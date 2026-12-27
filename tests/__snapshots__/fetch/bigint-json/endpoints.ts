@@ -52,7 +52,7 @@ const jsonRequestOptions = <Method extends string>(
   method,
   headers: getHeaders({ 'Content-Type': 'application/json' }, headers),
   body: JSON.stringify(body, (_key, v: unknown) =>
-    typeof v === 'bigint' ? Number(v) : v,
+    typeof v === 'bigint' ? globalThis.Number(v) : v,
   ),
 });
 
@@ -76,7 +76,7 @@ export const getListPetsUrl = (params?: ListPetsParams) => {
       normalizedParams.append(
         key,
         JSON.stringify(value, (_key, v: unknown) =>
-          typeof v === 'bigint' ? Number(v) : v,
+          typeof v === 'bigint' ? globalThis.Number(v) : v,
         ),
       );
       return;

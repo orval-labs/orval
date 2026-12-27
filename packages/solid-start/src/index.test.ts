@@ -1186,7 +1186,7 @@ describe('generateSolidStart — form bodies', () => {
     );
 
     expect(implementation).toContain(
-      "body: JSON.stringify(createPetBody, (_key, v: unknown) => typeof v === 'bigint' ? Number(v) : v)",
+      "body: JSON.stringify(createPetBody, (_key, v: unknown) => typeof v === 'bigint' ? globalThis.Number(v) : v)",
     );
   });
 

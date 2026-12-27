@@ -309,11 +309,12 @@ export const getFormObjectParameters = (
 /**
  * The replacer argument of a generated `JSON.stringify` call, `''` without
  * `useBigInt`. `JSON.stringify` throws on a `bigint`, so it is sent as a JSON
- * number, which rounds values beyond `Number.MAX_SAFE_INTEGER`.
+ * number, which rounds values beyond `Number.MAX_SAFE_INTEGER`. A schema named
+ * `Number` can shadow the global in a generated file, hence `globalThis`.
  */
 export const getJsonReplacerArgument = (useBigInt: boolean | undefined) =>
   useBigInt
-    ? `, (_key, v: unknown) => typeof v === 'bigint' ? Number(v) : v`
+    ? `, (_key, v: unknown) => typeof v === 'bigint' ? globalThis.Number(v) : v`
     : '';
 
 /**

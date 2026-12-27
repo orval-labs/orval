@@ -1815,7 +1815,8 @@ describe('generateRequestFunction — getHeaders helper (#4034)', () => {
 });
 
 describe('useBigInt JSON request bodies', () => {
-  const sendBody = async (contentType: string, body: unknown) => {
+  // `scope` declares names a generated file can import, such as schemas.
+  const sendBody = async (contentType: string, body: unknown, scope = '') => {
     const context = makeContext();
     context.output.override.useBigInt = true;
     const implementation = generateImplementation(
@@ -1846,7 +1847,7 @@ describe('useBigInt JSON request bodies', () => {
       Promise.resolve(new Response('[]')),
     );
     const createPet = runInNewContext(
-      `${toCommonJsScript(implementation)}; createPet`,
+      `(() => { ${scope}\n${toCommonJsScript(implementation)}; return createPet; })()`,
       { exports: {}, fetch, Headers },
     ) as (body: unknown) => Promise<unknown>;
     await createPet(body);
@@ -1865,6 +1866,12 @@ describe('useBigInt JSON request bodies', () => {
       ).toBe('{"id":1,"name":"Pet","tags":[{"id":2}]}');
     },
   );
+
+  it('is not affected by a schema named Number', async () => {
+    expect(
+      await sendBody('application/json', { id: 1n }, 'const Number = {};'),
+    ).toBe('{"id":1}');
+  });
 
   it('rounds a bigint beyond Number.MAX_SAFE_INTEGER', async () => {
     expect(await sendBody('application/json', { id: 9007199254740993n })).toBe(

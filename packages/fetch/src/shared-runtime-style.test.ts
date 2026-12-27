@@ -265,7 +265,12 @@ describe('generateFetchExtraFiles', () => {
     expect(files[0].content).toContain(RUNTIME_TEMPLATE);
   });
 
-  it('sends bigints as JSON numbers with useBigInt', async () => {
+  // Outputs with different settings can share one `runtimeOutputPath`.
+  it('emits the same runtime with and without useBigInt', async () => {
+    expect(await extraFiles({ useBigInt: true })).toEqual(await extraFiles());
+  });
+
+  it('sends bigints as JSON numbers', async () => {
     const [runtimeFile] = await extraFiles({ useBigInt: true });
     const exports: {
       serializeQuery?: SerializeQuery;
