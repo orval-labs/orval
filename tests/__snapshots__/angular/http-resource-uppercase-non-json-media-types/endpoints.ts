@@ -17,7 +17,11 @@ import type {
 } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type { Observable } from 'rxjs';
 
@@ -155,32 +159,32 @@ export const GetNotesAccept = {
 } as const;
 
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<Item, unknown>,
 ): HttpResourceRef<Item | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string,
   accept: 'TEXT/PLAIN',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string,
   accept: 'APPLICATION/XML',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string,
   accept: 'IMAGE/PNG',
   options?: OrvalHttpResourceOptions<Blob, Blob>,
 ): HttpResourceRef<Blob | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string,
   accept: 'Application/PDF',
   options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
 ): HttpResourceRef<ArrayBuffer | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string,
   accept: GetItemAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Item, unknown>
@@ -188,8 +192,8 @@ export function getItemResource(
     | OrvalHttpResourceOptions<Blob, Blob>
     | OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
 ): HttpResourceRef<Item | string | Blob | ArrayBuffer | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/items/${id()}`;
+  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
+    const request = `/items/${id(ctx)}`;
     const normalizedRequest: HttpResourceRequest = { url: request };
     const extendedRequest = applyOrvalRequestExtension(
       normalizedRequest,

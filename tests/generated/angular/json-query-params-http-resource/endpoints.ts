@@ -12,7 +12,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type { ListPetsParams } from './model';
 
@@ -209,27 +213,29 @@ function filterParams(
   return filteredParams;
 }
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined> | undefined,
+  params:
+    | ((ctx: ResourceParamsContext) => ListPetsParams | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<string[], unknown> & {
     defaultValue: NoInfer<string[]>;
   },
 ): HttpResourceRef<string[]>;
 export function listPetsResource(
-  params?: Signal<ListPetsParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options?: OrvalHttpResourceOptions<string[], unknown>,
 ): HttpResourceRef<string[] | undefined>;
 export function listPetsResource(
-  params?: Signal<ListPetsParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options?: OrvalHttpResourceOptions<string[], unknown>,
 ): HttpResourceRef<string[] | undefined> {
   return httpResource<string[]>(
-    () => {
-      if (params && params() === undefined) return undefined;
+    (ctx) => {
+      if (params && params(ctx) === undefined) return undefined;
       const request = {
         url: `/pets`,
         params: filterParams(
           Object.fromEntries(
-            Object.entries({ ...(params?.() ?? {}) }).map(([key, value]) => [
+            Object.entries({ ...(params?.(ctx) ?? {}) }).map(([key, value]) => [
               key,
               typeof value === 'object' && ['filter', 'ids'].includes(key)
                 ? JSON.stringify(value)

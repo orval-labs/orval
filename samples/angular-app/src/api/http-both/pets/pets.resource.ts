@@ -16,7 +16,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 export interface OrvalHttpResourceRequestExtension {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
@@ -211,29 +215,29 @@ function filterParams(
   return filteredParams;
 }
 export function searchPetsResource(
-  params: Signal<SearchPetsParams | undefined>,
-  version: Signal<number> | undefined,
+  params: (ctx: ResourceParamsContext) => SearchPetsParams | undefined,
+  version: ((ctx: ResourceParamsContext) => number) | undefined,
   options: OrvalHttpResourceOptions<Pets, unknown> & {
     defaultValue: NoInfer<Pets>;
   },
 ): HttpResourceRef<Pets>;
 export function searchPetsResource(
-  params: Signal<SearchPetsParams | undefined>,
-  version?: Signal<number>,
+  params: (ctx: ResourceParamsContext) => SearchPetsParams | undefined,
+  version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined>;
 export function searchPetsResource(
-  params: Signal<SearchPetsParams | undefined>,
-  version?: Signal<number>,
+  params: (ctx: ResourceParamsContext) => SearchPetsParams | undefined,
+  version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined> {
   return httpResource<Pets>(
-    () => {
-      if (params() === undefined) return undefined;
+    (ctx) => {
+      if (params(ctx) === undefined) return undefined;
       const request = {
-        url: `/v${version?.() ?? 1}/search`,
+        url: `/v${version?.(ctx) ?? 1}/search`,
         params: filterParams(
-          params?.() ?? {},
+          params?.(ctx) ?? {},
           new Set<string>([
             'requirednullableString',
             'requirednullableStringTwo',
@@ -251,28 +255,28 @@ export function searchPetsResource(
 
 export function listPetsResource(
   accept: 'application/json',
-  params?: Signal<ListPetsParams>,
-  version?: Signal<number>,
+  params?: (ctx: ResourceParamsContext) => ListPetsParams,
+  version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined>;
 export function listPetsResource(
   accept: 'application/xml',
-  params?: Signal<ListPetsParams>,
-  version?: Signal<number>,
+  params?: (ctx: ResourceParamsContext) => ListPetsParams,
+  version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function listPetsResource(
   accept: ListPetsAccept = 'application/json',
-  params?: Signal<ListPetsParams>,
-  version?: Signal<number>,
+  params?: (ctx: ResourceParamsContext) => ListPetsParams,
+  version?: (ctx: ResourceParamsContext) => number,
   options?:
     | OrvalHttpResourceOptions<Pets, unknown>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<Pets | string | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
+  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
     const request = {
-      url: `/v${version?.() ?? 1}/pets`,
-      params: filterParams(params?.() ?? {}, new Set<string>([])),
+      url: `/v${version?.(ctx) ?? 1}/pets`,
+      params: filterParams(params?.(ctx) ?? {}, new Set<string>([])),
     };
     const normalizedRequest: HttpResourceRequest = request;
     const extendedRequest = applyOrvalRequestExtension(
@@ -309,33 +313,33 @@ export function listPetsResource(
 }
 
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: (ctx: ResourceParamsContext) => string,
   accept: 'text/plain',
-  version?: Signal<number>,
+  version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: (ctx: ResourceParamsContext) => string,
   accept: 'application/xml',
-  version?: Signal<number>,
+  version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: (ctx: ResourceParamsContext) => string,
   accept: 'application/json',
-  version?: Signal<number>,
+  version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<Pet, unknown>,
 ): HttpResourceRef<Pet | undefined>;
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: (ctx: ResourceParamsContext) => string,
   accept: ShowPetByIdAccept = 'application/json',
-  version?: Signal<number>,
+  version?: (ctx: ResourceParamsContext) => number,
   options?:
     | OrvalHttpResourceOptions<string, string>
     | OrvalHttpResourceOptions<Pet, unknown>,
 ): HttpResourceRef<string | Pet | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/v${version?.() ?? 1}/pets/${petId()}`;
+  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
+    const request = `/v${version?.(ctx) ?? 1}/pets/${petId(ctx)}`;
     const normalizedRequest: HttpResourceRequest = { url: request };
     const extendedRequest = applyOrvalRequestExtension(
       normalizedRequest,
@@ -371,28 +375,28 @@ export function showPetByIdResource(
 }
 
 export function showPetTextResource(
-  petId: Signal<string | undefined>,
-  version: Signal<number> | undefined,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
+  version: ((ctx: ResourceParamsContext) => number) | undefined,
   options: OrvalHttpResourceOptions<string, string> & {
     defaultValue: NoInfer<string>;
   },
 ): HttpResourceRef<string>;
 export function showPetTextResource(
-  petId: Signal<string | undefined>,
-  version?: Signal<number>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
+  version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function showPetTextResource(
-  petId: Signal<string | undefined>,
-  version?: Signal<number>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
+  version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined> {
   return httpResource.text<string>(
-    () =>
-      petId() === undefined
+    (ctx) =>
+      petId(ctx) === undefined
         ? undefined
         : applyOrvalRequestExtension(
-            `/v${version?.() ?? 1}/pets/${petId()}/text`,
+            `/v${version?.(ctx) ?? 1}/pets/${petId(ctx)}/text`,
             options,
           ),
     {
@@ -403,28 +407,28 @@ export function showPetTextResource(
 }
 
 export function downloadFileResource(
-  petId: Signal<number | undefined>,
-  version: Signal<number> | undefined,
+  petId: (ctx: ResourceParamsContext) => number | undefined,
+  version: ((ctx: ResourceParamsContext) => number) | undefined,
   options: OrvalHttpResourceOptions<Blob, Blob> & {
     defaultValue: NoInfer<Blob>;
   },
 ): HttpResourceRef<Blob>;
 export function downloadFileResource(
-  petId: Signal<number | undefined>,
-  version?: Signal<number>,
+  petId: (ctx: ResourceParamsContext) => number | undefined,
+  version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<Blob, Blob>,
 ): HttpResourceRef<Blob | undefined>;
 export function downloadFileResource(
-  petId: Signal<number | undefined>,
-  version?: Signal<number>,
+  petId: (ctx: ResourceParamsContext) => number | undefined,
+  version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<Blob, Blob>,
 ): HttpResourceRef<Blob | undefined> {
   return httpResource.blob<Blob>(
-    () =>
-      petId() === undefined
+    (ctx) =>
+      petId(ctx) === undefined
         ? undefined
         : applyOrvalRequestExtension(
-            `/v${version?.() ?? 1}/pet/${petId()}/downloadImage`,
+            `/v${version?.(ctx) ?? 1}/pet/${petId(ctx)}/downloadImage`,
             options,
           ),
     {

@@ -38,6 +38,8 @@ import {
   getSchemasImportPath,
   getStandardSchemaHelper,
   getTagKey,
+  getReferencedIdentifiers,
+  getUniqueName,
   filterUsedMutators,
   hasPackageVersionAtLeast,
   isObject,
@@ -460,6 +462,51 @@ const getDefaultValueFromImplementation = (
   return match ? match[1].trim() : undefined;
 };
 
+// Angular 22 passes a context with `chain` to the request function. Older
+// versions do not export its type, so an unknown version counts as unsupported.
+const supportsResourceContext = (output: NormalizedOutputOptions): boolean =>
+  hasPackageVersionAtLeast(output.packageJson, '@angular/core', '22.0.0') ??
+  false;
+
+// The request function's own parameter must not shadow a name its body reads:
+// an input, or a function or value the user's config brings into the file.
+const getContextName = (
+  {
+    props,
+    params,
+    queryParams,
+    body,
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  }: GeneratorVerbOptions,
+  route: string,
+): string => {
+  const sources = [
+    route,
+    body.formData,
+    body.formUrlEncoded,
+    ...(queryParams?.formatTypeEncoding?.statements ?? []),
+    ...params.map(({ formatTypeEncoding }) =>
+      formatTypeEncoding && 'encode' in formatTypeEncoding
+        ? formatTypeEncoding.encode
+        : undefined,
+    ),
+    ...props.map((prop) => prop.name),
+    ...[mutator, formData, formUrlEncoded, paramsSerializer, paramsFilter].map(
+      (used) => used?.name,
+    ),
+  ];
+  return getUniqueName('ctx', getReferencedIdentifiers(sources.join('\n')));
+};
+
+const getInputType = (type: string, receivesContext: boolean): string =>
+  receivesContext
+    ? `(ctx: ResourceParamsContext) => ${type}`
+    : `Signal<${type}>`;
+
 interface SignalProp {
   readonly definition: string;
   readonly implementation: string;
@@ -470,14 +517,19 @@ const withSignal = (
   {
     hasDefault,
     acceptsUndefined,
-  }: { readonly hasDefault: boolean; readonly acceptsUndefined: boolean },
+    receivesContext,
+  }: {
+    readonly hasDefault: boolean;
+    readonly acceptsUndefined: boolean;
+    readonly receivesContext: boolean;
+  },
 ): SignalProp => {
   const type = getTypeWithoutDefault(prop.definition);
   const nameMatch = /^([^:]+):/.exec(prop.definition);
   const namePart = nameMatch ? nameMatch[1] : prop.name;
   const hasOptionalMark = namePart.includes('?');
   const optional = prop.required && !hasDefault && !hasOptionalMark ? '' : '?';
-  const definition = `${prop.name}${optional}: Signal<${type}${acceptsUndefined ? ' | undefined' : ''}>`;
+  const definition = `${prop.name}${optional}: ${getInputType(`${type}${acceptsUndefined ? ' | undefined' : ''}`, receivesContext)}`;
 
   return {
     definition,
@@ -547,17 +599,21 @@ const getIdleInputs = (
 
 // An omitted optional body keeps the resource idle (#3700); an omitted optional
 // query-params signal still sends the request without them.
-const buildIdleCondition = ({ name, optional, isBody }: IdleInput): string => {
-  if (!optional) return `${name}() === undefined`;
+const buildIdleCondition = (
+  { name, optional, isBody }: IdleInput,
+  contextName: string,
+): string => {
+  if (!optional) return `${name}(${contextName}) === undefined`;
   return isBody
-    ? `${name}?.() === undefined`
-    : `${name} && ${name}() === undefined`;
+    ? `${name}?.(${contextName}) === undefined`
+    : `${name} && ${name}(${contextName}) === undefined`;
 };
 
 const buildSignalProps = (
   props: GeneratorVerbOptions['props'],
   params: GeneratorVerbOptions['params'],
   idleInputs: readonly IdleInput[],
+  receivesContext: (prop: GeneratorVerbOptions['props'][number]) => boolean,
 ): GeneratorVerbOptions['props'] => {
   const paramDefaults = new Map(
     params.map((param) => [param.name, hasRouteDefault(param)]),
@@ -567,7 +623,7 @@ const buildSignalProps = (
   return props.map((prop) => {
     switch (prop.type) {
       case GetterPropType.NAMED_PATH_PARAMS: {
-        const definition = `pathParams: Signal<${prop.schema.name}${acceptsUndefined.has('pathParams') ? ' | undefined' : ''}>`;
+        const definition = `pathParams: ${getInputType(`${prop.schema.name}${acceptsUndefined.has('pathParams') ? ' | undefined' : ''}`, receivesContext(prop))}`;
         return {
           ...prop,
           name: 'pathParams',
@@ -589,6 +645,7 @@ const buildSignalProps = (
         const signalProp = withSignal(prop, {
           hasDefault,
           acceptsUndefined: acceptsUndefined.has(prop.name),
+          receivesContext: receivesContext(prop),
         });
         return {
           ...prop,
@@ -608,6 +665,7 @@ const applySignalRoute = (
   params: GeneratorVerbOptions['params'],
   useNamedParams: boolean,
   namedParamsMayBeUndefined: boolean,
+  contextName: string,
 ): string => {
   const paramsByName = new Map(params.map((param) => [param.name, param]));
   // Rewrite the route's interpolations only. A plain `replaceAll('${x}', ...)`
@@ -622,13 +680,12 @@ const applySignalRoute = (
     );
     if (useNamedParams) {
       return defaultValue === undefined
-        ? (namedParamsMayBeUndefined ? 'pathParams()?.' : 'pathParams().') +
-            param.name
-        : 'pathParams()?.' + param.name + ' ?? ' + defaultValue;
+        ? `pathParams(${contextName})${namedParamsMayBeUndefined ? '?.' : '.'}${param.name}`
+        : `pathParams(${contextName})?.${param.name} ?? ${defaultValue}`;
     }
     return defaultValue === undefined
-      ? param.name + '()'
-      : param.name + '?.() ?? ' + defaultValue;
+      ? `${param.name}(${contextName})`
+      : `${param.name}?.(${contextName}) ?? ${defaultValue}`;
   });
 };
 
@@ -654,6 +711,7 @@ const buildResourceRequest = (
   route: string,
   idleInputs: readonly IdleInput[],
   { serializer }: DateHelperNames,
+  contextName: string,
 ): ResourceRequest => {
   const isFormData = !override.formData.disabled;
   const isFormUrlEncoded = override.formUrlEncoded !== false;
@@ -662,7 +720,7 @@ const buildResourceRequest = (
   const paramsEncoding =
     paramsFilter || paramsSerializer
       ? undefined
-      : getQueryParamsEncoding(queryParams, 'params?.()');
+      : getQueryParamsEncoding(queryParams, `params?.(${contextName})`);
   const bodyForm = [
     paramsEncoding,
     generateFormDataAndUrlEncodedFunction({
@@ -686,11 +744,15 @@ const buildResourceRequest = (
   // return type — there an optional body keeps the optional-call (`?.()`) form,
   // which is already runtime-safe.
   const idleGuards = idleInputs.map(
-    (input) => `if (${buildIdleCondition(input)}) return undefined;`,
+    (input) =>
+      `if (${buildIdleCondition(input, contextName)}) return undefined;`,
   );
   const isBodyGuarded = idleInputs.some((input) => input.isBody);
 
-  const bodyRead = body.isOptional && !isBodyGuarded ? '?.()' : '()';
+  const bodyRead =
+    body.isOptional && !isBodyGuarded
+      ? `?.(${contextName})`
+      : `(${contextName})`;
   const bodyAccess = body.definition
     ? serializer
       ? `${serializer.name}(${body.implementation}${bodyRead})`
@@ -702,9 +764,9 @@ const buildResourceRequest = (
       ? 'formUrlEncoded'
       : bodyAccess;
 
-  const paramsAccess = queryParams ? 'params?.()' : undefined;
+  const paramsAccess = queryParams ? `params?.(${contextName})` : undefined;
   const headersAccess = headers
-    ? getAngularHeadersExpression('headers?.() ?? {}')
+    ? getAngularHeadersExpression(`headers?.(${contextName}) ?? {}`)
     : undefined;
   // Object-typed query param serialization (issue #3705), gated for
   // `override.angular.queryObjectSerialization`, `paramsFilter`, and
@@ -744,7 +806,7 @@ const buildResourceRequest = (
     : undefined;
   const paramsValue = paramsAccess
     ? paramsSerializer
-      ? `params?.() ? ${paramsSerializer.name}(${filteredParamsValue}) : undefined`
+      ? `${paramsAccess} ? ${paramsSerializer.name}(${filteredParamsValue}) : undefined`
       : filteredParamsValue
     : undefined;
 
@@ -1053,12 +1115,13 @@ const normalizeOptionalParametersForRequiredTrailingArg = (
 ): string =>
   toObjectString(
     props.map(({ name, implementation }) => {
-      const optionalMarker = `${name}?:`;
-      return {
-        implementation: implementation.startsWith(optionalMarker)
-          ? `${name}:${implementation.slice(optionalMarker.length)} | undefined`
-          : implementation,
-      };
+      const optionalMarker = `${name}?: `;
+      if (!implementation.startsWith(optionalMarker)) return { implementation };
+      const type = implementation.slice(optionalMarker.length);
+      // A function type needs parentheses, or `| undefined` joins its return
+      // type.
+      const memberType = type.startsWith('(') ? `(${type})` : type;
+      return { implementation: `${name}: ${memberType} | undefined` };
     }),
     'implementation',
   );
@@ -1239,11 +1302,21 @@ const buildHttpResourceFunction = (
   const idleInputs = getIdleInputs(verbOption, {
     supportsIdleGuard: uniqueContentTypes.length <= 1,
   });
+  // A form is built from the body input without calling it, so that input has
+  // no use for the context.
+  const receivesContext = (prop: GeneratorVerbOptions['props'][number]) =>
+    supportsResourceContext(output) &&
+    (prop.type !== GetterPropType.BODY || isDirectRequestBody(verbOption));
+  // Empty when no input takes the context, so `noUnusedParameters` holds.
+  const contextName = props.some((prop) => receivesContext(prop))
+    ? getContextName(verbOption, route)
+    : '';
   const signalRoute = applySignalRoute(
     route,
     params,
     hasNamedParams,
     idleInputs.some((input) => input.name === 'pathParams'),
+    contextName,
   );
   // Opt-in URL-encoding of path parameters (`urlEncodeParameters`). Must run
   // AFTER `applySignalRoute`: that step matches the literal `${param}` template
@@ -1266,7 +1339,12 @@ const buildHttpResourceFunction = (
     ? `const baseUrl = options?.injector ? options.injector.get(${getBaseUrlTokenName(baseUrlOption.apiId)}) : inject(${getBaseUrlTokenName(baseUrlOption.apiId)});\n  `
     : '';
 
-  const signalProps = buildSignalProps(props, params, idleInputs);
+  const signalProps = buildSignalProps(
+    props,
+    params,
+    idleInputs,
+    receivesContext,
+  );
   const args = toObjectString(signalProps, 'implementation');
 
   const { bodyForm, request, isUrlOnly, idleGuards } = buildResourceRequest(
@@ -1274,6 +1352,7 @@ const buildHttpResourceFunction = (
     encodedRoute,
     idleInputs,
     dateHelpers,
+    contextName,
   );
 
   if (uniqueContentTypes.length > 1) {
@@ -1438,7 +1517,7 @@ const buildHttpResourceFunction = (
 export function ${resourceName}(
     ${implementationArgsWithDefault}
 ): HttpResourceRef<${unionReturnType} | undefined> {
-  ${baseUrlDeclaration}const buildRequest = (): HttpResourceRequest => {
+  ${baseUrlDeclaration}const buildRequest = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest => {
     ${bodyForm ? `${bodyForm};` : ''}
     const request = ${request};
     ${normalizeRequest}
@@ -1537,12 +1616,12 @@ export function ${resourceName}(
     const extendedRequest = `applyOrvalRequestExtension(${request}, options)`;
     const urlOnlyFactory =
       idleInputs.length > 0
-        ? `(${idleInputs.map((input) => buildIdleCondition(input)).join(' || ')} ? undefined : ${extendedRequest})`
+        ? `(${idleInputs.map((input) => buildIdleCondition(input, contextName)).join(' || ')} ? undefined : ${extendedRequest})`
         : extendedRequest;
     return {
       implementation: `${functionSignatures};
 export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resourceValueType}> {
-  ${baseUrlDeclaration}return ${resourceFactory}<${parsedDataType}>(() => ${urlOnlyFactory}${resourceCallOptions});
+  ${baseUrlDeclaration}return ${resourceFactory}<${parsedDataType}>((${contextName}) => ${urlOnlyFactory}${resourceCallOptions});
 }
 `,
       resourceAlias,
@@ -1559,7 +1638,7 @@ export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resour
   return {
     implementation: `${functionSignatures};
 export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resourceValueType}> {
-  ${baseUrlDeclaration}return ${resourceFactory}<${parsedDataType}>(() => {
+  ${baseUrlDeclaration}return ${resourceFactory}<${parsedDataType}>((${contextName}) => {
     ${factoryPrelude}
     const request = ${request};
     return applyOrvalRequestExtension(${returnExpression}, options);

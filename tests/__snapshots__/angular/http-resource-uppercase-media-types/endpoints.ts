@@ -13,7 +13,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type { Item } from './model';
 
@@ -139,29 +143,29 @@ export const GetItemAccept = {
 } as const;
 
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string,
   accept: 'application/JSON',
   options?: OrvalHttpResourceOptions<Item, unknown>,
 ): HttpResourceRef<Item | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string,
   accept: 'application/VND.API+JSON',
   options?: OrvalHttpResourceOptions<Item, unknown>,
 ): HttpResourceRef<Item | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string,
   accept: 'text/plain',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string,
   accept: GetItemAccept = 'application/JSON',
   options?:
     | OrvalHttpResourceOptions<Item, unknown>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<Item | string | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/items/${id()}`;
+  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
+    const request = `/items/${id(ctx)}`;
     const normalizedRequest: HttpResourceRequest = { url: request };
     const extendedRequest = applyOrvalRequestExtension(
       normalizedRequest,

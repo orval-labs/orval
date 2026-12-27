@@ -15,7 +15,11 @@ import type {
 } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type { Observable } from 'rxjs';
 
@@ -235,26 +239,26 @@ export const ConfirmReservationAccept = {
 } as const;
 
 export function listItemsResource(
-  params: Signal<ListItemsParams>,
+  params: (ctx: ResourceParamsContext) => ListItemsParams,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<Items, unknown>,
 ): HttpResourceRef<Items | undefined>;
 export function listItemsResource(
-  params: Signal<ListItemsParams>,
+  params: (ctx: ResourceParamsContext) => ListItemsParams,
   accept: 'text/plain',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function listItemsResource(
-  params: Signal<ListItemsParams>,
+  params: (ctx: ResourceParamsContext) => ListItemsParams,
   accept: ListItemsAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Items, unknown>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<Items | string | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
+  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
     const request = {
       url: `/items`,
-      params: filterParams(params?.() ?? {}, new Set<string>([])),
+      params: filterParams(params?.(ctx) ?? {}, new Set<string>([])),
     };
     const normalizedRequest: HttpResourceRequest = request;
     const extendedRequest = applyOrvalRequestExtension(
