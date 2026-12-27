@@ -11,9 +11,9 @@ import {
   httpResource,
 } from '@angular/common/http';
 import type {
+  HttpClientCommonOptions,
   HttpContext,
   HttpEvent,
-  HttpParams,
   HttpResourceOptions,
   HttpResourceRef,
   HttpResourceRequest,
@@ -333,31 +333,10 @@ export function getEventUntilResource(
   );
 }
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly reportUploadProgress?: boolean;
-  readonly reportDownloadProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';

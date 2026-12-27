@@ -7,6 +7,7 @@ export const ANGULAR_HTTP_CLIENT_DEPENDENCIES = [
     // types is decided per operation in `generateAngular`.
     exports: [
       { name: 'HttpClient', values: true },
+      { name: 'HttpClientCommonOptions' },
       { name: 'HttpParams' },
       { name: 'HttpContext' },
       { name: 'HttpEvent' },

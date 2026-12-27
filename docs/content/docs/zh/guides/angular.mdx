@@ -53,6 +53,8 @@ export default defineConfig({
 
 `create`、`update`、`delete` 以及多数命令式 `POST` 调用这类 mutation 风格操作，默认仍然使用生成出来的 `HttpClient` Service 方法。如果某个 operation 需要不同的行为，可以再用 operation 级别的 Angular override 单独调整。
 
+在 Angular v22 及以上版本中，生成的 service 方法的 `options` 参数使用 Angular 自带的 `HttpClientCommonOptions` 类型。在更早的版本中，或者 Orval 无法检测到版本时，Orval 会把选项列表写入生成的文件。
+
 通过依赖注入注册生成的 service 即可使用，无论是 standalone 还是基于 module 的应用都适用：
 
 ```ts title="app.config.ts"
