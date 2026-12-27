@@ -56,7 +56,7 @@ type TestParameter = {
   // Record keeps widened fixture objects assignable. OpenApiSchemaObject
   // adds JSON Schema booleans, which Record<string, unknown> rejects.
   schema?: OpenApiSchemaObject | Record<string, unknown>;
-  content?: OpenApiParameterObject['content'];
+  content?: Record<string, unknown>;
 };
 
 const successType = (

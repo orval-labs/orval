@@ -23,6 +23,7 @@ import {
   getFormObjectParametersDeclaration,
   getOperationTagKey,
   getFormObjectQueryImplementation,
+  getJsonParameters,
   getQueryParamsEncoding,
   getExplodeParameters,
   getOperationParameters,
@@ -438,6 +439,20 @@ const generateRequestFunctionParts = (
       `
       : '';
 
+  const jsonParameterNames = getJsonParameters(parameterObjects).map(
+    (parameter) => parameter.name,
+  );
+  const jsonImplementation =
+    jsonParameterNames.length > 0
+      ? `const jsonParameters = ${JSON.stringify(jsonParameterNames)};
+
+    if (typeof value === 'object' && jsonParameters.includes(key)) {
+      normalizedParams.append(key, JSON.stringify(value));
+      return;
+    }
+      `
+      : '';
+
   // A custom `paramsSerializer` owns the whole query string.
   const formObjectParameters = paramsSerializer
     ? []
@@ -482,7 +497,7 @@ const generateRequestFunctionParts = (
           ? `${paramsEncoding ? `${paramsEncoding}\n` : ''}  const normalizedParams = new URLSearchParams();
 ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string, string>(${JSON.stringify(delimitedParametersEntries)});\n  const delimitedEntries: string[] = [];\n` : ''}${deepObjectParameters.length > 0 ? '  const deepObjectEntries: string[] = [];\n' : ''}${getFormObjectParametersDeclaration(formObjectParameters, '  ')}
   Object.entries(${paramsEncoding ? 'encodedParams' : 'params || {}'}).forEach(([key, value]) => {
-    ${delimitedArrayImplementation}${explodeArrayImplementation}${arrayFormatImplementation}${deepObjectImplementation}${formObjectImplementation}
+    ${jsonImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${arrayFormatImplementation}${deepObjectImplementation}${formObjectImplementation}
     ${isExplodeParametersOnly ? '' : normalParamsImplementation}
   });`
           : ''

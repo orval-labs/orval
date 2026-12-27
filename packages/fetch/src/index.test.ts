@@ -52,7 +52,7 @@ type TestParameter = {
   // Record keeps widened fixture objects assignable. OpenApiSchemaObject
   // adds JSON Schema booleans, which Record<string, unknown> rejects.
   schema?: OpenApiSchemaObject | Record<string, unknown>;
-  content?: OpenApiParameterObject['content'];
+  content?: Record<string, unknown>;
 };
 
 const successType = (
@@ -464,7 +464,7 @@ describe('generateRequestFunction — form-style object query parameters', () =>
         { filter: { limit: 2, name: 'a&b' }, ids: [1, 2], page: 3 },
       ),
     ).toBe(
-      `/pets?${new URLSearchParams({ filter: '{"limit":2,"name":"a&b"}', ids: '[1,2]', page: '3' })}`,
+      `/pets?${new URLSearchParams({ filter: '{"limit":2,"name":"a&b"}', ids: '[1,2]', page: '3' }).toString()}`,
     );
   });
 
@@ -481,7 +481,9 @@ describe('generateRequestFunction — form-style object query parameters', () =>
         undefined,
         { filter: '{"limit":2}' },
       ),
-    ).toBe(`/pets?${new URLSearchParams({ filter: '{"limit":2}' })}`);
+    ).toBe(
+      `/pets?${new URLSearchParams({ filter: '{"limit":2}' }).toString()}`,
+    );
   });
 
   it('spreads an object param into its properties (form, explode: true)', () => {
