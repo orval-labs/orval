@@ -15,6 +15,7 @@ import {
   getDelimitedParameters,
   getFormObjectParameters,
   getFormObjectParametersDeclaration,
+  getJsonReplacerArgument,
   getFormObjectQueryImplementation,
   getIsBodyVerb,
   getQueryDelimiter,
@@ -448,8 +449,11 @@ const generateImplementation = (
     context,
     operationName,
   );
+  const { useBigInt } = context.output.override;
   const formObjectImplementation =
-    formObjectParameters.length > 0 ? getFormObjectQueryImplementation() : '';
+    formObjectParameters.length > 0
+      ? getFormObjectQueryImplementation(useBigInt)
+      : '';
 
   const paramsEncoding = getQueryParamsEncoding(queryParams, 'params');
 
@@ -506,10 +510,11 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
         : `headers: { 'Content-Type': '${defaultContentType}' }`;
 
   // Build body code
+  const jsonBody = `JSON.stringify(${body.implementation}${getJsonReplacerArgument(useBigInt)})`;
   const bodyCode =
     isBodyVerb && body.implementation
       ? `,
-      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : bodyEncoding === 'raw' ? body.implementation : bodyEncoding === 'stringOrJson' ? `typeof ${body.implementation} === 'string' ? ${body.implementation} : JSON.stringify(${body.implementation})` : `JSON.stringify(${body.implementation})`}`
+      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : bodyEncoding === 'raw' ? body.implementation : bodyEncoding === 'stringOrJson' ? `typeof ${body.implementation} === 'string' ? ${body.implementation} : ${jsonBody}` : jsonBody}`
       : '';
 
   const functionName = isGetVerb ? 'query' : 'action';
