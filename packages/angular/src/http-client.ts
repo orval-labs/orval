@@ -600,6 +600,7 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
     ),
     ...getHttpClientObserveOptions(relevantVerbs),
     acceptHelpers: `${acceptHelpers}\n\n`,
+    packageJson: output.packageJson,
   });
 };
 

@@ -5,6 +5,7 @@ import {
   getDefaultContentType,
   isBoolean,
   getSchemaLibrary,
+  hasPackageVersionAtLeast,
   isOperationInTagBucket,
   isTextContentType,
   type NormalizedOutputOptions,
@@ -16,6 +17,7 @@ import {
 
 import {
   HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE,
+  HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE,
   HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE,
   HTTP_CLIENT_OPTIONS_TEMPLATE,
   THIRD_PARAMETER_TEMPLATE,
@@ -173,6 +175,13 @@ const PARAMS_TO_OBJECT_TEMPLATE = `function paramsToObject(params: object | unde
   );
 }`;
 
+// Older versions do not export `HttpClientCommonOptions`, so an unknown version
+// counts as unsupported.
+const supportsCommonOptions = (
+  packageJson: NormalizedOutputOptions['packageJson'],
+): boolean =>
+  hasPackageVersionAtLeast(packageJson, '@angular/core', '22.0.0') ?? false;
+
 /**
  * Builds the opening of an @Injectable Angular service class.
  * Shared between httpClient-only mode and the mutation section of httpResource mode.
@@ -190,6 +199,7 @@ export const buildServiceClassOpen = ({
   observeOptionsTemplate,
   hasRequestOptionsQueryParams = false,
   acceptHelpers,
+  packageJson,
 }: {
   title: string;
   isRequestOptions: boolean;
@@ -221,6 +231,8 @@ export const buildServiceClassOpen = ({
   hasRequestOptionsQueryParams?: boolean;
   /** Emitted verbatim before the class; callers add their own trailing blank line. */
   acceptHelpers?: string;
+  /** Decides whether `HttpClientOptions` comes from Angular or is written out. */
+  packageJson: NormalizedOutputOptions['packageJson'];
 }): string => {
   const provideInValue = provideIn
     ? `{ providedIn: '${isBoolean(provideIn) ? 'root' : provideIn}' }`
@@ -229,7 +241,7 @@ export const buildServiceClassOpen = ({
   return `
 ${
   isRequestOptions && !isGlobalMutator
-    ? `${HTTP_CLIENT_OPTIONS_TEMPLATE}
+    ? `${supportsCommonOptions(packageJson) ? HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE : HTTP_CLIENT_OPTIONS_TEMPLATE}
 
 ${observeOptionsTemplate ?? (hasObserveOverloads ? HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE : HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE)}
 

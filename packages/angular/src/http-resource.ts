@@ -1995,6 +1995,7 @@ ${buildServiceClassOpen({
     (v) => !!v.queryParams && !v.mutator,
   ),
   ...getHttpClientObserveOptions(mutations),
+  packageJson: output.packageJson,
 })}
 ${mutationImplementation}
 };

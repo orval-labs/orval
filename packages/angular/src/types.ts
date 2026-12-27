@@ -1,9 +1,6 @@
 /**
- * Code template for the `HttpClientOptions` interface emitted into generated files.
- *
- * This is NOT an import of Angular's type — Angular's HttpClient methods accept
- * inline option objects, not a single unified interface. Orval generates this
- * convenience wrapper so users have a single referenceable type.
+ * Code template for the `HttpClientOptions` interface emitted into generated
+ * files for Angular versions before 22, which export no type for these options.
  *
  * Properties sourced from Angular HttpClient public API (angular/angular
  * packages/common/http/src/client.ts).
@@ -30,6 +27,12 @@ export const HTTP_CLIENT_OPTIONS_TEMPLATE = `interface HttpClientOptions {
   readonly transferCache?: {includeHeaders?: string[]} | boolean;
   readonly timeout?: number;
 }`;
+
+/**
+ * Replaces {@link HTTP_CLIENT_OPTIONS_TEMPLATE} from Angular 22. The generated
+ * methods set `observe` and `responseType` themselves.
+ */
+export const HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE = `type HttpClientOptions = Omit<HttpClientCommonOptions, 'observe' | 'responseType'>;`;
 
 export const HTTP_CLIENT_BODY_OPTIONS_TEMPLATE = `type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';
