@@ -3148,6 +3148,8 @@ for the full explanation and a worked example.
   `explode: true` (the OpenAPI default) spreads the object's properties as
   top-level query params, `form` + `explode: false` joins them into a single
   comma-separated value, and `deepObject` emits bracketed `name[prop]` keys.
+  Objects and arrays of parameters declared with `content: application/json`
+  are sent as JSON.
 - `legacy`: restore the pre-#3705 behavior of silently dropping object-typed
   query params from the generated request.
 
@@ -5738,7 +5740,7 @@ Type OpenAPI `int64` and `uint64` formats as `bigint` instead of `number` in gen
 
 This changes the types; response values are not converted at runtime. Plain `JSON.parse` returns these fields as `number` and loses precision beyond `Number.MAX_SAFE_INTEGER`, so preserving exact 64-bit values requires a bigint-aware JSON parser. Zod schemas (`schemas: { type: 'zod' }` or the `zod` client) keep validating these fields with `zod.int()`, so their inferred types stay `number`. Valibot schemas do the same, with `v.integer()`, and `schemas: { type: 'valibot' }` and `{ type: 'effect' }` reject this option.
 
-`JSON.stringify` throws on a `bigint`, so the `fetch` request builder and the `solid-start` client convert the `bigint` values of a JSON request to `number`. Values beyond `Number.MAX_SAFE_INTEGER` lose precision.
+`JSON.stringify` throws on a `bigint`, so the `fetch` request builder and the `solid-start` client convert the `bigint` values of a JSON request to `number`. The Angular clients do the same inside the objects and arrays of query parameters declared with `content: application/json`. Values beyond `Number.MAX_SAFE_INTEGER` lose precision.
 
 ```ts title="orval.config.ts"
 export default defineConfig({

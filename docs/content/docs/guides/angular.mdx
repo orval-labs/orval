@@ -1313,6 +1313,10 @@ primitive-only rules the top-level filter already applies — OpenAPI does not
 define a style/explode encoding for them either, so they never reach the
 wire as `"[object Object]"`.
 
+Parameters declared with `content: application/json` instead of `schema` have
+no `style`/`explode`. Their objects and arrays are sent as JSON, for example
+`filter={"limit":2}`.
+
 To restore the pre-#3705 behavior (object-typed query params silently
 dropped), set:
 

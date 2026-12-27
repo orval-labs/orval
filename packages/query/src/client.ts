@@ -18,6 +18,7 @@ import {
   type GeneratorVerbOptions,
   getAngularFilteredParamsCallExpression,
   getAngularFilteredParamsHelperBody,
+  getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   getAngularHeadersExpression,
   getArrayResponseSchema,
@@ -236,7 +237,14 @@ export const generateAngularHttpRequestFunction = (
     ? getQueryParamsEncoding(queryParams, 'params')
     : undefined;
   const filteredParamsExpression = getAngularFilteredParamsCallExpression(
-    paramsEncoding ? 'encodedParams' : 'params',
+    // These request functions call no `paramsSerializer` or `paramsFilter`, so
+    // leaving the values to one would drop them.
+    getAngularJsonParamsExpression({
+      paramsExpression: paramsEncoding ? 'encodedParams' : 'params',
+      queryParams,
+      queryObjectSerialization: override.angular.queryObjectSerialization,
+      useBigInt: override.useBigInt,
+    }),
     queryParams?.requiredNullableKeys,
     false,
     [],

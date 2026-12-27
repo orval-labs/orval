@@ -855,6 +855,36 @@ export default defineConfig({
       target: '../specifications/issue-3705.yaml',
     },
   },
+  jsonQueryParams: {
+    output: {
+      target: '../generated/angular/json-query-params/endpoints.ts',
+      schemas: '../generated/angular/json-query-params/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/json-query-params.yaml',
+    },
+  },
+  jsonQueryParamsHttpResource: {
+    output: {
+      target:
+        '../generated/angular/json-query-params-http-resource/endpoints.ts',
+      schemas: '../generated/angular/json-query-params-http-resource/model',
+      client: 'angular',
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/json-query-params.yaml',
+    },
+  },
   issue3712: {
     output: {
       target: '../generated/angular/issue-3712/endpoints.ts',

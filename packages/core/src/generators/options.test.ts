@@ -31,6 +31,7 @@ import {
   getAngularFilteredParamsExpression,
   getAngularFilteredParamsHelperBody,
   getAngularHeadersExpression,
+  getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   omitLockedRequestOptions,
 } from './options';
@@ -996,6 +997,79 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
       expect(result).toBe(
         `filterParams(params, new Set<string>([]), false, new Set<string>([]), {"arg0":"flatten"} as const)`,
       );
+    });
+  });
+
+  describe('getAngularJsonParamsExpression', () => {
+    const queryParams = { ...minimalQueryParam, jsonKeys: ['filter', 'ids'] };
+    const encode = (params: unknown, useBigInt = false) =>
+      runInNewContext(
+        toScript(
+          `(${getAngularJsonParamsExpression({
+            paramsExpression: 'params',
+            queryParams,
+            queryObjectSerialization: 'spec',
+            useBigInt,
+          })})`,
+        ),
+        { params },
+      ) as Record<string, unknown>;
+
+    it('encodes the objects and arrays of `content` params as JSON', () => {
+      expect({
+        ...encode({ filter: { limit: 2 }, ids: [1, 2], tags: ['a'], page: 1 }),
+      }).toEqual({ filter: '{"limit":2}', ids: '[1,2]', tags: ['a'], page: 1 });
+    });
+
+    it('keeps strings and missing values, and sends null as JSON', () => {
+      expect({ ...encode({ filter: '{"limit":2}', ids: undefined }) }).toEqual({
+        filter: '{"limit":2}',
+        ids: undefined,
+      });
+      expect({ ...encode({ filter: null }) }).toEqual({ filter: 'null' });
+      expect({ ...encode(undefined) }).toEqual({});
+    });
+
+    it('escapes the parameter names', () => {
+      const key = "it's\u2028\\";
+      const expression = getAngularJsonParamsExpression({
+        paramsExpression: 'params',
+        queryParams: { ...minimalQueryParam, jsonKeys: [key] },
+        queryObjectSerialization: 'spec',
+      });
+
+      expect(expression).not.toContain('\u2028');
+      expect({
+        ...(runInNewContext(`(${expression})`, {
+          params: { [key]: [1] },
+        }) as Record<string, unknown>),
+      }).toEqual({ [key]: '[1]' });
+    });
+
+    it('sends bigints as JSON numbers with useBigInt', () => {
+      expect({ ...encode({ ids: [1n] }, true) }).toEqual({ ids: '[1]' });
+    });
+
+    it.each([
+      ['there are no `content` params', { queryParams: minimalQueryParam }],
+      [
+        'a paramsSerializer is configured',
+        { paramsSerializer: minimalParamsSerializer },
+      ],
+      ['a paramsFilter is configured', { paramsFilter: minimalParamsFilter }],
+      [
+        'queryObjectSerialization is legacy',
+        { queryObjectSerialization: 'legacy' as const },
+      ],
+    ])('returns the expression unchanged when %s', (_, overrides) => {
+      expect(
+        getAngularJsonParamsExpression({
+          paramsExpression: 'params',
+          queryParams,
+          queryObjectSerialization: 'spec',
+          ...overrides,
+        }),
+      ).toBe('params');
     });
   });
 

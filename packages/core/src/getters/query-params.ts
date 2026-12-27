@@ -22,6 +22,7 @@ import {
 } from '../utils';
 import { getEnum, getEnumMembers, isEnumReferenceMissingNull } from './enum';
 import { getKey } from './keys';
+import { getJsonParameters } from './query-param-serialization';
 
 interface QueryParamsType {
   name: string;
@@ -191,9 +192,8 @@ const isPlainObjectSchema = (schema: OpenApiSchemaObject): boolean => {
  * Derives the object-serialization strategy for a query parameter from its
  * declared `style`/`explode`, following the OpenAPI defaults (`style: form`,
  * `explode: true` for `form`). Returns `undefined` for parameters that are
- * not plain-object schemas or that are defined via `content:` (their
- * spec-correct encoding is a JSON string — a separate follow-up). See issue
- * #3705.
+ * not plain-object schemas or that are defined via `content:`, which are sent
+ * as JSON (see {@link GetterQueryParam.jsonKeys}). See issue #3705.
  */
 const getObjectQueryParamStrategy = (
   parameter: OpenApiParameterObject,
@@ -444,6 +444,9 @@ export function getQueryParams({
       key: name,
       strategy: objectStrategy,
     }));
+  const jsonKeys = getJsonParameters(
+    queryParams.map(({ parameter }) => parameter),
+  ).map(({ name }) => name);
 
   const schema = {
     name,
@@ -459,5 +462,6 @@ export function getQueryParams({
     requiredNullableKeys,
     ...(nonPrimitiveKeys.length > 0 ? { nonPrimitiveKeys } : {}),
     ...(objectQueryParams.length > 0 ? { objectQueryParams } : {}),
+    ...(jsonKeys.length > 0 ? { jsonKeys } : {}),
   };
 }

@@ -1,3 +1,4 @@
+import { getJsonReplacerArgument } from '../getters/query-param-serialization';
 import { getSuccessResponseType } from '../getters/res-req-types';
 import {
   type GeneratorMutator,
@@ -566,6 +567,44 @@ export const getAngularObjectParamStrategies = ({
   return Object.fromEntries(
     queryParams.objectQueryParams.map(({ key, strategy }) => [key, strategy]),
   );
+};
+
+/**
+ * Wraps a query params expression so the objects and arrays of parameters
+ * declared with `content` are sent as JSON, which `filterParams` then passes on
+ * as strings. Strings are kept, since they can already be JSON.
+ *
+ * Wrap the operation's own params only: `options.params` values are sent as
+ * they are. Returns the expression unchanged in the cases
+ * {@link getAngularObjectParamStrategies} returns no strategies for.
+ */
+export const getAngularJsonParamsExpression = ({
+  paramsExpression,
+  queryParams,
+  paramsSerializer,
+  paramsFilter,
+  queryObjectSerialization,
+  useBigInt,
+}: {
+  paramsExpression: string;
+  queryParams?: GetterQueryParam;
+  paramsSerializer?: GeneratorMutator;
+  paramsFilter?: GeneratorMutator;
+  queryObjectSerialization: 'spec' | 'legacy';
+  useBigInt?: boolean;
+}): string => {
+  if (
+    paramsFilter ||
+    paramsSerializer ||
+    queryObjectSerialization === 'legacy' ||
+    !queryParams?.jsonKeys?.length
+  ) {
+    return paramsExpression;
+  }
+  const jsonKeys = queryParams.jsonKeys
+    .map((key) => `'${jsStringLiteralEscape(key)}'`)
+    .join(', ');
+  return `Object.fromEntries(Object.entries({ ...${paramsExpression} }).map(([key, value]) => [key, typeof value === 'object' && [${jsonKeys}].includes(key) ? JSON.stringify(value${getJsonReplacerArgument(useBigInt)}) : value]))`;
 };
 
 interface GenerateFormDataAndUrlEncodedFunctionOptions {

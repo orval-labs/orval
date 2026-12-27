@@ -1085,6 +1085,7 @@ describe('getQueryParams getter', () => {
       });
 
       expect(result?.objectQueryParams).toBeUndefined();
+      expect(result?.jsonKeys).toEqual(['filters']);
     });
 
     it('aggregates multiple object params with mixed strategies alongside primitives', () => {
