@@ -14,6 +14,7 @@ const responseType = <Result>(
     method,
     params,
     data,
+    headers,
     responseType = 'json',
   }: {
     url: string;
@@ -28,6 +29,7 @@ const responseType = <Result>(
   http.request<Result>(method, url, {
     params,
     body: data,
+    headers: headers as Record<string, string | string[]> | undefined,
     responseType: responseType as 'json',
   });
 

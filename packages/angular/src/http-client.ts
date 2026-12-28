@@ -800,12 +800,21 @@ export const generateHttpClientImplementation = (
           !isJsonContentType(contentType) &&
           !isTextContentType(contentType),
       );
+      const hasParamJson = successContentTypes.some(
+        (ct) =>
+          ct.includes(';') &&
+          !isJsonContentType(ct) &&
+          ct.toLowerCase().includes('json'),
+      );
+      const acceptJsonCondition = hasParamJson
+        ? `accept.split(';')[0].trim().toLowerCase().includes('json')`
+        : buildAcceptJsonCondition(successContentTypes);
       if (hasMutatorTextSuccess && hasMutatorBlobSuccess) {
-        mutatorResponseType = `${buildAcceptJsonCondition(successContentTypes)} ? 'json' : ${buildAcceptTextCondition(successContentTypes)} ? 'text' : 'blob'`;
+        mutatorResponseType = `${acceptJsonCondition} ? 'json' : ${buildAcceptTextCondition(successContentTypes)} ? 'text' : 'blob'`;
       } else if (hasMutatorTextSuccess) {
-        mutatorResponseType = `${buildAcceptJsonCondition(successContentTypes)} ? 'json' : 'text'`;
+        mutatorResponseType = `${acceptJsonCondition} ? 'json' : 'text'`;
       } else if (hasMutatorBlobSuccess) {
-        mutatorResponseType = `${buildAcceptJsonCondition(successContentTypes)} ? 'json' : 'blob'`;
+        mutatorResponseType = `${acceptJsonCondition} ? 'json' : 'blob'`;
       }
     }
     const mutatorConfig = generateMutatorConfig({
