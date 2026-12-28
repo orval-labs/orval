@@ -411,6 +411,59 @@ describe('angular httpResource generator', () => {
           );
         },
       );
+
+      it.each<['get' | 'put', boolean, string, string, string, string[]]>([
+        ['get', false, 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
+        ['put', false, 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
+        ['get', true, 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
+        // A named mutation declares the schema default itself.
+        ['put', true, 'Money', "decodeMoney('100')", '100', []],
+        // Not called, only named like the decoder.
+        ['put', false, 'string', "'decodeMoney'", 'decodeMoney', []],
+        ['get', false, 'string', "'decodeMoney(100)'", 'decodeMoney(100)', []],
+      ])(
+        'handles the default of a %s path param, named: %s, of type %s: %s',
+        async (
+          verb,
+          useNamedParameters,
+          type,
+          defaultCode,
+          schemaDefault,
+          expected,
+        ) => {
+          const output = createOutput();
+          output.override.formatType = {
+            money: {
+              type: 'Money',
+              decode: 'decodeMoney',
+              decodeImport: { name: 'decodeMoney', importPath: '../helpers' },
+            },
+          };
+          const { imports } = await generateHttpResourceClient(
+            createVerbOption({
+              verb,
+              override: { ...base.override, useNamedParameters },
+              params: [
+                {
+                  ...base.params[0],
+                  definition: `petId?: ${type}`,
+                  implementation: `petId: ${type} = ${defaultCode}`,
+                  default: schemaDefault,
+                },
+              ],
+            }),
+            createGeneratorOptions({ context: createContextSpec(output) }),
+            'angular',
+            output,
+          );
+
+          expect(
+            imports
+              .filter(({ importPath }) => importPath === '../helpers')
+              .map(({ name }) => name),
+          ).toEqual(expected);
+        },
+      );
     });
 
     it('returns the mutation ClientResult alias as returnType', async () => {

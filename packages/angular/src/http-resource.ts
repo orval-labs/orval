@@ -514,10 +514,10 @@ const supportsResourceContext = (output: NormalizedOutputOptions): boolean =>
   false;
 
 /**
- * The `formatType` encoders that the request code of an operation calls. A
+ * The `formatType` functions that the request code of an operation calls. A
  * custom serializer, filter or form function takes the values as they are.
  */
-const getCalledEncoders = (
+const getCalledFormatTypeFunctions = (
   {
     params,
     queryParams,
@@ -560,6 +560,21 @@ const getCalledEncoders = (
         String.raw`(?<![\w$.]|\bnew )${escapeRegExp(call)}`,
       ).test(code)
         ? [config.encode]
+        : [];
+    }),
+    // `getParams` writes a mapped path param default as this exact call. A
+    // string default that reads like one is quoted, so it does not match. A
+    // named mutation declares the schema default itself, without the call.
+    ...Object.values(formatType ?? {}).flatMap((config) => {
+      const decode = config?.decode;
+      return decode &&
+        !(isMutation && override.useNamedParameters) &&
+        params.some(
+          (param) =>
+            getRouteDefault(param) ===
+            callFormatTypeFunction(decode, `${stringify(param.default)}`),
+        )
+        ? [decode]
         : [];
     }),
   ];
@@ -2507,7 +2522,7 @@ export const generateHttpResourceClient: ClientBuilder = (
     ...mutationImports,
     // The header calls these, so `generateOperations` doesn't see the calls.
     ...getFormatTypeFunctionImports(
-      getCalledEncoders(
+      getCalledFormatTypeFunctions(
         verbOptions,
         isMutation,
         options.context.output.override.formatType,
