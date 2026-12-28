@@ -803,7 +803,7 @@ export const generateHttpClientImplementation = (
       if (hasMutatorTextSuccess && hasMutatorBlobSuccess) {
         mutatorResponseType = `${buildAcceptJsonCondition(successContentTypes)} ? 'json' : ${buildAcceptTextCondition(successContentTypes)} ? 'text' : 'blob'`;
       } else if (hasMutatorTextSuccess) {
-        mutatorResponseType = `${buildAcceptTextCondition(successContentTypes)} ? 'text' : 'json'`;
+        mutatorResponseType = `${buildAcceptJsonCondition(successContentTypes)} ? 'json' : 'text'`;
       } else if (hasMutatorBlobSuccess) {
         mutatorResponseType = `${buildAcceptJsonCondition(successContentTypes)} ? 'json' : 'blob'`;
       }

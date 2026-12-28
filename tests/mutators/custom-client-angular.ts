@@ -14,19 +14,21 @@ const responseType = <Result>(
     method,
     params,
     data,
+    responseType = 'json',
   }: {
     url: string;
     method: string;
     params?: AngularQueryParams;
     data?: unknown;
     headers?: AngularHeaders;
+    responseType?: 'json' | 'text' | 'blob' | 'arraybuffer';
   },
   http: HttpClient,
 ): Observable<Result> =>
   http.request<Result>(method, url, {
     params,
     body: data,
-    responseType: 'json',
+    responseType: responseType as 'json',
   });
 
 export default responseType;
