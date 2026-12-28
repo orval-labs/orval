@@ -1285,6 +1285,10 @@ const isDiscriminatableMember = (
   const resolved = resolveUnionMemberSchema(member, context);
   if (!resolved) return false;
 
+  // A default wraps the object, and Zod v3 and Zod Mini cannot read the
+  // discriminator through the wrapper.
+  if (resolved.default !== undefined) return false;
+
   // A nested union can't be a discriminated-union option.
   if (resolved.oneOf || resolved.anyOf) return false;
 
@@ -3572,11 +3576,26 @@ const isPlainObjectPart = (part: ZodValidationSchemaDefinition): boolean =>
   part.functions.length > 0 &&
   isObjectFunction(part.functions[0][0], part.functions[0][1]);
 
+const isNullOnlyPart = (part: ZodValidationSchemaDefinition): boolean =>
+  part.functions[0]?.[0] === 'null';
+
+// Whether a part accepts `null`: through its own modifier, or because every
+// `allOf` member or a union member does.
 const isNullablePart = (part: ZodValidationSchemaDefinition): boolean => {
   if (hasFunction(part, ['nullable', 'nullish'])) return true;
   if (part.functions[0]?.[0] === 'allOf') {
     const inner = part.functions[0][1] as ZodValidationSchemaDefinition[];
     return inner.length > 0 && inner.every(isNullablePart);
+  }
+  if (part.functions.length > 0 && isUnionFunction(part.functions[0][0])) {
+    const members = part.functions[0][1] as ZodValidationSchemaDefinition[];
+    const nullable = members.filter(
+      (member) => isNullOnlyPart(member) || isNullablePart(member),
+    );
+    // An exclusive union rejects `null` when several members accept it.
+    return part.functions[0][0] === 'oneOf'
+      ? nullable.length === 1
+      : nullable.length > 0;
   }
   return false;
 };
@@ -3658,6 +3677,15 @@ const splitFunctionsAtNullable = (
     after: fns.slice(nullableIndex + 1),
   };
 };
+
+// Same split for a part that accepts `null`. Without a modifier the `null`
+// comes from the base schema, so every refinement already runs on it.
+const splitAtNullAcceptance = (
+  fns: ZodValidationSchemaDefinition['functions'],
+): ReturnType<typeof splitFunctionsAtNullable> =>
+  fns.some(([fn]) => fn === 'nullable' || fn === 'nullish')
+    ? splitFunctionsAtNullable(fns)
+    : { before: fns.slice(0, 1), after: fns.slice(1) };
 
 // Flatten an `allOf` of object definitions into one property set, or null
 // when a part isn't a plain object (the caller then falls back to an
@@ -3919,15 +3947,13 @@ const distributeOverUnion = (
     [];
   const rest = allNullable
     ? rawRest.map((part) => {
-        const { before, after } = splitFunctionsAtNullable(part.functions);
+        const { after } = splitAtNullAcceptance(part.functions);
         const postRefines = after.filter(([fn]) => fn === 'refine');
         if (postRefines.length === 0) return part;
         liftedPostNullableRefines.push(...postRefines);
-        const nullableEntry = part.functions[before.length];
         const copy: ZodValidationSchemaDefinition = {
           functions: [
-            ...before,
-            nullableEntry,
+            ...part.functions.slice(0, part.functions.length - after.length),
             ...after.filter(([fn]) => fn !== 'refine'),
           ],
           consts: part.consts,
@@ -3941,10 +3967,15 @@ const distributeOverUnion = (
 
   const unionClosed = explicitlyClosedDefinitions.has(union);
   const [[separator, members], ...modifiers] = union.functions;
-  const { before: modBeforeNull, after: modAfterNull } =
-    splitFunctionsAtNullable(modifiers);
-  const alternatives = (members as ZodValidationSchemaDefinition[]).map(
-    (member) => {
+  const { before, after: modAfterNull } = allNullable
+    ? splitAtNullAcceptance(union.functions)
+    : splitFunctionsAtNullable(union.functions);
+  const modBeforeNull = before.slice(1);
+  // The outer `.nullable()` replaces an explicit `null` alternative, which
+  // would only render as an object intersected with `null`.
+  const alternatives = (members as ZodValidationSchemaDefinition[])
+    .filter((member) => !allNullable || !isNullOnlyPart(member))
+    .map((member) => {
       const altNullable =
         !allNullable && [...rest, member].every(isNullablePart);
       // The last declaration of a property wins the merge. That is the
@@ -3971,8 +4002,7 @@ const distributeOverUnion = (
           ? []
           : member.functions.filter(([fn]) => ANNOTATION_FUNCTIONS.has(fn)),
       };
-    },
-  );
+    });
   const discriminator = decodeDiscriminatorSeparator(separator);
   // Every option of a discriminated union has to stay a plain non-nullable
   // object without a default wrapper.
@@ -4768,11 +4798,17 @@ export const parseZodValidationSchemaDefinition = (
   const usedRefs = new Set<string>();
   const imports = mergeRefinementImports(collectRefinementImports(input));
 
-  const appendConstsChunk = (chunk: string) => {
-    if (!chunk || appendedConsts.has(chunk)) {
-      return;
-    }
-    appendedConsts.add(chunk);
+  // Deduplicated per declaration, as merged `allOf` parts and their combined
+  // default list the same constants in different groups.
+  const appendConsts = (declarations: readonly string[]) => {
+    const fresh = declarations.filter((declaration) => {
+      if (declaration.trim() === '') return true;
+      if (appendedConsts.has(declaration)) return false;
+      appendedConsts.add(declaration);
+      return true;
+    });
+    if (fresh.every((declaration) => declaration.trim() === '')) return;
+    const chunk = fresh.join('\n');
 
     if (
       consts.length > 0 &&
@@ -4929,7 +4965,7 @@ export const parseZodValidationSchemaDefinition = (
 ${Object.entries(objectArgs)
   .map(([key, schema]) => {
     const rendered = renderMiniDefinition(schema, [...fieldPath, key]);
-    appendConstsChunk(schema.consts.join('\n'));
+    appendConsts(schema.consts);
     const coerceArrays =
       Array.isArray(coerceTypes) &&
       coerceTypes.includes('array' as ZodCoerceType);
@@ -4959,13 +4995,11 @@ ${Object.entries(objectArgs)
 
       for (const partSchema of parts) {
         if (partSchema.consts.length > 0) {
-          appendConstsChunk(partSchema.consts.join('\n'));
+          appendConsts(partSchema.consts);
         }
       }
       if (defaultEntry) {
-        for (const chunk of defaultEntry.consts) {
-          appendConstsChunk(chunk);
-        }
+        appendConsts(defaultEntry.consts);
       }
       const {
         properties: mergedProperties,
@@ -4977,7 +5011,7 @@ ${Object.entries(objectArgs)
         rendered = renderObject(mergedProperties, 'looseObject');
       } else if (additional) {
         const catchallValue = renderMiniDefinition(additional, fieldPath);
-        appendConstsChunk(additional.consts.join('\n'));
+        appendConsts(additional.consts);
         rendered = {
           kind: 'object',
           expr: zodMiniCall(
@@ -5068,7 +5102,7 @@ ${Object.entries(objectArgs)
           return result;
         }
       }
-      appendConstsChunk(member.consts.join('\n'));
+      appendConsts(member.consts);
       return renderMiniDefinition(member, fieldPath).expr;
     };
 
@@ -5125,9 +5159,7 @@ ${Object.entries(objectArgs)
           ? distributeOverUnion(allOfArgs, isZodV4)
           : null;
         if (distributed) {
-          for (const chunk of distributed.consts) {
-            appendConstsChunk(chunk);
-          }
+          appendConsts(distributed.consts);
           current = renderMiniDefinition(distributed, fieldPath);
           continue;
         }
@@ -5153,7 +5185,7 @@ ${Object.entries(objectArgs)
                   }
                   continue;
                 }
-                appendConstsChunk(part.consts.join('\n'));
+                appendConsts(part.consts);
                 renderedParts.push(renderMiniDefinition(part, fieldPath).expr);
               }
               current = {
@@ -5168,7 +5200,7 @@ ${Object.entries(objectArgs)
         }
 
         const rendered = allOfArgs.map((partSchema) => {
-          appendConstsChunk(partSchema.consts.join('\n'));
+          appendConsts(partSchema.consts);
           return renderMiniDefinition(partSchema, fieldPath).expr;
         });
         if (rendered.length === 0) {
@@ -5188,7 +5220,7 @@ ${Object.entries(objectArgs)
       if (discriminator || fn === 'oneOf' || fn === 'anyOf') {
         const unionArgs = args as ZodValidationSchemaDefinition[];
         if (unionArgs.length === 1) {
-          appendConstsChunk(unionArgs[0].consts.join('\n'));
+          appendConsts(unionArgs[0].consts);
           current = renderMiniDefinition(unionArgs[0], fieldPath);
           continue;
         }
@@ -5209,7 +5241,7 @@ ${Object.entries(objectArgs)
             unionFn(fn, unionArgs, fieldPath),
             `[${unionArgs
               .map((arg) => {
-                appendConstsChunk(arg.consts.join('\n'));
+                appendConsts(arg.consts);
                 return renderMiniDefinition(arg, fieldPath).expr;
               })
               .join(',')}]`,
@@ -5226,7 +5258,7 @@ ${Object.entries(objectArgs)
           fieldPath,
         );
         if (Array.isArray(additionalPropertiesArgs.consts)) {
-          appendConstsChunk(additionalPropertiesArgs.consts.join('\n'));
+          appendConsts(additionalPropertiesArgs.consts);
         }
         current = {
           expr: zodMiniCall(
@@ -5258,7 +5290,7 @@ ${Object.entries(objectArgs)
         const catchallArgs = args as ZodValidationSchemaDefinition;
         const rendered = renderMiniDefinition(catchallArgs, fieldPath);
         if (Array.isArray(catchallArgs.consts)) {
-          appendConstsChunk(catchallArgs.consts.join('\n'));
+          appendConsts(catchallArgs.consts);
         }
         current = {
           expr: zodMiniCall(
@@ -5288,9 +5320,9 @@ ${Object.entries(objectArgs)
         const arrayArgs = args as ZodValidationSchemaDefinition;
         const rendered = renderMiniDefinition(arrayArgs, fieldPath);
         if (isString(arrayArgs.consts)) {
-          appendConstsChunk(arrayArgs.consts);
+          appendConsts([arrayArgs.consts]);
         } else if (Array.isArray(arrayArgs.consts)) {
-          appendConstsChunk(arrayArgs.consts.join('\n'));
+          appendConsts(arrayArgs.consts);
         }
         current = { expr: zodMiniCall('array', rendered.expr), kind: 'array' };
         continue;
@@ -5300,7 +5332,7 @@ ${Object.entries(objectArgs)
         const tupleItems = (args as ZodValidationSchemaDefinition[])
           .map((x) => {
             const rendered = renderMiniDefinition(x, fieldPath);
-            appendConstsChunk(x.consts.join('\n'));
+            appendConsts(x.consts);
             return rendered.expr;
           })
           .join(',\n');
@@ -5309,7 +5341,7 @@ ${Object.entries(objectArgs)
         if (next?.[0] === 'rest') {
           const restDefinition = next[1] as ZodValidationSchemaDefinition;
           const rest = renderMiniDefinition(restDefinition, fieldPath).expr;
-          appendConstsChunk(restDefinition.consts.join('\n'));
+          appendConsts(restDefinition.consts);
           current = {
             expr: zodMiniCall('tuple', `[${tupleItems}], ${rest}`),
             kind: 'tuple',
@@ -5477,12 +5509,11 @@ ${Object.entries(objectArgs)
     const merged = mergeAllOfObjectParts(parts, allNullable, defaultEntry);
     if (!merged) return null;
 
-    // One chunk per part, as a part can be merged into several union members.
     for (const partSchema of parts) {
-      appendConstsChunk(partSchema.consts.join('\n'));
+      appendConsts(partSchema.consts);
     }
     if (defaultEntry) {
-      appendConstsChunk(defaultEntry.consts.join('\n'));
+      appendConsts(defaultEntry.consts);
     }
 
     const {
@@ -5500,7 +5531,7 @@ ${Object.entries(objectArgs)
 ${Object.entries(mergedProperties)
   .map(([key, schema]) => {
     const value = parsePropertyChain(schema.functions, [...fieldPath, key]);
-    appendConstsChunk(schema.consts.join('\n'));
+    appendConsts(schema.consts);
     return `  ${JSON.stringify(key)}: ${value.startsWith('.') ? 'zod' : ''}${value}`;
   })
   .join(',\n')}
@@ -5577,7 +5608,7 @@ ${Object.entries(mergedProperties)
         return result;
       }
     }
-    appendConstsChunk(member.consts.join('\n'));
+    appendConsts(member.consts);
     const value = parsePropertyChain(member.functions, fieldPath);
     return `${value.startsWith('.') ? 'zod' : ''}${value}`;
   };
@@ -5641,9 +5672,7 @@ ${Object.entries(mergedProperties)
         }
         const distributed = distributeOverUnion(allOfArgs, isZodV4);
         if (distributed) {
-          for (const chunk of distributed.consts) {
-            appendConstsChunk(chunk);
-          }
+          appendConsts(distributed.consts);
           return parsePropertyChain(distributed.functions, fieldPath);
         }
         const allNullable =
@@ -5667,7 +5696,7 @@ ${Object.entries(mergedProperties)
                 }
                 continue;
               }
-              appendConstsChunk(part.consts.join('\n'));
+              appendConsts(part.consts);
               const value = parsePropertyChain(part.functions, fieldPath);
               renderedParts.push(
                 `${value.startsWith('.') ? 'zod' : ''}${value}`,
@@ -5685,7 +5714,7 @@ ${Object.entries(mergedProperties)
         const valueWithZod = `${value.startsWith('.') ? 'zod' : ''}${value}`;
 
         if (partSchema.consts.length > 0) {
-          appendConstsChunk(partSchema.consts.join('\n'));
+          appendConsts(partSchema.consts);
         }
 
         if (acc.length === 0) {
@@ -5702,7 +5731,7 @@ ${Object.entries(mergedProperties)
       const unionArgs = args as ZodValidationSchemaDefinition[];
       // Can't use zod.union() with a single item
       if (unionArgs.length === 1) {
-        appendConstsChunk(unionArgs[0].consts.join('\n'));
+        appendConsts(unionArgs[0].consts);
         return parsePropertyChain(unionArgs[0].functions, fieldPath);
       }
 
@@ -5724,7 +5753,7 @@ ${Object.entries(mergedProperties)
           const value = parsePropertyChain(functions, fieldPath);
           const valueWithZod = `${value.startsWith('.') ? 'zod' : ''}${value}`;
           // consts are missing here
-          appendConstsChunk(argConsts.join('\n'));
+          appendConsts(argConsts);
           return valueWithZod;
         },
       );
@@ -5740,7 +5769,7 @@ ${Object.entries(mergedProperties)
       );
       const valueWithZod = `${value.startsWith('.') ? 'zod' : ''}${value}`;
       if (Array.isArray(additionalPropertiesArgs.consts)) {
-        appendConstsChunk(additionalPropertiesArgs.consts.join('\n'));
+        appendConsts(additionalPropertiesArgs.consts);
       }
       return `zod.record(zod.string(), ${valueWithZod})`;
     }
@@ -5749,7 +5778,7 @@ ${Object.entries(mergedProperties)
       const catchallArgs = args as ZodValidationSchemaDefinition;
       const value = parsePropertyChain(catchallArgs.functions, fieldPath);
       if (Array.isArray(catchallArgs.consts)) {
-        appendConstsChunk(catchallArgs.consts.join('\n'));
+        appendConsts(catchallArgs.consts);
       }
       return `.catchall(${value.startsWith('.') ? 'zod' : ''}${value})`;
     }
@@ -5767,7 +5796,7 @@ ${Object.entries(mergedProperties)
 ${Object.entries(objectArgs)
   .map(([key, schema]) => {
     const value = parsePropertyChain(schema.functions, [...fieldPath, key]);
-    appendConstsChunk(schema.consts.join('\n'));
+    appendConsts(schema.consts);
     const fieldZod = `${value.startsWith('.') ? 'zod' : ''}${value}`;
     // Opt-in via `coerce.<location>: ['array', ...]`: a server framework (e.g.
     // Hono) delivers a single repeated-key value as a scalar, not a 1-element
@@ -5805,9 +5834,9 @@ ${Object.entries(objectArgs)
       const arrayArgs = args as ZodValidationSchemaDefinition;
       const value = parsePropertyChain(arrayArgs.functions, fieldPath);
       if (isString(arrayArgs.consts)) {
-        appendConstsChunk(arrayArgs.consts);
+        appendConsts([arrayArgs.consts]);
       } else if (Array.isArray(arrayArgs.consts)) {
-        appendConstsChunk(arrayArgs.consts.join('\n'));
+        appendConsts(arrayArgs.consts);
       }
       return `.array(${value.startsWith('.') ? 'zod' : ''}${value})`;
     }
@@ -5824,7 +5853,7 @@ ${Object.entries(objectArgs)
           // emitted just like `array` does above, or the generated code
           // references undeclared constants.
           if (Array.isArray(x.consts)) {
-            appendConstsChunk(x.consts.join('\n'));
+            appendConsts(x.consts);
           }
           return `${value.startsWith('.') ? 'zod' : ''}${value}`;
         })
@@ -5834,7 +5863,7 @@ ${Object.entries(objectArgs)
       const restArgs = args as ZodValidationSchemaDefinition;
       const restValue = parsePropertyChain(restArgs.functions, fieldPath);
       if (Array.isArray(restArgs.consts)) {
-        appendConstsChunk(restArgs.consts.join('\n'));
+        appendConsts(restArgs.consts);
       }
       return `.rest(${restValue.startsWith('.') ? 'zod' : ''}${restValue})`;
     }
@@ -5911,7 +5940,7 @@ ${Object.entries(objectArgs)
     return expression;
   };
 
-  appendConstsChunk(input.consts.join('\n'));
+  appendConsts(input.consts);
 
   if (variant === 'mini') {
     const rendered = renderMiniDefinition(input);

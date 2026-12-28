@@ -1271,3 +1271,128 @@ describe.each(targets)('second review regression coverage (%s)', (target) => {
     expect(accepts({ id: '1' })).toBe(false);
   });
 });
+
+describe.each(targets)('third review regression coverage (%s)', (target) => {
+  const obj = (
+    key: string,
+    extra: OpenApiNonBooleanSchemaObject = {},
+  ): OpenApiNonBooleanSchemaObject => ({
+    type: 'object',
+    required: [key],
+    properties: { [key]: { type: 'string', ...extra } },
+  });
+
+  it('declares each constant once when every allOf member has a default', () => {
+    const { parse } = build(
+      {
+        allOf: [
+          { ...obj('a', { minLength: 1 }), default: { a: 'x' } },
+          { ...obj('b', { minLength: 1 }), default: { b: 'y' } },
+        ],
+      },
+      { target },
+    );
+    expect(parse(undefined)).toMatchObject({
+      success: true,
+      data: { a: 'x', b: 'y' },
+    });
+    expect(parse({ a: '1', b: '2' }).success).toBe(true);
+    expect(parse({ a: '1', b: '2', extra: '3' }).success).toBe(false);
+  });
+
+  it.each(['oneOf', 'anyOf'] as const)(
+    'accepts null through a nullable allOf wrapper and an explicit null in %s',
+    (separator) => {
+      const wrapper: OpenApiSchemaObject = {
+        type: ['object', 'null'],
+        allOf: [obj('a'), obj('b')],
+      };
+      const { accepts } = build(
+        {
+          allOf: [wrapper, { [separator]: [{ type: 'null' }, obj('c')] }],
+        },
+        { target },
+      );
+      expect(accepts(null)).toBe(true);
+      expect(accepts({ a: '1', b: '2', c: '3' })).toBe(true);
+      expect(accepts({ a: '1', b: '2' })).toBe(false);
+      expect(accepts({ a: '1', b: '2', c: '3', extra: '4' })).toBe(false);
+    },
+  );
+
+  it.each([1, 2])(
+    'keeps the refinement of a union with a null member on null (%s unions)',
+    (count) => {
+      const schemaExtension: SchemaExtension = [
+        {
+          type: 'object',
+          format: 'tested',
+          validatorsGenerator: () => ({
+            callable: (value: unknown) => value !== null,
+            bindings: null,
+          }),
+        },
+      ];
+      const nullableUnion = (key: string): OpenApiNonBooleanSchemaObject => ({
+        anyOf: [{ type: 'null' }, obj(key)],
+      });
+      const { accepts } = build(
+        {
+          allOf: [
+            { ...obj('a'), type: ['object', 'null'] },
+            ...(count === 2 ? [nullableUnion('b')] : []),
+            { ...nullableUnion('c'), type: 'object', format: 'tested' },
+          ],
+        },
+        { target, schemaExtension },
+      );
+      expect(accepts(null)).toBe(false);
+      expect(accepts({ a: '1', c: '3', ...(count === 2 && { b: '2' }) })).toBe(
+        true,
+      );
+    },
+  );
+
+  it('rejects null when another allOf member does not accept it', () => {
+    const { accepts } = build(
+      { allOf: [obj('a'), { anyOf: [{ type: 'null' }, obj('c')] }] },
+      { target },
+    );
+    expect(accepts(null)).toBe(false);
+    expect(accepts({ a: '1', c: '3' })).toBe(true);
+  });
+
+  it.each([false, true])(
+    'renders a plain union when a discriminated member has a default (reusable: %s)',
+    (reusable) => {
+      const member = (kind: string): OpenApiNonBooleanSchemaObject => ({
+        type: 'object',
+        required: ['kind'],
+        properties: { kind: { type: 'string', enum: [kind] } },
+      });
+      const { code, accepts } = build(
+        {
+          oneOf: [
+            { $ref: '#/components/schemas/A' },
+            { $ref: '#/components/schemas/B' },
+          ],
+          discriminator: { propertyName: 'kind' },
+        },
+        {
+          target,
+          reusable,
+          strict: false,
+          schemas: {
+            A: { ...member('a'), default: { kind: 'a' } },
+            B: member('b'),
+          },
+          zodOptions: { generateDiscriminatedUnion: true },
+        },
+      );
+      expect(code).not.toContain('discriminatedUnion');
+      expect(accepts({ kind: 'a' })).toBe(true);
+      expect(accepts({ kind: 'b' })).toBe(true);
+      expect(accepts({ kind: 'c' })).toBe(false);
+    },
+  );
+});
