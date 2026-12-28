@@ -1756,4 +1756,55 @@ describe.each(targets)('fourth review regression coverage (%s)', (target) => {
     );
     expect(parse(undefined)).toMatchObject({ success: true, data: { b: 'x' } });
   });
+
+  it('ignores a nested key of a default when its declarations conflict', () => {
+    const { parse } = build(
+      {
+        allOf: [
+          {
+            type: 'object',
+            properties: { a: { type: 'string' }, nested: obj('a') },
+            default: { nested: { a: 'x' } },
+          },
+          {
+            type: 'object',
+            properties: { a: { type: 'integer' } },
+            default: {},
+          },
+        ],
+      },
+      { target },
+    );
+    expect(parse(undefined)).toMatchObject({
+      success: true,
+      data: { nested: { a: 'x' } },
+    });
+  });
+
+  it.each([
+    { name: 'no members agree', members: [obj('x', 'integer')], kept: false },
+    {
+      name: 'one pair of members agrees',
+      members: [obj('x', 'integer'), obj('x')],
+      kept: true,
+    },
+  ])(
+    'handles a combined default across two unions when $name',
+    ({ members, kept }) => {
+      const { code, parse } = build(
+        {
+          allOf: [
+            {
+              anyOf: [obj('x'), { ...obj('x'), required: [] }],
+              default: { x: 'a' },
+            },
+            { anyOf: [...members, obj('x', 'boolean')], default: {} },
+          ],
+        },
+        { target },
+      );
+      expect(code.includes('efault(')).toBe(kept);
+      expect(parse(undefined).success).toBe(kept);
+    },
+  );
 });

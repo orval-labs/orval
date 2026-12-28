@@ -1052,6 +1052,10 @@ const siblingPropertyOverrides = new WeakMap<
 const explicitlyClosedDefinitions =
   new WeakSet<ZodValidationSchemaDefinition>();
 
+// The properties that an object default sets, keyed by its `default` or
+// `prefault` entry, as the entry itself only holds rendered code.
+const defaultProperties = new WeakMap<[string, unknown], string[]>();
+
 // Extracts the property names a member forbids via `not`. JSON Schema forbids a
 // key when `not` lists any subschema that `required`s it — i.e.
 // `not: { anyOf: [{ required: [X] }, { required: [Y] }] }` means X and Y must
@@ -1619,12 +1623,16 @@ export const generateZodValidationSchemaDefinition = (
             '\\u005f_REF_',
           );
           // Spreading object defaults preserves contextual types without excess-property checks.
-          functions.push([
+          const entry: [string, unknown] = [
             defaultFn,
             Array.isArray(siblingSchema.default)
               ? inlineDefault
               : `{ ...${inlineDefault} }`,
-          ]);
+          ];
+          if (isObject(siblingSchema.default)) {
+            defaultProperties.set(entry, Object.keys(siblingSchema.default));
+          }
+          functions.push(entry);
         } else {
           consts.push(`export const ${defaultVarName} = ${defaultLiteral};`);
           functions.push([defaultFn, defaultVarName]);
@@ -2717,10 +2725,14 @@ export const generateZodValidationSchemaDefinition = (
     const isWireDefault =
       schemaRenamesKeys(schema, context) ||
       !!findCustomFormatType(schema, context);
-    functions.push([
+    const entry: [string, unknown] = [
       isWireDefault && isZodV4 ? 'prefault' : 'default',
       defaultVarName,
-    ]);
+    ];
+    if (isObject(schema.default)) {
+      defaultProperties.set(entry, Object.keys(schema.default));
+    }
+    functions.push(entry);
   };
 
   // Handle multi-type schemas (OpenAPI 3.1+ type arrays)
@@ -3611,12 +3623,16 @@ const isNullablePart = (part: ZodValidationSchemaDefinition): boolean => {
 
 const getDefaultEntry = (
   part: ZodValidationSchemaDefinition,
-): { fn: 'default' | 'prefault'; expr: string } | undefined => {
+): { fn: 'default' | 'prefault'; expr: string; keys: string[] } | undefined => {
   const entry = part.functions.find(
     ([fn]) => fn === 'default' || fn === 'prefault',
   );
   if (!entry || typeof entry[1] !== 'string') return undefined;
-  return { fn: entry[0] as 'default' | 'prefault', expr: entry[1] };
+  return {
+    fn: entry[0] as 'default' | 'prefault',
+    expr: entry[1],
+    keys: defaultProperties.get(entry) ?? [],
+  };
 };
 
 const readDefaultRhs = (expr: string, consts: string[]): string => {
@@ -3630,11 +3646,11 @@ const readDefaultRhs = (expr: string, consts: string[]): string => {
     .replace(/;$/, '');
 };
 
-// Whether the parts declare each property that `isSet` selects the same way. Of
-// a union, one member has to agree with the other parts.
+// Whether the parts can declare each of the given properties the same way,
+// with one member picked from each union.
 const agreeOnProperties = (
   parts: ZodValidationSchemaDefinition[],
-  isSet: (key: string) => boolean,
+  keys: ReadonlySet<string>,
   outer: ReadonlyMap<string, string> = new Map(),
 ): boolean => {
   const flat = flattenAllOf(parts);
@@ -3645,19 +3661,23 @@ const agreeOnProperties = (
     for (const [key, definition] of Object.entries(
       args as Record<string, ZodValidationSchemaDefinition>,
     )) {
-      if (!isSet(key)) continue;
+      if (!keys.has(key)) continue;
       const rendered = comparable(withoutOptional(definition));
       if ((declared.get(key) ?? rendered) !== rendered) return false;
       declared.set(key, rendered);
     }
   }
-  return flat
-    .filter(({ functions }) => functions[0] && isUnionFunction(functions[0][0]))
-    .every(({ functions }) =>
-      (functions[0][1] as ZodValidationSchemaDefinition[]).some((member) =>
-        agreeOnProperties([member], isSet, declared),
-      ),
-    );
+  const [union, ...otherUnions] = flat.filter(
+    (part) =>
+      part.functions.length > 0 &&
+      isUnionFunction(part.functions[0][0]) &&
+      mayBeObject(part),
+  );
+  // oxlint-disable-next-line typescript/no-unnecessary-condition
+  if (!union) return true;
+  return (union.functions[0][1] as ZodValidationSchemaDefinition[]).some(
+    (member) => agreeOnProperties([member, ...otherUnions], keys, declared),
+  );
 };
 
 const mergeAllOfDefaults = (
@@ -3667,6 +3687,7 @@ const mergeAllOfDefaults = (
   const resolved: {
     fn: 'default' | 'prefault';
     expr: string;
+    keys: string[];
     rhs: string;
     consts: string[];
   }[] = [];
@@ -3676,6 +3697,7 @@ const mergeAllOfDefaults = (
     resolved.push({
       fn: entry.fn,
       expr: entry.expr,
+      keys: entry.keys,
       rhs: readDefaultRhs(entry.expr, part.consts),
       consts: part.consts,
     });
@@ -3686,9 +3708,11 @@ const mergeAllOfDefaults = (
   if (resolved.every((item) => item.rhs.startsWith('{'))) {
     // The merge keeps one declaration per property, so a value that one part
     // sets may not fit the declaration of another.
-    const isSet = (key: string): boolean =>
-      resolved.some((item) => item.rhs.includes(`${JSON.stringify(key)}:`));
-    if (!agreeOnProperties(parts, isSet)) return undefined;
+    // Unions past the limit are not merged, so they need no default.
+    const keys = new Set(resolved.flatMap((item) => item.keys));
+    if (exceedsDistributionLimit(parts) || !agreeOnProperties(parts, keys)) {
+      return undefined;
+    }
     return {
       fn,
       expr: `{ ${resolved.map((item) => `...${item.expr}`).join(', ')} }`,
