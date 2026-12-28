@@ -46,6 +46,15 @@ describe('withNuxtDefaults', () => {
     },
   );
 
+  it('adds no target to schemas without a client', () => {
+    const schemas = { path: './model.ts', mode: 'single' as const };
+    expect(resolve({ schemas }).output.target).toBeUndefined();
+    expect(resolve({ schemas, client: 'fetch' }).output.target).toBe(
+      '/app/gen',
+    );
+    expect(resolve({}).output.target).toBe('/app/gen');
+  });
+
   it.each([
     ['vue-query', 'axios'],
     ['vue-query', 'ky'],
