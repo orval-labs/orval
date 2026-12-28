@@ -164,7 +164,7 @@ export class SwaggerPetstoreService {
    */
   healthCheck<TData = string>(version: number = 1) {
     return healthCheckMutator<TData>(
-      { url: `/v${version}/health`, method: 'GET' },
+      { url: `/v${version}/health`, method: 'GET', responseType: 'text' },
       this.http,
     );
   }
