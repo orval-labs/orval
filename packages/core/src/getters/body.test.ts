@@ -1142,3 +1142,74 @@ describe('getBodiesByContentType', () => {
     expect(body.formUrlEncoded).toContain('$toFormValue(toFormValue.field)');
   });
 });
+
+describe('jsonScalar', () => {
+  const pet: OpenApiSchemaObject = { type: 'object', properties: {} };
+  const getJsonScalar = (
+    schema: OpenApiSchemaObject,
+    contentType = 'application/json',
+  ) => {
+    const context = createContext();
+    context.spec.components = {
+      schemas: { Pet: pet, Name: { type: 'string' } },
+    };
+    return getBody({
+      requestBody: { content: { [contentType]: { schema } } },
+      operationName: 'createPet',
+      context,
+    }).jsonScalar;
+  };
+
+  it.each<[string, OpenApiSchemaObject]>([
+    ['a string', { type: 'string' }],
+    ['a nullable number', { type: ['number', 'null'] }],
+    ['a $ref to a string', { $ref: '#/components/schemas/Name' }],
+    ['an untyped enum', { enum: ['a', 1, null] }],
+    ['an untyped const', { const: true }],
+    ['a described string', { allOf: [{ type: 'string' }, { minLength: 1 }] }],
+    ['a union of scalars', { anyOf: [{ type: 'string' }, { type: 'null' }] }],
+  ])('is always for %s', (_name, schema) => {
+    expect(getJsonScalar(schema)).toBe('always');
+  });
+
+  it.each<[string, OpenApiSchemaObject]>([
+    ['an untyped schema', {}],
+    ['untyped prefixItems', { prefixItems: [{ type: 'string' }] }],
+    ['a nullable object', { type: ['object', 'null'] }],
+    [
+      'an object or a string',
+      { oneOf: [{ $ref: '#/components/schemas/Pet' }, { type: 'string' }] },
+    ],
+    [
+      'a composition next to type null',
+      { type: 'null', allOf: [{ $ref: '#/components/schemas/Pet' }] },
+    ],
+    ['a nullable file', { type: ['string', 'null'], format: 'binary' }],
+    [
+      'a nullable object const',
+      { type: ['object', 'null'], const: { name: 'Rex' } },
+    ],
+  ])('is sometimes for %s', (_name, schema) => {
+    expect(getJsonScalar(schema)).toBe('sometimes');
+  });
+
+  it.each<[string, OpenApiSchemaObject]>([
+    ['an object', pet],
+    ['an array', { type: 'array', items: { type: 'string' } }],
+    ['untyped properties', { properties: { name: { type: 'string' } } }],
+    ['a file', { type: 'string', format: 'binary' }],
+    [
+      'an allOf with an untyped member',
+      { allOf: [{ $ref: '#/components/schemas/Pet' }, { description: 'New' }] },
+    ],
+  ])('is not set for %s', (_name, schema) => {
+    expect(getJsonScalar(schema)).toBeUndefined();
+  });
+
+  it('is set for JSON media types only', () => {
+    expect(getJsonScalar({ type: 'string' }, 'application/a+json')).toBe(
+      'always',
+    );
+    expect(getJsonScalar({ type: 'string' }, 'text/plain')).toBeUndefined();
+  });
+});

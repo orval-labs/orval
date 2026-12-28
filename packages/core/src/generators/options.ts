@@ -7,6 +7,7 @@ import {
   type GeneratorMutator,
   type GeneratorSchema,
   type GetterBody,
+  type GetterProps,
   type GetterQueryParam,
   type GetterResponse,
   type NormalizedOutputOptions,
@@ -835,6 +836,10 @@ interface GenerateAxiosOptions {
   requiredNullableHeaderKeys?: string[];
   /** Request body media type to send as `Content-Type`. */
   contentType?: string;
+  /** Whether to send `contentType`, for one that not every body gets. */
+  contentTypeCondition?: string;
+  /** The `Content-Type` key, in the spelling of a header parameter. */
+  contentTypeName?: string;
   /** The body, when the generated Angular code serializes it. */
   angularJsonBody?: AngularJsonBody;
   angularDispatch?: AngularDispatch;
@@ -913,6 +918,8 @@ export function generateAxiosOptions({
   headers,
   requiredNullableHeaderKeys,
   contentType,
+  contentTypeCondition,
+  contentTypeName = 'Content-Type',
   angularJsonBody,
   angularDispatch,
   requestOptions,
@@ -936,9 +943,12 @@ export function generateAxiosOptions({
   const signalVar = hasSignalParam ? 'querySignal' : 'signal';
   const signalProp = hasSignalParam ? `signal: ${signalVar}` : 'signal';
 
-  const contentTypeHeader = contentType
-    ? `'Content-Type': '${jsStringLiteralEscape(contentType)}'`
+  const contentTypeMember = contentType
+    ? `'${contentTypeName}': '${jsStringLiteralEscape(contentType)}'`
     : '';
+  const contentTypeHeader = contentTypeCondition
+    ? `...(${contentTypeCondition} ? { ${contentTypeMember} } : {})`
+    : contentTypeMember;
 
   const lockedSplit = splitLockedRequestOptions(lockedRequestOptions);
   const lockedHeaders = lockedSplit.headers;
@@ -1239,19 +1249,35 @@ export function generateOptions({
   const bodyIdentifier = getIsBodyVerb(verb)
     ? generateBodyOptions(body, isFormData, isFormUrlEncoded)
     : undefined;
+  const jsonScalar = isAngular ? undefined : body.jsonScalar;
 
-  // Axios infers `Content-Type` from the data for JSON, `FormData` and
-  // `URLSearchParams` bodies only. Any other declared media type, such as
-  // `application/merge-patch+json`, must be sent explicitly.
+  // Axios infers `Content-Type` from the data for JSON objects, `FormData` and
+  // `URLSearchParams` bodies only. Any other body, such as a JSON string or
+  // `application/merge-patch+json`, needs it explicitly.
+  const isPlainJson = body.contentType.toLowerCase() === 'application/json';
   const contentType =
     !isAngular &&
     bodyIdentifier &&
     body.contentType &&
-    body.contentType.toLowerCase() !== 'application/json' &&
+    (!isPlainJson || jsonScalar) &&
     !isFormDataContentType(body.contentType) &&
     !isFormUrlEncodedContentType(body.contentType)
       ? body.contentType
       : undefined;
+
+  // Axios labels an object by its class, such as `FormData`, and an omitted body
+  // has no type. `generateJsonScalarBody` turns every other value into a string.
+  const contentTypeCondition =
+    contentType &&
+    isPlainJson &&
+    (jsonScalar === 'sometimes' || body.isOptional)
+      ? `typeof ${bodyIdentifier} === 'string'`
+      : undefined;
+  // Axios merges header names in any case in key order. A key ahead of a header
+  // parameter in another case would let that one replace the caller's value.
+  const contentTypeName = jsonScalar
+    ? headers?.paramNames?.find((name) => name.toLowerCase() === 'content-type')
+    : undefined;
 
   const sendsBodyAsOption = verb === Verbs.DELETE || verb === Verbs.QUERY;
   // Axios has no `query()`, so a QUERY goes through `request()`.
@@ -1270,6 +1296,8 @@ export function generateOptions({
     headers: angularDispatch ? undefined : headers?.schema,
     requiredNullableHeaderKeys: headers?.requiredNullableKeys,
     contentType,
+    contentTypeCondition,
+    contentTypeName,
     angularJsonBody:
       bodyIdentifier && !angularDispatch ? angularJsonBody : undefined,
     angularDispatch,
@@ -1339,6 +1367,59 @@ export function generateOptions({
   const separator = bodyOrOptions || optionsArgument ? ',' : '';
 
   return `\n      \`${route}\`${separator}${bodyOrOptions}${optionsArgument}\n    `;
+}
+
+/**
+ * Serializes the scalars of a JSON body for Axios, which does so only for
+ * objects. It rejects a number or a boolean, drops `null`, and sends a string
+ * that is valid JSON, such as "42", as it is.
+ *
+ * Returns the body for {@link generateOptions}, and the statements that go
+ * before the request.
+ */
+export function generateJsonScalarBody({
+  body,
+  source = body.implementation,
+  props,
+  verb,
+}: {
+  body: GetterBody;
+  /** The expression for the value to send, such as a converted body. */
+  source?: string;
+  props: GetterProps;
+  verb: Verbs;
+}): { body: GetterBody; statements: string } {
+  if (!body.jsonScalar || !getIsBodyVerb(verb)) {
+    return { body: { ...body, implementation: source }, statements: '' };
+  }
+  if (body.jsonScalar === 'always' && !body.isOptional) {
+    return {
+      body: { ...body, implementation: `JSON.stringify(${source})` },
+      statements: '',
+    };
+  }
+
+  const getLocalName = (suffix: string) => {
+    let name = `${body.implementation}${suffix}`;
+    while (props.some((prop) => prop.implementation.includes(name))) {
+      name = `_${name}`;
+    }
+    return name;
+  };
+  const json = getLocalName('Json');
+  if (body.jsonScalar === 'always') {
+    return {
+      body: { ...body, implementation: json },
+      statements: `const ${json} = JSON.stringify(${source});\n`,
+    };
+  }
+
+  // A converted body is a call, so it gets a name to run once.
+  const value = source === body.implementation ? source : getLocalName('Value');
+  return {
+    body: { ...body, implementation: json },
+    statements: `${value === source ? '' : `const ${value} = ${source};\n`}const ${json} = typeof ${value} === 'object' && ${value} !== null ? ${value} : JSON.stringify(${value});\n`,
+  };
 }
 
 export function generateBodyMutatorConfig(

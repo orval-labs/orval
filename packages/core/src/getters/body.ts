@@ -12,6 +12,7 @@ import type {
   GetterBody,
   OpenApiReferenceObject,
   OpenApiRequestBodyObject,
+  OpenApiSchemaObject,
   OverrideOutputContentType,
   ResReqTypesValue,
 } from '../types';
@@ -19,13 +20,14 @@ import {
   camel,
   isBinaryContentType,
   isInlineSchema,
+  isJsonValueContentType,
   isOctetStreamContentType,
   sanitize,
 } from '../utils';
 import { schemaRenamesKeys } from './property-renames';
 import { getResReqTypes } from './res-req-types';
 import { avoidFormLocalName } from './route';
-import { findCustomFormatType } from './scalar';
+import { findCustomFormatType, isBinaryScalarSchema } from './scalar';
 
 interface GetBodyOptions {
   requestBody: OpenApiReferenceObject | OpenApiRequestBodyObject;
@@ -70,6 +72,79 @@ const getBodyName = (name: string) =>
       es5IdentifierName: true,
     }),
   );
+
+type JsonKind = 'object' | 'scalar';
+
+const getValueKind = (value: unknown): JsonKind =>
+  typeof value === 'object' && value !== null ? 'object' : 'scalar';
+
+/** The kinds of JSON value that a schema admits. An array is an `object`. */
+const getJsonKinds = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  context: ContextSpec,
+  parents: unknown[] = [],
+): JsonKind[] => {
+  if (schema === true) return ['object', 'scalar'];
+  if (schema === false || parents.includes(schema)) return [];
+
+  const path = [...parents, schema];
+  if (!isInlineSchema(schema)) {
+    const { schema: resolved } = resolveRef<OpenApiSchemaObject>(
+      schema,
+      context,
+    );
+    return getJsonKinds(resolved, context, path);
+  }
+
+  const kindsOf = (members: OpenApiSchemaObject[] = []) =>
+    members.map((member) => getJsonKinds(member, context, path));
+  const composed = [
+    ...kindsOf(schema.allOf),
+    ...[schema.oneOf, schema.anyOf]
+      .filter((members) => members !== undefined)
+      .map((members) => kindsOf(members).flat()),
+  ];
+
+  let own: JsonKind[] = ['object', 'scalar'];
+  if (schema.enum) {
+    own = schema.enum.map((value) => getValueKind(value));
+  } else if (schema.const !== undefined) {
+    own = [getValueKind(schema.const)];
+  } else if (isBinaryScalarSchema(schema)) {
+    // Typed as a `Blob`, which Axios sends as it is.
+    own = ['object'];
+  } else if (schema.type && !(schema.type === 'null' && composed.length > 0)) {
+    own = [schema.type]
+      .flat()
+      .map((type) =>
+        type === 'object' || type === 'array' ? 'object' : 'scalar',
+      );
+  } else if (
+    schema.properties ||
+    schema.additionalProperties !== undefined ||
+    schema.items
+  ) {
+    own = ['object'];
+  }
+
+  const kinds = own.filter((kind) =>
+    composed.every((admitted) => admitted.includes(kind)),
+  );
+  // `getScalar` adds `null` to the type whatever `const` or a composition says.
+  return [schema.type].flat().includes('null') ? [...kinds, 'scalar'] : kinds;
+};
+
+const getJsonScalar = (
+  { contentType, originalSchema }: ResReqTypesValue,
+  context: ContextSpec,
+): GetterBody['jsonScalar'] => {
+  if (!isJsonValueContentType(contentType) || originalSchema === undefined) {
+    return undefined;
+  }
+  const kinds = getJsonKinds(originalSchema, context);
+  if (!kinds.includes('scalar')) return undefined;
+  return kinds.includes('object') ? 'sometimes' : 'always';
+};
 
 function buildBody(
   filteredBodyTypes: ResReqTypesValue[],
@@ -116,6 +191,11 @@ function buildBody(
     }
   }
 
+  const jsonScalar =
+    filteredBodyTypes.length === 1
+      ? getJsonScalar(filteredBodyTypes[0], context)
+      : undefined;
+
   return {
     originalSchema: requestBody,
     definition: nonReadonlyDefinition,
@@ -132,6 +212,7 @@ function buildBody(
     imports,
     schemas,
     isOptional,
+    ...(jsonScalar && { jsonScalar }),
     ...(filteredBodyTypes.some((t) =>
       schemaRenamesKeys(t.originalSchema, context),
     ) && { renamesKeys: true }),
