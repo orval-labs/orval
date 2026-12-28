@@ -1838,4 +1838,68 @@ describe.each(targets)('fourth review regression coverage (%s)', (target) => {
       data: { type: 'bird', wings: 2, id: 1 },
     });
   });
+
+  it('does not run a refinement for objects on a valid null', () => {
+    const readsKey = refineWith(
+      (value) => Object.keys(value as object)[0] > '',
+    );
+    const { accepts } = build(
+      {
+        allOf: [
+          nullable({
+            allOf: [
+              {
+                anyOf: [nullable(obj('a'))],
+                type: ['object', 'null'],
+                format: 'tested',
+              },
+              obj('b'),
+            ],
+          }),
+          {},
+        ],
+      },
+      { target, schemaExtension: readsKey },
+    );
+    expect(accepts(null)).toBe(true);
+    expect(accepts({ a: '1', b: '2' })).toBe(true);
+  });
+
+  it('rejects other values before a refinement for objects runs', () => {
+    const { accepts } = build(
+      {
+        allOf: [
+          nullable(obj('b')),
+          refined({ allOf: [refined({ allOf: [refined(obj('a')), {}] }), {}] }),
+        ],
+      },
+      {
+        target,
+        schemaExtension: refineWith((value) => !('bad' in (value as object))),
+      },
+    );
+    expect(accepts(null)).toBe(false);
+    expect(accepts(5)).toBe(false);
+    expect(accepts({ a: '1', b: '2' })).toBe(true);
+  });
+
+  it('keeps the refinement of a nullable $ref on null next to a nullable union', () => {
+    const { accepts } = build(
+      {
+        allOf: [
+          nullable({ anyOf: [obj('a'), obj('b')] }),
+          refined({ allOf: [{ $ref: '#/components/schemas/Named' }] }),
+          nullable(obj('c')),
+        ],
+      },
+      {
+        target,
+        reusable: true,
+        schemas: { Named: nullable(obj('d')) },
+        schemaExtension: notNull,
+      },
+    );
+    expect(accepts(null)).toBe(false);
+    expect(accepts({ a: '1', c: '2', d: '3' })).toBe(true);
+  });
 });

@@ -3939,25 +3939,30 @@ const flattenAllOf = (
     ) {
       return inner;
     }
-    const last = inner.at(-1);
-    if (!last) return [part];
-    const lastNullableIdx = last.functions.findIndex(
+    // A refinement may expect an object, so it moves to a part that rejects any
+    // other value first. Without one, there is nothing to merge either.
+    const targetIdx = inner.findLastIndex(
+      (item) => mayBeObject(item) && item.functions[0][0] !== 'namedRef',
+    );
+    if (targetIdx === -1) return [part];
+    const target = inner[targetIdx];
+    const nullableIdx = target.functions.findIndex(
       ([fn]) => fn === 'nullable' || fn === 'nullish',
     );
-    const firstAnnotationIdx = last.functions.findIndex(([fn]) =>
+    const firstAnnotationIdx = target.functions.findIndex(([fn]) =>
       ANNOTATION_FUNCTIONS.has(fn),
     );
     let nextFunctions: ZodValidationSchemaDefinition['functions'];
-    if (lastNullableIdx !== -1) {
-      const beforeNullable = last.functions.slice(0, lastNullableIdx);
-      const afterNullable = last.functions.slice(lastNullableIdx + 1);
+    if (nullableIdx !== -1) {
+      const beforeNullable = target.functions.slice(0, nullableIdx);
+      const afterNullable = target.functions.slice(nullableIdx + 1);
       const afterAnnotationIdx = afterNullable.findIndex(([fn]) =>
         ANNOTATION_FUNCTIONS.has(fn),
       );
       nextFunctions = [
         ...beforeNullable,
         ...preRefines,
-        last.functions[lastNullableIdx],
+        target.functions[nullableIdx],
         ...(afterAnnotationIdx === -1
           ? [...afterNullable, ...postRefines]
           : [
@@ -3970,21 +3975,21 @@ const flattenAllOf = (
       const allRefines = [...preRefines, ...postRefines];
       nextFunctions =
         firstAnnotationIdx === -1
-          ? [...last.functions, ...allRefines]
+          ? [...target.functions, ...allRefines]
           : [
-              ...last.functions.slice(0, firstAnnotationIdx),
+              ...target.functions.slice(0, firstAnnotationIdx),
               ...allRefines,
-              ...last.functions.slice(firstAnnotationIdx),
+              ...target.functions.slice(firstAnnotationIdx),
             ];
     }
     const updated: ZodValidationSchemaDefinition = {
       functions: nextFunctions,
-      consts: [...last.consts, ...part.consts],
+      consts: [...target.consts, ...part.consts],
     };
-    if (partClosed || explicitlyClosedDefinitions.has(last)) {
+    if (partClosed || explicitlyClosedDefinitions.has(target)) {
       explicitlyClosedDefinitions.add(updated);
     }
-    return [...inner.slice(0, -1), updated];
+    return inner.with(targetIdx, updated);
   });
 
 // Cap the Cartesian product when an `allOf` combines multiple unions, so a
@@ -4125,17 +4130,17 @@ const distributeOverUnion = (
     [];
   const rest = allNullable
     ? rawRest.map((part) => {
-        const { before, after } = splitFunctionsAtNullable(part.functions);
-        const postRefines = after.filter(([fn]) => fn === 'refine');
-        if (postRefines.length === 0) return part;
-        liftedPostNullableRefines.push(...postRefines);
-        const nullableEntry = part.functions[before.length];
+        // An `allOf` with no `.nullable()` of its own accepts `null` through its
+        // members, so all of its refinements run on it.
+        const onNull = (
+          hasFunction(part, ['nullable', 'nullish'])
+            ? splitFunctionsAtNullable(part.functions).after
+            : part.functions
+        ).filter(isRefinementFunction);
+        if (onNull.length === 0) return part;
+        liftedPostNullableRefines.push(...onNull);
         const copy: ZodValidationSchemaDefinition = {
-          functions: [
-            ...before,
-            nullableEntry,
-            ...after.filter(([fn]) => fn !== 'refine'),
-          ],
+          functions: part.functions.filter((entry) => !onNull.includes(entry)),
           consts: part.consts,
         };
         if (explicitlyClosedDefinitions.has(part)) {
@@ -4210,7 +4215,8 @@ const distributeOverUnion = (
 
   // The union's own `.nullable()` is not carried into its members. When the
   // other parts may accept `null` without all being nullable, check them on
-  // `null` in an alternative of its own.
+  // `null` in an alternative of its own. It comes first, so `null` does not
+  // reach the refinements of the other one, which may expect an object.
   if (!allNullable && hasFunction(union, ['nullable', 'nullish'])) {
     const nullParts = rest.map(restrictToNull);
     if (nullParts.every((part) => part !== undefined)) {
@@ -4219,10 +4225,6 @@ const distributeOverUnion = (
           [
             'anyOf',
             [
-              {
-                functions: [distributedUnion, ...refinesBeforeNull],
-                consts: [],
-              },
               {
                 functions: [
                   [
@@ -4233,6 +4235,10 @@ const distributeOverUnion = (
                     ],
                   ],
                 ],
+                consts: [],
+              },
+              {
+                functions: [distributedUnion, ...refinesBeforeNull],
                 consts: [],
               },
             ],
