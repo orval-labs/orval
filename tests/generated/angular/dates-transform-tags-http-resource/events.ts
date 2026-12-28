@@ -26,14 +26,14 @@ import type {
   Signal,
 } from '@angular/core';
 
+import dayjs from 'dayjs';
+
 import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
 
-import type { Event, ListEventsParams } from './model';
-
-import dayjs from 'dayjs';
-
 import { encodeDayjs } from '../../../mutators/dayjs-encode';
+
+import type { Event, ListEventsParams } from './model';
 
 export interface OrvalHttpResourceRequestExtension {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */

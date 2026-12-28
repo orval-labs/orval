@@ -294,6 +294,125 @@ describe('angular httpResource generator', () => {
       );
     });
 
+    describe('formatType encoder imports', () => {
+      const custom = {
+        name: 'custom',
+        path: './custom',
+        default: false,
+        hasErrorType: false,
+        errorTypeName: '',
+        hasSecondArg: false,
+        hasThirdArg: false,
+        isHook: false,
+      };
+      const base = createVerbOption();
+      const pathParam: Partial<GeneratorVerbOptions> = {
+        params: [
+          { ...base.params[0], formatTypeEncoding: { encode: 'encodeDate' } },
+        ],
+      };
+      const queryParam: Partial<GeneratorVerbOptions> = {
+        queryParams: createQueryParams({
+          formatTypeEncoding: {
+            statements: [
+              'encodedParams.when = encodeDate(encodedParams.when);',
+            ],
+          },
+        }),
+      };
+      const formField = (
+        key: 'formData' | 'formUrlEncoded',
+      ): Partial<GeneratorVerbOptions> => ({
+        body: {
+          ...base.body,
+          [key]:
+            'const form = new FormData();\nform.append(`when`, encodeDate(when));\nform.append(`createPetResource`, createPetResource);',
+        },
+        override: {
+          ...base.override,
+          formData: { disabled: false, arrayHandling: 'serialize' },
+        },
+      });
+
+      it.each<[string, 'get' | 'post', Partial<GeneratorVerbOptions>, boolean]>(
+        [
+          ['a path param', 'get', pathParam, true],
+          ['a path param', 'post', pathParam, true],
+          ['a query param', 'get', queryParam, true],
+          ['a query param', 'post', queryParam, true],
+          ['a multipart field', 'post', formField('formData'), true],
+          ['a url-encoded field', 'post', formField('formUrlEncoded'), true],
+          // Custom functions take the values as they are.
+          [
+            'a serialized query param',
+            'get',
+            { ...queryParam, paramsSerializer: custom },
+            false,
+          ],
+          [
+            'a filtered query param',
+            'post',
+            { ...queryParam, paramsFilter: custom },
+            false,
+          ],
+          [
+            'a custom form',
+            'post',
+            { ...formField('formData'), formData: custom },
+            false,
+          ],
+          [
+            'a serialized query param of a mutator',
+            'post',
+            { ...queryParam, paramsSerializer: custom, mutator: custom },
+            true,
+          ],
+        ],
+      )(
+        'handles %s of a %s operation',
+        async (_, verb, overrides, expected) => {
+          // Named `getPetById`, the POST would be a retrieval.
+          const operationName = verb === 'post' ? 'createPet' : 'getPetById';
+          const output = createOutput();
+          output.override.formatType = {
+            'date-time': {
+              type: 'Date',
+              encode: 'encodeDate',
+              encodeImport: { name: 'encodeDate', importPath: '../helpers' },
+            },
+            // Not called, only named like other code.
+            time: {
+              type: 'Date',
+              encode: 'FormData',
+              encodeImport: { name: 'FormData', importPath: '../helpers' },
+            },
+            date: {
+              type: 'Date',
+              encode: `${operationName}Resource`,
+              encodeImport: {
+                name: `${operationName}Resource`,
+                importPath: '../helpers',
+              },
+            },
+          };
+          const { imports } = await generateHttpResourceClient(
+            createVerbOption({ verb, operationName, ...overrides }),
+            createGeneratorOptions({ context: createContextSpec(output) }),
+            'angular',
+            output,
+          );
+
+          expect(
+            imports.filter(({ importPath }) => importPath === '../helpers'),
+          ).toEqual(
+            expected
+              ? [{ name: 'encodeDate', importPath: '../helpers', values: true }]
+              : [],
+          );
+        },
+      );
+    });
+
     it('returns the mutation ClientResult alias as returnType', async () => {
       const postVerb = createVerbOption({
         operationId: 'createPet',
@@ -7479,6 +7598,36 @@ describe('useDatesTransform', () => {
       'const deserializeGetPetByIdResponse = (data: Pet): Pet => {',
     );
   });
+
+  it.each([
+    ['single', '../helpers'],
+    ['tags-split', '../../helpers'],
+  ] as const)(
+    'imports the runtime baseUrl in a both-mode resource file (%s)',
+    async (mode, importPath) => {
+      const output = datesOutput(
+        {
+          target: '/tmp/endpoints.ts',
+          mode,
+          baseUrl: {
+            runtime: 'apiBase',
+            imports: [{ name: 'apiBase', importPath: '../helpers' }],
+          },
+        },
+        angularOverride('both'),
+      );
+      const [file] = await generateHttpResourceExtraFiles(
+        { getPetById: datedVerb({ tags: ['pets'] }) },
+        output,
+        datesContext(output),
+      );
+
+      expect(file.content).toContain('${apiBase}/pets/');
+      expect(file.content).toMatch(
+        new RegExp(String.raw`import \{\s*apiBase\s*\} from '${importPath}';`),
+      );
+    },
+  );
 
   it('resolves a relative formatType import from a tags-split resource file', async () => {
     const base = datesOutput(
