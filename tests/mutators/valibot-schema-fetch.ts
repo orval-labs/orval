@@ -18,6 +18,8 @@ export const schemaFetch = async <T>(
   const result = options.schema
     ? await options.schema['~standard'].validate(data)
     : { value: data };
-  if (result.issues) throw new Error(result.issues[0].message);
+  if (result.issues) {
+    throw new Error(result.issues[0]?.message ?? 'Validation failed');
+  }
   return { data: result.value, status: response.status } as T;
 };
