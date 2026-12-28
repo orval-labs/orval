@@ -932,6 +932,40 @@ describe('writeSplitTagsMode - shared schemas file is generated once', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it('keeps relative import paths with a custom fileExtension (#5041)', async () => {
+    const target = path.join(tmpDir, 'petstore.gen.ts');
+    const baseProps = createSplitModeProps(target);
+    const dependencies: string[] = [];
+
+    await writeSplitTagsMode({
+      ...baseProps,
+      builder: {
+        ...baseProps.builder,
+        operations: {
+          listPets: createSplitModeOperation({
+            imports: [
+              { name: 'apiBase', importPath: '../helpers/api-base' },
+              // Generated imports already have the import extension.
+              { name: 'BASE_URL', importPath: './petstore.base-url.gen' },
+            ],
+          }),
+        },
+        imports: async ({ imports }) => {
+          dependencies.push(...imports.map(({ dependency }) => dependency));
+          return '';
+        },
+      },
+      output: createSplitModeOutput(target, {
+        mode: OutputMode.TAGS_SPLIT,
+        fileExtension: '.gen.ts',
+      }),
+      needSchema: false,
+    });
+
+    expect(dependencies).toContain('../../helpers/api-base');
+    expect(dependencies).toContain('../petstore.base-url.gen');
+  });
+
   it('calls generateSchemasInline once for several tags', async () => {
     const target = path.join(tmpDir, 'petstore.ts');
     const baseProps = createSplitModeProps(target);

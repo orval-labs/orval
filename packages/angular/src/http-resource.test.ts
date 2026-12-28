@@ -5881,6 +5881,50 @@ describe('angular httpResource generator', () => {
       expect(extraFiles[0].content).toContain('ResourceState');
     });
 
+    it.each([
+      ['/tmp/pets.ts', './pets'],
+      ['/tmp/pets.gen.ts', './pets.gen'],
+    ])(
+      'imports from the single mode target %s with a custom fileExtension (#5041)',
+      async (target, module) => {
+        const output = createOutput({
+          target,
+          schemas: undefined,
+          fileExtension: '.gen.ts',
+          override: {
+            ...createOutput().override,
+            angular: angularOverride('both'),
+          },
+        });
+
+        const [file] = await generateHttpResourceExtraFiles(
+          {
+            getPetById: createVerbOption({
+              response: baseResponse({
+                imports: [{ name: 'Pet' }],
+                contentTypes: ['application/json', 'text/plain'],
+                types: {
+                  success: [
+                    createSuccessType('Pet', 'application/json'),
+                    createSuccessType('string', 'text/plain'),
+                  ],
+                  errors: [],
+                },
+              }),
+            }),
+          },
+          output,
+          createContextSpec(output, { workspace: '/tmp', target }),
+        );
+
+        const content = file.content.replaceAll(/\s+/g, ' ');
+        expect(content).toContain(`import type { Pet } from '${module}';`);
+        expect(content).toContain(
+          `import type { GetPetByIdAccept } from '${module}.ts';`,
+        );
+      },
+    );
+
     it('does not import rxjs map into the resource file (#4143)', async () => {
       // The resource emits response validation through httpResource's own
       // `parse` option, never `.pipe(map(...))` — only the service does that.
