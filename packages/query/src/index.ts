@@ -25,7 +25,7 @@ import {
   normalizeSharedRuntimeVerbOptions,
 } from '@orval/fetch';
 
-import { getQueryHeader } from './client';
+import { getQueryHeader, getRawResponseType } from './client';
 import {
   getAngularQueryDependencies,
   getReactQueryDependencies,
@@ -183,12 +183,15 @@ export const generateQuery: ClientBuilder = async (
 
   const isZodOutput = getSchemaLibrary(options.context.output) !== undefined;
   const responseType = verbOptions.response.definition.success;
-  // A custom mutator skips the generated parse entirely, so its schema
-  // import stays type-only and no rewrite is needed.
-  const shouldUseRuntimeValidation =
+  // A custom mutator and a text or blob body skip the generated parse, so their
+  // schema imports stay type-only and need no rewrite.
+  const validatesAngularResponse =
     adapter.isAngularHttp &&
-    verbOptions.override.query.runtimeValidation?.enabled &&
+    !!verbOptions.override.query.runtimeValidation?.enabled &&
     !verbOptions.mutator &&
+    !getRawResponseType(verbOptions.response);
+  const shouldUseRuntimeValidation =
+    validatesAngularResponse &&
     isZodOutput &&
     !isPrimitiveResponseType(responseType) &&
     hasSchemaImport(verbOptions.response.imports, responseType);
@@ -197,10 +200,7 @@ export const generateQuery: ClientBuilder = async (
   // through `zod.array(Item)`, so the element becomes the value import and
   // contributes the `Output` alias (#3718, #4106).
   const responseArraySchema =
-    isZodOutput &&
-    adapter.isAngularHttp &&
-    verbOptions.override.query.runtimeValidation?.enabled &&
-    !verbOptions.mutator
+    isZodOutput && validatesAngularResponse
       ? getArrayResponseSchema(
           verbOptions.response.imports,
           responseType,
