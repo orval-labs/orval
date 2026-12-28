@@ -4997,7 +4997,7 @@ describe('request options with several response media types (#4968)', () => {
           /withCredentials: true,\s*\.\.\.\(options as/,
         );
         expect(implementation).toContain(
-          "{ ...(options?.headers ? {} : { 'X-Static': 'yes', }) }",
+          "{ ...(options?.headers ? {} : { 'X-Static': 'yes', }) } as Record<string, string | string[]>",
         );
         expect(implementation).not.toContain("responseType: 'blob'");
         for (const [call] of implementation.matchAll(/this\.http\.get[^;]+/g)) {
@@ -5059,6 +5059,40 @@ describe('request options with several response media types (#4968)', () => {
     );
   });
 
+  it('writes params once, and keeps static params without query parameters', () => {
+    const requestOptions = { params: { staticParam: '1' } };
+    const calls = (implementation: string) =>
+      [...implementation.matchAll(/this\.http\.get[^;]+/g)].map(([call]) =>
+        call.match(/params: \S+/g),
+      );
+
+    expect(
+      calls(generate({ requestOptions, queryParams: createQueryParams() })),
+    ).toEqual(Array.from({ length: 3 }, () => ['params: filteredParams,']));
+    expect(calls(generate({ requestOptions }))).toEqual(
+      Array.from({ length: 3 }, () => ['params: {']),
+    );
+  });
+
+  it.each([
+    ['get', false],
+    ['post', false],
+    ['delete', true],
+    ['query', true],
+  ] as const)(
+    'leaves static options out of a %s that cannot take them',
+    (verb, takesBody) => {
+      const implementation = generate({
+        verb,
+        requestOptions: { context: {}, body: 'static', timeout: 1 },
+      });
+
+      expect(implementation).toContain('timeout: 1');
+      expect(implementation).not.toContain('context:');
+      expect(implementation.includes("body: 'static'")).toBe(takesBody);
+    },
+  );
+
   it('imports HttpHeaders as a value with requestOptions off', async () => {
     const { override } = createVerbOption();
     const { imports } = await generateAngular(
@@ -5072,7 +5106,11 @@ describe('request options with several response media types (#4968)', () => {
             errors: [],
           },
         }),
-        override: { ...override, requestOptions: false },
+        override: {
+          ...override,
+          requestOptions: false,
+          angular: { ...override.angular, observeMode: 'body' },
+        },
       }),
       createGeneratorOptions(),
       'angular',

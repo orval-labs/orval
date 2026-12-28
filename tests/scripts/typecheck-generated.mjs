@@ -193,6 +193,7 @@ const exactOptionalFolders = [
   'issue-3624',
   'issue-3705-http-resource',
   'issue-3712-http-resource',
+  'multi-content-request-options',
   'url-encode-parameters-http-resource',
 ];
 
@@ -222,7 +223,10 @@ if (
     {
       extends: './tsconfig.json',
       compilerOptions: { noUnusedLocals: true },
-      include: ['generated/angular/multi-content-request-options'],
+      include: [
+        'generated/angular/bigint-requests',
+        'generated/angular/multi-content-request-options',
+      ],
     },
     'angular (noUnusedLocals)',
   )

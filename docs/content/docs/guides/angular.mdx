@@ -886,14 +886,15 @@ writes these keys to the `HttpResourceRequest`: `withCredentials`, `timeout`,
 `reportProgress`, `keepalive`, `cache`, `credentials`, `priority`, `mode`,
 `redirect`, `referrer`, `referrerPolicy`, `integrity`, `transferCache`,
 `context` and `headers`. Other keys, such as `observe`, `responseType` and
-`params`, apply to the service only. A config value cannot hold an `HttpContext`
+`params`, do not reach the resource. A config value cannot hold an `HttpContext`
 instance, so pass `context` at the call site.
 
 The two clients treat static `headers` differently. The resource merges header
 parameters and the `headers` of the call over them. The service drops them when
-the call passes `headers`, or when an operation with one success content type has
-header parameters. For an operation with multiple success content types, the
-service merges header parameters over them.
+the call passes `headers`. For an operation with multiple success content types,
+the service merges header parameters over them, sets `observe` and
+`responseType` itself, and ignores static `params` when the operation has query
+parameters.
 
 ```ts
 override: {

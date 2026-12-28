@@ -914,7 +914,7 @@ export class AngularMultiContentRequestOptionsService {
       ),
       {
         ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
-      },
+      } as Record<string, string | string[]>,
     ]
       .flatMap((values) => Object.entries<string | string[]>(values))
       .reduce(
@@ -986,6 +986,7 @@ export class AngularMultiContentRequestOptionsService {
       return this.http.get<Report>(`/archive`, {
         withCredentials: true,
         timeout: 5000,
+        params: { format: 'full' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
         responseType: 'json',
@@ -995,6 +996,7 @@ export class AngularMultiContentRequestOptionsService {
       return this.http.get(`/archive`, {
         withCredentials: true,
         timeout: 5000,
+        params: { format: 'full' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
         responseType: 'text',
@@ -1004,6 +1006,7 @@ export class AngularMultiContentRequestOptionsService {
       return this.http.get(`/archive`, {
         withCredentials: true,
         timeout: 5000,
+        params: { format: 'full' },
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
         responseType: 'blob',

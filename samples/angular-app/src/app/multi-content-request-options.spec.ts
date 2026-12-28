@@ -159,8 +159,11 @@ describe('requestOptions of methods with several response media types', () => {
     });
   });
 
-  it('sends the static options without header parameters', () => {
-    expect(optionsOf(send(service.getArchive()))).toEqual({
+  it('sends the static options without header or query parameters', () => {
+    const request = send(service.getArchive());
+
+    expect(request.urlWithParams).toBe('/archive?format=full');
+    expect(optionsOf(request)).toEqual({
       withCredentials: true,
       timeout: 5000,
       headers: { accept: ['application/json'] },
@@ -206,8 +209,12 @@ describe('requestOptions of methods with several response media types', () => {
     service.getExport(tenant).subscribe((value) => {
       body = value;
     });
-    httpMock.expectOne('/exports').flush({ total: 1 });
+    const testRequest = httpMock.expectOne('/exports');
+    testRequest.flush({ total: 1 });
 
+    expect(testRequest.request.withCredentials).toBe(true);
+    expect(testRequest.request.headers.get('X-App')).toBe('orval');
+    expect(testRequest.request.responseType).toBe('json');
     expect(body).toEqual({ total: 1 });
   });
 

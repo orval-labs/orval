@@ -758,7 +758,10 @@ export const getAngularHttpHeadersExpression = ({
 }): string => {
   const defaults = [
     declaredHeaders,
-    staticHeaders && `{ ...(options?.headers ? {} : ${staticHeaders}) }`,
+    // Without the type, TypeScript gives each literal in the array the keys of
+    // the other as `undefined`, which `Object.entries` rejects.
+    staticHeaders &&
+      `{ ...(options?.headers ? {} : ${staticHeaders}) } as Record<string, string | string[]>`,
     jsonBody && `{ ${getAngularContentTypeMember(jsonBody)} }`,
   ].filter((values) => values !== undefined);
   const base = hasOptions
@@ -940,7 +943,9 @@ export function generateAxiosOptions({
     [
       bodyOptionKey,
       isAngular && angularObserve ? 'observe' : undefined,
-      ...(angularDispatch ? ['headers', 'responseType'] : []),
+      ...(angularDispatch
+        ? ['headers', 'responseType', queryParams ? 'params' : undefined]
+        : []),
     ].filter((key): key is string => key !== undefined),
   );
 

@@ -233,6 +233,14 @@ export const ExportItemsAccept = {
   text_csv: 'text/csv',
 } as const;
 
+export type ImportItemsAccept =
+  (typeof ImportItemsAccept)[keyof typeof ImportItemsAccept];
+
+export const ImportItemsAccept = {
+  application_json: 'application/json',
+  text_csv: 'text/csv',
+} as const;
+
 export type ExportTypedItemsAccept =
   (typeof ExportTypedItemsAccept)[keyof typeof ExportTypedItemsAccept];
 
@@ -997,7 +1005,10 @@ export class BigIntRequestsService {
     options?: HttpClientOptions,
   ): Observable<string[] | string> {
     const requestHeaders = [
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) } as Record<
+        string,
+        string | string[]
+      >,
       { ...(item === undefined ? {} : { 'Content-Type': 'application/json' }) },
     ]
       .flatMap((values) => Object.entries<string | string[]>(values))
@@ -1048,6 +1059,97 @@ export class BigIntRequestsService {
 
     return this.http.post<string[]>(
       `/items/export`,
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+      ),
+      {
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
+        responseType: 'json',
+        headers: requestHeaders,
+      },
+    );
+  }
+
+  importItems(
+    item: Item,
+    accept: 'application/json',
+    options?: HttpClientOptions,
+  ): Observable<string[]>;
+  importItems(
+    item: Item,
+    accept: 'text/csv',
+    options?: HttpClientOptions,
+  ): Observable<string>;
+  importItems(
+    item: Item,
+    accept?: ImportItemsAccept,
+    options?: HttpClientOptions,
+  ): Observable<string[] | string>;
+  importItems(
+    item: Item,
+    accept: ImportItemsAccept = 'application/json',
+    options?: HttpClientOptions,
+  ): Observable<string[] | string> {
+    const requestHeaders = [
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) } as Record<
+        string,
+        string | string[]
+      >,
+      { 'Content-Type': 'application/json' },
+    ]
+      .flatMap((values) => Object.entries<string | string[]>(values))
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', accept);
+
+    if (accept.includes('json') || accept.includes('+json')) {
+      return this.http.post<string[]>(
+        `/items/import`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
+          responseType: 'json',
+          headers: requestHeaders,
+        },
+      );
+    } else if (accept.startsWith('text/') || accept.includes('xml')) {
+      return this.http.post(
+        `/items/import`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
+          responseType: 'text',
+          headers: requestHeaders,
+        },
+      ) as Observable<string>;
+    }
+
+    return this.http.post<string[]>(
+      `/items/import`,
       globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
           ? ((
@@ -1234,7 +1336,10 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) } as Record<
+        string,
+        string | string[]
+      >,
       { 'Content-Type': 'application/json' },
     ]
       .flatMap((values) => Object.entries<string | string[]>(values))
@@ -1322,7 +1427,10 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) } as Record<
+        string,
+        string | string[]
+      >,
       { 'Content-Type': 'application/json' },
     ]
       .flatMap((values) => Object.entries<string | string[]>(values))
@@ -1410,7 +1518,10 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) } as Record<
+        string,
+        string | string[]
+      >,
       { 'Content-Type': 'application/json' },
     ]
       .flatMap((values) => Object.entries<string | string[]>(values))
@@ -1920,6 +2031,7 @@ export type ReplaceItemClientResult = NonNullable<void>;
 export type PatchLatestItemClientResult = NonNullable<void>;
 export type SearchItemsClientResult = NonNullable<string[]>;
 export type ExportItemsClientResult = NonNullable<string[] | string>;
+export type ImportItemsClientResult = NonNullable<string[] | string>;
 export type SearchTypedItemsClientResult = NonNullable<string[]>;
 export type ExportTypedItemsClientResult = NonNullable<string>;
 export type SearchItemsByDayClientResult = NonNullable<string[]>;

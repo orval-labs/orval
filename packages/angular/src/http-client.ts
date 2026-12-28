@@ -1380,6 +1380,14 @@ export const generateHttpClientImplementation = (
   const methodArgument = isQueryVerb ? "'QUERY', " : '';
 
   if (hasMultipleContentTypes) {
+    const takesBodyOption = isQueryVerb || verb === Verbs.DELETE;
+    // The generated file cannot hold an `HttpContext` from the config.
+    const requestOptions = isObject(optionsInput.requestOptions)
+      ? omitBy(
+          optionsInput.requestOptions,
+          (_, key) => key === 'context' || (key === 'body' && !takesBodyOption),
+        )
+      : optionsInput.requestOptions;
     const buildHttpClientCall = (
       typeArg: string,
       responseType: 'json' | 'text' | 'blob',
@@ -1387,6 +1395,7 @@ export const generateHttpClientImplementation = (
     ) =>
       `this.http.${httpMethod}${typeArg}(${methodArgument}${generateOptions({
         ...optionsInput,
+        requestOptions,
         angularObserve: observe,
         angularDispatch: { responseType, headersRef: requestHeadersName },
       })})`;

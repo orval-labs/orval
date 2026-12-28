@@ -1488,7 +1488,11 @@ export default defineConfig({
           },
           putReport: { angular: { observeMode: 'body' } },
           deleteReport: { angular: { observeMode: 'separate' } },
-          getArchive: { angular: { observeMode: 'overloads' } },
+          getReport: { requestOptions: { params: { format: 'full' } } },
+          getArchive: {
+            requestOptions: { params: { format: 'full' } },
+            angular: { observeMode: 'overloads' },
+          },
           getPublicReport: { requestOptions: false },
         },
       },
