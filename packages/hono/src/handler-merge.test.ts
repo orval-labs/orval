@@ -9,6 +9,17 @@ import {
 
 const factoryImport = { names: ['createFactory'], module: 'hono/factory' };
 
+// Regenerates `createPet` once its body has no Zod schema anymore.
+const dropCreatePetBody = (source: string) =>
+  reconcileHandlerFile(source, {
+    imports: {
+      factory: factoryImport,
+      context: { names: ['CreatePetContext'], module: './endpoints.context' },
+      zod: { names: [], module: './endpoints.zod' },
+    },
+    handlers: [{ handlerName: 'createPetHandlers', validators: [], stub: '' }],
+  });
+
 describe('reconcileHandlerFile', () => {
   it.each([
     { middleware: '', terminal: 'handlePets' },
@@ -273,6 +284,48 @@ export const createPetHandlers = factory.createHandlers(
     expect(result).not.toContain('CreatePetBody');
   });
 
+  it.each([
+    ['a string', "'CreatePetBody'"],
+    ['a property name', '{ CreatePetBody: 1 }'],
+    ['a member of a namespace', 'null as unknown as Schemas.CreatePetBody'],
+  ])('ignores the name of a dropped schema in %s', async (_, value) => {
+    const source = `import { createFactory } from 'hono/factory';
+import type * as Schemas from './schemas';
+import { zValidator } from './endpoints.validator';
+import { CreatePetBody } from './endpoints.zod';
+
+const factory = createFactory();
+
+export const createPetHandlers = factory.createHandlers(
+  zValidator('json', CreatePetBody),
+  async (c) => c.json(${value}),
+);
+`;
+
+    expect(await dropCreatePetBody(source)).not.toContain('./endpoints.zod');
+  });
+
+  it.each([
+    ['defaults, { CreatePetBody }', 'defaults'],
+    ['defaults, { CreatePetBody, Shared }', 'defaults, { Shared }'],
+  ])('drops a schema from `import %s`', async (specifiers, expected) => {
+    const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from './endpoints.validator';
+import ${specifiers} from './endpoints.zod';
+
+const factory = createFactory();
+
+export const createPetHandlers = factory.createHandlers(
+  zValidator('json', CreatePetBody),
+  async (c) => c.json(defaults),
+);
+`;
+
+    expect(await dropCreatePetBody(source)).toContain(
+      `import ${expected} from './endpoints.zod';`,
+    );
+  });
+
   it('keeps the import of a dropped schema that other code still uses', async () => {
     const source = `import { createFactory } from 'hono/factory';
 import { zValidator } from './endpoints.validator';
@@ -287,16 +340,7 @@ export const createPetHandlers = factory.createHandlers(
 );
 `;
 
-    const result = await reconcileHandlerFile(source, {
-      imports: {
-        factory: factoryImport,
-        context: { names: ['CreatePetContext'], module: './endpoints.context' },
-        zod: { names: [], module: './endpoints.zod' },
-      },
-      handlers: [
-        { handlerName: 'createPetHandlers', validators: [], stub: '' },
-      ],
-    });
+    const result = await dropCreatePetBody(source);
 
     expect(result).not.toContain("zValidator('json'");
     expect(result).toContain(

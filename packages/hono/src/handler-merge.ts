@@ -407,11 +407,10 @@ const scopeNames = (node: AnyNode): string[] | undefined => {
 };
 
 /**
- * Identifiers that refer to a module-level binding by name, for the schema
- * rename. Skips names that only label something — `obj.name` members, the
- * non-computed keys of properties, methods, accessors and type members, and
- * declared names — and references a local declaration of the same name
- * shadows.
+ * Identifiers that refer to a module-level binding by name. Skips names that
+ * only label something — `obj.name` members, the non-computed keys of
+ * properties, methods, accessors and type members, and declared names — and
+ * references a local declaration of the same name shadows.
  */
 const renamableIdentifiers = (
   program: Program,
@@ -443,6 +442,10 @@ const renamableIdentifiers = (
       }
       case 'MemberExpression': {
         if (!node.computed) excluded.add(node.property as Node);
+        break;
+      }
+      case 'TSQualifiedName': {
+        excluded.add(node.right as Node);
         break;
       }
       case 'VariableDeclarator': {
@@ -714,11 +717,6 @@ const isPlainNamedImport = (
 
 const setEquals = (a: string[], b: string[]): boolean =>
   a.length === b.length && a.every((value) => b.includes(value));
-
-// Escape regex metacharacters so an identifier can be interpolated literally.
-// JS identifiers may contain `$`, which would otherwise act as an anchor.
-const escapeRegExp = (value: string): string =>
-  value.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
 /**
  * The local binding name an imported symbol is bound to, honouring aliases —
@@ -1023,35 +1021,41 @@ export const reconcileHandlerFile = async (
   }
 
   // --- imports ---
-  // Comments are already blanked in `code`. Blank import declarations and
-  // removed validator / replaced-wrapper spans too, so an import's own text or
-  // a deleted validator is never counted as a live usage.
-  let survivingBodySource = code;
-  for (const { start, end } of importDeclarations) {
-    survivingBodySource =
-      survivingBodySource.slice(0, start) +
-      ' '.repeat(end - start) +
-      survivingBodySource.slice(end);
-  }
-  for (const [start, end] of removedRanges) {
-    survivingBodySource =
-      survivingBodySource.slice(0, start) +
-      ' '.repeat(end - start) +
-      survivingBodySource.slice(end);
-  }
-
-  const containsBareName = (text: string, name: string): boolean =>
-    // Not a member (`Ns.Name`), but a spread (`...Name`) counts. `\b` would
-    // miss a name that starts with `$`.
-    new RegExp(
-      String.raw`(?<![\w$])(?<!(?<!\.\.)\.)${escapeRegExp(name)}(?![\w$])`,
-    ).test(text);
-
   // A name needs a bare import when it is referenced unqualified in the body
   // (not as `Ns.Name`), is a schema a reconciled validator now references
-  // (inserted or renamed), or is used by an appended handler stub.
-  const referencedBare = (name: string): boolean =>
-    containsBareName(survivingBodySource, name);
+  // (inserted or renamed), or is used by an appended handler stub. An import's
+  // own names and the code of a removed validator / replaced wrapper are never
+  // counted as a live usage.
+  const isWithin = (
+    { start }: IdentifierNode,
+    ranges: readonly (readonly [number, number])[],
+  ): boolean => ranges.some(([from, to]) => start >= from && start < to);
+  const importRanges = importDeclarations.map(
+    ({ start, end }) => [start, end] as const,
+  );
+  const references = renamableIdentifiers(
+    program,
+    new Set([
+      zValidatorName,
+      ...desired.imports.context.names,
+      ...(desired.imports.zod?.names ?? []),
+      ...appendedSchemas,
+      ...importDeclarations.flatMap((declaration) =>
+        importedNames(declaration),
+      ),
+    ]),
+  ).filter((identifier) => !isWithin(identifier, importRanges));
+  const survivingNames = new Set(
+    references
+      .filter((identifier) => !isWithin(identifier, removedRanges))
+      .map(({ name }) => name),
+  );
+  const removedNames = new Set(
+    references
+      .filter((identifier) => isWithin(identifier, removedRanges))
+      .map(({ name }) => name),
+  );
+  const referencedBare = (name: string): boolean => survivingNames.has(name);
   const inAppendedStub = (name: string): boolean =>
     toAppend.some((handler) => handler.stub.includes(name));
   const needsBareContext = (name: string): boolean =>
@@ -1166,9 +1170,7 @@ export const reconcileHandlerFile = async (
           !activeZodLower.has(name.toLowerCase()) &&
           !skippedSchemaLower.has(name.toLowerCase()) &&
           !referencedBare(name) &&
-          removedRanges.some(([start, end]) =>
-            containsBareName(code.slice(start, end), name),
-          ),
+          removedNames.has(name),
       ),
   );
   reconcileImport(
@@ -1184,8 +1186,8 @@ export const reconcileHandlerFile = async (
     undefined,
     activeZodNames,
   );
-  // An import that also holds the user's own names or aliases is not rewritten
-  // above, so only its stale names are taken out.
+  // An import that also holds the user's own names or aliases, or a default
+  // import, is not rewritten above, so only its stale names are taken out.
   for (const declaration of zodImports) {
     const specifiers = namedSpecifiers(declaration);
     const kept = specifiers.filter(
@@ -1193,18 +1195,27 @@ export const reconcileHandlerFile = async (
     );
     if (
       kept.length === specifiers.length ||
-      specifiers.length !== declaration.specifiers.length ||
       edits.some(({ start }) => start === declaration.start)
     ) {
       continue;
     }
+    const end = specifiers[specifiers.length - 1].end;
     if (kept.length === 0) {
-      removeImportEdit(declaration);
+      const [first] = declaration.specifiers;
+      if (first.type === 'ImportSpecifier') removeImportEdit(declaration);
+      // `import x, { Stale } from`: keep the default import.
+      else {
+        edits.push({
+          start: first.end,
+          end: code.indexOf('}', end) + 1,
+          text: '',
+        });
+      }
       continue;
     }
     edits.push({
       start: specifiers[0].start,
-      end: specifiers[specifiers.length - 1].end,
+      end,
       text: kept.map(({ start, end }) => source.slice(start, end)).join(', '),
     });
   }
