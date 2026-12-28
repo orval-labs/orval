@@ -543,6 +543,16 @@ describe('generateQuery — suspense queryOptions() literal (#4163)', () => {
     );
   });
 
+  it('keeps queryFn required in the returned type', async () => {
+    const { implementation } = await generateQuery(
+      makeVerbOptions(),
+      options,
+      'react-query',
+    );
+
+    expect(implementation).toContain('& { queryFn: typeof queryFn; ');
+  });
+
   it('keeps the plain queryFn when override.query.options is false', async () => {
     const { implementation } = await generateQuery(
       makeVerbOptions({ options: false }),
