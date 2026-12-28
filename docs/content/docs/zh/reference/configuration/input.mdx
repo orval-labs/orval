@@ -403,7 +403,7 @@ Orval 不会静默覆盖已有的最终 component 名称。如果本地或外部
   **请自行承担风险。** 基于无效 OpenAPI 规范进行代码生成并不保证可用，而且在小版本更新中也可能失效。关闭校验后的相关 bug 报告将不会被接受。
 </Callout>
 
-当设为 `true` 时，orval 会跳过规范级别的校验（`@scalar/openapi-parser`）以及组件 key 检查，无论 spec 是否有错误都会继续执行代码生成。它的设计目的是为某些使用了非标准扩展的规范提供兜底手段，例如 FastAPI 在 `text/event-stream` 响应上使用的 `itemSchema`，这类写法本来会被符合标准的校验器拒绝。只要规范能够原地修复，就应优先使用 [`override.transformer`](#transformer)，因为它会在校验之前运行。
+当设为 `true` 时，orval 会跳过规范级别的校验（`@scalar/openapi-parser`）以及组件 key 检查，无论 spec 是否有错误都会继续执行代码生成。它的设计目的是为某些使用了非标准扩展的规范提供兜底手段，这类写法本来会被符合标准的校验器拒绝。只要规范能够原地修复，就应优先使用 [`override.transformer`](#transformer)，因为它会在校验之前运行。
 
 ```ts title="orval.config.ts"
 import { defineConfig } from 'orval';
