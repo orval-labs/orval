@@ -3295,6 +3295,33 @@ describe('getResReqTypes (formatType form values)', () => {
     );
   });
 
+  it('records the error for a union field it cannot reach', () => {
+    const [result] = getResReqTypes(
+      requestBody(
+        {
+          type: 'object',
+          properties: {
+            range: {
+              anyOf: [
+                { type: 'string' },
+                {
+                  type: 'array',
+                  items: { type: 'string', format: 'date-time' },
+                },
+              ],
+            },
+          },
+        },
+        'application/x-www-form-urlencoded',
+      ),
+      'Event',
+      formatTypeContext('toIso'),
+    );
+    expect(result.formatTypeError).toBe(
+      "override.formatType.date-time (Dayjs): operation `Event`, the oneOf/anyOf form field `range` can't encode it",
+    );
+  });
+
   it("encodes only an operation's unnamed values with Zod schemas", () => {
     const context = extendContext({
       spec: {
@@ -3403,5 +3430,176 @@ describe('getResReqTypes ($ref outside components, #4556)', () => {
     expect(type.value).toBe('Article');
     expect(type.isRef).toBe(true);
     expect(type.schemas).toEqual([]);
+  });
+});
+
+describe('getResReqTypes (url-encoded fields of a runtime type, #4999)', () => {
+  const stringOr = (schema: OpenApiSchemaObject): OpenApiSchemaObject => ({
+    anyOf: [schema, { type: 'string', enum: [''] }],
+  });
+  const map: OpenApiSchemaObject = {
+    type: 'object',
+    additionalProperties: { type: 'string' },
+  };
+  const list: OpenApiSchemaObject = { type: 'array', items: map };
+
+  const entries = (
+    properties: Record<string, OpenApiSchemaObject>,
+    value: unknown,
+    override: ContextSpec['output']['override'] | object = {},
+    encoding?: Record<string, { style: 'deepObject' }>,
+  ) => {
+    const [result] = getResReqTypes(
+      [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: { type: 'object', properties },
+                encoding,
+              },
+            },
+            required: true,
+          },
+        ],
+      ],
+      'Body',
+      extendContext({ override }),
+    );
+    const build = runInNewContext(
+      toScript(
+        `(bodyRequestBody) => {\n${result.formUrlEncoded}\nreturn formUrlEncoded;\n}`,
+      ),
+      { URLSearchParams, Date },
+    ) as (body: unknown) => URLSearchParams;
+    return [...build(value)];
+  };
+
+  it.each<[string, OpenApiSchemaObject]>([
+    ['a union with an object', stringOr(map)],
+    ['a union with an array', stringOr(list)],
+    [
+      'a union with a nullable array',
+      { anyOf: [{ type: ['array', 'null'], items: map }, { type: 'string' }] },
+    ],
+    ['a nested union', { oneOf: [stringOr(list), { type: 'integer' }] }],
+    ['an untyped value', {}],
+    ['a value of the schema true', true],
+    ['an allOf of a union', { allOf: [stringOr(map), { description: 'd' }] }],
+  ])('sends the values of %s by their runtime type', (_, schema) => {
+    const send = (value: unknown) =>
+      entries({ field: schema }, { field: value });
+
+    expect(send('a')).toEqual([['field', 'a']]);
+    expect(send(1)).toEqual([['field', '1']]);
+    expect(send({ a: 'b' })).toEqual([['field', '{"a":"b"}']]);
+    expect(send(['a', { b: 'c' }])).toEqual([
+      ['field', 'a'],
+      ['field', '{"b":"c"}'],
+    ]);
+    expect(send(null)).toEqual([]);
+    expect(send(undefined)).toEqual([]);
+  });
+
+  it('brackets the object keys of a deepObject field', () => {
+    const properties = { metadata: stringOr(map) };
+    const encoding = { metadata: { style: 'deepObject' } } as const;
+    const send = (metadata: unknown, override = {}) =>
+      entries(properties, { metadata }, override, encoding);
+
+    expect(send({ a: 'b', c: null })).toEqual([['metadata[a]', 'b']]);
+    expect(send('')).toEqual([['metadata', '']]);
+    expect(send({ a: 'b' }, { useDates: true })).toEqual([
+      ['metadata[a]', 'b'],
+    ]);
+  });
+
+  it.each([
+    ['serialize-with-brackets', ['field[]', 'field[]']],
+    ['explode', ['field[0]', 'field[1]']],
+  ])('names array items by arrayHandling %s', (arrayHandling, keys) => {
+    expect(
+      entries(
+        { field: stringOr(list) },
+        { field: ['a', 'b'] },
+        { formData: { arrayHandling, disabled: false } },
+      ),
+    ).toEqual([
+      [keys[0], 'a'],
+      [keys[1], 'b'],
+    ]);
+  });
+
+  it('sends `format: date` values without the time under useDates', () => {
+    const day: OpenApiSchemaObject = { type: 'string', format: 'date' };
+    const since = new Date(Date.UTC(2026, 0, 2));
+    expect(
+      entries(
+        {
+          range: stringOr({ type: 'object', properties: { from: day } }),
+          field: stringOr({
+            type: 'array',
+            items: { type: 'object', properties: { day } },
+          }),
+        },
+        { range: { from: since }, field: [{ day: 'x' }, null] },
+        { useDates: true },
+        { range: { style: 'deepObject' } },
+      ),
+    ).toEqual([
+      ['range[from]', '2026-01-02'],
+      ['field', '{"day":"x"}'],
+    ]);
+  });
+
+  it('sends a date next to an array or object by its runtime type', () => {
+    const day: OpenApiSchemaObject = { type: 'string', format: 'date' };
+    const days: OpenApiSchemaObject = {
+      allOf: [
+        { type: 'array', items: day },
+        { type: 'array', maxItems: 2 },
+      ],
+    };
+    const since = new Date(Date.UTC(2026, 0, 2));
+    const send = (field: unknown) =>
+      entries(
+        { field: { anyOf: [day, days, map] } },
+        { field },
+        { useDates: true },
+        { field: { style: 'deepObject' } },
+      );
+
+    expect(send(since)).toEqual([['field', '2026-01-02']]);
+    expect(send([since, null])).toEqual([['field', '2026-01-02']]);
+    expect(send({ a: 'b' })).toEqual([['field[a]', 'b']]);
+  });
+
+  it('keeps a union of strings and numbers as it was', () => {
+    const [result] = getResReqTypes(
+      [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    field: { anyOf: [{ type: 'string' }, { type: 'integer' }] },
+                  },
+                },
+              },
+            },
+            required: true,
+          },
+        ],
+      ],
+      'Body',
+      extendContext({}),
+    );
+    expect(result.formUrlEncoded).toContain(
+      'formUrlEncoded.append(`field`, bodyRequestBody.field.toString())',
+    );
   });
 });
