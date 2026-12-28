@@ -2794,6 +2794,82 @@ describe('angular httpResource generator', () => {
 
   // ─── Mutator support ──────────────────────────────────────────────
 
+  // Enum values and defaults can hold `=`, so the default comes from the
+  // parameter metadata and not from a split of the signature text.
+  describe('path param types and defaults containing = (#4917)', () => {
+    const angular21 = { dependencies: { '@angular/core': '21.0.0' } };
+    const angular22 = { dependencies: { '@angular/core': '22.0.2' } };
+
+    // The shape `getParams` in core gives a path param.
+    const pathParam = (type: string, literal?: string, value?: unknown) => ({
+      name: 'kind',
+      definition: `kind${literal === undefined ? '' : '?'}: ${type}`,
+      implementation: `kind: ${type}${literal === undefined ? '' : ` = ${literal}`}`,
+      default: value,
+      required: true,
+      imports: [],
+    });
+
+    const generate = (
+      param: ReturnType<typeof pathParam>,
+      packageJson: NormalizedOutputOptions['packageJson'],
+    ) => {
+      routeRegistry.set('getPetById', '/items/${kind}');
+      return asHeaderString(
+        generateHttpResourceHeader(
+          createHeaderParams({
+            output: createOutput({ packageJson }),
+            verbOptions: {
+              getPetById: createVerbOption({
+                route: '/items/${kind}',
+                pathRoute: '/items/{kind}',
+                params: [param],
+                props: [{ ...param, type: GetterPropType.PARAM }],
+              }),
+            },
+          }),
+        ),
+      );
+    };
+
+    it.each([["'a=b' | 'c'"], ["'a=>b' | 'c'"], ['(value: string) => string']])(
+      'keeps a required %s param without a default',
+      (type) => {
+        const param = pathParam(type);
+
+        const v21 = generate(param, angular21);
+        expect(v21).toContain(`kind: Signal<${type} | undefined>`);
+        expect(v21).toContain('kind() === undefined ? undefined :');
+        expect(v21).toContain('`/items/${kind()}`');
+
+        const v22 = generate(param, angular22);
+        expect(v22).toContain(
+          `kind: (ctx: ResourceParamsContext) => ${type} | undefined`,
+        );
+        expect(v22).toContain('`/items/${kind(ctx)}`');
+      },
+    );
+
+    it.each([
+      ["'a=b' | 'c'", "'a=b'", 'a=b'],
+      ["'a=>b' | 'c'", "'a=>b'", 'a=>b'],
+      ['string', "'it\\'s = \"x\"'", 'it\'s = "x"'],
+      ['number', '0', 0],
+      ['Temporal.Instant', "Temporal.Instant.from('a=b')", 'a=b'],
+    ])('makes a %s param with default %s optional', (type, literal, value) => {
+      const param = pathParam(type, literal, value);
+
+      const v21 = generate(param, angular21);
+      expect(v21).toContain(`kind?: Signal<${type}>`);
+      expect(v21).toContain(`\`/items/\${kind?.() ?? ${literal}}\``);
+      expect(v21).not.toContain('kind() === undefined');
+
+      const v22 = generate(param, angular22);
+      expect(v22).toContain(`kind?: (ctx: ResourceParamsContext) => ${type}`);
+      expect(v22).toContain(`\`/items/\${kind?.(ctx) ?? ${literal}}\``);
+    });
+  });
+
   describe('mutator support', () => {
     it('passes request through mutator function', () => {
       const verbOption = createVerbOption({
@@ -3997,6 +4073,248 @@ describe('angular httpResource generator', () => {
       } as never);
 
       expect(header).not.toContain('parse:');
+    });
+
+    describe('several JSON media types', () => {
+      const renderJsonTypes = (
+        jsonTypes: Record<string, string>,
+        outputOverrides: Partial<NormalizedOutputOptions> = {
+          schemas: {
+            type: 'zod',
+            path: '/tmp/schemas',
+          } as NormalizedOutputOptions['schemas'],
+        },
+      ) => {
+        const verbOption = createVerbOption({
+          response: baseResponse({
+            imports: [{ name: 'Pet' }, { name: 'Owner' }, { name: 'Error' }],
+            definition: {
+              success: Object.values(jsonTypes).join(' | '),
+              errors: 'Error',
+            },
+            types: {
+              success: Object.entries(jsonTypes).map(([contentType, value]) =>
+                createSuccessType(value, contentType),
+              ),
+              errors: [],
+            },
+            contentTypes: Object.keys(jsonTypes),
+          }),
+        });
+        routeRegistry.set('getPetById', '/api/pets/${petId}');
+        return asHeaderString(
+          generateHttpResourceHeader(
+            createHeaderParams({
+              output: createOutput(outputOverrides),
+              verbOptions: { getPetById: verbOption },
+            }),
+          ),
+        );
+      };
+
+      it('validates each media type with its own schema (#4927)', () => {
+        const header = renderJsonTypes({
+          'application/json': 'Pet',
+          'application/vnd.api+json': 'Owner[]',
+        });
+
+        expect(header).toMatch(
+          /if \(accept === 'application\/json'\) \{\s*return httpResource<PetOutput>\(buildRequest, \{[^}]*parse: Pet\.parse\s*\}/,
+        );
+        expect(header).toMatch(
+          /if \(accept === 'application\/vnd\.api\+json'\) \{\s*return httpResource<OwnerOutput\[\]>\(buildRequest, \{[^}]*parse: zod\.array\(Owner\)\.parse\s*\}/,
+        );
+        expect(header).not.toContain("accept.includes('json')");
+      });
+
+      it('keeps one branch when the media types share a schema (#4927)', () => {
+        const header = renderJsonTypes({
+          'application/json': 'Pet',
+          'application/vnd.api+json': 'Pet',
+        });
+
+        expect(header).toContain(
+          "if (accept.includes('json') || accept.includes('+json')) {",
+        );
+        expect(header).not.toContain('accept ===');
+      });
+
+      it('types each media type without schemas (#4927)', () => {
+        const header = renderJsonTypes(
+          {
+            'application/json': 'string',
+            'application/vnd.api+json': 'Pet',
+          },
+          {},
+        );
+
+        expect(header).toMatch(
+          /accept === 'application\/json'\) \{\s*return httpResource<string>\(/,
+        );
+        expect(header).toMatch(
+          /accept === 'application\/vnd\.api\+json'\) \{\s*return httpResource<Pet>\(/,
+        );
+      });
+
+      it('compares each media type as declared (#4927)', () => {
+        const header = renderJsonTypes({
+          'application/JSON; profile=A': 'Pet',
+          'application/JSON; profile=a': 'Owner',
+        });
+
+        expect(header).toMatch(
+          /if \(accept === 'application\/JSON; profile=A'\) \{[^}]*parse: Pet\.parse/,
+        );
+        expect(header).toMatch(
+          /if \(accept === 'application\/JSON; profile=a'\) \{[^}]*parse: Owner\.parse/,
+        );
+      });
+
+      it('parses a schema named `Error` through its alias (#4927)', () => {
+        const header = renderJsonTypes({
+          'application/json': 'Error',
+          'application/vnd.api+json': 'Error[]',
+        });
+
+        expect(header).toContain('parse: ErrorSchema.parse');
+        expect(header).toContain('parse: zod.array(ErrorSchema).parse');
+        expect(header).not.toContain('parse: Error.parse');
+      });
+    });
+
+    it.each(['httpResource', 'both'] as const)(
+      'aliases `Error` past a schema named `ErrorSchema` in %s output (#4927)',
+      async (retrievalClient) => {
+        const output = createOutput({
+          target: '/tmp/pets.ts',
+          schemas: {
+            type: 'zod',
+            path: '/tmp/schemas',
+          } as NormalizedOutputOptions['schemas'],
+        });
+        const base = createContextSpec(output);
+        const context: ContextSpec = {
+          ...base,
+          spec: {
+            ...base.spec,
+            components: {
+              schemas: {
+                Error: { type: 'object' },
+                ErrorSchema: { type: 'object' },
+              },
+            },
+          },
+        };
+        const verbOption = createVerbOption({
+          response: baseResponse({
+            imports: [{ name: 'Error' }, { name: 'ErrorSchema' }],
+            definition: { success: 'Error | ErrorSchema', errors: 'unknown' },
+            types: {
+              success: [
+                createSuccessType('Error', 'application/json'),
+                createSuccessType('ErrorSchema', 'application/schema+json'),
+              ],
+              errors: [],
+            },
+          }),
+        });
+
+        let code: string;
+        if (retrievalClient === 'both') {
+          const [file] = await generateHttpResourceExtraFiles(
+            { getPetById: verbOption },
+            output,
+            context,
+          );
+          code = file.content;
+          expect(code).toMatch(
+            /import \{[^}]*Error as ErrorSchema2,\s*ErrorSchema\s*\} from/,
+          );
+        } else {
+          const { imports } = await generateHttpResourceClient(
+            verbOption,
+            createGeneratorOptions({ context }),
+            'angular',
+            output,
+          );
+          expect(imports).toContainEqual({
+            name: 'Error',
+            alias: 'ErrorSchema2',
+            values: true,
+          });
+          expect(imports).toContainEqual({ name: 'ErrorSchema', values: true });
+          code = asHeaderString(
+            generateHttpResourceHeader(
+              createHeaderParams({
+                output,
+                verbOptions: { getPetById: verbOption },
+              }),
+            ),
+          );
+        }
+
+        expect(code).toMatch(
+          /accept === 'application\/json'\) \{[^}]*parse: ErrorSchema2\.parse/,
+        );
+        expect(code).toMatch(
+          /accept === 'application\/schema\+json'\) \{[^}]*parse: ErrorSchema\.parse/,
+        );
+      },
+    );
+
+    describe('a parsed schema named `Error` (#4927)', () => {
+      const generateErrorImports = async (
+        success: ResReqTypesValue[],
+        definition: string,
+      ) => {
+        const output = createOutput({
+          schemas: {
+            type: 'zod',
+            path: '/tmp/schemas',
+          } as NormalizedOutputOptions['schemas'],
+        });
+        const { imports } = await generateHttpResourceClient(
+          createVerbOption({
+            response: baseResponse({
+              imports: [{ name: 'Error' }, { name: 'Pet' }],
+              definition: { success: definition, errors: 'unknown' },
+              types: { success, errors: [] },
+            }),
+          }),
+          createGeneratorOptions({ context: createContextSpec(output) }),
+          'angular',
+          output,
+        );
+        return imports;
+      };
+      const valueImport = {
+        name: 'Error',
+        alias: 'ErrorSchema',
+        values: true,
+      };
+
+      it('imports only the aliased value when nothing names the type', async () => {
+        const imports = await generateErrorImports(
+          [createSuccessType('Error', 'application/json')],
+          'Error',
+        );
+
+        expect(imports).toContainEqual(valueImport);
+        expect(imports).not.toContainEqual({ name: 'Error' });
+        expect(imports).not.toContainEqual({ name: 'Error', values: true });
+      });
+
+      it('keeps the type import when the value type names it', async () => {
+        const imports = await generateErrorImports(
+          [
+            createSuccessType('Error', 'application/json'),
+            { ...createSuccessType('Pet', 'application/json'), key: '201' },
+          ],
+          'Error | Pet',
+        );
+
+        expect(imports).toContainEqual({ name: 'Error' });
+      });
     });
 
     it('combines parse and configured httpResource options', () => {
@@ -6281,6 +6599,13 @@ describe('useDatesTransform', () => {
         adoptedOn: { type: 'string', format: 'date' },
       },
     },
+    Litter: {
+      type: 'object',
+      required: ['pets'],
+      properties: {
+        pets: { type: 'array', items: { $ref: '#/components/schemas/Pet' } },
+      },
+    },
     Tag: { type: 'object', properties: { name: { type: 'string' } } },
   } satisfies Record<string, OpenApiSchemaObject>;
 
@@ -6540,6 +6865,230 @@ describe('useDatesTransform', () => {
     expect(clients[0].imports).toContainEqual(
       expect.objectContaining({ name: 'HttpResponse', values: true }),
     );
+  });
+
+  describe('several response media types (#4940)', () => {
+    const successRef = (name: string, contentType: string) => ({
+      ...createSuccessType(name, contentType),
+      originalSchema: { $ref: `#/components/schemas/${name}` },
+      isRef: true,
+    });
+    const text = createSuccessType('string', 'text/plain');
+    const multiVerb = (
+      success: ResReqTypesValue[],
+      overrides: Partial<GeneratorVerbOptions> = {},
+      isBlob = false,
+    ) =>
+      datedVerb({
+        response: baseResponse({
+          imports: [{ name: 'Pet' }, { name: 'Litter' }, { name: 'Tag' }],
+          definition: {
+            success: [...new Set(success.map(({ value }) => value))].join(
+              ' | ',
+            ),
+            errors: 'Error',
+          },
+          types: { success, errors: [] },
+          contentTypes: success.map(({ contentType }) => contentType),
+          isBlob,
+        }),
+        ...overrides,
+      });
+    const countParses = (header: string) => header.split('parse:').length - 1;
+
+    it('converts only the JSON branch', async () => {
+      const { header, clientImplementation } = await generateFile([
+        multiVerb([successRef('Pet', 'application/json'), text]),
+      ]);
+
+      expect(clientImplementation).toContain(
+        'const deserializeGetPetByIdResponse = (data: Pet): Pet => {',
+      );
+      const parse =
+        'parse: (raw: unknown) => deserializeGetPetByIdResponse(raw as Pet)';
+      // The JSON branch and the fallback, which serves the default `accept`.
+      expect(header.split(parse)).toHaveLength(3);
+      expect(countParses(header)).toBe(2);
+    });
+
+    it('leaves a text type with json in a parameter to the text branch', async () => {
+      const { header, clientImplementation } = await generateFile(
+        [
+          multiVerb([
+            successRef('Pet', 'application/json'),
+            successRef('Litter', 'text/plain; profile=json'),
+          ]),
+        ],
+        zodOutput(),
+      );
+
+      expect(clientImplementation.match(/const deserialize/g)).toHaveLength(1);
+      expect(header).toContain("if (accept.split(';')[0].includes('json')) {");
+      expect(header).toMatch(
+        /startsWith\('text\/'\)[^{]*\{\s*return httpResource\.text<string>/,
+      );
+      expect(header).not.toContain('Litter.parse');
+    });
+
+    it('omits `parse` from the options of the JSON branch only', async () => {
+      const verb = multiVerb([successRef('Pet', 'application/json'), text]);
+
+      const { header } = await generateFile([verb]);
+      expect(header).toContain(
+        'options?: OrvalHttpResourceOptions<Pet, unknown, true>): ',
+      );
+      expect(header).toContain(
+        'options?: OrvalHttpResourceOptions<string, string>): ',
+      );
+
+      const { header: zodHeader } = await generateFile([verb], zodOutput());
+      expect(zodHeader).toContain(
+        'options?: OrvalHttpResourceOptions<PetOutput, unknown, true>): ',
+      );
+      expect(zodHeader).toContain(
+        'options?: OrvalHttpResourceOptions<string, string, false>): ',
+      );
+    });
+
+    it('converts JSON next to a binary media type', async () => {
+      const { header } = await generateFile([
+        multiVerb(
+          [
+            successRef('Pet', 'application/json'),
+            createSuccessType('Blob', 'application/pdf'),
+          ],
+          {},
+          true,
+        ),
+      ]);
+
+      expect(header).toContain('deserializeGetPetByIdResponse(raw as Pet)');
+    });
+
+    it('gives each JSON media type the deserializer of its own type', async () => {
+      const { header, clientImplementation } = await generateFile(
+        [
+          multiVerb([
+            successRef('Pet', 'application/json'),
+            successRef('Litter', 'application/vnd.api+json'),
+          ]),
+        ],
+        zodOutput(),
+      );
+
+      expect(clientImplementation).toContain(
+        'const deserializeGetPetByIdResponse2 = (data: Litter): Litter => {',
+      );
+      expect(header).toMatch(
+        /accept === 'application\/json'\) \{[^}]*parse: \(raw: unknown\) => Pet\.parse\(deserializeGetPetByIdResponse\(raw as Pet\)\)/,
+      );
+      expect(header).toMatch(
+        /accept === 'application\/vnd\.api\+json'\) \{[^}]*parse: \(raw: unknown\) => Litter\.parse\(deserializeGetPetByIdResponse2\(raw as Litter\)\)/,
+      );
+    });
+
+    it('shares the deserializer and the branch of one schema', async () => {
+      const { header, clientImplementation } = await generateFile([
+        multiVerb([
+          successRef('Pet', 'application/json'),
+          successRef('Pet', 'application/vnd.api+json'),
+        ]),
+      ]);
+
+      expect(clientImplementation.match(/const deserialize/g)).toHaveLength(1);
+      expect(header).toContain("accept.includes('json')");
+      expect(header).not.toContain('accept ===');
+    });
+
+    it('declares nothing for a JSON media type without dates', async () => {
+      const { header, clientImplementation } = await generateFile([
+        multiVerb([
+          successRef('Tag', 'application/json'),
+          successRef('Pet', 'application/vnd.api+json'),
+        ]),
+      ]);
+
+      expect(clientImplementation.match(/const deserialize/g)).toHaveLength(1);
+      expect(countParses(header)).toBe(1);
+      expect(header).toContain('deserializeGetPetByIdResponse2(raw as Pet)');
+    });
+
+    it('converts the types of every status that shares the media type', async () => {
+      const { header, clientImplementation } = await generateFile([
+        multiVerb([
+          successRef('Pet', 'application/json'),
+          { ...successRef('Litter', 'application/json'), key: '201' },
+          text,
+        ]),
+      ]);
+
+      expect(clientImplementation).toContain(
+        'const deserializeGetPetByIdResponse = (data: Pet | Litter): Pet | Litter => {',
+      );
+      expect(header).toContain('deserializeGetPetByIdResponse(raw as Pet)');
+    });
+
+    it('numbers a helper past the parameters and the mutator', async () => {
+      const verb = datedVerb();
+      const param = 'deserializeGetPetByIdResponse';
+      const { header, clientImplementation } = await generateFile([
+        multiVerb(
+          [
+            successRef('Pet', 'application/json'),
+            successRef('Litter', 'application/vnd.api+json'),
+          ],
+          {
+            params: [{ ...verb.params[0], name: param }],
+            props: [
+              {
+                ...verb.props[0],
+                name: param,
+                definition: `${param}: string`,
+                implementation: `${param}: string`,
+              },
+            ],
+            mutator: {
+              name: `${param}2`,
+              path: './mutator',
+              default: false,
+              hasErrorType: false,
+              errorTypeName: 'ErrorType',
+              hasSecondArg: false,
+              hasThirdArg: false,
+              isHook: false,
+            },
+          },
+        ),
+      ]);
+
+      expect(clientImplementation).toContain(`const ${param}3 = (data: Pet)`);
+      expect(clientImplementation).toContain(
+        `const ${param}4 = (data: Litter)`,
+      );
+      expect(header).toContain(`${param}3(raw as Pet)`);
+      expect(header).toContain(`${param}4(raw as Litter)`);
+    });
+
+    it('declares the helpers in a both-mode resource file', async () => {
+      const output = datesOutput(
+        { target: '/tmp/pets.ts' },
+        angularOverride('both'),
+      );
+      const [file] = await generateHttpResourceExtraFiles(
+        {
+          getPetById: multiVerb([successRef('Pet', 'application/json'), text]),
+        },
+        output,
+        datesContext(output),
+      );
+
+      expect(file.content).toContain(
+        'const deserializeGetPetByIdResponse = (data: Pet): Pet => {',
+      );
+      expect(file.content).toContain(
+        'deserializeGetPetByIdResponse(raw as Pet)',
+      );
+    });
   });
 
   it('declares the helpers of a both-mode resource file there', async () => {

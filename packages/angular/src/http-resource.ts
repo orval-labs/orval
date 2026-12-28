@@ -8,17 +8,20 @@ import {
   type ClientHeaderBuilder,
   type ContextSpec,
   dedupeSchemaImports,
+  dedupeUnionType,
   emitResponseValidation,
   composesArraySchema,
   encodeRouteParameters,
   getSchemaLibrary,
   getSchemaNamespaceImport,
+  getSchemaValueRef,
   resolveStandardSchema,
   getArrayResponseSchema,
   escapeRegExp,
   generateDependencyImports,
   generateFormDataAndUrlEncodedFunction,
   generateMutatorImports,
+  generateResponseDateDeserializer,
   type GeneratorDependency,
   type GeneratorImport,
   type GeneratorVerbOptions,
@@ -31,6 +34,7 @@ import {
   getFormatTypeFunctionImports,
   getImportExtension,
   getFullRoute,
+  getRefInfo,
   getOperationServers,
   GetterPropType,
   getOperationTagKey,
@@ -73,6 +77,7 @@ import {
 } from './constants';
 import {
   buildAcceptHelpers,
+  convertsDates,
   type DateHelperNames,
   DEFER_IMPORT,
   generateHttpClientImplementation,
@@ -81,6 +86,7 @@ import {
   getAngularHttpResponseImport,
   getRequestBodySchema,
   withValueBodyImport,
+  withValueImports,
   narrowsResponseEvents,
   getAcceptHelperName,
   getUniqueContentTypes,
@@ -206,6 +212,35 @@ const getHttpResourceOverride = (
 
 /** @internal Exported for testing only */
 export const routeRegistry = createRouteRegistry();
+
+/**
+ * The value alias of a parsed schema named `Error`, by operation name. Like
+ * `routeRegistry`, it carries what needs a `ContextSpec` to the header.
+ */
+const errorAliasRegistry = createRouteRegistry();
+
+const getErrorAlias = (operationName: string): string =>
+  errorAliasRegistry.get(operationName, getSchemaValueRef('Error'));
+
+/** Picks an alias that no component schema and no name of the operation has. */
+const registerErrorAlias = (
+  verbOption: GeneratorVerbOptions,
+  context: ContextSpec,
+  route: string,
+): void => {
+  const takenNames = getReservedNames(verbOption, route);
+  for (const key of Object.keys(context.spec.components?.schemas ?? {})) {
+    const pointer = key.replaceAll('~', '~0').replaceAll('/', '~1');
+    takenNames.add(
+      getRefInfo(`#/components/schemas/${encodeURIComponent(pointer)}`, context)
+        .name,
+    );
+  }
+  errorAliasRegistry.set(
+    verbOption.operationName,
+    getUniqueName(getSchemaValueRef('Error'), takenNames),
+  );
+};
 
 const getVerbOptionsRecord = (
   verbOptions: readonly GeneratorVerbOptions[],
@@ -451,18 +486,21 @@ const getHttpResourceRawType = (factory: HttpResourceFactoryName): string => {
   }
 };
 
-const getTypeWithoutDefault = (definition: string): string => {
-  const match = /^([^:]+):\s*(.+)$/.exec(definition);
-  if (!match) return definition;
-  return match[2].replace(/\s*=\s*.*$/, '').trim();
-};
+// A prop definition is `name: Type` or `name?: Type`. It carries no default.
+const getPropType = (definition: string): string =>
+  definition.replace(/^[^:]+:\s*/, '');
 
-const getDefaultValueFromImplementation = (
-  implementation: string,
-): string | undefined => {
-  const match = /=\s*(.+)$/.exec(implementation);
-  return match ? match[1].trim() : undefined;
-};
+// `getParams` in core writes `name?: Type` as the definition of a param with a
+// default, and `name: Type = value` as its implementation. The type and the
+// value can both contain `=`, so cut off the known `name: Type = ` prefix.
+const getRouteDefault = ({
+  definition,
+  implementation,
+  default: schemaDefault,
+}: GeneratorVerbOptions['params'][number]): string | undefined =>
+  schemaDefault === undefined
+    ? undefined
+    : implementation.slice(`${definition.replace('?:', ':')} = `.length);
 
 // Angular 22 passes a context with `chain` to the request function. Older
 // versions do not export its type, so an unknown version counts as unsupported.
@@ -520,6 +558,105 @@ const getReservedNames = (
 const hasSeveralContentTypes = ({ response }: GeneratorVerbOptions): boolean =>
   getUniqueContentTypes(response.types.success).length > 1;
 
+/** The `useDatesTransform` helpers a resource helper calls, by name. */
+interface ResourceDateHelperNames extends DateHelperNames {
+  /**
+   * The deserializer of each JSON media type of an operation with several
+   * media types.
+   */
+  jsonDeserializers?: ReadonlyMap<string, { readonly name: string }>;
+}
+
+/**
+ * The JSON success types of an operation with several media types, grouped by
+ * the deserializer that converts them. Media types with the same schema share
+ * one. The names depend on the operation alone, because the header looks up
+ * the helpers that `generateHttpResourceClient` declared.
+ */
+const getJsonDeserializerGroups = (
+  verbOption: GeneratorVerbOptions,
+  route: string,
+) => {
+  if (!hasSeveralContentTypes(verbOption)) return [];
+
+  const { success } = verbOption.response.types;
+  const { deserializer } = getDateHelperNames(verbOption.operationName);
+  const takenNames = getReservedNames(verbOption, route);
+  const groups = new Map<
+    string,
+    { name: string; contentTypes: string[]; successTypes: ResReqTypesValue[] }
+  >();
+  for (const contentType of getUniqueContentTypes(success)) {
+    if (!isJsonContentType(contentType)) continue;
+
+    const successTypes = success.filter(
+      (type) => type.contentType === contentType,
+    );
+    const key = JSON.stringify(
+      successTypes.map(({ value, originalSchema }) => [value, originalSchema]),
+    );
+    const group = groups.get(key);
+    if (group) {
+      group.contentTypes.push(contentType);
+      continue;
+    }
+
+    const name = getUniqueName(deserializer, takenNames);
+    takenNames.add(name);
+    groups.set(key, { name, contentTypes: [contentType], successTypes });
+  }
+  return [...groups.values()];
+};
+
+/**
+ * `getDateHelpers` for an operation rendered as `httpResource`. Each JSON
+ * branch of a helper with several media types parses its own response type, so
+ * it gets a deserializer for that type.
+ */
+const getResourceDateHelpers = (
+  verbOption: GeneratorVerbOptions,
+  context: ContextSpec,
+  route: string,
+): ResourceDateHelperNames & { implementation: string } => {
+  const dateHelpers = getDateHelpers(verbOption, context, {
+    parsesBody: false,
+  });
+  if (!convertsDates(verbOption, context.output)) return dateHelpers;
+
+  const { operationName, response } = verbOption;
+  const jsonDeserializers = new Map<string, { name: string }>();
+  let { implementation } = dateHelpers;
+  for (const { name, contentTypes, successTypes } of getJsonDeserializerGroups(
+    verbOption,
+    route,
+  )) {
+    const deserializer = generateResponseDateDeserializer({
+      operationName,
+      name,
+      context,
+      response: {
+        ...response,
+        definition: {
+          ...response.definition,
+          success: dedupeUnionType(
+            successTypes.map(({ value }) => value).join(' | '),
+          ),
+        },
+        types: { ...response.types, success: successTypes },
+        // Set when any media type is binary, which these are not.
+        isBlob: false,
+      },
+    });
+    if (!deserializer) continue;
+
+    implementation += `\n${deserializer.implementation}`;
+    for (const contentType of contentTypes) {
+      jsonDeserializers.set(contentType, { name });
+    }
+  }
+  return { ...dateHelpers, jsonDeserializers, implementation };
+};
+
 // One helper serves the whole file, so its name must be free in every operation.
 const getAcceptHeaderHelperName = (
   verbOptions: readonly GeneratorVerbOptions[],
@@ -556,7 +693,7 @@ const withSignal = (
     readonly receivesContext: boolean;
   },
 ): SignalProp => {
-  const type = getTypeWithoutDefault(prop.definition);
+  const type = getPropType(prop.definition);
   const nameMatch = /^([^:]+):/.exec(prop.definition);
   const namePart = nameMatch ? nameMatch[1] : prop.name;
   const hasOptionalMark = namePart.includes('?');
@@ -579,11 +716,6 @@ const isDirectRequestBody = ({
   return !!body.definition && !hasFormData && !hasFormUrlEncoded;
 };
 
-// The parameter getter writes a schema default into the implementation, so this
-// is the default the route and the generated signal both go by.
-const hasRouteDefault = (param: GeneratorVerbOptions['params'][number]) =>
-  getDefaultValueFromImplementation(param.implementation) !== undefined;
-
 interface IdleInput {
   readonly name: string;
   readonly optional: boolean;
@@ -599,7 +731,9 @@ const getIdleInputs = (
   { idleWithoutBody }: { readonly idleWithoutBody: boolean },
 ): IdleInput[] => {
   const routeDefaults = new Set(
-    verbOption.params.filter(hasRouteDefault).map((param) => param.name),
+    verbOption.params
+      .filter((param) => param.default !== undefined)
+      .map((param) => param.name),
   );
   return verbOption.props.flatMap((prop): IdleInput[] => {
     switch (prop.type) {
@@ -659,7 +793,7 @@ const buildSignalProps = (
   receivesContext: (prop: GeneratorVerbOptions['props'][number]) => boolean,
 ): GeneratorVerbOptions['props'] => {
   const paramDefaults = new Map(
-    params.map((param) => [param.name, hasRouteDefault(param)]),
+    params.map((param) => [param.name, param.default !== undefined]),
   );
   const acceptsUndefined = new Set(idleInputs.map((input) => input.name));
 
@@ -717,9 +851,7 @@ const applySignalRoute = (
     const param = paramsByName.get(expression);
     if (!param) return expression;
 
-    const defaultValue = getDefaultValueFromImplementation(
-      param.implementation,
-    );
+    const defaultValue = getRouteDefault(param);
     // The idle guard has ruled out `undefined`, but TypeScript does not carry
     // that over to a second call. `String` takes any value.
     const { formatTypeEncoding } = param;
@@ -918,6 +1050,7 @@ const resolveParseSchema = (
   factory: HttpResourceFactoryName,
   output: NormalizedOutputOptions,
   responseTypeOverride?: string,
+  errorAlias = getSchemaValueRef('Error'),
 ): ResolvedParseSchema | undefined => {
   if (factory !== 'httpResource') return undefined;
 
@@ -935,14 +1068,18 @@ const resolveParseSchema = (
   const hasMatchingImport = response.imports.some(
     (imp) => imp.name === responseType,
   );
+  const toValueRef = (name: string) => (name === 'Error' ? errorAlias : name);
   if (hasMatchingImport) {
-    return { importNames: [responseType], schemaRef: responseType };
+    return {
+      importNames: [responseType],
+      schemaRef: toValueRef(responseType),
+    };
   }
 
   const arraySchema = getArrayResponseSchema(
     response.imports,
     responseType,
-    undefined,
+    toValueRef,
     output,
   );
   return arraySchema
@@ -951,6 +1088,52 @@ const resolveParseSchema = (
         schemaRef: arraySchema.schemaRef,
       }
     : undefined;
+};
+
+/**
+ * The value types of a resource helper: `parsed` for the response definition,
+ * and `overall` for the union over its media types.
+ */
+const getResourceValueTypes = (
+  response: GeneratorVerbOptions['response'],
+  output: NormalizedOutputOptions,
+): { parsed: string; overall: string } => {
+  const dataType = response.definition.success || 'unknown';
+  const responseSchemaImports = getHttpResourceResponseImports(response);
+  const hasResponseSchemaImport = responseSchemaImports.some(
+    (imp) => imp.name === dataType,
+  );
+  // An inline array response declares its element's output type (`ItemOutput[]`),
+  // mirroring how a named array component resolves to `ItemsOutput` (#3718).
+  const dataArraySchema = getArrayResponseSchema(
+    responseSchemaImports,
+    dataType,
+  );
+  const parsed =
+    isZodSchemaOutput(output) &&
+    output.override.angular.runtimeValidation.enabled &&
+    !isPrimitiveType(dataType) &&
+    (hasResponseSchemaImport || !!dataArraySchema)
+      ? (dataArraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(dataType))
+      : dataType;
+  const successTypes = response.types.success;
+  if (getUniqueContentTypes(successTypes).length <= 1) {
+    return { parsed, overall: parsed };
+  }
+
+  const overall = [
+    ...new Set(
+      successTypes.map((type) =>
+        getHttpResourceGeneratedResponseType(
+          type.value,
+          type.contentType,
+          responseSchemaImports,
+          output,
+        ),
+      ),
+    ),
+  ].join(' | ');
+  return { parsed, overall: overall || parsed };
 };
 
 /** The import names to promote to value imports for a validated response. */
@@ -1011,6 +1194,7 @@ const needsZodNamespaceImport = (
 const getHttpResourceVerbImports = (
   verbOptions: GeneratorVerbOptions,
   output: NormalizedOutputOptions,
+  dateHelpers: string,
 ): GeneratorImport[] => {
   const { response, body, queryParams, props, headers, params } = verbOptions;
   const responseImports = getHttpResourceResponseImports(response);
@@ -1021,13 +1205,29 @@ const getHttpResourceVerbImports = (
   const parsedZodImports = responseImports.filter((imp) =>
     parsedZodImportNames.has(imp.name),
   );
+  // The writer cannot drop an unused `Error` type, because a comment in the
+  // file names it. A resource helper names a response type only in its value
+  // type and its date helpers.
+  const isRetrieval = isRetrievalVerb(
+    verbOptions.verb,
+    verbOptions.operationName,
+    getClientOverride(verbOptions),
+  );
+  const usedTypeNames = getReferencedIdentifiers(
+    `${getResourceValueTypes(response, output).overall}\n${dateHelpers}`,
+  );
 
   return [
     ...(isZodOutput && needsZodNamespaceImport(response, output)
       ? [getSchemaNamespaceImport(output)]
       : []),
-    ...responseImports.map((imp) =>
-      parsedZodImportNames.has(imp.name) ? { ...imp, values: true } : imp,
+    ...withValueImports(
+      responseImports,
+      (name) => parsedZodImportNames.has(name),
+      // A mutation is an `HttpClient` method, which uses the default alias.
+      isRetrieval ? getErrorAlias(verbOptions.operationName) : undefined,
+    ).filter(
+      (imp) => imp.values || !isRetrieval || usedTypeNames.has(imp.name),
     ),
     ...parsedZodImports
       .filter((imp) => !isPrimitiveType(imp.name))
@@ -1064,6 +1264,7 @@ const getParseExpression = (
     factory,
     output,
     responseTypeOverride,
+    getErrorAlias(operationName),
   );
   const validate = (
     schemaRef: string,
@@ -1085,7 +1286,7 @@ const getParseExpression = (
   // Dates are converted before the schema validates, since `zod.date()`
   // rejects the wire string.
   if (deserializer) {
-    const decoded = `${deserializer.name}(raw as ${response.definition.success})`;
+    const decoded = `${deserializer.name}(raw as ${responseTypeOverride ?? response.definition.success})`;
     return `(raw: unknown) => ${resolved ? validate(resolved.schemaRef, 'clone-expression', decoded) : decoded}`;
   }
 
@@ -1257,7 +1458,7 @@ const buildHttpResourceFunction = (
   route: string,
   output: NormalizedOutputOptions,
   acceptHeaderHelperName: string,
-  dateHelpers: DateHelperNames = {},
+  dateHelpers: ResourceDateHelperNames = {},
 ): { implementation: string; resourceAlias: string } => {
   const { typeName, response, props, params, mutator } = verbOption;
 
@@ -1297,42 +1498,13 @@ const buildHttpResourceFunction = (
   // type leaves it out, as it does for schema output.
   const omitParse = isZodOutput || !!dateHelpers.deserializer;
   const responseSchemaImports = getHttpResourceResponseImports(response);
-  const hasResponseSchemaImport = responseSchemaImports.some(
-    (imp) => imp.name === dataType,
-  );
-  // An inline array response declares its element's output type (`ItemOutput[]`),
-  // mirroring how a named array component resolves to `ItemsOutput` (#3718).
-  const dataArraySchema = getArrayResponseSchema(
-    responseSchemaImports,
-    dataType,
-  );
   // A module-level export, so it takes the globally unique `typeName` (like its
   // `ResourceResult` alias) rather than the class-local method name (#4424).
   const resourceName = `${typeName}Resource`;
-  const parsedDataType =
-    isZodOutput &&
-    output.override.angular.runtimeValidation.enabled &&
-    !isPrimitiveType(dataType) &&
-    (hasResponseSchemaImport || !!dataArraySchema)
-      ? (dataArraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(dataType))
-      : dataType;
+  const { parsed: parsedDataType, overall: overallReturnType } =
+    getResourceValueTypes(response, output);
   const successTypes = response.types.success;
   const uniqueContentTypes = getUniqueContentTypes(successTypes);
-  const overallReturnType =
-    uniqueContentTypes.length <= 1
-      ? parsedDataType
-      : [
-          ...new Set(
-            successTypes.map((type) =>
-              getHttpResourceGeneratedResponseType(
-                type.value,
-                type.contentType,
-                responseSchemaImports,
-                output,
-              ),
-            ),
-          ),
-        ].join(' | ') || parsedDataType;
   const resourceAlias = `export type ${pascal(
     typeName,
   )}ResourceResult = NonNullable<${overallReturnType}>`;
@@ -1456,8 +1628,22 @@ const buildHttpResourceFunction = (
           .map((type) => getBranchReturnType(type)),
       ),
     ].join(' | ');
-    const getBranchRawType = (type: ResReqTypesValue): string =>
-      getHttpResourceRawType(getSuccessTypeFactory(response, type));
+    const getBranchDeserializer = (type: ResReqTypesValue) =>
+      getSuccessTypeFactory(response, type) === 'httpResource'
+        ? dateHelpers.jsonDeserializers?.get(type.contentType)
+        : undefined;
+    // Only a JSON branch can have a generated `parse`, so the caller may pass
+    // one to the other branches.
+    const getBranchOptionsType = (type: ResReqTypesValue): string => {
+      const factory = getSuccessTypeFactory(response, type);
+      return buildBranchOptionsType(
+        getBranchReturnType(type),
+        getHttpResourceRawType(factory),
+        factory === 'httpResource' &&
+          (isZodOutput || !!getBranchDeserializer(type)),
+        isZodOutput,
+      );
+    };
     // Per-branch options types (one per distinct content-type branch).
     // Deduped so text-like content types (text/plain, application/xml) that
     // share the same factory don't produce duplicate union members.
@@ -1465,13 +1651,7 @@ const buildHttpResourceFunction = (
       ...new Set(
         successTypes
           .filter((type) => type.contentType)
-          .map((type) =>
-            buildBranchOptionsType(
-              getBranchReturnType(type),
-              getBranchRawType(type),
-              omitParse,
-            ),
-          ),
+          .map((type) => getBranchOptionsType(type)),
       ),
     ];
     // The implementation signature accepts the union of branch option types.
@@ -1492,7 +1672,7 @@ const buildHttpResourceFunction = (
           // oxlint-disable-next-line typescript/no-unnecessary-condition
           `accept: '${jsStringLiteralEscape(type.contentType ?? '')}'`,
           optionalPart,
-          `options?: ${buildBranchOptionsType(returnType, getBranchRawType(type), omitParse)}`,
+          `options?: ${getBranchOptionsType(type)}`,
         ]
           .filter(Boolean)
           .join(',\n    ');
@@ -1516,27 +1696,24 @@ const buildHttpResourceFunction = (
         const optionsType = buildBranchOptionsType(
           unionReturnType,
           'unknown',
-          omitParse,
+          isZodOutput,
+          isZodOutput,
         );
         return `${buildOptionsExpression()} as unknown as ${optionsType}`;
       }
 
-      const factory = getSuccessTypeFactory(response, type);
       const branchOptions = buildHttpResourceOptionsLiteral(
         verbOption,
-        factory,
+        getSuccessTypeFactory(response, type),
         output,
         type.value,
+        getBranchDeserializer(type),
       );
       const branchOptionsExpression = buildOptionsExpression(
         branchOptions.entries,
       );
 
-      return `${branchOptionsExpression} as unknown as ${buildBranchOptionsType(
-        getBranchReturnType(type),
-        getHttpResourceRawType(factory),
-        omitParse,
-      )}`;
+      return `${branchOptionsExpression} as unknown as ${getBranchOptionsType(type)}`;
     };
 
     const findBranchType = (factory: HttpResourceFactoryName) =>
@@ -1567,7 +1744,7 @@ const buildHttpResourceFunction = (
     const buildRequestName = getUniqueName('buildRequest', reservedNames);
     const requestName = getUniqueName('request', reservedNames);
 
-    const buildFallbackReturn = (type: ResReqTypesValue): string => {
+    const buildBranchReturn = (type: ResReqTypesValue): string => {
       const factory = getSuccessTypeFactory(response, type);
       const returnType =
         factory === 'httpResource'
@@ -1577,13 +1754,41 @@ const buildHttpResourceFunction = (
     };
 
     const fallbackReturn = fallbackType
-      ? buildFallbackReturn(fallbackType)
+      ? buildBranchReturn(fallbackType)
       : `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`;
 
     const baseRequest = isResourceCompatibleMutator
       ? `${mutator.name}(${requestName})`
       : requestName;
     const acceptExpression = getAcceptExpression(uniqueContentTypes);
+
+    // JSON media types that differ in type or `parse` each get a branch of
+    // their own. It compares `accept` as declared, because a parameter value can
+    // be case-sensitive. The first type wins when statuses share a media type.
+    const jsonReturns = uniqueContentTypes.flatMap((contentType) => {
+      const type = successTypes.find(
+        (successType) => successType.contentType === contentType,
+      );
+      return type && isJsonContentType(contentType)
+        ? [{ contentType, branchReturn: buildBranchReturn(type) }]
+        : [];
+    });
+    const sharesJsonBranch =
+      new Set(jsonReturns.map(({ branchReturn }) => branchReturn)).size <= 1;
+    const jsonBranches = sharesJsonBranch
+      ? `if (${buildAcceptJsonCondition(uniqueContentTypes)}) {
+    ${jsonReturns.at(0)?.branchReturn ?? `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`}
+  }`
+      : jsonReturns
+          .map(
+            ({
+              contentType,
+              branchReturn,
+            }) => `if (accept === '${jsStringLiteralEscape(contentType)}') {
+    ${branchReturn}
+  }`,
+          )
+          .join('\n\n  ');
 
     return {
       implementation: `${branchOverloads}
@@ -1596,9 +1801,7 @@ export function ${resourceName}(
     return ${acceptHeaderHelperName}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), accept);
   };
 
-  if (${buildAcceptJsonCondition(uniqueContentTypes)}) {
-    return httpResource<${jsonType ? getBranchReturnType(jsonType) : parsedDataType}>(${buildRequestName}, ${getBranchOptions(jsonType)});
-  }
+  ${jsonBranches}
 
   ${
     textType
@@ -1877,8 +2080,9 @@ const buildBranchOptionsType = (
   valueType: string,
   rawType: string,
   omitParse: boolean,
+  omitsParseByDefault: boolean,
 ) =>
-  `${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<${valueType}, ${rawType}${omitParse ? ', true' : ''}>`;
+  `${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<${valueType}, ${rawType}${omitParse ? ', true' : omitsParseByDefault ? ', false' : ''}>`;
 
 const buildResourceStateUtilities = (): string => `
 /**
@@ -1923,15 +2127,29 @@ export function ${TO_RESOURCE_STATE_FUNCTION_NAME}<T>(ref: HttpResourceRef<T>): 
  * `generateHttpResourceClient` returns them as the operation's code.
  */
 const getDeclaredDateHelpers = (
-  { operationName, props }: GeneratorVerbOptions,
+  verbOption: GeneratorVerbOptions,
   clientImplementation: string,
-): DateHelperNames => {
-  const { deserializer, serializer } = getDateHelperNames(operationName, props);
+  route: string,
+): ResourceDateHelperNames => {
+  const { deserializer, serializer } = getDateHelperNames(
+    verbOption.operationName,
+    verbOption.props,
+  );
   const declared = (name: string) =>
     clientImplementation.includes(`const ${name} = `) ? { name } : undefined;
   return {
     deserializer: declared(deserializer),
     serializer: declared(serializer),
+    jsonDeserializers: new Map(
+      getJsonDeserializerGroups(verbOption, route).flatMap(
+        ({ name, contentTypes }) => {
+          const helper = declared(name);
+          return helper
+            ? contentTypes.map((contentType) => [contentType, helper] as const)
+            : [];
+        },
+      ),
+    ),
   };
 };
 
@@ -1988,7 +2206,11 @@ export const generateHttpResourceHeader = ({
       getRoute(verbOption),
       output,
       acceptHeaderHelperName,
-      getDeclaredDateHelpers(verbOption, clientImplementation),
+      getDeclaredDateHelpers(
+        verbOption,
+        clientImplementation,
+        getRoute(verbOption),
+      ),
     ),
   );
   const resources = builtResources.map((r) => r.implementation).join('\n');
@@ -2030,7 +2252,11 @@ export const generateHttpResourceHeader = ({
       const generatorOptions: HttpClientGeneratorContext = {
         route: fullRoute,
         context: { output },
-        dateHelpers: getDeclaredDateHelpers(verbOption, clientImplementation),
+        dateHelpers: getDeclaredDateHelpers(
+          verbOption,
+          clientImplementation,
+          fullRoute,
+        ),
       };
 
       return generateHttpClientImplementation(verbOption, generatorOptions);
@@ -2109,6 +2335,7 @@ export const generateHttpResourceClient: ClientBuilder = (
   options,
 ) => {
   routeRegistry.set(verbOptions.operationName, options.route);
+  registerErrorAlias(verbOptions, options.context, options.route);
   const baseUrlOption = options.context.output.override.angular.baseUrl;
   // Mutation verbs render through the HttpClient generator (see
   // `generateHttpResourceHeader`), so they need its `HttpResponse` import;
@@ -2130,9 +2357,11 @@ export const generateHttpResourceClient: ClientBuilder = (
   const validatedBody = isMutation
     ? getRequestBodySchema(verbOptions, options.context.output)
     : undefined;
-  const dateHelpers = getDateHelpers(verbOptions, options.context, {
-    parsesBody: !!validatedBody,
-  });
+  const dateHelpers = isMutation
+    ? getDateHelpers(verbOptions, options.context, {
+        parsesBody: !!validatedBody,
+      })
+    : getResourceDateHelpers(verbOptions, options.context, options.route);
   const mutationImports = isMutation
     ? [
         getAngularHttpResponseImport(
@@ -2161,6 +2390,7 @@ export const generateHttpResourceClient: ClientBuilder = (
         ? withValueBodyImport(verbOptions, validatedBody.importNames)
         : verbOptions,
       options.context.output,
+      dateHelpers.implementation,
     ),
     ...bodyValidationImports,
     ...mutationImports,
@@ -2192,7 +2422,7 @@ const buildHttpResourceFile = (
   verbOptions: Record<string, GeneratorVerbOptions>,
   output: NormalizedOutputOptions,
   context: ContextSpec,
-) => {
+): { implementation: string; dateHelpers: string } => {
   const retrievals = Object.values(verbOptions).filter((verbOption) =>
     isRetrievalVerb(
       verbOption.verb,
@@ -2223,13 +2453,13 @@ const buildHttpResourceFile = (
     getRoute,
   );
   const builtResources = retrievals.map((verbOption) => {
-    const dateHelpers = getDateHelpers(verbOption, context, {
-      parsesBody: false,
-    });
+    const route = getRoute(verbOption);
+    registerErrorAlias(verbOption, context, route);
+    const dateHelpers = getResourceDateHelpers(verbOption, context, route);
     return {
       ...buildHttpResourceFunction(
         verbOption,
-        getRoute(verbOption),
+        route,
         output,
         acceptHeaderHelperName,
         dateHelpers,
@@ -2238,16 +2468,17 @@ const buildHttpResourceFile = (
     };
   });
   const resources = builtResources.map((r) => r.implementation).join('\n');
-  const dateHelperImplementations = builtResources
-    .map((r) => r.dateHelpers)
-    .join('');
+  const dateHelpers = builtResources.map((r) => r.dateHelpers).join('');
   const resourceTypes = builtResources.map((r) => r.resourceAlias).join('\n');
   const utilities = buildResourceStateUtilities();
 
   // The `Accept` helpers are not declared here: the service sibling already
   // exports them, and the resource file imports them (see
   // `buildAcceptHelperImports`).
-  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, acceptHeaderHelperName)}${filterParamsHelper}${resources}${dateHelperImplementations}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`;
+  return {
+    implementation: `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, acceptHeaderHelperName)}${filterParamsHelper}${resources}${dateHelpers}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`,
+    dateHelpers,
+  };
 };
 
 /**
@@ -2421,7 +2652,11 @@ const buildHttpResourceExtraFile = (
   schemaTagMap?: Map<string, string>,
   schemaOutputPlan?: SchemaOutputPlan,
 ) => {
-  const implementation = buildHttpResourceFile(verbOptions, output, context);
+  const { implementation, dateHelpers } = buildHttpResourceFile(
+    verbOptions,
+    output,
+    context,
+  );
   const retrievals = Object.values(verbOptions).filter((verbOption) =>
     isRetrievalVerb(
       verbOption.verb,
@@ -2431,7 +2666,7 @@ const buildHttpResourceExtraFile = (
   );
   const verbImports = [
     ...retrievals.flatMap((verbOption) =>
-      getHttpResourceVerbImports(verbOption, output),
+      getHttpResourceVerbImports(verbOption, output, dateHelpers),
     ),
     // `useDatesTransform` calls these.
     ...getFormatTypeFunctionImports(implementation, output.override),

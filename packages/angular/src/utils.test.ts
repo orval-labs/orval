@@ -525,12 +525,14 @@ describe('isJsonContentType', () => {
     expect(isJsonContentType(contentType)).toBe(true);
   });
 
-  it.each(['text/plain', 'application/xml', 'application/octet-stream'])(
-    'does not treat "%s" as JSON',
-    (contentType) => {
-      expect(isJsonContentType(contentType)).toBe(false);
-    },
-  );
+  it.each([
+    'text/plain',
+    'application/xml',
+    'application/octet-stream',
+    'text/plain; profile=json',
+  ])('does not treat "%s" as JSON', (contentType) => {
+    expect(isJsonContentType(contentType)).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -538,6 +540,21 @@ describe('isJsonContentType', () => {
 // ---------------------------------------------------------------------------
 
 describe('buildAcceptJsonCondition', () => {
+  it('leaves out the parameters when a declared type has json in one', () => {
+    expect(
+      buildAcceptJsonCondition([
+        'application/json',
+        'text/plain; profile=json',
+      ]),
+    ).toBe("accept.split(';')[0].includes('json')");
+    expect(
+      buildAcceptJsonCondition([
+        'application/JSON',
+        'text/plain; profile=json',
+      ]),
+    ).toBe("accept.toLowerCase().split(';')[0].includes('json')");
+  });
+
   // Specs with lowercase media types must keep byte-identical output (#4365).
   // An uppercase parameter value such as `charset=UTF-8` is common in
   // generated specs and must not switch them to the lowercasing check.
