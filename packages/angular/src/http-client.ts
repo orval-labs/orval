@@ -897,10 +897,10 @@ export const generateHttpClientImplementation = (
           ct.toLowerCase().includes('json'),
       );
       const acceptJsonCondition = hasParamJson
-        ? `accept.split(';')[0].trim().toLowerCase().includes('json')`
-        : buildAcceptJsonCondition(successContentTypes);
+        ? `${acceptName}.split(';')[0].trim().toLowerCase().includes('json')`
+        : buildAcceptJsonCondition(successContentTypes, acceptName);
       if (hasMutatorTextSuccess && hasMutatorBlobSuccess) {
-        mutatorResponseType = `${acceptJsonCondition} ? 'json' : ${buildAcceptTextCondition(successContentTypes)} ? 'text' : 'blob'`;
+        mutatorResponseType = `${acceptJsonCondition} ? 'json' : ${buildAcceptTextCondition(successContentTypes, acceptName)} ? 'text' : 'blob'`;
       } else if (hasMutatorTextSuccess) {
         mutatorResponseType = `${acceptJsonCondition} ? 'json' : 'text'`;
       } else if (hasMutatorBlobSuccess) {
