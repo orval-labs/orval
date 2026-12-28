@@ -169,6 +169,34 @@ describe('generateQuery — streamed queries', () => {
     expect(implementation).toContain(')($queryContext)) ?? []');
   });
 
+  it.each(['append', 'reset', 'replace'] as const)(
+    'passes refetchMode %s to the streamed query',
+    async (refetchMode) => {
+      const { implementation } = await generateQuery(
+        makeVerbOptions('text/event-stream', {
+          query: { streamedQuery: { refetchMode } },
+        }),
+        makeOptions('5.86.0'),
+        'react-query',
+      );
+
+      expect(implementation).toContain(
+        `, refetchMode: '${refetchMode}' })($context)) ?? []`,
+      );
+    },
+  );
+
+  it('leaves refetchMode to TanStack Query by default', async () => {
+    const { implementation } = await generateQuery(
+      makeVerbOptions('text/event-stream'),
+      makeOptions('5.86.0'),
+      'react-query',
+    );
+
+    expect(implementation).toContain('experimental_streamedQuery(');
+    expect(implementation).not.toContain('refetchMode');
+  });
+
   it('collects the chunks of an ndjson GET sent with ky', async () => {
     const { implementation } = await generateQuery(
       makeVerbOptions('application/x-ndjson', {

@@ -300,6 +300,12 @@ export default defineConfig({
       schemas: '../generated/solid-query/streamed-query/model',
       client: 'solid-query',
       httpClient: 'fetch',
+      override: {
+        query: { streamedQuery: { refetchMode: 'append' } },
+        operations: {
+          listLogs: { query: { streamedQuery: { refetchMode: 'replace' } } },
+        },
+      },
       clean: true,
       formatter: 'prettier',
     },

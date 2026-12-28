@@ -2229,6 +2229,15 @@ describe('generateAngularHttpRequestFunction with text and blob responses (#4921
 
   it('types a blob response as Blob', () => {
     const implementation = generate(
+      [{ key: '200', contentType: 'application/octet-stream', value: 'Blob' }],
+      { isBlob: true },
+    );
+
+    expect(implementation).toContain('): Promise<Blob> =>');
+  });
+
+  it('types a blob or text response as what HttpClient returns for each', () => {
+    const implementation = generate(
       [
         { key: '200', contentType: 'application/octet-stream', value: 'Blob' },
         { key: '201', contentType: 'text/plain', value: 'Receipt' },
@@ -2236,7 +2245,7 @@ describe('generateAngularHttpRequestFunction with text and blob responses (#4921
       { isBlob: true },
     );
 
-    expect(implementation).toContain('): Promise<Blob> =>');
+    expect(implementation).toContain('): Promise<Blob | string> =>');
     expect(implementation).not.toContain('Receipt');
   });
 

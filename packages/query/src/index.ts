@@ -189,7 +189,10 @@ export const generateQuery: ClientBuilder = async (
     adapter.isAngularHttp &&
     !!verbOptions.override.query.runtimeValidation?.enabled &&
     !verbOptions.mutator &&
-    !getRawResponseType(verbOptions.response);
+    !getRawResponseType(
+      verbOptions.response,
+      adapter.getResponseAccept?.(verbOptions, options.context),
+    );
   const shouldUseRuntimeValidation =
     validatesAngularResponse &&
     isZodOutput &&

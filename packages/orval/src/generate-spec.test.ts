@@ -21,6 +21,7 @@ import {
   OutputMockType,
   type OutputMode,
   type OutputOptions,
+  type OverrideOutput,
   setLogLevel,
   setProjectName,
   withGeneratedFileCheck,
@@ -7956,6 +7957,114 @@ describe('generateSpec - colliding operation names (#2685)', () => {
     expect(new Set(declarations).size).toBe(declarations.length);
     expect(declarations).toContain('updateWithJson');
     expect(declarations).toContain('updateWithJson2');
+  });
+});
+
+describe('generateSpec - content-type overrides on operations and tags (#4988)', () => {
+  const uploadOperation = (tag: string) => ({
+    tags: [tag],
+    requestBody: {
+      content: {
+        'application/json': {
+          schema: {
+            type: 'object' as const,
+            properties: { name: { type: 'string' as const } },
+          },
+        },
+        'multipart/form-data': {
+          schema: {
+            type: 'object' as const,
+            properties: {
+              file: { type: 'string' as const, format: 'binary' },
+            },
+          },
+        },
+      },
+    },
+    responses: { '204': { description: 'ok' } },
+  });
+
+  const generateEndpoints = async (override: OverrideOutput) => {
+    const workspace = await createTempWorkspace();
+
+    try {
+      const spec: OpenApiDocument = {
+        openapi: '3.1.0',
+        info: { title: 'Uploads', version: '1.0.0' },
+        paths: {
+          '/pets': {
+            post: { operationId: 'createPet', ...uploadOperation('pets') },
+          },
+          '/photos': {
+            post: { operationId: 'uploadPhoto', ...uploadOperation('photos') },
+          },
+        },
+      };
+      const options = await normalizeOptions(
+        {
+          input: { target: spec },
+          output: {
+            target: './endpoints.ts',
+            schemas: './model',
+            client: 'fetch',
+            override,
+          },
+        },
+        workspace,
+      );
+
+      await generateSpec(workspace, options);
+
+      return await fs.promises.readFile(
+        path.join(workspace, 'endpoints.ts'),
+        'utf-8',
+      );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  };
+
+  it('accepts both options on operation and tag overrides', async () => {
+    const content = await generateEndpoints({
+      operations: {
+        uploadPhoto: {
+          splitByContentType: true,
+          contentType: {
+            include: ['application/json', 'multipart/form-data'],
+          },
+        },
+      },
+      tags: {
+        pets: {
+          contentType: { include: ['application/json'] },
+          splitByContentType: false,
+        },
+      },
+    });
+
+    const declarations = [
+      ...content.matchAll(
+        /^export const (createPet\w*|uploadPhoto\w*) = async/gm,
+      ),
+    ].map(([, name]) => name);
+
+    expect(declarations).toEqual([
+      'createPet',
+      'uploadPhotoWithJson',
+      'uploadPhotoWithFormData',
+    ]);
+
+    const createPetStart = content.indexOf('export const createPet =');
+    const createPetEnd = content.indexOf(
+      'export const uploadPhotoWithJson =',
+      createPetStart,
+    );
+    const createPet = content.slice(createPetStart, createPetEnd);
+    expect(createPet).toMatch(
+      /export const createPet = async \(createPetBodyOne\?: CreatePetBodyOne/,
+    );
+    expect(createPet).toContain('jsonRequestOptions');
+    expect(createPet).not.toContain('new FormData()');
   });
 });
 

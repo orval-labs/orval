@@ -1,0 +1,259 @@
+openapi: 3.0.3
+info:
+  title: Operations with several success media types
+  version: 1.0.0
+paths:
+  /report:
+    get:
+      operationId: report
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: A report as JSON, text or PDF
+          content:
+            text/plain:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+    post:
+      operationId: createReport
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Item'
+      responses:
+        '200':
+          description: The created report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+            text/plain:
+              schema:
+                type: string
+  # The path parameter and the header parameters are named like generated code.
+  /exports/{accept}:
+    get:
+      operationId: getExport
+      parameters:
+        - name: accept
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Tenant
+          in: header
+          schema:
+            type: string
+            nullable: true
+      responses:
+        '200':
+          description: An export as JSON, CSV or XML
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/Csv'
+            # Arrives as a string, but has the type of the schema.
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Item'
+  # OpenAPI ignores a declared `Accept` header, but orval generates it.
+  /declared:
+    get:
+      operationId: getDeclared
+      parameters:
+        - name: Accept
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+            text/plain:
+              schema:
+                type: string
+  # The configs give it a `queryKey` mutator.
+  /declared-item:
+    get:
+      operationId: getDeclaredItem
+      parameters:
+        - name: Accept
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: An item as JSON or a short text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+            text/plain:
+              schema:
+                allOf:
+                  - type: string
+                  - maxLength: 10
+  # The type of XML is an object, so there is nothing to choose.
+  /xml:
+    get:
+      operationId: getXml
+      parameters:
+        - name: Accept
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Report'
+  # The schema of the CSV file is binary, but only its `$ref` target says so.
+  /csv-file:
+    get:
+      operationId: getCsvFile
+      responses:
+        '200':
+          $ref: '#/components/responses/CsvReport'
+  # Its split query key can end with the media type of a CSV file.
+  /csv-file/{name}:
+    get:
+      operationId: getNamedCsvFile
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One media type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+  /versions:
+    get:
+      operationId: getVersions
+      parameters:
+        # Named like the media type in a query key.
+        - name: $accept
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Two JSON media types with their own dates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+            application/vnd.version+json:
+              schema:
+                $ref: '#/components/schemas/Version'
+  /vendor:
+    get:
+      operationId: getVendor
+      responses:
+        '200':
+          description: Two JSON media types, which are read the same way
+          content:
+            application/vnd.item+json:
+              schema:
+                $ref: '#/components/schemas/Item'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+  /notes:
+    get:
+      operationId: getNotes
+      responses:
+        '200':
+          description: Notes as text or an image
+          content:
+            text/plain:
+              schema:
+                type: string
+            image/png:
+              schema:
+                type: string
+                format: binary
+  /items:
+    get:
+      operationId: listItems
+      responses:
+        '200':
+          description: One media type, so no accept option
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Item'
+components:
+  responses:
+    CsvReport:
+      description: A report as JSON or a CSV file
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              id:
+                type: string
+        text/csv:
+          schema:
+            $ref: '#/components/schemas/CsvFile'
+    Report:
+      description: A report as JSON or XML
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Item'
+        application/xml:
+          schema:
+            $ref: '#/components/schemas/Item'
+  schemas:
+    Csv:
+      type: string
+    CsvFile:
+      type: string
+      format: binary
+    Item:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    Version:
+      type: object
+      required: [releasedAt]
+      properties:
+        releasedAt:
+          type: string
+          format: date-time
+    # Takes the name of the generated type of the `report` operation.
+    ReportAccept:
+      type: object
+      properties:
+        accepted:
+          type: boolean
