@@ -49,6 +49,7 @@ import {
   getTargetFileInfo,
   filterUsedMutators,
   hasPackageVersionAtLeast,
+  isBodylessResponse,
   isObject,
   isSyntheticDefaultImportsAllow,
   isTextContentType,
@@ -470,6 +471,22 @@ const getSuccessTypeFactory = (
     );
   }
   return getDispatchFactory(successType.contentType) ?? 'httpResource.blob';
+};
+
+/**
+ * Whether the only body is a PDF or octet stream next to a bodyless 204. It
+ * stays an `ArrayBuffer`, as in a multi-content resource. Without the 204 it
+ * is a `Blob`.
+ */
+const isArrayBufferOrBodyless = ({
+  types: { success },
+}: GeneratorVerbOptions['response']): boolean => {
+  const [contentType, ...others] = getUniqueContentTypes(success);
+  return (
+    others.length === 0 &&
+    success.some((type) => isBodylessResponse(type)) &&
+    getDispatchFactory(contentType) === 'httpResource.arrayBuffer'
+  );
 };
 
 const getHttpResourceRawType = (factory: HttpResourceFactoryName): string => {
@@ -1199,6 +1216,10 @@ const getResourceValueTypes = (
     (hasResponseSchemaImport || !!dataArraySchema)
       ? (dataArraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(dataType))
       : dataType;
+  if (isArrayBufferOrBodyless(response)) {
+    const arrayBuffer = parsed.replace('Blob', 'ArrayBuffer');
+    return { parsed: arrayBuffer, overall: arrayBuffer };
+  }
   const successTypes = response.types.success;
   if (getUniqueContentTypes(successTypes).length <= 1) {
     return { parsed, overall: parsed };
@@ -1591,16 +1612,19 @@ const buildHttpResourceFunction = (
   const resourceAlias = `export type ${pascal(
     typeName,
   )}ResourceResult = NonNullable<${overallReturnType}>`;
-  const defaultSuccess = getDefaultSuccessType(successTypes, dataType);
-  const jsonContentType = successTypes.find((type) =>
-    isJsonContentType(type.contentType),
-  )?.contentType;
-  const preferredContentType = jsonContentType ?? defaultSuccess.contentType;
-  const resourceFactory = getHttpResourceFactory(
-    response,
-    preferredContentType,
+  const defaultSuccess = getDefaultSuccessType(
+    successTypes.filter((type) =>
+      uniqueContentTypes.includes(type.contentType),
+    ),
     dataType,
   );
+  const jsonContentType = uniqueContentTypes.find((contentType) =>
+    isJsonContentType(contentType),
+  );
+  const preferredContentType = jsonContentType ?? defaultSuccess.contentType;
+  const resourceFactory = isArrayBufferOrBodyless(response)
+    ? 'httpResource.arrayBuffer'
+    : getHttpResourceFactory(response, preferredContentType, dataType);
 
   const hasNamedParams = props.some(
     (prop) => prop.type === GetterPropType.NAMED_PATH_PARAMS,

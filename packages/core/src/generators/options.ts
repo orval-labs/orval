@@ -1,5 +1,8 @@
 import { getJsonReplacerArgument } from '../getters/query-param-serialization';
-import { getSuccessResponseType } from '../getters/res-req-types';
+import {
+  getSuccessResponseType,
+  isStringOrBodyless,
+} from '../getters/res-req-types';
 import {
   type GeneratorMutator,
   type GeneratorSchema,
@@ -920,7 +923,8 @@ export function generateAxiosOptions({
     !contentType &&
     !angularJsonBody &&
     !response.isBlob &&
-    response.definition.success !== 'string'
+    response.definition.success !== 'string' &&
+    !isStringOrBodyless(response.types.success)
   ) {
     if (isRequestOptions) {
       return isAngular

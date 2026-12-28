@@ -3,11 +3,14 @@ import type {
   GeneratorOptions,
   GeneratorVerbOptions,
   NormalizedOutputOptions,
+  OpenApiResponseObject,
+  OpenApiResponsesObject,
   OpenApiSchemaObject,
   ResReqTypesValue,
 } from '@orval/core';
 import {
   generateDependencyImports,
+  getResponse,
   GetterPropType,
   logger as coreLogger,
   Verbs,
@@ -4558,5 +4561,116 @@ describe('useDatesTransform', () => {
     expect(implementation).toContain('petBody: BodyType<Pet>');
     expect(implementation).toContain('data: petBody');
     expect(returnType?.()).not.toContain('serializeCreatePetRequest');
+  });
+});
+
+describe('responses without content (#4974)', () => {
+  const string = { schema: { type: 'string' } } as const;
+  const image = {};
+  const vendorJson = { schema: { type: 'integer' } } as const;
+  const empty = { description: 'empty' };
+  const output = createOutput();
+  output.override.formatType = {
+    blob: { type: 'Blob' },
+    nothing: { type: 'void' },
+  };
+  const readX = (responses: OpenApiResponsesObject) =>
+    createVerbOption({
+      operationName: 'readX',
+      typeName: 'readX',
+      response: getResponse({
+        responses,
+        operationName: 'readX',
+        context: createContextSpec(output),
+      }),
+    });
+  const ok = (content: NonNullable<OpenApiResponseObject['content']>) => ({
+    description: 'ok',
+    content,
+  });
+
+  it.each([
+    ['text/plain', string, 'text', 'string | void'],
+    ['image/png', image, 'blob', 'Blob | void'],
+  ])(
+    'generates no accept for %s and a 204',
+    (mediaType, content, responseType, dataType) => {
+      const verb = readX({ '200': ok({ [mediaType]: content }), '204': empty });
+      const header = generateAngularHeader(
+        createHeaderParams({ verbOptions: { readX: verb } }),
+      );
+      const implementation = generateHttpClientImplementation(
+        verb,
+        createGeneratorOptions(),
+      );
+
+      expect(header).not.toContain('ReadXAccept');
+      expect(implementation).not.toContain('accept');
+      expect(implementation).toContain(`responseType: '${responseType}'`);
+      expect(implementation).toContain(`readX<TData = ${dataType}>(`);
+    },
+  );
+
+  // Removing `accept` breaks callers, so only the shapes above lose it.
+  it.each<[string, OpenApiResponsesObject]>([
+    [
+      'vendor JSON and a 204',
+      { '200': ok({ 'application/vnd.test+json': vendorJson }), '204': empty },
+    ],
+    [
+      'two media types and a 204',
+      {
+        '200': ok({ 'text/plain': string, 'image/png': image }),
+        '204': empty,
+      },
+    ],
+    [
+      'text and a bodyless 201',
+      { '200': ok({ 'text/plain': string }), '201': empty },
+    ],
+    [
+      'text that is not a string and a 204',
+      { '200': ok({ 'text/plain': vendorJson }), '204': empty },
+    ],
+    [
+      'text/json and a 204',
+      { '200': ok({ 'text/json': string }), '204': empty },
+    ],
+    [
+      'text with a format mapped to Blob and a 204',
+      {
+        '200': ok({
+          'text/plain': { schema: { type: 'string', format: 'blob' } },
+        }),
+        '204': empty,
+      },
+    ],
+  ])('keeps the application/json accept for %s', (_, responses) => {
+    const implementation = generateHttpClientImplementation(
+      readX(responses),
+      createGeneratorOptions(),
+    );
+
+    expect(implementation).toContain(
+      "accept: 'application/json', options?: HttpClientOptions): Observable<void>;",
+    );
+  });
+
+  it('keeps the accept of a 204 body whose format maps to void', () => {
+    const implementation = generateHttpClientImplementation(
+      readX({
+        '200': ok({ 'text/plain': string }),
+        '204': ok({
+          'application/vnd.test+json': {
+            schema: { type: 'string', format: 'nothing' },
+          },
+        }),
+      }),
+      createGeneratorOptions(),
+    );
+
+    expect(implementation).toContain(
+      "accept: 'application/vnd.test+json', options?: HttpClientOptions): Observable<void>;",
+    );
   });
 });

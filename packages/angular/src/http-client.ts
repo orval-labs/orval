@@ -41,6 +41,9 @@ import {
   getIsBodyVerb,
   getQueryParamsEncoding,
   type GetterProp,
+  isBinaryResponseType,
+  isBodylessResponse,
+  isStringOrBodyless,
   isTextContentType,
   isObject,
   omitBy,
@@ -441,11 +444,36 @@ export const getAcceptHelperName = (typeName: string) =>
  * The Angular generators use this to decide whether they need `Accept`
  * overloads or content-type-specific branching logic.
  *
+ * Core records a 204 without `content` as `application/json`. It doesn't count
+ * next to a single media type with a text `string` or a binary body. Other
+ * operations keep it, because removing their `accept` parameter breaks callers.
+ *
  * @returns A de-duplicated list of response content types, excluding empty entries.
  */
 export const getUniqueContentTypes = (
   successTypes: GeneratorVerbOptions['response']['types']['success'],
-) => [...new Set(successTypes.map((t) => t.contentType).filter(Boolean))];
+) => {
+  const getContentTypes = (types: typeof successTypes) => [
+    ...new Set(types.map((t) => t.contentType).filter(Boolean)),
+  ];
+  const bodies = successTypes.filter(
+    (type) => type.key !== '204' || !isBodylessResponse(type),
+  );
+  const bodyContentTypes = getContentTypes(bodies);
+  const isRawBody =
+    isStringOrBodyless(successTypes) ||
+    bodies.every(
+      (type) =>
+        type.value === 'Blob' &&
+        isBinaryResponseType(type) &&
+        !isJsonContentType(type.contentType) &&
+        !isTextContentType(type.contentType),
+    );
+
+  return bodyContentTypes.length === 1 && isRawBody
+    ? bodyContentTypes
+    : getContentTypes(successTypes);
+};
 
 const toAcceptHelperKey = (contentType: string): string =>
   contentType

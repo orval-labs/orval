@@ -286,6 +286,18 @@ export default defineConfig({
       target: '../specifications/query-method.yaml',
     },
   },
+  bodylessResponse: {
+    output: {
+      target: '../generated/angular-query/bodyless-response/endpoints.ts',
+      client: 'angular-query',
+      httpClient: 'angular',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/bodyless-response.yaml',
+    },
+  },
   eventStream: eventStream('event-stream'),
   eventStreamZod: eventStream(
     'event-stream-zod',

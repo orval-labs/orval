@@ -6,11 +6,13 @@ import type {
   GeneratorOptions,
   GeneratorVerbOptions,
   NormalizedOutputOptions,
+  OpenApiResponseObject,
   OpenApiSchemaObject,
   ResReqTypesValue,
 } from '@orval/core';
 import {
   getAngularHeadersExpression,
+  getResponse,
   GetterPropType,
   Verbs,
 } from '@orval/core';
@@ -7508,5 +7510,80 @@ describe('useDatesTransform', () => {
     expect(file.content).toMatch(
       /import \{\s*toDayjs\s*\} from '\.\.\/\.\.\/lib\/dates';/,
     );
+  });
+});
+
+describe('responses without content (#4974)', () => {
+  const generate = (content: NonNullable<OpenApiResponseObject['content']>) =>
+    asHeaderString(
+      generateHttpResourceHeader(
+        createHeaderParams({
+          verbOptions: {
+            readX: createVerbOption({
+              operationName: 'readX',
+              params: [],
+              props: [],
+              response: getResponse({
+                responses: {
+                  '200': { description: 'ok', content },
+                  '204': { description: 'empty' },
+                },
+                operationName: 'readX',
+                context: createTestContextSpec(),
+              }),
+            }),
+          },
+        }),
+      ),
+    );
+
+  it.each<
+    [string, NonNullable<OpenApiResponseObject['content']>[string], string]
+  >([
+    [
+      'text/plain',
+      { schema: { type: 'string' } },
+      'httpResource.text<string | void>(',
+    ],
+    ['image/png', {}, 'httpResource.blob<Blob | void>('],
+    ['application/zip', {}, 'httpResource.blob<Blob | void>('],
+    ['application/pdf', {}, 'httpResource.arrayBuffer<ArrayBuffer | void>('],
+    [
+      'application/octet-stream',
+      {},
+      'httpResource.arrayBuffer<ArrayBuffer | void>(',
+    ],
+  ])('generates no accept for %s and a 204', (mediaType, content, call) => {
+    const header = generate({ [mediaType]: content });
+
+    expect(header).not.toContain('ReadXAccept');
+    expect(header).not.toContain('accept:');
+    expect(header).toContain(call);
+  });
+
+  it('keeps the application/json fallback for text, an image and a 204', () => {
+    const header = generate({
+      'text/plain': { schema: { type: 'string' } },
+      'image/png': {},
+    });
+
+    expect(header).toContain("accept: ReadXAccept = 'application/json'");
+    expect(header).toContain(
+      '): HttpResourceRef<string | Blob | void | undefined> {',
+    );
+    expect(header).toContain('return httpResource<void>(buildRequest,');
+  });
+
+  it('keeps the application/json accept for vendor JSON, text and a 204', () => {
+    const header = generate({
+      'application/vnd.test+json': { schema: { type: 'integer' } },
+      'text/plain': { schema: { type: 'string' } },
+    });
+
+    expect(header).toContain(
+      "accept: ReadXAccept = 'application/vnd.test+json'",
+    );
+    expect(header).toContain('return httpResource<number>(buildRequest,');
+    expect(header).toContain('return httpResource<void>(buildRequest,');
   });
 });

@@ -12,6 +12,7 @@ import type {
 import {
   getBody,
   getProps,
+  getResponse,
   GetterPropType,
   HTTP_STATUS_CODE_SHARED_TYPES,
   logger,
@@ -3370,5 +3371,31 @@ describe('generateRequestFunction — httpClient: ky', () => {
       /event stream of `listPets`.*for this operation.*`throwHttpErrors: false`/,
     );
     expect(generate({ response, mutator })).toContain('customKy');
+  });
+});
+
+describe('text next to a response without content (#4974)', () => {
+  it('reads an empty text body as an empty object', () => {
+    const context = makeContext();
+    const implementation = generateRequestFunction(
+      makeVerbOptions({
+        response: getResponse({
+          responses: {
+            '200': {
+              description: 'ok',
+              content: { 'text/plain': { schema: { type: 'string' } } },
+            },
+            '204': { description: 'empty' },
+          },
+          operationName: 'listPets',
+          context,
+        }),
+      }),
+      makeOptions(context),
+    );
+
+    expect(implementation).toContain(
+      "body ? (contentType.includes('json') ? JSON.parse(body) : body) : body !== null && contentType && !contentType.includes('json') ? body : {}",
+    );
   });
 });

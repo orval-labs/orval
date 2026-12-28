@@ -617,6 +617,36 @@ const isNonStreamingJson = (contentType: string): boolean => {
 };
 
 /**
+ * Whether an inline response declares no `content`. It is typed `void` and
+ * recorded as `application/json`. A schema whose format maps to `void` gives
+ * the same type, but such a response keeps its `originalSchema`.
+ */
+export const isBodylessResponse = ({
+  value,
+  originalSchema,
+}: ResReqTypesValue): boolean =>
+  value === 'void' && originalSchema === undefined;
+
+/**
+ * Whether the success responses are strings sent as text plus at least one
+ * bodyless response. Text that is JSON or has another schema type doesn't
+ * count, because its value comes from parsing it as JSON.
+ */
+export function isStringOrBodyless(successTypes: ResReqTypesValue[]): boolean {
+  const bodies = successTypes.filter((type) => !isBodylessResponse(type));
+  return (
+    bodies.length > 0 &&
+    bodies.length < successTypes.length &&
+    bodies.every(
+      ({ value, contentType }) =>
+        value === 'string' &&
+        isTextContentType(contentType) &&
+        !contentType.toLowerCase().includes('json'),
+    )
+  );
+}
+
+/**
  * Determine the responseType option based on success content types only.
  * This avoids error-response content types influencing the responseType.
  */
@@ -629,6 +659,10 @@ export function getSuccessResponseType(
 
   if (response.isBlob) {
     return 'blob' as const;
+  }
+
+  if (isStringOrBodyless(response.types.success)) {
+    return 'text' as const;
   }
 
   const hasJsonResponse = successContentTypes.some((contentType) =>

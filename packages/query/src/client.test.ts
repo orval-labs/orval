@@ -2,12 +2,14 @@ import type {
   GeneratorMutator,
   GeneratorOptions,
   GeneratorVerbOptions,
+  OpenApiResponseObject,
   OpenApiSchemaObject,
   PackageJson,
   ResReqTypesValue,
 } from '@orval/core';
 import {
   getAngularHeadersExpression,
+  getResponse,
   GetterPropType,
   getOperationUrlHelperNames,
   OutputHttpClient,
@@ -15,6 +17,7 @@ import {
 import { describe, expect, it, vi } from 'vite-plus/test';
 
 import {
+  createTestContextSpec,
   createTestGeneratorOptions,
   createTestGeneratorVerbOptions,
 } from '../../core/src/test-utils';
@@ -2316,5 +2319,51 @@ describe('generateAngularHttpRequestFunction with text and blob responses (#4921
     expect(implementation).not.toContain('options?.signal');
     expect(implementation).not.toContain('fromEvent(');
     expect(implementation).toContain('return lastValueFrom(request$);');
+  });
+});
+
+describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () => {
+  const generate = (content: NonNullable<OpenApiResponseObject['content']>) =>
+    generateAngularHttpRequestFunction(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/x',
+        pathRoute: '/x',
+        operationName: 'readX',
+        response: getResponse({
+          responses: {
+            '200': { description: 'ok', content },
+            '204': { description: 'empty' },
+          },
+          operationName: 'readX',
+          context: createTestContextSpec(),
+        }),
+        override: { requestOptions: false },
+      }),
+      createTestGeneratorOptions({
+        route: '/x',
+        pathRoute: '/x',
+        context: { output: { httpClient: OutputHttpClient.ANGULAR } },
+      }),
+    );
+
+  it('reads a text body as text and keeps void in the return type', () => {
+    const implementation = generate({
+      'text/plain': { schema: { type: 'string' } },
+    });
+
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'text' });",
+    );
+    expect(implementation).toContain('): Promise<string | void> =>');
+  });
+
+  it('keeps void in the return type of a binary body', () => {
+    const implementation = generate({ 'image/png': {} });
+
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'blob' });",
+    );
+    expect(implementation).toContain('): Promise<Blob | void> =>');
   });
 });

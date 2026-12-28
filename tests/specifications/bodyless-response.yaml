@@ -1,0 +1,27 @@
+openapi: 3.0.3
+info:
+  title: Responses without content
+  version: 1.0.0
+paths:
+  /text:
+    get:
+      operationId: readText
+      responses:
+        '200':
+          description: OK
+          content:
+            text/plain:
+              schema:
+                type: string
+        '204':
+          description: No content
+  /image:
+    get:
+      operationId: readImage
+      responses:
+        '200':
+          description: OK
+          content:
+            image/png: {}
+        '204':
+          description: No content
