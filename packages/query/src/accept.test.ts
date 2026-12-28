@@ -106,6 +106,69 @@ describe('getResponseAccept', () => {
     expect(getResponseAccept(verbOptions, angularContext)).toBeUndefined();
   });
 
+  // Core records a response without `content` as `application/json`.
+  describe('next to a response without a body (#4974)', () => {
+    const empty = {
+      key: '204',
+      value: 'void',
+      contentType: 'application/json',
+      originalSchema: undefined,
+    };
+    const text = { value: 'string', contentType: 'text/plain' };
+    const image = { value: 'Blob', contentType: 'image/png' };
+
+    it.each([
+      ['text', success(text, empty)],
+      ['text on a 201', success({ ...text, key: '201' }, empty)],
+      [
+        'a named string',
+        success({ ...text, value: 'Name', isStringAlias: true }, empty),
+      ],
+      ['an image', { ...success(image, empty), isBlob: true }],
+    ])('leaves out %s', (_name, response) => {
+      const verbOptions = makeVerbOptions({ response });
+
+      expect(getResponseAccept(verbOptions, angularContext)).toBeUndefined();
+      expect(getOnlyAccept(verbOptions, angularContext)).toBeUndefined();
+    });
+
+    it.each([
+      ['text', { ...success(text, empty), hasUntypedJson: true }],
+      [
+        'an image',
+        { ...success(image, empty), isBlob: true, hasUntypedJson: true },
+      ],
+    ])('offers %s and JSON without a schema', (_name, response) => {
+      const accept = getResponseAccept(
+        makeVerbOptions({ response }),
+        angularContext,
+      );
+
+      expect(accept?.responseTypes.size).toBe(2);
+      expect(accept?.defaultContentType).toBe('application/json');
+    });
+
+    it('offers the further media types of a $ref response', () => {
+      const accept = getResponseAccept(
+        makeVerbOptions({
+          response: {
+            ...success(
+              {
+                ...image,
+                additionalRepresentations: [{ contentType: 'text/plain' }],
+              },
+              empty,
+            ),
+            isBlob: true,
+          },
+        }),
+        angularContext,
+      );
+
+      expect(accept?.responseTypes.has('image/png')).toBe(true);
+    });
+  });
+
   it('leaves out another httpClient', () => {
     expect(
       getResponseAccept(
