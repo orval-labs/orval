@@ -703,7 +703,9 @@ export const isBodylessResponse = ({
 /**
  * Whether the success responses are strings sent as text plus at least one
  * bodyless response. Text that is JSON or has another schema type doesn't
- * count, because its value comes from parsing it as JSON.
+ * count, because its value comes from parsing it as JSON. A binary body with a
+ * text media type counts when `formatType` maps it to `string`. `isBlob` is true
+ * for that response.
  */
 export function isStringNextToBodyless({
   types: { success },

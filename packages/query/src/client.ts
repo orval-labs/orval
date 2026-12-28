@@ -120,7 +120,8 @@ const getSuccessMediaTypes = (response: GetterResponse) =>
 /**
  * The type of a success body that `HttpClient` returns unparsed, or `undefined`
  * when the body keeps its schema type. A response that also declares JSON keeps
- * its union. A string next to a response without a body keeps its name.
+ * its union. A string next to a response without a body keeps its name, except
+ * with `useBrandedTypes`, where the type is `string | void`.
  */
 export const getRawResponseType = (
   response: GetterResponse,
