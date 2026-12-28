@@ -3699,12 +3699,16 @@ const NDJSON_REGEX = /nd-?json/i;
 const normalizeMediaType = (contentType: string) =>
   contentType.split(';', 1)[0].trim().toLowerCase();
 
+/** Splits a content type on each `;` outside quotes. */
+const MEDIA_TYPE_PARTS_REGEX = /(?:"(?:\\.|[^"\\])*"|[^";])+/g;
+
+/** A parameter whose value needs no quotes: `a = "b"` equals `a=b`. */
+const TOKEN_PARAMETER_REGEX = /^([^\s=]+)\s*=\s*("?)([^\s";\\]*)\2$/;
+
 /** The media type, then its parameters. `charset` says nothing of the body. */
 const getMediaTypeParts = ({ contentType }: ResReqTypesValue) =>
-  contentType
-    .toLowerCase()
-    .replaceAll(/[\s"]/g, '')
-    .split(';')
+  (contentType.toLowerCase().match(MEDIA_TYPE_PARTS_REGEX) ?? [])
+    .map((part) => part.trim().replace(TOKEN_PARAMETER_REGEX, '$1=$3'))
     .filter((part) => part && !part.startsWith('charset='));
 
 /**
@@ -3836,7 +3840,7 @@ const generateRepresentationsDeserializer = ({
     lines = [
       ...(parameterized.length > 0
         ? [
-            `const parts = String(contentType ?? '').toLowerCase().replace(/[\\s"]/g, '').split(';');`,
+            `const parts = (String(contentType ?? '').toLowerCase().match(${MEDIA_TYPE_PARTS_REGEX}) ?? []).map((it) => it.trim().replace(${TOKEN_PARAMETER_REGEX}, '$1=$3'));`,
             `const declared = ${JSON.stringify(parameterized.map(({ parts }) => parts))};`,
             `const type = declared.find((it) => it.every((part) => parts.includes(part)))?.join(';') ?? parts[0] ?? '';`,
           ]

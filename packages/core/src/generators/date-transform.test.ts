@@ -5443,6 +5443,30 @@ describe('generateResponseDateDeserializer — referenced responses with several
     expect(converted('application/vnd.x+json;profile=a')).toBe('');
   });
 
+  it('splits parameters only outside quotes', () => {
+    const { run } = build({
+      [JSON_TYPE]: object({ clash: string }),
+      [`${JSON_TYPE};profile="a;version=2"`]: object({ clash: at }),
+      [`${JSON_TYPE};profile=a;version=2`]: object({
+        clash: string,
+        title: string,
+      }),
+    });
+
+    for (const [parameters, converted] of [
+      ['profile=a;version=2', iso],
+      ['Version = "2"; charset=utf-8; profile="A"', iso],
+      ['profile="a;version=2"', date],
+      ['charset="utf-8"; Profile="A;Version=2" ;', date],
+      [String.raw`profile="a\";version=2"`, iso],
+      ['profile="a; version=2"', iso],
+    ] as const) {
+      expect(run?.({ clash: iso }, `${JSON_TYPE}; ${parameters}`)).toEqual({
+        clash: converted,
+      });
+    }
+  });
+
   it('converts the first JSON type for a content type without the parameter', () => {
     const { run } = build({
       [`${JSON_TYPE};profile=a`]: object({ clash: at }),
