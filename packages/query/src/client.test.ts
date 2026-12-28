@@ -1487,7 +1487,7 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
         );
 
       expect(generate(true)).toContain(
-        'JSON.stringify(pet, (_key, v: unknown)',
+        'globalThis.JSON.stringify(pet, (_key, v: unknown)',
       );
       expect(generate(true)).toContain(
         "headers: new HttpHeaders({ 'Content-Type': 'application/json' })",

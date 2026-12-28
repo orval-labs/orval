@@ -208,10 +208,12 @@ export class BigIntRequestsService {
           Object.entries({ ...(params ?? {}) }).map(([key, value]) => [
             key,
             typeof value === 'object' && ['json'].includes(key)
-              ? JSON.stringify(value, (_key, v: unknown) =>
+              ? globalThis.JSON.stringify(value, (_key, v: unknown) =>
                   typeof v === 'bigint'
                     ? ((
-                        JSON as { rawJSON?: (text: string) => unknown }
+                        globalThis.JSON as {
+                          rawJSON?: (text: string) => unknown;
+                        }
                       ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
                     : v,
                 )
@@ -356,11 +358,11 @@ export class BigIntRequestsService {
   createItem<TData = void>(item: Item): Observable<TData> {
     return this.http.post<TData>(
       `/items`,
-      JSON.stringify(item, (_key, v: unknown) =>
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
-          ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-              v.toString(),
-            ) ?? globalThis.Number(v))
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
           : v,
       ),
       {
@@ -373,11 +375,11 @@ export class BigIntRequestsService {
     return this.http.request<TData>('QUERY', `/items`, {
       headers: { 'Content-Type': 'application/json' },
       observe: 'body',
-      body: JSON.stringify(item, (_key, v: unknown) =>
+      body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
-          ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-              v.toString(),
-            ) ?? globalThis.Number(v))
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
           : v,
       ),
     });
@@ -386,11 +388,11 @@ export class BigIntRequestsService {
     return this.http.delete<TData>(`/items`, {
       headers: { 'Content-Type': 'application/json' },
       observe: 'body',
-      body: JSON.stringify(item, (_key, v: unknown) =>
+      body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
-          ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-              v.toString(),
-            ) ?? globalThis.Number(v))
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
           : v,
       ),
     });
@@ -403,11 +405,11 @@ export class BigIntRequestsService {
   ): Observable<TData> {
     return this.http.put<TData>(
       `/items/${key}/${v}`,
-      JSON.stringify(item, (_key, v: unknown) =>
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
-          ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-              v.toString(),
-            ) ?? globalThis.Number(v))
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
           : v,
       ),
       {
@@ -436,11 +438,11 @@ export class BigIntRequestsService {
   patchLatestItem<TData = void>(item?: Item): Observable<TData> {
     return this.http.patch<TData>(
       `/items/latest`,
-      JSON.stringify(item, (_key, v: unknown) =>
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
-          ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-              v.toString(),
-            ) ?? globalThis.Number(v))
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
           : v,
       ),
       {
@@ -459,11 +461,11 @@ export class BigIntRequestsService {
   ): Observable<TData> {
     return this.http.post<TData>(
       `/items/search`,
-      JSON.stringify(item, (_key, v: unknown) =>
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
-          ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-              v.toString(),
-            ) ?? globalThis.Number(v))
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
           : v,
       ),
       {
@@ -502,11 +504,11 @@ export class BigIntRequestsService {
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.post<string[]>(
         `/items/export`,
-        JSON.stringify(item, (_key, v: unknown) =>
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
           typeof v === 'bigint'
-            ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-                v.toString(),
-              ) ?? globalThis.Number(v))
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
             : v,
         ),
         {
@@ -518,11 +520,11 @@ export class BigIntRequestsService {
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.post(
         `/items/export`,
-        JSON.stringify(item, (_key, v: unknown) =>
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
           typeof v === 'bigint'
-            ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-                v.toString(),
-              ) ?? globalThis.Number(v))
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
             : v,
         ),
         {
@@ -535,11 +537,11 @@ export class BigIntRequestsService {
 
     return this.http.post<string[]>(
       `/items/export`,
-      JSON.stringify(item, (_key, v: unknown) =>
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
-          ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-              v.toString(),
-            ) ?? globalThis.Number(v))
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
           : v,
       ),
       {
@@ -666,11 +668,11 @@ export class BigIntRequestsService {
 
     return this.http.post<TData>(
       `/items/mutator`,
-      JSON.stringify(item, (_key, v: unknown) =>
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
-          ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-              v.toString(),
-            ) ?? globalThis.Number(v))
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
           : v,
       ),
       {

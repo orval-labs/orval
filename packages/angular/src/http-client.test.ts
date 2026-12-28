@@ -1084,7 +1084,9 @@ describe('angular HttpClient generator', () => {
         (verb) => {
           const impl = generate({ verb });
 
-          expect(impl).toContain('JSON.stringify(pet, (_key, v: unknown)');
+          expect(impl).toContain(
+            'globalThis.JSON.stringify(pet, (_key, v: unknown)',
+          );
           expect(impl).toContain(
             "options.headers.has('Content-Type') ? options.headers : options.headers.set('Content-Type', 'application/json')",
           );

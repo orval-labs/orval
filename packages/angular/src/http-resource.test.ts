@@ -1257,7 +1257,7 @@ describe('angular httpResource generator', () => {
           } as never);
 
           expect(header).toContain(
-            'body: JSON.stringify(pet(), (_key, v: unknown)',
+            'body: globalThis.JSON.stringify(pet(), (_key, v: unknown)',
           );
           expect(header).toContain(
             "headers: { 'Content-Type': 'application/json' }",

@@ -1108,6 +1108,25 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
       ).toBe(text);
     });
 
+    it('keeps every digit in a file with a schema named JSON', () => {
+      const params = getAngularJsonParamsExpression({
+        paramsExpression: 'params',
+        queryParams: { ...minimalQueryParam, jsonKeys: ['filter'] },
+        queryObjectSerialization: 'spec',
+        useBigInt: true,
+      });
+      const item = { id: 9007199254740993n };
+
+      expect(
+        runInNewContext(
+          toScript(
+            `const JSON = { a: 'a' }; [${jsonBody({})?.implementation}, (${params}).filter].join()`,
+          ),
+          { item, params: { filter: item } },
+        ),
+      ).toBe('{"id":9007199254740993},{"id":9007199254740993}');
+    });
+
     it('rounds in a runtime without JSON.rawJSON', () => {
       expect(
         runInNewContext(

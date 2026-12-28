@@ -209,10 +209,12 @@ export const listItems = (
             Object.entries({ ...params }).map(([key, value]) => [
               key,
               typeof value === 'object' && ['json'].includes(key)
-                ? JSON.stringify(value, (_key, v: unknown) =>
+                ? globalThis.JSON.stringify(value, (_key, v: unknown) =>
                     typeof v === 'bigint'
                       ? ((
-                          JSON as { rawJSON?: (text: string) => unknown }
+                          globalThis.JSON as {
+                            rawJSON?: (text: string) => unknown;
+                          }
                         ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
                       : v,
                   )
@@ -321,11 +323,11 @@ export const createItem = (
   const url = `/items`;
   const request$ = http.post<void>(
     url,
-    JSON.stringify(item, (_key, v: unknown) =>
+    globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
-        ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-            v.toString(),
-          ) ?? globalThis.Number(v))
+        ? ((
+            globalThis.JSON as { rawJSON?: (text: string) => unknown }
+          ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
         : v,
     ),
     { headers: new HttpHeaders({ 'Content-Type': 'application/json' }) },
@@ -419,11 +421,11 @@ export const queryItems = (
   const url = `/items`;
   const request$ = http.request<string[]>('QUERY', url, {
     headers: new HttpHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(item, (_key, v: unknown) =>
+    body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
-        ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-            v.toString(),
-          ) ?? globalThis.Number(v))
+        ? ((
+            globalThis.JSON as { rawJSON?: (text: string) => unknown }
+          ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
         : v,
     ),
   });
@@ -516,11 +518,11 @@ export const deleteItems = (
   const url = `/items`;
   const request$ = http.delete<void>(url, {
     headers: new HttpHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(item, (_key, v: unknown) =>
+    body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
-        ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-            v.toString(),
-          ) ?? globalThis.Number(v))
+        ? ((
+            globalThis.JSON as { rawJSON?: (text: string) => unknown }
+          ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
         : v,
     ),
   });
@@ -619,11 +621,11 @@ export const replaceItem = (
   const url = `/items/${key}/${v}`;
   const request$ = http.put<void>(
     url,
-    JSON.stringify(item, (_key, v: unknown) =>
+    globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
-        ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-            v.toString(),
-          ) ?? globalThis.Number(v))
+        ? ((
+            globalThis.JSON as { rawJSON?: (text: string) => unknown }
+          ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
         : v,
     ),
     {
@@ -744,11 +746,11 @@ export const patchLatestItem = (
   const url = `/items/latest`;
   const request$ = http.patch<void>(
     url,
-    JSON.stringify(item, (_key, v: unknown) =>
+    globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
-        ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-            v.toString(),
-          ) ?? globalThis.Number(v))
+        ? ((
+            globalThis.JSON as { rawJSON?: (text: string) => unknown }
+          ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
         : v,
     ),
     {
@@ -852,11 +854,11 @@ export const searchItems = (
   const url = `/items/search`;
   const request$ = http.post<string[]>(
     url,
-    JSON.stringify(item, (_key, v: unknown) =>
+    globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
-        ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-            v.toString(),
-          ) ?? globalThis.Number(v))
+        ? ((
+            globalThis.JSON as { rawJSON?: (text: string) => unknown }
+          ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
         : v,
     ),
     {
@@ -975,11 +977,11 @@ export const exportItems = (
   const url = `/items/export`;
   const request$ = http.post<string[] | string>(
     url,
-    JSON.stringify(item, (_key, v: unknown) =>
+    globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
-        ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-            v.toString(),
-          ) ?? globalThis.Number(v))
+        ? ((
+            globalThis.JSON as { rawJSON?: (text: string) => unknown }
+          ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
         : v,
     ),
     {

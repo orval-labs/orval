@@ -661,7 +661,7 @@ export const getAngularJsonParamsExpression = ({
   const jsonKeys = queryParams.jsonKeys
     .map((key) => `'${jsStringLiteralEscape(key)}'`)
     .join(', ');
-  return `Object.fromEntries(Object.entries({ ...${paramsExpression} }).map(([key, value]) => [key, typeof value === 'object' && [${jsonKeys}].includes(key) ? JSON.stringify(value${getJsonReplacerArgument(useBigInt, { keepDigits: true })}) : value]))`;
+  return `Object.fromEntries(Object.entries({ ...${paramsExpression} }).map(([key, value]) => [key, typeof value === 'object' && [${jsonKeys}].includes(key) ? ${useBigInt ? 'globalThis.' : ''}JSON.stringify(value${getJsonReplacerArgument(useBigInt, { keepDigits: true })}) : value]))`;
 };
 
 /** A JSON body that the generated Angular code serializes itself. */
@@ -699,7 +699,7 @@ export const getAngularJsonBody = ({
   !body.isBlob &&
   isJsonValueContentType(body.contentType)
     ? {
-        implementation: `JSON.stringify(${implementation}${getJsonReplacerArgument(useBigInt, { keepDigits: true })})`,
+        implementation: `globalThis.JSON.stringify(${implementation}${getJsonReplacerArgument(useBigInt, { keepDigits: true })})`,
         contentType: body.contentType,
         ...(isOptional && { optionalSource: source }),
       }

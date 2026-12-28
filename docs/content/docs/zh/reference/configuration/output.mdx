@@ -4350,7 +4350,11 @@ export const getOrderDetails = (orderId: string) => {
 **类型：** `Boolean`
 **默认值：** `false`
 
-将 OpenAPI 的 `int64` 和 `uint64` 格式转换为 JavaScript `BigInt` 对象，而不是 `number`。
+在生成的 TypeScript 类型中，将 OpenAPI 的 `int64` 和 `uint64` 格式声明为 `bigint`，而不是 `number`。
+
+该选项只改变类型，运行时不会转换响应值。普通的 `JSON.parse` 会把这些字段解析为 `number`，超出 `Number.MAX_SAFE_INTEGER` 的值会丢失精度，因此要保留精确的 64 位值，需要使用支持 bigint 的 JSON 解析器。Zod schema（`schemas: { type: 'zod' }` 或 `zod` 客户端）仍用 `zod.int()` 校验这些字段，因此推断出的类型仍是 `number`。Valibot schema 同样如此，使用 `v.integer()`；`schemas: { type: 'valibot' }` 和 `{ type: 'effect' }` 不接受此选项。
+
+`JSON.stringify` 遇到 `bigint` 会抛出错误，因此 `fetch` 请求构建器和 `solid-start` 客户端会把 JSON 请求中的 `bigint` 值转换为 `number`。超出 `Number.MAX_SAFE_INTEGER` 的值会丢失精度。
 
 `angular` 和 `angular-query` 客户端会在查询参数和 JSON 中发送 `bigint` 的每一位数字：
 

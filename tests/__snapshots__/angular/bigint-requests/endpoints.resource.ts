@@ -327,10 +327,12 @@ export function listItemsResource(
             Object.entries({ ...(params?.(ctx) ?? {}) }).map(([key, value]) => [
               key,
               typeof value === 'object' && ['json'].includes(key)
-                ? JSON.stringify(value, (_key, v: unknown) =>
+                ? globalThis.JSON.stringify(value, (_key, v: unknown) =>
                     typeof v === 'bigint'
                       ? ((
-                          JSON as { rawJSON?: (text: string) => unknown }
+                          globalThis.JSON as {
+                            rawJSON?: (text: string) => unknown;
+                          }
                         ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
                       : v,
                   )
@@ -372,11 +374,11 @@ export function queryItemsResource(
       const request = {
         url: `/items`,
         method: 'QUERY',
-        body: JSON.stringify(item(ctx), (_key, v: unknown) =>
+        body: globalThis.JSON.stringify(item(ctx), (_key, v: unknown) =>
           typeof v === 'bigint'
-            ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-                v.toString(),
-              ) ?? globalThis.Number(v))
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
             : v,
         ),
         headers: { 'Content-Type': 'application/json' },
@@ -413,11 +415,11 @@ export function searchItemsResource(
       const request = {
         url: `/items/search`,
         method: 'POST',
-        body: JSON.stringify(item(ctx), (_key, v: unknown) =>
+        body: globalThis.JSON.stringify(item(ctx), (_key, v: unknown) =>
           typeof v === 'bigint'
-            ? ((JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(
-                v.toString(),
-              ) ?? globalThis.Number(v))
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
             : v,
         ),
         headers: {
