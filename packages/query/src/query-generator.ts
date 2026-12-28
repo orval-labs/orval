@@ -532,32 +532,29 @@ export const wrapPropsBodyWithMutatorBodyType = ({
   );
 };
 
-// An `=` in a literal type such as `'a=b'` starts no default value. A signature
-// with `=>` anywhere counts as is, so a literal holding `=>` is not widened.
-const hasDefaultOrArrow = (impl: string) =>
-  impl.includes('=>') ||
+// Looks for an `=` outside literal types such as `'a=b'`: the `=` of a default
+// value, or the one in the `=>` of a function type.
+const hasEqualsOutsideLiterals = (impl: string) =>
   impl
     .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '')
     .includes('=');
 
 /**
- * Widens a parameter signature to be optional. A signature with an `=` outside
- * string literals passes through unchanged: it has a default value (`= ...`),
- * where adding `?` is a TypeScript error, or a function type (`=>`).
+ * Widens a parameter signature to be optional. A signature with a default value
+ * or a function type passes through unchanged.
  */
 export const makeOptionalParam = (impl: string) => {
-  if (hasDefaultOrArrow(impl)) return impl;
+  if (hasEqualsOutsideLiterals(impl)) return impl;
   return impl.replace(/^(\w+):\s*/, '$1?: ');
 };
 
 /**
- * Widens a parameter type to also accept `undefined`. Already-optional
- * (`?:`) signatures are normalized to required-with-undefined. A signature with
- * an `=` outside string literals passes through unchanged: it has a default
- * value, or a function type whose return type a `| undefined` would widen.
+ * Widens a parameter type to also accept `undefined`. Already-optional (`?:`)
+ * signatures are normalized to required-with-undefined. A default value or a
+ * function type passes through, so `| undefined` cannot widen a return type.
  */
 export const allowUndefinedParam = (impl: string) => {
-  if (hasDefaultOrArrow(impl)) return impl;
+  if (hasEqualsOutsideLiterals(impl)) return impl;
   const optional = /^(\w+)\?:\s*(.+)$/.exec(impl);
   if (optional) return `${optional[1]}: ${optional[2]} | undefined`;
   return impl.replace(/^(\w+):\s*(.+)$/, '$1: $2 | undefined');
