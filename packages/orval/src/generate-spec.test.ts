@@ -9983,4 +9983,173 @@ describe('generateSpec - runtimeValidation Error/ErrorSchema alias collision (#4
       await rm(workspace, { recursive: true, force: true });
     }
   });
+
+  it('forwards the collision-free alias to Angular multi-content JSON responses and httpResource mutations (#4975)', async () => {
+    const workspace = await createTempWorkspace();
+    const angularMultiSpec: OpenApiDocument = {
+      openapi: '3.0.3',
+      info: { title: 'Angular Multi + Mutation', version: '1.0.0' },
+      paths: {
+        '/multi': {
+          get: {
+            operationId: 'readMulti',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Error' },
+                  },
+                  'text/plain': { schema: { type: 'string' } },
+                },
+              },
+            },
+          },
+          post: {
+            operationId: 'createError',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Error' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          Error: { type: 'object', properties: { msg: { type: 'string' } } },
+          ErrorSchema: {
+            type: 'object',
+            properties: { detail: { type: 'string' } },
+          },
+        },
+      },
+    };
+    try {
+      const httpClientOpts = await normalizeOptions(
+        {
+          input: { target: angularMultiSpec },
+          output: {
+            target: './client.ts',
+            client: 'angular',
+            schemas: { type: 'zod', path: './model' },
+            override: { angular: { runtimeValidation: true } },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, httpClientOpts);
+      const clientCode = await fs.promises.readFile(
+        path.join(workspace, 'client.ts'),
+        'utf8',
+      );
+      expect(clientCode).toContain('Error as ErrorSchema2');
+      expect(clientCode).toContain('ErrorSchema2.parse(');
+      expect(clientCode).not.toContain('ErrorSchema.parse(');
+
+      const resourceOpts = await normalizeOptions(
+        {
+          input: { target: angularMultiSpec },
+          output: {
+            target: './resource.ts',
+            client: 'angular',
+            schemas: { type: 'zod', path: './model' },
+            override: {
+              angular: {
+                retrievalClient: 'httpResource',
+                runtimeValidation: true,
+              },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, resourceOpts);
+      const resourceCode = await fs.promises.readFile(
+        path.join(workspace, 'resource.ts'),
+        'utf8',
+      );
+      expect(resourceCode).toContain('Error as ErrorSchema2');
+      expect(resourceCode).toContain('ErrorSchema2.parse(');
+      expect(resourceCode).not.toContain('ErrorSchema.parse(');
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('avoids colliding with custom helper bindings such as paramsSerializer named ErrorSchema2 (#4975)', async () => {
+    const workspace = await createTempWorkspace();
+    try {
+      await fs.promises.writeFile(
+        path.join(workspace, 'serializer.ts'),
+        'export const ErrorSchema2 = (params: Record<string, unknown>) => "";\n',
+      );
+      const spec: OpenApiDocument = {
+        openapi: '3.0.3',
+        info: { title: 'Helper Collision', version: '1.0.0' },
+        paths: {
+          '/x': {
+            get: {
+              operationId: 'readX',
+              parameters: [
+                { name: 'q', in: 'query', schema: { type: 'string' } },
+              ],
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Error' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Error: { type: 'object', properties: { msg: { type: 'string' } } },
+            ErrorSchema: {
+              type: 'object',
+              properties: { detail: { type: 'string' } },
+            },
+          },
+        },
+      };
+      const options = await normalizeOptions(
+        {
+          input: { target: spec },
+          output: {
+            target: './api.ts',
+            client: 'fetch',
+            schemas: { type: 'zod', path: './model' },
+            override: {
+              fetch: { runtimeValidation: true },
+              paramsSerializer: {
+                path: './serializer.ts',
+                name: 'ErrorSchema2',
+              },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const content = await fs.promises.readFile(
+        path.join(workspace, 'api.ts'),
+        'utf8',
+      );
+      expect(content).toContain('Error as ErrorSchema3');
+      expect(content).toContain('ErrorSchema3.parse(');
+      expect(content).toContain("import { ErrorSchema2 } from './serializer'");
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
 });

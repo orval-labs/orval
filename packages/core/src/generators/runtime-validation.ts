@@ -13,12 +13,7 @@ import type {
   RuntimeValidation,
   RuntimeValidationStrategy,
 } from '../types';
-import {
-  escapeRegExp,
-  getUniqueName,
-  pascal,
-  resolveIsEffectV4,
-} from '../utils';
+import { escapeRegExp, pascal, resolveIsEffectV4 } from '../utils';
 import {
   STANDARD_SCHEMA_PARSE_NAME,
   STANDARD_SCHEMA_SAFE_PARSE_NAME,
@@ -455,6 +450,54 @@ export const getErrorResponseSchemas = (
     .map(([status, names]) => ({ status, name: [...names][0] }));
 };
 
+const componentSchemaNamesCache = new WeakMap<
+  object,
+  WeakMap<object, ReadonlySet<string>>
+>();
+const baseErrorAliasCache = new WeakMap<object, string>();
+
+const getComponentSchemaNames = (
+  spec: ContextSpec['spec'],
+  output: ContextSpec['output'],
+): ReadonlySet<string> => {
+  let byOutput = componentSchemaNamesCache.get(spec);
+  if (!byOutput) {
+    byOutput = new WeakMap();
+    componentSchemaNamesCache.set(spec, byOutput);
+  }
+  const cached = byOutput.get(output);
+  if (cached) return cached;
+
+  const names = new Set<string>();
+  const refContext = { spec, output } as ContextSpec;
+  for (const key of Object.keys(spec.components?.schemas ?? {})) {
+    const pointer = key.replaceAll('~', '~0').replaceAll('/', '~1');
+    names.add(
+      getRefInfo(
+        `#/components/schemas/${encodeURIComponent(pointer)}`,
+        refContext,
+      ).name,
+    );
+  }
+  byOutput.set(output, names);
+  return names;
+};
+
+const pickFreeErrorAlias = (
+  baseTakenNames?: ReadonlySet<string>,
+  extraTakenNames?: ReadonlySet<string>,
+): string => {
+  const isTaken = (name: string) =>
+    (baseTakenNames?.has(name) ?? false) ||
+    (extraTakenNames?.has(name) ?? false);
+  let candidate = 'ErrorSchema';
+  let suffix = 2;
+  while (isTaken(candidate)) {
+    candidate = `ErrorSchema${suffix++}`;
+  }
+  return candidate;
+};
+
 /**
  * Resolves a collision-free value alias for a schema named `Error` so runtime
  * validation does not shadow `globalThis.Error` or collide with a schema or
@@ -468,25 +511,36 @@ export const resolveErrorSchemaAlias = (
   },
   extraTakenNames?: Iterable<string>,
 ): string => {
-  const takenNames = new Set<string>(extraTakenNames);
-  if (context?.reservedSchemaNames) {
-    for (const name of context.reservedSchemaNames) {
-      takenNames.add(name);
-    }
+  // When `reservedSchemaNames` is pre-populated by the pipeline it already
+  // includes every component schema, so avoid rescanning `components.schemas`.
+  const baseTakenNames =
+    context?.reservedSchemaNames ??
+    (context?.spec && context.output
+      ? getComponentSchemaNames(context.spec, context.output)
+      : undefined);
+
+  if (!extraTakenNames) {
+    if (!baseTakenNames) return 'ErrorSchema';
+    const cached = baseErrorAliasCache.get(baseTakenNames);
+    if (cached) return cached;
+    const alias = pickFreeErrorAlias(baseTakenNames);
+    baseErrorAliasCache.set(baseTakenNames, alias);
+    return alias;
   }
-  if (context?.spec && context.output) {
-    const refContext = context as ContextSpec;
-    for (const key of Object.keys(context.spec.components?.schemas ?? {})) {
-      const pointer = key.replaceAll('~', '~0').replaceAll('/', '~1');
-      takenNames.add(
-        getRefInfo(
-          `#/components/schemas/${encodeURIComponent(pointer)}`,
-          refContext,
-        ).name,
-      );
-    }
+
+  const extraSet =
+    extraTakenNames instanceof Set
+      ? extraTakenNames
+      : new Set<string>(extraTakenNames);
+  if (extraSet.size === 0 && baseTakenNames) {
+    const cached = baseErrorAliasCache.get(baseTakenNames);
+    if (cached) return cached;
+    const alias = pickFreeErrorAlias(baseTakenNames);
+    baseErrorAliasCache.set(baseTakenNames, alias);
+    return alias;
   }
-  return getUniqueName('ErrorSchema', takenNames);
+
+  return pickFreeErrorAlias(baseTakenNames, extraSet);
 };
 
 /**

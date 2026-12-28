@@ -458,12 +458,26 @@ export async function getApiBuilder({
     helperOptions.map((verbOption, index) => [verbOption, helperNames[index]]),
   );
 
-  // Collect every component, inline, and operation-derived schema name up front
-  // so runtime validation picks a collision-free value alias for `Error`.
+  // Collect every component, inline, operation-derived schema, and custom
+  // helper binding up front so runtime validation picks a collision-free value
+  // alias for `Error`.
   const reservedSchemaNames = new Set<string>([
     ...componentSchemas.map(({ name }) => name),
     ...allOperationNames,
   ]);
+  const reserveHelper = (helper?: {
+    name?: string;
+    hasErrorType?: boolean;
+    errorTypeName?: string;
+    bodyTypeName?: string;
+  }) => {
+    if (!helper) return;
+    if (helper.name) reservedSchemaNames.add(helper.name);
+    if (helper.hasErrorType && helper.errorTypeName) {
+      reservedSchemaNames.add(helper.errorTypeName);
+    }
+    if (helper.bodyTypeName) reservedSchemaNames.add(helper.bodyTypeName);
+  };
   for (const { verbsOptions } of resolvedPathEntries) {
     for (const {
       queryParams,
@@ -471,6 +485,12 @@ export async function getApiBuilder({
       body,
       response,
       props,
+      mutator,
+      paramsSerializer,
+      paramsFilter,
+      formData,
+      formUrlEncoded,
+      fetchReviver,
     } of verbsOptions) {
       for (const param of props) {
         if (param.type === GetterPropType.NAMED_PATH_PARAMS) {
@@ -490,7 +510,14 @@ export async function getApiBuilder({
       }
       for (const imp of [...body.imports, ...response.imports]) {
         reservedSchemaNames.add(imp.name);
+        if (imp.alias) reservedSchemaNames.add(imp.alias);
       }
+      reserveHelper(mutator);
+      reserveHelper(paramsSerializer);
+      reserveHelper(paramsFilter);
+      reserveHelper(formData);
+      reserveHelper(formUrlEncoded);
+      reserveHelper(fetchReviver);
     }
   }
   context.reservedSchemaNames = reservedSchemaNames;

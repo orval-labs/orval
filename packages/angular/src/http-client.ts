@@ -96,7 +96,7 @@ import {
  */
 export interface HttpClientGeneratorContext {
   route: string;
-  context: GlobalTypeContext;
+  context: GlobalTypeContext & Pick<ContextSpec, 'reservedSchemaNames'>;
   /** The `useDatesTransform` helpers the method calls, see `getDateHelpers`. */
   dateHelpers?: DateHelperNames;
 }
@@ -1171,6 +1171,7 @@ export const generateHttpClientImplementation = (
           response.imports,
           jsonSuccessValues[0],
           context.output,
+          toValueRef,
         )
       : undefined;
   const parsedJsonReturnType = jsonSchema?.outputTypeRef ?? jsonReturnType;

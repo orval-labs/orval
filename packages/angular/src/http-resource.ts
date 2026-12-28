@@ -2333,7 +2333,10 @@ export const generateHttpResourceHeader = ({
       );
       const generatorOptions: HttpClientGeneratorContext = {
         route: fullRoute,
-        context,
+        context: {
+          ...context,
+          reservedSchemaNames: verbOption.reservedSchemaNames,
+        },
         dateHelpers: getDeclaredDateHelpers(
           verbOption,
           clientImplementation,
