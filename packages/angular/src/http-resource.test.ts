@@ -3379,6 +3379,46 @@ describe('angular httpResource generator', () => {
       expect(generate({ timeout: 5000 })).not.toContain(ignoresCase);
     });
 
+    it('renames the header merge helper when an input has its name', () => {
+      const param = {
+        name: 'mergeOrvalResourceHeaders',
+        definition: 'mergeOrvalResourceHeaders: string',
+        implementation: 'mergeOrvalResourceHeaders: string',
+        default: undefined,
+        required: true,
+      };
+      const generateWithInput = (
+        requestOptions: Record<string, unknown> | boolean,
+      ) =>
+        generate(
+          requestOptions,
+          {
+            ...operationHeaders,
+            params: [{ ...param, imports: [] }],
+            props: [
+              { ...param, type: GetterPropType.PARAM },
+              ...(operationHeaders.props?.slice(1) ?? []),
+            ],
+          },
+          '/api/pets/${mergeOrvalResourceHeaders}',
+        );
+
+      const header = generateWithInput({ headers: { 'X-Tenant': 'acme' } });
+
+      expect(header).toContain('function mergeOrvalResourceHeaders2(');
+      expect(header).toContain(
+        'headers: mergeOrvalResourceHeaders2(next.headers, extraHeaders)',
+      );
+      expect(header).toContain(
+        "headers: mergeOrvalResourceHeaders2({ 'X-Tenant': 'acme', },",
+      );
+      // Every use of the plain name reads the input.
+      expect(header.match(/mergeOrvalResourceHeaders\((?!\))/g)).toBeNull();
+      expect(generateWithInput({ timeout: 5000 })).toContain(
+        'function mergeOrvalResourceHeaders(',
+      );
+    });
+
     it('keeps an input named `request` readable in the request factory', () => {
       const param = {
         name: 'request',
