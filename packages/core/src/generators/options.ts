@@ -70,14 +70,13 @@ const getAngularMutatorHeadersExpression = (
  * Why: Angular's HttpParams / HttpClient `params` type does not accept `null` or
  * `undefined` values, and arrays must only contain string/number/boolean.
  * Orval models often include nullable query params, so we remove nullish values
- * (including nulls inside arrays) before passing params to HttpClient or a
- * paramsSerializer to avoid runtime and type issues.
+ * (including nulls inside arrays) before passing params to HttpClient to avoid
+ * runtime and type issues.
  *
  * Required-nullable params (spec `required: true` + `nullable: true`) are the
- * exception: dropping them silently would violate the OpenAPI contract. When a
- * `paramsSerializer` is configured (preserveRequiredNullables), a `null` value
- * is preserved for the serializer to encode. Without a serializer, `null` is
- * instead emitted as an empty string (`''`, wire form `?key=`) so the key
+ * exception: dropping them silently would violate the OpenAPI contract. With
+ * `preserveRequiredNullables`, a `null` value is preserved. Without it, `null`
+ * is instead emitted as an empty string (`''`, wire form `?key=`) so the key
  * still reaches the request. See #3712.
  *
  * Returns an inline IIFE expression. For paths that benefit from a shared helper
@@ -197,12 +196,11 @@ export const getAngularFilteredParamsExpression = (
 `
     : '';
 
-  // With a downstream paramsSerializer (preserveRequiredNullables) the
-  // literal `null` is preserved for it to consume; without one, `null`
-  // becomes an empty string so the required key still reaches the wire as
-  // `?key=` instead of being silently dropped (#3712). The Set declaration
-  // is only emitted when the branch that reads it is emitted, otherwise
-  // TypeScript reports TS6133 (see #3593).
+  // With preserveRequiredNullables the literal `null` is preserved; without
+  // it, `null` becomes an empty string so the required key still reaches the
+  // wire as `?key=` instead of being silently dropped (#3712). The Set
+  // declaration is only emitted when the branch that reads it is emitted,
+  // otherwise TypeScript reports TS6133 (see #3593).
   const emitRequiredNullableBranch =
     preserveRequiredNullables || requiredNullableParamKeys.length > 0;
   const preserveNullableBranch = emitRequiredNullableBranch
@@ -278,9 +276,8 @@ ${preserveNullableBranch}${scalarBranch}  }
  *
  * Required-nullable handling: a query param that the spec marks both
  * `required` and `nullable` must still reach the wire when its runtime
- * value is `null`, or the request violates the OpenAPI contract. When a
- * `paramsSerializer` is configured (preserveRequiredNullables), the literal
- * `null` is preserved for the serializer to encode. Without a serializer,
+ * value is `null`, or the request violates the OpenAPI contract. With
+ * `preserveRequiredNullables`, the literal `null` is preserved. Without it,
  * `null` is instead emitted as an empty string (`''`, wire form `?key=`) so
  * the key is not silently dropped. See #3712.
  *
@@ -609,7 +606,7 @@ export const buildAngularParamsFilterExpression = ({
  * - a `paramsFilter` mutator is configured (it bypasses the built-in filter
  *   entirely and owns raw object/array handling itself), or
  * - a `paramsSerializer` mutator is configured (it receives the raw object
- *   via the existing `nonPrimitiveKeys` passthrough instead), or
+ *   without the built-in filter), or
  * - `override.angular.queryObjectSerialization` is `'legacy'`.
  */
 export const getAngularObjectParamStrategies = ({
