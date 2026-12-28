@@ -1,4 +1,7 @@
-export function getOrvalGeneratedTypes(_useReadonlyArrays = false) {
+export function getOrvalGeneratedTypes(
+  _useReadonlyArrays = false,
+  blobTypeName = 'Blob',
+) {
   // Filtering response-only fields must preserve array/tuple identity and
   // built-in Blob/File values; mapping through WritableKeys alone turns arrays
   // into index-signature objects without prototype methods and drops Blob's
@@ -26,7 +29,7 @@ type DistributeReadOnlyOverUnions<T> = T extends any ? NonReadonly<T> : never;
 type Writable<T> = Pick<T, WritableKeys<T>>;
 type NonReadonly<T> = T extends string | number | boolean | bigint | symbol | null | undefined ? T
 : T extends (...args: never[]) => unknown ? T
-: T extends Blob ? T
+: T extends ${blobTypeName} ? T
 : T extends readonly unknown[] ? (
   number extends T['length']
     ? '0' extends keyof T

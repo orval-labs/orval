@@ -15,9 +15,12 @@ import {
   emitResponseValidation,
   composesArraySchema,
   encodeRouteParameters,
+  getGlobalTypeNames,
   getSchemaLibrary,
   getSchemaNamespaceImport,
   getSchemaValueRef,
+  type GlobalTypeContext,
+  qualifyTemplate,
   resolveStandardSchema,
   getArrayResponseSchema,
   escapeRegExp,
@@ -496,7 +499,10 @@ const isArrayBufferNextTo204 = (response: GeneratorVerbOptions['response']) =>
   getDispatchFactory(getUniqueContentTypes(response)[0]) ===
     'httpResource.arrayBuffer';
 
-const getHttpResourceRawType = (factory: HttpResourceFactoryName): string => {
+const getHttpResourceRawType = (
+  factory: HttpResourceFactoryName,
+  blobTypeName = 'Blob',
+): string => {
   switch (factory) {
     case 'httpResource.text': {
       return 'string';
@@ -505,7 +511,7 @@ const getHttpResourceRawType = (factory: HttpResourceFactoryName): string => {
       return 'ArrayBuffer';
     }
     case 'httpResource.blob': {
-      return 'Blob';
+      return blobTypeName;
     }
     default: {
       return 'unknown';
@@ -1230,7 +1236,10 @@ const getResourceValueTypes = (
       ? (dataArraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(dataType))
       : dataType;
   if (isArrayBufferNextTo204(response)) {
-    const arrayBuffer = parsed.replace('Blob', 'ArrayBuffer');
+    const arrayBuffer = parsed.replace(
+      response.blobTypeName ?? 'Blob',
+      'ArrayBuffer',
+    );
     return { parsed: arrayBuffer, overall: arrayBuffer };
   }
   const successTypes = response.types.success;
@@ -1246,6 +1255,7 @@ const getResourceValueTypes = (
           type.contentType,
           responseSchemaImports,
           output,
+          response.blobTypeName,
         ),
       ),
     ),
@@ -1764,6 +1774,7 @@ const buildHttpResourceFunction = (
         type.contentType,
         responseSchemaImports,
         output,
+        response.blobTypeName,
       );
     const unionReturnType = [
       ...new Set(
@@ -1782,7 +1793,7 @@ const buildHttpResourceFunction = (
       const factory = getSuccessTypeFactory(response, type);
       return buildBranchOptionsType(
         getBranchReturnType(type),
-        getHttpResourceRawType(factory),
+        getHttpResourceRawType(factory, response.blobTypeName),
         factory === 'httpResource' &&
           (isZodOutput || !!getBranchDeserializer(type)),
         isZodOutput,
@@ -1892,7 +1903,7 @@ const buildHttpResourceFunction = (
       const returnType =
         factory === 'httpResource'
           ? getBranchReturnType(type)
-          : getHttpResourceRawType(factory);
+          : getHttpResourceRawType(factory, response.blobTypeName);
       return `return ${factory}<${returnType}>(${buildRequestName}, ${getBranchOptions(type)});`;
     };
 
@@ -1957,7 +1968,7 @@ export function ${resourceName}(
   }${
     blobType
       ? `if (${acceptExpression}.startsWith('image/') || ${acceptExpression}.includes('blob')) {
-    return httpResource.blob<Blob>(${buildRequestName}, ${getBranchOptions(blobType)});
+    return httpResource.blob<${response.blobTypeName ?? 'Blob'}>(${buildRequestName}, ${getBranchOptions(blobType)});
   }
 
   `
@@ -1984,7 +1995,10 @@ export function ${resourceName}(
     undefined,
     dateHelpers.deserializer,
   );
-  const rawType = getHttpResourceRawType(resourceFactory);
+  const rawType = getHttpResourceRawType(
+    resourceFactory,
+    response.blobTypeName,
+  );
   const resourceValueType = resourceOptions.hasDefaultValue
     ? parsedDataType
     : `${parsedDataType} | undefined`;
@@ -2112,6 +2126,7 @@ const buildHttpResourceOptionsUtilities = (
   resources: string,
   retrievals: readonly GeneratorVerbOptions[],
   headerHelperNames: HeaderHelperNames,
+  context: GlobalTypeContext,
 ): string => `
 export interface ${HTTP_RESOURCE_REQUEST_EXTENSION_TYPE_NAME} {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
@@ -2127,7 +2142,7 @@ export type ${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<TValue, TRaw = unknown, TOmitPars
     ? Omit<HttpResourceOptions<TValue, TRaw>, 'parse'>
     : HttpResourceOptions<TValue, TRaw>) &
   ${HTTP_RESOURCE_REQUEST_EXTENSION_TYPE_NAME};
-${resources.includes('copyOrvalResourceOptions(') ? copyResourceOptionsHelper : ''}
+${resources.includes('copyOrvalResourceOptions(') ? qualifyTemplate(copyResourceOptionsHelper, context) : ''}
 function ${headerHelperNames.merge}(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -2147,7 +2162,7 @@ function ${headerHelperNames.merge}(
           );
     const extraRecord =
       extra instanceof HttpHeaders
-        ? extra.keys().reduce<Record<string, string[]>>((record, key) => {
+        ? extra.keys().reduce<${getGlobalTypeNames(context).record}<string, string[]>>((record, key) => {
             const values = extra.getAll(key);
             if (values) record[key] = values;
             return record;
@@ -2192,6 +2207,7 @@ ${retrievals.some(hasSeveralContentTypes) ? buildAcceptHeaderHelper(headerHelper
 const getContentTypeReturnType = (
   contentType: string | undefined,
   value: string,
+  blobTypeName = 'Blob',
 ): string => {
   if (!contentType) return value;
   // Follows the multi-content dispatch, so each branch's value type matches
@@ -2207,7 +2223,7 @@ const getContentTypeReturnType = (
       return 'ArrayBuffer';
     }
     default: {
-      return 'Blob';
+      return blobTypeName;
     }
   }
 };
@@ -2217,6 +2233,7 @@ const getHttpResourceGeneratedResponseType = (
   contentType: string | undefined,
   responseImports: readonly { name: string }[],
   output: NormalizedOutputOptions,
+  blobTypeName?: string,
 ): string => {
   if (
     isZodSchemaOutput(output) &&
@@ -2232,7 +2249,7 @@ const getHttpResourceGeneratedResponseType = (
     if (valueArraySchema) return valueArraySchema.outputTypeRef;
   }
 
-  return getContentTypeReturnType(contentType, value);
+  return getContentTypeReturnType(contentType, value, blobTypeName);
 };
 
 const buildBranchOptionsType = (
@@ -2329,10 +2346,12 @@ export const generateHttpResourceHeader = ({
   isGlobalMutator,
   provideIn,
   output,
+  spec,
   verbOptions,
   tag,
   clientImplementation,
 }: Parameters<ClientHeaderBuilder>[0]): string => {
+  const context = { spec, output };
   // When the output is emitted per-tag (modes: `tags`, `tags-split`) each file
   // must only reference operations that belong to the current tag — otherwise
   // the shared header duplicates helpers across every tag file and pulls in
@@ -2402,7 +2421,7 @@ export const generateHttpResourceHeader = ({
     hasGatedObjectQueryParamStrategies,
   );
   const filterParamsHelper = hasBuiltInFilteredQueryParams
-    ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt: output.override.useBigInt })}\n`
+    ? `\n${qualifyTemplate(getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt: output.override.useBigInt }), context)}\n`
     : '';
 
   const mutationImplementation = mutations
@@ -2413,7 +2432,7 @@ export const generateHttpResourceHeader = ({
       );
       const generatorOptions: HttpClientGeneratorContext = {
         route: fullRoute,
-        context: { output },
+        context,
         dateHelpers: getDeclaredDateHelpers(
           verbOption,
           clientImplementation,
@@ -2429,6 +2448,7 @@ export const generateHttpResourceHeader = ({
   const classImplementation = mutationImplementation
     ? `
 ${buildServiceClassOpen({
+  context,
   title,
   isRequestOptions,
   isMutator,
@@ -2452,7 +2472,7 @@ ${mutationImplementation}
 `
     : '';
 
-  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, headerHelperNames)}${filterParamsHelper}${acceptHelpers ? `${acceptHelpers}\n\n` : ''}${resources}${classImplementation}${resourceTypes ? `\n${resourceTypes}\n` : ''}`;
+  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, headerHelperNames, context)}${filterParamsHelper}${acceptHelpers ? `${acceptHelpers}\n\n` : ''}${resources}${classImplementation}${resourceTypes ? `\n${resourceTypes}\n` : ''}`;
 };
 
 /**
@@ -2614,7 +2634,7 @@ const buildHttpResourceFile = (
   );
   const hasObjectParams = retrievals.some(hasGatedObjectQueryParamStrategies);
   const filterParamsHelper = hasBuiltInFilteredQueryParams
-    ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt: output.override.useBigInt })}\n`
+    ? `\n${qualifyTemplate(getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt: output.override.useBigInt }), context)}\n`
     : '';
 
   const getRoute = (verbOption: GeneratorVerbOptions) =>
@@ -2648,7 +2668,7 @@ const buildHttpResourceFile = (
   // exports them, and the resource file imports them (see
   // `buildAcceptHelperImports`).
   return {
-    implementation: `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, headerHelperNames)}${filterParamsHelper}${resources}${dateHelpers}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`,
+    implementation: `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, headerHelperNames, context)}${filterParamsHelper}${resources}${dateHelpers}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`,
     dateHelpers,
   };
 };

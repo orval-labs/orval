@@ -6,6 +6,7 @@ import type {
 import { GetterPropType } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
+import { createTestContextSpec } from '../../core/src/test-utils';
 import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
@@ -177,6 +178,7 @@ describe('buildServiceClassOpen', () => {
       isGlobalMutator: true,
       provideIn: 'root',
       hasQueryParams: true,
+      context: createTestContextSpec(),
     });
 
     expect(result).toContain('function filterParams');
@@ -191,6 +193,7 @@ describe('buildServiceClassOpen', () => {
       isGlobalMutator: true,
       provideIn: 'root',
       hasQueryParams: false,
+      context: createTestContextSpec(),
     });
 
     expect(result).not.toContain('function filterParams');

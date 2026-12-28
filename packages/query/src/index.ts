@@ -14,6 +14,7 @@ import {
   mergeDeep,
   type NormalizedOutputOptions,
   OutputHttpClient,
+  qualifyTemplate,
   type QueryOptions,
   rewriteImportsForResponseValidation,
   STREAMED_QUERY_HELPER_NAME,
@@ -129,11 +130,13 @@ ${
     : ''
 }
 ${innerImpl}
-${needsWithQueryKey ? `${WITH_QUERY_KEY_HELPER}\n\n` : ''}${
+${needsWithQueryKey ? `${qualifyTemplate(WITH_QUERY_KEY_HELPER, params)}\n\n` : ''}${
     needsSolidAccessor ? `${SOLID_ACCESSOR_HELPER}\n\n` : ''
   }${
-    needsDateStructuralSharing ? `${DATE_STRUCTURAL_SHARING_HELPER}\n\n` : ''
-  }${needsStreamedQuery ? `${STREAMED_QUERY_HELPER}\n\n` : ''}${
+    needsDateStructuralSharing
+      ? `${qualifyTemplate(DATE_STRUCTURAL_SHARING_HELPER, params)}\n\n`
+      : ''
+  }${needsStreamedQuery ? `${qualifyTemplate(STREAMED_QUERY_HELPER, params)}\n\n` : ''}${
     needsStreamedQueryOptions ? `${STREAMED_QUERY_OPTIONS_HELPER}\n\n` : ''
   }`;
 

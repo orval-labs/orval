@@ -111,7 +111,7 @@ function renderMockFile({
     resolveMockSchemasPath(mockFilePath, schemasTarget);
 
   const finalizeMockOptions = getFinalizeMockImplementationOptions(
-    output,
+    { spec: builder.spec, output },
     mockOutput,
   );
   const finalizedMockImplementation = builder.finalizeMockImplementation
@@ -297,7 +297,10 @@ export function promoteInlineMockRuntimeImports(
 
 /** Joins and finalizes inline mock implementations for `single` and `tags`. */
 export function finalizeInlineMockImplementation(
-  builder: Pick<WriteModeProps['builder'], 'finalizeMockImplementation'>,
+  builder: Pick<
+    WriteModeProps['builder'],
+    'finalizeMockImplementation' | 'spec'
+  >,
   output: WriteModeProps['output'],
   collapsedMockOutputs: readonly GeneratorMockOutput[],
 ): string | undefined {
@@ -309,7 +312,10 @@ export function finalizeInlineMockImplementation(
   return builder.finalizeMockImplementation
     ? builder.finalizeMockImplementation(
         implementationMock,
-        getFinalizeMockImplementationOptions(output, collapsedMockOutputs),
+        getFinalizeMockImplementationOptions(
+          { spec: builder.spec, output },
+          collapsedMockOutputs,
+        ),
       )
     : implementationMock;
 }

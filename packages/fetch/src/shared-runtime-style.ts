@@ -14,6 +14,7 @@ import {
   type GeneratorOptions,
   type GeneratorVerbOptions,
   getFileInfo,
+  getGlobalTypeNames,
   getImportExtension,
   getImport,
   getArrayFormatParameters,
@@ -330,6 +331,7 @@ const getResponseTypes = (
   errorSchemas: readonly ErrorResponseSchema[] = [],
   isEventStream = false,
   mutator?: GeneratorVerbOptions['mutator'],
+  recordTypeName = 'Record',
 ) => {
   const ndJsonEntryType = getNdJsonEntryType({ response, mutator });
   const validatedError = new Map(
@@ -425,8 +427,8 @@ const getResponseTypes = (
   const map = `{ ${members.join('; ')} }`;
   const headersType = override.fetch.serializeResponseHeaders
     ? override.useReadonly
-      ? 'globalThis.Readonly<Record<string, string>>'
-      : 'Record<string, string>'
+      ? `globalThis.Readonly<${recordTypeName}<string, string>>`
+      : `${recordTypeName}<string, string>`
     : undefined;
   const responseOf = (keys?: string[]) => {
     const args = keys
@@ -648,6 +650,7 @@ export const generateSharedRequestFunction = (
     validation?.errorSchemas,
     isEventStream,
     effectiveMutator,
+    getGlobalTypeNames(options.context).record,
   );
   const successType = response.definition.success;
 

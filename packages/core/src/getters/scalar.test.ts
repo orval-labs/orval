@@ -6,10 +6,12 @@ import type { FormDataContext } from './object';
 import {
   findCustomFormatType,
   getFormatTypeFunctionImports,
+  getGlobalTypeNames,
   getModelFormatType,
   getScalar,
   isBinaryScalarSchema,
   isPlainStringFormatType,
+  qualifyTemplate,
   resolveFormatType,
 } from './scalar';
 
@@ -653,6 +655,41 @@ describe('getScalar (binary types shadowed by components)', () => {
 
     expect(fileType(suffixed)).toBe('Blob | File');
     expect(fileType(shared)).toBe('Blob | globalThis.File');
+  });
+});
+
+describe('getGlobalTypeNames and qualifyTemplate', () => {
+  const template =
+    'const load = (): Promise<Record<string, MyRecord<T>>> => Promise.all([]);';
+
+  it('keeps the built-ins without a component of that name', () => {
+    expect(getGlobalTypeNames(context)).toEqual({
+      blob: 'Blob',
+      file: 'File',
+      promise: 'Promise',
+      record: 'Record',
+    });
+    expect(qualifyTemplate(template, context)).toBe(template);
+  });
+
+  it('qualifies only the built-ins that a component shadows (#5001)', () => {
+    const shadowed = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: { Promise: { type: 'object' }, Record: { type: 'object' } },
+        },
+      },
+    });
+
+    expect(getGlobalTypeNames(shadowed)).toEqual({
+      blob: 'Blob',
+      file: 'File',
+      promise: 'globalThis.Promise',
+      record: 'globalThis.Record',
+    });
+    expect(qualifyTemplate(template, shadowed)).toBe(
+      'const load = (): globalThis.Promise<globalThis.Record<string, MyRecord<T>>> => globalThis.Promise.all([]);',
+    );
   });
 });
 

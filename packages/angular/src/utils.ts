@@ -4,6 +4,7 @@ import {
   getAngularObjectParamStrategies,
   getDefaultContentType,
   getReferencedIdentifiers,
+  type GlobalTypeContext,
   isBoolean,
   getSchemaLibrary,
   hasPackageVersionAtLeast,
@@ -12,6 +13,7 @@ import {
   type NormalizedOutputOptions,
   parseTemplateLiteral,
   pascal,
+  qualifyTemplate,
   type ResReqTypesValue,
   sanitize,
   type Verbs,
@@ -283,6 +285,7 @@ export const buildServiceClassOpen = ({
   hasRequestOptionsQueryParams = false,
   acceptHelpers,
   packageJson,
+  context,
 }: {
   title: string;
   isRequestOptions: boolean;
@@ -318,22 +321,28 @@ export const buildServiceClassOpen = ({
   acceptHelpers?: string;
   /** Decides whether `HttpClientOptions` comes from Angular or is written out. */
   packageJson?: NormalizedOutputOptions['packageJson'];
+  /** For the names of the built-ins, see `getGlobalTypeNames`. */
+  context: GlobalTypeContext;
 }): string => {
   const provideInValue = provideIn
     ? `{ providedIn: '${isBoolean(provideIn) ? 'root' : provideIn}' }`
+    : '';
+  const filterParamsHelper = hasQueryParams
+    ? qualifyTemplate(
+        getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt }),
+        context,
+      )
     : '';
 
   return `
 ${
   isRequestOptions && !isGlobalMutator
-    ? `${supportsCommonOptions(packageJson) ? HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE : HTTP_CLIENT_OPTIONS_TEMPLATE}
+    ? `${supportsCommonOptions(packageJson) ? HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE : qualifyTemplate(HTTP_CLIENT_OPTIONS_TEMPLATE, context)}
 
 ${observeOptionsTemplate ?? (hasObserveOverloads ? HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE : HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE)}
 
-${hasQueryParams ? getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt }) : ''}`
-    : hasQueryParams
-      ? getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt })
-      : ''
+${filterParamsHelper}`
+    : filterParamsHelper
 }
 
 ${isRequestOptions && hasRequestOptionsQueryParams ? PARAMS_TO_OBJECT_TEMPLATE : ''}

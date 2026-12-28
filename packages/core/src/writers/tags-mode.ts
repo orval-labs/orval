@@ -195,10 +195,10 @@ export async function writeTagsMode({
 
         data += generateTargetMutatorImports(target, implementation);
         data += '\n\n';
-        data += generateOrvalHelperTypes(
-          implementation,
-          output.override.useReadonlyArrays,
-        );
+        data += generateOrvalHelperTypes(implementation, {
+          spec: builder.spec,
+          output,
+        });
         data += implementation;
 
         if (!shouldDeinlineMocks) {

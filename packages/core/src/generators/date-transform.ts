@@ -14,6 +14,7 @@ import {
   isPlainStringFormatType,
   isSchemaParameter,
 } from '../getters';
+import { getGlobalTypeNames } from '../getters/scalar';
 import { resolveRef } from '../resolvers/ref';
 import {
   getProjectedDiscriminatorMember,
@@ -3736,7 +3737,7 @@ const generateRepresentationsDeserializer = ({
     !isBinaryResponseType(type);
   const others = representations.filter((type) => !isJson(type));
   const binaryCheck = others.some((type) => isBinaryResponseType(type))
-    ? ' || body instanceof Blob || ArrayBuffer.isView(body) || (body as unknown) instanceof ArrayBuffer'
+    ? ` || body instanceof ${getGlobalTypeNames(context).blob} || ArrayBuffer.isView(body) || (body as unknown) instanceof ArrayBuffer`
     : '';
 
   const convert = ({

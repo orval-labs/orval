@@ -6,6 +6,7 @@ import {
   type GeneratorMutator,
   type GeneratorOptions,
   type GeneratorVerbOptions,
+  getGlobalTypeNames,
   GetterPropType,
   getFullRoute,
   getRoute,
@@ -833,6 +834,7 @@ ${
         definitions,
         mutationVariablesType,
         isRequestOptions,
+        promiseTypeName: getGlobalTypeNames(context).promise,
         generateInvalidateCalls: createGenerateInvalidateCalls(
           context.spec,
           !!query.shouldSplitQueryKey,

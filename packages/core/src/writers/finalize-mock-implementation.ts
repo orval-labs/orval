@@ -2,7 +2,7 @@ import type {
   FinalizeMockImplementationOptions,
   GeneratorImport,
   GeneratorMockOutput,
-  NormalizedOutputOptions,
+  GlobalTypeContext,
   StrictMockSchemaKind,
 } from '../types';
 
@@ -12,7 +12,7 @@ type MockOutputWithStrictNames = Pick<
 >;
 
 export function getFinalizeMockImplementationOptions(
-  output: NormalizedOutputOptions,
+  context: GlobalTypeContext,
   mockOutputs: MockOutputWithStrictNames | readonly MockOutputWithStrictNames[],
 ): FinalizeMockImplementationOptions {
   const outputs: readonly MockOutputWithStrictNames[] = Array.isArray(
@@ -43,7 +43,8 @@ export function getFinalizeMockImplementationOptions(
   }, {});
 
   return {
-    mockOptions: output.override.mock,
+    mockOptions: context.output.override.mock,
+    context,
     strictSchemaTypeNames:
       strictSchemaTypeNames.length > 0 ? strictSchemaTypeNames : undefined,
     strictMockSchemaKinds:

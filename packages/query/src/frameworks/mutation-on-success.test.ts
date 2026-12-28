@@ -42,6 +42,7 @@ const onSuccessContext = {
   generateInvalidateCalls: () =>
     'queryClient.invalidateQueries({ queryKey: getListPetsQueryKey() }),',
   uniqueInvalidates: [],
+  promiseTypeName: 'Promise',
 };
 
 const onSuccessFor = (

@@ -7,6 +7,8 @@ import {
   type ContextSpec,
   type GeneratorImport,
   type GeneratorOperation,
+  getGlobalTypeNames,
+  type GlobalTypeContext,
   type NormalizedOutputOptions,
   emitRequestBodyValidation,
   emitResponseValidation,
@@ -90,7 +92,7 @@ import {
  */
 export interface HttpClientGeneratorContext {
   route: string;
-  context: Pick<ContextSpec, 'output'>;
+  context: GlobalTypeContext;
   /** The `useDatesTransform` helpers the method calls, see `getDateHelpers`. */
   dateHelpers?: DateHelperNames;
 }
@@ -155,7 +157,7 @@ const getGeneratedResponseType = (
     if (resolved) return resolved.outputTypeRef;
   }
 
-  return getContentTypeReturnType(contentType, value);
+  return getContentTypeReturnType(contentType, value, response.blobTypeName);
 };
 
 /**
@@ -405,6 +407,7 @@ const partitionPropsForMultiContent = (
 const getContentTypeReturnType = (
   contentType: string | undefined,
   value: string,
+  blobTypeName = 'Blob',
 ): string => {
   if (!contentType) return value;
   if (isJsonContentType(contentType)) {
@@ -413,7 +416,7 @@ const getContentTypeReturnType = (
   if (isTextContentType(contentType)) {
     return 'string';
   }
-  return 'Blob';
+  return blobTypeName;
 };
 
 /**
@@ -469,7 +472,7 @@ export const getUniqueContentTypes = (
     (!response.isBlob && isStringNextToBodyless(response)) ||
     bodies.every(
       (type) =>
-        type.value === 'Blob' &&
+        type.value === (response.blobTypeName ?? 'Blob') &&
         isBinaryResponseType(type) &&
         !isJsonContentType(type.contentType) &&
         !isTextContentType(type.contentType),
@@ -636,6 +639,7 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
   verbOptions,
   tag,
   output,
+  spec,
 }) => {
   const relevantVerbs = getRelevantVerbOptionsForTag(verbOptions, tag);
   // Only emit the shared `filterParams` helper when at least one operation in
@@ -655,6 +659,7 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
   const acceptHelpers = buildAcceptHelpers(relevantVerbs, output);
 
   return buildServiceClassOpen({
+    context: { spec, output },
     title,
     isRequestOptions,
     isMutator,
@@ -775,6 +780,7 @@ export const generateHttpClientImplementation = (
     ? { ...body, implementation: `${serializer.name}(${body.implementation})` }
     : body;
 
+  const { record: recordTypeName } = getGlobalTypeNames(context);
   const dataType = getSuccessDataType({ response, mutator }, context.output);
   const isPrimitive = isPrimitiveType(dataType);
   const hasSchema = hasSchemaImport(response.imports, dataType);
@@ -1091,6 +1097,7 @@ export const generateHttpClientImplementation = (
   const propsDefinition = toObjectString(props, 'definition');
 
   const successTypes = response.types.success;
+  const blobTypeName = response.blobTypeName ?? 'Blob';
   const uniqueContentTypes = getUniqueContentTypes(response);
   const hasMultipleContentTypes = uniqueContentTypes.length > 1;
   const acceptTypeName = hasMultipleContentTypes
@@ -1130,6 +1137,7 @@ export const generateHttpClientImplementation = (
       // Request-options path uses the shared `filterParams` helper emitted in
       // the file header; the non-request-options path inlines an IIFE.
       useSharedHelper: isRequestOptions,
+      recordTypeName,
       useBigInt: override.useBigInt,
     });
     paramsDeclaration = paramsSerializer
@@ -1139,6 +1147,7 @@ export const generateHttpClientImplementation = (
 
   const optionsInput = {
     ...optionsBase,
+    recordTypeName,
     ...(angularParamsRef ? { angularParamsRef } : {}),
   } as const;
 
@@ -1209,7 +1218,7 @@ export const generateHttpClientImplementation = (
   const multiReturnMembers = [
     parsedJsonReturnType,
     ...(textSuccessTypes.length > 0 ? ['string'] : []),
-    ...(blobSuccessTypes.length > 0 ? ['Blob'] : []),
+    ...(blobSuccessTypes.length > 0 ? [blobTypeName] : []),
   ];
   const uniqueMultiReturnMembers = [...new Set(multiReturnMembers)];
   const refinedMultiImplementationReturnType = `Observable<${uniqueMultiReturnMembers.join(' | ')}>`;
@@ -1230,7 +1239,9 @@ export const generateHttpClientImplementation = (
       : undefined;
 
   const isModelType =
-    dataType !== 'Blob' && dataType !== 'string' && dataType !== 'ArrayBuffer';
+    dataType !== blobTypeName &&
+    dataType !== 'string' &&
+    dataType !== 'ArrayBuffer';
   // When the response goes through a Zod runtime validation pipe the runtime
   // value is fixed to `parsedDataType` (e.g. `PetsOutput`), so we avoid
   // exposing a caller-overridable `<TData>` generic on that path.
@@ -1433,6 +1444,7 @@ export const generateHttpClientImplementation = (
         ? wrappedValidation(jsonSchemaRef, observe)
         : jsonValidationPipe;
     const requestHeaders = getAngularHttpHeadersExpression({
+      recordTypeName,
       jsonBody,
       declaredHeaders:
         headers &&
@@ -1462,7 +1474,7 @@ export const generateHttpClientImplementation = (
     }${
       blobSuccessTypes.length > 0
         ? ` else {
-      return ${buildHttpClientCall('', 'blob', observe)}${fixedObserve ? '' : ' as Observable<Blob>'};
+      return ${buildHttpClientCall('', 'blob', observe)}${fixedObserve ? '' : ` as Observable<${blobTypeName}>`};
     }`
         : `
 
@@ -1509,7 +1521,7 @@ export const generateHttpClientImplementation = (
         fixedObserve &&
         ((observableDataType === 'string' &&
           optionsArgument.includes("responseType: 'text'")) ||
-          (observableDataType === 'Blob' &&
+          (observableDataType === blobTypeName &&
             optionsArgument.includes("responseType: 'blob'")))
       )
         return callExpression + pipes;

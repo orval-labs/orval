@@ -6,6 +6,7 @@ import type {
   GeneratorSchema,
   GlobalMockOptions,
   MswMockOptions,
+  OpenApiDocument,
   OpenApiSchemaObject,
 } from '@orval/core';
 import { EnumGeneration, isMswMock, OutputMockType } from '@orval/core';
@@ -385,6 +386,46 @@ describe('generateFakerForSchemas strict mock types (#3525)', () => {
     expect(finalized.indexOf('export type StatusMock')).toBeLessThan(
       finalized.indexOf('export const getStatusMock'),
     );
+  });
+
+  it.each([
+    ['Upload', 'export type AvatarMock = Blob;'],
+    ['Blob', 'export type AvatarMock = globalThis.Blob;'],
+  ])('types an alias of a binary schema next to %s', (name, expected) => {
+    const spec: Partial<OpenApiDocument> = {
+      components: {
+        schemas: {
+          [name]: { type: 'object' },
+          Payload: { type: 'string', format: 'binary' },
+        },
+      },
+    };
+    const aliasContext = createTestContextSpec({
+      spec,
+      override: context.output.override,
+    });
+    const result = generateFakerForSchemas(
+      [
+        {
+          name: 'Avatar',
+          model: 'Avatar',
+          imports: [],
+          schema: { $ref: '#/components/schemas/Payload' },
+        },
+      ],
+      aliasContext,
+      { type: OutputMockType.FAKER, schemas: true },
+    );
+
+    expect(result.strictMockSchemaKinds).toEqual({ Avatar: 'binary' });
+    expect(
+      dedupeStrictMockTypeDeclarations(result.implementation, {
+        mockOptions: { required: true, nonNullable: true },
+        strictSchemaTypeNames: result.strictMockSchemaTypeNames,
+        strictMockSchemaKinds: result.strictMockSchemaKinds,
+        context: aliasContext,
+      }),
+    ).toContain(expected);
   });
 
   it('does not emit null for nullable object schemas under strict nonNullable', () => {

@@ -23,6 +23,7 @@ import {
   getCustomFormatType,
   getFormatTypeError,
   getFormDataFieldFileType,
+  getGlobalTypeNames,
   getKey,
   getNumberWord,
   getPropertyNamingConvention,
@@ -3015,7 +3016,7 @@ export const generateZodValidationSchemaDefinition = (
         // binary fields stay `string` rather than becoming `File` (#3664). A
         // mapped binary format is a wire string its conversion decodes.
         if (!urlEncoded && schema.format === 'binary' && !formatTypeTransform) {
-          functions.push(['instanceof', 'Blob']);
+          functions.push(['instanceof', getGlobalTypeNames(context).blob]);
           break;
         }
 
@@ -3028,7 +3029,7 @@ export const generateZodValidationSchemaDefinition = (
           isOctetStreamContentType(schema.contentMediaType) &&
           !schema.contentEncoding
         ) {
-          functions.push(['instanceof', 'Blob']);
+          functions.push(['instanceof', getGlobalTypeNames(context).blob]);
           break;
         }
 
@@ -5389,7 +5390,7 @@ ${Object.entries(objectArgs)
         current = {
           expr: zodMiniCall(
             'union',
-            `[${zodMiniCall('instanceof', 'Blob')}, ${zodMiniCall('string')}]`,
+            `[${zodMiniCall('instanceof', args as string)}, ${zodMiniCall('string')}]`,
           ),
           kind: 'union',
         };
@@ -5920,7 +5921,7 @@ ${Object.entries(mergedProperties)
 
     // File | string for text contentMediaType/encoding (user can pass string, runtime wraps in Blob)
     if (fn === 'fileOrString') {
-      return 'zod.instanceof(Blob).or(zod.string())';
+      return `zod.instanceof(${args as string}).or(zod.string())`;
     }
 
     if (fn === 'allOf') {
@@ -6427,8 +6428,8 @@ export const generateFormDataZodSchema = (
           !!resolvedPropSchema && isSchemaNullable(resolvedPropSchema);
         const fileFunctions: [string, unknown][] = [
           fileType === 'binary'
-            ? ['instanceof', 'Blob']
-            : ['fileOrString', undefined],
+            ? ['instanceof', getGlobalTypeNames(context).blob]
+            : ['fileOrString', getGlobalTypeNames(context).blob],
         ];
         if (!isRequired && isNullable) {
           fileFunctions.push(['nullish', undefined]);
