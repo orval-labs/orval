@@ -2251,3 +2251,71 @@ describe('angular-query native request without httpClient angular (#4967)', () =
     },
   );
 });
+
+describe('angular-query without query.signal (#4977)', () => {
+  const generate = (signal: boolean) =>
+    generateAngularHttpRequestFunction(
+      createTestGeneratorVerbOptions({
+        override: { query: { signal, shouldExportHttpClient: true } },
+      }),
+      createTestGeneratorOptions({
+        route: '/pets',
+        context: { output: { httpClient: OutputHttpClient.ANGULAR } },
+      }),
+    );
+
+  const queryOptions = (hasSignal: boolean) =>
+    getQueryOptions({
+      isRequestOptions: true,
+      isExactOptionalPropertyTypes: false,
+      hasSignal,
+      httpClient: OutputHttpClient.ANGULAR,
+      dropsRequestOptions: !hasSignal,
+    });
+
+  it('neither takes nor reads request options', () => {
+    const implementation = generate(false);
+
+    expect(implementation).not.toContain('options');
+    expect(implementation).toContain('return lastValueFrom(request$);');
+    expect(queryOptions(false)).toBe('');
+  });
+
+  it('neither destructures nor passes fetch options', () => {
+    const { ANGULAR } = OutputHttpClient;
+
+    expect(
+      getHookOptions({
+        isRequestOptions: true,
+        httpClient: ANGULAR,
+        dropsRequestOptions: true,
+      }),
+    ).toBe('const {query: queryOptions} = options ?? {};');
+    expect(
+      getHooksOptionImplementation(
+        true,
+        ANGULAR,
+        'getCreatePetMutationKey',
+        undefined,
+        false,
+        true,
+      ),
+    ).not.toContain('fetch');
+    expect(
+      getMutationRequestArgs(true, ANGULAR, undefined, false, false, true),
+    ).toBe('');
+  });
+
+  it('keeps the abort branch and the arguments with the signal on', () => {
+    const implementation = generate(true);
+
+    expect(implementation).toContain(
+      'options?: { signal?: AbortSignal | null }',
+    );
+    expect(implementation).toContain(`    if (options?.signal) {
+      return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))));
+    }
+    return lastValueFrom(request$);`);
+    expect(queryOptions(true)).toBe('{ signal, ...fetchOptions }');
+  });
+});

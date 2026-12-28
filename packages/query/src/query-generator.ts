@@ -1161,6 +1161,8 @@ const generateQueryImplementation = ({
     lockedRequestOptions,
   });
 
+  const dropsRequestOptions = adapter.isAngularHttp && !mutator && !hasSignal;
+
   const queryOptions = getQueryOptions({
     isRequestOptions,
     isExactOptionalPropertyTypes,
@@ -1170,6 +1172,7 @@ const generateQueryImplementation = ({
     hasSignalParam,
     useRuntimeFetcher,
     fetcherInOptions,
+    dropsRequestOptions,
   });
 
   const hookOptions = getHookOptions({
@@ -1177,6 +1180,7 @@ const generateQueryImplementation = ({
     httpClient,
     mutator,
     useRuntimeFetcher,
+    dropsRequestOptions,
   });
 
   const queryFnArguments = getQueryFnArguments({

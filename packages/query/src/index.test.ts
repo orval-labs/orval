@@ -1222,3 +1222,28 @@ describe('generateQuery — streaming responses', () => {
     expect(implementation).not.toContain('useStreamEvents');
   });
 });
+
+describe('generateQuery — react-query with the Angular HttpClient and no signal', () => {
+  it('still forwards the request options', async () => {
+    const { implementation } = await generateQuery(
+      createTestGeneratorVerbOptions({
+        override: {
+          requestOptions: true,
+          query: { signal: false, useQuery: true },
+        },
+      }),
+      createTestGeneratorOptions({
+        context: {
+          output: {
+            client: OutputClient.REACT_QUERY,
+            httpClient: OutputHttpClient.ANGULAR,
+          },
+        },
+      }),
+      'react-query',
+    );
+
+    expect(implementation).toContain('fetch: fetchOptions');
+    expect(implementation).toMatch(/testOperation\(fetchOptions\)/);
+  });
+});

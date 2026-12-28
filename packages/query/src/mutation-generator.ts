@@ -32,7 +32,11 @@ import {
 import type { FrameworkAdapter } from './framework-adapter';
 import { getQueryKeyVerbPrefix } from './query-generator';
 import { getQueryOptionsDefinition } from './query-options';
-import { getOperationMetaLiteral, shouldUseOptionsHook } from './utils';
+import {
+  getHasSignal,
+  getOperationMetaLiteral,
+  shouldUseOptionsHook,
+} from './utils';
 
 interface NormalizedTarget {
   query: string;
@@ -780,12 +784,18 @@ export const generateMutationHook = async ({
       ? `${query.shouldExportKeys ? 'export ' : ''}const ${mutationKeyFnName} = () => ['${camel(operationName)}'] as const;`
       : '';
 
+  const dropsRequestOptions =
+    adapter.isAngularHttp &&
+    !mutator &&
+    !getHasSignal({ overrideQuerySignal: query.signal });
+
   const hooksOptionImplementation = getHooksOptionImplementation(
     isRequestOptions,
     httpClient,
     mutationKeyFnName,
     mutator,
     useRuntimeFetcher,
+    dropsRequestOptions,
   );
 
   // For Angular, add http: HttpClient as FIRST param (required, before optional params)
@@ -812,7 +822,7 @@ ${hooksOptionImplementation}
 
           return  ${operationReferenceName}(${adapter.getMutationHttpPrefix(mutator)}${properties}${
             properties ? ',' : ''
-          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions)})
+          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions, dropsRequestOptions)})
         }
 
 ${
