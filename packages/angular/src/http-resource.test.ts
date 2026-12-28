@@ -6750,6 +6750,25 @@ describe('useDatesTransform', () => {
       expect(countParses(header)).toBe(2);
     });
 
+    it('leaves a text type with json in a parameter to the text branch', async () => {
+      const { header, clientImplementation } = await generateFile(
+        [
+          multiVerb([
+            successRef('Pet', 'application/json'),
+            successRef('Litter', 'text/plain; profile=json'),
+          ]),
+        ],
+        zodOutput(),
+      );
+
+      expect(clientImplementation.match(/const deserialize/g)).toHaveLength(1);
+      expect(header).toContain("if (accept.split(';')[0].includes('json')) {");
+      expect(header).toMatch(
+        /startsWith\('text\/'\)[^{]*\{\s*return httpResource\.text<string>/,
+      );
+      expect(header).not.toContain('Litter.parse');
+    });
+
     it('omits `parse` from the options of the JSON branch only', async () => {
       const verb = multiVerb([successRef('Pet', 'application/json'), text]);
 

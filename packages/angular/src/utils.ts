@@ -55,9 +55,10 @@ export const isPrimitiveType = (t: string | undefined): t is PrimitiveType =>
  * Whether a content type is JSON, including `+json` suffixes such as
  * `application/problem+json` (`json` is a substring of both). Media type
  * names are case-insensitive (RFC 9110 §8.3.1), so `application/JSON` counts.
+ * Parameters do not count: `text/plain; profile=json` is text.
  */
 export const isJsonContentType = (contentType: string): boolean =>
-  contentType.toLowerCase().includes('json');
+  contentType.split(';')[0].toLowerCase().includes('json');
 
 /**
  * Whether the emitted `accept` checks lowercase at runtime: only when the
@@ -80,10 +81,21 @@ export const getAcceptExpression = (contentTypes: string[]): string =>
 /**
  * The emitted `accept` check that routes to the JSON branch.
  */
-export const buildAcceptJsonCondition = (contentTypes: string[]): string =>
-  hasUppercaseMediaType(contentTypes)
+export const buildAcceptJsonCondition = (contentTypes: string[]): string => {
+  // Only leave out the parameters when a declared type needs it, so output for
+  // other specs stays unchanged.
+  const misrouted = contentTypes.some(
+    (contentType) =>
+      contentType.toLowerCase().includes('json') !==
+      isJsonContentType(contentType),
+  );
+  if (misrouted) {
+    return `${getAcceptExpression(contentTypes)}.split(';')[0].includes('json')`;
+  }
+  return hasUppercaseMediaType(contentTypes)
     ? `accept.toLowerCase().includes('json')`
     : `accept.includes('json') || accept.includes('+json')`;
+};
 
 /**
  * The emitted `accept` check that routes to the text branch. It matches
