@@ -347,6 +347,8 @@ export interface FrameworkAdapter {
     lockedRequestOptions?: Record<string, unknown>;
     /** The type of the `accept` option, when the operation takes one. */
     acceptType?: string;
+    /** The type of the `streamedQuery` option, for a streamed query. */
+    streamedQueryType?: string;
     /** `override.query.options` — the keys already written into the literal. */
     options?: object | boolean;
   }): string;

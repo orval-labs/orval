@@ -2061,7 +2061,7 @@ Options for the [streamed queries](/docs/guides/stream-ndjson#tanstack-query) of
 **Type:** `'reset' | 'append' | 'replace'`
 **Default:** `'reset'` (TanStack Query's default)
 
-What a refetch does with the entries already received:
+What a refetch does with the entries already received. A hook's [`streamedQuery` option](/docs/guides/stream-ndjson#reducing-the-entries) overrides it.
 
 - `reset`: clears them, and the query is `pending` until the next entry. With `initialData` set, newer TanStack Query versions (5.108.0, for example) go back to that data instead, and the status stays `success`.
 - `append`: keeps them and adds the new ones. A stream that starts over produces duplicates.
