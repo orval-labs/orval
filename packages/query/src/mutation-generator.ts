@@ -785,12 +785,18 @@ export const generateMutationHook = async ({
       ? `${query.shouldExportKeys ? 'export ' : ''}const ${mutationKeyFnName} = () => ['${camel(operationName)}'] as const;`
       : '';
 
+  const omitsOptions = adapter.omitsMutationRequestOptions(
+    verbOptions,
+    !!accept,
+  );
+
   const hooksOptionImplementation = getHooksOptionImplementation(
     isRequestOptions,
     httpClient,
     mutationKeyFnName,
     mutator,
     useRuntimeFetcher,
+    omitsOptions,
   );
 
   // For Angular, add http: HttpClient as FIRST param (required, before optional params)
@@ -817,7 +823,7 @@ ${hooksOptionImplementation}
 
           return  ${operationReferenceName}(${adapter.getMutationHttpPrefix(mutator)}${properties}${
             properties ? ',' : ''
-          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions, !!accept)})
+          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions, !!accept, omitsOptions)})
         }
 
 ${
