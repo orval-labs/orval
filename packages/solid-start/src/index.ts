@@ -557,9 +557,7 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   // Unparsed text can't be asserted to a type other than `string` directly
   // (TS2352), such as an event stream's item type. `JSON.parse` returns `any`.
   const textCast =
-    hasTextContent &&
-    !hasJsonContent &&
-    !dataType.split(' | ').includes('string')
+    hasTextContent && !hasJsonContent && dataType !== 'string'
       ? 'as unknown as'
       : 'as';
   const readBody = `const responseBody = [204, 205, 304].includes(response.status) ? null : await response.text();
