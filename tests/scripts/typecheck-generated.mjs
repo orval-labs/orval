@@ -319,7 +319,7 @@ if (
 const noUnusedLocalsFolders = [
   'base-url-runtime-both-tags-split',
   'format-type-encode-http-resource',
-  'format-type-encode-params-serializer',
+  'format-type-encode-params-filter',
 ];
 
 console.log(

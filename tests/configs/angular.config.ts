@@ -44,7 +44,7 @@ const datesTransformMode = (
 const formatTypeEncode = (
   name: string,
   mode: 'single' | 'tags-split',
-  override: { paramsSerializer?: { path: string; name: string } } = {},
+  override: { paramsFilter?: { path: string; name: string } } = {},
 ) => ({
   output: {
     mode,
@@ -1239,16 +1239,12 @@ export default defineConfig({
   formatTypeEncodeHttpResource: formatTypeEncode('http-resource', 'tags-split'),
   // The query values go unencoded to the mutator, so only `encodeMoney` of the
   // path parameter is called.
-  formatTypeEncodeParamsSerializer: formatTypeEncode(
-    'params-serializer',
-    'single',
-    {
-      paramsSerializer: {
-        path: '../mutators/params-serializer.ts',
-        name: 'customParamsSerializer',
-      },
+  formatTypeEncodeParamsFilter: formatTypeEncode('params-filter', 'single', {
+    paramsFilter: {
+      path: '../mutators/params-filter.ts',
+      name: 'flattenParamsFilter',
     },
-  ),
+  }),
   baseUrlToken: {
     output: {
       target: '../generated/angular/base-url-token/endpoints.ts',
