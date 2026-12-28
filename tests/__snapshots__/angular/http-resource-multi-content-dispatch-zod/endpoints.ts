@@ -461,7 +461,7 @@ export function getItemNameResource(
     );
   };
 
-  if (accept.includes('json') || accept.includes('+json')) {
+  if (accept === 'application/json') {
     return httpResource<GetItemName200OneOutput>(buildRequest, {
       debugName: 'getItemName',
       ...copyOrvalResourceOptions(options),
@@ -471,6 +471,14 @@ export function getItemNameResource(
       unknown,
       true
     >);
+  }
+
+  if (accept === 'application/vnd.api+json') {
+    return httpResource<ItemOutput>(buildRequest, {
+      debugName: 'getItemName',
+      ...copyOrvalResourceOptions(options),
+      parse: Item.parse,
+    } as unknown as OrvalHttpResourceOptions<ItemOutput, unknown, true>);
   }
 
   return httpResource<GetItemName200OneOutput>(buildRequest, {

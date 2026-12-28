@@ -3994,6 +3994,168 @@ describe('angular httpResource generator', () => {
       expect(header).not.toContain('parse:');
     });
 
+    describe('several JSON media types', () => {
+      const renderJsonTypes = (
+        jsonTypes: Record<string, string>,
+        outputOverrides: Partial<NormalizedOutputOptions> = {
+          schemas: {
+            type: 'zod',
+            path: '/tmp/schemas',
+          } as NormalizedOutputOptions['schemas'],
+        },
+      ) => {
+        const verbOption = createVerbOption({
+          response: baseResponse({
+            imports: [{ name: 'Pet' }, { name: 'Owner' }, { name: 'Error' }],
+            definition: {
+              success: Object.values(jsonTypes).join(' | '),
+              errors: 'Error',
+            },
+            types: {
+              success: Object.entries(jsonTypes).map(([contentType, value]) =>
+                createSuccessType(value, contentType),
+              ),
+              errors: [],
+            },
+            contentTypes: Object.keys(jsonTypes),
+          }),
+        });
+        routeRegistry.set('getPetById', '/api/pets/${petId}');
+        return asHeaderString(
+          generateHttpResourceHeader(
+            createHeaderParams({
+              output: createOutput(outputOverrides),
+              verbOptions: { getPetById: verbOption },
+            }),
+          ),
+        );
+      };
+
+      it('validates each media type with its own schema (#4927)', () => {
+        const header = renderJsonTypes({
+          'application/json': 'Pet',
+          'application/vnd.api+json': 'Owner[]',
+        });
+
+        expect(header).toMatch(
+          /if \(accept === 'application\/json'\) \{\s*return httpResource<PetOutput>\(buildRequest, \{[^}]*parse: Pet\.parse\s*\}/,
+        );
+        expect(header).toMatch(
+          /if \(accept === 'application\/vnd\.api\+json'\) \{\s*return httpResource<OwnerOutput\[\]>\(buildRequest, \{[^}]*parse: zod\.array\(Owner\)\.parse\s*\}/,
+        );
+        expect(header).not.toContain("accept.includes('json')");
+      });
+
+      it('keeps one branch when the media types share a schema (#4927)', () => {
+        const header = renderJsonTypes({
+          'application/json': 'Pet',
+          'application/vnd.api+json': 'Pet',
+        });
+
+        expect(header).toContain(
+          "if (accept.includes('json') || accept.includes('+json')) {",
+        );
+        expect(header).not.toContain('accept ===');
+      });
+
+      it('types each media type without schemas (#4927)', () => {
+        const header = renderJsonTypes(
+          {
+            'application/json': 'string',
+            'application/vnd.api+json': 'Pet',
+          },
+          {},
+        );
+
+        expect(header).toMatch(
+          /accept === 'application\/json'\) \{\s*return httpResource<string>\(/,
+        );
+        expect(header).toMatch(
+          /accept === 'application\/vnd\.api\+json'\) \{\s*return httpResource<Pet>\(/,
+        );
+      });
+
+      it('compares lowercase when the operation declares uppercase media types (#4927)', () => {
+        const header = renderJsonTypes({
+          'application/JSON': 'Pet',
+          'application/vnd.API+json': 'Owner',
+        });
+
+        expect(header).toContain(
+          "if (accept.toLowerCase() === 'application/json') {",
+        );
+        expect(header).toContain(
+          "if (accept.toLowerCase() === 'application/vnd.api+json') {",
+        );
+      });
+
+      it('parses a schema named `Error` through its alias (#4927)', () => {
+        const header = renderJsonTypes({
+          'application/json': 'Error',
+          'application/vnd.api+json': 'Error[]',
+        });
+
+        expect(header).toContain('parse: ErrorSchema.parse');
+        expect(header).toContain('parse: zod.array(ErrorSchema).parse');
+        expect(header).not.toContain('parse: Error.parse');
+      });
+    });
+
+    describe('a parsed schema named `Error` (#4927)', () => {
+      const generateErrorImports = async (
+        success: ResReqTypesValue[],
+        definition: string,
+      ) => {
+        const output = createOutput({
+          schemas: {
+            type: 'zod',
+            path: '/tmp/schemas',
+          } as NormalizedOutputOptions['schemas'],
+        });
+        const { imports } = await generateHttpResourceClient(
+          createVerbOption({
+            response: baseResponse({
+              imports: [{ name: 'Error' }, { name: 'Pet' }],
+              definition: { success: definition, errors: 'unknown' },
+              types: { success, errors: [] },
+            }),
+          }),
+          createGeneratorOptions({ context: createContextSpec(output) }),
+          'angular',
+          output,
+        );
+        return imports;
+      };
+      const valueImport = {
+        name: 'Error',
+        alias: 'ErrorSchema',
+        values: true,
+      };
+
+      it('imports only the aliased value when nothing names the type', async () => {
+        const imports = await generateErrorImports(
+          [createSuccessType('Error', 'application/json')],
+          'Error',
+        );
+
+        expect(imports).toContainEqual(valueImport);
+        expect(imports).not.toContainEqual({ name: 'Error' });
+        expect(imports).not.toContainEqual({ name: 'Error', values: true });
+      });
+
+      it('keeps the type import when the value type names it', async () => {
+        const imports = await generateErrorImports(
+          [
+            createSuccessType('Error', 'application/json'),
+            { ...createSuccessType('Pet', 'application/json'), key: '201' },
+          ],
+          'Error | Pet',
+        );
+
+        expect(imports).toContainEqual({ name: 'Error' });
+      });
+    });
+
     it('combines parse and configured httpResource options', () => {
       const verbOption = createVerbOption({
         response: baseResponse({

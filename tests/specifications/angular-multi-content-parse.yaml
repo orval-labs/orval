@@ -1,0 +1,176 @@
+openapi: '3.0.3'
+info:
+  version: 1.0.0
+  title: Angular Multi-Content Parse Test
+  description: Multi-content responses whose media types need different parsing
+paths:
+  /events/{id}:
+    get:
+      summary: Get an event as JSON or as text
+      operationId: getEvent
+      tags:
+        - events
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The event in two formats
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - createdAt
+                properties:
+                  createdAt:
+                    type: string
+                    format: date-time
+            text/plain:
+              schema:
+                type: string
+  /events/{id}/report:
+    get:
+      summary: Get an event as JSON or as a PDF
+      operationId: getEventReport
+      tags:
+        - events
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The event in two formats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+  /events/{id}/document:
+    get:
+      summary: Get an event in two JSON formats with different schemas
+      operationId: getEventDocument
+      tags:
+        - events
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The event, or its JSON:API document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/EventDocument'
+  /events/{id}/copy:
+    get:
+      summary: Get an event in two JSON formats with one schema
+      operationId: getEventCopy
+      tags:
+        - events
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The event
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Event'
+  /names/{id}:
+    get:
+      summary: Get a name as a JSON string or as an item
+      operationId: getName
+      tags:
+        - names
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The name, or the whole item
+          content:
+            application/json:
+              schema:
+                type: string
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Item'
+  /names/{id}/fault:
+    get:
+      summary: Get one or several responses of a schema named Error
+      operationId: getNameFault
+      tags:
+        - names
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The last fault, or all of them
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+            application/vnd.api+json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Error'
+  /names/{id}/last-fault:
+    get:
+      summary: Get a response of a schema named Error
+      operationId: getNameLastFault
+      tags:
+        - names
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The last fault
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  schemas:
+    Event:
+      type: object
+      required:
+        - createdAt
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+    EventDocument:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/Event'
+    Item:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+    Error:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string

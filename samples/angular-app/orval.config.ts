@@ -239,6 +239,25 @@ export default defineConfig({
     },
     input: versionedInput,
   },
+  // Operations with several JSON media types, see
+  // `src/app/http-resource-multi-content-parse.spec.ts`.
+  multiContentZod: {
+    output: {
+      ...baseOutput,
+      target: 'src/api/multi-content-zod/multi-content.ts',
+      schemas: {
+        type: 'zod',
+        path: 'src/api/multi-content-zod/model',
+      },
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+          runtimeValidation: true,
+        },
+      },
+    },
+    input: { target: './multi-content.yaml' },
+  },
   // Artifact groups: one run writes the client, schemas, MSW and
   // Faker groups to their own directories, each with its own barrel. The
   // `@artifact-groups/*` specifiers are mapped in `tsconfig.json`, standing in

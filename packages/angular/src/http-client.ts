@@ -17,6 +17,7 @@ import {
   getStandardSchemaLibrary,
   resolveStandardSchema,
   getArrayResponseSchema,
+  getSchemaValueRef,
   generateBodyOptions,
   generateFormDataAndUrlEncodedFunction,
   generateMutatorConfig,
@@ -97,9 +98,6 @@ const hasSchemaImport = (
   typeName: string | undefined,
 ): boolean =>
   typeName != undefined && imports.some((imp) => imp.name === typeName);
-
-const getSchemaValueRef = (typeName: string): string =>
-  typeName === 'Error' ? 'ErrorSchema' : typeName;
 
 /**
  * How a single response type is validated, or `undefined` when it cannot be.
@@ -329,11 +327,22 @@ export const DEFER_IMPORT: GeneratorImport = {
 };
 
 /**
- * Promotes the parsed request-body schema to a value import. A schema named
- * `Error` keeps a type import and gets its value aliased to `ErrorSchema`, so
- * it does not shadow the global `Error` (the httpResource path does not go
- * through `generateVerbImports`, which does the same for responses).
+ * Promotes parsed schemas to value imports. A schema named `Error` keeps a
+ * type import and gets its value aliased to `ErrorSchema`, so it does not
+ * shadow the global `Error` (the httpResource path does not go through
+ * `generateVerbImports`, which does the same).
  */
+export const withValueImports = (
+  imports: readonly GeneratorImport[],
+  isParsed: (name: string) => boolean,
+): GeneratorImport[] =>
+  imports.flatMap((imp) => {
+    if (!isParsed(imp.name)) return [imp];
+    if (imp.name !== 'Error') return [{ ...imp, values: true }];
+    return [imp, { ...imp, alias: getSchemaValueRef(imp.name), values: true }];
+  });
+
+/** Promotes the parsed request-body schema with {@link withValueImports}. */
 export const withValueBodyImport = (
   verbOptions: GeneratorVerbOptions,
   importNames: readonly string[],
@@ -341,14 +350,9 @@ export const withValueBodyImport = (
   ...verbOptions,
   body: {
     ...verbOptions.body,
-    imports: verbOptions.body.imports.flatMap((imp) => {
-      if (!importNames.includes(imp.name)) return [imp];
-      if (imp.name !== 'Error') return [{ ...imp, values: true }];
-      return [
-        imp,
-        { ...imp, alias: getSchemaValueRef(imp.name), values: true },
-      ];
-    }),
+    imports: withValueImports(verbOptions.body.imports, (name) =>
+      importNames.includes(name),
+    ),
   },
 });
 

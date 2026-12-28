@@ -774,6 +774,29 @@ export default defineConfig({
       target: '../specifications/angular-multi-content-dispatch.yaml',
     },
   },
+  // JSON media types with different schemas, and a schema named `Error`.
+  httpResourceMultiContentParseZod: {
+    output: {
+      target:
+        '../generated/angular/http-resource-multi-content-parse-zod/endpoints.ts',
+      schemas: {
+        type: 'zod',
+        path: '../generated/angular/http-resource-multi-content-parse-zod/model',
+      },
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+          runtimeValidation: true,
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-parse.yaml',
+    },
+  },
   issue3103: {
     output: {
       target: '../generated/angular/issue-3103/endpoints.ts',
