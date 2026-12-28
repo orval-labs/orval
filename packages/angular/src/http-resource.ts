@@ -57,7 +57,6 @@ import {
   jsDoc,
   jsStringLiteralEscape,
   mapTemplateExpressions,
-  parseTemplateLiteral,
   type NormalizedOutputOptions,
   type OpenApiInfoObject,
   OutputMode,
@@ -107,6 +106,7 @@ import {
   type ClientOverride,
   createRouteRegistry,
   getAcceptExpression,
+  getReservedNames,
   getDefaultSuccessType,
   getRelevantVerbOptionsForTag,
   getSchemaOutputTypeRef,
@@ -512,53 +512,6 @@ const getRouteDefault = ({
 const supportsResourceContext = (output: NormalizedOutputOptions): boolean =>
   hasPackageVersionAtLeast(output.packageJson, '@angular/core', '22.0.0') ??
   false;
-
-// A name the generator declares in a resource helper must not shadow a name its
-// request function reads: an input, or a function or value the user's config
-// brings into the file.
-const getReservedNames = (
-  {
-    props,
-    params,
-    queryParams,
-    body,
-    mutator,
-    formData,
-    formUrlEncoded,
-    paramsSerializer,
-    paramsFilter,
-  }: GeneratorVerbOptions,
-  route: string,
-): Set<string> => {
-  // Scanned one by one: in a joined text, a source that ends in a dot would
-  // make the next one look like a member name.
-  const expressions = [
-    ...parseTemplateLiteral(route).flatMap((part) =>
-      part.kind === 'expression' ? [part.source] : [],
-    ),
-    body.formData ?? '',
-    body.formUrlEncoded ?? '',
-    ...(queryParams?.formatTypeEncoding?.statements ?? []),
-    // An `encode` is a function name or an inline function.
-    ...params.map(({ formatTypeEncoding }) =>
-      formatTypeEncoding && 'encode' in formatTypeEncoding
-        ? formatTypeEncoding.encode
-        : '',
-    ),
-  ];
-  const functions = [
-    mutator,
-    formData,
-    formUrlEncoded,
-    paramsSerializer,
-    paramsFilter,
-  ];
-  return new Set([
-    ...props.map((prop) => prop.name),
-    ...functions.flatMap((used) => (used ? [used.name] : [])),
-    ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
-  ]);
-};
 
 /**
  * The `formatType` encoders that the request code of an operation calls. A
@@ -1743,6 +1696,7 @@ const buildHttpResourceFunction = (
   if (uniqueContentTypes.length > 1) {
     const defaultContentType = jsonContentType ?? defaultSuccess.contentType;
     const acceptTypeName = getAcceptHelperName(typeName);
+    const acceptName = getUniqueName('accept', reservedNames);
     const requiredProps = signalProps.filter(
       (_, index) =>
         props[index]?.required && props[index]?.default === undefined,
@@ -1813,7 +1767,7 @@ const buildHttpResourceFunction = (
         const overloadArgs = [
           requiredPart,
           // oxlint-disable-next-line typescript/no-unnecessary-condition
-          `accept: '${jsStringLiteralEscape(type.contentType ?? '')}'`,
+          `${acceptName}: '${jsStringLiteralEscape(type.contentType ?? '')}'`,
           optionalPart,
           `options?: ${getBranchOptionsType(type)}`,
         ]
@@ -1825,7 +1779,7 @@ const buildHttpResourceFunction = (
       .join('\n');
     const implementationArgsWithDefault = [
       requiredPart,
-      `accept: ${acceptTypeName} = '${jsStringLiteralEscape(
+      `${acceptName}: ${acceptTypeName} = '${jsStringLiteralEscape(
         defaultContentType,
       )}'`,
       optionalPart,
@@ -1899,7 +1853,10 @@ const buildHttpResourceFunction = (
       ? buildBranchReturn(fallbackType)
       : `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`;
 
-    const acceptExpression = getAcceptExpression(uniqueContentTypes);
+    const acceptExpression = getAcceptExpression(
+      uniqueContentTypes,
+      acceptName,
+    );
 
     // JSON media types that differ in type or `parse` each get a branch of
     // their own. It compares `accept` as declared, because a parameter value can
@@ -1915,7 +1872,7 @@ const buildHttpResourceFunction = (
     const sharesJsonBranch =
       new Set(jsonReturns.map(({ branchReturn }) => branchReturn)).size <= 1;
     const jsonBranches = sharesJsonBranch
-      ? `if (${buildAcceptJsonCondition(uniqueContentTypes)}) {
+      ? `if (${buildAcceptJsonCondition(uniqueContentTypes, acceptName)}) {
     ${jsonReturns.at(0)?.branchReturn ?? `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`}
   }`
       : jsonReturns
@@ -1923,7 +1880,7 @@ const buildHttpResourceFunction = (
             ({
               contentType,
               branchReturn,
-            }) => `if (accept === '${jsStringLiteralEscape(contentType)}') {
+            }) => `if (${acceptName} === '${jsStringLiteralEscape(contentType)}') {
     ${branchReturn}
   }`,
           )
@@ -1937,14 +1894,14 @@ export function ${resourceName}(
   ${baseUrlDeclaration}const ${buildRequestName} = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest | undefined => {
     ${factoryPrelude}
     const ${requestName} = ${request};
-    return ${headerHelperNames.setAccept}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), accept);
+    return ${headerHelperNames.setAccept}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), ${acceptName});
   };
 
   ${jsonBranches}
 
   ${
     textType
-      ? `if (${buildAcceptTextCondition(uniqueContentTypes)}) {
+      ? `if (${buildAcceptTextCondition(uniqueContentTypes, acceptName)}) {
     return httpResource.text<string>(${buildRequestName}, ${getBranchOptions(textType)});
   }
 

@@ -13,6 +13,7 @@ import {
   composesArraySchema,
   encodeRouteParameters,
   getSchemaLibrary,
+  getUniqueName,
   getSchemaNamespaceImport,
   getStandardSchemaLibrary,
   resolveStandardSchema,
@@ -63,6 +64,7 @@ import { HTTP_CLIENT_BODY_OPTIONS_TEMPLATE } from './types';
 import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
+  getReservedNames,
   buildServiceClassOpen,
   getRelevantVerbOptionsForTag,
   getSchemaOutputTypeRef,
@@ -788,6 +790,24 @@ export const generateHttpClientImplementation = (
     ? wrappedValidation(schemaValueRef, 'events')
     : '';
 
+  // A path or body parameter may be named `accept` too.
+  const acceptName = getUniqueName(
+    'accept',
+    getReservedNames(
+      {
+        props,
+        params,
+        queryParams,
+        body,
+        mutator,
+        formData,
+        formUrlEncoded,
+        paramsSerializer,
+        paramsFilter,
+      },
+      route,
+    ),
+  );
   const successContentTypes = getUniqueContentTypes(response.types.success);
   const mutatorAcceptTypeName =
     mutator && successContentTypes.length > 1
@@ -816,7 +836,7 @@ export const generateHttpClientImplementation = (
       isExactOptionalPropertyTypes,
       isAngular: true,
       paramsFilter,
-      accept: mutatorAcceptTypeName ? 'accept' : undefined,
+      accept: mutatorAcceptTypeName ? acceptName : undefined,
       paramsExpression: paramsEncoding ? 'encodedParams' : undefined,
     });
 
@@ -848,7 +868,7 @@ export const generateHttpClientImplementation = (
     const extraParams = [
       ...(mutatorAcceptTypeName && defaultMutatorAccept
         ? [
-            `accept: ${mutatorAcceptTypeName} = '${jsStringLiteralEscape(defaultMutatorAccept)}'`,
+            `${acceptName}: ${mutatorAcceptTypeName} = '${jsStringLiteralEscape(defaultMutatorAccept)}'`,
           ]
         : []),
       ...(isRequestOptions && mutator.hasThirdArg
@@ -916,7 +936,7 @@ export const generateHttpClientImplementation = (
     ...props.map((prop) => prop.name),
     'options',
     'headers',
-    'accept',
+    acceptName,
     'filteredParams',
     ...(paramsSerializer ? [paramsSerializer.name] : []),
   ]);
@@ -1192,7 +1212,7 @@ export const generateHttpClientImplementation = (
           requiredNonBodyPart,
           bodyOverloadPart,
           // oxlint-disable-next-line typescript/no-unnecessary-condition
-          `accept: '${jsStringLiteralEscape(contentType ?? '')}'`,
+          `${acceptName}: '${jsStringLiteralEscape(contentType ?? '')}'`,
           optionalNonBodyPart,
         ]
           .filter(Boolean)
@@ -1204,7 +1224,7 @@ export const generateHttpClientImplementation = (
     const allParams = [
       requiredNonBodyPart,
       bodyPart,
-      `accept?: ${acceptTypeName ?? 'string'}`,
+      `${acceptName}?: ${acceptTypeName ?? 'string'}`,
       optionalNonBodyPart,
     ]
       .filter(Boolean)
@@ -1316,7 +1336,7 @@ export const generateHttpClientImplementation = (
     const allParams = [
       requiredNonBodyImplPart,
       bodyImplPart,
-      `accept: ${acceptTypeName ?? 'string'} = '${jsStringLiteralEscape(
+      `${acceptName}: ${acceptTypeName ?? 'string'} = '${jsStringLiteralEscape(
         defaultContentType,
       )}'`,
       optionalNonBodyImplPart,
@@ -1332,10 +1352,10 @@ export const generateHttpClientImplementation = (
         ? wrappedValidation(jsonSchemaRef, observe)
         : jsonValidationPipe;
     const acceptHeaders = jsonBody
-      ? `const headers = ${getAngularJsonHttpHeadersExpression(jsonBody)}.set('Accept', accept);`
+      ? `const headers = ${getAngularJsonHttpHeadersExpression(jsonBody)}.set('Accept', ${acceptName});`
       : `const headers = options?.headers instanceof HttpHeaders
-      ? options.headers.set('Accept', accept)
-      : { ...(options?.headers ?? {}), Accept: accept };`;
+      ? options.headers.set('Accept', ${acceptName})
+      : { ...(options?.headers ?? {}), Accept: ${acceptName} };`;
     const declaredHeaders = headers
       ? getAngularHeadersExpression(
           'headers ?? {}',
@@ -1343,24 +1363,24 @@ export const generateHttpClientImplementation = (
         )
       : undefined;
     const fixedAcceptHeaders = !isRequestOptions
-      ? `const requestHeaders = { ${jsonBody ? `${getAngularContentTypeMember(jsonBody)}, ` : ''}${declaredHeaders ? `...${declaredHeaders}, ` : ''}Accept: accept };`
+      ? `const requestHeaders = { ${jsonBody ? `${getAngularContentTypeMember(jsonBody)}, ` : ''}${declaredHeaders ? `...${declaredHeaders}, ` : ''}Accept: ${acceptName} };`
       : declaredHeaders
         ? jsonBody
-          ? `const requestHeaders = ${getAngularJsonHttpHeadersExpression(jsonBody, { declaredHeaders })}.set('Accept', accept);`
+          ? `const requestHeaders = ${getAngularJsonHttpHeadersExpression(jsonBody, { declaredHeaders })}.set('Accept', ${acceptName});`
           : `const declaredHeaders = ${declaredHeaders};
     const requestHeaders = options?.headers instanceof HttpHeaders
-      ? Object.entries(declaredHeaders).reduce((merged, [key, value]) => merged.has(key) ? merged : merged.set(key, value), options.headers).set('Accept', accept)
-      : { ...declaredHeaders, ...(options?.headers ?? {}), Accept: accept };`
+      ? Object.entries(declaredHeaders).reduce((merged, [key, value]) => merged.has(key) ? merged : merged.set(key, value), options.headers).set('Accept', ${acceptName})
+      : { ...declaredHeaders, ...(options?.headers ?? {}), Accept: ${acceptName} };`
         : acceptHeaders;
     const acceptDispatch = (
       observe?: Observe,
     ) => `${paramsDeclaration}${fixedObserve ? fixedAcceptHeaders : acceptHeaders}
 
-    if (${buildAcceptJsonCondition(uniqueContentTypes)}) {
+    if (${buildAcceptJsonCondition(uniqueContentTypes, acceptName)}) {
       return ${buildHttpClientCall(`<${parsedJsonReturnType}>`, buildOptionsObject('json', observe))}${jsonPipeFor(observe)};
     }${
       textSuccessTypes.length > 0
-        ? ` else if (${buildAcceptTextCondition(uniqueContentTypes)}) {
+        ? ` else if (${buildAcceptTextCondition(uniqueContentTypes, acceptName)}) {
       return ${buildHttpClientCall('', buildOptionsObject('text', observe))}${fixedObserve ? '' : ' as Observable<string>'};
     }`
         : ''
