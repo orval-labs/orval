@@ -1782,20 +1782,32 @@ describe.each(targets)('fourth review regression coverage (%s)', (target) => {
   });
 
   it.each([
-    { name: 'no members agree', members: [obj('x', 'integer')], kept: false },
+    {
+      name: 'no members agree',
+      own: [],
+      members: [obj('x', 'integer')],
+      kept: false,
+    },
+    {
+      name: 'the members that agree reject its value',
+      own: [obj('x', 'integer')],
+      members: [obj('x', 'integer')],
+      kept: false,
+    },
     {
       name: 'one pair of members agrees',
+      own: [obj('x', 'integer')],
       members: [obj('x', 'integer'), obj('x')],
       kept: true,
     },
   ])(
     'handles a combined default across two unions when $name',
-    ({ members, kept }) => {
+    ({ own, members, kept }) => {
       const { code, parse } = build(
         {
           allOf: [
             {
-              anyOf: [obj('x'), { ...obj('x'), required: [] }],
+              anyOf: [obj('x'), ...own],
               default: { x: 'a' },
             },
             { anyOf: [...members, obj('x', 'boolean')], default: {} },
@@ -1807,4 +1819,23 @@ describe.each(targets)('fourth review regression coverage (%s)', (target) => {
       expect(parse(undefined).success).toBe(kept);
     },
   );
+
+  it('keeps a combined default that picks a member of a discriminated union', () => {
+    const { parse } = build(
+      {
+        allOf: [
+          {
+            oneOf: [variant('lives', 'cat'), variant('wings', 'bird')],
+            default: { type: 'bird', wings: 2 },
+          },
+          { ...obj('id', 'integer'), default: { id: 1 } },
+        ],
+      },
+      { target },
+    );
+    expect(parse(undefined)).toMatchObject({
+      success: true,
+      data: { type: 'bird', wings: 2, id: 1 },
+    });
+  });
 });
