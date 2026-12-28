@@ -44,11 +44,12 @@ export const getBaseMediaType = (contentType: string) =>
   contentType.split(';', 1)[0].trim().toLowerCase();
 
 /**
- * Whether the type ends in `ndjson`. Another part of the name that contains it
- * doesn't count, as in `application/vnd.ndjson-service+json`.
+ * Whether the type ends in `ndjson` or `nd-json`. JSON types such as
+ * `application/vnd.ndjson-service+json` and `application/vnd.command-json`
+ * don't count.
  */
 const isNdjsonContentType = (contentType: string) =>
-  /\bnd-?json$/.test(getBaseMediaType(contentType));
+  /(?:ndjson|(?:^|[^a-z0-9])nd-json)$/.test(getBaseMediaType(contentType));
 
 const isJsonContentType = (contentType: string) =>
   getBaseMediaType(contentType).includes('json') &&
