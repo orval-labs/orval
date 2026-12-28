@@ -223,7 +223,7 @@ const unnamedValueContexts = new WeakMap<object, ContextSpec>();
  * mapped value is still its wire string: only the schemas convert it. The zod
  * client's `generateReusableSchemas` makes a string `schemas` path Zod too.
  */
-const hasZodSchemaTypes = (context: Pick<ContextSpec, 'output'>) => {
+export const hasZodSchemaTypes = (context: Pick<ContextSpec, 'output'>) => {
   const { output } = context;
   if (unnamedValueContexts.has(context)) return false;
   return isObject(output.schemas)

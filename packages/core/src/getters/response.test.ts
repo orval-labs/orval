@@ -717,5 +717,30 @@ describe('getResponse', () => {
       expect(result.definition.success).toBe('PetResponse');
       expect(result.contentTypes).toEqual(['application/json']);
     });
+
+    it('resolves the types that the alias joins only when asked', () => {
+      const options = {
+        responses,
+        operationName: 'getPet',
+        context: refContext,
+        contentType: { exclude: ['application/xml'] },
+      };
+      const plain = getResponse(options);
+      expect(plain.types.success[0].representations).toBeUndefined();
+      expect(plain.imports).toHaveLength(1);
+
+      // The alias still joins a media type that the filter leaves out.
+      const resolved = getResponse({
+        ...options,
+        resolveRepresentations: true,
+      });
+      expect(resolved.types.success[0].representations).toMatchObject([
+        { contentType: 'application/json', value: 'Pet' },
+      ]);
+      expect(resolved.imports.map(({ name }) => name)).toEqual([
+        'PetResponse',
+        'Pet',
+      ]);
+    });
   });
 });

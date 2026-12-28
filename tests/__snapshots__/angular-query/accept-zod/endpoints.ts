@@ -1446,15 +1446,16 @@ export const getXml = (
   return lastValueFrom(request$);
 };
 
-const deserializeGetXmlResponse = (data: ReportResponse): ReportResponse => {
-  if (data == null) return data;
+const deserializeGetXmlResponse = (body: ReportResponse): ReportResponse => {
+  const data = body as Item;
+  if (typeof data !== 'object' || data === null) return body;
   if (data.createdAt != null) {
     data.createdAt =
       typeof data.createdAt === 'string'
         ? new Date(data.createdAt)
         : data.createdAt;
   }
-  return data;
+  return body;
 };
 
 export const getGetXmlQueryKey = () => {

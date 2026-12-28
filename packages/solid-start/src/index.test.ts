@@ -1604,6 +1604,23 @@ describe('generateSolidStart — response body parsing', () => {
     expect(implementation).not.toContain('JSON.parse');
   });
 
+  it.each(['Tick', '(number | string | boolean)[]'])(
+    'asserts the text of an event stream to its item type %s (#5005)',
+    async (value) => {
+      const implementation = await generate({
+        definition: { success: value, errors: '' },
+        contentTypes: ['text/event-stream'],
+        types: {
+          success: [{ key: '200', value, contentType: 'text/event-stream' }],
+        },
+      });
+
+      expect(implementation).toContain(
+        `return (responseBody ? responseBody : undefined) as unknown as ${value};`,
+      );
+    },
+  );
+
   it('parses JSON by the response Content-Type when text is also possible', async () => {
     const implementation = await generate({
       definition: { success: 'Pet | string', errors: '' },
@@ -1664,7 +1681,9 @@ describe('generateSolidStart — response body parsing', () => {
       'if ([204, 205, 304].includes(response.status)) {',
     );
     expect(noContent).toBeGreaterThan(-1);
-    expect(implementation).toContain('return undefined as Blob | void;');
+    expect(implementation).toContain(
+      'return undefined as unknown as Blob | void;',
+    );
     expect(noContent).toBeLessThan(implementation.indexOf('response.blob()'));
   });
 
@@ -1714,7 +1733,7 @@ describe('generateSolidStart — response body parsing', () => {
       "if (!(response.headers.get('content-type')?.toLowerCase().startsWith('text/'))) {",
     );
     expect(implementation).toContain(
-      'return (responseBody ? responseBody : undefined) as string | Blob;',
+      'return (responseBody ? responseBody : undefined) as unknown as string | Blob;',
     );
   });
 

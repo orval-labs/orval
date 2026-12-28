@@ -1,0 +1,57 @@
+openapi: 3.0.3
+info:
+  title: Query values a paramsSerializer receives
+  version: 1.0.0
+paths:
+  /things:
+    get:
+      operationId: listThings
+      parameters:
+        - name: when
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: who
+          in: query
+          schema:
+            type: string
+            format: email
+        - name: day
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: ids
+          in: query
+          schema:
+            type: array
+            items:
+              type: integer
+              format: int64
+        - name: filter
+          in: query
+          schema:
+            type: object
+            properties:
+              name:
+                type: string
+        - name: cursor
+          in: query
+          required: true
+          schema:
+            type: string
+            nullable: true
+        - name: note
+          in: query
+          schema:
+            type: string
+            nullable: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: string

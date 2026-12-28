@@ -39,47 +39,33 @@ const datesTransformMode = (
   };
 };
 
-// Parameters that a `formatType` `encode` converts, in resource requests and in
-// the mutation methods beside them.
-const formatTypeEncode = (
-  name: string,
-  mode: 'single' | 'tags-split',
-  override: { paramsFilter?: { path: string; name: string } } = {},
-) => ({
+// A `paramsSerializer` gets the query values as they are. `email` maps to a type
+// without `encode`.
+const paramsSerializerValues = (name: string, override: object) => ({
   output: {
-    mode,
-    target: `../generated/angular/format-type-encode-${name}/endpoints.ts`,
-    schemas: `../generated/angular/format-type-encode-${name}/model`,
+    target: `../generated/angular/${name}/endpoints.ts`,
+    schemas: `../generated/angular/${name}/model`,
     client: 'angular' as const,
-    urlEncodeParameters: true,
     override: {
-      ...override,
-      angular: { retrievalClient: 'httpResource' as const },
+      useDates: true,
       formatType: {
-        money: {
-          type: 'Money',
-          import: { name: 'Money', importPath: '../../../mutators/money' },
-          encode: 'encodeMoney',
-          encodeImport: {
-            name: 'encodeMoney',
-            importPath: '../../../mutators/money',
-          },
-        },
         'date-time': {
-          type: 'Date',
-          encode: 'encodeDate',
-          encodeImport: {
-            name: 'encodeDate',
-            importPath: '../../../mutators/money',
-          },
+          type: 'Map<string, string>',
+          encode: '(value) => JSON.stringify([...value])',
         },
+        email: { type: 'Set<string>' },
       },
+      paramsSerializer: {
+        path: '../mutators/params-serializer.ts',
+        name: 'customParamsSerializer',
+      },
+      ...override,
     },
     clean: true,
     formatter: 'prettier' as const,
   },
   input: {
-    target: '../specifications/angular-format-type-encode.yaml',
+    target: '../specifications/angular-params-serializer.yaml',
   },
 });
 
@@ -1180,6 +1166,14 @@ export default defineConfig({
       target: '../specifications/issue-3712.yaml',
     },
   },
+  paramsSerializerValues: paramsSerializerValues(
+    'params-serializer-values',
+    {},
+  ),
+  paramsSerializerValuesWithoutOptions: paramsSerializerValues(
+    'params-serializer-values-without-options',
+    { useBigInt: true, requestOptions: false },
+  ),
   urlEncodeParameters: {
     output: {
       target: '../generated/angular/url-encode-parameters/endpoints.ts',
@@ -1214,37 +1208,6 @@ export default defineConfig({
       target: '../specifications/petstore.yaml',
     },
   },
-  // A runtime `baseUrl` whose import the `both`-mode resource file needs too.
-  baseUrlRuntimeBothTagsSplit: {
-    output: {
-      mode: 'tags-split',
-      target:
-        '../generated/angular/base-url-runtime-both-tags-split/endpoints.ts',
-      schemas: '../generated/angular/base-url-runtime-both-tags-split/model',
-      client: 'angular',
-      baseUrl: {
-        runtime: 'apiBase',
-        imports: [
-          { name: 'apiBase', importPath: '../../../mutators/api-base' },
-        ],
-      },
-      override: { angular: { retrievalClient: 'both' } },
-      clean: true,
-      formatter: 'prettier',
-    },
-    input: {
-      target: '../specifications/angular-dates-transform-tags.yaml',
-    },
-  },
-  formatTypeEncodeHttpResource: formatTypeEncode('http-resource', 'tags-split'),
-  // The query values go unencoded to the mutator, so only `encodeMoney` of the
-  // path parameter is called.
-  formatTypeEncodeParamsFilter: formatTypeEncode('params-filter', 'single', {
-    paramsFilter: {
-      path: '../mutators/params-filter.ts',
-      name: 'flattenParamsFilter',
-    },
-  }),
   baseUrlToken: {
     output: {
       target: '../generated/angular/base-url-token/endpoints.ts',

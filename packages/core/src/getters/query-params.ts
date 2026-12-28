@@ -49,8 +49,8 @@ const isOpenApiSchemaObject = (
  * pointing at a component). We don't resolve the reference here, but a query
  * parameter behind a `$ref` is virtually always a complex (object-like) type,
  * so it must be treated as non-primitive. Over-flagging is harmless: the only
- * consumer (the Angular `nonPrimitiveKeys` passthrough) is gated on a
- * configured `paramsSerializer`, which is precisely what handles raw values.
+ * consumer (the Angular `nonPrimitiveKeys` passthrough) feeds a `mutator`,
+ * which handles raw values.
  */
 const isRefObject = (value: unknown): boolean =>
   !!value && typeof value === 'object' && '$ref' in value;
@@ -79,9 +79,9 @@ const getSchemaType = (
  * resolves to a non-primitive shape.
  *
  * Used by Angular generators so the default `filterParams` helper preserves
- * such values instead of silently dropping them. Angular's `HttpParams` only
- * accepts primitives, but a user-provided `paramsSerializer`, `mutator`, or
- * `paramsFilter` may need the raw object to flatten or stringify it.
+ * such values in a `mutator` call instead of silently dropping them. Angular's
+ * `HttpParams` only accepts primitives, but a user-provided `mutator` may need
+ * the raw object to flatten or stringify it.
  */
 const isSchemaNonPrimitive = (schema: OpenApiSchemaObject): boolean => {
   if (isBooleanJsonSchema(schema)) {

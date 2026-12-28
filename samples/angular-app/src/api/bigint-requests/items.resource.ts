@@ -665,7 +665,11 @@ export function listItemsSerializedResource(
         url: `/items/serialized`,
         params: params?.(ctx)
           ? paramsSerializerMutator(
-              filterParams(params?.(ctx) ?? {}, new Set<string>([]), true),
+              Object.fromEntries(
+                Object.entries(params?.(ctx) ?? {}).filter(
+                  ([, value]) => value != null,
+                ),
+              ),
             )
           : undefined,
       };

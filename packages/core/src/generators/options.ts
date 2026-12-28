@@ -70,14 +70,13 @@ const getAngularMutatorHeadersExpression = (
  * Why: Angular's HttpParams / HttpClient `params` type does not accept `null` or
  * `undefined` values, and arrays must only contain string/number/boolean.
  * Orval models often include nullable query params, so we remove nullish values
- * (including nulls inside arrays) before passing params to HttpClient or a
- * paramsSerializer to avoid runtime and type issues.
+ * (including nulls inside arrays) before passing params to HttpClient to avoid
+ * runtime and type issues.
  *
  * Required-nullable params (spec `required: true` + `nullable: true`) are the
- * exception: dropping them silently would violate the OpenAPI contract. When a
- * `paramsSerializer` is configured (preserveRequiredNullables), a `null` value
- * is preserved for the serializer to encode. Without a serializer, `null` is
- * instead emitted as an empty string (`''`, wire form `?key=`) so the key
+ * exception: dropping them silently would violate the OpenAPI contract. With
+ * `preserveRequiredNullables`, a `null` value is preserved. Without it, `null`
+ * is instead emitted as an empty string (`''`, wire form `?key=`) so the key
  * still reaches the request. See #3712.
  *
  * Returns an inline IIFE expression. For paths that benefit from a shared helper
@@ -197,12 +196,11 @@ export const getAngularFilteredParamsExpression = (
 `
     : '';
 
-  // With a downstream paramsSerializer (preserveRequiredNullables) the
-  // literal `null` is preserved for it to consume; without one, `null`
-  // becomes an empty string so the required key still reaches the wire as
-  // `?key=` instead of being silently dropped (#3712). The Set declaration
-  // is only emitted when the branch that reads it is emitted, otherwise
-  // TypeScript reports TS6133 (see #3593).
+  // With preserveRequiredNullables the literal `null` is preserved; without
+  // it, `null` becomes an empty string so the required key still reaches the
+  // wire as `?key=` instead of being silently dropped (#3712). The Set
+  // declaration is only emitted when the branch that reads it is emitted,
+  // otherwise TypeScript reports TS6133 (see #3593).
   const emitRequiredNullableBranch =
     preserveRequiredNullables || requiredNullableParamKeys.length > 0;
   const preserveNullableBranch = emitRequiredNullableBranch
@@ -278,9 +276,8 @@ ${preserveNullableBranch}${scalarBranch}  }
  *
  * Required-nullable handling: a query param that the spec marks both
  * `required` and `nullable` must still reach the wire when its runtime
- * value is `null`, or the request violates the OpenAPI contract. When a
- * `paramsSerializer` is configured (preserveRequiredNullables), the literal
- * `null` is preserved for the serializer to encode. Without a serializer,
+ * value is `null`, or the request violates the OpenAPI contract. With
+ * `preserveRequiredNullables`, the literal `null` is preserved. Without it,
  * `null` is instead emitted as an empty string (`''`, wire form `?key=`) so
  * the key is not silently dropped. See #3712.
  *
@@ -543,10 +540,16 @@ export const getAngularFilteredParamsCallExpression = (
  * them to Angular's HttpParams. When the user supplied a `paramsFilter`
  * mutator, the built-in `filterParams` is bypassed entirely and the user's
  * function is called with the raw params — they own nullish-stripping and
- * any object/array handling. Otherwise the built-in filter is used (either
- * the shared helper or an inline IIFE), and callers should only pass
- * `nonPrimitiveKeys` when a downstream serializer or custom consumer can
- * legally handle raw object/array values.
+ * any object/array handling.
+ *
+ * Otherwise `preserveRequiredNullables` says that a `paramsSerializer`
+ * receives the result. It gets every value but `undefined` and a `null` that
+ * is not required-nullable, and `nonPrimitiveKeys`, `objectParamStrategies`
+ * and `useSharedHelper` are ignored.
+ *
+ * Without either, the built-in filter is used (the shared helper or an inline
+ * IIFE). Callers should only pass `nonPrimitiveKeys` when a custom consumer
+ * can handle raw object/array values.
  */
 export const buildAngularParamsFilterExpression = ({
   paramsExpression,
@@ -570,6 +573,10 @@ export const buildAngularParamsFilterExpression = ({
 }): string => {
   if (paramsFilter) {
     return `${paramsFilter.name}(${paramsExpression})`;
+  }
+  if (preserveRequiredNullables) {
+    const keepsNull = getRequiredNullCondition(requiredNullableParamKeys);
+    return `Object.fromEntries(Object.entries(${paramsExpression}).filter(([${keepsNull ? 'key' : ''}, value]) => value != null${keepsNull}))`;
   }
   if (useSharedHelper) {
     return getAngularFilteredParamsCallExpression(
@@ -599,7 +606,7 @@ export const buildAngularParamsFilterExpression = ({
  * - a `paramsFilter` mutator is configured (it bypasses the built-in filter
  *   entirely and owns raw object/array handling itself), or
  * - a `paramsSerializer` mutator is configured (it receives the raw object
- *   via the existing `nonPrimitiveKeys` passthrough instead), or
+ *   without the built-in filter), or
  * - `override.angular.queryObjectSerialization` is `'legacy'`.
  */
 export const getAngularObjectParamStrategies = ({
@@ -782,7 +789,6 @@ interface GenerateAxiosOptions {
   angularObserve?: 'body' | 'events' | 'response';
   angularParamsRef?: string;
   requiredNullableQueryParamKeys?: string[];
-  nonPrimitiveQueryParamKeys?: string[];
   objectQueryParamStrategies?: Readonly<
     Record<string, AngularObjectParamStrategy>
   >;
@@ -862,7 +868,6 @@ export function generateAxiosOptions({
   angularObserve,
   angularParamsRef,
   requiredNullableQueryParamKeys,
-  nonPrimitiveQueryParamKeys,
   objectQueryParamStrategies,
   queryParams,
   headers,
@@ -879,13 +884,10 @@ export function generateAxiosOptions({
   paramsFilter,
 }: GenerateAxiosOptions) {
   const isRequestOptions = requestOptions !== false;
-  const angularPassthroughQueryParamKeys = paramsSerializer
-    ? nonPrimitiveQueryParamKeys
-    : [];
-  // Object-serialization strategies (issue #3705) are, like the passthrough
-  // keys above, only meaningful when there's no downstream `paramsSerializer`
-  // to hand the raw object to — a configured serializer always wins and
-  // receives the untouched value instead.
+  // Object-serialization strategies (issue #3705) are only meaningful when
+  // there's no downstream `paramsSerializer` to hand the raw object to — a
+  // configured serializer always wins and receives the untouched value
+  // instead.
   const angularObjectParamStrategies = paramsSerializer
     ? {}
     : (objectQueryParamStrategies ?? {});
@@ -952,7 +954,6 @@ export function generateAxiosOptions({
           paramsExpression: 'params ?? {}',
           requiredNullableParamKeys: requiredNullableQueryParamKeys,
           preserveRequiredNullables: !!paramsSerializer,
-          nonPrimitiveKeys: angularPassthroughQueryParamKeys,
           objectParamStrategies: angularObjectParamStrategies,
           paramsFilter,
           useSharedHelper: false,
@@ -1040,7 +1041,6 @@ export function generateAxiosOptions({
           paramsExpression: '{...params, ...options?.params}',
           requiredNullableParamKeys: requiredNullableQueryParamKeys,
           preserveRequiredNullables: true,
-          nonPrimitiveKeys: angularPassthroughQueryParamKeys,
           objectParamStrategies: angularObjectParamStrategies,
           paramsFilter,
           useSharedHelper: true,
@@ -1050,7 +1050,6 @@ export function generateAxiosOptions({
         const callExpr = buildAngularParamsFilterExpression({
           paramsExpression: '{...params, ...options?.params}',
           requiredNullableParamKeys: requiredNullableQueryParamKeys,
-          nonPrimitiveKeys: angularPassthroughQueryParamKeys,
           objectParamStrategies: angularObjectParamStrategies,
           paramsFilter,
           useSharedHelper: true,
@@ -1209,7 +1208,6 @@ export function generateOptions({
     angularObserve,
     angularParamsRef,
     requiredNullableQueryParamKeys: queryParams?.requiredNullableKeys,
-    nonPrimitiveQueryParamKeys: queryParams?.nonPrimitiveKeys,
     objectQueryParamStrategies,
     queryParams: queryParams?.schema,
     headers: headers?.schema,

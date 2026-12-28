@@ -1,5 +1,6 @@
 import {
   buildAngularParamsFilterExpression,
+  callFormatTypeFunction,
   getAngularHeadersExpression,
   type ClientBuilder,
   type ClientDependenciesBuilder,
@@ -30,9 +31,9 @@ import {
   getAngularJsonBody,
   getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
-  getBaseUrlRuntimeImports,
   getQueryParamsEncoding,
   getFileInfo,
+  getBaseUrlRuntimeImports,
   getDateHelperNames,
   getFormatTypeFunctionImports,
   getImportExtension,
@@ -56,8 +57,6 @@ import {
   jsDoc,
   jsStringLiteralEscape,
   mapTemplateExpressions,
-  noopReporter,
-  parseTemplateLiteral,
   type NormalizedOutputOptions,
   type OpenApiInfoObject,
   OutputMode,
@@ -69,7 +68,6 @@ import {
   stringify,
   toObjectString,
   upath,
-  withReporter,
 } from '@orval/core';
 
 import {
@@ -108,6 +106,7 @@ import {
   type ClientOverride,
   createRouteRegistry,
   getAcceptExpression,
+  getReservedNames,
   getDefaultSuccessType,
   getRelevantVerbOptionsForTag,
   getSchemaOutputTypeRef,
@@ -514,12 +513,12 @@ const supportsResourceContext = (output: NormalizedOutputOptions): boolean =>
   hasPackageVersionAtLeast(output.packageJson, '@angular/core', '22.0.0') ??
   false;
 
-// A name the generator declares in a resource helper must not shadow a name its
-// request function reads: an input, or a function or value the user's config
-// brings into the file.
-const getReservedNames = (
+/**
+ * The `formatType` encoders that the request code of an operation calls. A
+ * custom serializer, filter or form function takes the values as they are.
+ */
+const getCalledEncoders = (
   {
-    props,
     params,
     queryParams,
     body,
@@ -528,37 +527,42 @@ const getReservedNames = (
     formUrlEncoded,
     paramsSerializer,
     paramsFilter,
+    override,
   }: GeneratorVerbOptions,
-  route: string,
-): Set<string> => {
-  // Scanned one by one: in a joined text, a source that ends in a dot would
-  // make the next one look like a member name.
-  const expressions = [
-    ...parseTemplateLiteral(route).flatMap((part) =>
-      part.kind === 'expression' ? [part.source] : [],
-    ),
-    body.formData ?? '',
-    body.formUrlEncoded ?? '',
-    ...(queryParams?.formatTypeEncoding?.statements ?? []),
+  isMutation: boolean,
+  formatType: NormalizedOutputOptions['override']['formatType'],
+): string[] => {
+  // The mutator of an `HttpClient` method gets encoded values even so.
+  const encodesQuery =
+    !paramsFilter && (!paramsSerializer || (isMutation && !!mutator));
+  const isFormData = !override.formData.disabled && !!body.formData;
+  const isFormUrlEncoded = !isFormData && override.formUrlEncoded !== false;
+  const code = [
+    ...(encodesQuery
+      ? (queryParams?.formatTypeEncoding?.statements ?? [])
+      : []),
+    isFormData && !formData ? body.formData : '',
+    isFormUrlEncoded && !formUrlEncoded ? body.formUrlEncoded : '',
+  ].join('\n');
+
+  return [
     // An `encode` is a function name or an inline function.
-    ...params.map(({ formatTypeEncoding }) =>
+    ...params.flatMap(({ formatTypeEncoding }) =>
       formatTypeEncoding && 'encode' in formatTypeEncoding
-        ? formatTypeEncoding.encode
-        : '',
+        ? [formatTypeEncoding.encode]
+        : [],
     ),
+    // Only a call counts: a form field can have the name of an encoder.
+    ...Object.values(formatType ?? {}).flatMap((config) => {
+      if (!config?.encode) return [];
+      const call = callFormatTypeFunction(config.encode, '').slice(0, -1);
+      return new RegExp(
+        String.raw`(?<![\w$.]|\bnew )${escapeRegExp(call)}`,
+      ).test(code)
+        ? [config.encode]
+        : [];
+    }),
   ];
-  const functions = [
-    mutator,
-    formData,
-    formUrlEncoded,
-    paramsSerializer,
-    paramsFilter,
-  ];
-  return new Set([
-    ...props.map((prop) => prop.name),
-    ...functions.flatMap((used) => (used ? [used.name] : [])),
-    ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
-  ]);
 };
 
 const hasSeveralContentTypes = ({ response }: GeneratorVerbOptions): boolean =>
@@ -1053,14 +1057,6 @@ const buildResourceRequest = (
         }),
         requiredNullableParamKeys: queryParams?.requiredNullableKeys ?? [],
         preserveRequiredNullables: !!paramsSerializer,
-        // Only pass non-primitive params through the built-in `filterParams`
-        // when a `paramsSerializer` can legally consume the raw object/array.
-        // Without one, the helper's `unknown` return type is not assignable
-        // to `HttpClient`'s params, so keep them filtered out. The
-        // `paramsFilter` branch bypasses the built-in helper entirely.
-        nonPrimitiveKeys: paramsSerializer
-          ? (queryParams?.nonPrimitiveKeys ?? [])
-          : [],
         objectParamStrategies,
         paramsFilter,
         useSharedHelper: true,
@@ -1321,6 +1317,11 @@ const getHttpResourceVerbImports = (
         name: getSchemaOutputTypeRef(imp.name),
         zodBaseName: imp.name,
       })),
+    // The deserializer names the JSON type that a response alias joins.
+    ...response.types.success
+      .flatMap(({ representations = [] }) => representations)
+      .flatMap(({ imports }) => imports)
+      .filter(({ name, alias }) => usedTypeNames.has(alias ?? name)),
     ...body.imports,
     ...props.flatMap((prop) =>
       prop.type === GetterPropType.NAMED_PATH_PARAMS
@@ -1692,6 +1693,7 @@ const buildHttpResourceFunction = (
   if (uniqueContentTypes.length > 1) {
     const defaultContentType = jsonContentType ?? defaultSuccess.contentType;
     const acceptTypeName = getAcceptHelperName(typeName);
+    const acceptName = getUniqueName('accept', reservedNames);
     const requiredProps = signalProps.filter(
       (_, index) =>
         props[index]?.required && props[index]?.default === undefined,
@@ -1762,7 +1764,7 @@ const buildHttpResourceFunction = (
         const overloadArgs = [
           requiredPart,
           // oxlint-disable-next-line typescript/no-unnecessary-condition
-          `accept: '${jsStringLiteralEscape(type.contentType ?? '')}'`,
+          `${acceptName}: '${jsStringLiteralEscape(type.contentType ?? '')}'`,
           optionalPart,
           `options?: ${getBranchOptionsType(type)}`,
         ]
@@ -1774,7 +1776,7 @@ const buildHttpResourceFunction = (
       .join('\n');
     const implementationArgsWithDefault = [
       requiredPart,
-      `accept: ${acceptTypeName} = '${jsStringLiteralEscape(
+      `${acceptName}: ${acceptTypeName} = '${jsStringLiteralEscape(
         defaultContentType,
       )}'`,
       optionalPart,
@@ -1848,7 +1850,10 @@ const buildHttpResourceFunction = (
       ? buildBranchReturn(fallbackType)
       : `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`;
 
-    const acceptExpression = getAcceptExpression(uniqueContentTypes);
+    const acceptExpression = getAcceptExpression(
+      uniqueContentTypes,
+      acceptName,
+    );
 
     // JSON media types that differ in type or `parse` each get a branch of
     // their own. It compares `accept` as declared, because a parameter value can
@@ -1864,7 +1869,7 @@ const buildHttpResourceFunction = (
     const sharesJsonBranch =
       new Set(jsonReturns.map(({ branchReturn }) => branchReturn)).size <= 1;
     const jsonBranches = sharesJsonBranch
-      ? `if (${buildAcceptJsonCondition(uniqueContentTypes)}) {
+      ? `if (${buildAcceptJsonCondition(uniqueContentTypes, acceptName)}) {
     ${jsonReturns.at(0)?.branchReturn ?? `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`}
   }`
       : jsonReturns
@@ -1872,7 +1877,7 @@ const buildHttpResourceFunction = (
             ({
               contentType,
               branchReturn,
-            }) => `if (accept === '${jsStringLiteralEscape(contentType)}') {
+            }) => `if (${acceptName} === '${jsStringLiteralEscape(contentType)}') {
     ${branchReturn}
   }`,
           )
@@ -1886,14 +1891,14 @@ export function ${resourceName}(
   ${baseUrlDeclaration}const ${buildRequestName} = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest | undefined => {
     ${factoryPrelude}
     const ${requestName} = ${request};
-    return ${headerHelperNames.setAccept}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), accept);
+    return ${headerHelperNames.setAccept}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), ${acceptName});
   };
 
   ${jsonBranches}
 
   ${
     textType
-      ? `if (${buildAcceptTextCondition(uniqueContentTypes)}) {
+      ? `if (${buildAcceptTextCondition(uniqueContentTypes, acceptName)}) {
     return httpResource.text<string>(${buildRequestName}, ${getBranchOptions(textType)});
   }
 
@@ -2291,10 +2296,13 @@ export const generateHttpResourceHeader = ({
     ),
   );
   // Emit the shared `filterParams` helper only when at least one retrieval
-  // with query params lacks its own `paramsFilter` mutator — otherwise the
-  // helper would be dead code.
+  // with query params has neither a `paramsFilter` nor a `paramsSerializer`,
+  // otherwise the helper would be dead code.
   const hasBuiltInFilteredQueryParams = retrievals.some(
-    (verbOption) => !!verbOption.queryParams && !verbOption.paramsFilter,
+    (verbOption) =>
+      !!verbOption.queryParams &&
+      !verbOption.paramsFilter &&
+      !verbOption.paramsSerializer,
   );
   const getRoute = ({ operationName, route }: GeneratorVerbOptions) =>
     routeRegistry.get(operationName, route);
@@ -2330,7 +2338,10 @@ export const generateHttpResourceHeader = ({
   // its own `paramsFilter`. If the resource section already emits the helper
   // for retrievals, we suppress the mutation-side emission to avoid duplication.
   const hasMutationBuiltInFilteredQueryParams = mutations.some(
-    (verbOption) => !!verbOption.queryParams && !verbOption.paramsFilter,
+    (verbOption) =>
+      !!verbOption.queryParams &&
+      !verbOption.paramsFilter &&
+      (!verbOption.paramsSerializer || !!verbOption.mutator),
   );
   // The single shared helper emitted below is used by both retrievals and
   // mutations, so its object-serialization overload (issue #3705) must be
@@ -2484,25 +2495,6 @@ export const generateHttpResourceClient: ClientBuilder = (
           : []),
       ]
     : [];
-  // The header emits the code that calls the `formatType` functions, so
-  // `client.ts` does not see it in the returned implementation. Build it here to
-  // find the imports. The header also reports the warnings, hence
-  // `noopReporter`.
-  const headerCode = withReporter(noopReporter, () =>
-    isMutation
-      ? generateHttpClientImplementation(verbOptions, {
-          route: options.route,
-          context: options.context,
-          dateHelpers,
-        })
-      : buildHttpResourceFunction(
-          verbOptions,
-          options.route,
-          options.context.output,
-          getHeaderHelperNames([verbOptions], () => options.route),
-          dateHelpers,
-        ).implementation,
-  );
   const imports = [
     ...getHttpResourceVerbImports(
       validatedBody
@@ -2513,6 +2505,15 @@ export const generateHttpResourceClient: ClientBuilder = (
     ),
     ...bodyValidationImports,
     ...mutationImports,
+    // The header calls these, so `generateOperations` doesn't see the calls.
+    ...getFormatTypeFunctionImports(
+      getCalledEncoders(
+        verbOptions,
+        isMutation,
+        options.context.output.override.formatType,
+      ).join('\n'),
+      options.context.output.override,
+    ),
     ...(baseUrlOption
       ? [
           {
@@ -2524,12 +2525,6 @@ export const generateHttpResourceClient: ClientBuilder = (
           },
         ]
       : []),
-    // With the date helpers, the imports keep the order that `client.ts` gives
-    // theirs, so the sorted import block stays the same.
-    ...getFormatTypeFunctionImports(
-      `${dateHelpers.implementation}\n${headerCode}`,
-      options.context.output.override,
-    ),
   ];
 
   // The header calls the date helpers declared here, see
@@ -2557,10 +2552,13 @@ const buildHttpResourceFile = (
   );
 
   // Emit the shared `filterParams` helper only when at least one retrieval
-  // with query params lacks its own `paramsFilter` mutator — otherwise the
-  // helper would be dead code.
+  // with query params has neither a `paramsFilter` nor a `paramsSerializer`,
+  // otherwise the helper would be dead code.
   const hasBuiltInFilteredQueryParams = retrievals.some(
-    (verbOption) => !!verbOption.queryParams && !verbOption.paramsFilter,
+    (verbOption) =>
+      !!verbOption.queryParams &&
+      !verbOption.paramsFilter &&
+      !verbOption.paramsSerializer,
   );
   const hasObjectParams = retrievals.some(hasGatedObjectQueryParamStrategies);
   const filterParamsHelper = hasBuiltInFilteredQueryParams

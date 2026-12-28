@@ -834,7 +834,11 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
   isBlobError?: (res: Response) => boolean;
   encodeBody?: (body: never) => NonNullable<RequestInit['body']>;
   reviver?: (key: string, value: unknown) => unknown;
-  deserializeResponseDates?: (data: unknown, status: number) => unknown;
+  deserializeResponseDates?: (
+    data: unknown,
+    status: number,
+    contentType?: string | null,
+  ) => unknown;
   validateResponse?: (data: unknown, status: number) => unknown;
   throwOnError?: boolean;
   returnData?: boolean;
@@ -1081,7 +1085,7 @@ const decodeResponseBody = async (
   const parseJson = (body: string) => {
     const data: unknown = parse(body, reviver);
     return deserializeResponseDates
-      ? deserializeResponseDates(data, res.status)
+      ? deserializeResponseDates(data, res.status, res.headers?.get?.('content-type'))
       : data;
   };
 
