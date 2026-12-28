@@ -450,6 +450,8 @@ export const getAcceptHelperName = (typeName: string) =>
  * Core records a 204 without `content` as `application/json`. It doesn't count
  * next to a single media type with a text `string` or a binary body. Other
  * operations keep it, because removing their `accept` parameter breaks callers.
+ * For the same reason, a 201, 205 or `2XX` without `content` still counts here,
+ * while core's `isStringNextToBodyless` covers every bodyless success status.
  *
  * @returns A de-duplicated list of response content types, excluding empty entries.
  */
