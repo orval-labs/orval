@@ -441,6 +441,7 @@ export const validate = async <T>(url: string, { schema, ...init }: RequestInit 
       }),
     );
 
+    expect(check()).toEqual([]);
     expect(
       await readFetch('application/json', JSON.stringify(firstBody)),
     ).toStrictEqual(firstConverted);
