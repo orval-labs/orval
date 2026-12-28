@@ -170,4 +170,17 @@ export default defineConfig({
       },
     },
   },
+  queryMethod: {
+    output: {
+      target: '../generated/mcp/query-method/handlers.ts',
+      schemas: '../generated/mcp/query-method/http-schemas',
+      mode: 'single',
+      client: 'mcp',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-method.yaml',
+    },
+  },
 });

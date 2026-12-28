@@ -787,6 +787,8 @@ export function generateBodyOptions(
 
 interface GenerateAxiosOptions {
   bodyOptionKey?: 'body' | 'data';
+  /** The options are a whole `request()` config, with `method` and `url`. */
+  isRequestConfig?: boolean;
   response: GetterResponse;
   isExactOptionalPropertyTypes: boolean;
   angularObserve?: 'body' | 'events' | 'response';
@@ -866,6 +868,7 @@ export function generateAxiosUrl({
 
 export function generateAxiosOptions({
   bodyOptionKey,
+  isRequestConfig,
   response,
   isExactOptionalPropertyTypes,
   angularObserve,
@@ -907,9 +910,11 @@ export function generateAxiosOptions({
   const locked = generateLockedRequestOptions(lockedRequestOptions);
 
   const generatedKeys = new Set(
-    [bodyOptionKey, isAngular && angularObserve ? 'observe' : undefined].filter(
-      (key): key is string => key !== undefined,
-    ),
+    [
+      bodyOptionKey,
+      isAngular && angularObserve ? 'observe' : undefined,
+      ...(isRequestConfig ? ['method', 'url'] : []),
+    ].filter((key): key is string => key !== undefined),
   );
 
   const hasStaticOptions =
@@ -1202,12 +1207,14 @@ export function generateOptions({
       ? body.contentType
       : undefined;
 
-  const sendsBodyAsOption =
-    verb === Verbs.DELETE || (isAngular && verb === Verbs.QUERY);
+  const sendsBodyAsOption = verb === Verbs.DELETE || verb === Verbs.QUERY;
+  // Axios has no `query()`, so a QUERY goes through `request()`.
+  const isAxiosRequestConfig = !isAngular && verb === Verbs.QUERY;
   const bodyOptionKey = isAngular ? 'body' : 'data';
   const axiosOptions = generateAxiosOptions({
     bodyOptionKey:
       sendsBodyAsOption && bodyIdentifier ? bodyOptionKey : undefined,
+    isRequestConfig: isAxiosRequestConfig,
     response,
     angularObserve,
     angularParamsRef,
@@ -1241,6 +1248,21 @@ export function generateOptions({
       ? axiosOptions
       : `{${axiosOptions}}`
     : '';
+
+  // `request()` takes everything in one config, where the fixed keys go last,
+  // so the caller's options cannot replace them.
+  if (isAxiosRequestConfig) {
+    const fields = [
+      isRawOptionsArgument
+        ? `...${optionsArgument}`
+        : trimmedAxiosOptions.replace(/,$/, ''),
+      "method: 'QUERY'",
+      `url: \`${route}\``,
+      bodyIdentifier ? `data: ${bodyIdentifier}` : '',
+    ].filter(Boolean);
+
+    return `{\n      ${fields.join(',\n      ')}\n    }`;
+  }
 
   // Angular sends a QUERY through `HttpClient.request()`, which takes the body
   // as an option, like `delete()`.

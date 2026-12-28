@@ -203,6 +203,23 @@ describe('swr axios urlEncodeParameters', () => {
   });
 });
 
+describe('swr axios QUERY method', () => {
+  it('sends a QUERY operation through request()', () => {
+    const implementation = generateSwrRequestFunction(
+      {
+        ...createVerbOptions('PetFilter'),
+        verb: Verbs.QUERY,
+        mutator: undefined,
+      },
+      generatorOptions,
+    );
+
+    expect(implementation).toContain('return axios.request({');
+    expect(implementation).toContain("method: 'QUERY'");
+    expect(implementation).toContain('data: pet');
+  });
+});
+
 describe('swr mutator body type', () => {
   it.each([['Pet'], ['Pet[]'], ['Pet | Cat'], ["'$1' | 'b'"], ["'$&'"]])(
     'wraps a %s body in the mutator BodyType envelope',

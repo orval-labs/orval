@@ -5,6 +5,7 @@ import type {
   GetterQueryParam,
   OpenApiParameterObject,
   OpenApiParameterWithSchemaObject,
+  OpenApiPathItemObject,
   OpenApiReferenceObject,
   OpenApiSchemaObject,
 } from '../types';
@@ -53,9 +54,9 @@ export function getOperationParameters(
   { pathRoute, verb }: Pick<GeneratorVerbOptions, 'pathRoute' | 'verb'>,
   context: ContextSpec,
 ): OpenApiParameterObject[] {
-  const spec = context.spec.paths?.[pathRoute];
-  // `query` is an orval verb, not an OpenAPI path-item method.
-  const operation = spec && verb !== 'query' ? spec[verb] : undefined;
+  const spec: OpenApiPathItemObject | undefined =
+    context.spec.paths?.[pathRoute];
+  const operation = spec?.[verb];
   // Same dedup rule as `getParameters`.
   const declared = [
     ...(spec?.parameters ?? []),
