@@ -1,0 +1,199 @@
+import { HttpClient, provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query';
+
+import {
+  getDeclared,
+  getExport,
+  getReportQueryData,
+  getReportQueryKey,
+  getReportQueryOptions,
+  injectCreateReport,
+  injectReport,
+  invalidateReport,
+  report,
+  type ReportAccept2,
+  setReportQueryData,
+} from '../api/endpoints-accept/reports';
+
+describe('options.accept', () => {
+  let http: HttpClient;
+  let httpMock: HttpTestingController;
+  let queryClient: QueryClient;
+
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideTanStackQuery(() => queryClient),
+      ],
+    });
+    http = TestBed.inject(HttpClient);
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    queryClient.clear();
+    httpMock.verify();
+  });
+
+  const nextRequest = (url: string) =>
+    vi.waitFor(() => {
+      TestBed.tick();
+      return httpMock.expectOne(url);
+    });
+
+  it('asks for JSON by default', async () => {
+    const response = report(http);
+
+    const testRequest = httpMock.expectOne('/report');
+    expect(testRequest.request.headers.get('Accept')).toBe('application/json');
+    expect(testRequest.request.responseType).toBe('json');
+    testRequest.flush({ id: 'x' });
+    await expect(response).resolves.toEqual({ id: 'x' });
+  });
+
+  it('reads the text that accept asks for', async () => {
+    const response = report(http, undefined, { accept: 'text/plain' });
+
+    const testRequest = httpMock.expectOne('/report');
+    expect(testRequest.request.headers.get('Accept')).toBe('text/plain');
+    expect(testRequest.request.responseType).toBe('text');
+    testRequest.flush('all good');
+    await expect(response).resolves.toBe('all good');
+  });
+
+  it('reads a binary media type as a Blob', async () => {
+    const pdf = new Blob(['%PDF']);
+    const response = report(http, undefined, { accept: 'application/pdf' });
+
+    const testRequest = httpMock.expectOne('/report');
+    expect(testRequest.request.headers.get('Accept')).toBe('application/pdf');
+    expect(testRequest.request.responseType).toBe('blob');
+    testRequest.flush(pdf);
+    await expect(response).resolves.toBe(pdf);
+  });
+
+  it('caches the media types of one URL apart', async () => {
+    const accept = signal<ReportAccept2 | undefined>(undefined);
+    const query = TestBed.runInInjectionContext(() =>
+      injectReport(undefined, () => ({ accept: accept() })),
+    );
+
+    (await nextRequest('/report')).flush({ id: 'x' });
+    await vi.waitFor(() => expect(query.data()).toEqual({ id: 'x' }));
+
+    accept.set('text/plain');
+    const textRequest = await nextRequest('/report');
+    expect(textRequest.request.headers.get('Accept')).toBe('text/plain');
+    textRequest.flush('all good');
+    await vi.waitFor(() => expect(query.data()).toBe('all good'));
+
+    // Back to the first cache entry, without a request.
+    accept.set('application/json');
+    TestBed.tick();
+    expect(query.data()).toEqual({ id: 'x' });
+
+    expect(
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .map(({ queryKey, state }) => [queryKey, state.data]),
+    ).toEqual([
+      [['/report'], { id: 'x' }],
+      [['/report', 'text/plain'], 'all good'],
+    ]);
+  });
+
+  it('reads, writes and invalidates the cache entry of a media type', async () => {
+    queryClient.setQueryData(getReportQueryKey(), { id: 'x' });
+    queryClient.setQueryData(getReportQueryKey(undefined, 'text/plain'), 'old');
+
+    setReportQueryData(queryClient, undefined, 'new', true, 'text/plain');
+
+    expect(getReportQueryData(queryClient)).toEqual({ id: 'x' });
+    expect(getReportQueryData(queryClient, undefined, 'text/plain')).toBe(
+      'new',
+    );
+
+    await invalidateReport(queryClient);
+
+    expect(
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .map(({ state }) => state.isInvalidated),
+    ).toEqual([true, true]);
+  });
+
+  it('adds the media type after the params in the query key', () => {
+    const { queryKey } = getReportQueryOptions(
+      http,
+      { page: 2 },
+      { accept: 'text/plain' },
+    );
+
+    expect(queryKey).toEqual(['/report', { page: 2 }, 'text/plain']);
+  });
+
+  it('passes accept through a mutation', async () => {
+    const mutation = TestBed.runInInjectionContext(() =>
+      injectCreateReport({ accept: 'text/plain' }),
+    );
+    const response = mutation.mutateAsync({ data: { id: 'x' } });
+
+    const testRequest = await nextRequest('/report');
+    expect(testRequest.request.method).toBe('POST');
+    expect(testRequest.request.body).toEqual({ id: 'x' });
+    expect(testRequest.request.headers.get('Accept')).toBe('text/plain');
+    testRequest.flush('created');
+    await expect(response).resolves.toBe('created');
+  });
+
+  it('sends the declared headers next to Accept', async () => {
+    const response = getExport(
+      http,
+      'daily',
+      { 'X-Tenant': 'a' },
+      { accept: 'application/xml' },
+    );
+
+    const testRequest = httpMock.expectOne('/exports/daily');
+    expect(testRequest.request.headers.get('X-Tenant')).toBe('a');
+    expect(testRequest.request.headers.get('Accept')).toBe('application/xml');
+    expect(testRequest.request.responseType).toBe('text');
+    testRequest.flush('<item/>');
+    await expect(response).resolves.toBe('<item/>');
+  });
+
+  it.each([
+    [{}, undefined, 'application/json', 'json'],
+    [{ Accept: 'application/xml' }, undefined, 'application/xml', 'text'],
+    [
+      { Accept: 'application/xml' },
+      'application/json',
+      'application/json',
+      'json',
+    ],
+  ] as const)(
+    'with the header parameters %j and accept %s, asks for %s',
+    async (headers, accept, sent, responseType) => {
+      const response = getDeclared(http, headers, { accept });
+
+      const testRequest = httpMock.expectOne('/declared');
+      expect(testRequest.request.headers.getAll('Accept')).toEqual([sent]);
+      expect(testRequest.request.responseType).toBe(responseType);
+      testRequest.flush(null);
+      await response;
+    },
+  );
+});

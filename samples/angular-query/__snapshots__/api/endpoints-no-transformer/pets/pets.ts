@@ -218,13 +218,19 @@ export function injectSearchPets<
 export const listPets = (
   http: HttpClient,
   params?: ListPetsParams,
-  options?: { signal?: AbortSignal | null },
+  options?: { signal?: AbortSignal | null; accept?: ListPetsAccept },
 ): Promise<Pets> => {
   const httpParams = params
     ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
     : undefined;
   const url = `/pets`;
-  const request$ = http.get<Pets>(url, { params: httpParams });
+  const $accept = options?.accept ?? 'application/json';
+  const $responseType = $accept === 'application/xml' ? 'text' : 'json';
+  const request$ = http.request('GET', url, {
+    params: httpParams,
+    headers: { Accept: $accept },
+    responseType: $responseType,
+  });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -233,8 +239,17 @@ export const listPets = (
   return lastValueFrom(request$);
 };
 
-export const getListPetsQueryKey = (params?: ListPetsParams) => {
-  return [`/pets`, ...(params ? [params] : [])] as const;
+export type ListPetsAccept = 'application/json' | 'application/xml';
+
+export const getListPetsQueryKey = (
+  params?: ListPetsParams,
+  $accept?: ListPetsAccept,
+) => {
+  return [
+    `/pets`,
+    ...(params ? [params] : []),
+    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+  ] as const;
 };
 
 export const getListPetsQueryOptions = <
@@ -248,15 +263,22 @@ export const getListPetsQueryOptions = <
       CreateQueryOptions<Awaited<ReturnType<typeof listPets>>, TError, TData>
     >;
     fetch?: RequestInit;
+    accept?: ListPetsAccept;
   },
 ) => {
   const { query: queryOptions, fetch: fetchOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getListPetsQueryKey(params);
+  const queryKey =
+    queryOptions?.queryKey ?? getListPetsQueryKey(params, options?.accept);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listPets>>> = ({
     signal,
-  }) => listPets(http, params, { signal, ...fetchOptions });
+  }) =>
+    listPets(http, params, {
+      signal,
+      ...fetchOptions,
+      accept: options?.accept,
+    });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof listPets>>,
@@ -286,6 +308,7 @@ export function injectListPets<
           >
         >;
         fetch?: RequestInit;
+        accept?: ListPetsAccept;
       }
     | (() => {
         query?: Partial<
@@ -296,6 +319,7 @@ export function injectListPets<
           >
         >;
         fetch?: RequestInit;
+        accept?: ListPetsAccept;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);
@@ -399,10 +423,15 @@ export const injectCreatePets = <TError = Error, TContext = unknown>(options?: {
 export const showPetById = (
   http: HttpClient,
   petId: string,
-  options?: { signal?: AbortSignal | null },
+  options?: { signal?: AbortSignal | null; accept?: ShowPetByIdAccept },
 ): Promise<Pet> => {
   const url = `/pets/${petId}`;
-  const request$ = http.get<Pet>(url);
+  const $accept = options?.accept ?? 'application/json';
+  const $responseType = $accept === 'application/xml' ? 'text' : 'json';
+  const request$ = http.request('GET', url, {
+    headers: { Accept: $accept },
+    responseType: $responseType,
+  });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -411,8 +440,16 @@ export const showPetById = (
   return lastValueFrom(request$);
 };
 
-export const getShowPetByIdQueryKey = (petId: string) => {
-  return [`/pets/${petId}`] as const;
+export type ShowPetByIdAccept = 'application/xml' | 'application/json';
+
+export const getShowPetByIdQueryKey = (
+  petId: string,
+  $accept?: ShowPetByIdAccept,
+) => {
+  return [
+    `/pets/${petId}`,
+    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+  ] as const;
 };
 
 export const getShowPetByIdQueryOptions = <
@@ -426,15 +463,22 @@ export const getShowPetByIdQueryOptions = <
       CreateQueryOptions<Awaited<ReturnType<typeof showPetById>>, TError, TData>
     >;
     fetch?: RequestInit;
+    accept?: ShowPetByIdAccept;
   },
 ) => {
   const { query: queryOptions, fetch: fetchOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getShowPetByIdQueryKey(petId);
+  const queryKey =
+    queryOptions?.queryKey ?? getShowPetByIdQueryKey(petId, options?.accept);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof showPetById>>> = ({
     signal,
-  }) => showPetById(http, petId, { signal, ...fetchOptions });
+  }) =>
+    showPetById(http, petId, {
+      signal,
+      ...fetchOptions,
+      accept: options?.accept,
+    });
 
   return {
     queryKey,
@@ -469,6 +513,7 @@ export function injectShowPetById<
           >
         >;
         fetch?: RequestInit;
+        accept?: ShowPetByIdAccept;
       }
     | (() => {
         query?: Partial<
@@ -479,6 +524,7 @@ export function injectShowPetById<
           >
         >;
         fetch?: RequestInit;
+        accept?: ShowPetByIdAccept;
       }),
 ): CreateQueryResult<TData, TError> {
   const http = inject(HttpClient);

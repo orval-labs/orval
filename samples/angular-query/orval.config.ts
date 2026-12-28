@@ -212,4 +212,25 @@ export default defineConfig({
       target: '../../tests/specifications/nullable-header-parameters.yaml',
     },
   },
+  accept: {
+    output: {
+      target: 'src/api/endpoints-accept/reports.ts',
+      schemas: 'src/api/model-accept',
+      client: 'angular-query',
+      httpClient: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        query: {
+          useInvalidate: true,
+          useGetQueryData: true,
+          useSetQueryData: true,
+        },
+      },
+    },
+    input: {
+      target: '../../tests/specifications/angular-query-accept.yaml',
+    },
+  },
 });

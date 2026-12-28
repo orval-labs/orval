@@ -40,6 +40,7 @@ import {
 } from '@orval/core';
 import { isEventStreamResponse, isSharedRuntimeStyle } from '@orval/fetch';
 
+import { getAcceptQueryKeyPart, type ResponseAccept } from './accept';
 import { getHookOptions, getQueryErrorType, getQueryOptions } from './client';
 import type { FrameworkAdapter } from './framework-adapter';
 import { logger } from './logger';
@@ -616,6 +617,26 @@ export const resolveUseSkipToken = (
   adapter.outputClient === OutputClient.REACT_QUERY &&
   adapter.hasQueryV5;
 
+const joinArguments = (...args: (string | undefined)[]) =>
+  args.filter(Boolean).join(', ');
+
+/**
+ * The trailing parameter of the query key helpers. A parameter of the
+ * operation can be named `accept`, but generated names have no `$`.
+ */
+const getAcceptProp = (accept: ResponseAccept | undefined) =>
+  accept ? `$accept?: ${accept.typeName}` : '';
+
+/** Adds the media type to a key that a `queryKey` mutator returns. */
+const withAcceptKeyPart = (
+  queryKeyExpression: string,
+  accept: ResponseAccept | undefined,
+  acceptExpression: string,
+) =>
+  accept
+    ? `[...${queryKeyExpression}, ${getAcceptQueryKeyPart(accept, acceptExpression)}] as const`
+    : queryKeyExpression;
+
 /**
  * Renders the `setXxxQueryData` helper as either a React hook (returns a
  * setter) or a plain function taking `queryClient`. Both shapes share the
@@ -633,12 +654,14 @@ const renderSetQueryDataHelper = ({
   fnName,
   propsSig,
   body,
+  acceptProp,
 }: {
   doc: string | undefined;
   isReactQuery: boolean;
   fnName: string;
   propsSig: string;
   body: string;
+  acceptProp: string;
 }) => {
   const docPrefix = doc ?? '';
   if (isReactQuery) {
@@ -649,7 +672,7 @@ const renderSetQueryDataHelper = ({
   };
 }\n`;
   }
-  return `${docPrefix}export const ${fnName} = (queryClient: QueryClient, ${propsSig}, $exactMatch: boolean = true) => {
+  return `${docPrefix}export const ${fnName} = (queryClient: QueryClient, ${propsSig}, $exactMatch: boolean = true${acceptProp && `, ${acceptProp}`}) => {
   ${body}
 }\n`;
 };
@@ -933,6 +956,7 @@ const generateQueryImplementation = ({
   useGetQueryData,
   useSkipToken,
   useDateStructuralSharing,
+  accept,
   isStreamedQuery,
   isStreamedEventStream,
   adapter,
@@ -981,6 +1005,8 @@ const generateQueryImplementation = ({
   useSkipToken?: boolean;
   /** See {@link shouldUseDateStructuralSharing}. */
   useDateStructuralSharing?: boolean;
+  /** Set when the operation takes the `accept` option. */
+  accept?: ResponseAccept;
   /** See {@link isStreamedQueryOperation}. */
   isStreamedQuery: boolean;
   /** Whether the streamed query reads Server-Sent Events. */
@@ -1119,6 +1145,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
+    acceptType: accept?.typeName,
   });
   const undefinedInitialDataQueryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1132,6 +1159,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
+    acceptType: accept?.typeName,
   });
   const queryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1144,6 +1172,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
+    acceptType: accept?.typeName,
   });
 
   // Separate arguments for getQueryOptions function (includes http: HttpClient param for Angular)
@@ -1159,6 +1188,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
+    acceptType: accept?.typeName,
   });
 
   const queryOptions = getQueryOptions({
@@ -1170,6 +1200,7 @@ const generateQueryImplementation = ({
     hasSignalParam,
     useRuntimeFetcher,
     fetcherInOptions,
+    hasAccept: !!accept,
   });
 
   const hookOptions = getHookOptions({
@@ -1271,12 +1302,16 @@ ${hookOptions}
 
   const queryKey =  ${
     queryKeyMutator
-      ? `${queryKeyMutator.name}({ ${queryProperties} }${
-          queryKeyMutator.hasSecondArg
-            ? `, { url: \`${route}\`, queryOptions }`
-            : ''
-        });`
-      : `${adapter.getQueryKeyPrefix()}${queryKeyFnName}(${queryKeyProperties});`
+      ? `${withAcceptKeyPart(
+          `${queryKeyMutator.name}({ ${queryProperties} }${
+            queryKeyMutator.hasSecondArg
+              ? `, { url: \`${route}\`, queryOptions }`
+              : ''
+          })`,
+          accept,
+          'options?.accept',
+        )};`
+      : `${adapter.getQueryKeyPrefix()}${queryKeyFnName}(${joinArguments(queryKeyProperties, accept && 'options?.accept')});`
   }
 
   ${
@@ -1402,12 +1437,16 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
     (type === QueryType.SUSPENSE_QUERY && !useQuery) ||
     (type === QueryType.SUSPENSE_INFINITE && !useInfinite);
 
-  const buildBaseQueryKeyExpr = () =>
+  const buildBaseQueryKeyExpr = (keyAccept?: ResponseAccept) =>
     queryKeyMutator
-      ? `${queryKeyMutator.name}({ ${queryProperties} }${
-          queryKeyMutator.hasSecondArg ? `, { url: \`${route}\` }` : ''
-        })`
-      : `${queryKeyFnName}(${queryKeyProperties})`;
+      ? withAcceptKeyPart(
+          `${queryKeyMutator.name}({ ${queryProperties} }${
+            queryKeyMutator.hasSecondArg ? `, { url: \`${route}\` }` : ''
+          })`,
+          keyAccept,
+          '$accept',
+        )
+      : `${queryKeyFnName}(${joinArguments(queryKeyProperties, keyAccept && '$accept')})`;
 
   // queryOptions mutator may augment the queryKey (e.g. tenant prefix).
   // Route invalidate / set / get helpers through the mutator so the key
@@ -1446,6 +1485,7 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
 
   const shouldGenerateInvalidate = useInvalidate && isPrimaryQueryType;
   const invalidateFnName = camel(`invalidate-${name}`);
+  // Without the media type, this key is a prefix of the key of each of them.
   const invalidateQueryKeyExpr = applyQueryOptionsMutator(
     buildBaseQueryKeyExpr(),
   );
@@ -1459,7 +1499,9 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   // Route the set-query-data key through the same mutator as invalidate so
   // that any user-applied prefix (e.g. tenant) is honoured. Without this,
   // `setQueriesData` and `invalidateQueries` would target different keys.
-  const setQueryDataKeyExpr = applyQueryOptionsMutator(buildBaseQueryKeyExpr());
+  const setQueryDataKeyExpr = applyQueryOptionsMutator(
+    buildBaseQueryKeyExpr(accept),
+  );
   // `setQueriesData` can match by query-key prefix, so non-path props (query
   // params, body) are widened to `T | undefined` — passing `undefined`
   // together with `$exactMatch: false` updates every cached entry sharing the
@@ -1560,6 +1602,7 @@ ${
         fnName: setQueryDataFnName,
         propsSig: `${setQueryDataProps}updater: ${TData} | undefined | ((old: ${TData} | undefined) => ${TData} | undefined)`,
         body: `queryClient.setQueriesData<${TData}>({ exact: $exactMatch, queryKey: ${setQueryDataKeyExpr} }, updater);`,
+        acceptProp: getAcceptProp(accept),
       })
     : ''
 }
@@ -1571,7 +1614,7 @@ ${
   return (${getQueryDataProps}) =>
     queryClient.getQueryData<${TData}>(${setQueryDataKeyExpr});
 }\n`
-      : `${doc}export const ${getQueryDataFnName} = (queryClient: QueryClient, ${getQueryDataProps}) =>
+      : `${doc}export const ${getQueryDataFnName} = (queryClient: QueryClient, ${getQueryDataProps}${getAcceptProp(accept)}) =>
   queryClient.getQueryData<${TData}>(${setQueryDataKeyExpr});\n`
     : ''
 }
@@ -1727,6 +1770,12 @@ export const generateQueryHook = async (
     context,
     outputClient,
   );
+
+  // Without request options, a hook takes the query options themselves, which
+  // leaves no place for `accept`.
+  const accept = isRequestOptions
+    ? adapter.getResponseAccept?.(verbOptions, context)
+    : undefined;
 
   let implementation = '';
   let mutators: GeneratorMutator[] | undefined;
@@ -1971,7 +2020,7 @@ export const generateQueryHook = async (
 
         // Note: do not unref() params in Vue - this will make key lose reactivity
         queryKeyFns += `
-${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyFnName} = (${queryKeyProps}) => {
+${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyFnName} = (${queryKeyProps}${getAcceptProp(accept)}) => {
     ${queryKeyTag ? 'const queryKey = ' : 'return '}[
     ${[
       queryOption.type === QueryType.INFINITE ||
@@ -1982,6 +2031,7 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
       queryKeyIdentifier,
       queryKeyParams,
       body.implementation,
+      accept ? getAcceptQueryKeyPart(accept, '$accept') : '',
     ]
       .filter((x) => !!x)
       .join(', ')}
@@ -2008,10 +2058,14 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
         });
 
         queryKeyFns += `
-export const ${queryOption.queryKeyFnName} = (${queryKeyProps}) =>
-    ${queryKeyMutator.name}({ ${queryProperties} }${
-      queryKeyMutator.hasSecondArg ? `, { url: \`${route}\` }` : ''
-    });
+export const ${queryOption.queryKeyFnName} = (${queryKeyProps}${getAcceptProp(accept)}) =>
+    ${withAcceptKeyPart(
+      `${queryKeyMutator.name}({ ${queryProperties} }${
+        queryKeyMutator.hasSecondArg ? `, { url: \`${route}\` }` : ''
+      })`,
+      accept,
+      '$accept',
+    )};
 `;
       }
     }
@@ -2074,6 +2128,7 @@ ${queryKeyFns}`;
           operationQueryOptions?.useGetQueryData ?? query.useGetQueryData,
         useSkipToken,
         useDateStructuralSharing,
+        accept,
         isStreamedQuery,
         isStreamedEventStream:
           isStreamedQuery && isEventStreamResponse(response, context, override),

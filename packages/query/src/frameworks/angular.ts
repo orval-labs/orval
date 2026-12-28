@@ -11,6 +11,7 @@ import {
   toObjectString,
 } from '@orval/core';
 
+import { getResponseAccept } from '../accept';
 import {
   generateAngularHttpRequestFunction,
   getQueryArgumentsRequestType,
@@ -142,6 +143,8 @@ export const createAngularAdapter = ({
       return '';
     },
 
+    getResponseAccept,
+
     getQueryReturnType({ type }: QueryReturnTypeContext): string {
       if (type !== QueryType.INFINITE && type !== QueryType.SUSPENSE_INFINITE) {
         return `CreateQueryResult<TData, TError>`;
@@ -222,6 +225,7 @@ export const createAngularAdapter = ({
       forQueryOptions = false,
       hasInvalidation,
       useRuntimeFetcher,
+      acceptType,
     }): string {
       const definition = getQueryOptionsDefinition({
         operationName,
@@ -253,7 +257,7 @@ export const createAngularAdapter = ({
         !type && hasInvalidation ? 'skipInvalidation?: boolean, ' : '';
       const optionsType = `{ ${
         type ? 'query' : 'mutation'
-      }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${requestType}}`;
+      }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${requestType}${acceptType ? `, accept?: ${acceptType}` : ''}}`;
 
       // For Angular inject* functions (query hooks, not queryOptions or mutations),
       // allow options to be a getter for reactivity.

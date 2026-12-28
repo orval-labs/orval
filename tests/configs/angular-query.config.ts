@@ -83,6 +83,43 @@ const eventStream = (
   },
 });
 
+// #4930: `options.accept` picks one of several success media types.
+const accept = (
+  name: string,
+  { query, ...override }: OverrideOutput = {},
+  {
+    schemaType,
+    headers = true,
+  }: { schemaType?: 'zod'; headers?: boolean } = {},
+) => ({
+  output: {
+    target: `../generated/angular-query/${name}/endpoints.ts`,
+    schemas: schemaType
+      ? { type: schemaType, path: `../generated/angular-query/${name}/model` }
+      : `../generated/angular-query/${name}/model`,
+    client: 'angular-query' as const,
+    httpClient: 'angular' as const,
+    headers,
+    override: {
+      ...override,
+      query: {
+        useInfinite: true,
+        useInfiniteQueryParam: 'page',
+        usePrefetch: true,
+        useInvalidate: true,
+        useSetQueryData: true,
+        useGetQueryData: true,
+        ...query,
+      },
+    },
+    clean: true,
+    formatter: 'prettier' as const,
+  },
+  input: {
+    target: '../specifications/angular-query-accept.yaml',
+  },
+});
+
 export default defineConfig({
   logLevel: 'error',
   basic: {
@@ -282,4 +319,26 @@ export default defineConfig({
       name: 'customClient',
     },
   }),
+  accept: accept('accept'),
+  acceptZod: accept(
+    'accept-zod',
+    {
+      useDates: true,
+      useDatesTransform: true,
+      query: { runtimeValidation: true },
+    },
+    { schemaType: 'zod' },
+  ),
+  acceptQueryKey: accept(
+    'accept-query-key',
+    {
+      query: {
+        queryKey: {
+          path: '../mutators/custom-query-key.ts',
+          name: 'customQueryKey',
+        },
+      },
+    },
+    { headers: false },
+  ),
 });

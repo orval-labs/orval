@@ -1,4 +1,5 @@
 import type {
+  ContextSpec,
   GeneratorMutator,
   GeneratorOptions,
   GeneratorVerbOptions,
@@ -11,6 +12,7 @@ import type {
   OutputHttpClient,
 } from '@orval/core';
 
+import type { ResponseAccept } from './accept';
 import type { QueryType } from './query-options';
 
 // --- Context types for adapter methods ---
@@ -165,6 +167,15 @@ export interface FrameworkAdapter {
   /** Angular: 'http, ' when isAngularHttp && !mutator. Others: '' */
   getMutationHttpPrefix(mutator?: GeneratorMutator): string;
 
+  /**
+   * How the operation picks one of several success media types, for an adapter
+   * whose hooks take an `accept` option. Angular only.
+   */
+  getResponseAccept?(
+    verbOptions: GeneratorVerbOptions,
+    context: ContextSpec,
+  ): ResponseAccept | undefined;
+
   // --- Return Types ---
   getQueryReturnType(context: QueryReturnTypeContext): string;
   getMutationReturnType(context: MutationReturnTypeContext): string;
@@ -314,6 +325,8 @@ export interface FrameworkAdapter {
     useRuntimeFetcher?: boolean;
     /** `override.lockedRequestOptions`: keys omitted from the caller-facing request type. */
     lockedRequestOptions?: Record<string, unknown>;
+    /** The type of the `accept` option, when the operation takes one. */
+    acceptType?: string;
     /** `override.query.options` — the keys already written into the literal. */
     options?: object | boolean;
   }): string;

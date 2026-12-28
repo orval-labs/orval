@@ -44,6 +44,13 @@ import {
 } from '@orval/core';
 import { generateFetchHeader } from '@orval/fetch';
 
+import {
+  getAcceptExpression,
+  getAcceptResponseType,
+  getAcceptTypeDefinition,
+  getResponseAccept,
+  type ResponseAccept,
+} from './accept';
 import type { FrameworkAdapter } from './framework-adapter';
 import { logger } from './logger';
 import { getHasSignal } from './utils';
@@ -107,7 +114,16 @@ const getSuccessMediaTypes = (response: GetterResponse) =>
  */
 export const getRawResponseType = (
   response: GetterResponse,
-): 'string' | 'Blob' | undefined => {
+  accept?: ResponseAccept,
+): string | undefined => {
+  if (accept) {
+    const responseTypes = new Set(accept.responseTypes.values());
+    return responseTypes.has('json')
+      ? undefined
+      : [...responseTypes]
+          .map((type) => (type === 'text' ? 'string' : 'Blob'))
+          .join(' | ');
+  }
   const responseType = getSuccessResponseType(response);
   if (
     !responseType ||
@@ -119,7 +135,10 @@ export const getRawResponseType = (
 };
 
 export const generateAngularHttpRequestFunction = (
-  {
+  verbOptions: GeneratorVerbOptions,
+  { route: _route, context }: GeneratorOptions,
+) => {
+  const {
     headers,
     queryParams,
     operationName,
@@ -134,9 +153,7 @@ export const generateAngularHttpRequestFunction = (
     params,
     paramsSerializer,
     paramsFilter,
-  }: GeneratorVerbOptions,
-  { route: _route, context }: GeneratorOptions,
-) => {
+  } = verbOptions;
   const route = encodeRouteParameters(
     _route,
     params,
@@ -248,9 +265,10 @@ export const generateAngularHttpRequestFunction = (
     getSchemaValueRef,
     context.output,
   );
+  const accept = getResponseAccept(verbOptions, context);
   // `HttpClient` returns a text or blob body unparsed, so it has no schema to
   // go through.
-  const rawResponseType = getRawResponseType(response);
+  const rawResponseType = getRawResponseType(response, accept);
   const shouldValidateResponse =
     !rawResponseType &&
     override.query.runtimeValidation?.enabled &&
@@ -336,20 +354,33 @@ export const generateAngularHttpRequestFunction = (
   }
   if (headers) {
     httpOptions.push(
-      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)})`,
+      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)})${accept ? ".set('Accept', $accept)" : ''}`,
     );
+  } else if (accept) {
+    httpOptions.push('headers: { Accept: $accept }');
   }
 
   // Use only success response content types to determine responseType
   // (response.contentTypes includes error responses which may be JSON and would
   // incorrectly prevent text/blob responseType from being set)
-  const successResponseType = getSuccessResponseType(response);
-  const responseTypeOption = successResponseType
-    ? `'${successResponseType}'`
-    : undefined;
+  const acceptResponseType = accept && getAcceptResponseType(accept);
+  const dependsOnAccept = !!acceptResponseType && !acceptResponseType.constant;
+  const constantResponseType = acceptResponseType
+    ? acceptResponseType.constant
+    : getSuccessResponseType(response);
+  const responseTypeOption = dependsOnAccept
+    ? '$responseType'
+    : constantResponseType && constantResponseType !== 'json'
+      ? `'${constantResponseType}'`
+      : undefined;
   if (responseTypeOption) {
     httpOptions.push(`responseType: ${responseTypeOption}`);
   }
+
+  const acceptDeclarations = acceptResponseType
+    ? `const $accept = ${getAcceptExpression(accept, headers)};
+    ${dependsOnAccept ? `const $responseType = ${acceptResponseType.expression};\n    ` : ''}`
+    : '';
 
   const optionsStr =
     httpOptions.length > 0 ? `, { ${httpOptions.join(', ')} }` : '';
@@ -369,7 +400,10 @@ export const generateAngularHttpRequestFunction = (
             )
           : '';
 
-  switch (verb) {
+  // The overloads of `http.get()` and the like take one literal `responseType`.
+  // `request()` also takes one that is only known at run time.
+  const requestVerb = dependsOnAccept ? 'query' : verb;
+  switch (requestVerb) {
     case 'get':
     case 'head': {
       httpCall = `http.${verb}${httpGeneric}(url${optionsStr})`;
@@ -386,9 +420,11 @@ export const generateAngularHttpRequestFunction = (
       // same request on every version.
       const queryOptions = [
         ...httpOptions,
-        ...(bodyArg ? [`body: ${bodyArg}`] : []),
+        ...(bodyArg && verb !== 'get' && verb !== 'head'
+          ? [`body: ${bodyArg}`]
+          : []),
       ];
-      httpCall = `http.request${httpGeneric}('QUERY', url${queryOptions.length > 0 ? `, { ${queryOptions.join(', ')} }` : ''})`;
+      httpCall = `http.request${httpGeneric}('${verb.toUpperCase()}', url${queryOptions.length > 0 ? `, { ${queryOptions.join(', ')} }` : ''})`;
       break;
     }
     default: {
@@ -396,6 +432,16 @@ export const generateAngularHttpRequestFunction = (
       httpCall = `http.${verb}${httpGeneric}(url, ${bodyArg || 'undefined'}${optionsStr})`;
       break;
     }
+  }
+
+  // The pipes below take a JSON body, so another media type bypasses them.
+  const pipesOnlyJson =
+    dependsOnAccept && (!!deserializer || shouldValidateResponse);
+  const responseDeclaration = pipesOnlyJson
+    ? `const $response = ${httpCall};\n    `
+    : '';
+  if (pipesOnlyJson) {
+    httpCall = '$response';
   }
 
   // Dates are converted before the validation pipe runs, since `zod.date()`
@@ -424,12 +470,20 @@ export const generateAngularHttpRequestFunction = (
     })}`;
   }
 
+  if (pipesOnlyJson) {
+    httpCall = `$responseType === 'json' ? ${httpCall} : $response`;
+  }
+
   // For Angular, we use takeUntil with fromEvent to handle AbortSignal cancellation
   // This follows the pattern from TanStack Query Angular documentation
   // Note: signal can be null (from RequestInit), so we accept null | undefined
-  const optionsParam = hasSignal
-    ? 'options?: { signal?: AbortSignal | null }'
+  const acceptParam = accept
+    ? `; accept?: ${accept.typeName}${isExactOptionalPropertyTypes ? ' | undefined' : ''}`
     : '';
+  const optionsParam =
+    hasSignal || accept
+      ? `options?: { signal?: AbortSignal | null${acceptParam} }`
+      : '';
 
   // Build additional params after http, handling empty queryProps properly
   const additionalParams = [queryProps, optionsParam]
@@ -442,13 +496,13 @@ export const generateAngularHttpRequestFunction = (
   ): Promise<${dataType}> => {
     ${bodyForm}
     ${urlConstruction}
-    const request$ = ${httpCall};
+    ${acceptDeclarations}${responseDeclaration}const request$ = ${httpCall};
     if (options?.signal) {
       return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))));
     }
     return lastValueFrom(request$);
   }
-${dateHelpersImplementation}`;
+${accept ? `\n${getAcceptTypeDefinition(accept)}\n` : ''}${dateHelpersImplementation}`;
 };
 
 /**
@@ -818,6 +872,9 @@ export const getQueryArgumentsRequestType = (
 // runtime, whose request functions read a per-call fetch from `options.fetch`.
 const FETCHER_OPTION = ', ...(fetcherFn ? { fetch: fetcherFn } : {})';
 
+// Read from `options`, since a parameter of the operation can be named `accept`.
+const ACCEPT_OPTION = ', accept: options?.accept';
+
 export const getQueryOptions = ({
   isRequestOptions,
   mutator,
@@ -827,6 +884,7 @@ export const getQueryOptions = ({
   hasSignalParam = false,
   useRuntimeFetcher = false,
   fetcherInOptions = false,
+  hasAccept = false,
 }: {
   isRequestOptions: boolean;
   mutator?: GeneratorMutator;
@@ -837,6 +895,8 @@ export const getQueryOptions = ({
   useRuntimeFetcher?: boolean;
   /** The shared runtime takes the fetcher as `options.fetch`, not a third argument. */
   fetcherInOptions?: boolean;
+  /** The operation takes the `accept` option, see `getResponseAccept`. */
+  hasAccept?: boolean;
 }) => {
   // Use querySignal if API has a param named "signal" to avoid conflict
   const signalVar = hasSignalParam ? 'querySignal' : 'signal';
@@ -848,12 +908,15 @@ export const getQueryOptions = ({
     const passesFetcher =
       httpClient === OutputHttpClient.FETCH && useRuntimeFetcher;
     const fetcherArg = passesFetcher && !fetcherInOptions ? ', fetcherFn' : '';
-    const fetcherOption =
-      passesFetcher && fetcherInOptions ? FETCHER_OPTION : '';
+    const extraOptions = hasAccept
+      ? ACCEPT_OPTION
+      : passesFetcher && fetcherInOptions
+        ? FETCHER_OPTION
+        : '';
 
     if (!hasSignal) {
-      return fetcherOption
-        ? `{ ...${options}${fetcherOption} }`
+      return extraOptions
+        ? `{ ...${options}${extraOptions} }`
         : `${options}${fetcherArg}`;
     }
 
@@ -861,7 +924,7 @@ export const getQueryOptions = ({
       isExactOptionalPropertyTypes
         ? `...(${signalVar} ? { ${signalProp} } : {})`
         : signalProp
-    }, ...${options}${fetcherOption} }${fetcherArg}`;
+    }, ...${options}${extraOptions} }${fetcherArg}`;
   }
 
   // For Angular mutators with hasSecondArg, pass http through options parameter
@@ -1041,13 +1104,16 @@ export const getMutationRequestArgs = (
   mutator?: GeneratorMutator,
   useRuntimeFetcher?: boolean,
   fetcherInOptions = false,
+  hasAccept = false,
 ) => {
   const passesFetcher =
     httpClient === OutputHttpClient.FETCH && useRuntimeFetcher;
   const options =
     passesFetcher && fetcherInOptions
       ? `{ ...fetchOptions${FETCHER_OPTION} }`
-      : `${getHttpClientOptions(httpClient).name}Options`;
+      : hasAccept
+        ? `{ ...${getHttpClientOptions(httpClient).name}Options${ACCEPT_OPTION} }`
+        : `${getHttpClientOptions(httpClient).name}Options`;
   const fetcherArg = passesFetcher && !fetcherInOptions ? ', fetcherFn' : '';
 
   // For Angular mutators with hasSecondArg, pass http (which is injected in inject* fn)
