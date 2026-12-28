@@ -62,18 +62,21 @@ const wrapPropWithMaybeAccessor = (
     return `${prop.name}: ${SOLID_MAYBE_ACCESSOR}<${prop.schema.name}>${objectDefault}`;
   }
 
-  const value = prop[field];
+  // `getParams` in core writes `name?: Type` as the definition of a param with a
+  // default, and `name: Type = value` as its implementation. The type and the
+  // value can both contain `=`, so cut off the known `name: Type = ` prefix.
+  const withoutDefault = prop.definition.replace('?:', ':');
+  const defaultValue =
+    field === 'implementation' && prop.default !== undefined
+      ? prop.implementation.slice(`${withoutDefault} = `.length)
+      : undefined;
+  const value = defaultValue === undefined ? prop[field] : withoutDefault;
   const match = new RegExp(
     String.raw`^(${escapeRegExpMetaChars(prop.name)}\??)\s*:\s*([\s\S]+)$`,
   ).exec(value);
   if (!match) return value;
 
-  const [, name, rest] = match;
-  // `=` that is not part of an arrow (`=>`) starts the default value.
-  const defaultMatch = /^([\s\S]*?)\s*=(?!>)\s*([\s\S]+)$/.exec(rest);
-  const [type, defaultValue] = defaultMatch
-    ? [defaultMatch[1], defaultMatch[2]]
-    : [rest, undefined];
+  const [, name, type] = match;
 
   // A prop widened to `undefined | T` (see `widenOptionalPropsToUndefined`)
   // keeps the `undefined` outside the wrapper. `MaybeAccessor<undefined | T>`
