@@ -1775,10 +1775,22 @@ export class BigIntRequestsService {
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
     const filteredParams = paramsSerializerMutator(
-      filterParams(
-        { ...params, ...paramsToObject(options?.params) },
-        new Set<string>([]),
-        true,
+      Object.fromEntries(
+        Object.entries({ ...params, ...paramsToObject(options?.params) })
+          .filter(([, value]) => value != null)
+          .map(
+            ([key, value]) =>
+              [
+                key,
+                Array.isArray(value)
+                  ? value.map((item) =>
+                      typeof item === 'bigint' ? String(item) : item,
+                    )
+                  : typeof value === 'bigint'
+                    ? String(value)
+                    : value,
+              ] as const,
+          ),
       ),
     );
 

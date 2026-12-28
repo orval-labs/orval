@@ -563,7 +563,7 @@ describe('generateAxiosOptions', () => {
       expect(result).toContain('new Set<string>([])');
     });
 
-    it('should apply filtering before paramsSerializer for Angular', () => {
+    it('should drop only missing values before paramsSerializer for Angular', () => {
       const result = generateAxiosOptions({
         response: minimalResponse,
         isExactOptionalPropertyTypes: false,
@@ -577,10 +577,11 @@ describe('generateAxiosOptions', () => {
         paramsSerializerOptions: undefined,
       });
 
-      expect(result).toContain('params: paramsSerializerMutator(filterParams(');
-      expect(result).toContain('{...params, ...options?.params}');
       expect(result).toContain(
-        'new Set<string>(["requiredNullableParam"]), true',
+        'params: paramsSerializerMutator(Object.fromEntries(Object.entries({...params, ...options?.params})',
+      );
+      expect(result).toContain(
+        'value === null && ["requiredNullableParam"].includes(key)',
       );
     });
 
@@ -620,14 +621,12 @@ describe('generateAxiosOptions', () => {
         paramsSerializerOptions: undefined,
       });
 
-      expect(result).toContain('params: paramsSerializerMutator((() => {');
       expect(result).toContain(
-        'const filteredParams: Record<string, string | number | boolean | null | Array<string | number | boolean>> = {};',
+        'params: paramsSerializerMutator(Object.fromEntries(Object.entries(params ?? {})',
       );
       expect(result).toContain(
-        '} else if (value === null && requiredNullableParamKeys.has(key)) {',
+        'value === null && ["requiredNullableParam"].includes(key)',
       );
-      expect(result).not.toContain('false &&');
     });
 
     it('emits empty-string fallback for required nullable params without a serializer (IIFE path, #3712)', () => {
@@ -687,16 +686,30 @@ describe('generateAxiosOptions', () => {
       );
     });
 
-    // Issue #3326: schema-declared object/array-of-object query params used to
-    // be silently dropped by `filterParams`. With nonPrimitiveQueryParamKeys
-    // they are passed through so a downstream paramsSerializer/mutator/
-    // paramsFilter can handle them.
-    it('passes nonPrimitiveKeys through the shared filter helper when a paramsSerializer is configured', () => {
+    it('passes bigint digits to a paramsSerializer in request-options mode', () => {
       const result = generateAxiosOptions({
         response: minimalResponse,
         isExactOptionalPropertyTypes: false,
         queryParams: minimalSchema,
-        nonPrimitiveQueryParamKeys: ['filters'],
+        headers: undefined,
+        requestOptions: true,
+        hasSignal: false,
+        isAngular: true,
+        paramsSerializer: minimalParamsSerializer,
+        paramsSerializerOptions: undefined,
+        useBigInt: true,
+      });
+
+      expect(result).toContain("typeof value === 'bigint' ? String(value)");
+    });
+
+    // Issue #3326: `filterParams` must not drop schema-declared object params
+    // that a paramsSerializer can handle.
+    it('passes the merged params to a paramsSerializer with only missing values dropped', () => {
+      const result = generateAxiosOptions({
+        response: minimalResponse,
+        isExactOptionalPropertyTypes: false,
+        queryParams: minimalSchema,
         headers: undefined,
         requestOptions: true,
         hasSignal: false,
@@ -705,44 +718,8 @@ describe('generateAxiosOptions', () => {
         paramsSerializerOptions: undefined,
       });
 
-      // The shared helper is invoked with the passthrough set as the fourth
-      // argument so `filters` survives filtering.
-      expect(result).toContain('new Set<string>(["filters"])');
-    });
-
-    it('keeps shared Angular HttpClient params primitive-only without a downstream serializer', () => {
-      const result = generateAxiosOptions({
-        response: minimalResponse,
-        isExactOptionalPropertyTypes: false,
-        queryParams: minimalSchema,
-        nonPrimitiveQueryParamKeys: ['filters'],
-        headers: undefined,
-        requestOptions: true,
-        hasSignal: false,
-        isAngular: true,
-        paramsSerializer: undefined,
-        paramsSerializerOptions: undefined,
-      });
-
-      expect(result).not.toContain('new Set<string>(["filters"])');
-    });
-
-    it('keeps inline Angular HttpClient params primitive-only without a downstream serializer', () => {
-      const result = generateAxiosOptions({
-        response: minimalResponse,
-        isExactOptionalPropertyTypes: false,
-        queryParams: minimalSchema,
-        nonPrimitiveQueryParamKeys: ['filters'],
-        headers: undefined,
-        requestOptions: false,
-        hasSignal: false,
-        isAngular: true,
-        paramsSerializer: undefined,
-        paramsSerializerOptions: undefined,
-      });
-
-      expect(result).not.toContain(
-        'const passthroughKeys = new Set<string>(["filters"])',
+      expect(result).toContain(
+        'params: paramsSerializerMutator(Object.fromEntries(Object.entries({...params, ...options?.params}).filter(([, value]) => value != null)))',
       );
     });
 

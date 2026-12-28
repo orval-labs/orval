@@ -1050,17 +1050,10 @@ const buildResourceRequest = (
         }),
         requiredNullableParamKeys: queryParams?.requiredNullableKeys ?? [],
         preserveRequiredNullables: !!paramsSerializer,
-        // Only pass non-primitive params through the built-in `filterParams`
-        // when a `paramsSerializer` can legally consume the raw object/array.
-        // Without one, the helper's `unknown` return type is not assignable
-        // to `HttpClient`'s params, so keep them filtered out. The
-        // `paramsFilter` branch bypasses the built-in helper entirely.
-        nonPrimitiveKeys: paramsSerializer
-          ? (queryParams?.nonPrimitiveKeys ?? [])
-          : [],
         objectParamStrategies,
         paramsFilter,
         useSharedHelper: true,
+        useBigInt: override.useBigInt,
       })
     : undefined;
   const paramsValue = paramsAccess
@@ -2288,10 +2281,13 @@ export const generateHttpResourceHeader = ({
     ),
   );
   // Emit the shared `filterParams` helper only when at least one retrieval
-  // with query params lacks its own `paramsFilter` mutator — otherwise the
-  // helper would be dead code.
+  // with query params has neither a `paramsFilter` nor a `paramsSerializer`,
+  // otherwise the helper would be dead code.
   const hasBuiltInFilteredQueryParams = retrievals.some(
-    (verbOption) => !!verbOption.queryParams && !verbOption.paramsFilter,
+    (verbOption) =>
+      !!verbOption.queryParams &&
+      !verbOption.paramsFilter &&
+      !verbOption.paramsSerializer,
   );
   const getRoute = ({ operationName, route }: GeneratorVerbOptions) =>
     routeRegistry.get(operationName, route);
@@ -2327,7 +2323,10 @@ export const generateHttpResourceHeader = ({
   // its own `paramsFilter`. If the resource section already emits the helper
   // for retrievals, we suppress the mutation-side emission to avoid duplication.
   const hasMutationBuiltInFilteredQueryParams = mutations.some(
-    (verbOption) => !!verbOption.queryParams && !verbOption.paramsFilter,
+    (verbOption) =>
+      !!verbOption.queryParams &&
+      !verbOption.paramsFilter &&
+      (!verbOption.paramsSerializer || !!verbOption.mutator),
   );
   // The single shared helper emitted below is used by both retrievals and
   // mutations, so its object-serialization overload (issue #3705) must be
@@ -2529,10 +2528,13 @@ const buildHttpResourceFile = (
   );
 
   // Emit the shared `filterParams` helper only when at least one retrieval
-  // with query params lacks its own `paramsFilter` mutator — otherwise the
-  // helper would be dead code.
+  // with query params has neither a `paramsFilter` nor a `paramsSerializer`,
+  // otherwise the helper would be dead code.
   const hasBuiltInFilteredQueryParams = retrievals.some(
-    (verbOption) => !!verbOption.queryParams && !verbOption.paramsFilter,
+    (verbOption) =>
+      !!verbOption.queryParams &&
+      !verbOption.paramsFilter &&
+      !verbOption.paramsSerializer,
   );
   const hasObjectParams = retrievals.some(hasGatedObjectQueryParamStrategies);
   const filterParamsHelper = hasBuiltInFilteredQueryParams

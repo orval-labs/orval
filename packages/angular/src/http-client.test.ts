@@ -994,7 +994,7 @@ describe('angular HttpClient generator', () => {
       expect(impl).not.toContain('new Set<string>(["filters"])');
     });
 
-    it('passes nonPrimitiveKeys through when a paramsSerializer is configured', () => {
+    it('passes object params to a paramsSerializer as they are', () => {
       const verbOption = createVerbOption({
         queryParams: {
           schema: { name: 'GetPetByIdParams', model: '', imports: [] },
@@ -1019,9 +1019,10 @@ describe('angular HttpClient generator', () => {
 
       const impl = generateHttpClientImplementation(verbOption, options);
 
-      // The serializer can consume the raw object, so `filters` survives the
-      // built-in filter via the passthrough set.
-      expect(impl).toContain('new Set<string>(["filters"])');
+      // `filterParams` would drop the object in `filters`.
+      expect(impl).toContain(
+        'mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([, value]) => value != null)))',
+      );
     });
 
     it('filters an encoded copy of formatType query values', () => {
@@ -1275,7 +1276,7 @@ describe('angular HttpClient generator', () => {
       const impl = generateHttpClientImplementation(verbOption, options);
 
       expect(impl).toContain(
-        'const filteredParams = mySerializer(filterParams({...params, ...paramsToObject(options?.params)}, new Set<string>(["filters"]), true))',
+        'const filteredParams = mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([key, value]) => value != null || (value === null && ["filters"].includes(key)))))',
       );
     });
   });
@@ -1301,7 +1302,7 @@ describe('angular HttpClient generator', () => {
       expect(impl).toContain('{"arg0":"flatten"} as const');
     });
 
-    it('suppresses the strategies when a paramsSerializer is configured (raw passthrough wins)', () => {
+    it('passes object params to a paramsSerializer without the strategies', () => {
       const verbOption = createVerbOption({
         queryParams: {
           ...objectQueryParams,
@@ -1323,7 +1324,9 @@ describe('angular HttpClient generator', () => {
       const impl = generateHttpClientImplementation(verbOption, options);
 
       expect(impl).not.toContain('as const');
-      expect(impl).toContain('new Set<string>(["arg0"])');
+      expect(impl).toContain(
+        'mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([, value]) => value != null)))',
+      );
     });
 
     it('suppresses the strategies when a paramsFilter is configured', () => {

@@ -665,7 +665,23 @@ export function listItemsSerializedResource(
         url: `/items/serialized`,
         params: params?.(ctx)
           ? paramsSerializerMutator(
-              filterParams(params?.(ctx) ?? {}, new Set<string>([]), true),
+              Object.fromEntries(
+                Object.entries(params?.(ctx) ?? {})
+                  .filter(([, value]) => value != null)
+                  .map(
+                    ([key, value]) =>
+                      [
+                        key,
+                        Array.isArray(value)
+                          ? value.map((item) =>
+                              typeof item === 'bigint' ? String(item) : item,
+                            )
+                          : typeof value === 'bigint'
+                            ? String(value)
+                            : value,
+                      ] as const,
+                  ),
+              ),
             )
           : undefined,
       };

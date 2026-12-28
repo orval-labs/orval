@@ -1297,7 +1297,7 @@ describe('angular httpResource generator', () => {
         expect(header).toContain("['filter'].includes(key)");
       });
 
-      it('passes nonPrimitiveKeys through when a paramsSerializer is configured', () => {
+      it('passes object params to a paramsSerializer as they are', () => {
         const verbOption = createVerbOption({
           queryParams: {
             schema: { name: 'GetPetByIdParams', model: '', imports: [] },
@@ -1332,9 +1332,10 @@ describe('angular httpResource generator', () => {
           clientImplementation: '',
         } as never);
 
-        // The serializer can consume the raw object, so the passthrough set
-        // surfaces as the fourth filterParams argument.
-        expect(header).toContain('new Set<string>(["filters"])');
+        // `filterParams` would drop the object in `filters`.
+        expect(header).toContain(
+          'mySerializer(Object.fromEntries(Object.entries(params?.() ?? {}).filter(([, value]) => value != null)))',
+        );
       });
 
       it('replaces the built-in filter with the user-supplied paramsFilter', () => {
@@ -1444,7 +1445,7 @@ describe('angular httpResource generator', () => {
         expect(header).toContain('{"arg0":"flatten"} as const');
       });
 
-      it('suppresses the strategies when a paramsSerializer is configured', () => {
+      it('passes object params to a paramsSerializer without the strategies', () => {
         const verbOption = createVerbOption({
           operationName: 'searchCatalog',
           queryParams: { ...objectQueryParams, nonPrimitiveKeys: ['arg0'] },
@@ -1474,7 +1475,9 @@ describe('angular httpResource generator', () => {
         } as never);
 
         expect(header).not.toContain('as const');
-        expect(header).toContain('new Set<string>(["arg0"])');
+        expect(header).toContain(
+          'mySerializer(Object.fromEntries(Object.entries(params?.() ?? {}).filter(([, value]) => value != null)))',
+        );
       });
 
       it('suppresses the strategies when a paramsFilter is configured', () => {

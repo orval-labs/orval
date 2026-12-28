@@ -587,9 +587,11 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
   const relevantVerbs = getRelevantVerbOptionsForTag(verbOptions, tag);
   // Only emit the shared `filterParams` helper when at least one operation in
   // this file will actually call it. If every operation with queryParams has
-  // its own `paramsFilter` mutator, the helper would be dead code.
+  // its own `paramsFilter` or `paramsSerializer`, the helper would be dead code.
   const hasBuiltInFilteredQueryParams = relevantVerbs.some(
-    (v) => v.queryParams && !v.paramsFilter,
+    // A mutator call still filters the params of a `paramsSerializer` operation.
+    (v) =>
+      v.queryParams && !v.paramsFilter && (!v.paramsSerializer || v.mutator),
   );
   // The helper only needs the object-serialization overload (issue #3705)
   // when at least one relevant operation actually has a gated strategy to
@@ -981,6 +983,9 @@ export const generateHttpClientImplementation = (
     isAngular: true,
     isExactOptionalPropertyTypes,
     hasSignal: false,
+    // `generateOptions` builds the params of a serializer itself when
+    // `requestOptions` is off.
+    useBigInt: paramsSerializer && override.useBigInt,
   } as const;
 
   const propsDefinition = toObjectString(props, 'definition');
@@ -1020,15 +1025,6 @@ export const generateHttpClientImplementation = (
         : operationParams,
       requiredNullableParamKeys: queryParams.requiredNullableKeys ?? [],
       preserveRequiredNullables: !!paramsSerializer,
-      // Only pass non-primitive params through the built-in `filterParams`
-      // when a `paramsSerializer` can legally consume the raw object/array.
-      // Without one, Angular's `HttpParams` would stringify it to
-      // `[object Object]` and the helper's `unknown` return type is not
-      // assignable to `HttpClient`'s params — so keep them filtered out.
-      // The `paramsFilter` branch bypasses the built-in helper entirely.
-      nonPrimitiveKeys: paramsSerializer
-        ? (queryParams.nonPrimitiveKeys ?? [])
-        : [],
       objectParamStrategies,
       paramsFilter,
       // Request-options path uses the shared `filterParams` helper emitted in

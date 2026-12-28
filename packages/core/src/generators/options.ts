@@ -543,10 +543,16 @@ export const getAngularFilteredParamsCallExpression = (
  * them to Angular's HttpParams. When the user supplied a `paramsFilter`
  * mutator, the built-in `filterParams` is bypassed entirely and the user's
  * function is called with the raw params — they own nullish-stripping and
- * any object/array handling. Otherwise the built-in filter is used (either
- * the shared helper or an inline IIFE), and callers should only pass
- * `nonPrimitiveKeys` when a downstream serializer or custom consumer can
- * legally handle raw object/array values.
+ * any object/array handling.
+ *
+ * Otherwise `preserveRequiredNullables` says that a `paramsSerializer`
+ * receives the result. It gets every value but `undefined` and a `null` that
+ * is not required-nullable, and `nonPrimitiveKeys`, `objectParamStrategies`
+ * and `useSharedHelper` are ignored.
+ *
+ * Without either, the built-in filter is used (the shared helper or an inline
+ * IIFE). Callers should only pass `nonPrimitiveKeys` when a custom consumer
+ * can handle raw object/array values.
  */
 export const buildAngularParamsFilterExpression = ({
   paramsExpression,
@@ -565,11 +571,22 @@ export const buildAngularParamsFilterExpression = ({
   objectParamStrategies?: Readonly<Record<string, AngularObjectParamStrategy>>;
   paramsFilter?: GeneratorMutator;
   useSharedHelper: boolean;
-  /** For the inline filter. The shared helper is emitted once per file. */
+  /**
+   * For the inline filter and a `paramsSerializer`. The shared helper is
+   * emitted once per file.
+   */
   useBigInt?: boolean;
 }): string => {
   if (paramsFilter) {
     return `${paramsFilter.name}(${paramsExpression})`;
+  }
+  // A `bigint` reaches the serializer as its decimal digits.
+  if (preserveRequiredNullables) {
+    const keepsNull = getRequiredNullCondition(requiredNullableParamKeys);
+    const bigIntValues = useBigInt
+      ? `.map(([key, value]) => [key, Array.isArray(value) ? value.map((item) => typeof item === 'bigint' ? String(item) : item) : typeof value === 'bigint' ? String(value) : value] as const)`
+      : '';
+    return `Object.fromEntries(Object.entries(${paramsExpression}).filter(([${keepsNull ? 'key' : ''}, value]) => value != null${keepsNull})${bigIntValues})`;
   }
   if (useSharedHelper) {
     return getAngularFilteredParamsCallExpression(
@@ -782,7 +799,6 @@ interface GenerateAxiosOptions {
   angularObserve?: 'body' | 'events' | 'response';
   angularParamsRef?: string;
   requiredNullableQueryParamKeys?: string[];
-  nonPrimitiveQueryParamKeys?: string[];
   objectQueryParamStrategies?: Readonly<
     Record<string, AngularObjectParamStrategy>
   >;
@@ -801,6 +817,7 @@ interface GenerateAxiosOptions {
   paramsSerializer?: GeneratorMutator;
   paramsSerializerOptions?: ParamsSerializerOptions;
   paramsFilter?: GeneratorMutator;
+  useBigInt?: boolean;
 }
 
 interface GenerateAxiosUrlOptions {
@@ -862,7 +879,6 @@ export function generateAxiosOptions({
   angularObserve,
   angularParamsRef,
   requiredNullableQueryParamKeys,
-  nonPrimitiveQueryParamKeys,
   objectQueryParamStrategies,
   queryParams,
   headers,
@@ -877,15 +893,13 @@ export function generateAxiosOptions({
   paramsSerializer,
   paramsSerializerOptions,
   paramsFilter,
+  useBigInt,
 }: GenerateAxiosOptions) {
   const isRequestOptions = requestOptions !== false;
-  const angularPassthroughQueryParamKeys = paramsSerializer
-    ? nonPrimitiveQueryParamKeys
-    : [];
-  // Object-serialization strategies (issue #3705) are, like the passthrough
-  // keys above, only meaningful when there's no downstream `paramsSerializer`
-  // to hand the raw object to — a configured serializer always wins and
-  // receives the untouched value instead.
+  // Object-serialization strategies (issue #3705) are only meaningful when
+  // there's no downstream `paramsSerializer` to hand the raw object to — a
+  // configured serializer always wins and receives the untouched value
+  // instead.
   const angularObjectParamStrategies = paramsSerializer
     ? {}
     : (objectQueryParamStrategies ?? {});
@@ -952,10 +966,10 @@ export function generateAxiosOptions({
           paramsExpression: 'params ?? {}',
           requiredNullableParamKeys: requiredNullableQueryParamKeys,
           preserveRequiredNullables: !!paramsSerializer,
-          nonPrimitiveKeys: angularPassthroughQueryParamKeys,
           objectParamStrategies: angularObjectParamStrategies,
           paramsFilter,
           useSharedHelper: false,
+          useBigInt,
         });
         value +=
           angularObserve && angularParamsRef
@@ -1040,17 +1054,16 @@ export function generateAxiosOptions({
           paramsExpression: '{...params, ...options?.params}',
           requiredNullableParamKeys: requiredNullableQueryParamKeys,
           preserveRequiredNullables: true,
-          nonPrimitiveKeys: angularPassthroughQueryParamKeys,
           objectParamStrategies: angularObjectParamStrategies,
           paramsFilter,
           useSharedHelper: true,
+          useBigInt,
         });
         value += `\n        params: ${paramsSerializer.name}(${callExpr}),`;
       } else if (isAngular) {
         const callExpr = buildAngularParamsFilterExpression({
           paramsExpression: '{...params, ...options?.params}',
           requiredNullableParamKeys: requiredNullableQueryParamKeys,
-          nonPrimitiveKeys: angularPassthroughQueryParamKeys,
           objectParamStrategies: angularObjectParamStrategies,
           paramsFilter,
           useSharedHelper: true,
@@ -1157,6 +1170,7 @@ interface GenerateOptionsOptions {
   paramsSerializer?: GeneratorMutator;
   paramsSerializerOptions?: ParamsSerializerOptions;
   paramsFilter?: GeneratorMutator;
+  useBigInt?: boolean;
 }
 
 export function generateOptions({
@@ -1181,6 +1195,7 @@ export function generateOptions({
   paramsSerializer,
   paramsSerializerOptions,
   paramsFilter,
+  useBigInt,
 }: GenerateOptionsOptions) {
   const bodyIdentifier = getIsBodyVerb(verb)
     ? generateBodyOptions(body, isFormData, isFormUrlEncoded)
@@ -1209,7 +1224,6 @@ export function generateOptions({
     angularObserve,
     angularParamsRef,
     requiredNullableQueryParamKeys: queryParams?.requiredNullableKeys,
-    nonPrimitiveQueryParamKeys: queryParams?.nonPrimitiveKeys,
     objectQueryParamStrategies,
     queryParams: queryParams?.schema,
     headers: headers?.schema,
@@ -1225,6 +1239,7 @@ export function generateOptions({
     paramsSerializer,
     paramsSerializerOptions,
     paramsFilter,
+    useBigInt,
   });
 
   const trimmedAxiosOptions = axiosOptions.trim();
