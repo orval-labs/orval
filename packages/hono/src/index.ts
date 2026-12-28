@@ -268,6 +268,8 @@ const isFormBody = (body: GeneratorVerbOptions['body']): boolean =>
 type HandlerVerbOptions = GeneratorVerbOptions & {
   /** The names `@orval/zod` gave the request schemas, or the usual ones. */
   requestSchemas?: RequestSchemaNames;
+  /** The query parameters that arrive as JSON text. */
+  decodedQueryParams?: string[];
 };
 
 /**
@@ -886,7 +888,7 @@ export const getContext = (verbOption: GeneratorVerbOptions) => {
 };
 
 const buildContext = (
-  verbOption: GeneratorVerbOptions,
+  verbOption: HandlerVerbOptions,
   validator?: boolean | 'hono' | NormalizedMutator,
   useReadonly = false,
 ) => {
@@ -916,6 +918,14 @@ const buildContext = (
   const queryType = verbOption.queryParams
     ? `query: ${verbOption.queryParams.schema.name},`
     : '';
+  // The validator decodes these, so the client sends them as strings.
+  const decodedNames = (verbOption.decodedQueryParams ?? [])
+    .map((name) => `'${jsStringLiteralEscape(name)}'`)
+    .join(' | ');
+  const queryInType =
+    verbOption.queryParams && decodedNames
+      ? `query: { [K in keyof ${verbOption.queryParams.schema.name}]: K extends ${decodedNames} ? string : ${verbOption.queryParams.schema.name}[K] },`
+      : queryType;
   const isForm = isFormBody(verbOption.body);
   const bodyKey = isForm ? 'form' : 'json';
   const isOptionalJsonBody =
@@ -941,7 +951,7 @@ const buildContext = (
     getRoute(verbOption.pathRoute),
   )}'${
     hasIn
-      ? `, { in: { ${headerType}${paramType}${queryType}${bodyInType} }, out: { ${headerType}${paramType}${queryType}${bodyOutType} } }`
+      ? `, { in: { ${headerType}${paramType}${queryInType}${bodyInType} }, out: { ${headerType}${paramType}${queryType}${bodyOutType} } }`
       : ''
   }>`;
 };
@@ -976,7 +986,7 @@ const generateContextFile = ({
   validator,
 }: {
   path: string;
-  verbs: GeneratorVerbOptions[];
+  verbs: HandlerVerbOptions[];
   schemaModule: string;
   tsconfig?: Tsconfig;
   useReadonly?: boolean;
@@ -1099,7 +1109,7 @@ const generateOperation = async (
   output: NormalizedOutputOptions,
   context: ContextSpec,
 ) => {
-  const { request, response, requestSchemas, mutators } =
+  const { request, response, requestSchemas, decodedQueryParams, mutators } =
     await generateZodSections(verbOption, {
       route: verbOption.route,
       pathRoute: verbOption.pathRoute,
@@ -1120,6 +1130,7 @@ const generateOperation = async (
       ? verbOption.body
       : { ...verbOption.body, definition: '' },
     requestSchemas,
+    decodedQueryParams,
     zod: {
       implementation: implementation && `${implementation}\n\n`,
       mutators,

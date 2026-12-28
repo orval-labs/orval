@@ -27,6 +27,8 @@ describe('hono', () => {
     { filter: openFilter, ids: [1, 2], term: 'shoes', label: '42' },
     { filter: openFilter, page: 42, scope: 7 },
     { filter: openFilter, scope: { name: 'x' } },
+    { filter: openFilter, choice: 42 },
+    { filter: openFilter, choice: 'auto' as const },
     { filter: openFilter, term: '42' },
     { filter: openFilter, term: 'null' },
   ])('reads the query that the generated client sends: %j', async (params) => {
@@ -65,6 +67,65 @@ describe('mcp', () => {
   });
 });
 
+const modules = path.join(import.meta.dirname, 'node_modules');
+
+// Typechecks files in a scratch directory inside this package, so that they
+// resolve its dependencies.
+const compile = async (
+  files: Record<string, string | undefined>,
+  prepare?: (dir: string) => Promise<void>,
+) => {
+  const dir = await mkdtemp(
+    path.join(import.meta.dirname, '.tmp-model-checks-'),
+  );
+  try {
+    await prepare?.(dir);
+    return typeCheck(files, {
+      cwd: dir,
+      compilerOptions: {
+        module: 'preserve',
+        moduleResolution: 'bundler',
+        target: 'es2022',
+        lib: ['es2022', 'dom'],
+        types: [],
+        strict: true,
+        skipLibCheck: true,
+        // As in the tsconfig of this package.
+        paths: { zod: [`${modules}/zod`], 'zod/*': [`${modules}/zod/*`] },
+      },
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+
+test('the hono context takes decoded parameters as strings and returns the model', async () => {
+  const errors = await compile({
+    'route.ts': `
+import { Hono } from 'hono';
+import type { ExtractSchema } from 'hono/types';
+import type { SearchContext } from '../generated/hono/content-query-params-and-raw-bodies/endpoints.context';
+
+const app = new Hono().get('/search', (c: SearchContext) => {
+  const { filter, ids } = c.req.valid('query');
+  const status: 'open' | 'closed' = filter.status;
+  const first: number | undefined = ids?.[0];
+  return c.json({ status, first });
+});
+type Input = ExtractSchema<typeof app>['/search']['$get']['input'];
+export const input: Input = {
+  query: { filter: '{"status":"open"}', choice: '42', term: 'shoes' },
+};
+// @ts-expect-error A decoded parameter is sent as a string.
+export const decoded: Input = { query: { filter: { status: 'open' } } };
+// @ts-expect-error \`filter\` stays required.
+export const missing: Input = { query: {} };
+`,
+  });
+
+  expect(errors).toEqual([]);
+});
+
 // Both clients inline the components, as neither writes constants for them.
 test.each([
   ['hono', 'endpoints.ts'],
@@ -72,11 +133,8 @@ test.each([
 ] as const)(
   '%s compiles with `generateReusableSchemas`',
   async (client, entry) => {
-    const dir = await mkdtemp(
-      path.join(import.meta.dirname, '.tmp-model-checks-'),
-    );
-    try {
-      await generate(
+    const errors = await compile({ [entry]: undefined }, (dir) =>
+      generate(
         {
           input: path.join(
             import.meta.dirname,
@@ -89,32 +147,9 @@ test.each([
           },
         },
         dir,
-      );
-      const modules = import.meta.dirname + '/node_modules';
-      expect(
-        typeCheck(
-          { [entry]: undefined },
-          {
-            cwd: dir,
-            compilerOptions: {
-              module: 'preserve',
-              moduleResolution: 'bundler',
-              target: 'es2022',
-              lib: ['es2022', 'dom'],
-              types: [],
-              strict: true,
-              skipLibCheck: true,
-              // As in the tsconfig of this package.
-              paths: {
-                zod: [`${modules}/zod`],
-                'zod/*': [`${modules}/zod/*`],
-              },
-            },
-          },
-        ),
-      ).toEqual([]);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+      ),
+    );
+
+    expect(errors).toEqual([]);
   },
 );

@@ -29,6 +29,7 @@ export type SearchParams = {
   label?: string | null;
   page?: number;
   scope?: Item | number;
+  choice?: 'auto' | number;
   text?: string;
 };
 

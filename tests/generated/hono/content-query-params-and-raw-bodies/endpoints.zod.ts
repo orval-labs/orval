@@ -69,6 +69,20 @@ export const SearchQueryParams = zod.object({
       ])
       .optional(),
   ),
+  choice: zod.union([
+    zod.union([zod.literal('auto'), zod.int()]).optional(),
+    zod.preprocess(
+      (value) => {
+        if (typeof value !== 'string') return value;
+        try {
+          return JSON.parse(value);
+        } catch {
+          return value;
+        }
+      },
+      zod.union([zod.literal('auto'), zod.int()]).optional(),
+    ),
+  ]),
   text: zod.string().optional(),
 });
 

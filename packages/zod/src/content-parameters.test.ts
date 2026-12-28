@@ -248,6 +248,47 @@ describe.each([
     expect(parse().success).toBe(true);
   });
 
+  const auto = { const: 'auto' };
+
+  it.each([
+    ['constant or integer', { anyOf: [auto, integer] }, 'auto', 'auto'],
+    ['constant or integer', { anyOf: [auto, integer] }, '42', 42],
+    ['constant or object', { oneOf: [auto, object] }, '{"a":"x"}', { a: 'x' }],
+    ['enum of both', { enum: ['auto', '1', 1, 2] }, '1', '1'],
+    ['enum of both', { enum: ['auto', '1', 1, 2] }, '2', 2],
+    ['nullable enum', { enum: ['auto', null] }, 'null', null],
+    [
+      'short string or integer',
+      { anyOf: [{ type: 'string', maxLength: 1 }, integer] },
+      '42',
+      42,
+    ],
+    [
+      'short string or integer',
+      { anyOf: [{ type: 'string', maxLength: 1 }, integer] },
+      '4',
+      '4',
+    ],
+  ])(
+    'decodes a text that is not a valid string: %s, %#',
+    async (_, schema, value, expected) => {
+      const parse = await parser(schema);
+      expect(parse(value)).toMatchObject({
+        success: true,
+        data: { q: expected },
+      });
+      expect(parse().success).toBe(true);
+      expect(parse('shoes').success).toBe(false);
+      expect(parse('[1]').success).toBe(false);
+    },
+  );
+
+  it('applies the default of a union with a string', async () => {
+    const parse = await parser({ anyOf: [auto, integer], default: 'auto' });
+    expect(parse()).toMatchObject({ success: true, data: { q: 'auto' } });
+    expect(parse('42')).toMatchObject({ success: true, data: { q: 42 } });
+  });
+
   it('keeps the text of a string format and a constant', async () => {
     const date = await parser({ type: 'string', format: 'date' });
     expect(date('2026-01-02')).toMatchObject({ data: { q: '2026-01-02' } });

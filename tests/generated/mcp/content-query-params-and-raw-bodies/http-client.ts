@@ -210,7 +210,15 @@ export const getSearchUrl = (params: SearchParams) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
-    const jsonParameters = ['filter', 'ids', 'term', 'label', 'page', 'scope'];
+    const jsonParameters = [
+      'filter',
+      'ids',
+      'term',
+      'label',
+      'page',
+      'scope',
+      'choice',
+    ];
 
     if (typeof value === 'object' && jsonParameters.includes(key)) {
       normalizedParams.append(key, JSON.stringify(value));

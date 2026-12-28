@@ -52,6 +52,7 @@ export const SearchQueryParams = zod.object({
       zod.int(),
     ])
     .optional(),
+  choice: zod.union([zod.literal('auto'), zod.int()]).optional(),
   text: zod.string().optional(),
 });
 

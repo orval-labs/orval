@@ -30,7 +30,21 @@ export type CreateReportContext<E extends Env = any> = Context<E, '/reports'>;
 export type SearchContext<E extends Env = any> = Context<
   E,
   '/search',
-  { in: { query: SearchParams }; out: { query: SearchParams } }
+  {
+    in: {
+      query: {
+        [K in keyof SearchParams]: K extends
+          | 'filter'
+          | 'ids'
+          | 'page'
+          | 'scope'
+          | 'choice'
+          ? string
+          : SearchParams[K];
+      };
+    };
+    out: { query: SearchParams };
+  }
 >;
 export type CreateItemContext<E extends Env = any> = Context<
   E,

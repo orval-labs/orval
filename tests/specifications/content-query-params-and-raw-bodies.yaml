@@ -100,6 +100,14 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/Item'
                   - type: integer
+        - name: choice
+          in: query
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - const: auto
+                  - type: integer
         - name: text
           in: query
           schema:
