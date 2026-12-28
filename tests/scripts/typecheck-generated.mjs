@@ -186,9 +186,12 @@ if (
     {
       extends: './tsconfig.json',
       compilerOptions: { exactOptionalPropertyTypes: true },
-      include: reactQueryExactOptionalFolders.map(
-        (f) => `generated/react-query/${f}`,
-      ),
+      include: [
+        ...reactQueryExactOptionalFolders.map(
+          (f) => `generated/react-query/${f}`,
+        ),
+        'regressions/react-query-exact-optional.ts',
+      ],
     },
     'react-query (exactOptionalPropertyTypes)',
   )

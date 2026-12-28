@@ -1435,7 +1435,9 @@ ${acceptExpression ? `\n  const ${acceptExpression} = ${selectedAccept};\n` : ''
        ? // Validate the literal with the builder, then preserve the existing
          // suspense surface and query key brand. The inference-only
          // member carries TError through useSuspenseQueries without allowing
-         // callers to configure or invoke throwOnError.
+         // callers to configure or invoke throwOnError. `queryFn` is always set,
+         // and useSuspenseQueries infers the data from it only when its type
+         // leaves out `undefined` under `exactOptionalPropertyTypes`.
          builderQueryOptionsLiteral
        : queryOptionsMutator
          ? 'customOptions'
@@ -1449,7 +1451,7 @@ ${acceptExpression ? `\n  const ${acceptExpression} = ${selectedAccept};\n` : ''
              : ''
          }${
            useQueryOptionsHelper
-             ? ` & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }`
+             ? ` & { queryFn: typeof queryFn; throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }`
              : ''
          }`
    }
