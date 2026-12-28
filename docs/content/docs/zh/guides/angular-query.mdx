@@ -92,7 +92,7 @@ export class PetDetailComponent {
 
 ## 响应媒体类型
 
-当 operation 声明了多个成功响应的媒体类型（例如 JSON 和 `text/plain`）时，请求会在 `Accept` 中发送 JSON 类型；没有 JSON 时发送第一个声明的类型。设置 `options.accept` 可以请求其他类型：
+当 operation 声明了多个成功响应的媒体类型（例如 JSON 和 `text/plain`）时，请求会在 `Accept` 中发送第一个声明的 JSON 类型，它可能是 `application/vnd.report+json` 这样的厂商类型；没有 JSON 时发送第一个声明的类型。设置 `options.accept` 可以请求其他类型：
 
 ```ts
 format = signal<ReportAccept>('application/json');
@@ -100,7 +100,11 @@ format = signal<ReportAccept>('application/json');
 report = injectReport(() => ({ accept: this.format() }));
 ```
 
-每种媒体类型都有自己的缓存条目，`invalidateReport` 会使所有条目失效。JSON 会被解析，文本和 XML 以字符串返回，二进制类型以 `Blob` 返回。声明的返回类型不随 `accept` 变化：带 schema 的 XML 响应体仍使用该 schema 的类型。
+每种媒体类型都有自己的缓存条目，`invalidateReport` 会使所有条目失效。JSON 会被解析，文本以字符串返回，二进制类型以 `Blob` 返回。声明的返回类型是这些类型的联合，不随 `accept` 变化。
+
+存在 JSON 时，`accept` 只提供实际返回值与 schema 类型一致的媒体类型。使用对象 schema 的 XML 响应体以字符串返回，因此不在其中。如果只剩一个媒体类型，该 operation 没有 `accept` 选项，并请求该类型。
+
+当 operation 声明了 `Accept` 请求头参数、未设置 `accept`，并且参数值是可选的媒体类型之一时，该值决定媒体类型。
 
 使用自定义 mutator 的 operation 不会生成此选项。设置 `requestOptions: false` 时，只有请求函数带有此选项。
 

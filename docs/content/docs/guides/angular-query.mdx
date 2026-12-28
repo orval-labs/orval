@@ -96,8 +96,9 @@ export class PetDetailComponent {
 ## Response media type
 
 When an operation declares several success media types, such as JSON and
-`text/plain`, the request sends `Accept` with the JSON type, or with the first
-declared type when there is no JSON. Set `options.accept` to ask for another one:
+`text/plain`, the request sends `Accept` with the first declared JSON type, which
+can be a vendor type such as `application/vnd.report+json`. Without JSON, it sends
+the first declared type. Set `options.accept` to ask for another one:
 
 ```ts
 format = signal<ReportAccept>('application/json');
@@ -106,9 +107,17 @@ report = injectReport(() => ({ accept: this.format() }));
 ```
 
 Each media type has its own cache entry, and `invalidateReport` covers all of
-them. JSON is parsed, text and XML arrive as a string, and binary types arrive as
-a `Blob`. The declared return type does not depend on `accept`: for an XML body
-with a schema it is still the type of that schema.
+them. JSON is parsed, text arrives as a string, and binary types arrive as a
+`Blob`. The declared return type is the union of these and does not depend on
+`accept`.
+
+Next to JSON, `accept` offers only the media types that arrive as their schema
+says. An XML body with an object schema arrives as a string, so it is left out.
+When only one media type remains, the operation has no `accept` option and asks
+for that type.
+
+When the operation declares an `Accept` header parameter, its value picks the
+media type if `accept` is not set and the value is one of the offered types.
 
 The option is not generated for operations with a custom mutator. With
 `requestOptions: false`, only the request function has it.
