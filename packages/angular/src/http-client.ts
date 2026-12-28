@@ -877,6 +877,36 @@ export const generateHttpClientImplementation = (
     const paramsEncoding = paramsFilter
       ? undefined
       : getQueryParamsEncoding(queryParams, 'params');
+    let mutatorResponseType: string | undefined;
+    if (mutatorAcceptTypeName) {
+      const hasMutatorTextSuccess = response.types.success.some(
+        ({ contentType, value }) =>
+          !!contentType &&
+          (isTextContentType(contentType) || value === 'string'),
+      );
+      const hasMutatorBlobSuccess = response.types.success.some(
+        ({ contentType }) =>
+          !!contentType &&
+          !isJsonContentType((contentType.split(';')[0] ?? '').trim()) &&
+          !isTextContentType(contentType),
+      );
+      const hasParamJson = successContentTypes.some(
+        (ct) =>
+          ct.includes(';') &&
+          !isJsonContentType((ct.split(';')[0] ?? '').trim()) &&
+          ct.toLowerCase().includes('json'),
+      );
+      const acceptJsonCondition = hasParamJson
+        ? `accept.split(';')[0].trim().toLowerCase().includes('json')`
+        : buildAcceptJsonCondition(successContentTypes);
+      if (hasMutatorTextSuccess && hasMutatorBlobSuccess) {
+        mutatorResponseType = `${acceptJsonCondition} ? 'json' : ${buildAcceptTextCondition(successContentTypes)} ? 'text' : 'blob'`;
+      } else if (hasMutatorTextSuccess) {
+        mutatorResponseType = `${acceptJsonCondition} ? 'json' : 'text'`;
+      } else if (hasMutatorBlobSuccess) {
+        mutatorResponseType = `${acceptJsonCondition} ? 'json' : 'blob'`;
+      }
+    }
     const mutatorConfig = generateMutatorConfig({
       route,
       body: serializedBody,
@@ -892,6 +922,7 @@ export const generateHttpClientImplementation = (
       paramsFilter,
       accept: mutatorAcceptTypeName ? acceptName : undefined,
       paramsExpression: paramsEncoding ? 'encodedParams' : undefined,
+      responseType: mutatorResponseType,
     });
 
     const requestOptions = isRequestOptions

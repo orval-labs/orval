@@ -810,7 +810,7 @@ export const showPetText = (
   signal?: AbortSignal,
 ) => {
   return responseType<string>(
-    { url: `/pets/${petId}/text`, method: 'GET', signal },
+    { url: `/pets/${petId}/text`, method: 'GET', responseType: 'text', signal },
     options,
   );
 };
@@ -1242,7 +1242,7 @@ export const healthCheck = (
   signal?: AbortSignal,
 ) => {
   return responseType<string>(
-    { url: `/health`, method: 'GET', signal },
+    { url: `/health`, method: 'GET', responseType: 'text', signal },
     options,
   );
 };

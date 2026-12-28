@@ -1298,8 +1298,17 @@ export function generateQueryParamsAxiosConfig(
   queryParams?: GetterQueryParam,
   paramsFilter?: GeneratorMutator,
   paramsExpression = 'params ?? {}',
+  responseTypeExpression?: string,
 ) {
-  if (!queryParams && !response.isBlob) {
+  const responseType = responseTypeExpression
+    ? undefined
+    : isAngular
+      ? getSuccessResponseType(response)
+      : response.isBlob
+        ? 'blob'
+        : undefined;
+
+  if (!queryParams && !responseType && !responseTypeExpression) {
     return '';
   }
 
@@ -1320,8 +1329,10 @@ export function generateQueryParamsAxiosConfig(
     }
   }
 
-  if (response.isBlob) {
-    value += `,\n        responseType: 'blob'`;
+  if (responseTypeExpression) {
+    value += `,\n        responseType: ${responseTypeExpression}`;
+  } else if (responseType) {
+    value += `,\n        responseType: '${responseType}'`;
   }
 
   return value;
@@ -1344,6 +1355,8 @@ interface GenerateMutatorConfigOptions {
   accept?: string;
   /** The query params an Angular config filters, `params ?? {}` by default. */
   paramsExpression?: string;
+  /** Optional JS expression overriding the inferred `responseType` option. */
+  responseType?: string;
 }
 
 /**
@@ -1406,6 +1419,7 @@ export function generateMutatorConfig({
   paramsFilter,
   accept,
   paramsExpression,
+  responseType,
 }: GenerateMutatorConfigOptions) {
   const bodyOptions = getIsBodyVerb(verb)
     ? generateBodyMutatorConfig(body, isFormData, isFormUrlEncoded)
@@ -1418,6 +1432,7 @@ export function generateMutatorConfig({
     queryParams,
     paramsFilter,
     paramsExpression,
+    responseType,
   );
 
   const configHeaders = getMutatorConfigHeaders({

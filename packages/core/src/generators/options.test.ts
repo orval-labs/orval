@@ -1849,6 +1849,71 @@ describe('generateMutatorConfig', () => {
       expect(result).not.toContain('headers');
       expect(result).not.toContain('Content-Type');
     });
+
+    it('should emit responseType text for Angular text-only success responses even with JSON errors', () => {
+      const response = {
+        ...minimalResponse,
+        types: {
+          success: [
+            {
+              value: 'string',
+              imports: [],
+              schemas: [],
+              type: 'string' as const,
+              key: '200',
+              isRef: false,
+              isEnum: false,
+              dependencies: [],
+              hasReadonlyProps: false,
+              contentType: 'text/plain',
+            },
+          ],
+          errors: [
+            {
+              value: 'ErrorResponse',
+              imports: [],
+              schemas: [],
+              type: 'object' as const,
+              key: '400',
+              isRef: false,
+              isEnum: false,
+              dependencies: [],
+              hasReadonlyProps: false,
+              contentType: 'application/json',
+            },
+          ],
+        },
+        contentTypes: ['text/plain', 'application/json'],
+      };
+      const angularResult = generateMutatorConfig({
+        route: '/health',
+        body: { ...minimalBody, contentType: '' },
+        headers: undefined,
+        queryParams: undefined,
+        response,
+        verb: Verbs.GET,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        hasSignal: false,
+        isExactOptionalPropertyTypes: false,
+        isAngular: true,
+      });
+      const nonAngularResult = generateMutatorConfig({
+        route: '/health',
+        body: { ...minimalBody, contentType: '' },
+        headers: undefined,
+        queryParams: undefined,
+        response,
+        verb: Verbs.GET,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        hasSignal: false,
+        isExactOptionalPropertyTypes: false,
+        isAngular: false,
+      });
+      expect(angularResult).toContain("responseType: 'text'");
+      expect(nonAngularResult).not.toContain('responseType');
+    });
   });
 });
 

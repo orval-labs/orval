@@ -239,6 +239,8 @@ export class PetsService {
         method: 'GET',
         headers: { Accept: accept },
         params: filterParams(params ?? {}, new Set<string>([])),
+        responseType:
+          accept.includes('json') || accept.includes('+json') ? 'json' : 'text',
       },
       this.http,
     );
