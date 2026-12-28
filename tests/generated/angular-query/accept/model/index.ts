@@ -5,8 +5,10 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './csv';
 export * from './getDeclaredHeaders';
 export * from './getExportHeaders';
+export * from './getXmlHeaders';
 export * from './item';
 export * from './reportAccept';
 export * from './reportParams';

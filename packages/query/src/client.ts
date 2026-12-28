@@ -48,6 +48,7 @@ import {
   getAcceptExpression,
   getAcceptResponseType,
   getAcceptTypeDefinition,
+  getDefaultAcceptHeader,
   getResponseAccept,
   type ResponseAccept,
 } from './accept';
@@ -352,12 +353,21 @@ export const generateAngularHttpRequestFunction = (
         : 'params: httpParams',
     );
   }
+  const acceptHeader = accept
+    ? 'Accept: $accept'
+    : getDefaultAcceptHeader(verbOptions, context);
   if (headers) {
-    httpOptions.push(
-      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)})${accept ? ".set('Accept', $accept)" : ''}`,
+    const headersExpression = getAngularHeadersExpression(
+      'headers ?? {}',
+      headers.requiredNullableKeys,
     );
-  } else if (accept) {
-    httpOptions.push('headers: { Accept: $accept }');
+    httpOptions.push(
+      accept
+        ? `headers: new HttpHeaders(${headersExpression}).set('Accept', $accept)`
+        : `headers: new HttpHeaders(${acceptHeader ? `{ ${acceptHeader}, ...${headersExpression} }` : headersExpression})`,
+    );
+  } else if (acceptHeader) {
+    httpOptions.push(`headers: { ${acceptHeader} }`);
   }
 
   // Use only success response content types to determine responseType
@@ -872,9 +882,6 @@ export const getQueryArgumentsRequestType = (
 // runtime, whose request functions read a per-call fetch from `options.fetch`.
 const FETCHER_OPTION = ', ...(fetcherFn ? { fetch: fetcherFn } : {})';
 
-// Read from `options`, since a parameter of the operation can be named `accept`.
-const ACCEPT_OPTION = ', accept: options?.accept';
-
 export const getQueryOptions = ({
   isRequestOptions,
   mutator,
@@ -884,7 +891,7 @@ export const getQueryOptions = ({
   hasSignalParam = false,
   useRuntimeFetcher = false,
   fetcherInOptions = false,
-  hasAccept = false,
+  acceptExpression,
 }: {
   isRequestOptions: boolean;
   mutator?: GeneratorMutator;
@@ -895,8 +902,8 @@ export const getQueryOptions = ({
   useRuntimeFetcher?: boolean;
   /** The shared runtime takes the fetcher as `options.fetch`, not a third argument. */
   fetcherInOptions?: boolean;
-  /** The operation takes the `accept` option, see `getResponseAccept`. */
-  hasAccept?: boolean;
+  /** The value of the `accept` option, for an operation that takes it. */
+  acceptExpression?: string;
 }) => {
   // Use querySignal if API has a param named "signal" to avoid conflict
   const signalVar = hasSignalParam ? 'querySignal' : 'signal';
@@ -908,8 +915,8 @@ export const getQueryOptions = ({
     const passesFetcher =
       httpClient === OutputHttpClient.FETCH && useRuntimeFetcher;
     const fetcherArg = passesFetcher && !fetcherInOptions ? ', fetcherFn' : '';
-    const extraOptions = hasAccept
-      ? ACCEPT_OPTION
+    const extraOptions = acceptExpression
+      ? `, accept: ${acceptExpression}`
       : passesFetcher && fetcherInOptions
         ? FETCHER_OPTION
         : '';
@@ -1112,7 +1119,7 @@ export const getMutationRequestArgs = (
     passesFetcher && fetcherInOptions
       ? `{ ...fetchOptions${FETCHER_OPTION} }`
       : hasAccept
-        ? `{ ...${getHttpClientOptions(httpClient).name}Options${ACCEPT_OPTION} }`
+        ? `{ ...${getHttpClientOptions(httpClient).name}Options, accept: options?.accept }`
         : `${getHttpClientOptions(httpClient).name}Options`;
   const fetcherArg = passesFetcher && !fetcherInOptions ? ', fetcherFn' : '';
 

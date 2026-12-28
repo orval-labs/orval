@@ -25,7 +25,6 @@ import {
   normalizeSharedRuntimeVerbOptions,
 } from '@orval/fetch';
 
-import { getResponseAccept } from './accept';
 import { getQueryHeader, getRawResponseType } from './client';
 import {
   getAngularQueryDependencies,
@@ -192,7 +191,7 @@ export const generateQuery: ClientBuilder = async (
     !verbOptions.mutator &&
     !getRawResponseType(
       verbOptions.response,
-      getResponseAccept(verbOptions, options.context),
+      adapter.getResponseAccept?.(verbOptions, options.context),
     );
   const shouldUseRuntimeValidation =
     validatesAngularResponse &&

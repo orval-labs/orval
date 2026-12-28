@@ -40,7 +40,11 @@ import {
 } from '@orval/core';
 import { isEventStreamResponse, isSharedRuntimeStyle } from '@orval/fetch';
 
-import { getAcceptQueryKeyPart, type ResponseAccept } from './accept';
+import {
+  getAcceptQueryKeyPart,
+  getHeaderAcceptExpression,
+  type ResponseAccept,
+} from './accept';
 import { getHookOptions, getQueryErrorType, getQueryOptions } from './client';
 import type { FrameworkAdapter } from './framework-adapter';
 import { logger } from './logger';
@@ -631,9 +635,9 @@ const getAcceptProp = (accept: ResponseAccept | undefined) =>
 const withAcceptKeyPart = (
   queryKeyExpression: string,
   accept: ResponseAccept | undefined,
-  acceptExpression: string,
+  acceptExpression: string | undefined,
 ) =>
-  accept
+  accept && acceptExpression
     ? `[...${queryKeyExpression}, ${getAcceptQueryKeyPart(accept, acceptExpression)}] as const`
     : queryKeyExpression;
 
@@ -957,6 +961,7 @@ const generateQueryImplementation = ({
   useSkipToken,
   useDateStructuralSharing,
   accept,
+  headerAccept,
   isStreamedQuery,
   isStreamedEventStream,
   adapter,
@@ -1005,8 +1010,10 @@ const generateQueryImplementation = ({
   useSkipToken?: boolean;
   /** See {@link shouldUseDateStructuralSharing}. */
   useDateStructuralSharing?: boolean;
-  /** Set when the operation takes the `accept` option. */
+  /** Set when the query key depends on the media type. */
   accept?: ResponseAccept;
+  /** See {@link getHeaderAcceptExpression}. */
+  headerAccept?: string;
   /** See {@link isStreamedQueryOperation}. */
   isStreamedQuery: boolean;
   /** Whether the streamed query reads Server-Sent Events. */
@@ -1018,6 +1025,13 @@ const generateQueryImplementation = ({
     hasQueryV5WithDataTagError,
     hasQueryV5WithInfiniteQueryOptionsError,
   } = adapter;
+
+  // Without request options, a hook takes the query options themselves, which
+  // leaves no place for `accept`.
+  const optionAccept =
+    accept && isRequestOptions ? 'options?.accept' : undefined;
+  const acceptType = optionAccept && accept?.typeName;
+  const acceptExpression = headerAccept ? '$accept' : optionAccept;
 
   // Check if API has a param named "signal" to avoid conflict with AbortSignal
   const hasSignalParam = props.some(
@@ -1145,7 +1159,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
-    acceptType: accept?.typeName,
+    acceptType,
   });
   const undefinedInitialDataQueryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1159,7 +1173,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
-    acceptType: accept?.typeName,
+    acceptType,
   });
   const queryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1172,7 +1186,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
-    acceptType: accept?.typeName,
+    acceptType,
   });
 
   // Separate arguments for getQueryOptions function (includes http: HttpClient param for Angular)
@@ -1188,7 +1202,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
-    acceptType: accept?.typeName,
+    acceptType,
   });
 
   const queryOptions = getQueryOptions({
@@ -1200,7 +1214,7 @@ const generateQueryImplementation = ({
     hasSignalParam,
     useRuntimeFetcher,
     fetcherInOptions,
-    hasAccept: !!accept,
+    acceptExpression: isRequestOptions ? acceptExpression : undefined,
   });
 
   const hookOptions = getHookOptions({
@@ -1299,7 +1313,7 @@ const generateQueryImplementation = ({
   const queryOptionsFn = `export const ${queryOptionsFnName} = <TData = ${TData}, TError = ${errorType}>(${httpFirstParam}${queryPropsBeforeRequiredOptions} ${queryArgumentsForOptions}) => {
 
 ${hookOptions}
-
+${headerAccept ? `\n  const $accept = ${[optionAccept, headerAccept].filter(Boolean).join(' ?? ')};\n` : ''}
   const queryKey =  ${
     queryKeyMutator
       ? `${withAcceptKeyPart(
@@ -1309,9 +1323,9 @@ ${hookOptions}
               : ''
           })`,
           accept,
-          'options?.accept',
+          acceptExpression,
         )};`
-      : `${adapter.getQueryKeyPrefix()}${queryKeyFnName}(${joinArguments(queryKeyProperties, accept && 'options?.accept')});`
+      : `${adapter.getQueryKeyPrefix()}${queryKeyFnName}(${joinArguments(queryKeyProperties, acceptExpression)});`
   }
 
   ${
@@ -1737,6 +1751,7 @@ export const generateQueryHook = async (
     deprecated,
     pathRoute,
     originalOperation,
+    headers,
   } = verbOptions;
   const {
     route,
@@ -1771,11 +1786,11 @@ export const generateQueryHook = async (
     outputClient,
   );
 
-  // Without request options, a hook takes the query options themselves, which
-  // leaves no place for `accept`.
-  const accept = isRequestOptions
-    ? adapter.getResponseAccept?.(verbOptions, context)
-    : undefined;
+  const responseAccept = adapter.getResponseAccept?.(verbOptions, context);
+  // A hook without request options can only pick a media type by header.
+  const headerAccept =
+    responseAccept && getHeaderAcceptExpression(responseAccept, headers);
+  const accept = isRequestOptions || headerAccept ? responseAccept : undefined;
 
   let implementation = '';
   let mutators: GeneratorMutator[] | undefined;
@@ -2129,6 +2144,7 @@ ${queryKeyFns}`;
         useSkipToken,
         useDateStructuralSharing,
         accept,
+        headerAccept,
         isStreamedQuery,
         isStreamedEventStream:
           isStreamedQuery && isEventStreamResponse(response, context, override),

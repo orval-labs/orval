@@ -6,27 +6,37 @@ import {
   getDefaultContentType,
   getUniqueName,
   isBinaryResponseType,
+  isInlineSchema,
   isTextContentType,
   jsStringLiteralEscape,
+  type OpenApiSchemaObject,
   OutputHttpClient,
   pascal,
+  resolveObject,
+  resolveRef,
   type ResReqTypesValue,
 } from '@orval/core';
 
 type HttpResponseType = 'json' | 'text' | 'blob';
 
-/** How an operation with several success media types picks one of them. */
-export interface ResponseAccept {
-  /** The name of the union of media types, `ReportAccept`. */
-  typeName: string;
+/** The success media types of an operation that declares several. */
+interface MediaTypes {
   /** The media type to ask for when the caller names none. */
   defaultContentType: string;
   /**
-   * The `HttpClient` `responseType` that reads each declared media type, which
-   * is spelled as in the spec.
+   * The `HttpClient` `responseType` that reads each media type that a caller
+   * can ask for. A media type is spelled as in the spec.
    */
   responseTypes: ReadonlyMap<string, HttpResponseType>;
 }
+
+/** How an operation with several success media types picks one of them. */
+export interface ResponseAccept extends MediaTypes {
+  /** The name of the union of media types, `ReportAccept`. */
+  typeName: string;
+}
+
+type Representation = Pick<ResReqTypesValue, 'contentType' | 'originalSchema'>;
 
 const isNdjsonContentType = (contentType: string) =>
   /nd-?json/i.test(contentType);
@@ -34,15 +44,36 @@ const isNdjsonContentType = (contentType: string) =>
 const isJsonContentType = (contentType: string) =>
   /json/i.test(contentType) && !isNdjsonContentType(contentType);
 
+/** Whether orval types the schema as a string or as a union of strings. */
+const isStringSchema = (
+  schema: ResReqTypesValue['originalSchema'],
+  context: ContextSpec,
+) => {
+  if (!schema) return false;
+  const resolved = isInlineSchema(schema)
+    ? schema
+    : resolveRef<OpenApiSchemaObject>(schema, context).schema;
+  if (typeof resolved !== 'object') return false;
+  const types = [resolved.type].flat().filter((type) => type !== 'null');
+  if (types.length !== 1 || types[0] !== 'string') return false;
+  // `useDates` and `formatType` give some formats another type.
+  const { value } = resolveObject({
+    schema: { type: 'string', format: resolved.format },
+    context,
+  });
+  return value === 'string';
+};
+
 const getHttpResponseType = (
-  representation: Pick<ResReqTypesValue, 'contentType' | 'originalSchema'>,
+  representation: Representation,
+  isString: boolean,
 ): HttpResponseType => {
-  const { contentType, originalSchema } = representation;
+  const { contentType } = representation;
   if (isBinaryResponseType(representation)) return 'blob';
   if (isJsonContentType(contentType)) return 'json';
-  return isTextContentType(contentType) ||
-    isNdjsonContentType(contentType) ||
-    (typeof originalSchema === 'object' && originalSchema.type === 'string')
+  return isString ||
+    isTextContentType(contentType) ||
+    isNdjsonContentType(contentType)
     ? 'text'
     : 'blob';
 };
@@ -78,44 +109,71 @@ const getAcceptTypeName = (
 };
 
 /**
- * The media types that a caller of an angular-query operation can choose from,
- * or `undefined` when the operation declares only one, or when a custom mutator
- * sends the request.
+ * `undefined` when the operation declares one success media type, or when a
+ * custom mutator or another `httpClient` sends the request.
  */
-export const getResponseAccept = (
-  verbOptions: GeneratorVerbOptions,
+const getMediaTypes = (
+  { mutator, response }: GeneratorVerbOptions,
   context: ContextSpec,
-): ResponseAccept | undefined => {
-  if (
-    verbOptions.mutator ||
-    context.output.httpClient !== OutputHttpClient.ANGULAR
-  ) {
+): MediaTypes | undefined => {
+  if (mutator || context.output.httpClient !== OutputHttpClient.ANGULAR) {
     return;
   }
 
   const responseTypes = new Map<string, HttpResponseType>();
-  for (const type of verbOptions.response.types.success) {
+  const mistyped = new Set<string>();
+  for (const type of response.types.success) {
     // A `$ref` response lists its further media types on the first one.
     for (const representation of [
       type,
       ...(type.additionalRepresentations ?? []),
     ]) {
-      const { contentType } = representation;
-      if (contentType && !responseTypes.has(contentType)) {
-        responseTypes.set(contentType, getHttpResponseType(representation));
+      const { contentType, originalSchema } = representation;
+      if (!contentType) continue;
+      const isString = isStringSchema(originalSchema, context);
+      const responseType = getHttpResponseType(representation, isString);
+      const known = responseTypes.get(contentType) ?? responseType;
+      responseTypes.set(contentType, known);
+      if (
+        known !== responseType ||
+        (responseType === 'text' && !isString) ||
+        (responseType === 'blob' && !isBinaryResponseType(representation))
+      ) {
+        mistyped.add(contentType);
       }
     }
   }
   const contentTypes = [...responseTypes.keys()];
   if (contentTypes.length <= 1) return;
 
+  // Next to JSON, the request keeps the types of the schemas. An XML body with
+  // an object schema arrives as a string, which contradicts its type, so a
+  // caller cannot ask for it. Without JSON, the request has the types that
+  // `HttpClient` returns.
+  if ([...responseTypes.values()].includes('json')) {
+    for (const contentType of mistyped) responseTypes.delete(contentType);
+  }
+
   return {
-    typeName: getAcceptTypeName(verbOptions, context),
     defaultContentType:
       contentTypes.find(isJsonContentType) ??
       getDefaultContentType(contentTypes),
     responseTypes,
   };
+};
+
+/**
+ * The media types that a caller of an angular-query operation can choose from,
+ * or `undefined` when there is no choice.
+ */
+export const getResponseAccept = (
+  verbOptions: GeneratorVerbOptions,
+  context: ContextSpec,
+): ResponseAccept | undefined => {
+  const mediaTypes = getMediaTypes(verbOptions, context);
+  return mediaTypes && mediaTypes.responseTypes.size > 1
+    ? { ...mediaTypes, typeName: getAcceptTypeName(verbOptions, context) }
+    : undefined;
 };
 
 const quote = (contentType: string) =>
@@ -127,21 +185,50 @@ export const getAcceptTypeDefinition = ({
 }: ResponseAccept) =>
   `export type ${typeName} = ${[...responseTypes.keys()].map(quote).join(' | ')};`;
 
-/** The value of `$accept`: what the caller asks for, or the default. */
-export const getAcceptExpression = (
-  { defaultContentType }: ResponseAccept,
+const getAcceptHeaderName = (headers: GeneratorVerbOptions['headers']) =>
+  headers?.paramNames?.find((name) => name.toLowerCase() === 'accept');
+
+/**
+ * The media type that a caller asks for through a declared `Accept` header
+ * parameter. A value that is not one of the media types counts as none, since
+ * the request could not tell how to read its response.
+ */
+export const getHeaderAcceptExpression = (
+  { responseTypes }: ResponseAccept,
   headers: GeneratorVerbOptions['headers'],
 ) => {
-  // A caller can already ask for a media type through a declared `Accept`
-  // header parameter.
-  const headerName = headers?.paramNames?.find(
-    (name) => name.toLowerCase() === 'accept',
-  );
-  return `options?.accept ?? ${
-    headerName === undefined
-      ? ''
-      : `headers?.['${jsStringLiteralEscape(headerName)}']?.toString() ?? `
-  }${quote(defaultContentType)}`;
+  const name = getAcceptHeaderName(headers);
+  return name === undefined
+    ? undefined
+    : `([${[...responseTypes.keys()].map(quote).join(', ')}] as const).find((type) => type === headers?.${name}?.toString())`;
+};
+
+/** The value of `$accept`: what the caller asks for, or the default. */
+export const getAcceptExpression = (
+  accept: ResponseAccept,
+  headers: GeneratorVerbOptions['headers'],
+) =>
+  [
+    'options?.accept',
+    getHeaderAcceptExpression(accept, headers),
+    quote(accept.defaultContentType),
+  ]
+    .filter(Boolean)
+    .join(' ?? ');
+
+/**
+ * The `Accept` entry of an operation that declares several media types but
+ * leaves the caller no choice.
+ */
+export const getDefaultAcceptHeader = (
+  verbOptions: GeneratorVerbOptions,
+  context: ContextSpec,
+) => {
+  const mediaTypes = getMediaTypes(verbOptions, context);
+  if (mediaTypes?.responseTypes.size !== 1) return;
+  // A declared parameter replaces the entry only when it has the same spelling.
+  const name = getAcceptHeaderName(verbOptions.headers) ?? 'Accept';
+  return `${name}: ${quote(mediaTypes.defaultContentType)}`;
 };
 
 /**

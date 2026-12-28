@@ -13,7 +13,9 @@ import {
   getReportQueryData,
   getReportQueryKey,
   getReportQueryOptions,
+  getXml,
   injectCreateReport,
+  injectGetDeclared,
   injectReport,
   invalidateReport,
   report,
@@ -164,26 +166,23 @@ describe('options.accept', () => {
       http,
       'daily',
       { 'X-Tenant': 'a' },
-      { accept: 'application/xml' },
+      { accept: 'text/csv' },
     );
 
     const testRequest = httpMock.expectOne('/exports/daily');
     expect(testRequest.request.headers.get('X-Tenant')).toBe('a');
-    expect(testRequest.request.headers.get('Accept')).toBe('application/xml');
+    expect(testRequest.request.headers.get('Accept')).toBe('text/csv');
     expect(testRequest.request.responseType).toBe('text');
-    testRequest.flush('<item/>');
-    await expect(response).resolves.toBe('<item/>');
+    testRequest.flush('id');
+    await expect(response).resolves.toBe('id');
   });
 
   it.each([
     [{}, undefined, 'application/json', 'json'],
-    [{ Accept: 'application/xml' }, undefined, 'application/xml', 'text'],
-    [
-      { Accept: 'application/xml' },
-      'application/json',
-      'application/json',
-      'json',
-    ],
+    [{ Accept: 'text/plain' }, undefined, 'text/plain', 'text'],
+    [{ Accept: 'text/plain' }, 'application/json', 'application/json', 'json'],
+    // Not one of the media types, so it counts as none.
+    [{ Accept: 'application/xml' }, undefined, 'application/json', 'json'],
   ] as const)(
     'with the header parameters %j and accept %s, asks for %s',
     async (headers, accept, sent, responseType) => {
@@ -196,4 +195,43 @@ describe('options.accept', () => {
       await response;
     },
   );
+
+  it('caches the media types that a header parameter asks for apart', async () => {
+    const [json, text] = TestBed.runInInjectionContext(() => [
+      injectGetDeclared(),
+      injectGetDeclared({ Accept: 'text/plain' }),
+    ]);
+
+    const requests = await vi.waitFor(() => {
+      TestBed.tick();
+      const matches = httpMock.match('/declared');
+      expect(matches).toHaveLength(2);
+      return matches;
+    });
+    for (const testRequest of requests) {
+      const isText = testRequest.request.headers.get('Accept') === 'text/plain';
+      testRequest.flush(isText ? 'all good' : { id: 'x' });
+    }
+
+    await vi.waitFor(() => {
+      expect(json.data()).toEqual({ id: 'x' });
+      expect(text.data()).toBe('all good');
+    });
+    expect(
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .map(({ queryKey }) => queryKey),
+    ).toEqual([['/declared'], ['/declared', 'text/plain']]);
+  });
+
+  it('asks for JSON when the type of the other media type is an object', async () => {
+    const response = getXml(http);
+
+    const testRequest = httpMock.expectOne('/xml');
+    expect(testRequest.request.headers.get('Accept')).toBe('application/json');
+    expect(testRequest.request.responseType).toBe('json');
+    testRequest.flush({ id: 'x' });
+    await expect(response).resolves.toEqual({ id: 'x' });
+  });
 });

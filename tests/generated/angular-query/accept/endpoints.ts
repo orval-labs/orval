@@ -33,8 +33,10 @@ import { fromEvent, lastValueFrom } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 
 import type {
+  Csv,
   GetDeclaredHeaders,
   GetExportHeaders,
+  GetXmlHeaders,
   Item,
   ReportParams,
   ReportResponse,
@@ -611,10 +613,10 @@ export const getExport = (
   accept: string,
   headers?: GetExportHeaders,
   options?: { signal?: AbortSignal | null; accept?: GetExportAccept },
-): Promise<Item> => {
+): Promise<Item | Csv> => {
   const url = `/exports/${accept}`;
   const $accept = options?.accept ?? 'application/json';
-  const $responseType = $accept === 'application/xml' ? 'text' : 'json';
+  const $responseType = $accept === 'text/csv' ? 'text' : 'json';
   const request$ = http.request('GET', url, {
     headers: new HttpHeaders(
       Object.fromEntries(
@@ -643,7 +645,7 @@ export const getExport = (
   return lastValueFrom(request$);
 };
 
-export type GetExportAccept = 'application/json' | 'application/xml';
+export type GetExportAccept = 'application/json' | 'text/csv';
 
 export const getGetExportQueryKey = (
   accept: string,
@@ -816,11 +818,15 @@ export const getDeclared = (
   http: HttpClient,
   headers?: GetDeclaredHeaders,
   options?: { signal?: AbortSignal | null; accept?: GetDeclaredAccept },
-): Promise<ReportResponse> => {
+): Promise<Item | string> => {
   const url = `/declared`;
   const $accept =
-    options?.accept ?? headers?.['Accept']?.toString() ?? 'application/json';
-  const $responseType = $accept === 'application/xml' ? 'text' : 'json';
+    options?.accept ??
+    (['application/json', 'text/plain'] as const).find(
+      (type) => type === headers?.Accept?.toString(),
+    ) ??
+    'application/json';
+  const $responseType = $accept === 'text/plain' ? 'text' : 'json';
   const request$ = http.request('GET', url, {
     headers: new HttpHeaders(
       Object.fromEntries(
@@ -849,7 +855,7 @@ export const getDeclared = (
   return lastValueFrom(request$);
 };
 
-export type GetDeclaredAccept = 'application/json' | 'application/xml';
+export type GetDeclaredAccept = 'application/json' | 'text/plain';
 
 export const getGetDeclaredQueryKey = ($accept?: GetDeclaredAccept) => {
   return [
@@ -874,17 +880,18 @@ export const getGetDeclaredQueryOptions = <
 ) => {
   const { query: queryOptions, fetch: fetchOptions } = options ?? {};
 
-  const queryKey =
-    queryOptions?.queryKey ?? getGetDeclaredQueryKey(options?.accept);
+  const $accept =
+    options?.accept ??
+    (['application/json', 'text/plain'] as const).find(
+      (type) => type === headers?.Accept?.toString(),
+    );
+
+  const queryKey = queryOptions?.queryKey ?? getGetDeclaredQueryKey($accept);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getDeclared>>> = ({
     signal,
   }) =>
-    getDeclared(http, headers, {
-      signal,
-      ...fetchOptions,
-      accept: options?.accept,
-    });
+    getDeclared(http, headers, { signal, ...fetchOptions, accept: $accept });
 
   return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
     Awaited<ReturnType<typeof getDeclared>>,
@@ -1005,6 +1012,169 @@ export const getGetDeclaredQueryData = (
 ) =>
   queryClient.getQueryData<Awaited<ReturnType<typeof getDeclared>>>(
     getGetDeclaredQueryKey($accept),
+  );
+
+export const getXml = (
+  http: HttpClient,
+  headers?: GetXmlHeaders,
+  options?: { signal?: AbortSignal | null },
+): Promise<ReportResponse> => {
+  const url = `/xml`;
+  const request$ = http.get<ReportResponse>(url, {
+    headers: new HttpHeaders({
+      Accept: 'application/json',
+      ...Object.fromEntries(
+        Object.entries(headers ?? {}).flatMap(([key, value]) => {
+          const values = ([value] as unknown[])
+            .flat()
+            .filter((item) => item != null)
+            .map((item) =>
+              item instanceof Date
+                ? item.toISOString()
+                : String(item as string | number),
+            );
+          return values.length > 0
+            ? [[key, Array.isArray(value) ? values : String(values[0])]]
+            : [];
+        }),
+      ),
+    }),
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getGetXmlQueryKey = () => {
+  return [`/xml`] as const;
+};
+
+export const getGetXmlQueryOptions = <
+  TData = Awaited<ReturnType<typeof getXml>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  headers?: GetXmlHeaders,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<Awaited<ReturnType<typeof getXml>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetXmlQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getXml>>> = ({
+    signal,
+  }) => getXml(http, headers, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getXml>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetXmlQueryResult = NonNullable<Awaited<ReturnType<typeof getXml>>>;
+export type GetXmlQueryError = unknown;
+
+export function injectGetXml<
+  TData = Awaited<ReturnType<typeof getXml>>,
+  TError = unknown,
+>(
+  headers?: GetXmlHeaders | (() => GetXmlHeaders | undefined),
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<Awaited<ReturnType<typeof getXml>>, TError, TData>
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<Awaited<ReturnType<typeof getXml>>, TError, TData>
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _headers = typeof headers === 'function' ? headers() : headers;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getGetXmlQueryOptions(http, _headers, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const prefetchGetXmlQuery = async <
+  TData = Awaited<ReturnType<typeof getXml>>,
+  TError = unknown,
+>(
+  queryClient: QueryClient,
+  http: HttpClient,
+  headers?: GetXmlHeaders,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<Awaited<ReturnType<typeof getXml>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+): Promise<QueryClient> => {
+  const queryOptions = getGetXmlQueryOptions(http, headers, options);
+
+  if (queryOptions.enabled === false) {
+    return queryClient;
+  }
+
+  await queryClient.query(queryOptions).catch(() => {});
+
+  return queryClient;
+};
+
+/**
+ * @summary Invalidates the {@link injectGetXml} query
+ */
+export const invalidateGetXml = async (
+  queryClient: QueryClient,
+  headers?: GetXmlHeaders,
+  options?: InvalidateOptions,
+): Promise<QueryClient> => {
+  await queryClient.invalidateQueries(
+    { queryKey: getGetXmlQueryKey() },
+    options,
+  );
+
+  return queryClient;
+};
+
+export const setGetXmlQueryData = (
+  queryClient: QueryClient,
+  updater:
+    | Awaited<ReturnType<typeof getXml>>
+    | undefined
+    | ((
+        old: Awaited<ReturnType<typeof getXml>> | undefined,
+      ) => Awaited<ReturnType<typeof getXml>> | undefined),
+  $exactMatch: boolean = true,
+) => {
+  queryClient.setQueriesData<Awaited<ReturnType<typeof getXml>>>(
+    { exact: $exactMatch, queryKey: getGetXmlQueryKey() },
+    updater,
+  );
+};
+
+export const getGetXmlQueryData = (queryClient: QueryClient) =>
+  queryClient.getQueryData<Awaited<ReturnType<typeof getXml>>>(
+    getGetXmlQueryKey(),
   );
 
 export const getVendor = (

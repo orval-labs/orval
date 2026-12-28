@@ -3,7 +3,7 @@ import type {
   GeneratorVerbOptions,
   ResReqTypesValue,
 } from '@orval/core';
-import { OutputClient, OutputHttpClient } from '@orval/core';
+import { GetterPropType, OutputClient, OutputHttpClient } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -31,6 +31,7 @@ const success = (
       success: types.map((type) => ({
         key: '200',
         value: 'Item',
+        originalSchema: { type: 'string' },
         ...(typeof type === 'string' ? { contentType: type } : type),
       })) as ResReqTypesValue[],
       errors: [],
@@ -86,6 +87,15 @@ describe('getResponseAccept', () => {
       }),
     ],
     ['a custom mutator', makeVerbOptions({ mutator })],
+    [
+      'JSON and a text type with an object schema',
+      makeVerbOptions({
+        response: success('application/json', {
+          contentType: 'application/xml',
+          originalSchema: { type: 'object' },
+        }),
+      }),
+    ],
   ])('leaves out an operation with %s', (_name, verbOptions) => {
     expect(getResponseAccept(verbOptions, angularContext)).toBeUndefined();
   });
@@ -141,6 +151,20 @@ describe('getResponseAccept', () => {
       { contentType: 'application/yaml', originalSchema: { type: 'string' } },
       'text',
     ],
+    [
+      {
+        contentType: 'text/plain',
+        originalSchema: { enum: ['up', 'down'], type: 'string' },
+      },
+      'text',
+    ],
+    [
+      {
+        contentType: 'text/plain',
+        originalSchema: { $ref: '#/components/schemas/Note' },
+      },
+      'text',
+    ],
     [{ contentType: 'application/pdf' }, 'blob'],
     [
       {
@@ -149,14 +173,91 @@ describe('getResponseAccept', () => {
       },
       'blob',
     ],
-    [{ contentType: 'application/vnd.unknown' }, 'blob'],
+    // The value that `HttpClient` returns for these contradicts the type.
+    [
+      { contentType: 'application/xml', originalSchema: { type: 'object' } },
+      undefined,
+    ],
+    [{ contentType: 'text/plain', originalSchema: undefined }, undefined],
+    [
+      {
+        contentType: 'text/plain',
+        originalSchema: { $ref: '#/components/schemas/Item' },
+      },
+      undefined,
+    ],
+    [
+      {
+        contentType: 'text/plain',
+        originalSchema: { type: 'string', format: 'date' },
+      },
+      undefined,
+    ],
+    [
+      {
+        contentType: 'application/vnd.unknown',
+        originalSchema: { type: 'object' },
+      },
+      undefined,
+    ],
   ] as const)('reads %j as %s', (type, responseType) => {
     expect(
       getResponseAccept(
-        makeVerbOptions({ response: success('application/json', type) }),
-        angularContext,
+        makeVerbOptions({
+          response: success(
+            'application/json',
+            'application/pdf',
+            type as Partial<ResReqTypesValue>,
+          ),
+        }),
+        createTestContextSpec({
+          output: {
+            httpClient: OutputHttpClient.ANGULAR,
+            override: { useDates: true },
+          },
+          spec: {
+            components: {
+              schemas: { Note: { type: 'string' }, Item: { type: 'object' } },
+            },
+          },
+        }),
       )?.responseTypes.get(type.contentType),
     ).toBe(responseType);
+  });
+
+  it('leaves out a media type that one of the statuses types as an object', () => {
+    const accept = getResponseAccept(
+      makeVerbOptions({
+        response: success('application/json', 'text/csv', 'text/plain', {
+          key: '201',
+          contentType: 'text/plain',
+          originalSchema: { type: 'object' },
+        }),
+      }),
+      angularContext,
+    );
+
+    expect([...(accept?.responseTypes.keys() ?? [])]).toEqual([
+      'application/json',
+      'text/csv',
+    ]);
+  });
+
+  it('keeps every media type without JSON, whose types HttpClient decides', () => {
+    const accept = getResponseAccept(
+      makeVerbOptions({
+        response: success('text/plain', {
+          contentType: 'application/xml',
+          originalSchema: { type: 'object' },
+        }),
+      }),
+      angularContext,
+    );
+
+    expect([...(accept?.responseTypes.keys() ?? [])]).toEqual([
+      'text/plain',
+      'application/xml',
+    ]);
   });
 
   it.each([
@@ -285,6 +386,84 @@ describe('angular-query output for several media types (#4930)', () => {
     expect(implementation).toContain('accept?: ReportAccept }');
     expect(implementation).not.toContain('options?.accept)');
     expect(implementation).toContain('getReportQueryKey()');
+  });
+
+  describe('with a declared Accept header parameter', () => {
+    const headers = {
+      schema: { name: 'ReportHeaders', model: '', imports: [] },
+      deps: [],
+      isOptional: true,
+      paramNames: ['accept'],
+    };
+    const props = [
+      {
+        name: 'headers',
+        definition: 'headers?: ReportHeaders',
+        implementation: 'headers?: ReportHeaders',
+        default: false,
+        required: false,
+        type: GetterPropType.HEADER,
+      },
+    ];
+    const headerAccept =
+      "(['application/json', 'text/plain'] as const).find((type) => type === headers?.accept?.toString())";
+
+    it('uses one value for the request and the query key', async () => {
+      const implementation = await generate({ headers, props });
+
+      expect(implementation).toContain(
+        `const $accept = options?.accept ?? ${headerAccept} ?? 'application/json';`,
+      );
+      expect(implementation).toContain(
+        `const $accept = options?.accept ?? ${headerAccept};`,
+      );
+      expect(implementation).toContain('getReportQueryKey($accept)');
+      expect(implementation).toContain(
+        '{ signal, ...fetchOptions, accept: $accept }',
+      );
+    });
+
+    it('keys the hooks by the header without request options', async () => {
+      const implementation = await generate({
+        headers,
+        props,
+        override: { requestOptions: false },
+      });
+
+      expect(implementation).toContain(`const $accept = ${headerAccept};`);
+      expect(implementation).toContain('getReportQueryKey($accept)');
+      expect(implementation).toContain('report(http, headers, { signal })');
+    });
+
+    it('lets the header replace the only Accept there is', async () => {
+      const implementation = await generate({
+        headers,
+        props,
+        response: success('application/json', {
+          contentType: 'application/xml',
+          originalSchema: { type: 'object' },
+        }),
+      });
+
+      expect(implementation).toContain(
+        "new HttpHeaders({ accept: 'application/json', ...",
+      );
+      expect(implementation).not.toContain('$accept');
+    });
+  });
+
+  it('sends the default Accept when there is no choice', async () => {
+    const implementation = await generate({
+      response: success('application/json', {
+        contentType: 'application/xml',
+        originalSchema: { type: 'object' },
+      }),
+    });
+
+    expect(implementation).toContain(
+      "http.get<Item | string>(url, { headers: { Accept: 'application/json' } })",
+    );
+    expect(implementation).not.toMatch(/\$accept|ReportAccept|accept\?/);
   });
 
   it('changes nothing for one media type', async () => {

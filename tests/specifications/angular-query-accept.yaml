@@ -60,11 +60,15 @@ paths:
             nullable: true
       responses:
         '200':
-          description: An export as JSON or XML
+          description: An export as JSON, CSV or XML
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Item'
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/Csv'
+            # Arrives as a string, but has the type of the schema.
             application/xml:
               schema:
                 $ref: '#/components/schemas/Item'
@@ -72,6 +76,25 @@ paths:
   /declared:
     get:
       operationId: getDeclared
+      parameters:
+        - name: Accept
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+            text/plain:
+              schema:
+                type: string
+  # The type of XML is an object, so there is nothing to choose.
+  /xml:
+    get:
+      operationId: getXml
       parameters:
         - name: Accept
           in: header
@@ -131,6 +154,8 @@ components:
           schema:
             $ref: '#/components/schemas/Item'
   schemas:
+    Csv:
+      type: string
     Item:
       type: object
       required: [id]
