@@ -48,7 +48,11 @@ import {
   DATE_STRUCTURAL_SHARING_HELPER_NAME,
   generateQueryHook,
 } from './query-generator';
-import { STREAMED_QUERY_HELPER } from './streamed-query';
+import {
+  STREAMED_QUERY_HELPER,
+  STREAMED_QUERY_OPTIONS_HELPER,
+  STREAMED_QUERY_OPTIONS_TYPE_NAME,
+} from './streamed-query';
 import { normalizeQueryOptions } from './utils';
 
 export {
@@ -98,6 +102,9 @@ export const generateQueryHeader: ClientHeaderBuilder = (params) => {
     `structuralSharing: ${DATE_STRUCTURAL_SHARING_HELPER_NAME},`,
   );
   const needsStreamedQuery = code.includes(`${STREAMED_QUERY_HELPER_NAME}(`);
+  const needsStreamedQueryOptions = code.includes(
+    `${STREAMED_QUERY_OPTIONS_TYPE_NAME}<`,
+  );
   // An operation-level `requestOptions` override can reference the helper
   // even when the global default is `false` (#4388).
   const needsSecondParameter =
@@ -124,7 +131,9 @@ ${needsWithQueryKey ? `${WITH_QUERY_KEY_HELPER}\n\n` : ''}${
     needsSolidAccessor ? `${SOLID_ACCESSOR_HELPER}\n\n` : ''
   }${
     needsDateStructuralSharing ? `${DATE_STRUCTURAL_SHARING_HELPER}\n\n` : ''
-  }${needsStreamedQuery ? `${STREAMED_QUERY_HELPER}\n\n` : ''}`;
+  }${needsStreamedQuery ? `${STREAMED_QUERY_HELPER}\n\n` : ''}${
+    needsStreamedQueryOptions ? `${STREAMED_QUERY_OPTIONS_HELPER}\n\n` : ''
+  }`;
 
   return typeof innerHeader === 'string'
     ? ownImplementation
