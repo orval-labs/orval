@@ -712,7 +712,7 @@ const buildKeyShapedProps = ({
   props: GetterProps;
   body: GetterBody;
   mutator: GeneratorMutator | undefined;
-  widenNonPath?: (impl: string) => string;
+  widenNonPath?: (impl: string, type: GetterPropType) => string;
   includeHeaders?: boolean;
 }) =>
   wrapPropsBodyWithMutatorBodyType({
@@ -725,7 +725,7 @@ const buildKeyShapedProps = ({
             prop.type === GetterPropType.PARAM ||
             prop.type === GetterPropType.NAMED_PATH_PARAMS
               ? prop.implementation
-              : widenNonPath(prop.implementation),
+              : widenNonPath(prop.implementation, prop.type),
         })),
       'implementation',
     ),
@@ -1469,6 +1469,13 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   // that any user-applied prefix (e.g. tenant) is honoured. Without this,
   // `setQueriesData` and `invalidateQueries` would target different keys.
   const setQueryDataKeyExpr = applyQueryOptionsMutator(buildBaseQueryKeyExpr());
+  // These mutators receive `{ ${queryProperties} }`, headers included, so the
+  // set and get helpers have to declare `headers`.
+  const includeHeaders =
+    !!queryKeyMutator ||
+    (!!queryOptionsMutator &&
+      !queryOptionsMutator.isHook &&
+      !!queryOptionsMutator.hasSecondArg);
   // `setQueriesData` can match by query-key prefix, so non-path props (query
   // params, body) are widened to `T | undefined` — passing `undefined`
   // together with `$exactMatch: false` updates every cached entry sharing the
@@ -1481,7 +1488,12 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
     props,
     body,
     mutator,
-    widenNonPath: allowUndefinedParam,
+    // Required headers stay required: a mutator can type them strictly.
+    widenNonPath: (impl, type) =>
+      type === GetterPropType.HEADER && !impl.startsWith('headers?')
+        ? impl
+        : allowUndefinedParam(impl),
+    includeHeaders,
   });
 
   const shouldGenerateGetQueryData =
@@ -1489,9 +1501,14 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   const getQueryDataFnName = isReactQuery
     ? camel(`use-get-${name}-query-data`)
     : camel(`get-${name}-query-data`);
-  // `getQueryData` reads a single cache entry — keep every prop required and
-  // reuse `setQueryDataKeyExpr` so read and write target the same slot.
-  const getQueryDataProps = buildKeyShapedProps({ props, body, mutator });
+  // `getQueryData` reads a single cache entry. Each prop keeps its optionality,
+  // and `setQueryDataKeyExpr` is reused so read and write target the same slot.
+  const getQueryDataProps = buildKeyShapedProps({
+    props,
+    body,
+    mutator,
+    includeHeaders,
+  });
 
   // Generate query init (e.g. const queryOptions = fn(...) or const http = inject(HttpClient))
   const queryInit = adapter.generateQueryInit({
