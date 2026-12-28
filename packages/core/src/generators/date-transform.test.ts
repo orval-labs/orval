@@ -5378,6 +5378,37 @@ describe('generateResponseDateDeserializer — referenced responses with several
     expect(run?.(iso, 'application/vnd.x+json')).toBe(iso);
   });
 
+  it('takes a content type that is neither declared nor JSON for unknown', () => {
+    const { run } = build({ ...twoJson, ...xml, ...binary });
+    const body = () => ({ createdAt: iso, failedAt: iso });
+
+    expect(run?.(body(), 'text/html;charset=UTF-8')).toEqual({
+      createdAt: date,
+      failedAt: iso,
+    });
+    for (const other of [
+      'Text/Plain;charset=UTF-8',
+      'application/xml',
+      'application/octet-stream',
+      'application/vnd.x+json',
+    ]) {
+      expect(run?.(body(), other)).toEqual(body());
+    }
+  });
+
+  it('takes an undeclared content type for unknown beside parameters', () => {
+    const { run } = build({
+      [`${JSON_TYPE};profile=a`]: object({ clash: at }),
+      [`${JSON_TYPE};profile=b`]: object({ clash: string }),
+      ...text,
+    });
+
+    expect(run?.({ clash: iso }, 'text/html')).toEqual({ clash: date });
+    for (const other of ['text/plain', 'application/vnd.x+json']) {
+      expect(run?.({ clash: iso }, other)).toEqual({ clash: iso });
+    }
+  });
+
   it('converts nothing without a content type when the first JSON type has no date', () => {
     const { run } = build({
       [JSON_TYPE]: object({ createdAt: string }),

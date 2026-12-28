@@ -3811,8 +3811,9 @@ const generateRepresentationsDeserializer = ({
         ),
       )
       .toSorted((a, b) => b.parts.length - a.parts.length);
-    // Not every client knows the media type, and a header can lack the
-    // parameter. Then the first JSON type applies.
+    // Not every client knows the media type, a header can lack the parameter,
+    // and a mocked response calls JSON `text/plain`. Then the first JSON type
+    // applies.
     const bodies = new Map([['', lines]]);
     for (const type of jsonTypes) {
       const label = parameterized.includes(type)
@@ -3823,16 +3824,26 @@ const generateRepresentationsDeserializer = ({
     for (const { parts } of parameterized) {
       if (!bodies.has(parts[0])) bodies.set(parts[0], lines);
     }
+    const known = [
+      `type.includes('json')`,
+      ...new Set(
+        others
+          .map(({ contentType }) => normalizeMediaType(contentType))
+          .filter((type) => !type.includes('json'))
+          .map((type) => `type === ${JSON.stringify(type)}`),
+      ),
+    ].join(' || ');
     lines = [
       ...(parameterized.length > 0
         ? [
             `const parts = String(contentType ?? '').toLowerCase().replace(/[\\s"]/g, '').split(';');`,
             `const declared = ${JSON.stringify(parameterized.map(({ parts }) => parts))};`,
-            `switch (declared.find((type) => type.every((part) => parts.includes(part)))?.join(';') ?? parts[0]) {`,
+            `const type = declared.find((it) => it.every((part) => parts.includes(part)))?.join(';') ?? parts[0] ?? '';`,
           ]
         : [
-            `switch (String(contentType ?? '').replace(/;.*/, '').trim().toLowerCase()) {`,
+            `const type = String(contentType ?? '').replace(/;.*/, '').trim().toLowerCase();`,
           ]),
+      `switch (${known} ? type : '') {`,
       ...indent([
         ...[...Map.groupBy(bodies, ([, body]) => body)].flatMap(
           ([body, entries]) => [

@@ -167,6 +167,26 @@ export const validate = async <T>(url: string, { schema, ...init }: RequestInit 
     ],
   ];
 
+  const check = () =>
+    typeCheck(
+      { 'client.ts': undefined },
+      {
+        cwd: workspace,
+        compilerOptions: {
+          strict: true,
+          noUnusedLocals: true,
+          noUncheckedIndexedAccess: true,
+          skipLibCheck: true,
+          types: ['node'],
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          target: 'ES2022',
+          allowSyntheticDefaultImports: true,
+          experimentalDecorators: true,
+        },
+      },
+    );
+
   it.each(
     clients.flatMap(([name, output]) => [
       { name, schemas: 'typescript' as const, output },
@@ -178,25 +198,20 @@ export const validate = async <T>(url: string, { schema, ...init }: RequestInit 
       schemas: { path: './model', type: schemas },
     });
 
-    expect(
-      typeCheck(
-        { 'client.ts': undefined },
-        {
-          cwd: workspace,
-          compilerOptions: {
-            strict: true,
-            noUnusedLocals: true,
-            skipLibCheck: true,
-            types: ['node'],
-            module: 'ESNext',
-            moduleResolution: 'Bundler',
-            target: 'ES2022',
-            allowSyntheticDefaultImports: true,
-            experimentalDecorators: true,
-          },
-        },
-      ),
-    ).toEqual([]);
+    expect(check()).toEqual([]);
+  });
+
+  it('compiles for media types that differ only by a parameter', async () => {
+    await generate(
+      spec({
+        'application/json;profile=a': object({ createdAt: at }),
+        'application/json;profile=b': object({ failedAt: at }),
+        'text/plain': { type: 'string' },
+      }),
+      { client: 'fetch' },
+    );
+
+    expect(check()).toEqual([]);
   });
 
   it.each([
@@ -399,6 +414,18 @@ export const validate = async <T>(url: string, { schema, ...init }: RequestInit 
       expect(await send(undefined, JSON.stringify(firstBody))).toStrictEqual(
         firstConverted,
       );
+    },
+  );
+
+  // Node labels a string body `text/plain;charset=UTF-8`.
+  it.each(readers.slice(0, 3))(
+    'converts a mocked JSON body without headers as the first JSON type in $name',
+    async ({ output }) => {
+      await generate(twoTypes, output);
+
+      expect(
+        await read({}, () => new Response(JSON.stringify(firstBody))),
+      ).toStrictEqual(firstConverted);
     },
   );
 
