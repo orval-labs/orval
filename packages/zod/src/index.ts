@@ -1125,7 +1125,8 @@ const hasLiteralDiscriminator = (
   }
   return (
     (propertySchema as { const?: unknown }).const !== undefined ||
-    Array.isArray((propertySchema as { enum?: unknown }).enum)
+    (Array.isArray((propertySchema as { enum?: unknown }).enum) &&
+      !leavesOutObjectEnum(propertySchema))
   );
 };
 

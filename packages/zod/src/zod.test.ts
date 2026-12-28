@@ -16370,6 +16370,22 @@ describe('discriminated unions (#1907, #2085)', () => {
     expect(result).not.toContain('zod.union(');
   });
 
+  it('keeps a plain union when a discriminator lists only objects (#4997)', () => {
+    const result = render({
+      ...catDogUnion,
+      oneOf: [
+        ...catDogBranches,
+        {
+          type: 'object',
+          properties: { type: { type: 'object', enum: [{}] } },
+          required: ['type'],
+        },
+      ],
+    });
+    expect(result).toContain('zod.union([');
+    expect(result).not.toContain('zod.discriminatedUnion');
+  });
+
   it('supports anyOf discriminators, not just oneOf', () => {
     const result = render({
       anyOf: catDogBranches,
