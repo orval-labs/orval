@@ -326,7 +326,7 @@ export const addReminders = async (
   reminders: Reminders,
   options?: RequestInit,
 ): Promise<addRemindersResponse> => {
-  const toFormValue = (value: unknown, format?: 'date'): string =>
+  const $toFormValue = (value: unknown, format?: 'date'): string =>
     value instanceof Date
       ? Number.isNaN(value.getTime())
         ? String(value)
@@ -337,14 +337,14 @@ export const addReminders = async (
         ? JSON.stringify(value)
         : String(value);
   const formData = new FormData();
-  formData.append(`remindAt`, toFormValue(reminders.remindAt));
+  formData.append(`remindAt`, $toFormValue(reminders.remindAt));
   if (reminders.alsoAt !== undefined) {
     reminders.alsoAt.forEach((value) =>
-      formData.append(`alsoAt`, toFormValue(value)),
+      formData.append(`alsoAt`, $toFormValue(value)),
     );
   }
   if (reminders.snoozeUntil !== undefined && reminders.snoozeUntil !== null) {
-    formData.append(`snoozeUntil`, toFormValue(reminders.snoozeUntil));
+    formData.append(`snoozeUntil`, $toFormValue(reminders.snoozeUntil));
   }
 
   const res = await fetch(getAddRemindersUrl(eventId), {
