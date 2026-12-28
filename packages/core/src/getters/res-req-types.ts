@@ -1291,19 +1291,18 @@ function getUnionMembers(
   ) {
     return [schema];
   }
-  const nextSeen = new Set(seen).add(schema);
+  // Shared by all branches, so a union they repeat is expanded once.
+  seen.add(schema);
   const union = schema.oneOf ?? schema.anyOf;
   const members = (union ?? schema.allOf ?? []).map(
     (member) => resolveSchemaRef(member, context).schema,
   );
   if (union) {
-    return members.flatMap((member) =>
-      getUnionMembers(member, context, nextSeen),
-    );
+    return members.flatMap((member) => getUnionMembers(member, context, seen));
   }
   const typed = members.filter((member) => !isUntypedSchema(member, context));
   return typed.length === 1
-    ? getUnionMembers(typed[0], context, nextSeen)
+    ? getUnionMembers(typed[0], context, seen)
     : [schema];
 }
 
