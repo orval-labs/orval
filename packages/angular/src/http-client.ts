@@ -37,7 +37,6 @@ import {
   getIsBodyVerb,
   getQueryParamsEncoding,
   type GetterProp,
-  getUniqueName,
   isTextContentType,
   isObject,
   omitBy,
@@ -61,7 +60,6 @@ import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
   buildServiceClassOpen,
-  getReadNames,
   getRelevantVerbOptionsForTag,
   getSchemaOutputTypeRef,
   hasGatedObjectQueryParamStrategies,
@@ -898,30 +896,12 @@ export const generateHttpClientImplementation = (
       `${operationName}: the request body is sent unparsed. \`namingConvention.properties\` renames its keys, so the parsed body would not have the keys the server expects.`,
     );
   }
-  const declaredHeadersName = getUniqueName(
-    'declaredHeaders',
-    getReadNames(
-      {
-        props,
-        params,
-        queryParams,
-        body,
-        mutator,
-        formData,
-        formUrlEncoded,
-        paramsSerializer,
-        paramsFilter,
-      },
-      route,
-    ),
-  );
   const takenNames = new Set([
     ...props.map((prop) => prop.name),
     'options',
     'headers',
     'accept',
     'filteredParams',
-    declaredHeadersName,
     ...(paramsSerializer ? [paramsSerializer.name] : []),
   ]);
   const baseParsedBodyName = `parsed${pascal(body.implementation)}`;
@@ -987,16 +967,6 @@ export const generateHttpClientImplementation = (
   const needsObserveBranching = isRequestOptions && !hasMultipleContentTypes;
   const angularParamsRef = queryParams ? 'filteredParams' : undefined;
 
-  // The options of each `observe` branch read the converted headers twice.
-  const angularHeadersRef =
-    headers && isRequestOptions && !hasMultipleContentTypes
-      ? declaredHeadersName
-      : undefined;
-  const headersDeclaration =
-    angularHeadersRef && headers
-      ? `const ${angularHeadersRef} = ${getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)};\n\n    `
-      : '';
-
   let paramsDeclaration = '';
   if (angularParamsRef && queryParams) {
     // A `paramsFilter` or `paramsSerializer` takes the values as they are.
@@ -1045,7 +1015,6 @@ export const generateHttpClientImplementation = (
   const optionsInput = {
     ...optionsBase,
     ...(angularParamsRef ? { angularParamsRef } : {}),
-    ...(angularHeadersRef ? { angularHeadersRef } : {}),
   } as const;
 
   const options = generateOptions(optionsInput);
@@ -1345,10 +1314,10 @@ export const generateHttpClientImplementation = (
     const fixedAcceptHeaders = !isRequestOptions
       ? `const requestHeaders = { ${declaredHeaders ? `...${declaredHeaders}, ` : ''}Accept: accept };`
       : declaredHeaders
-        ? `const ${declaredHeadersName} = ${declaredHeaders};
+        ? `const declaredHeaders = ${declaredHeaders};
     const requestHeaders = options?.headers instanceof HttpHeaders
-      ? Object.entries(${declaredHeadersName}).reduce((merged, [key, value]) => merged.has(key) ? merged : merged.set(key, value), options.headers).set('Accept', accept)
-      : { ...${declaredHeadersName}, ...(options?.headers ?? {}), Accept: accept };`
+      ? Object.entries(declaredHeaders).reduce((merged, [key, value]) => merged.has(key) ? merged : merged.set(key, value), options.headers).set('Accept', accept)
+      : { ...declaredHeaders, ...(options?.headers ?? {}), Accept: accept };`
         : acceptHeaders;
     const acceptDispatch = (
       observe?: Observe,
@@ -1436,7 +1405,7 @@ export const generateHttpClientImplementation = (
           ...optionsInput,
           angularObserve: observe,
         });
-        const statements = `${headersDeclaration}${paramsDeclaration}return ${httpCallExpr(args, observe, pipes[observe])};`;
+        const statements = `${paramsDeclaration}return ${httpCallExpr(args, observe, pipes[observe])};`;
         return `: Observable<${wrapObserveType(observe, observableDataType)}> {${bodyForm}
     ${withBodyValidation(statements)}
   }`;
@@ -1446,7 +1415,7 @@ export const generateHttpClientImplementation = (
   }
 
   const observeImplementation = isRequestOptions
-    ? `${headersDeclaration}${paramsDeclaration}if (options?.observe === 'events') {
+    ? `${paramsDeclaration}if (options?.observe === 'events') {
       return ${httpCallExpr(observeOptions?.events ?? options, 'events', eventDatesPipe + eventValidationPipe)};
     }
 

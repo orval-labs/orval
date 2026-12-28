@@ -672,8 +672,6 @@ interface GenerateAxiosOptions {
   isExactOptionalPropertyTypes: boolean;
   angularObserve?: 'body' | 'events' | 'response';
   angularParamsRef?: string;
-  /** Variable that holds the converted header parameters. */
-  angularHeadersRef?: string;
   requiredNullableQueryParamKeys?: string[];
   nonPrimitiveQueryParamKeys?: string[];
   objectQueryParamStrategies?: Readonly<
@@ -752,7 +750,6 @@ export function generateAxiosOptions({
   isExactOptionalPropertyTypes,
   angularObserve,
   angularParamsRef,
-  angularHeadersRef,
   requiredNullableQueryParamKeys,
   nonPrimitiveQueryParamKeys,
   objectQueryParamStrategies,
@@ -950,12 +947,10 @@ export function generateAxiosOptions({
     }
 
     if (headers && isAngular) {
-      const headersExpression =
-        angularHeadersRef ??
-        getAngularHeadersExpression(
-          'headers ?? {}',
-          requiredNullableHeaderKeys,
-        );
+      const headersExpression = getAngularHeadersExpression(
+        'headers ?? {}',
+        requiredNullableHeaderKeys,
+      );
       value += `\n        headers: options?.headers instanceof HttpHeaders
           ? Object.entries(${headersExpression}).reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options.headers)
           : {...${headersExpression}, ...options?.headers},`;
@@ -1009,8 +1004,6 @@ interface GenerateOptionsOptions {
   body: GetterBody;
   angularObserve?: 'body' | 'events' | 'response';
   angularParamsRef?: string;
-  /** Variable that holds the converted header parameters. */
-  angularHeadersRef?: string;
   headers?: GetterQueryParam;
   queryParams?: GetterQueryParam;
   /**
@@ -1041,7 +1034,6 @@ export function generateOptions({
   body,
   angularObserve,
   angularParamsRef,
-  angularHeadersRef,
   headers,
   queryParams,
   objectQueryParamStrategies,
@@ -1085,7 +1077,6 @@ export function generateOptions({
     response,
     angularObserve,
     angularParamsRef,
-    angularHeadersRef,
     requiredNullableQueryParamKeys: queryParams?.requiredNullableKeys,
     nonPrimitiveQueryParamKeys: queryParams?.nonPrimitiveKeys,
     objectQueryParamStrategies,

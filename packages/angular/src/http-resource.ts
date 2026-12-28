@@ -38,6 +38,7 @@ import {
   getSchemasImportPath,
   getStandardSchemaHelper,
   getTagKey,
+  getReferencedIdentifiers,
   getUniqueName,
   getTargetFileInfo,
   filterUsedMutators,
@@ -95,7 +96,6 @@ import {
   createRouteRegistry,
   getAcceptExpression,
   getDefaultSuccessType,
-  getReadNames,
   getRelevantVerbOptionsForTag,
   getSchemaOutputTypeRef,
   hasGatedObjectQueryParamStrategies,
@@ -468,6 +468,53 @@ const getDefaultValueFromImplementation = (
 const supportsResourceContext = (output: NormalizedOutputOptions): boolean =>
   hasPackageVersionAtLeast(output.packageJson, '@angular/core', '22.0.0') ??
   false;
+
+// The request function's own parameter must not shadow a name its body reads:
+// an input, or a function or value the user's config brings into the file.
+const getContextName = (
+  {
+    props,
+    params,
+    queryParams,
+    body,
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  }: GeneratorVerbOptions,
+  route: string,
+): string => {
+  // Scanned one by one: in a joined text, a source that ends in a dot would
+  // make the next one look like a member name.
+  const expressions = [
+    route,
+    body.formData ?? '',
+    body.formUrlEncoded ?? '',
+    ...(queryParams?.formatTypeEncoding?.statements ?? []),
+    // An `encode` is a function name or an inline function.
+    ...params.map(({ formatTypeEncoding }) =>
+      formatTypeEncoding && 'encode' in formatTypeEncoding
+        ? formatTypeEncoding.encode
+        : '',
+    ),
+  ];
+  const functions = [
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  ];
+  return getUniqueName(
+    'ctx',
+    new Set([
+      ...props.map((prop) => prop.name),
+      ...functions.flatMap((used) => (used ? [used.name] : [])),
+      ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
+    ]),
+  );
+};
 
 const getInputType = (type: string, receivesContext: boolean): string =>
   receivesContext
@@ -1279,7 +1326,7 @@ const buildHttpResourceFunction = (
     (prop.type !== GetterPropType.BODY || isDirectRequestBody(verbOption));
   // Empty when no input takes the context, so `noUnusedParameters` holds.
   const contextName = props.some((prop) => receivesContext(prop))
-    ? getUniqueName('ctx', getReadNames(verbOption, route))
+    ? getContextName(verbOption, route)
     : '';
   const signalRoute = applySignalRoute(
     route,
