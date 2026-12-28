@@ -36,7 +36,7 @@ import {
   getUniqueName,
   hasSchemaImport,
   isPrimitiveResponseType,
-  isStringOrBodyless,
+  isStringNextToBodyless,
   type GetterResponse,
   GetterPropType,
   getSchemaLibrary,
@@ -135,7 +135,7 @@ export const getRawResponseType = (
           .map((type) => (type === 'text' ? 'string' : 'Blob'))
           .join(' | ');
   }
-  if (isStringOrBodyless(response)) {
+  if (isStringNextToBodyless(response)) {
     // `formatType` can type a binary body as a string.
     if (response.isBlob) return 'Blob | void';
     // The string that `HttpClient` returns is not assignable to a branded type.

@@ -705,7 +705,7 @@ export const isBodylessResponse = ({
  * bodyless response. Text that is JSON or has another schema type doesn't
  * count, because its value comes from parsing it as JSON.
  */
-export function isStringOrBodyless({
+export function isStringNextToBodyless({
   types: { success },
   hasUntypedJson,
 }: GetterResponse): boolean {
@@ -754,7 +754,7 @@ export function getSuccessResponseType(
     return 'blob' as const;
   }
 
-  if (isStringOrBodyless(response)) {
+  if (isStringNextToBodyless(response)) {
     return 'text' as const;
   }
 

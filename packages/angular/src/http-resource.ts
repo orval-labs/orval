@@ -473,8 +473,11 @@ const getSuccessTypeFactory = (
   return getDispatchFactory(successType.contentType) ?? 'httpResource.blob';
 };
 
-/** Whether the only body is text or binary next to a bodyless 204. */
-const isRawOrBodyless = (response: GeneratorVerbOptions['response']) => {
+/**
+ * Whether `getUniqueContentTypes` left out a bodyless 204, so the only body is
+ * text or binary.
+ */
+const omitsBodyless204 = (response: GeneratorVerbOptions['response']) => {
   const contentTypes = getUniqueContentTypes(response);
   return response.types.success.some(
     (type) =>
@@ -486,8 +489,8 @@ const isRawOrBodyless = (response: GeneratorVerbOptions['response']) => {
  * A PDF or octet stream next to a bodyless 204 stays an `ArrayBuffer`, as in a
  * multi-content resource. Without the 204 it is a `Blob`.
  */
-const isArrayBufferOrBodyless = (response: GeneratorVerbOptions['response']) =>
-  isRawOrBodyless(response) &&
+const isArrayBufferNextTo204 = (response: GeneratorVerbOptions['response']) =>
+  omitsBodyless204(response) &&
   getDispatchFactory(getUniqueContentTypes(response)[0]) ===
     'httpResource.arrayBuffer';
 
@@ -1223,7 +1226,7 @@ const getResourceValueTypes = (
     (hasResponseSchemaImport || !!dataArraySchema)
       ? (dataArraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(dataType))
       : dataType;
-  if (isArrayBufferOrBodyless(response)) {
+  if (isArrayBufferNextTo204(response)) {
     const arrayBuffer = parsed.replace('Blob', 'ArrayBuffer');
     return { parsed: arrayBuffer, overall: arrayBuffer };
   }
@@ -1625,7 +1628,7 @@ const buildHttpResourceFunction = (
   // A text or binary body next to a bodyless 204 isn't parsed, so the caller can
   // pass `parse`, as for that branch of a multi-content resource.
   const omitParse =
-    (isZodOutput && !isRawOrBodyless(response)) || !!dateHelpers.deserializer;
+    (isZodOutput && !omitsBodyless204(response)) || !!dateHelpers.deserializer;
   const responseSchemaImports = getHttpResourceResponseImports(response);
   // A module-level export, so it takes the globally unique `typeName` (like its
   // `ResourceResult` alias) rather than the class-local method name (#4424).
@@ -1647,7 +1650,7 @@ const buildHttpResourceFunction = (
     isJsonContentType(contentType),
   );
   const preferredContentType = jsonContentType ?? defaultSuccess.contentType;
-  const resourceFactory = isArrayBufferOrBodyless(response)
+  const resourceFactory = isArrayBufferNextTo204(response)
     ? 'httpResource.arrayBuffer'
     : getHttpResourceFactory(response, preferredContentType, dataType);
 

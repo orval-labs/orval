@@ -44,7 +44,7 @@ import {
   type GetterProp,
   isBinaryResponseType,
   isBodylessResponse,
-  isStringOrBodyless,
+  isStringNextToBodyless,
   omitSuccessImports,
   isTextContentType,
   isObject,
@@ -464,8 +464,8 @@ export const getUniqueContentTypes = (
     (type) => type.key !== '204' || !isBodylessResponse(type),
   );
   const bodyContentTypes = getContentTypes(bodies);
-  const isRawBody =
-    (!response.isBlob && isStringOrBodyless(response)) ||
+  const hasRawBodies =
+    (!response.isBlob && isStringNextToBodyless(response)) ||
     bodies.every(
       (type) =>
         type.value === 'Blob' &&
@@ -474,7 +474,9 @@ export const getUniqueContentTypes = (
         !isTextContentType(type.contentType),
     );
 
-  return bodyContentTypes.length === 1 && isRawBody && !response.hasUntypedJson
+  return bodyContentTypes.length === 1 &&
+    hasRawBodies &&
+    !response.hasUntypedJson
     ? bodyContentTypes
     : getContentTypes(successTypes);
 };
@@ -494,7 +496,7 @@ export const getSuccessDataType = (
 ): string =>
   output.override.useBrandedTypes &&
   !mutator &&
-  isStringOrBodyless(response) &&
+  isStringNextToBodyless(response) &&
   getUniqueContentTypes(response).length === 1
     ? 'string | void'
     : response.definition.success || 'unknown';
@@ -1758,7 +1760,7 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
   const { response, mutator } = normalizedVerbOptions;
   const omitsSchemaName =
     !mutator &&
-    isStringOrBodyless(response) &&
+    isStringNextToBodyless(response) &&
     (options.context.output.override.useBrandedTypes ||
       getUniqueContentTypes(response).length > 1);
   const importedVerbOptions = omitsSchemaName

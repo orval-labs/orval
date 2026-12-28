@@ -191,10 +191,11 @@ const countContentTypes = (types: { contentType: string }[]) =>
   new Set(types.map(({ contentType }) => contentType)).size;
 
 /**
- * Whether the only body is text or binary. Core records a response without
- * `content` as `application/json`, which is no media type to ask for.
+ * Whether the bodies have one media type, which is read as text or binary. Core
+ * records a response without `content` as `application/json`, which is no media
+ * type to ask for.
  */
-const hasOnlyRawBody = (response: GeneratorVerbOptions['response']) => {
+const hasOneRawMediaType = (response: GeneratorVerbOptions['response']) => {
   const bodies = response.types.success.filter(
     (type) => !isBodylessResponse(type),
   );
@@ -218,7 +219,7 @@ const getMediaTypes = (
   }
 
   const representations = getRepresentations(response.types.success);
-  if (countContentTypes(representations) <= 1 || hasOnlyRawBody(response)) {
+  if (countContentTypes(representations) <= 1 || hasOneRawMediaType(response)) {
     return;
   }
 
