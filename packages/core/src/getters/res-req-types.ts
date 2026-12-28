@@ -753,13 +753,12 @@ function getSchemaFormDataAndUrlEncoded({
 
   const combinedSchemas = getSchemaCombined(schema);
   const schemaType = getSchemaType(schema);
+  const shouldCast = !!getSchemaOneOf(schema) || !!getSchemaAnyOf(schema);
   if (
     schemaType === 'object' ||
     (schemaType === undefined && combinedSchemas)
   ) {
     if (combinedSchemas) {
-      const shouldCast = !!getSchemaOneOf(schema) || !!getSchemaAnyOf(schema);
-
       if (shouldCast) {
         const variantFormatType = findModelFormatType(
           { anyOf: combinedSchemas } as OpenApiSchemaObject,
@@ -776,12 +775,14 @@ function getSchemaFormDataAndUrlEncoded({
             ).message,
           );
         }
-        // If the outer schema also has direct properties, those are handled
-        // below by the dedicated properties branch. Skip them here to avoid
+        // If the outer schema also has direct properties, those and the `allOf`-inherited
+        // ones are handled below by the dedicated properties branch. Skip them here to avoid
         // appending the same key twice. Exclude readOnly direct properties
         // so they can still flow through the runtime loop if a variant
         // declares the same key as writable.
-        const directProperties = getSchemaProperties(schema);
+        const directProperties = getSchemaProperties(schema)
+          ? collectPropertiesThroughAllOf(schema, context)
+          : undefined;
         const directKeys = directProperties
           ? Object.entries(directProperties)
               .filter(([, value]) => {
@@ -883,31 +884,10 @@ function getSchemaFormDataAndUrlEncoded({
         }
         form += `  }\n`;
         form += `});\n`;
-      } else {
-        const combinedSchemasFormData = combinedSchemas
-          .map((subSchema) => {
-            const { schema: combinedSchema } = resolveSchemaRef(
-              subSchema,
-              context,
-            );
-            return resolveSchemaPropertiesToFormData({
-              schema: combinedSchema,
-              variableName,
-              propName,
-              context,
-              isRequestBodyOptional,
-              encoding,
-              formatTypeIssues,
-            });
-          })
-          .filter(Boolean)
-          .join('\n');
-
-        form += combinedSchemasFormData;
       }
     }
 
-    if (getSchemaProperties(schema)) {
+    if ((combinedSchemas && !shouldCast) || getSchemaProperties(schema)) {
       const formDataValues = resolveSchemaPropertiesToFormData({
         schema,
         variableName,
