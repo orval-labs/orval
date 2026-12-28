@@ -1166,9 +1166,27 @@ const isPermissiveDefinition = (
   return false;
 };
 
+// Zod has no literal for an object or array, so an `enum` that lists only those
+// is left out and the value is checked by its type. An array, tuple or `never`
+// doesn't render its `enum` at all, and `null` is in no such `enum`.
+const leavesOutObjectEnum = (
+  schema: OpenApiNonBooleanSchemaObject,
+): boolean => {
+  const type = resolveZodType(schema);
+  return (
+    !['array', 'tuple', 'never', 'null'].includes(type as string) &&
+    (schema.const === undefined ||
+      isObject(schema.const) ||
+      Array.isArray(schema.const)) &&
+    Array.isArray(schema.enum) &&
+    schema.enum.length > 0 &&
+    getEnumMembers(schema).length === 0
+  );
+};
+
 // Whether a branch, including nested schemas and `$ref` targets, avoids every
-// keyword in `DROPPED_KEYWORDS`. Unresolvable and recursive refs count as
-// lossy: inlining breaks a cycle with `{}`.
+// keyword in `DROPPED_KEYWORDS` and every left out `enum`. Unresolvable and
+// recursive refs count as lossy: inlining breaks a cycle with `{}`.
 const isFaithfullyRendered = (
   schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
   context: ContextSpec,
@@ -1179,6 +1197,10 @@ const isFaithfullyRendered = (
     if (seen.has(schema.$ref)) return false;
     const resolved = tryResolveRefSchema(schema.$ref, context);
     if (!resolved) return false;
+    // The `enum` may be a sibling of the `$ref`.
+    if (isObject(resolved) && leavesOutObjectEnum({ ...resolved, ...schema })) {
+      return false;
+    }
     return isFaithfullyRendered(
       resolved,
       context,
@@ -1195,7 +1217,8 @@ const isFaithfullyRendered = (
           isObject(concrete.not) &&
           Object.keys(concrete.not).length === 0
         ),
-    )
+    ) ||
+    leavesOutObjectEnum(concrete)
   ) {
     return false;
   }
@@ -1236,7 +1259,8 @@ const hasLiteralDiscriminator = (
   }
   return (
     (propertySchema as { const?: unknown }).const !== undefined ||
-    Array.isArray((propertySchema as { enum?: unknown }).enum)
+    (Array.isArray((propertySchema as { enum?: unknown }).enum) &&
+      !leavesOutObjectEnum(propertySchema))
   );
 };
 
@@ -1914,6 +1938,14 @@ export const generateZodValidationSchemaDefinition = (
 
   const type = resolveZodType(schema);
   reportIgnoredKeywords(schema, context, path);
+  const leavesOutEnum = leavesOutObjectEnum(schema);
+  if (leavesOutEnum) {
+    reportUnsupported(
+      context,
+      '`enum` with object or array values is not validated.',
+      path,
+    );
+  }
   if (!rules?.formatChecked) {
     reportUncheckedFormat(schema, context, path, predefinedZodFormats);
     reportUncheckedEncoding(schema, context, path);
@@ -1972,7 +2004,11 @@ export const generateZodValidationSchemaDefinition = (
   // chaining scalar constraints onto the parent schema would generate invalid
   // Zod output. Arrays and tuples render their own item schemas.
   const hasNonArrayEnum =
-    !!schema.enum && type !== 'array' && type !== 'tuple' && type !== 'never';
+    !!schema.enum &&
+    !leavesOutEnum &&
+    type !== 'array' &&
+    type !== 'tuple' &&
+    type !== 'never';
   if (type === 'tuple') {
     if (schema.enum) {
       reportUnsupported(context, '`enum` on a tuple is not validated.', path);
@@ -2937,7 +2973,7 @@ export const generateZodValidationSchemaDefinition = (
         break;
       }
       case 'string': {
-        if (schema.enum) {
+        if (hasNonArrayEnum) {
           break;
         }
 
@@ -3112,7 +3148,7 @@ export const generateZodValidationSchemaDefinition = (
       }
 
       default: {
-        if (schema.enum) {
+        if (hasNonArrayEnum) {
           break;
         }
 
@@ -3444,7 +3480,7 @@ export const generateZodValidationSchemaDefinition = (
     const canUseEnumObject =
       enumValueInfo.isHomogeneous && !enumValueInfo.isBoolean && hasMetadata;
 
-    if (isPrimitiveConst && enumMembers.length === 0) {
+    if (enumMembers.length === 0) {
       functions.push(['never', undefined]);
     } else if (canUseEnumObject) {
       // The enum object is inserted as an object-literal argument to
