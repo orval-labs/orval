@@ -389,24 +389,36 @@ export type CreateItemMutationBody = Item;
 export type CreateItemMutationError = unknown;
 export type CreateItemMutationVariables = { data: Item };
 
-export const injectCreateItem = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof createItem>>,
-    TError,
-    CreateItemMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectCreateItem = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createItem>>,
+          TError,
+          CreateItemMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createItem>>,
+          TError,
+          CreateItemMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof createItem>>,
   TError,
   CreateItemMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getCreateItemMutationOptions(http, options()));
+  }
   const createItemMutationOptions = getCreateItemMutationOptions(http, options);
 
   return injectMutation(() => createItemMutationOptions);
@@ -486,24 +498,36 @@ export type QueryItemsMutationBody = Item;
 export type QueryItemsMutationError = unknown;
 export type QueryItemsMutationVariables = { data: Item };
 
-export const injectQueryItems = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof queryItems>>,
-    TError,
-    QueryItemsMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectQueryItems = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof queryItems>>,
+          TError,
+          QueryItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof queryItems>>,
+          TError,
+          QueryItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof queryItems>>,
   TError,
   QueryItemsMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getQueryItemsMutationOptions(http, options()));
+  }
   const queryItemsMutationOptions = getQueryItemsMutationOptions(http, options);
 
   return injectMutation(() => queryItemsMutationOptions);
@@ -583,24 +607,36 @@ export type DeleteItemsMutationBody = Item;
 export type DeleteItemsMutationError = unknown;
 export type DeleteItemsMutationVariables = { data: Item };
 
-export const injectDeleteItems = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof deleteItems>>,
-    TError,
-    DeleteItemsMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectDeleteItems = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof deleteItems>>,
+          TError,
+          DeleteItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof deleteItems>>,
+          TError,
+          DeleteItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof deleteItems>>,
   TError,
   DeleteItemsMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getDeleteItemsMutationOptions(http, options()));
+  }
   const deleteItemsMutationOptions = getDeleteItemsMutationOptions(
     http,
     options,
@@ -711,24 +747,36 @@ export type ReplaceItemMutationVariables = {
   headers?: ReplaceItemHeaders;
 };
 
-export const injectReplaceItem = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof replaceItem>>,
-    TError,
-    ReplaceItemMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectReplaceItem = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof replaceItem>>,
+          TError,
+          ReplaceItemMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof replaceItem>>,
+          TError,
+          ReplaceItemMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof replaceItem>>,
   TError,
   ReplaceItemMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getReplaceItemMutationOptions(http, options()));
+  }
   const replaceItemMutationOptions = getReplaceItemMutationOptions(
     http,
     options,
@@ -818,24 +866,38 @@ export type PatchLatestItemMutationBody = Item | undefined;
 export type PatchLatestItemMutationError = unknown;
 export type PatchLatestItemMutationVariables = { data?: Item };
 
-export const injectPatchLatestItem = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof patchLatestItem>>,
-    TError,
-    PatchLatestItemMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectPatchLatestItem = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof patchLatestItem>>,
+          TError,
+          PatchLatestItemMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof patchLatestItem>>,
+          TError,
+          PatchLatestItemMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof patchLatestItem>>,
   TError,
   PatchLatestItemMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() =>
+      getPatchLatestItemMutationOptions(http, options()),
+    );
+  }
   const patchLatestItemMutationOptions = getPatchLatestItemMutationOptions(
     http,
     options,
@@ -942,24 +1004,36 @@ export type SearchItemsMutationVariables = {
   headers?: SearchItemsHeaders;
 };
 
-export const injectSearchItems = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof searchItems>>,
-    TError,
-    SearchItemsMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectSearchItems = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof searchItems>>,
+          TError,
+          SearchItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof searchItems>>,
+          TError,
+          SearchItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof searchItems>>,
   TError,
   SearchItemsMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getSearchItemsMutationOptions(http, options()));
+  }
   const searchItemsMutationOptions = getSearchItemsMutationOptions(
     http,
     options,
@@ -1047,24 +1121,36 @@ export type ExportItemsMutationBody = Item | undefined;
 export type ExportItemsMutationError = unknown;
 export type ExportItemsMutationVariables = { data?: Item };
 
-export const injectExportItems = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof exportItems>>,
-    TError,
-    ExportItemsMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectExportItems = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof exportItems>>,
+          TError,
+          ExportItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof exportItems>>,
+          TError,
+          ExportItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof exportItems>>,
   TError,
   ExportItemsMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getExportItemsMutationOptions(http, options()));
+  }
   const exportItemsMutationOptions = getExportItemsMutationOptions(
     http,
     options,
@@ -1172,24 +1258,38 @@ export type SearchTypedItemsMutationVariables = {
   headers?: SearchTypedItemsHeaders;
 };
 
-export const injectSearchTypedItems = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof searchTypedItems>>,
-    TError,
-    SearchTypedItemsMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectSearchTypedItems = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof searchTypedItems>>,
+          TError,
+          SearchTypedItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof searchTypedItems>>,
+          TError,
+          SearchTypedItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof searchTypedItems>>,
   TError,
   SearchTypedItemsMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() =>
+      getSearchTypedItemsMutationOptions(http, options()),
+    );
+  }
   const searchTypedItemsMutationOptions = getSearchTypedItemsMutationOptions(
     http,
     options,
@@ -1297,24 +1397,38 @@ export type ExportTypedItemsMutationVariables = {
   headers?: ExportTypedItemsHeaders;
 };
 
-export const injectExportTypedItems = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof exportTypedItems>>,
-    TError,
-    ExportTypedItemsMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectExportTypedItems = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof exportTypedItems>>,
+          TError,
+          ExportTypedItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof exportTypedItems>>,
+          TError,
+          ExportTypedItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof exportTypedItems>>,
   TError,
   ExportTypedItemsMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() =>
+      getExportTypedItemsMutationOptions(http, options()),
+    );
+  }
   const exportTypedItemsMutationOptions = getExportTypedItemsMutationOptions(
     http,
     options,
@@ -1399,24 +1513,38 @@ export type SearchItemsByDayMutationBody = string;
 export type SearchItemsByDayMutationError = unknown;
 export type SearchItemsByDayMutationVariables = { data: string };
 
-export const injectSearchItemsByDay = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof searchItemsByDay>>,
-    TError,
-    SearchItemsByDayMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectSearchItemsByDay = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof searchItemsByDay>>,
+          TError,
+          SearchItemsByDayMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof searchItemsByDay>>,
+          TError,
+          SearchItemsByDayMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof searchItemsByDay>>,
   TError,
   SearchItemsByDayMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() =>
+      getSearchItemsByDayMutationOptions(http, options()),
+    );
+  }
   const searchItemsByDayMutationOptions = getSearchItemsByDayMutationOptions(
     http,
     options,
@@ -1504,21 +1632,38 @@ export type SearchItemsByInstantMutationVariables = { data: string };
 export const injectSearchItemsByInstant = <
   TError = unknown,
   TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof searchItemsByInstant>>,
-    TError,
-    SearchItemsByInstantMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof searchItemsByInstant>>,
+          TError,
+          SearchItemsByInstantMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof searchItemsByInstant>>,
+          TError,
+          SearchItemsByInstantMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof searchItemsByInstant>>,
   TError,
   SearchItemsByInstantMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() =>
+      getSearchItemsByInstantMutationOptions(http, options()),
+    );
+  }
   const searchItemsByInstantMutationOptions =
     getSearchItemsByInstantMutationOptions(http, options);
 
@@ -1604,21 +1749,38 @@ export type SearchScheduledItemsMutationVariables = { data: ScheduledItem };
 export const injectSearchScheduledItems = <
   TError = unknown,
   TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof searchScheduledItems>>,
-    TError,
-    SearchScheduledItemsMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof searchScheduledItems>>,
+          TError,
+          SearchScheduledItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof searchScheduledItems>>,
+          TError,
+          SearchScheduledItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof searchScheduledItems>>,
   TError,
   SearchScheduledItemsMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() =>
+      getSearchScheduledItemsMutationOptions(http, options()),
+    );
+  }
   const searchScheduledItemsMutationOptions =
     getSearchScheduledItemsMutationOptions(http, options);
 
@@ -1819,21 +1981,38 @@ export type CreateItemWithMutatorMutationVariables = {
 export const injectCreateItemWithMutator = <
   TError = unknown,
   TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof createItemWithMutator>>,
-    TError,
-    CreateItemWithMutatorMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createItemWithMutator>>,
+          TError,
+          CreateItemWithMutatorMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createItemWithMutator>>,
+          TError,
+          CreateItemWithMutatorMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof createItemWithMutator>>,
   TError,
   CreateItemWithMutatorMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() =>
+      getCreateItemWithMutatorMutationOptions(http, options()),
+    );
+  }
   const createItemWithMutatorMutationOptions =
     getCreateItemWithMutatorMutationOptions(http, options);
 
