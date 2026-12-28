@@ -257,7 +257,10 @@ export const generateQuery: ClientBuilder = async (
     isStringOrBodyless(verbOptions.response);
   const imports = generateVerbImports(
     omitsSchemaName
-      ? { ...verbOptions, response: omitSuccessImports(verbOptions.response) }
+      ? {
+          ...normalizedVerbOptions,
+          response: omitSuccessImports(normalizedVerbOptions.response),
+        }
       : normalizedVerbOptions,
   );
   const functionImplementation = adapter.generateRequestFunction(
