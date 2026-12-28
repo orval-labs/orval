@@ -584,21 +584,10 @@ const getCalledFormatTypeFunctions = (
         ? [config.encode]
         : [];
     }),
-    // `getParams` writes a mapped path param default as this exact call. A
-    // string default that reads like one is quoted, so it does not match. A
-    // named mutation declares the schema default itself, without the call.
-    ...Object.values(formatType ?? {}).flatMap((config) => {
-      const decode = config?.decode;
-      return decode &&
-        !(isMutation && override.useNamedParameters) &&
-        params.some(
-          (param) =>
-            getRouteDefault(param) ===
-            callFormatTypeFunction(decode, `${stringify(param.default)}`),
-        )
-        ? [decode]
-        : [];
-    }),
+    // A named mutation declares the schema default itself, without the call.
+    ...(isMutation && override.useNamedParameters
+      ? []
+      : params.flatMap(({ defaultDecode }) => defaultDecode ?? [])),
   ];
 };
 

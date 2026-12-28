@@ -202,7 +202,7 @@ describe('getParams formatType values', () => {
   });
 
   it('decodes the default of a mapped value', () => {
-    const getImplementation = (decode?: string) => {
+    const getParam = (decode?: string) => {
       const paramsContext = createTestContextSpec({
         override: {
           formatType: {
@@ -226,13 +226,14 @@ describe('getParams formatType values', () => {
         operationId: 'getEvent',
         context: paramsContext,
         output: paramsContext.output,
-      })[0].implementation;
+      })[0];
     };
 
-    expect(getImplementation('dayjs')).toBe(
-      "startsAt: Dayjs = dayjs('2025-01-01T00:00:00Z')",
-    );
-    expect(() => getImplementation()).toThrow(
+    expect(getParam('dayjs')).toMatchObject({
+      implementation: "startsAt: Dayjs = dayjs('2025-01-01T00:00:00Z')",
+      defaultDecode: 'dayjs',
+    });
+    expect(() => getParam()).toThrow(
       'override.formatType.date-time (Dayjs): operation `getEvent`, path parameter `startsAt` needs `decode` for its default',
     );
   });
