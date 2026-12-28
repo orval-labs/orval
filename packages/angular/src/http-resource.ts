@@ -56,6 +56,7 @@ import {
   jsDoc,
   jsStringLiteralEscape,
   mapTemplateExpressions,
+  noopReporter,
   parseTemplateLiteral,
   type NormalizedOutputOptions,
   type OpenApiInfoObject,
@@ -68,6 +69,7 @@ import {
   stringify,
   toObjectString,
   upath,
+  withReporter,
 } from '@orval/core';
 
 import {
@@ -2482,6 +2484,25 @@ export const generateHttpResourceClient: ClientBuilder = (
           : []),
       ]
     : [];
+  // The header emits the code that calls the `formatType` functions, so
+  // `client.ts` does not see it in the returned implementation. Build it here to
+  // find the imports. The header also reports the warnings, hence
+  // `noopReporter`.
+  const headerCode = withReporter(noopReporter, () =>
+    isMutation
+      ? generateHttpClientImplementation(verbOptions, {
+          route: options.route,
+          context: options.context,
+          dateHelpers,
+        })
+      : buildHttpResourceFunction(
+          verbOptions,
+          options.route,
+          options.context.output,
+          getHeaderHelperNames([verbOptions], () => options.route),
+          dateHelpers,
+        ).implementation,
+  );
   const imports = [
     ...getHttpResourceVerbImports(
       validatedBody
@@ -2503,6 +2524,12 @@ export const generateHttpResourceClient: ClientBuilder = (
           },
         ]
       : []),
+    // With the date helpers, the imports keep the order that `client.ts` gives
+    // theirs, so the sorted import block stays the same.
+    ...getFormatTypeFunctionImports(
+      `${dateHelpers.implementation}\n${headerCode}`,
+      options.context.output.override,
+    ),
   ];
 
   // The header calls the date helpers declared here, see

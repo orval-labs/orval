@@ -39,6 +39,50 @@ const datesTransformMode = (
   };
 };
 
+// Parameters that a `formatType` `encode` converts, in resource requests and in
+// the mutation methods beside them.
+const formatTypeEncode = (
+  name: string,
+  mode: 'single' | 'tags-split',
+  override: { paramsSerializer?: { path: string; name: string } } = {},
+) => ({
+  output: {
+    mode,
+    target: `../generated/angular/format-type-encode-${name}/endpoints.ts`,
+    schemas: `../generated/angular/format-type-encode-${name}/model`,
+    client: 'angular' as const,
+    urlEncodeParameters: true,
+    override: {
+      ...override,
+      angular: { retrievalClient: 'httpResource' as const },
+      formatType: {
+        money: {
+          type: 'Money',
+          import: { name: 'Money', importPath: '../../../mutators/money' },
+          encode: 'encodeMoney',
+          encodeImport: {
+            name: 'encodeMoney',
+            importPath: '../../../mutators/money',
+          },
+        },
+        'date-time': {
+          type: 'Date',
+          encode: 'encodeDate',
+          encodeImport: {
+            name: 'encodeDate',
+            importPath: '../../../mutators/money',
+          },
+        },
+      },
+    },
+    clean: true,
+    formatter: 'prettier' as const,
+  },
+  input: {
+    target: '../specifications/angular-format-type-encode.yaml',
+  },
+});
+
 export default defineConfig({
   logLevel: 'error',
   petstore: {
@@ -1192,6 +1236,19 @@ export default defineConfig({
       target: '../specifications/angular-dates-transform-tags.yaml',
     },
   },
+  formatTypeEncodeHttpResource: formatTypeEncode('http-resource', 'tags-split'),
+  // The query values go unencoded to the mutator, so only `encodeMoney` of the
+  // path parameter is called.
+  formatTypeEncodeParamsSerializer: formatTypeEncode(
+    'params-serializer',
+    'single',
+    {
+      paramsSerializer: {
+        path: '../mutators/params-serializer.ts',
+        name: 'customParamsSerializer',
+      },
+    },
+  ),
   baseUrlToken: {
     output: {
       target: '../generated/angular/base-url-token/endpoints.ts',

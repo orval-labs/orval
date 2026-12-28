@@ -12,7 +12,9 @@ import type {
 import {
   getAngularHeadersExpression,
   GetterPropType,
+  noopReporter,
   Verbs,
+  withReporter,
 } from '@orval/core';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -7553,6 +7555,158 @@ describe('runtime baseUrl import of a both-mode resource file', () => {
       expect(file.content).toContain(
         `import {\n  apiBase\n} from '${expected}';`,
       );
+    },
+  );
+});
+
+describe('formatType function imports of an httpResource file', () => {
+  const output = createOutput();
+  output.override.formatType = {
+    money: {
+      type: 'Money',
+      encode: 'encodeMoney',
+      encodeImport: { name: 'encodeMoney', importPath: '../money' },
+      decode: 'decodeMoney',
+      decodeImport: { name: 'decodeMoney', importPath: '../money' },
+    },
+  };
+  const serializer = {
+    name: 'serialize',
+    path: '../serialize',
+    default: false,
+    hasErrorType: false,
+    errorTypeName: '',
+    hasSecondArg: false,
+    hasThirdArg: false,
+    isHook: false,
+  };
+  const queryParams = createQueryParams({
+    formatTypeEncoding: {
+      statements: ['encodedParams.price = encodeMoney(encodedParams.price);'],
+    },
+  });
+  const pathParam = {
+    ...createVerbOption().params[0],
+    formatTypeEncoding: { encode: 'encodeMoney' },
+  };
+  const formBody = {
+    ...createVerbOption().body,
+    definition: 'Payment',
+    implementation: 'payment',
+    formData:
+      "const formData = new FormData();\nformData.append('price', encodeMoney(payment.price))",
+  };
+  const formDataOverride = {
+    ...createVerbOption().override,
+    formData: { disabled: false, arrayHandling: 'serialize' as const },
+  };
+
+  const getImports = async (overrides: Partial<GeneratorVerbOptions>) => {
+    const { imports } = await generateHttpResourceClient(
+      createVerbOption(overrides),
+      createGeneratorOptions({ context: createContextSpec(output) }),
+      'angular',
+      output,
+    );
+    return imports.filter((imp) => imp.importPath === '../money');
+  };
+
+  it.each([
+    ['resource query param', { queryParams }],
+    ['resource path param', { params: [pathParam] }],
+    ['resource form body', { body: formBody, override: formDataOverride }],
+    ['mutation query param', { verb: 'post', queryParams }],
+    ['mutation path param', { verb: 'post', params: [pathParam] }],
+    [
+      'mutation form body',
+      { verb: 'post', body: formBody, override: formDataOverride },
+    ],
+  ] satisfies [string, Partial<GeneratorVerbOptions>][])(
+    'imports the encoder of a %s',
+    async (_, overrides) => {
+      expect(await getImports(overrides)).toEqual([
+        { name: 'encodeMoney', importPath: '../money', values: true },
+      ]);
+    },
+  );
+
+  it.each([
+    ['resource', 'paramsSerializer'],
+    ['resource', 'paramsFilter'],
+    ['mutation', 'paramsSerializer'],
+    ['mutation', 'paramsFilter'],
+  ] as const)(
+    'adds no import for a %s whose query encoding %s skips',
+    async (kind, skippedBy) => {
+      expect(
+        await getImports({
+          verb: kind === 'mutation' ? 'post' : 'get',
+          queryParams,
+          [skippedBy]: serializer,
+        }),
+      ).toEqual([]);
+    },
+  );
+
+  it('imports the decoder that a path param default calls', async () => {
+    const imports = await getImports({
+      params: [
+        {
+          ...pathParam,
+          definition: 'petId: Money',
+          implementation: "petId: Money = decodeMoney('100')",
+          default: '100',
+        },
+      ],
+    });
+
+    expect(imports.map((imp) => imp.name)).toEqual([
+      'decodeMoney',
+      'encodeMoney',
+    ]);
+  });
+
+  it.each([
+    [
+      'mutation path param',
+      {
+        verb: 'post',
+        params: [
+          {
+            ...pathParam,
+            formatTypeEncoding: { warning: 'petId has no encode' },
+          },
+        ],
+      },
+    ],
+    [
+      'resource form body',
+      {
+        body: { ...formBody, formatTypeWarnings: ['price has no encode'] },
+        override: formDataOverride,
+      },
+    ],
+    [
+      'resource url-encoded body',
+      {
+        body: {
+          ...formBody,
+          formData: '',
+          formUrlEncoded: 'const formUrlEncoded = new URLSearchParams()',
+          formatTypeWarnings: ['price has no encode'],
+        },
+      },
+    ],
+  ] satisfies [string, Partial<GeneratorVerbOptions>][])(
+    'leaves the warnings of a %s to the header',
+    async (_, overrides) => {
+      const warnings: string[] = [];
+      await withReporter(
+        { ...noopReporter, warn: ({ message }) => warnings.push(message) },
+        () => getImports(overrides),
+      );
+
+      expect(warnings).toEqual([]);
     },
   );
 });

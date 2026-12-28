@@ -316,7 +316,11 @@ if (
 
 // These fixtures guard the imports of the generated files: a missing one fails
 // any typecheck, an unused one only fails under `noUnusedLocals`.
-const noUnusedLocalsFolders = ['base-url-runtime-both-tags-split'];
+const noUnusedLocalsFolders = [
+  'base-url-runtime-both-tags-split',
+  'format-type-encode-http-resource',
+  'format-type-encode-params-serializer',
+];
 
 console.log(
   `\nTypechecking ${noUnusedLocalsFolders.length} Angular clients with noUnusedLocals...\n`,
