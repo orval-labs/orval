@@ -144,6 +144,9 @@ export const getRawResponseType = (
   return responseType === 'text' ? 'string' : 'Blob';
 };
 
+const ANGULAR_HTTP_CLIENT_REQUIRED =
+  "`client: 'angular-query'` needs `httpClient: 'angular'`, so set it or omit `httpClient`. Current Angular versions already send `HttpClient` requests with the Fetch API, and older versions enable it with `provideHttpClient(withFetch())`. For a transport other than `HttpClient`, set an `override.mutator` that takes one argument.";
+
 export const generateAngularHttpRequestFunction = (
   verbOptions: GeneratorVerbOptions,
   { route: _route, context }: GeneratorOptions,
@@ -257,7 +260,12 @@ export const generateAngularHttpRequestFunction = (
   ${dateHelpersImplementation}`;
   }
 
-  // Generate native Angular HttpClient implementation
+  // Generate native Angular HttpClient implementation. Its `HttpClient` and
+  // RxJS imports are added only for `httpClient: 'angular'`.
+  if (context.output.httpClient !== OutputHttpClient.ANGULAR) {
+    throw new Error(ANGULAR_HTTP_CLIENT_REQUIRED);
+  }
+
   const queryProps = toObjectString(props, 'implementation').replace(
     /,\s*$/,
     '',
@@ -303,11 +311,7 @@ export const generateAngularHttpRequestFunction = (
 
   // Build URL with query params - use httpParams to avoid shadowing the 'params' variable
   const hasQueryParams = queryParams?.schema.name;
-  const httpParamsSerializer =
-    context.output.httpClient === OutputHttpClient.ANGULAR
-      ? paramsSerializer
-      : undefined;
-  const hasParamsHook = !!(paramsFilter ?? httpParamsSerializer);
+  const hasParamsHook = !!(paramsFilter ?? paramsSerializer);
   // The queryParams variable from function props is always named 'params'
   const paramsEncoding =
     hasQueryParams && !hasParamsHook
@@ -317,7 +321,7 @@ export const generateAngularHttpRequestFunction = (
   // them. A `paramsSerializer` gets what the filter returns or, without one,
   // all but the missing values.
   const filteredParamsExpression =
-    httpParamsSerializer && !paramsFilter
+    paramsSerializer && !paramsFilter
       ? getPresentParamsExpression(queryParams?.requiredNullableKeys)
       : buildAngularParamsFilterExpression({
           paramsExpression: hasParamsHook
@@ -341,8 +345,8 @@ export const generateAngularHttpRequestFunction = (
         });
   // As in the `angular` client, the hooks also run when the caller passes no
   // params, and `HttpClient` gets what they return.
-  const httpParamsExpression = httpParamsSerializer
-    ? `${httpParamsSerializer.name}(${filteredParamsExpression})`
+  const httpParamsExpression = paramsSerializer
+    ? `${paramsSerializer.name}(${filteredParamsExpression})`
     : paramsFilter
       ? filteredParamsExpression
       : `params ? new HttpParams({ fromObject: ${filteredParamsExpression} }) : undefined`;
@@ -1131,13 +1135,16 @@ export const getHooksOptionImplementation = (
   mutationKeyFnName: string,
   mutator?: GeneratorMutator,
   useRuntimeFetcher?: boolean,
+  omitsOptions = false,
 ) => {
   const fetcherOption =
     httpClient === OutputHttpClient.FETCH && useRuntimeFetcher
       ? ', fetcher: fetcherFn'
       : '';
   const { name } = getHttpClientOptions(httpClient);
-  const options = `, ${name}: ${name}Options${fetcherOption}`;
+  const options = omitsOptions
+    ? ''
+    : `, ${name}: ${name}Options${fetcherOption}`;
 
   return isRequestOptions
     ? `const mutationKey = ${mutationKeyFnName}();
@@ -1151,7 +1158,7 @@ const {mutation: mutationOptions${
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
       : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }${usesMutatorRequestOptions(httpClient, mutator) ? ', request: undefined' : ''}${mutator ? '' : `, ${name}: undefined`}};`
+      : {mutation: { mutationKey, }${usesMutatorRequestOptions(httpClient, mutator) ? ', request: undefined' : ''}${mutator || omitsOptions ? '' : `, ${name}: undefined`}};`
     : '';
 };
 
@@ -1162,6 +1169,7 @@ export const getMutationRequestArgs = (
   useRuntimeFetcher?: boolean,
   fetcherInOptions = false,
   hasAccept = false,
+  omitsOptions = false,
 ) => {
   const passesFetcher =
     httpClient === OutputHttpClient.FETCH && useRuntimeFetcher;
@@ -1184,7 +1192,9 @@ export const getMutationRequestArgs = (
       ? mutator.hasSecondArg
         ? 'requestOptions'
         : ''
-      : `${options}${fetcherArg}`
+      : omitsOptions
+        ? ''
+        : `${options}${fetcherArg}`
     : '';
 };
 

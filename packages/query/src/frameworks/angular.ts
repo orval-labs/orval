@@ -28,6 +28,7 @@ import type {
 } from '../framework-adapter';
 import { getQueryOptionsDefinition, QueryType } from '../query-options';
 import {
+  getHasSignal,
   getInfinitePageParamMerge,
   getPrefetchCall,
   getQueryTypeForFramework,
@@ -149,6 +150,10 @@ export const createAngularAdapter = ({
       getJsonResponses(verbOptions, context)?.map(
         ({ response }) => response,
       ) ?? [verbOptions.response],
+
+    omitsMutationRequestOptions: ({ override }, hasAccept) =>
+      !hasAccept &&
+      !getHasSignal({ overrideQuerySignal: override.query.signal }),
 
     getQueryReturnType({ type }: QueryReturnTypeContext): string {
       if (type !== QueryType.INFINITE && type !== QueryType.SUSPENSE_INFINITE) {
