@@ -532,7 +532,7 @@ export function keepPreviousValue<T>(source: Resource<T>): Resource<T> {
 
 Angular 的 `error` 快照不能包含 `value`。如果已有结果，`keepPreviousValue` 会在请求失败时返回带有旧值的 `resolved` 快照，错误仍可从原请求的 `error()` 读取。重试失败的请求时，如果 `reloading` 快照没有值，函数会用上一次的结果补上，并保留 `reloading` 状态。
 
-`last.value === undefined` 判断让首次失败的请求保持在 `error` 状态，此时读取 `value()` 会抛出异常。`idle` 快照会原样返回，因此清空输入时也会清空列表。
+`last.value === undefined` 判断让首次失败的请求保持在 `error` 状态，此时读取 `value()` 会抛出异常。`idle` 快照会原样返回，但由于 `linkedSignal` 会在读取时惰性更新上一次的缓存值，消费方需要在 `idle` 期间继续读取该组合资源（如下方模板中的 `pets.hasValue()`），清空输入才会重置保留的结果并清空列表。
 
 ### 选择 `asReadonly()` 或 `toResourceState()`
 

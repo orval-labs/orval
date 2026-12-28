@@ -654,8 +654,10 @@ that can lack a value. The helper fills in the previous results without
 changing that status.
 
 The `last.value === undefined` check keeps a failed first request in `error`, where
-`value()` throws. An `idle` snapshot passes through unchanged so clearing the
-input clears the results.
+`value()` throws. An `idle` snapshot passes through unchanged, so clearing the
+input clears the results as long as the consumer keeps reading the composed
+resource while idle (as the template below does via `pets.hasValue()`), since
+`linkedSignal` updates its cached previous value lazily on read.
 
 ### Choose between `asReadonly()` and `toResourceState()`
 
