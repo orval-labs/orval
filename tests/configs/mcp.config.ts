@@ -170,4 +170,15 @@ export default defineConfig({
       },
     },
   },
+  contentQueryParamsAndRawBodies: {
+    input: '../specifications/content-query-params-and-raw-bodies.yaml',
+    output: {
+      target:
+        '../generated/mcp/content-query-params-and-raw-bodies/handlers.ts',
+      mode: 'single',
+      client: 'mcp',
+      clean: true,
+      formatter: 'prettier',
+    },
+  },
 });

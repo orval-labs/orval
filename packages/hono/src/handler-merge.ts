@@ -1040,13 +1040,18 @@ export const reconcileHandlerFile = async (
       survivingBodySource.slice(end);
   }
 
+  const containsBareName = (text: string, name: string): boolean =>
+    // Not a member (`Ns.Name`), but a spread (`...Name`) counts. `\b` would
+    // miss a name that starts with `$`.
+    new RegExp(
+      String.raw`(?<![\w$])(?<!(?<!\.\.)\.)${escapeRegExp(name)}(?![\w$])`,
+    ).test(text);
+
   // A name needs a bare import when it is referenced unqualified in the body
   // (not as `Ns.Name`), is a schema a reconciled validator now references
   // (inserted or renamed), or is used by an appended handler stub.
   const referencedBare = (name: string): boolean =>
-    new RegExp(String.raw`(?<!\.)\b${escapeRegExp(name)}\b`).test(
-      survivingBodySource,
-    );
+    containsBareName(survivingBodySource, name);
   const inAppendedStub = (name: string): boolean =>
     toAppend.some((handler) => handler.stub.includes(name));
   const needsBareContext = (name: string): boolean =>
@@ -1148,17 +1153,61 @@ export const reconcileHandlerFile = async (
       : [];
   const preservedZodSet = new Set(preservedZodNames);
   const zodNames = [...activeZodNames, ...preservedZodNames];
+  // Schemas that only a removed validator used. The zod file may no longer
+  // export them.
+  const zodImports = importDeclarations.filter(
+    (declaration) => zodModule !== '' && moduleText(declaration) === zodModule,
+  );
+  const staleZodNames = new Set(
+    zodImports
+      .flatMap((declaration) => importedNames(declaration))
+      .filter(
+        (name) =>
+          !activeZodLower.has(name.toLowerCase()) &&
+          !skippedSchemaLower.has(name.toLowerCase()) &&
+          !referencedBare(name) &&
+          removedRanges.some(([start, end]) =>
+            containsBareName(code.slice(start, end), name),
+          ),
+      ),
+  );
   reconcileImport(
     existingZodImport,
     zodNames,
     zodModule,
     (name) =>
-      activeZodLower.has(name.toLowerCase()) || preservedZodSet.has(name),
+      activeZodLower.has(name.toLowerCase()) ||
+      preservedZodSet.has(name) ||
+      staleZodNames.has(name),
     needsBareZod,
     schemaRenames,
     undefined,
     activeZodNames,
   );
+  // An import that also holds the user's own names or aliases is not rewritten
+  // above, so only its stale names are taken out.
+  for (const declaration of zodImports) {
+    const specifiers = namedSpecifiers(declaration);
+    const kept = specifiers.filter(
+      ({ local }) => !staleZodNames.has(local.name),
+    );
+    if (
+      kept.length === specifiers.length ||
+      specifiers.length !== declaration.specifiers.length ||
+      edits.some(({ start }) => start === declaration.start)
+    ) {
+      continue;
+    }
+    if (kept.length === 0) {
+      removeImportEdit(declaration);
+      continue;
+    }
+    edits.push({
+      start: specifiers[0].start,
+      end: specifiers[specifiers.length - 1].end,
+      text: kept.map(({ start, end }) => source.slice(start, end)).join(', '),
+    });
+  }
 
   const renamable =
     schemaRenames.size > 0

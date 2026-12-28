@@ -5,6 +5,8 @@ import path from 'node:path';
 import { generate } from 'orval';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
+import { typeCheck } from '../packages/core/src/test-utils/typescript';
+
 const spec = {
   openapi: '3.1.0',
   info: { title: 'Test', version: '1.0.0' },
@@ -356,5 +358,160 @@ describe('hono handler preservation (end-to-end, clean disabled)', () => {
     expect(after).toContain('CreatePetBody');
     expect(after).not.toContain("zValidator('response', CreatePetResponse)");
     expect(after).not.toContain('CreatePetResponse');
+  });
+});
+
+describe('hono handler whose request body loses its Zod schema', () => {
+  let dir: string;
+
+  // Inside this package, so that the generated files resolve its dependencies.
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(import.meta.dirname, '.tmp-model-checks-'));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const operation = (operationId: string, contentType: string) => ({
+    operationId,
+    requestBody: {
+      required: true,
+      content: {
+        [contentType]: {
+          schema: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+          },
+        },
+      },
+    },
+    responses: { '204': { description: 'ok' } },
+  });
+
+  const generateUpload = (
+    contentType: string,
+    strategy: 'smart' | 'full',
+    withRename: boolean,
+  ) =>
+    generate(
+      {
+        input: {
+          target: {
+            openapi: '3.1.0',
+            info: { title: 'Test', version: '1.0.0' },
+            paths: {
+              '/files': {
+                post: operation('upload', contentType),
+                ...(withRename && {
+                  put: operation('rename', 'application/json'),
+                }),
+              },
+            },
+          },
+        },
+        output: {
+          target: 'src/endpoints.ts',
+          mode: 'split',
+          client: 'hono',
+          override: { hono: { handlerGenerationStrategy: strategy } },
+        },
+      } as unknown as Parameters<typeof generate>[0],
+      dir,
+    );
+
+  const regenerate = async (
+    edit: (source: string) => string,
+    { strategy = 'smart' as 'smart' | 'full', withRename = false } = {},
+  ) => {
+    const file = path.join(dir, 'src/endpoints.handlers.ts');
+    await generateUpload('application/json', strategy, withRename);
+    const first = await readFile(file, 'utf8');
+    expect(first).toContain("zValidator('json', UploadBody)");
+    await writeFile(file, edit(first), 'utf8');
+
+    await generateUpload('application/octet-stream', strategy, withRename);
+    const errors = typeCheck(
+      { 'src/endpoints.handlers.ts': undefined },
+      {
+        cwd: dir,
+        compilerOptions: {
+          module: 'preserve',
+          moduleResolution: 'bundler',
+          target: 'es2022',
+          lib: ['es2022', 'dom'],
+          types: [],
+          strict: true,
+          skipLibCheck: true,
+        },
+      },
+    );
+    return { result: await readFile(file, 'utf8'), errors };
+  };
+
+  it.each(['smart', 'full'] as const)(
+    'drops the validator and the import (%s)',
+    async (strategy) => {
+      const { result, errors } = await regenerate((source) => source, {
+        strategy,
+      });
+
+      expect(errors).toEqual([]);
+      expect(result).not.toContain('zValidator');
+      expect(result).not.toContain('UploadBody');
+      expect(result).not.toContain('endpoints.zod');
+    },
+  );
+
+  it('keeps the imports of the other handlers in the file', async () => {
+    const { result, errors } = await regenerate((source) => source, {
+      withRename: true,
+    });
+
+    expect(errors).toEqual([]);
+    expect(result).not.toContain('UploadBody');
+    expect(result).toContain("zValidator('json', RenameBody)");
+  });
+
+  it.each([
+    ['beside a name of the user', 'UploadBody, RenameBody as Rename', ''],
+    ['under an alias', 'UploadBody as Body, RenameBody as Rename', 'Body'],
+    ['under a $ alias', 'UploadBody as $Body, RenameBody as Rename', '$Body'],
+  ])('drops an import %s', async (_, specifiers, alias) => {
+    const { result, errors } = await regenerate(
+      (source) =>
+        source
+          .replace(
+            /import \{[^}]*\} from '\.\/endpoints\.zod'/,
+            () => `import { ${specifiers} } from './endpoints.zod'`,
+          )
+          .replace("('json', UploadBody)", `('json', ${alias || 'UploadBody'})`)
+          .replace("('json', RenameBody)", "('json', Rename)"),
+      { withRename: true },
+    );
+
+    expect(errors).toEqual([]);
+    expect(result).not.toContain('UploadBody');
+    expect(result).toContain('RenameBody as Rename');
+    expect(result).toContain("zValidator('json', Rename)");
+  });
+
+  it('keeps an import that the user spreads', async () => {
+    const { result, errors } = await regenerate(
+      (source) =>
+        source
+          .replace(
+            /import \{[^}]*\} from '\.\/endpoints\.zod'/,
+            () =>
+              "import { RenameBody, RenameBody as Shared } from './endpoints.zod'",
+          )
+          .replace("('json', UploadBody)", "('json', Shared)") +
+        '\nexport const shape = { ...Shared.shape };\n',
+      { withRename: true },
+    );
+
+    expect(errors).toEqual([]);
+    expect(result).toContain('RenameBody as Shared');
+    expect(result).toContain('...Shared.shape');
   });
 });
