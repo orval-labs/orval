@@ -928,6 +928,7 @@ export const getListLogsQueryOptions = <
         $toQueryStream(
           listLogs(serviceId, params, { signal, ...fetchOptions }),
         ),
+      refetchMode: 'replace',
     })($context)) ?? [];
 
   return {
@@ -1209,6 +1210,7 @@ export const getGetArchiveQueryOptions = <
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(getArchive({ signal, ...fetchOptions })),
+      refetchMode: 'append',
     })($context)) ?? [];
 
   return { queryKey, queryFn, ...queryOptions };
@@ -1498,6 +1500,7 @@ export const getWatchEventsQueryOptions = <
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(watchEvents({ signal, ...fetchOptions })),
+      refetchMode: 'append',
     })($context)) ?? [];
 
   return {
@@ -2113,6 +2116,7 @@ export const getGetDefaultQueryOptions = <
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(getDefault(context, { signal, ...fetchOptions })),
+      refetchMode: 'append',
     })($context)) ?? [];
 
   return {
@@ -2353,6 +2357,7 @@ export const getListContextQueryOptions = <
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(listContext(context, { signal, ...fetchOptions })),
+      refetchMode: 'append',
     })($context)) ?? [];
 
   return {

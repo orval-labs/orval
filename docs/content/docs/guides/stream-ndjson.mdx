@@ -119,7 +119,7 @@ const { data, fetchStatus } = useStream();
 - An error status on the request fails the query with an `Error` that has `status` and `info`, or with ky's `HTTPError`. If a later SSE reconnect is refused, the stream just ends and the query keeps its entries without an error. To detect that, call the plain function with [`shouldRetry`](/docs/guides/stream-sse#retry-policy).
 - An NDJSON query can be a `mutationInvalidates` target, and the mutation stays pending until the stream has been read again. SSE queries are skipped, because their stream may never end.
 - Invalidating an SSE query leaves it alone while its stream is open, so `invalidateQueries` doesn't wait for it. This is done with `staleTime`; setting your own turns it off.
-- A refetch, including the automatic one on window focus, clears `data` and starts the stream again. Set `staleTime: Infinity` to avoid the automatic ones.
+- A refetch, including the automatic one on window focus, clears `data` and starts the stream again. Set `staleTime: Infinity` to avoid the automatic ones, or [`streamedQuery.refetchMode`](/docs/reference/configuration/output#refetchmode) to keep `data`.
 - Suspense hooks are supported. Before TanStack Query 5.102.0 a suspense hook shows nothing until the stream ends, so SSE operations get none on those versions. Infinite query hooks and prefetch helpers aren't generated for streams.
 - To opt out, set `useQuery: false` for the operation in `override.operations`.
 
