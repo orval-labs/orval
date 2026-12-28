@@ -401,6 +401,9 @@ describe('getResponseAccept', () => {
     [{ contentType: 'application/vnd.acme_ndjson' }, 'text'],
     [{ contentType: 'application/vnd.acme_nd-json' }, 'text'],
     [{ contentType: 'application/vnd.acmendjson' }, 'text'],
+    [{ contentType: 'application/vnd.acme.ndjson.v1' }, 'text'],
+    [{ contentType: 'application/ndjson-seq' }, 'text'],
+    [{ contentType: 'application/x-ndjson+gzip' }, 'text'],
     [{ contentType: 'text/plain; profile=ndjson' }, 'text'],
     [{ contentType: 'text/plain; profile=json' }, 'text'],
     // JSON whose name or parameter only mentions ndjson.

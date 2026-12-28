@@ -44,12 +44,17 @@ export const getBaseMediaType = (contentType: string) =>
   contentType.split(';', 1)[0].trim().toLowerCase();
 
 /**
- * Whether the type ends in `ndjson` or `nd-json`. JSON types such as
- * `application/vnd.ndjson-service+json` and `application/vnd.command-json`
- * don't count.
+ * Whether the type is newline-delimited JSON. A `+json` suffix makes it plain
+ * JSON, as in `application/vnd.ndjson-service+json`. `nd-json` needs a
+ * separator before it, so `application/vnd.command-json` doesn't count.
  */
-const isNdjsonContentType = (contentType: string) =>
-  /(?:ndjson|(?:^|[^a-z0-9])nd-json)$/.test(getBaseMediaType(contentType));
+const isNdjsonContentType = (contentType: string) => {
+  const baseType = getBaseMediaType(contentType);
+  return (
+    !baseType.endsWith('+json') &&
+    /ndjson|(?:^|[^a-z0-9])nd-json/.test(baseType)
+  );
+};
 
 const isJsonContentType = (contentType: string) =>
   getBaseMediaType(contentType).includes('json') &&
