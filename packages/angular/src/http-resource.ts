@@ -1,3 +1,5 @@
+import nodePath from 'node:path';
+
 import {
   buildAngularParamsFilterExpression,
   callFormatTypeFunction,
@@ -582,21 +584,10 @@ const getCalledFormatTypeFunctions = (
         ? [config.encode]
         : [];
     }),
-    // `getParams` writes a mapped path param default as this exact call. A
-    // string default that reads like one is quoted, so it does not match. A
-    // named mutation declares the schema default itself, without the call.
-    ...Object.values(formatType ?? {}).flatMap((config) => {
-      const decode = config?.decode;
-      return decode &&
-        !(isMutation && override.useNamedParameters) &&
-        params.some(
-          (param) =>
-            getRouteDefault(param) ===
-            callFormatTypeFunction(decode, `${stringify(param.default)}`),
-        )
-        ? [decode]
-        : [];
-    }),
+    // A named mutation declares the schema default itself, without the call.
+    ...(isMutation && override.useNamedParameters
+      ? []
+      : params.flatMap(({ defaultDecode }) => defaultDecode ?? [])),
   ];
 };
 
@@ -2754,7 +2745,7 @@ const getHttpResourceServiceFilePath = (
   output: NormalizedOutputOptions,
   tag?: string,
 ): string => {
-  const { extension, dirname, filename } = getFileInfo(output.target, {
+  const { extension, dirname, filename, path } = getFileInfo(output.target, {
     extension: output.fileExtension,
   });
 
@@ -2774,7 +2765,8 @@ const getHttpResourceServiceFilePath = (
       return upath.joinSafe(dirname, `${filename}.service${extension}`);
     }
     default: {
-      return upath.joinSafe(dirname, `${filename}${extension}`);
+      // Single mode writes the target as given, also without `fileExtension`.
+      return path;
     }
   }
 };
@@ -2807,17 +2799,20 @@ const getHttpResourceSchemasModule = (
     return upath.getRelativeImportPath(outputPath, schemasPath, true);
   }
 
-  const { dirname, filename } = getTargetFileInfo(spec, output);
-  // Single mode writes the models into the service file itself.
-  const extension =
-    output.mode === OutputMode.SINGLE
-      ? output.fileExtension
-      : `.schemas${output.schemaFileExtension}`;
+  const { dirname, filename, path } = getTargetFileInfo(spec, output);
+  if (output.mode === OutputMode.SINGLE) {
+    // Single mode writes the models into the service file itself, whose name
+    // is the target as given, also without `fileExtension`.
+    return (
+      upath.getRelativeImportPath(outputPath, path) +
+      getImportExtension(nodePath.extname(path), output.tsconfig)
+    );
+  }
   return upath.getRelativeImportPath(
     outputPath,
     upath.joinSafe(
       dirname,
-      filename + getImportExtension(extension, output.tsconfig),
+      `${filename}.schemas${getImportExtension(output.schemaFileExtension, output.tsconfig)}`,
     ),
     true,
   );

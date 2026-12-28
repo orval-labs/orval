@@ -12,6 +12,8 @@ import type {
 } from '@orval/core';
 import {
   getAngularHeadersExpression,
+  getParams,
+  getProps,
   getResponse,
   GetterPropType,
   Verbs,
@@ -296,7 +298,7 @@ describe('angular httpResource generator', () => {
       );
     });
 
-    describe('formatType encoder imports', () => {
+    describe('formatType function imports', () => {
       const custom = {
         name: 'custom',
         path: './custom',
@@ -414,26 +416,55 @@ describe('angular httpResource generator', () => {
         },
       );
 
-      it.each<['get' | 'put', boolean, string, string, string, string[]]>([
-        ['get', false, 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
-        ['put', false, 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
-        ['get', true, 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
+      it.each<{
+        verb: 'get' | 'put';
+        useNamedParameters: boolean;
+        schema: OpenApiSchemaObject;
+        imported: boolean;
+      }>([
+        {
+          verb: 'get',
+          useNamedParameters: false,
+          schema: { type: 'string', format: 'money', default: '100' },
+          imported: true,
+        },
+        {
+          verb: 'put',
+          useNamedParameters: false,
+          schema: { type: 'string', format: 'money', default: '100' },
+          imported: true,
+        },
+        {
+          verb: 'get',
+          useNamedParameters: true,
+          schema: { type: 'string', format: 'money', default: '100' },
+          imported: true,
+        },
         // A named mutation declares the schema default itself.
-        ['put', true, 'Money', "decodeMoney('100')", '100', []],
-        // Not called, only named like the decoder.
-        ['put', false, 'string', "'decodeMoney'", 'decodeMoney', []],
-        ['get', false, 'string', "'decodeMoney(100)'", 'decodeMoney(100)', []],
+        {
+          verb: 'put',
+          useNamedParameters: true,
+          schema: { type: 'string', format: 'money', default: '100' },
+          imported: false,
+        },
+        // A plain string that reads like the decoder call.
+        {
+          verb: 'get',
+          useNamedParameters: false,
+          schema: { type: 'string', default: 'decodeMoney(100)' },
+          imported: false,
+        },
+        {
+          verb: 'put',
+          useNamedParameters: false,
+          schema: { type: 'string', default: 'decodeMoney(100)' },
+          imported: false,
+        },
       ])(
-        'handles the default of a %s path param, named: %s, of type %s: %s',
-        async (
-          verb,
-          useNamedParameters,
-          type,
-          defaultCode,
-          schemaDefault,
-          expected,
-        ) => {
+        'imports the decoder of a path param default only where it is called: $verb, named: $useNamedParameters, $schema',
+        async ({ verb, useNamedParameters, schema, imported }) => {
           const output = createOutput();
+          output.override.useNamedParameters = useNamedParameters;
           output.override.formatType = {
             money: {
               type: 'Money',
@@ -441,29 +472,54 @@ describe('angular httpResource generator', () => {
               decodeImport: { name: 'decodeMoney', importPath: '../helpers' },
             },
           };
+          const context = createContextSpec(output);
+          const params = getParams({
+            pathRoute: '/pets/{petId}',
+            pathParams: [
+              {
+                parameter: {
+                  name: 'petId',
+                  in: 'path',
+                  required: true,
+                  schema,
+                },
+                imports: [],
+              },
+            ],
+            operationId: 'getPetById',
+            context,
+            output,
+          });
           const { imports } = await generateHttpResourceClient(
             createVerbOption({
               verb,
               override: { ...base.override, useNamedParameters },
-              params: [
-                {
-                  ...base.params[0],
-                  definition: `petId?: ${type}`,
-                  implementation: `petId: ${type} = ${defaultCode}`,
-                  default: schemaDefault,
-                },
-              ],
+              params,
+              props: getProps({
+                body: base.body,
+                params,
+                operationName: 'getPetById',
+                context,
+              }),
             }),
-            createGeneratorOptions({ context: createContextSpec(output) }),
+            createGeneratorOptions({ context }),
             'angular',
             output,
           );
 
           expect(
-            imports
-              .filter(({ importPath }) => importPath === '../helpers')
-              .map(({ name }) => name),
-          ).toEqual(expected);
+            imports.filter(({ importPath }) => importPath === '../helpers'),
+          ).toEqual(
+            imported
+              ? [
+                  {
+                    name: 'decodeMoney',
+                    importPath: '../helpers',
+                    values: true,
+                  },
+                ]
+              : [],
+          );
         },
       );
     });
@@ -5931,6 +5987,50 @@ describe('angular httpResource generator', () => {
       expect(extraFiles[0].content).not.toContain('createPet');
       expect(extraFiles[0].content).toContain('ResourceState');
     });
+
+    it.each([
+      ['/tmp/pets.ts', './pets'],
+      ['/tmp/pets.gen.ts', './pets.gen'],
+    ])(
+      'imports from the single mode target %s with a custom fileExtension (#5041)',
+      async (target, module) => {
+        const output = createOutput({
+          target,
+          schemas: undefined,
+          fileExtension: '.gen.ts',
+          override: {
+            ...createOutput().override,
+            angular: angularOverride('both'),
+          },
+        });
+
+        const [file] = await generateHttpResourceExtraFiles(
+          {
+            getPetById: createVerbOption({
+              response: baseResponse({
+                imports: [{ name: 'Pet' }],
+                contentTypes: ['application/json', 'text/plain'],
+                types: {
+                  success: [
+                    createSuccessType('Pet', 'application/json'),
+                    createSuccessType('string', 'text/plain'),
+                  ],
+                  errors: [],
+                },
+              }),
+            }),
+          },
+          output,
+          createContextSpec(output, { workspace: '/tmp', target }),
+        );
+
+        const content = file.content.replaceAll(/\s+/g, ' ');
+        expect(content).toContain(`import type { Pet } from '${module}';`);
+        expect(content).toContain(
+          `import type { GetPetByIdAccept } from '${module}.ts';`,
+        );
+      },
+    );
 
     it('does not import rxjs map into the resource file (#4143)', async () => {
       // The resource emits response validation through httpResource's own

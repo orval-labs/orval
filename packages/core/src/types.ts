@@ -3181,6 +3181,8 @@ export interface GetterParam {
     | { encode: string; nullable?: boolean }
     | { warning: string }
     | { error: string };
+  /** The `formatType` `decode` that `implementation` calls for the default. */
+  defaultDecode?: string;
   imports: GeneratorImport[];
 }
 

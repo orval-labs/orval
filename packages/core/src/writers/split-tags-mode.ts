@@ -186,10 +186,8 @@ export async function writeSplitTagsMode({
                 ),
                 true,
               )
-            : upath.getRelativeImportPath(
-                importerPath,
-                resolvedPath + extension,
-              );
+            : // The path already has the extension its import needs.
+              upath.getRelativeImportPath(importerPath, resolvedPath, true);
 
           return { ...imp, importPath: adjustedPath };
         });
