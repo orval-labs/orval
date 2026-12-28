@@ -247,6 +247,12 @@ describe('getResponseAccept', () => {
         { 'image/png': 'blob', 'text/plain': 'text' },
         'Blob | string | void',
       ],
+      [
+        'ndjson with a parameter that mentions JSON',
+        [{ ...text, contentType: 'application/x-ndjson; profile=json' }, text],
+        { 'application/x-ndjson; profile=json': 'text', 'text/plain': 'text' },
+        'string | void',
+      ],
     ];
 
     describe.each(several)('with %s', (_name, types, responseTypes, type) => {
@@ -312,8 +318,16 @@ describe('getResponseAccept', () => {
         ),
         false,
       ],
+      ...[
+        'application/json; profile=ndjson',
+        'application/vnd.ndjson-service+json',
+      ].map((contentType): [string, typeof jsonOrText, boolean] => [
+        `as ${contentType}`,
+        success(text, { value: 'Item', contentType }, empty),
+        false,
+      ]),
     ])(
-      'still defaults to JSON %s next to several text types',
+      'still defaults to JSON %s next to text',
       (_name, response, hasUntypedJson) => {
         const accept = getResponseAccept(
           makeVerbOptions({ response: { ...response, hasUntypedJson } }),
@@ -375,6 +389,13 @@ describe('getResponseAccept', () => {
     [{ contentType: 'TEXT/CSV' }, 'text'],
     [{ contentType: 'application/xml' }, 'text'],
     [{ contentType: 'application/x-ndjson' }, 'text'],
+    [{ contentType: 'application/x-ndjson; profile=json' }, 'text'],
+    [{ contentType: 'Application/ND-JSON ; charset=utf-8' }, 'text'],
+    [{ contentType: 'application/vnd.item+ndjson' }, 'text'],
+    // JSON whose name or parameter only mentions ndjson.
+    [{ contentType: 'application/json; profile=ndjson' }, 'json'],
+    [{ contentType: 'application/vnd.ndjson-service+json' }, 'json'],
+    [{ contentType: 'application/vnd.command-json' }, 'json'],
     [
       { contentType: 'application/yaml', originalSchema: { type: 'string' } },
       'text',

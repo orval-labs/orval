@@ -39,8 +39,12 @@ export interface ResponseAccept extends MediaTypes {
   typeName: string;
 }
 
+/**
+ * Whether the type ends in `ndjson`. A parameter or another part of the name
+ * that contains it doesn't count, as in `application/vnd.ndjson-service+json`.
+ */
 const isNdjsonContentType = (contentType: string) =>
-  /nd-?json/i.test(contentType);
+  /^[^;]*\bnd-?json\s*(?:;|$)/i.test(contentType);
 
 const isJsonContentType = (contentType: string) =>
   /json/i.test(contentType) && !isNdjsonContentType(contentType);
