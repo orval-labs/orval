@@ -314,6 +314,7 @@ export interface NormalizedOperationOptions {
     properties?: MockProperties;
   };
   contentType?: OverrideOutputContentType;
+  splitByContentType?: boolean;
   query?: NormalizedQueryOptions;
   angular?: NormalizedAngularOptions;
   swr?: SwrOptions;
@@ -2417,6 +2418,8 @@ export interface OperationOptions {
     data?: MockData;
     properties?: MockProperties;
   };
+  contentType?: OverrideOutputContentType;
+  splitByContentType?: boolean;
   query?: QueryOptions;
   angular?: AngularOptions;
   swr?: SwrOptions;
