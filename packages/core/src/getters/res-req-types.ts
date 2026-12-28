@@ -682,6 +682,23 @@ export function isStringOrBodyless({
 }
 
 /**
+ * The response without the imports of its success types, for a client that
+ * declares the value that arrives instead. Imports that an error type also uses
+ * stay.
+ */
+export function omitSuccessImports(response: GetterResponse): GetterResponse {
+  const { success, errors } = response.types;
+  const uses = (types: ResReqTypesValue[], name: string) =>
+    types.some(({ imports }) => imports.some((imp) => imp.name === name));
+  return {
+    ...response,
+    imports: response.imports.filter(
+      ({ name }) => !uses(success, name) || uses(errors, name),
+    ),
+  };
+}
+
+/**
  * Determine the responseType option based on success content types only.
  * This avoids error-response content types influencing the responseType.
  */

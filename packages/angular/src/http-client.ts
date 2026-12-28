@@ -44,6 +44,7 @@ import {
   isBinaryResponseType,
   isBodylessResponse,
   isStringOrBodyless,
+  omitSuccessImports,
   isTextContentType,
   isObject,
   omitBy,
@@ -1729,10 +1730,19 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
     normalizedVerbOptions,
     { ...options, dateHelpers },
   );
+  const { response, mutator } = normalizedVerbOptions;
+  const omitsSchemaName =
+    !mutator &&
+    isStringOrBodyless(response) &&
+    (options.context.output.override.useBrandedTypes ||
+      getUniqueContentTypes(response).length > 1);
+  const importedVerbOptions = omitsSchemaName
+    ? { ...normalizedVerbOptions, response: omitSuccessImports(response) }
+    : normalizedVerbOptions;
   const verbImports = generateVerbImports(
     validatedBody
-      ? withValueBodyImport(normalizedVerbOptions, validatedBody.importNames)
-      : normalizedVerbOptions,
+      ? withValueBodyImport(importedVerbOptions, validatedBody.importNames)
+      : importedVerbOptions,
   );
 
   const baseUrl = options.context.output.override.angular.baseUrl;

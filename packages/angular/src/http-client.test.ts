@@ -4721,6 +4721,56 @@ describe('responses without content (#4974)', () => {
     },
   );
 
+  // The import would be unused, which `noUnusedLocals` reports.
+  it.each<[string, OpenApiSchemaObject, boolean, string[]]>([
+    ['with a branded type', { type: 'string' }, true, []],
+    [
+      'for a binary body',
+      {
+        type: 'string',
+        format: 'raw',
+        contentMediaType: 'application/octet-stream',
+      },
+      false,
+      [],
+    ],
+    ['that the type names', { type: 'string' }, false, ['NameSchema']],
+  ])(
+    'imports a named string %s only when the file uses it',
+    async (name, Name, useBrandedTypes, expected) => {
+      const context = createContextSpec(
+        createOutput({
+          override: { ...output.override, useBrandedTypes },
+        }),
+      );
+      context.spec.components = { schemas: { Name } };
+      // Core caches a resolved `$ref` by project name.
+      context.projectName = name;
+      const { imports } = await generateAngular(
+        createVerbOption({
+          operationName: 'readX',
+          typeName: 'readX',
+          response: getResponse({
+            responses: {
+              '200': ok({
+                'text/plain': { schema: { $ref: '#/components/schemas/Name' } },
+              }),
+              '204': empty,
+            },
+            operationName: 'readX',
+            context,
+          }),
+        }),
+        { ...createGeneratorOptions(), context },
+        'angular',
+      );
+
+      expect(
+        imports.flatMap(({ name }) => (name === 'NameSchema' ? [name] : [])),
+      ).toEqual(expected);
+    },
+  );
+
   it('keeps the accept of a 204 body whose format maps to void', () => {
     const implementation = generateHttpClientImplementation(
       readX({

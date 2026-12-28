@@ -9,6 +9,8 @@ import {
   hasSchemaImport,
   isFetchBasedHttpClient,
   isPrimitiveResponseType,
+  isStringOrBodyless,
+  omitSuccessImports,
   mergeDeep,
   type NormalizedOutputOptions,
   OutputHttpClient,
@@ -194,14 +196,18 @@ export const generateQuery: ClientBuilder = async (
   const responseType = verbOptions.response.definition.success;
   // A custom mutator and a text or blob body skip the generated parse, so their
   // schema imports stay type-only and need no rewrite.
+  const usesAngularHttp = adapter.isAngularHttp && !verbOptions.mutator;
+  const rawResponseType = usesAngularHttp
+    ? getRawResponseType(
+        verbOptions.response,
+        adapter.getResponseAccept?.(verbOptions, options.context),
+        options.context.output.override.useBrandedTypes,
+      )
+    : undefined;
   const validatesAngularResponse =
-    adapter.isAngularHttp &&
+    usesAngularHttp &&
     !!verbOptions.override.query.runtimeValidation?.enabled &&
-    !verbOptions.mutator &&
-    !getRawResponseType(
-      verbOptions.response,
-      adapter.getResponseAccept?.(verbOptions, options.context),
-    );
+    !rawResponseType;
   const shouldUseRuntimeValidation =
     validatesAngularResponse &&
     isZodOutput &&
@@ -245,7 +251,15 @@ export const generateQuery: ClientBuilder = async (
       }
     : verbOptions;
 
-  const imports = generateVerbImports(normalizedVerbOptions);
+  const omitsSchemaName =
+    !!rawResponseType &&
+    rawResponseType !== responseType &&
+    isStringOrBodyless(verbOptions.response);
+  const imports = generateVerbImports(
+    omitsSchemaName
+      ? { ...verbOptions, response: omitSuccessImports(verbOptions.response) }
+      : normalizedVerbOptions,
+  );
   const functionImplementation = adapter.generateRequestFunction(
     normalizedVerbOptions,
     options,
