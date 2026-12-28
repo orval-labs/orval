@@ -50,6 +50,19 @@ type SchemaKind = 'string' | 'binary' | 'other';
 const isBinarySchema = (schema: OpenApiSchemaObject) =>
   isBinaryResponseType({ contentType: '', originalSchema: schema });
 
+interface SchemaVisits {
+  /** The schemas that contain the current one. */
+  open: Set<OpenApiSchemaObject>;
+  /**
+   * The results so far. A result that left out an open schema holds only while
+   * that schema is open.
+   */
+  known: Map<
+    OpenApiSchemaObject,
+    { kind: SchemaKind | undefined; leftOut: ReadonlySet<OpenApiSchemaObject> }
+  >;
+}
+
 /**
  * Whether orval types the schema as a string (or a union of strings) or as a
  * `Blob`. `undefined` when the schema does not name a type, such as
@@ -59,14 +72,20 @@ const isBinarySchema = (schema: OpenApiSchemaObject) =>
 const getSchemaKind = (
   schemaOrRef: ResReqTypesValue['originalSchema'],
   context: ContextSpec,
-  parents: readonly unknown[] = [],
+  visits: SchemaVisits,
+  /** Collects the open schemas that the result leaves out. */
+  leftOutByParent = new Set<OpenApiSchemaObject>(),
 ): SchemaKind | undefined => {
   if (schemaOrRef === undefined) return;
   const schema = isInlineSchema(schemaOrRef)
     ? schemaOrRef
     : resolveRef<OpenApiSchemaObject>(schemaOrRef, context).schema;
+  if (typeof schema !== 'object') return;
   // A schema that contains itself adds nothing on the second visit.
-  if (typeof schema !== 'object' || parents.includes(schema)) return;
+  if (visits.open.has(schema)) {
+    leftOutByParent.add(schema);
+    return;
+  }
   if (isBinarySchema(schema)) return 'binary';
 
   if (schema.type !== undefined) {
@@ -92,10 +111,15 @@ const getSchemaKind = (
     return 'other';
   }
 
+  const known = visits.known.get(schema);
+  if (known && [...known.leftOut].every((other) => visits.open.has(other))) {
+    for (const other of known.leftOut) leftOutByParent.add(other);
+    return known.kind;
+  }
+
+  const leftOut = new Set<OpenApiSchemaObject>();
   const getKinds = (schemas: OpenApiSchema[] = []) =>
-    schemas.map((member) =>
-      getSchemaKind(member, context, [...parents, schema]),
-    );
+    schemas.map((member) => getSchemaKind(member, context, visits, leftOut));
   // Every branch must have the type. `null` keeps a string a string.
   const getUnionKind = (schemas: OpenApiSchema[] = []) => {
     const kinds = new Set(
@@ -107,6 +131,7 @@ const getSchemaKind = (
     );
     return kinds.size > 1 ? 'other' : [...kinds][0];
   };
+  visits.open.add(schema);
   const kinds = new Set(
     [
       ...getKinds(schema.allOf),
@@ -114,7 +139,13 @@ const getSchemaKind = (
       getUnionKind(schema.anyOf),
     ].filter((kind) => kind !== undefined),
   );
-  return kinds.size > 1 ? 'other' : [...kinds][0];
+  visits.open.delete(schema);
+
+  const kind = kinds.size > 1 ? 'other' : [...kinds][0];
+  leftOut.delete(schema);
+  visits.known.set(schema, { kind, leftOut });
+  for (const other of leftOut) leftOutByParent.add(other);
+  return kind;
 };
 
 const getAcceptTypeName = (
@@ -159,44 +190,43 @@ const getMediaTypes = (
     return;
   }
 
+  // A `$ref` response lists its further media types on the first one.
+  const representations = response.types.success
+    .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
+    .filter(({ contentType }) => contentType);
+  if (new Set(representations.map(({ contentType }) => contentType)).size <= 1)
+    return;
+
   const responseTypes = new Map<string, HttpResponseType>();
   const mistyped = new Set<string>();
+  const visits: SchemaVisits = { open: new Set(), known: new Map() };
   let hasJson = false;
-  for (const type of response.types.success) {
-    // A `$ref` response lists its further media types on the first one.
-    for (const { contentType, originalSchema } of [
-      type,
-      ...(type.additionalRepresentations ?? []),
-    ]) {
-      if (!contentType) continue;
-      const kind = getSchemaKind(originalSchema, context);
-      const isBinary =
-        kind === 'binary' || isBinaryResponseType({ contentType });
-      let responseType: HttpResponseType = 'blob';
-      if (!isBinary) {
-        if (isJsonContentType(contentType)) {
-          responseType = 'json';
-        } else if (
-          kind === 'string' ||
-          isTextContentType(contentType) ||
-          isNdjsonContentType(contentType)
-        ) {
-          responseType = 'text';
-        }
-      }
-      hasJson ||= responseType === 'json';
-      const known = responseTypes.get(contentType) ?? responseType;
-      responseTypes.set(contentType, known);
-      if (
-        known !== responseType ||
-        (responseType === 'text' && kind !== 'string') ||
-        (responseType === 'blob' && !isBinary)
+  for (const { contentType, originalSchema } of representations) {
+    const kind = getSchemaKind(originalSchema, context, visits);
+    const isBinary = kind === 'binary' || isBinaryResponseType({ contentType });
+    let responseType: HttpResponseType = 'blob';
+    if (!isBinary) {
+      if (isJsonContentType(contentType)) {
+        responseType = 'json';
+      } else if (
+        kind === 'string' ||
+        isTextContentType(contentType) ||
+        isNdjsonContentType(contentType)
       ) {
-        mistyped.add(contentType);
+        responseType = 'text';
       }
     }
+    hasJson ||= responseType === 'json';
+    const known = responseTypes.get(contentType) ?? responseType;
+    responseTypes.set(contentType, known);
+    if (
+      known !== responseType ||
+      (responseType === 'text' && kind !== 'string') ||
+      (responseType === 'blob' && !isBinary)
+    ) {
+      mistyped.add(contentType);
+    }
   }
-  if (responseTypes.size <= 1) return;
 
   // Next to JSON, the request keeps the types of the schemas. An XML body with
   // an object schema arrives as a string, which contradicts its type, so a

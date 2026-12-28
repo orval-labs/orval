@@ -153,7 +153,15 @@ another value.
 
 When an operation with an `accept` option declares an `Accept` header parameter,
 its value picks the media type if `accept` is not set and the value is one of the
-offered types.
+offered types. The request replaces any other value, such as the weighted list
+`application/vnd.report+json;q=0.9, application/json;q=0.8`, with the default
+media type.
+
+`getReportQueryKey`, `getReportQueryData` and `setReportQueryData` do not receive
+the headers. When an `Accept` header picks a non-default media type, pass that
+type to them as the last argument, `$accept`. Without it, they read and update
+the entry of the default media type. With a `queryKey` mutator,
+`getReportQueryKey` does receive the headers and reads the media type from them.
 
 The option is not generated for operations with a custom mutator. With
 `requestOptions: false`, only the request function has it.

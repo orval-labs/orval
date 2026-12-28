@@ -5,6 +5,7 @@ import path from 'node:path';
 import type {
   GeneratorMutator,
   GeneratorVerbOptions,
+  OpenApiSchemaObject,
   ResReqTypesValue,
 } from '@orval/core';
 import { GetterPropType, OutputClient, OutputHttpClient } from '@orval/core';
@@ -316,6 +317,102 @@ describe('getResponseAccept', () => {
         }),
       )?.responseTypes.get('text/plain'),
     ).toBe(responseType);
+  });
+
+  describe('with schemas that share their parts', () => {
+    // `S0` is a string, and every next schema refers to the previous one twice.
+    const shareParts = (depth: number, first: object = {}) => {
+      let reads = 0;
+      const schemas: Record<string, OpenApiSchemaObject> = {
+        S0: {
+          ...first,
+          get type() {
+            if (++reads > 1000) throw new Error('S0 is read too often');
+            return Object.hasOwn(first, 'allOf') ? undefined : 'string';
+          },
+        },
+      };
+      for (let index = 1; index <= depth; index++) {
+        const $ref = `#/components/schemas/S${index - 1}`;
+        schemas[`S${index}`] = { allOf: [{ $ref }, { $ref }] };
+      }
+      const context = createTestContextSpec({
+        output: { httpClient: OutputHttpClient.ANGULAR },
+      });
+      context.spec = { ...context.spec, components: { schemas } };
+      return {
+        context,
+        originalSchema: {
+          $ref: `#/components/schemas/S${depth}`,
+        } as ResReqTypesValue['originalSchema'],
+        getReads: () => reads,
+      };
+    };
+
+    it.each([
+      ['a string', {}],
+      [
+        'a string that contains the whole',
+        { allOf: [{ type: 'string' }, { $ref: '#/components/schemas/S40' }] },
+      ],
+    ])(
+      'does not read a shared schema again when they start with %s',
+      (_name, first) => {
+        const { context, originalSchema } = shareParts(40, first);
+
+        expect(
+          getResponseAccept(
+            makeVerbOptions({
+              response: success('application/json', 'application/pdf', {
+                contentType: 'text/plain',
+                originalSchema,
+              }),
+            }),
+            context,
+          )?.responseTypes.get('text/plain'),
+        ).toBe('text');
+      },
+    );
+
+    it('reads a schema again that it first met inside a cycle', () => {
+      const whole = { $ref: '#/components/schemas/Whole' };
+      const part = { $ref: '#/components/schemas/Part' };
+
+      expect(
+        getResponseAccept(
+          makeVerbOptions({
+            response: success(
+              { contentType: 'application/json', originalSchema: whole },
+              { contentType: 'text/plain', originalSchema: part },
+            ),
+          }),
+          createTestContextSpec({
+            output: { httpClient: OutputHttpClient.ANGULAR },
+            spec: {
+              components: {
+                schemas: {
+                  Whole: { allOf: [part, { type: 'string' }] },
+                  Part: { allOf: [whole] },
+                },
+              },
+            },
+          }),
+        )?.responseTypes.get('text/plain'),
+      ).toBe('text');
+    });
+
+    it('does not read the schemas of an operation with one media type', () => {
+      const { context, originalSchema, getReads } = shareParts(1);
+      const type = { contentType: 'application/json', originalSchema };
+
+      expect(
+        getResponseAccept(
+          makeVerbOptions({ response: success(type, { ...type, key: '201' }) }),
+          context,
+        ),
+      ).toBeUndefined();
+      expect(getReads()).toBe(0);
+    });
   });
 
   describe('with a JSON media type that one status declares as binary', () => {
