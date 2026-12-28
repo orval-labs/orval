@@ -498,12 +498,12 @@ const petName = computed(() => {
 
 ```ts title="pets.service.ts"
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'application/json',
 ): HttpResourceRef<Pet | undefined>;
 
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'text/plain',
 ): HttpResourceRef<string | undefined>;
 ```
@@ -515,6 +515,8 @@ export function showPetByIdResource(
 <Callout title="Tip" type="info">
 由于 `accept` 只会在创建时读取一次，不要把它包成 signal；如果需要在运行时切换内容类型，请用不同的 `accept` 值重新调用 resource 函数。
 </Callout>
+
+当必填输入的值为 `undefined` 时，这类 resource 也会保持 idle 状态，不发送请求。如果传入了可选输入，而它的值为 `undefined`，resource 同样会保持 idle 状态。如果省略可选的请求体，resource 会发送不带请求体的请求。
 
 ### `both` 模式
 
@@ -742,6 +744,8 @@ expect(req.request.context.get(BYPASS_GLOBAL_ERROR_HANDLER)).toBe(true);
 ### Mutator 兼容性
 
 `httpResource` 输出支持与 request 兼容的 mutator，但不支持那种必须把生成出来的 `HttpClient` 实例作为额外参数传入的 `HttpClient` 风格 mutator。如果你的 mutator 依赖这个注入进来的 `HttpClient` 参数，那么该 operation 更适合使用 `httpClient` 或 `both` 模式。
+
+对于只接受一个参数的 mutator，Orval 会用 request 调用它，该 request 是 URL 字符串或 `HttpResourceRequest`。具有多种响应内容类型的 operation 也是如此，此时 Orval 会在 mutator 运行之后再设置所选的 `Accept` header。对于接受两个参数的 mutator，Orval 会跳过它，并在生成代码时输出警告。
 
 ## httpResource + Zod schema 类型
 

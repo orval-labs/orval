@@ -671,6 +671,10 @@ describe('encodeRouteParameters', () => {
     'pathParams(ctx)?.petId ?? 1',
     'petId(ctx2)',
     'pathParams(ctx2)?.petId',
+    'petId()!',
+    'petId(ctx)!',
+    'pathParams()!.petId',
+    'pathParams(ctx)!.petId',
   ])('matches a parameter read with a context argument: %s', (read) => {
     const route = `/pets/\${${read}}`;
 

@@ -140,6 +140,23 @@ export function applyOrvalRequestExtension(
   }
   return options.request ? options.request(next) : next;
 }
+
+function setOrvalAcceptHeader(
+  request: HttpResourceRequest,
+  accept: string,
+): HttpResourceRequest {
+  const { headers } = request;
+  if (headers instanceof HttpHeaders) {
+    return { ...request, headers: headers.set('Accept', accept) };
+  }
+  const otherHeaders = Object.entries(headers ?? {}).filter(
+    ([key]) => key.toLowerCase() !== 'accept',
+  );
+  return {
+    ...request,
+    headers: { ...Object.fromEntries(otherHeaders), Accept: accept },
+  };
+}
 export type GetItemAccept = (typeof GetItemAccept)[keyof typeof GetItemAccept];
 
 export const GetItemAccept = {
@@ -159,32 +176,32 @@ export const GetNotesAccept = {
 } as const;
 
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<Item, unknown>,
 ): HttpResourceRef<Item | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'TEXT/PLAIN',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'APPLICATION/XML',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'IMAGE/PNG',
   options?: OrvalHttpResourceOptions<Blob, Blob>,
 ): HttpResourceRef<Blob | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'Application/PDF',
   options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
 ): HttpResourceRef<ArrayBuffer | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Item, unknown>
@@ -192,20 +209,15 @@ export function getItemResource(
     | OrvalHttpResourceOptions<Blob, Blob>
     | OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
 ): HttpResourceRef<Item | string | Blob | ArrayBuffer | undefined> {
-  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
     const request = `/items/${id(ctx)}`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.toLowerCase().includes('json')) {
@@ -265,20 +277,12 @@ export function getNotesResource(
     | OrvalHttpResourceOptions<Item[], unknown>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<Item[] | string | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
+  const buildRequest = (): HttpResourceRequest | undefined => {
     const request = `/notes`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {

@@ -136,6 +136,23 @@ export function applyOrvalRequestExtension(
   return options.request ? options.request(next) : next;
 }
 
+function setOrvalAcceptHeader(
+  request: HttpResourceRequest,
+  accept: string,
+): HttpResourceRequest {
+  const { headers } = request;
+  if (headers instanceof HttpHeaders) {
+    return { ...request, headers: headers.set('Accept', accept) };
+  }
+  const otherHeaders = Object.entries(headers ?? {}).filter(
+    ([key]) => key.toLowerCase() !== 'accept',
+  );
+  return {
+    ...request,
+    headers: { ...Object.fromEntries(otherHeaders), Accept: accept },
+  };
+}
+
 type AngularHttpParamValue =
   | string
   | number
@@ -255,41 +272,36 @@ export function searchPetsResource(
 
 export function listPetsResource(
   accept: 'application/json',
-  params?: (ctx: ResourceParamsContext) => ListPetsParams,
+  params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined>;
 export function listPetsResource(
   accept: 'application/xml',
-  params?: (ctx: ResourceParamsContext) => ListPetsParams,
+  params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function listPetsResource(
   accept: ListPetsAccept = 'application/json',
-  params?: (ctx: ResourceParamsContext) => ListPetsParams,
+  params?: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   version?: (ctx: ResourceParamsContext) => number,
   options?:
     | OrvalHttpResourceOptions<Pets, unknown>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<Pets | string | undefined> {
-  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (params && params(ctx) === undefined) return undefined;
     const request = {
       url: `/v${version?.(ctx) ?? 1}/pets`,
       params: filterParams(params?.(ctx) ?? {}, new Set<string>([])),
     };
-    const normalizedRequest: HttpResourceRequest = request;
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
@@ -313,45 +325,40 @@ export function listPetsResource(
 }
 
 export function showPetByIdResource(
-  petId: (ctx: ResourceParamsContext) => string,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'text/plain',
   version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function showPetByIdResource(
-  petId: (ctx: ResourceParamsContext) => string,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/xml',
   version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function showPetByIdResource(
-  petId: (ctx: ResourceParamsContext) => string,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
   version?: (ctx: ResourceParamsContext) => number,
   options?: OrvalHttpResourceOptions<Pet, unknown>,
 ): HttpResourceRef<Pet | undefined>;
 export function showPetByIdResource(
-  petId: (ctx: ResourceParamsContext) => string,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   accept: ShowPetByIdAccept = 'application/json',
   version?: (ctx: ResourceParamsContext) => number,
   options?:
     | OrvalHttpResourceOptions<string, string>
     | OrvalHttpResourceOptions<Pet, unknown>,
 ): HttpResourceRef<string | Pet | undefined> {
-  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (petId(ctx) === undefined) return undefined;
     const request = `/v${version?.(ctx) ?? 1}/pets/${petId(ctx)}`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
