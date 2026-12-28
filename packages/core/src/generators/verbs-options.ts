@@ -44,9 +44,9 @@ import {
   isString,
   isVerb,
   operationJsDoc,
-  logger,
   mergeDeep,
   sanitize,
+  warnOncePerOutput,
 } from '../utils';
 import { getQueryParamsFormatTypeEncoding } from './date-transform';
 import { filteredVerbs } from './input-filters';
@@ -59,16 +59,6 @@ import {
   usesFetchRequestBuilder,
 } from './options';
 import { getSchemaLibrary } from './runtime-validation';
-
-// Warnings repeat for every operation, so each output reports a message once.
-const warnedMessages = new WeakMap<object, Set<string>>();
-function warnOncePerOutput(output: object, message: string): void {
-  const warned = warnedMessages.get(output) ?? new Set<string>();
-  warnedMessages.set(output, warned);
-  if (warned.has(message)) return;
-  warned.add(message);
-  logger.warn(message);
-}
 
 export interface GenerateVerbOptionsParams {
   verb: Verbs;
@@ -215,6 +205,11 @@ async function buildVerbOption({
   const parameters = getParameters({
     parameters: [...verbParameters, ...(operation.parameters ?? [])],
     context,
+    operationContext: {
+      route: pathRoute,
+      verb,
+      operationId: operation.operationId,
+    },
   });
 
   const queryParamsTypes = getQueryParams({
@@ -777,6 +772,32 @@ export function generateVerbsOptions({
   operationNameResults,
   reservedMethodNamesByTag,
 }: GenerateVerbsOptionsParams): Promise<GeneratorVerbsOptions> {
+  const additionalOperations = (
+    verbs as OpenApiPathItemObject & {
+      additionalOperations?: Record<string, unknown>;
+    }
+  ).additionalOperations;
+  if (additionalOperations && typeof additionalOperations === 'object') {
+    for (const [method, rawOp] of Object.entries(additionalOperations)) {
+      if (!rawOp || typeof rawOp !== 'object') continue;
+      const customOp = rawOp as OpenApiOperationObject;
+      if (
+        input.filters &&
+        filteredVerbs(
+          { [method]: customOp } as OpenApiPathItemObject,
+          input.filters,
+        ).length === 0
+      ) {
+        continue;
+      }
+      const opSuffix = customOp.operationId ? ` (${customOp.operationId})` : '';
+      warnOncePerOutput(
+        output,
+        `Unsupported OpenAPI feature "additionalOperations" for ${method} ${pathRoute}${opSuffix} — skipped.`,
+      );
+    }
+  }
+
   return asyncReduce(
     filteredVerbs(verbs, input.filters),
     async (acc, [verb, operation]) => {
