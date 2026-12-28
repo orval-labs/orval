@@ -3727,7 +3727,8 @@ export const generateResponseDateDeserializer = ({
     !originalSchema ||
     (eventStream && successTypes.length > 1) ||
     (!eventStream && !contentType.toLowerCase().includes('json')) ||
-    // The client reads each media type its own way, and ndjson as text.
+    // The client reads each media type its own way, and ndjson is not one JSON
+    // value.
     (isShared &&
       (/nd-?json/i.test(contentType) ||
         successTypes.some(
@@ -3782,6 +3783,19 @@ export const generateResponseDateDeserializer = ({
       }),
   );
   if (result.statements.length === 0) return undefined;
+
+  // A referenced response can store several media types in one success entry.
+  // For such a response, keep the deserializer only when every statement assigns
+  // a converted date to the whole body directly.
+  if (
+    !eventStream &&
+    successTypes.some((type) => type.additionalRepresentations?.length) &&
+    !result.statements.every((statement) =>
+      statement.startsWith('data = typeof data === '),
+    )
+  ) {
+    return undefined;
+  }
 
   // An empty body can reach the function as `''`.
   const skipped = !isShared

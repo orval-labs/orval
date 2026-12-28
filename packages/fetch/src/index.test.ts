@@ -2467,6 +2467,44 @@ ${implementation}`,
     );
   });
 
+  it('converts only the JSON body of a root date that also has a text one', async () => {
+    const verbOptions = datedVerbOptions({
+      contentTypes: ['application/json', 'text/plain'],
+    });
+    const [success] = verbOptions.response.types.success;
+    success.originalSchema = { type: 'string', format: 'date-time' };
+    success.additionalRepresentations = [
+      { contentType: 'text/plain', originalSchema: { type: 'string' } },
+    ];
+    const source = [
+      'type Appointment = Date | string;',
+      generate(verbOptions),
+    ].join('\n');
+
+    const iso = '2026-01-02T03:04:05.000Z';
+    const send = async (contentType: string, body: string) => {
+      const updateAppointment = runInNewContext(
+        `${toScript(source)}\nupdateAppointment;`,
+        {
+          fetch: () =>
+            Promise.resolve(
+              new Response(body, {
+                headers: { 'content-type': contentType },
+              }),
+            ),
+          Date,
+        },
+      ) as (appointment: { day: Date }) => Promise<{ data: unknown }>;
+      const { data } = await updateAppointment({ day: new Date(0) });
+      return data;
+    };
+
+    expect(await send('application/json', JSON.stringify(iso))).toEqual(
+      new Date(iso),
+    );
+    expect(await send('text/plain', iso)).toBe(iso);
+  });
+
   it('converts a normal mutator response directly without the response wrapper', () => {
     const verbOptions = datedVerbOptions({
       fetch: { includeHttpResponseReturnType: false },

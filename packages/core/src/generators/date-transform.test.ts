@@ -4971,6 +4971,103 @@ describe('generateResponseDateDeserializer', () => {
     ).toBeUndefined();
   });
 
+  it.each([
+    [
+      'binary',
+      'application/octet-stream',
+      { type: 'string', format: 'binary' },
+    ],
+    ['text', 'text/plain', { type: 'string' }],
+    ['a second JSON schema', 'application/problem+json', { type: 'object' }],
+  ] as const)(
+    'returns undefined for a referenced response with %s besides JSON',
+    (_, contentType, originalSchema) => {
+      expect(
+        generateResponseDateDeserializer({
+          operationName: 'getPet',
+          response: makeResponse({
+            successTypes: [
+              {
+                originalSchema: datedSchema,
+                additionalRepresentations: [{ contentType, originalSchema }],
+              },
+            ],
+          }),
+          context: makeContext(),
+        }),
+      ).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ['binary', 'application/octet-stream', new Blob(['x'])],
+    ['text', 'text/plain', undefined],
+  ])(
+    'converts a root date of a referenced response with %s besides JSON',
+    (_, contentType, other) => {
+      const result = generateResponseDateDeserializer({
+        operationName: 'getPet',
+        response: makeResponse({
+          successTypes: [
+            {
+              originalSchema: { type: 'string', format: 'date-time' },
+              additionalRepresentations: [
+                { contentType, originalSchema: { type: 'string' } },
+              ],
+            },
+          ],
+        }),
+        context: makeContext(),
+      });
+      if (!result) throw new Error('Expected a response deserializer');
+      const deserialize = vm.runInThisContext(
+        `(() => {\n'use strict';\n${toRunnableJs(result.implementation)}\nreturn ${result.name};\n})()`,
+      ) as (data: unknown) => unknown;
+
+      const iso = '2026-07-01T09:30:00.000Z';
+      expect(deserialize(iso)).toEqual(new Date(iso));
+      // A text body is a string too: only the client can tell it from JSON.
+      if (other) expect(deserialize(other)).toBe(other);
+    },
+  );
+
+  it.each<[string, OpenApiSchemaObject]>([
+    [
+      'a property beside a root date',
+      {
+        allOf: [{ type: 'string', format: 'date-time' }],
+        properties: { createdAt: { type: 'string', format: 'date-time' } },
+      },
+    ],
+    [
+      'an array of dates',
+      { type: 'array', items: { type: 'string', format: 'date-time' } },
+    ],
+  ])(
+    'returns undefined for a referenced mixed response with %s',
+    (_, originalSchema) => {
+      expect(
+        generateResponseDateDeserializer({
+          operationName: 'getPet',
+          response: makeResponse({
+            successTypes: [
+              {
+                originalSchema,
+                additionalRepresentations: [
+                  {
+                    contentType: 'application/octet-stream',
+                    originalSchema: { type: 'string', format: 'binary' },
+                  },
+                ],
+              },
+            ],
+          }),
+          context: makeContext(),
+        }),
+      ).toBeUndefined();
+    },
+  );
+
   describe('with several success responses', () => {
     const at: OpenApiSchemaObject = { type: 'string', format: 'date-time' };
     const booking = {
