@@ -18698,7 +18698,19 @@ describe('oneOf as zod.xor', () => {
     ).toContain('zod.xor([');
   });
 
+  it('demotes a branch whose enum of objects is left out', () => {
+    expect(
+      render(
+        { oneOf: [{ type: 'string' }, { type: 'object', enum: [{}] }] },
+        true,
+      ),
+    ).toContain('zod.union([');
+  });
+
   it('keeps zod.xor for an empty `not`, which renders as zod.never()', () => {
+    expect(
+      render({ oneOf: [{ type: 'string' }, { not: {}, enum: [{}] }] }, true),
+    ).toBe('zod.xor([zod.string(),zod.never()])');
     expect(render({ oneOf: [{ type: 'string' }, { not: {} }] }, true)).toBe(
       'zod.xor([zod.string(),zod.never()])',
     );
@@ -19146,6 +19158,39 @@ describe.each([
       expect(render({ type: 'string', enum: ['a', 'b'], const: 'a' })).toBe(
         `${pure}zod.enum(['a'])`,
       );
+    });
+
+    it('checks the type when an enum lists only objects (#4997)', () => {
+      expect(render({ type: 'boolean', enum: [{}] })).toBe(
+        `${pure}zod.boolean()`,
+      );
+      expect(render({ enum: [{}] })).toBe(`${pure}zod.unknown()`);
+      expect(
+        render({
+          type: 'object',
+          properties: { a: { type: 'string' } },
+          required: ['a'],
+          enum: [{ a: 'x' }],
+        }),
+      ).toBe(
+        render({
+          type: 'object',
+          properties: { a: { type: 'string' } },
+          required: ['a'],
+        }),
+      );
+    });
+
+    it('checks the type when an object const goes with an enum of objects', () => {
+      const object = render({ type: 'object' });
+      expect(render({ type: 'object', const: {}, enum: [{}] })).toBe(object);
+      expect(render({ type: 'object', const: 'a', enum: [{}] })).toBe(
+        `${pure}zod.never()`,
+      );
+    });
+
+    it('emits never for an empty enum (#4997)', () => {
+      expect(render({ type: 'string', enum: [] })).toBe(`${pure}zod.never()`);
     });
 
     it('emits never when const conflicts with enum or when a schema is unsatisfiable', () => {
