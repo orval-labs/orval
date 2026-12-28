@@ -257,6 +257,8 @@ describe('getSuccessResponseType', () => {
 
     it.each<[string, OpenApiSchemaObject, 'text' | undefined]>([
       ['a string', { type: 'string' }, 'text'],
+      ['a string with properties', { type: 'string', properties: {} }, 'text'],
+      ['an object', { properties: { a: { type: 'string' } } }, undefined],
       ['an enum', { type: 'string', enum: ['a', 'b'] }, undefined],
       ['an integer', { type: 'integer' }, undefined],
     ])('reads text whose named schema is %s', (_, Name, expected) => {

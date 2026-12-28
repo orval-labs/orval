@@ -215,8 +215,9 @@ function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
   // `resolveValue` walks every property, so an object skips it.
   return (
     typeof schema === 'object' &&
-    !schema.properties &&
-    [schema.type ?? 'string'].flat().includes('string') &&
+    (schema.type
+      ? [schema.type].flat().includes('string')
+      : !schema.properties) &&
     resolveValue({ schema, context }).value === 'string'
   );
 }
