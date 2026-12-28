@@ -78,6 +78,7 @@ export function injectShowPetById<TData = Pet, TError = unknown>(
 @Component({...})
 export class PetDetailComponent {
   petId = signal('1');
+  retries = signal(3);
 
   // 当 petId() 变化时，query 会重新执行
   pet = injectShowPetById(() => this.petId());
@@ -87,6 +88,9 @@ export class PetDetailComponent {
     () => this.petId(),
     () => ({ query: { enabled: this.isEnabled() } }),
   );
+
+  // options getter：retries() 变化时会更新
+  createPet = injectCreatePets(() => ({ mutation: { retry: this.retries() } }));
 }
 ```
 
@@ -164,13 +168,15 @@ export const getCreatePetsMutationOptions = <TError = Error, TContext = unknown>
 
 // 可注入 mutation 函数
 export const injectCreatePets = <TError = Error, TContext = unknown>(
-  options?: {
-    mutation?: CreateMutationOptions<...>;
-    fetch?: RequestInit;
-  },
+  options?:
+    | { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }
+    | (() => { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }),
 ): CreateMutationResult<...> => {
   const http = inject(HttpClient);
   const queryClient = inject(QueryClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getCreatePetsMutationOptions(http, queryClient, options()));
+  }
   const mutationOptions = getCreatePetsMutationOptions(http, queryClient, options);
   return injectMutation(() => mutationOptions);
 };

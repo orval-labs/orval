@@ -588,12 +588,27 @@ describe('angular-query output for several media types (#4930)', () => {
     expect(implementation).not.toContain('$responseType');
   });
 
-  it('still declares the options when the query signal is off', async () => {
-    expect(
-      await generate({ override: { query: { signal: false } } }),
-    ).toContain(
-      'options?: { signal?: AbortSignal | null; accept?: ReportAccept }',
+  it('takes only the media type when the query signal is off', async () => {
+    const implementation = await generate({
+      override: { query: { signal: false } },
+    });
+
+    expect(implementation).toContain('options?: { accept?: ReportAccept }\n');
+    expect(implementation).toContain('report(http, { accept: $accept })');
+    expect(implementation).toContain('return lastValueFrom(request$);');
+    expect(implementation).not.toMatch(
+      /AbortSignal|\.signal|\{ signal|fetchOptions/,
     );
+  });
+
+  it('passes no options when the query signal and the request options are off', async () => {
+    const implementation = await generate({
+      override: { requestOptions: false, query: { signal: false } },
+    });
+
+    expect(implementation).toContain('options?: { accept?: ReportAccept }\n');
+    expect(implementation).toContain('=> report(http)');
+    expect(implementation).not.toMatch(/AbortSignal|\.signal|\{ signal/);
   });
 
   it('accepts undefined under exactOptionalPropertyTypes', async () => {

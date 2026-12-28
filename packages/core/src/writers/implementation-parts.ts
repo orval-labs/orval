@@ -15,8 +15,9 @@ import type {
   NormalizedOutputOptions,
   WriteSpecBuilder,
 } from '../types';
-import { upath } from '../utils';
+import { conventionName, getFileInfo, upath } from '../utils';
 import { escapeRegExp } from '../utils/string';
+import { writeGeneratedFile } from './file';
 import { mergeGeneratorImports } from './mock-imports';
 import { getOrvalGeneratedTypes, getTypedResponse } from './types';
 
@@ -108,6 +109,41 @@ export function generateInlineModelsWithImports(
 ): string {
   const models = generateModelsInline(schemas);
   return generateInlineModelImports(schemas, models, options) + models;
+}
+
+/** Resolves target path parts with the spec title as the fallback filename. */
+export function getTargetFileInfo(
+  builder: Pick<WriteSpecBuilder, 'info'>,
+  output: NormalizedOutputOptions,
+) {
+  return getFileInfo(output.target, {
+    backupFilename: conventionName(
+      // oxlint-disable-next-line typescript/no-unnecessary-condition
+      builder.info.title ?? 'filename',
+      output.namingConvention,
+    ),
+    extension: output.fileExtension,
+  });
+}
+
+/** Writes a standalone `*.schemas` file when a mode emits one. */
+export async function writeStandaloneSchemasFile({
+  schemasPath,
+  header,
+  schemas,
+  generateSchemasInline,
+}: {
+  schemasPath?: string;
+  header: string;
+  schemas: GeneratorSchema[];
+  generateSchemasInline?: () => string;
+}): Promise<void> {
+  if (!schemasPath) return;
+
+  const content = generateSchemasInline
+    ? header + generateSchemasInline()
+    : header + generateInlineModelsWithImports(schemas);
+  await writeGeneratedFile(schemasPath, content);
 }
 
 /** The client's import header for one implementation file. */

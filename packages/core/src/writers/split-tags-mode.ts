@@ -1,56 +1,37 @@
 import path from 'node:path';
 
 import {
-  type MswMockOptions,
   OutputClient,
-  OutputMockType,
   type SharedTypeDeclaration,
   type WriteModeProps,
 } from '../types';
 import {
   getContentMapperSchemasImportPath,
   buildBarrelReExports,
-  conventionName,
-  getFileInfo,
   getImportExtension,
   getModuleImportExtension,
   getSchemasImportPath,
-  isFunction,
   isString,
   isSyntheticDefaultImportsAllow,
-  hasSchemaDefinition,
   upath,
 } from '../utils';
-import { getMockFileExtensionByTypeName } from '../utils/file-extensions';
 import { writeGeneratedFile } from './file';
-import {
-  getFinalizeMockImplementationOptions,
-  filterLocalStrictMockTypeImports,
-} from './finalize-mock-implementation';
 import { generateImportsForBuilder } from './generate-imports-for-builder';
 import {
   generateClientImports,
   generateOrvalHelperTypes,
   generateTargetMutatorImports,
-  generateInlineModelsWithImports,
+  getTargetFileInfo,
+  writeStandaloneSchemasFile,
 } from './implementation-parts';
 import {
-  collectRecoveredSchemaFactoryImports,
-  mergeGeneratorImports,
-} from './mock-imports';
-import {
-  buildCrossFileFakerImports,
-  buildFakerReexportStatement,
-  collapseMswFakerFullOutputs,
-  flattenMockOutput,
-} from './mock-outputs';
-import {
-  assertUniqueMockHandlerNames,
-  getMockHandlersName,
-  getFakerEntry,
-  getMockDir,
-  resolveMockSchemasPath,
-} from './mock-utils';
+  assertUniqueTagMockHandlers,
+  buildSplitMockFiles,
+  recordTagMockIndexEntry,
+  type TagMockIndexEntry,
+  writeTagMockIndexes,
+} from './mock-files';
+import { getMockHandlersName } from './mock-utils';
 import { generateTargetForTags } from './target-tags';
 
 export async function writeSplitTagsMode({
@@ -63,28 +44,13 @@ export async function writeSplitTagsMode({
   schemaTagMap,
   schemaOutputPlan,
 }: WriteModeProps): Promise<string[]> {
-  const { filename, dirname, extension } = getFileInfo(output.target, {
-    backupFilename: conventionName(
-      // oxlint-disable-next-line typescript/no-unnecessary-condition
-      builder.info.title ?? 'filename',
-      output.namingConvention,
-    ),
-    extension: output.fileExtension,
-  });
+  const { filename, dirname, extension } = getTargetFileInfo(builder, output);
 
   const target = await generateTargetForTags(builder, output);
-
   const isAllowSyntheticDefaultImports = isSyntheticDefaultImportsAllow(
     output.tsconfig,
   );
-
-  interface MockIndexEntry {
-    ext: OutputMockType;
-    mockDir: string;
-    /** Tag directory → name of the tag's MSW handler list. */
-    tags: Map<string, string>;
-  }
-  const mockIndexEntries: MockIndexEntry[] = [];
+  const mockIndexEntries: TagMockIndexEntry[] = [];
 
   const schemasTarget = output.schemas
     ? // `output.schemas(.path)` already *is* the schemas directory. Use it
@@ -141,21 +107,7 @@ export async function writeSplitTagsMode({
     commonTypesBasename +
     (deduplicationEnabled ? commonTypesImportExtension : '');
 
-  if (
-    output.mock.indexMockFiles &&
-    output.mock.generators.some(
-      (g) => isFunction(g) || g.type === OutputMockType.MSW,
-    )
-  ) {
-    assertUniqueMockHandlerNames(
-      new Map(
-        tagEntries.map(([tag, { mockHandlersName }]) => [
-          tag,
-          getMockHandlersName(tag, mockHandlersName),
-        ]),
-      ),
-    );
-  }
+  assertUniqueTagMockHandlers(tagEntries, output);
 
   // Every tag shares one schemas file, so it is written once. Without tags it
   // is written only for schemas the client generates itself.
@@ -166,28 +118,17 @@ export async function writeSplitTagsMode({
       ? path.join(dirname, filename + '.schemas' + output.schemaFileExtension)
       : undefined;
 
-  if (schemasPath) {
-    await writeGeneratedFile(
-      schemasPath,
-      generateSchemasInline
-        ? header + generateSchemasInline()
-        : header + generateInlineModelsWithImports(builder.schemas),
-    );
-  }
+  await writeStandaloneSchemasFile({
+    schemasPath,
+    header,
+    schemas: builder.schemas,
+    generateSchemasInline,
+  });
 
   const generatedFilePathsArray = await Promise.all(
     tagEntries.map(async ([tag, target]) => {
       try {
         const { imports, implementation, mockOutputsFull } = target;
-
-        const mswGeneratorEntry = output.mock.generators.find(
-          (g): g is MswMockOptions =>
-            !isFunction(g) && g.type === OutputMockType.MSW,
-        );
-        const collapsedFull = collapseMswFakerFullOutputs(mockOutputsFull, {
-          mswOperationResponses: mswGeneratorEntry?.operationResponses,
-        });
-        const mockOutputs = collapsedFull.map((m) => flattenMockOutput(m));
 
         let implementationData = header;
 
@@ -295,140 +236,36 @@ export async function writeSplitTagsMode({
         );
         await writeGeneratedFile(implementationPath, implementationData);
 
-        const mockPaths: string[] = [];
-
-        const hasFaker = mockOutputs.some(
-          (m) => m.type === OutputMockType.FAKER,
-        );
-        // Only import from the faker file when the collapse actually moved
-        // the factories there, importing names that are still declared
-        // locally would clash.
-        const mswFactoriesMoved =
-          hasFaker &&
-          collapsedFull.some(
-            (m) =>
-              m.type === OutputMockType.MSW &&
-              m.implementation.function.trim().length === 0,
-          );
-        const fakerImplementation =
-          mockOutputs.find((m) => m.type === OutputMockType.FAKER)
-            ?.implementation ?? '';
-        const fakerEntry = getFakerEntry(output.mock);
-        const fakerDir = fakerEntry
-          ? (getMockDir(fakerEntry, output.mock) ?? dirname)
-          : dirname;
-        const fakerFilePath = path.join(
-          fakerDir,
-          tag,
-          tag + '.faker' + extension,
-        );
-        const fakerImportExtension = getImportExtension(
+        const mockFiles = buildSplitMockFiles({
+          builder,
+          output,
+          projectName,
+          header,
+          schemaTagMap,
+          schemaOutputPlan,
+          isAllowSyntheticDefaultImports,
+          dirname,
           extension,
-          output.tsconfig,
-        );
+          schemasTarget,
+          schemaCustomImportPath,
+          mockOutputsFull,
+          resolveFilePath: (mockDir, mockExtension) =>
+            path.join(mockDir, tag, `${tag}.${mockExtension}${extension}`),
+        });
 
-        for (const mockOutput of mockOutputs) {
-          const rawEntry = output.mock.generators.find((g) => {
-            if (isFunction(g)) return mockOutput.type === OutputMockType.MSW;
-            return g.type === mockOutput.type;
-          });
-          if (!rawEntry) continue;
-
-          const mockExtension = isFunction(rawEntry)
-            ? OutputMockType.MSW
-            : getMockFileExtensionByTypeName(rawEntry);
-          const mockDir = getMockDir(rawEntry, output.mock) ?? dirname;
-
-          const mockFilePath = path.join(
-            mockDir,
-            tag,
-            tag + '.' + mockExtension + extension,
-          );
-
-          const mockRelativeSchemasPath =
-            getContentMapperSchemasImportPath(output, mockFilePath) ??
-            schemaCustomImportPath ??
-            resolveMockSchemasPath(mockFilePath, schemasTarget);
-
-          const finalizeMockOptions = getFinalizeMockImplementationOptions(
-            output,
-            mockOutput,
-          );
-
-          const finalizedMockImplementation = builder.finalizeMockImplementation
-            ? builder.finalizeMockImplementation(
-                mockOutput.implementation,
-                finalizeMockOptions,
-              )
-            : mockOutput.implementation;
-
-          const usesSchemaFactories =
-            !isFunction(rawEntry) &&
-            rawEntry.type === OutputMockType.FAKER &&
-            rawEntry.schemas === true;
-          const recoveredSchemaFactoryImports =
-            usesSchemaFactories && output.schemas
-              ? collectRecoveredSchemaFactoryImports(
-                  finalizedMockImplementation,
-                  builder.schemas
-                    .filter(hasSchemaDefinition)
-                    .map((s) => s.name),
-                )
-              : [];
-
-          const crossFileFakerImports =
-            mswFactoriesMoved && mockOutput.type === OutputMockType.MSW
-              ? buildCrossFileFakerImports(
-                  mockFilePath,
-                  fakerFilePath,
-                  mockOutput.implementation,
-                  fakerImplementation,
-                  fakerImportExtension,
-                  fakerEntry?.importPath,
-                )
-              : [];
-
-          const importsMockForBuilder = generateImportsForBuilder(
-            output,
-            filterLocalStrictMockTypeImports(
-              mergeGeneratorImports(
-                mockOutput.imports,
-                recoveredSchemaFactoryImports,
-                crossFileFakerImports,
-              ),
-              finalizeMockOptions.strictSchemaTypeNames,
-            ),
-            mockRelativeSchemasPath,
-            schemaTagMap,
-            schemaOutputPlan,
-            mockFilePath,
-          );
-
-          let mockData = header;
-          mockData += builder.importsMock({
-            implementation: finalizedMockImplementation,
-            imports: importsMockForBuilder,
-            projectName,
-            hasSchemaDir: !!output.schemas,
-            isAllowSyntheticDefaultImports,
-            options: isFunction(rawEntry) ? undefined : rawEntry,
-          });
-          // Re-export the factories so importing them from the msw file keeps
-          // working.
-          mockData += buildFakerReexportStatement(crossFileFakerImports);
-          mockData += `\n${finalizedMockImplementation}`;
-
-          await writeGeneratedFile(mockFilePath, mockData);
+        const mockPaths: string[] = [];
+        for (const {
+          path: mockFilePath,
+          content,
+          mockExtension,
+          mockDir,
+        } of mockFiles) {
+          await writeGeneratedFile(mockFilePath, content);
           mockPaths.push(mockFilePath);
-
-          let indexEntry = mockIndexEntries.find(
-            (e) => e.ext === mockExtension && e.mockDir === mockDir,
-          );
-          if (!indexEntry) {
-            indexEntry = { ext: mockExtension, mockDir, tags: new Map() };
-            mockIndexEntries.push(indexEntry);
-          }
-          indexEntry.tags.set(
+          recordTagMockIndexEntry(
+            mockIndexEntries,
+            mockExtension,
+            mockDir,
             tag,
             getMockHandlersName(tag, target.mockHandlersName),
           );
@@ -448,26 +285,11 @@ export async function writeSplitTagsMode({
     }),
   );
 
-  if (output.mock.indexMockFiles) {
-    const mockImportExtension = getImportExtension(extension, output.tsconfig);
-    for (const { ext, mockDir, tags } of mockIndexEntries) {
-      const indexPath = path.join(mockDir, `index.${ext}${extension}`);
-      const indexContent = [...tags]
-        .toSorted(([a], [b]) => a.localeCompare(b))
-        .map(([tag, handlersName]) => {
-          const localMockPath = upath.joinSafe(
-            './',
-            tag,
-            tag + '.' + ext + mockImportExtension,
-          );
-          return ext === OutputMockType.MSW
-            ? `export { ${handlersName} } from '${localMockPath}'\n`
-            : `export * from '${localMockPath}'\n`;
-        })
-        .join('');
-      await writeGeneratedFile(indexPath, indexContent);
-    }
-  }
+  const mockIndexPaths = await writeTagMockIndexes(
+    mockIndexEntries,
+    output,
+    extension,
+  );
 
   let commonTypesFilePath: string | undefined;
   if (deduplicationEnabled && collectedSharedTypes.length > 0) {
@@ -579,11 +401,7 @@ export async function writeSplitTagsMode({
 
   return [
     ...new Set([
-      ...(output.mock.indexMockFiles
-        ? mockIndexEntries.map(({ mockDir, ext }) =>
-            path.join(mockDir, `index.${ext}${extension}`),
-          )
-        : []),
+      ...mockIndexPaths,
       ...(commonTypesFilePath ? [commonTypesFilePath] : []),
       ...(indexFilePath ? [indexFilePath] : []),
       ...generatedFilePathsArray.flat(),

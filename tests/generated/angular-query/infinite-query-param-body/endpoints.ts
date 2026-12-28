@@ -591,24 +591,38 @@ export type ExportElementsMutationBody = ExportRequest;
 export type ExportElementsMutationError = unknown;
 export type ExportElementsMutationVariables = { data: ExportRequest };
 
-export const injectExportElements = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof exportElements>>,
-    TError,
-    ExportElementsMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectExportElements = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof exportElements>>,
+          TError,
+          ExportElementsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof exportElements>>,
+          TError,
+          ExportElementsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof exportElements>>,
   TError,
   ExportElementsMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() =>
+      getExportElementsMutationOptions(http, options()),
+    );
+  }
   const exportElementsMutationOptions = getExportElementsMutationOptions(
     http,
     options,

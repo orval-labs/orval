@@ -500,13 +500,16 @@ export const generateAngularHttpRequestFunction = (
   // For Angular, we use takeUntil with fromEvent to handle AbortSignal cancellation
   // This follows the pattern from TanStack Query Angular documentation
   // Note: signal can be null (from RequestInit), so we accept null | undefined
-  const acceptParam = accept
-    ? `; accept?: ${accept.typeName}${isExactOptionalPropertyTypes ? ' | undefined' : ''}`
-    : '';
+  const optionTypes = [
+    ...(hasSignal ? ['signal?: AbortSignal | null'] : []),
+    ...(accept
+      ? [
+          `accept?: ${accept.typeName}${isExactOptionalPropertyTypes ? ' | undefined' : ''}`,
+        ]
+      : []),
+  ];
   const optionsParam =
-    hasSignal || accept
-      ? `options?: { signal?: AbortSignal | null${acceptParam} }`
-      : '';
+    optionTypes.length > 0 ? `options?: { ${optionTypes.join('; ')} }` : '';
 
   // Build additional params after http, handling empty queryProps properly
   const additionalParams = [queryProps, optionsParam]
@@ -520,10 +523,14 @@ export const generateAngularHttpRequestFunction = (
     ${bodyForm}
     ${urlConstruction}
     ${acceptDeclarations}${responseDeclaration}const request$ = ${httpCall};
-    if (options?.signal) {
+${
+  hasSignal
+    ? `    if (options?.signal) {
       return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))));
     }
-    return lastValueFrom(request$);
+`
+    : ''
+}    return lastValueFrom(request$);
   }
 ${accept ? `\n${getAcceptTypeDefinition(accept)}\n` : ''}${dateHelpersImplementation}`;
 };
@@ -948,6 +955,11 @@ export const getQueryOptions = ({
         : '';
 
     if (!hasSignal) {
+      // Angular's generated HttpClient function only accepts an options object
+      // for AbortSignal and `accept`.
+      if (httpClient === OutputHttpClient.ANGULAR) {
+        return acceptExpression ? `{ accept: ${acceptExpression} }` : '';
+      }
       return extraOptions
         ? `{ ...${options}${extraOptions} }`
         : `${options}${fetcherArg}`;
@@ -1011,11 +1023,13 @@ export const getHookOptions = ({
   httpClient,
   mutator,
   useRuntimeFetcher = false,
+  hasSignal = true,
 }: {
   isRequestOptions: boolean;
   httpClient: OutputHttpClient;
   mutator?: GeneratorMutator;
   useRuntimeFetcher?: boolean;
+  hasSignal?: boolean;
 }) => {
   if (!isRequestOptions) {
     return '';
@@ -1023,7 +1037,7 @@ export const getHookOptions = ({
 
   let value = 'const {query: queryOptions';
 
-  if (!mutator) {
+  if (!mutator && !(httpClient === OutputHttpClient.ANGULAR && !hasSignal)) {
     const { name } = getHttpClientOptions(httpClient);
     value += `, ${name}: ${name}Options`;
     if (httpClient === OutputHttpClient.FETCH && useRuntimeFetcher) {

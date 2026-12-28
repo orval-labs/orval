@@ -188,24 +188,38 @@ export type SaveLatestEventMutationResult = NonNullable<
 
 export type SaveLatestEventMutationError = unknown;
 
-export const injectSaveLatestEvent = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof saveLatestEvent>>,
-    TError,
-    void,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectSaveLatestEvent = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof saveLatestEvent>>,
+          TError,
+          void,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof saveLatestEvent>>,
+          TError,
+          void,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof saveLatestEvent>>,
   TError,
   void,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() =>
+      getSaveLatestEventMutationOptions(http, options()),
+    );
+  }
   const saveLatestEventMutationOptions = getSaveLatestEventMutationOptions(
     http,
     options,

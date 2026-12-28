@@ -612,25 +612,40 @@ export type CreateReportMutationBody = Item;
 export type CreateReportMutationError = unknown;
 export type CreateReportMutationVariables = { data: Item };
 
-export const injectCreateReport = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof createReport>>,
-    TError,
-    CreateReportMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-  accept?: CreateReportAccept;
-}): CreateMutationResult<
+export const injectCreateReport = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createReport>>,
+          TError,
+          CreateReportMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+        accept?: CreateReportAccept;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createReport>>,
+          TError,
+          CreateReportMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+        accept?: CreateReportAccept;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof createReport>>,
   TError,
   CreateReportMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() =>
+      getCreateReportMutationOptions(http, options()),
+    );
+  }
   const createReportMutationOptions = getCreateReportMutationOptions(
     http,
     options,
