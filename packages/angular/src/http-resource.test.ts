@@ -412,15 +412,25 @@ describe('angular httpResource generator', () => {
         },
       );
 
-      it.each<['get' | 'put', string, string, string, string[]]>([
-        ['get', 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
-        ['put', 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
+      it.each<['get' | 'put', boolean, string, string, string, string[]]>([
+        ['get', false, 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
+        ['put', false, 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
+        ['get', true, 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
+        // A named mutation declares the schema default itself.
+        ['put', true, 'Money', "decodeMoney('100')", '100', []],
         // Not called, only named like the decoder.
-        ['put', 'string', "'decodeMoney'", 'decodeMoney', []],
-        ['get', 'string', "'decodeMoney(100)'", 'decodeMoney(100)', []],
+        ['put', false, 'string', "'decodeMoney'", 'decodeMoney', []],
+        ['get', false, 'string', "'decodeMoney(100)'", 'decodeMoney(100)', []],
       ])(
-        'handles the default of a %s path param of type %s: %s',
-        async (verb, type, defaultCode, schemaDefault, expected) => {
+        'handles the default of a %s path param, named: %s, of type %s: %s',
+        async (
+          verb,
+          useNamedParameters,
+          type,
+          defaultCode,
+          schemaDefault,
+          expected,
+        ) => {
           const output = createOutput();
           output.override.formatType = {
             money: {
@@ -432,6 +442,7 @@ describe('angular httpResource generator', () => {
           const { imports } = await generateHttpResourceClient(
             createVerbOption({
               verb,
+              override: { ...base.override, useNamedParameters },
               params: [
                 {
                   ...base.params[0],
