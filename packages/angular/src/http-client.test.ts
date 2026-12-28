@@ -3015,6 +3015,46 @@ describe('angular HttpClient generator', () => {
       expect(impl).toMatch(
         /headers: \{\.\.\.Object\.fromEntries\(.*\) as NonNullable<typeof headers>, Accept: accept\}/,
       );
+      expect(impl).toMatch(
+        /responseType: .*'text'.*'json'|responseType: .*'json'.*'text'/,
+      );
+    });
+
+    it('passes responseType text to custom mutators for text/plain operations with JSON errors', () => {
+      const verbOption = createVerbOption({
+        operationId: 'health',
+        operationName: 'health',
+        typeName: 'health',
+        response: baseResponse({
+          definition: { success: 'string', errors: 'ErrorResponse' },
+          types: {
+            success: [createSuccessType('string', 'text/plain')],
+            errors: [
+              {
+                ...createSuccessType('ErrorResponse', 'application/json'),
+                key: '400',
+                type: 'object' as const,
+              },
+            ],
+          },
+          contentTypes: ['text/plain', 'application/json'],
+        }),
+        mutator: {
+          name: 'customHttpRequest',
+          path: './custom-instance.ts',
+          default: false,
+          hasSecondArg: true,
+          hasThirdArg: false,
+          isHook: false,
+        } as GeneratorVerbOptions['mutator'],
+      });
+
+      const impl = generateHttpClientImplementation(
+        verbOption,
+        createGeneratorOptions(),
+      );
+
+      expect(impl).toContain("responseType: 'text'");
     });
 
     it('uses the shared query filter helper for mutator configs', () => {
