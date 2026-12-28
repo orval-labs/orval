@@ -51,11 +51,17 @@ export function injectShowPetById<TData = Pet, TError = unknown>(
 }
 
 export const injectCreatePets = <TError = Error, TContext = unknown>(
-  options?: { mutation?: CreateMutationOptions<...>; request?: HttpClientOptions },
+  options?:
+    | { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }
+    | (() => { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }),
 ): CreateMutationResult<...> => {
   const http = inject(HttpClient);
   const queryClient = inject(QueryClient);
-  return injectMutation(() => getCreatePetsMutationOptions(http, queryClient, options));
+  if (typeof options === 'function') {
+    return injectMutation(() => getCreatePetsMutationOptions(http, queryClient, options()));
+  }
+  const mutationOptions = getCreatePetsMutationOptions(http, queryClient, options);
+  return injectMutation(() => mutationOptions);
 };
 ```
 

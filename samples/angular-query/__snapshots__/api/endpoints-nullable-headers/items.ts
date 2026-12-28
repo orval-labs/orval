@@ -227,24 +227,36 @@ export type CreateItemMutationVariables = {
   headers: CreateItemHeaders;
 };
 
-export const injectCreateItem = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof createItem>>,
-    TError,
-    CreateItemMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof forwardHeaders>;
-}): CreateMutationResult<
+export const injectCreateItem = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createItem>>,
+          TError,
+          CreateItemMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof forwardHeaders>;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createItem>>,
+          TError,
+          CreateItemMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof forwardHeaders>;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof createItem>>,
   TError,
   CreateItemMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getCreateItemMutationOptions(http, options()));
+  }
   const createItemMutationOptions = getCreateItemMutationOptions(http, options);
 
   return injectMutation(() => createItemMutationOptions);
@@ -327,24 +339,36 @@ export type DeleteItemsMutationResult = NonNullable<
 export type DeleteItemsMutationError = unknown;
 export type DeleteItemsMutationVariables = { headers?: DeleteItemsHeaders };
 
-export const injectDeleteItems = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof deleteItems>>,
-    TError,
-    DeleteItemsMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof forwardHeaders>;
-}): CreateMutationResult<
+export const injectDeleteItems = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof deleteItems>>,
+          TError,
+          DeleteItemsMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof forwardHeaders>;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof deleteItems>>,
+          TError,
+          DeleteItemsMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof forwardHeaders>;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof deleteItems>>,
   TError,
   DeleteItemsMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getDeleteItemsMutationOptions(http, options()));
+  }
   const deleteItemsMutationOptions = getDeleteItemsMutationOptions(
     http,
     options,

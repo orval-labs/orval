@@ -362,24 +362,36 @@ export type CreatePetMutationBody = CreatePetBody;
 export type CreatePetMutationError = unknown;
 export type CreatePetMutationVariables = { data: CreatePetBody };
 
-export const injectCreatePet = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof createPet>>,
-    TError,
-    CreatePetMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectCreatePet = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createPet>>,
+          TError,
+          CreatePetMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createPet>>,
+          TError,
+          CreatePetMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof createPet>>,
   TError,
   CreatePetMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getCreatePetMutationOptions(http, options()));
+  }
   const createPetMutationOptions = getCreatePetMutationOptions(http, options);
 
   return injectMutation(() => createPetMutationOptions);

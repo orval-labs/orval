@@ -261,24 +261,36 @@ export type CreateItemMutationBody = NewItem;
 export type CreateItemMutationError = unknown;
 export type CreateItemMutationVariables = { data: NewItem };
 
-export const injectCreateItem = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof createItem>>,
-    TError,
-    CreateItemMutationVariables,
-    TContext
-  >;
-  fetch?: RequestInit;
-}): CreateMutationResult<
+export const injectCreateItem = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createItem>>,
+          TError,
+          CreateItemMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createItem>>,
+          TError,
+          CreateItemMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof createItem>>,
   TError,
   CreateItemMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getCreateItemMutationOptions(http, options()));
+  }
   const createItemMutationOptions = getCreateItemMutationOptions(http, options);
 
   return injectMutation(() => createItemMutationOptions);
