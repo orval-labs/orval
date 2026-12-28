@@ -1423,6 +1423,121 @@ describe.each(targets)('third review regression coverage (%s)', (target) => {
     },
   );
 
+  const rejects = (type: string, callable: string): SchemaExtension =>
+    [
+      {
+        type,
+        format: 'tested',
+        validatorsGenerator: () => ({
+          callable:
+            callable === 'null'
+              ? (value: unknown) => value !== null
+              : () => false,
+          bindings: null,
+        }),
+      },
+    ] as unknown as SchemaExtension;
+
+  it('lets null skip a refinement that precedes an outer nullable', () => {
+    const { accepts } = build(
+      {
+        allOf: [
+          {
+            type: ['object', 'null'],
+            format: 'tested',
+            allOf: [
+              { ...obj('a'), type: ['object', 'null'] },
+              { ...obj('b'), type: ['object', 'null'] },
+            ],
+          },
+          { type: ['object', 'null'], anyOf: [obj('c'), obj('d')] },
+        ],
+      },
+      { target, schemaExtension: rejects('object', 'null') },
+    );
+    expect(accepts(null)).toBe(true);
+    expect(accepts({ a: '1', b: '2', c: '3' })).toBe(true);
+  });
+
+  describe.each([
+    ['first', (a: OpenApiSchemaObject, b: OpenApiSchemaObject) => [a, b]],
+    ['last', (a: OpenApiSchemaObject, b: OpenApiSchemaObject) => [b, a]],
+  ] as const)('a nullable union listed %s', (_, order) => {
+    const nullableUnion: OpenApiSchemaObject = {
+      type: ['object', 'null'],
+      anyOf: [obj('a'), obj('b')],
+    };
+
+    it('accepts null next to a union with a null member', () => {
+      const { accepts } = build(
+        {
+          allOf: order(nullableUnion, {
+            anyOf: [{ type: 'null' }, obj('c')],
+          }),
+        },
+        { target },
+      );
+      expect(accepts(null)).toBe(true);
+      expect(accepts({ a: '1', c: '3' })).toBe(true);
+      expect(accepts({ b: '1', c: '3' })).toBe(true);
+      expect(accepts({ a: '1' })).toBe(false);
+      expect(accepts({ a: '1', c: '3', extra: '4' })).toBe(false);
+    });
+
+    it('keeps the refinement of the null member', () => {
+      const { accepts } = build(
+        {
+          allOf: order(nullableUnion, {
+            anyOf: [{ type: 'null', format: 'tested' }, obj('c')],
+          }),
+        },
+        { target, schemaExtension: rejects('null', 'all') },
+      );
+      expect(accepts(null)).toBe(false);
+      expect(accepts({ a: '1', c: '3' })).toBe(true);
+    });
+
+    it('rejects null next to a union that does not accept it', () => {
+      const { accepts } = build(
+        { allOf: order(nullableUnion, { anyOf: [obj('c'), obj('d')] }) },
+        { target },
+      );
+      expect(accepts(null)).toBe(false);
+      expect(accepts({ a: '1', c: '3' })).toBe(true);
+    });
+
+    it.runIf(target !== 'zod 3')('keeps exclusive union checks on null', () => {
+      const { accepts } = build(
+        {
+          allOf: order(nullableUnion, {
+            oneOf: [
+              { type: 'null' },
+              { ...obj('c'), type: ['object', 'null'] },
+            ],
+          }),
+        },
+        { target, zodOptions: { generateXor: true } },
+      );
+      expect(accepts(null)).toBe(false);
+      expect(accepts({ a: '1', c: '3' })).toBe(true);
+    });
+
+    it('accepts null through several unions', () => {
+      const { accepts } = build(
+        {
+          allOf: [
+            ...order(nullableUnion, { anyOf: [{ const: null }, obj('c')] }),
+            { type: ['object', 'null'], anyOf: [obj('d'), obj('e')] },
+          ],
+        },
+        { target },
+      );
+      expect(accepts(null)).toBe(true);
+      expect(accepts({ a: '1', c: '3', d: '4' })).toBe(true);
+      expect(accepts({ a: '1', c: '3' })).toBe(false);
+    });
+  });
+
   it('rejects null when another allOf member does not accept it', () => {
     const { accepts } = build(
       { allOf: [obj('a'), { anyOf: [{ type: 'null' }, obj('c')] }] },

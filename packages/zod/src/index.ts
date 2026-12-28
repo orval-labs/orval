@@ -3771,7 +3771,7 @@ const isFlattenableAllOf = (part: ZodValidationSchemaDefinition): boolean =>
 const withNullable = (
   part: ZodValidationSchemaDefinition,
 ): ZodValidationSchemaDefinition => {
-  if (isNullablePart(part)) return part;
+  if (hasFunction(part, ['nullable', 'nullish'])) return part;
   const index = part.functions.findIndex(
     ([fn]) =>
       fn === 'default' || fn === 'prefault' || ANNOTATION_FUNCTIONS.has(fn),
@@ -3810,10 +3810,9 @@ const flattenAllOf = (
     for (let idx = 0; idx < tail.length; idx++) {
       const entry = tail[idx];
       if (entry[0] !== 'refine') continue;
-      if (
-        innerAcceptsNull ||
-        (tailNullableIdx !== -1 && idx > tailNullableIdx)
-      ) {
+      // An outer `.nullable()` lets `null` skip the refinements before it. With
+      // no outer one, they run on the `null` that the inner parts accept.
+      if (tailNullableIdx === -1 ? innerAcceptsNull : idx > tailNullableIdx) {
         postRefines.push(entry);
       } else {
         preRefines.push(entry);
@@ -3936,6 +3935,51 @@ const withExplicitClosure = (
   return [...parts.slice(0, -1), copy];
 };
 
+const isRefinementFunction = ([fn]: [string, unknown]): boolean =>
+  fn === 'refine';
+
+// What a part checks when the value is `null`, or undefined when it rejects it.
+// A named schema is kept, as it is not known here whether it accepts `null`.
+const restrictToNull = (
+  part: ZodValidationSchemaDefinition,
+): ZodValidationSchemaDefinition | undefined => {
+  if (part.functions.length === 0) return undefined;
+  if (hasFunction(part, ['nullable', 'nullish'])) {
+    const { after } = splitFunctionsAtNullable(part.functions);
+    return {
+      functions: [['null', undefined], ...after.filter(isRefinementFunction)],
+      consts: [],
+    };
+  }
+  const [[fn, args], ...rest] = part.functions;
+  const refinements = rest.filter(isRefinementFunction);
+  if (fn === 'allOf' || isUnionFunction(fn)) {
+    const members = (args as ZodValidationSchemaDefinition[]).map(
+      restrictToNull,
+    );
+    const accepting = members.filter((member) => member !== undefined);
+    if (
+      accepting.length === 0 ||
+      (fn === 'allOf' && accepting.length < members.length)
+    ) {
+      return undefined;
+    }
+    // An exclusive union still has to reject `null` when several members
+    // accept it.
+    const separator = fn === 'allOf' || fn === 'oneOf' ? fn : 'anyOf';
+    return { functions: [[separator, accepting], ...refinements], consts: [] };
+  }
+  const acceptsNull =
+    fn === 'null' ||
+    fn === 'unknown' ||
+    fn === 'any' ||
+    fn === 'namedRef' ||
+    (fn === 'literal' && literalKey(args) === 'v:null');
+  return acceptsNull
+    ? { functions: [[fn, args], ...refinements], consts: [] }
+    : undefined;
+};
+
 // Strict union members reject the keys that the other `allOf` parts declare,
 // so `union([A, B]).and(C)` accepts nothing. Move the other parts into each
 // member instead: `union([A & C, B & C])`. Null when there is no such union.
@@ -4034,27 +4078,69 @@ const distributeOverUnion = (
       (isZodV4 ||
         !altParts.some((part) => hasFunction(part, ['refine', 'renameKeys']))),
   );
+  const distributedUnion: [string, unknown] = [
+    discriminator && !keepsDiscriminator ? discriminator.base : separator,
+    alternatives.map(({ parts: altParts, annotations }) => ({
+      functions: [['allOf', altParts], ...annotations],
+      consts: [],
+    })),
+  ];
+  const refinesBeforeNull = modBeforeNull.filter(isRefinementFunction);
+  const wrapperFunctions: ZodValidationSchemaDefinition['functions'] = [
+    ...modAfterNull.filter(isRefinementFunction),
+    ...liftedPostNullableRefines,
+    ...(mergedDefault
+      ? ([[mergedDefault.fn, mergedDefault.expr]] as [string, unknown][])
+      : []),
+    ...modifiers.filter(([fn]) => ANNOTATION_FUNCTIONS.has(fn)),
+  ];
+  const wrapperConsts = mergedDefault ? mergedDefault.consts : [];
+
+  // The union's own `.nullable()` is not carried into its members. When the
+  // other parts may accept `null` without all being nullable, check them on
+  // `null` in an alternative of its own.
+  if (!allNullable && hasFunction(union, ['nullable', 'nullish'])) {
+    const nullParts = rest.map(restrictToNull);
+    if (nullParts.every((part) => part !== undefined)) {
+      return {
+        functions: [
+          [
+            'anyOf',
+            [
+              {
+                functions: [distributedUnion, ...refinesBeforeNull],
+                consts: [],
+              },
+              {
+                functions: [
+                  [
+                    'allOf',
+                    [
+                      { functions: [['null', undefined]], consts: [] },
+                      ...nullParts,
+                    ],
+                  ],
+                ],
+                consts: [],
+              },
+            ],
+          ],
+          ...wrapperFunctions,
+        ],
+        consts: wrapperConsts,
+      };
+    }
+  }
   return {
     functions: [
-      [
-        discriminator && !keepsDiscriminator ? discriminator.base : separator,
-        alternatives.map(({ parts: altParts, annotations }) => ({
-          functions: [['allOf', altParts], ...annotations],
-          consts: [],
-        })),
-      ],
-      ...modBeforeNull.filter(([fn]) => fn === 'refine'),
+      distributedUnion,
+      ...refinesBeforeNull,
       ...(allNullable
         ? ([['nullable', undefined]] as [string, unknown][])
         : []),
-      ...modAfterNull.filter(([fn]) => fn === 'refine'),
-      ...liftedPostNullableRefines,
-      ...(mergedDefault
-        ? ([[mergedDefault.fn, mergedDefault.expr]] as [string, unknown][])
-        : []),
-      ...modifiers.filter(([fn]) => ANNOTATION_FUNCTIONS.has(fn)),
+      ...wrapperFunctions,
     ],
-    consts: mergedDefault ? mergedDefault.consts : [],
+    consts: wrapperConsts,
   };
 };
 
@@ -4067,14 +4153,15 @@ const strictAllOfMerges = (
   if (mergeAllOfObjectParts(flat) !== null) return [flat];
   const distributed = distributeOverUnion(allOfArgs, isZodV4);
   if (distributed) {
-    return (
-      distributed.functions[0][1] as ZodValidationSchemaDefinition[]
-    ).flatMap(({ functions }) =>
-      strictAllOfMerges(
-        functions[0][1] as ZodValidationSchemaDefinition[],
-        isZodV4,
-      ),
-    );
+    const mergesOf = ({
+      functions: [[fn, args]],
+    }: ZodValidationSchemaDefinition): ZodValidationSchemaDefinition[][] => {
+      const members = args as ZodValidationSchemaDefinition[];
+      return fn === 'allOf'
+        ? strictAllOfMerges(members, isZodV4)
+        : members.flatMap(mergesOf);
+    };
+    return mergesOf(distributed);
   }
   const objectParts = flat.filter(isPlainObjectPart);
   return objectParts.length >= 2 ? [objectParts] : [flat];
