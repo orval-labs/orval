@@ -260,6 +260,64 @@ describe('getResponseAccept', () => {
     ]);
   });
 
+  it.each([
+    [{ allOf: [{ type: 'string' }, { maxLength: 10 }] }, 'text'],
+    [{ $ref: '#/components/schemas/Short' }, 'text'],
+    [{ anyOf: [{ type: 'string' }, { type: 'null' }] }, 'text'],
+    [{ oneOf: [{ const: 'up' }, { enum: ['down', null] }] }, 'text'],
+    [{ allOf: [{ $ref: '#/components/schemas/File' }] }, 'blob'],
+    [{ allOf: [{ $ref: '#/components/schemas/Loop' }] }, 'text'],
+    [
+      {
+        allOf: [
+          { type: 'string' },
+          { anyOf: [{ minLength: 1 }, { pattern: '^$' }] },
+        ],
+      },
+      'text',
+    ],
+    [{ maxLength: 10 }, undefined],
+    [{ allOf: [{ maxLength: 10 }] }, undefined],
+    [{ oneOf: [{ type: 'string' }, { type: 'number' }] }, undefined],
+    [{ oneOf: [{ type: 'string' }, {}] }, undefined],
+    [{ anyOf: [{ type: 'string' }, { type: 'object' }] }, undefined],
+    [{ allOf: [{ type: 'string', format: 'date' }] }, undefined],
+    [{ enum: ['up', 1] }, undefined],
+    [{ const: 1 }, undefined],
+    [{ allOf: [{ type: 'string' }, { properties: {} }] }, undefined],
+  ])('reads text/plain with the schema %j as %s', (schema, responseType) => {
+    expect(
+      getResponseAccept(
+        makeVerbOptions({
+          response: success('application/json', 'application/pdf', {
+            contentType: 'text/plain',
+            originalSchema: schema as ResReqTypesValue['originalSchema'],
+          }),
+        }),
+        createTestContextSpec({
+          output: {
+            httpClient: OutputHttpClient.ANGULAR,
+            override: { useDates: true },
+          },
+          spec: {
+            components: {
+              schemas: {
+                Short: { allOf: [{ type: 'string' }, { maxLength: 10 }] },
+                File: { type: 'string', format: 'binary' },
+                Loop: {
+                  allOf: [
+                    { type: 'string' },
+                    { $ref: '#/components/schemas/Loop' },
+                  ],
+                },
+              },
+            },
+          },
+        }),
+      )?.responseTypes.get('text/plain'),
+    ).toBe(responseType);
+  });
+
   describe('with a JSON media type that one status declares as binary', () => {
     const ambiguous = {
       key: '201',
@@ -285,6 +343,21 @@ describe('getResponseAccept', () => {
         'application/vnd.item+json',
       ]);
       expect(accept?.defaultContentType).toBe('application/vnd.item+json');
+    });
+
+    it('leaves the type out when the binary status comes first', () => {
+      expect(
+        getOnlyAccept(
+          makeVerbOptions({
+            response: success(
+              { ...ambiguous, key: '200' },
+              { key: '201', contentType: 'application/json' },
+              { key: '201', contentType: 'text/plain' },
+            ),
+          }),
+          angularContext,
+        ),
+      ).toEqual({ value: "'text/plain'", responseType: 'text' });
     });
 
     it('reads the body as the only offered media type', () => {
@@ -651,6 +724,18 @@ describe('angular-query output for several media types (#4930)', () => {
       );
     });
 
+    it('sets the data of every media type without an exact match', async () => {
+      const implementation = await generateWithMutator('appendTenant');
+
+      expect(implementation).toContain('if (!$exactMatch && !$accept) {');
+      expect(implementation).toContain(
+        '({ predicate: (query) => $queries.has(query) }, updater);\n    return;',
+      );
+      expect(implementation).toContain(
+        '({ exact: $exactMatch, queryKey: appendTenant({ queryKey: getReportQueryKey($accept) }).queryKey }, updater);',
+      );
+    });
+
     it('does not shadow an operation or a mutator', async () => {
       const operation = await generateWithMutator('appendTenant', '$accept');
       expect(operation).toContain('const $accept2 = options?.accept;');
@@ -659,7 +744,8 @@ describe('angular-query output for several media types (#4930)', () => {
 
       const mutator = await generateWithMutator('$queries');
       expect(mutator).toContain('const $queries2 = new Set(');
-      expect(mutator).toContain('$queries2.has(query)');
+      expect(mutator).toContain('$queries2.has(query) }, options)');
+      expect(mutator).toContain('$queries2.has(query) }, updater)');
     });
   });
 

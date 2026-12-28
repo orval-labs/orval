@@ -10,6 +10,7 @@ export * from './csv.zod';
 export * from './csvFile.zod';
 export * from './csvReportResponse.zod';
 export * from './getDeclaredHeaders.zod';
+export * from './getDeclaredItemHeaders.zod';
 export * from './getExportHeaders.zod';
 export * from './getVersionsParams.zod';
 export * from './getXmlHeaders.zod';

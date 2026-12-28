@@ -11,6 +11,7 @@ import {
   getCsvFile,
   getDeclared,
   getGetCsvFileQueryKey,
+  getGetDeclaredItemQueryKey,
   getGetDeclaredQueryKey,
   getGetDeclaredQueryOptions,
   getGetNamedCsvFileQueryKey,
@@ -29,7 +30,9 @@ import {
   invalidateReport,
   report,
   type ReportAccept2,
+  setGetNotesQueryData,
   setReportQueryData,
+  useGetDeclaredItemQueryOptions,
 } from '../api/endpoints-accept/reports';
 
 describe('options.accept', () => {
@@ -181,6 +184,35 @@ describe('options.accept', () => {
     ).toEqual([true, true, false]);
   });
 
+  it('sets the data of every media type when a mutator appends to the key', () => {
+    const [text, image] = ([undefined, 'image/png'] as const).map(
+      (accept) => getGetNotesQueryOptions(http, { accept }).queryKey,
+    );
+    const set = (...args: [boolean?, 'image/png'?]) => {
+      queryClient.setQueryData(text, 'old');
+      queryClient.setQueryData(image, 'old');
+      setGetNotesQueryData(queryClient, 'new', ...args);
+      return [text, image].map((key) => queryClient.getQueryData(key));
+    };
+
+    expect(set(false)).toEqual(['new', 'new']);
+    expect(set()).toEqual(['new', 'old']);
+    expect(set(false, 'image/png')).toEqual(['old', 'new']);
+  });
+
+  it.each([
+    [{}, undefined],
+    [{ Accept: 'text/plain' }, undefined],
+    [{ Accept: 'text/plain' }, 'application/json'],
+  ] as const)(
+    'gives the key factory of a mutator the key of the query for %j and %s',
+    (headers, accept) => {
+      expect(getGetDeclaredItemQueryKey(headers, accept)).toEqual(
+        useGetDeclaredItemQueryOptions(http, headers, { accept }).queryKey,
+      );
+    },
+  );
+
   it('requests the media type of the query key when the headers change', async () => {
     const headers: { Accept?: string } = {};
     const query = getGetDeclaredQueryOptions(http, headers);
@@ -237,7 +269,9 @@ describe('options.accept', () => {
     const response = getVersions(http, undefined, {
       accept: 'application/vnd.version+json',
     });
-    httpMock.expectOne('/versions').flush({ releasedAt: '2026-01-02T00:00:00Z' });
+    httpMock
+      .expectOne('/versions')
+      .flush({ releasedAt: '2026-01-02T00:00:00Z' });
 
     await expect(response).resolves.toEqual({
       releasedAt: new Date('2026-01-02T00:00:00Z'),
@@ -251,7 +285,11 @@ describe('options.accept', () => {
       { accept: 'text/plain' },
     );
 
-    expect(queryKey).toEqual(['/report', { page: 2 }, [{ $accept: 'text/plain' }]]);
+    expect(queryKey).toEqual([
+      '/report',
+      { page: 2 },
+      [{ $accept: 'text/plain' }],
+    ]);
   });
 
   it('passes accept through a mutation', async () => {
@@ -342,16 +380,18 @@ describe('options.accept', () => {
     await expect(response).resolves.toBe(csv);
   });
 
-  it.each([
-    undefined,
-    { Accept: 'application/xml' },
-  ])('asks for the only media type with the header parameters %j', async (headers) => {
-    const response = getXml(http, headers);
+  it.each([undefined, { Accept: 'application/xml' }])(
+    'asks for the only media type with the header parameters %j',
+    async (headers) => {
+      const response = getXml(http, headers);
 
-    const testRequest = httpMock.expectOne('/xml');
-    expect(testRequest.request.headers.get('Accept')).toBe('application/json');
-    expect(testRequest.request.responseType).toBe('json');
-    testRequest.flush({ id: 'x' });
-    await expect(response).resolves.toEqual({ id: 'x' });
-  });
+      const testRequest = httpMock.expectOne('/xml');
+      expect(testRequest.request.headers.get('Accept')).toBe(
+        'application/json',
+      );
+      expect(testRequest.request.responseType).toBe('json');
+      testRequest.flush({ id: 'x' });
+      await expect(response).resolves.toEqual({ id: 'x' });
+    },
+  );
 });

@@ -91,6 +91,27 @@ paths:
             text/plain:
               schema:
                 type: string
+  # The configs give it a `queryKey` mutator.
+  /declared-item:
+    get:
+      operationId: getDeclaredItem
+      parameters:
+        - name: Accept
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: An item as JSON or a short text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+            text/plain:
+              schema:
+                allOf:
+                  - type: string
+                  - maxLength: 10
   # The type of XML is an object, so there is nothing to choose.
   /xml:
     get:

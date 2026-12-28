@@ -323,6 +323,17 @@ export default defineConfig({
     operations: {
       getCsvFile: { query: { shouldSplitQueryKey: true } },
       getNamedCsvFile: { query: { shouldSplitQueryKey: true } },
+      getDeclaredItem: {
+        query: {
+          queryKey: {
+            path: '../mutators/custom-query-key.ts',
+            name: 'customQueryKey',
+          },
+          // These helpers do not take the headers that the mutator gets.
+          useSetQueryData: false,
+          useGetQueryData: false,
+        },
+      },
       getNotes: {
         query: {
           queryOptions: {

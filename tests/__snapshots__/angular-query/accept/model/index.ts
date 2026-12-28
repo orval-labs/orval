@@ -10,6 +10,7 @@ export * from './csvFile';
 export * from './csvReportResponse';
 export * from './csvReportResponseOne';
 export * from './getDeclaredHeaders';
+export * from './getDeclaredItemHeaders';
 export * from './getExportHeaders';
 export * from './getVersionsParams';
 export * from './getXmlHeaders';

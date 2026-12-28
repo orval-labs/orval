@@ -28,6 +28,7 @@ import type {
   Csv,
   CsvReportResponse,
   GetDeclaredHeaders,
+  GetDeclaredItemHeaders,
   GetExportHeaders,
   GetVersionsParams,
   GetXmlHeaders,
@@ -37,6 +38,7 @@ import type {
   Version,
 } from '../model-accept';
 
+import { tenantQueryKey } from '../mutator/tenant-query-key';
 import { appendTenant } from '../mutator/append-tenant';
 type AngularHttpParamValue =
   | string
@@ -852,6 +854,197 @@ export const getGetDeclaredQueryData = (
   queryClient.getQueryData<Awaited<ReturnType<typeof getDeclared>>>(
     getGetDeclaredQueryKey($accept),
   );
+
+export const getDeclaredItem = (
+  http: HttpClient,
+  headers?: GetDeclaredItemHeaders,
+  options?: { signal?: AbortSignal | null; accept?: GetDeclaredItemAccept },
+): Promise<Item | (string & unknown)> => {
+  const url = `/declared-item`;
+  const $accept =
+    options?.accept ??
+    (['application/json', 'text/plain'] as const).find(
+      (type) => type === headers?.Accept?.toString(),
+    ) ??
+    'application/json';
+  const $responseType = $accept === 'text/plain' ? 'text' : 'json';
+  const $response = http.request('GET', url, {
+    headers: new HttpHeaders(
+      Object.fromEntries(
+        Object.entries(headers ?? {}).flatMap(([key, value]) => {
+          const values = ([value] as unknown[])
+            .flat()
+            .filter((item) => item != null)
+            .map((item) =>
+              item instanceof Date
+                ? item.toISOString()
+                : String(item as string | number),
+            );
+          return values.length > 0
+            ? [[key, Array.isArray(value) ? values : String(values[0])]]
+            : [];
+        }),
+      ),
+    ).set('Accept', $accept),
+    responseType: $responseType,
+  });
+  const request$ =
+    $responseType === 'json'
+      ? $response.pipe(
+          map((data) => deserializeGetDeclaredItemResponse(data as Item)),
+        )
+      : $response;
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export type GetDeclaredItemAccept = 'application/json' | 'text/plain';
+
+const deserializeGetDeclaredItemResponse = (data: Item): Item => {
+  if (data == null) return data;
+  if (data.createdAt != null) {
+    data.createdAt =
+      typeof data.createdAt === 'string'
+        ? new Date(data.createdAt)
+        : data.createdAt;
+  }
+  return data;
+};
+
+export const getGetDeclaredItemQueryKey = (
+  headers?: GetDeclaredItemHeaders,
+  $accept: GetDeclaredItemAccept | undefined = (
+    ['application/json', 'text/plain'] as const
+  ).find((type) => type === headers?.Accept?.toString()) ?? 'application/json',
+) =>
+  [
+    ...tenantQueryKey({ headers }, { url: `/declared-item` }),
+    ...($accept && $accept !== 'application/json'
+      ? [[{ $accept: $accept }]]
+      : []),
+  ] as const;
+
+export const useGetDeclaredItemQueryOptions = <
+  TData = Awaited<ReturnType<typeof getDeclaredItem>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  headers?: GetDeclaredItemHeaders,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getDeclaredItem>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+    accept?: GetDeclaredItemAccept;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const $accept =
+    options?.accept ??
+    (['application/json', 'text/plain'] as const).find(
+      (type) => type === headers?.Accept?.toString(),
+    ) ??
+    'application/json';
+
+  const queryKey = [
+    ...tenantQueryKey({ headers }, { url: `/declared-item`, queryOptions }),
+    ...($accept && $accept !== 'application/json'
+      ? [[{ $accept: $accept }]]
+      : []),
+  ] as const;
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getDeclaredItem>>> = ({
+    signal,
+  }) =>
+    getDeclaredItem(http, headers, {
+      signal,
+      ...fetchOptions,
+      accept: $accept,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    structuralSharing: $dateAwareStructuralSharing,
+    ...queryOptions,
+  } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getDeclaredItem>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetDeclaredItemQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getDeclaredItem>>
+>;
+export type GetDeclaredItemQueryError = unknown;
+
+export function injectGetDeclaredItem<
+  TData = Awaited<ReturnType<typeof getDeclaredItem>>,
+  TError = unknown,
+>(
+  headers?: GetDeclaredItemHeaders | (() => GetDeclaredItemHeaders | undefined),
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getDeclaredItem>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+        accept?: GetDeclaredItemAccept;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getDeclaredItem>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+        accept?: GetDeclaredItemAccept;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _headers = typeof headers === 'function' ? headers() : headers;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return useGetDeclaredItemQueryOptions(http, _headers, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+/**
+ * @summary Invalidates the {@link injectGetDeclaredItem} query
+ */
+export const invalidateGetDeclaredItem = async (
+  queryClient: QueryClient,
+  headers?: GetDeclaredItemHeaders,
+  options?: InvalidateOptions,
+): Promise<QueryClient> => {
+  await queryClient.invalidateQueries(
+    { queryKey: tenantQueryKey({ headers }, { url: `/declared-item` }) },
+    options,
+  );
+
+  return queryClient;
+};
 
 export const getXml = (
   http: HttpClient,
@@ -1789,6 +1982,21 @@ export const setGetNotesQueryData = (
   $exactMatch: boolean = true,
   $accept?: GetNotesAccept,
 ) => {
+  if (!$exactMatch && !$accept) {
+    const $queries = new Set(
+      (['text/plain', 'image/png'] as const).flatMap(($accept) =>
+        queryClient.getQueryCache().findAll({
+          queryKey: appendTenant({ queryKey: getGetNotesQueryKey($accept) })
+            .queryKey,
+        }),
+      ),
+    );
+    queryClient.setQueriesData<Awaited<ReturnType<typeof getNotes>>>(
+      { predicate: (query) => $queries.has(query) },
+      updater,
+    );
+    return;
+  }
   queryClient.setQueriesData<Awaited<ReturnType<typeof getNotes>>>(
     {
       exact: $exactMatch,

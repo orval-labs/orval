@@ -7,6 +7,7 @@ import {
   getUniqueName,
   isBinaryResponseType,
   isInlineSchema,
+  isStringLikeSchema,
   isTextContentType,
   jsStringLiteralEscape,
   type OpenApiSchemaObject,
@@ -36,50 +37,84 @@ export interface ResponseAccept extends MediaTypes {
   typeName: string;
 }
 
-type Representation = Pick<ResReqTypesValue, 'contentType' | 'originalSchema'>;
-
 const isNdjsonContentType = (contentType: string) =>
   /nd-?json/i.test(contentType);
 
 const isJsonContentType = (contentType: string) =>
   /json/i.test(contentType) && !isNdjsonContentType(contentType);
 
-const resolveSchema = (
-  schema: ResReqTypesValue['originalSchema'],
-  context: ContextSpec,
-) =>
-  !schema || isInlineSchema(schema)
-    ? schema
-    : resolveRef<OpenApiSchemaObject>(schema, context).schema;
+type OpenApiSchema = NonNullable<ResReqTypesValue['originalSchema']>;
 
-/** Whether orval types the schema as a string or as a union of strings. */
-const isStringSchema = (
-  schema: ResReqTypesValue['originalSchema'],
-  context: ContextSpec,
-) => {
-  if (typeof schema !== 'object') return false;
-  const types = [schema.type].flat().filter((type) => type !== 'null');
-  if (types.length !== 1 || types[0] !== 'string') return false;
-  // `useDates` and `formatType` give some formats another type.
-  const { value } = resolveObject({
-    schema: { type: 'string', format: schema.format },
-    context,
-  });
-  return value === 'string';
-};
+type SchemaKind = 'string' | 'binary' | 'other';
 
-const getHttpResponseType = (
-  representation: Representation,
-  isString: boolean,
-): HttpResponseType => {
-  const { contentType } = representation;
-  if (isBinaryResponseType(representation)) return 'blob';
-  if (isJsonContentType(contentType)) return 'json';
-  return isString ||
-    isTextContentType(contentType) ||
-    isNdjsonContentType(contentType)
-    ? 'text'
-    : 'blob';
+const isBinarySchema = (schema: OpenApiSchemaObject) =>
+  isBinaryResponseType({ contentType: '', originalSchema: schema });
+
+/**
+ * Whether orval types the schema as a string (or a union of strings) or as a
+ * `Blob`. `undefined` when the schema does not name a type, such as
+ * `{ maxLength: 10 }`. As in the generated types, a `type` settles it alone,
+ * then a `const`, then an `enum`, then the composed schemas.
+ */
+const getSchemaKind = (
+  schemaOrRef: ResReqTypesValue['originalSchema'],
+  context: ContextSpec,
+  parents: readonly unknown[] = [],
+): SchemaKind | undefined => {
+  if (schemaOrRef === undefined) return;
+  const schema = isInlineSchema(schemaOrRef)
+    ? schemaOrRef
+    : resolveRef<OpenApiSchemaObject>(schemaOrRef, context).schema;
+  // A schema that contains itself adds nothing on the second visit.
+  if (typeof schema !== 'object' || parents.includes(schema)) return;
+  if (isBinarySchema(schema)) return 'binary';
+
+  if (schema.type !== undefined) {
+    if (!isStringLikeSchema(schema)) return 'other';
+    // `useDates` and `formatType` give some formats another type.
+    const { value } = resolveObject({
+      schema: { type: 'string', format: schema.format },
+      context,
+    });
+    return value === 'string' ? 'string' : 'other';
+  }
+  if (schema.const !== undefined) {
+    return typeof schema.const === 'string' ? 'string' : 'other';
+  }
+  if (Array.isArray(schema.enum)) {
+    const values = schema.enum.filter((value) => value !== null);
+    return values.length > 0 &&
+      values.every((value) => typeof value === 'string')
+      ? 'string'
+      : 'other';
+  }
+  if (schema.properties || schema.additionalProperties || schema.items) {
+    return 'other';
+  }
+
+  const getKinds = (schemas: OpenApiSchema[] = []) =>
+    schemas.map((member) =>
+      getSchemaKind(member, context, [...parents, schema]),
+    );
+  // Every branch must have the type. `null` keeps a string a string.
+  const getUnionKind = (schemas: OpenApiSchema[] = []) => {
+    const kinds = new Set(
+      getKinds(
+        schemas.filter(
+          (member) => typeof member !== 'object' || member.type !== 'null',
+        ),
+      ),
+    );
+    return kinds.size > 1 ? 'other' : [...kinds][0];
+  };
+  const kinds = new Set(
+    [
+      ...getKinds(schema.allOf),
+      getUnionKind(schema.oneOf),
+      getUnionKind(schema.anyOf),
+    ].filter((kind) => kind !== undefined),
+  );
+  return kinds.size > 1 ? 'other' : [...kinds][0];
 };
 
 const getAcceptTypeName = (
@@ -126,6 +161,7 @@ const getMediaTypes = (
 
   const responseTypes = new Map<string, HttpResponseType>();
   const mistyped = new Set<string>();
+  let hasJson = false;
   for (const type of response.types.success) {
     // A `$ref` response lists its further media types on the first one.
     for (const { contentType, originalSchema } of [
@@ -133,16 +169,28 @@ const getMediaTypes = (
       ...(type.additionalRepresentations ?? []),
     ]) {
       if (!contentType) continue;
-      const schema = resolveSchema(originalSchema, context);
-      const representation = { contentType, originalSchema: schema };
-      const isString = isStringSchema(schema, context);
-      const responseType = getHttpResponseType(representation, isString);
+      const kind = getSchemaKind(originalSchema, context);
+      const isBinary =
+        kind === 'binary' || isBinaryResponseType({ contentType });
+      let responseType: HttpResponseType = 'blob';
+      if (!isBinary) {
+        if (isJsonContentType(contentType)) {
+          responseType = 'json';
+        } else if (
+          kind === 'string' ||
+          isTextContentType(contentType) ||
+          isNdjsonContentType(contentType)
+        ) {
+          responseType = 'text';
+        }
+      }
+      hasJson ||= responseType === 'json';
       const known = responseTypes.get(contentType) ?? responseType;
       responseTypes.set(contentType, known);
       if (
         known !== responseType ||
-        (responseType === 'text' && !isString) ||
-        (responseType === 'blob' && !isBinaryResponseType(representation))
+        (responseType === 'text' && kind !== 'string') ||
+        (responseType === 'blob' && !isBinary)
       ) {
         mistyped.add(contentType);
       }
@@ -154,7 +202,7 @@ const getMediaTypes = (
   // an object schema arrives as a string, which contradicts its type, so a
   // caller cannot ask for it. Without JSON, the request has the types that
   // `HttpClient` returns.
-  if ([...responseTypes.values()].includes('json')) {
+  if (hasJson) {
     for (const contentType of mistyped) responseTypes.delete(contentType);
   }
 

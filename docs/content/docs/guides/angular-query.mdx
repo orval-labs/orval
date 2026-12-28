@@ -133,12 +133,14 @@ Each media type has its own cache entry, and `invalidateReport` covers all of
 them. The default keeps the plain query key. The key of another media type gets
 `[{ $accept: 'text/plain' }]` after the parameters. A `queryKeyFilter` or a
 `queryOptions` mutator that drops this part makes the media types share one
-entry.
+entry. A `query.queryKey` in the options replaces the generated key, so it must
+name the media type itself.
 
 `setReportQueryData` writes to the default entry, or to the entry of the media
 type in its last argument. With `$exactMatch` set to `false`, a call without a
 media type also writes to the entries of the other media types. A call with a
-media type but without parameters never matches entries that have parameters.
+non-default media type but without parameters never matches entries that have
+parameters.
 
 JSON is parsed, text arrives as a string, and binary types arrive as a `Blob`.
 The declared return type is the union of these and does not depend on `accept`.

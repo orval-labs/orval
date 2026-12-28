@@ -1020,6 +1020,198 @@ export const getGetDeclaredQueryData = (
       : []),
   ] as const);
 
+export const getDeclaredItem = (
+  http: HttpClient,
+  options?: { signal?: AbortSignal | null; accept?: GetDeclaredItemAccept },
+): Promise<Item | (string & unknown)> => {
+  const url = `/declared-item`;
+  const $accept = options?.accept ?? 'application/json';
+  const $responseType = $accept === 'text/plain' ? 'text' : 'json';
+  const request$ = http.request('GET', url, {
+    headers: { Accept: $accept },
+    responseType: $responseType,
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export type GetDeclaredItemAccept = 'application/json' | 'text/plain';
+
+export const getGetDeclaredItemQueryKey = ($accept?: GetDeclaredItemAccept) =>
+  [
+    ...customQueryKey({}, { url: `/declared-item` }),
+    ...($accept && $accept !== 'application/json'
+      ? [[{ $accept: $accept }]]
+      : []),
+  ] as const;
+
+export const useGetDeclaredItemQueryOptions = <
+  TData = Awaited<ReturnType<typeof getDeclaredItem>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getDeclaredItem>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+    accept?: GetDeclaredItemAccept;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const $accept = options?.accept;
+
+  const queryKey = [
+    ...customQueryKey({}, { url: `/declared-item`, queryOptions }),
+    ...($accept && $accept !== 'application/json'
+      ? [[{ $accept: $accept }]]
+      : []),
+  ] as const;
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getDeclaredItem>>> = ({
+    signal,
+  }) => getDeclaredItem(http, { signal, ...fetchOptions, accept: $accept });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getDeclaredItem>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetDeclaredItemQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getDeclaredItem>>
+>;
+export type GetDeclaredItemQueryError = unknown;
+
+export function injectGetDeclaredItem<
+  TData = Awaited<ReturnType<typeof getDeclaredItem>>,
+  TError = unknown,
+>(
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getDeclaredItem>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+        accept?: GetDeclaredItemAccept;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getDeclaredItem>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+        accept?: GetDeclaredItemAccept;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return useGetDeclaredItemQueryOptions(http, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const prefetchGetDeclaredItemQuery = async <
+  TData = Awaited<ReturnType<typeof getDeclaredItem>>,
+  TError = unknown,
+>(
+  queryClient: QueryClient,
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getDeclaredItem>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+    accept?: GetDeclaredItemAccept;
+  },
+): Promise<QueryClient> => {
+  const queryOptions = useGetDeclaredItemQueryOptions(http, options);
+
+  if (queryOptions.enabled === false) {
+    return queryClient;
+  }
+
+  await queryClient.query(queryOptions).catch(() => {});
+
+  return queryClient;
+};
+
+/**
+ * @summary Invalidates the {@link injectGetDeclaredItem} query
+ */
+export const invalidateGetDeclaredItem = async (
+  queryClient: QueryClient,
+  options?: InvalidateOptions,
+): Promise<QueryClient> => {
+  await queryClient.invalidateQueries(
+    { queryKey: customQueryKey({}, { url: `/declared-item` }) },
+    options,
+  );
+
+  return queryClient;
+};
+
+export const setGetDeclaredItemQueryData = (
+  queryClient: QueryClient,
+  updater:
+    | Awaited<ReturnType<typeof getDeclaredItem>>
+    | undefined
+    | ((
+        old: Awaited<ReturnType<typeof getDeclaredItem>> | undefined,
+      ) => Awaited<ReturnType<typeof getDeclaredItem>> | undefined),
+  $exactMatch: boolean = true,
+  $accept?: GetDeclaredItemAccept,
+) => {
+  queryClient.setQueriesData<Awaited<ReturnType<typeof getDeclaredItem>>>(
+    {
+      exact: $exactMatch,
+      queryKey: [
+        ...customQueryKey({}, { url: `/declared-item` }),
+        ...($accept && $accept !== 'application/json'
+          ? [[{ $accept: $accept }]]
+          : []),
+      ] as const,
+    },
+    updater,
+  );
+};
+
+export const getGetDeclaredItemQueryData = (
+  queryClient: QueryClient,
+  $accept?: GetDeclaredItemAccept,
+) =>
+  queryClient.getQueryData<Awaited<ReturnType<typeof getDeclaredItem>>>([
+    ...customQueryKey({}, { url: `/declared-item` }),
+    ...($accept && $accept !== 'application/json'
+      ? [[{ $accept: $accept }]]
+      : []),
+  ] as const);
+
 export const getXml = (
   http: HttpClient,
   options?: { signal?: AbortSignal | null },

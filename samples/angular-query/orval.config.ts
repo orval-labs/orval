@@ -223,11 +223,22 @@ export default defineConfig({
       formatter: 'prettier',
       override: {
         useDates: true,
-useDatesTransform: true,
-operations: {
-getCsvFile: { query: { shouldSplitQueryKey: true } },
-getNamedCsvFile: { query: { shouldSplitQueryKey: true } },
-getNotes: {
+        useDatesTransform: true,
+        operations: {
+          getCsvFile: { query: { shouldSplitQueryKey: true } },
+          getNamedCsvFile: { query: { shouldSplitQueryKey: true } },
+          getDeclaredItem: {
+            query: {
+              queryKey: {
+                path: 'src/api/mutator/tenant-query-key.ts',
+                name: 'tenantQueryKey',
+              },
+              // These helpers do not take the headers that the mutator gets.
+              useSetQueryData: false,
+              useGetQueryData: false,
+            },
+          },
+          getNotes: {
             query: {
               queryOptions: {
                 path: 'src/api/mutator/append-tenant.ts',

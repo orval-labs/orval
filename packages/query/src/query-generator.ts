@@ -630,8 +630,16 @@ const joinArguments = (...args: (string | undefined)[]) =>
  * The trailing parameter of the query key helpers. A parameter of the
  * operation can be named `accept`, but generated names have no `$`.
  */
-const getAcceptProp = (accept: ResponseAccept | undefined, name = '$accept') =>
-  accept ? `${name}?: ${accept.typeName}` : '';
+const getAcceptProp = (
+  accept: ResponseAccept | undefined,
+  name = '$accept',
+  fallback?: string,
+) => {
+  if (!accept) return '';
+  return fallback
+    ? `${name}: ${accept.typeName} | undefined = ${fallback}`
+    : `${name}?: ${accept.typeName}`;
+};
 
 /** Adds the media type to a key that a `queryKey` mutator returns. */
 const withAcceptKeyPart = (
@@ -1521,12 +1529,15 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   // through it. One call invalidates all matches, so a query that several keys
   // match is refetched once.
   const queriesName = getUniqueName('$queries', reservedNames);
-  const invalidateStatements =
+  const queriesDeclaration =
     accept && queryOptionsMutator && !hasHookMutator
       ? `const ${queriesName} = new Set(${getAcceptValuesExpression(accept)}.flatMap((${acceptName}) =>
-    queryClient.getQueryCache().findAll({ queryKey: ${applyQueryOptionsMutator(buildBaseQueryKeyExpr(accept))} })));
+    queryClient.getQueryCache().findAll({ queryKey: ${applyQueryOptionsMutator(buildBaseQueryKeyExpr(accept))} })));`
+      : undefined;
+  const invalidateStatements = queriesDeclaration
+    ? `${queriesDeclaration}
   await queryClient.invalidateQueries({ predicate: (query) => ${queriesName}.has(query) }, options);`
-      : `await queryClient.invalidateQueries({ queryKey: ${invalidateQueryKeyExpr} }, options);`;
+    : `await queryClient.invalidateQueries({ queryKey: ${invalidateQueryKeyExpr} }, options);`;
 
   const shouldGenerateSetQueryData =
     useSetQueryData && isPrimaryQueryType && !hasHookMutator;
@@ -1540,6 +1551,15 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   const setQueryDataKeyExpr = applyQueryOptionsMutator(
     buildBaseQueryKeyExpr(accept),
   );
+  // A prefix match without a media type covers all of them, as in invalidate.
+  const setAllMediaTypesStatement = queriesDeclaration
+    ? `if (!$exactMatch && !${acceptName}) {
+    ${queriesDeclaration}
+    queryClient.setQueriesData<${TData}>({ predicate: (query) => ${queriesName}.has(query) }, updater);
+    return;
+  }
+  `
+    : '';
   // `setQueriesData` can match by query-key prefix, so non-path props (query
   // params, body) are widened to `T | undefined` — passing `undefined`
   // together with `$exactMatch: false` updates every cached entry sharing the
@@ -1639,7 +1659,7 @@ ${
         isReactQuery,
         fnName: setQueryDataFnName,
         propsSig: `${setQueryDataProps}updater: ${TData} | undefined | ((old: ${TData} | undefined) => ${TData} | undefined)`,
-        body: `queryClient.setQueriesData<${TData}>({ exact: $exactMatch, queryKey: ${setQueryDataKeyExpr} }, updater);`,
+        body: `${setAllMediaTypesStatement}queryClient.setQueriesData<${TData}>({ exact: $exactMatch, queryKey: ${setQueryDataKeyExpr} }, updater);`,
         acceptProp: getAcceptProp(accept, acceptName),
       })
     : ''
@@ -2086,7 +2106,8 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
       // inline call — its second arg also carries `queryOptions` — so the
       // factories are only worth emitting when they are exported. Headers
       // stay in the signature: the mutator receives them inline and may key
-      // on them, so dropping them would miss the hook's cache entry.
+      // on them, so dropping them would miss the hook's cache entry. A declared
+      // `Accept` header also picks the media type, as it does in the hook.
       for (const queryOption of uniqueQueryOptionsByKeys) {
         const queryKeyProps = buildKeyShapedProps({
           props,
@@ -2097,7 +2118,7 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
         });
 
         queryKeyFns += `
-export const ${queryOption.queryKeyFnName} = (${queryKeyProps}${getAcceptProp(accept)}) =>
+export const ${queryOption.queryKeyFnName} = (${queryKeyProps}${getAcceptProp(accept, '$accept', headerAccept)}) =>
     ${withAcceptKeyPart(
       `${queryKeyMutator.name}({ ${queryProperties} }${
         queryKeyMutator.hasSecondArg ? `, { url: \`${route}\` }` : ''
