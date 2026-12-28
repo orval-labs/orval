@@ -37,7 +37,7 @@ import { logger } from './logger';
 describe('getQueryHeader', () => {
   it('emits filterParams helper for Angular when a non-tagged file has query params', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       verbOptions: {
         listPets: {
@@ -56,7 +56,7 @@ describe('getQueryHeader', () => {
 
   it('does not emit filterParams helper for a tag file with no query params', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'health',
       verbOptions: {
@@ -76,7 +76,7 @@ describe('getQueryHeader', () => {
 
   it('emits filterParams helper for a tag file whose operations use query params', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'pets',
       verbOptions: {
@@ -96,7 +96,7 @@ describe('getQueryHeader', () => {
 
   it('matches tags using the same normalized pattern as the Angular generator', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'pet-status',
       verbOptions: {
@@ -112,7 +112,7 @@ describe('getQueryHeader', () => {
 
   it('does not emit filterParams when the current tag is not the first operation tag', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'pets',
       verbOptions: {
@@ -128,7 +128,7 @@ describe('getQueryHeader', () => {
 
   it('emits filterParams when the current tag matches the first operation tag among multi-tag operations', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'pets',
       verbOptions: {
@@ -147,7 +147,7 @@ describe('getQueryHeader', () => {
   });
   it('emits the object-serialization filterParams overload for object query params', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       verbOptions: {
         listPets: {
@@ -166,7 +166,7 @@ describe('getQueryHeader', () => {
 
   const makeHookHeader = (listPetsHooks: object, searchPetsHooks: object) =>
     getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       verbOptions: {
         listPets: {
@@ -1467,6 +1467,35 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
     );
     expect(implementation).toContain('fromObject: filterParams(encodedParams');
   });
+
+  it.each(['post', 'delete', 'query'] as const)(
+    'serializes the JSON body of a %s request with useBigInt',
+    (verb) => {
+      const generate = (useBigInt: boolean) =>
+        generateAngularHttpRequestFunction(
+          makeVerbOptions({
+            verb,
+            body: {
+              definition: 'Pet',
+              implementation: 'pet',
+              contentType: 'application/json',
+              isOptional: false,
+            },
+            override: { requestOptions: false, useBigInt },
+          }),
+          makeAngularOptions('./model'),
+        );
+
+      expect(generate(true)).toContain(
+        'JSON.stringify(pet, (_key, v: unknown)',
+      );
+      expect(generate(true)).toContain(
+        "headers: new HttpHeaders({ 'Content-Type': 'application/json' })",
+      );
+      expect(generate(false)).not.toContain('JSON.stringify');
+      expect(generate(false)).not.toContain('Content-Type');
+    },
+  );
 
   it('encodes `content` query values as JSON', () => {
     const implementation = generateAngularHttpRequestFunction(

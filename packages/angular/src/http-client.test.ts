@@ -1049,6 +1049,108 @@ describe('angular HttpClient generator', () => {
       );
     });
 
+    describe('useBigInt', () => {
+      const jsonVerbOption = (
+        overrides: Partial<GeneratorVerbOptions> = {},
+        overrideOptions: object = {},
+        isOptional = false,
+      ) => {
+        const verbOption = createVerbOption();
+        return createVerbOption({
+          verb: 'post',
+          body: {
+            ...verbOption.body,
+            definition: 'Pet',
+            implementation: 'pet',
+            contentType: 'application/json',
+            isOptional,
+          },
+          override: {
+            ...verbOption.override,
+            useBigInt: true,
+            ...overrideOptions,
+          },
+          ...overrides,
+        });
+      };
+      const generate = (...args: Parameters<typeof jsonVerbOption>) =>
+        generateHttpClientImplementation(
+          jsonVerbOption(...args),
+          createGeneratorOptions(),
+        );
+
+      it.each(['post', 'put', 'patch', 'delete', 'query'] as const)(
+        'serializes the JSON body of a %s request and sets its Content-Type',
+        (verb) => {
+          const impl = generate({ verb });
+
+          expect(impl).toContain('JSON.stringify(pet, (_key, v: unknown)');
+          expect(impl).toContain(
+            "options.headers.has('Content-Type') ? options.headers : options.headers.set('Content-Type', 'application/json')",
+          );
+          expect(impl).toContain(
+            "{'Content-Type': 'application/json', ...options?.headers}",
+          );
+        },
+      );
+
+      it('sets the Content-Type without request options', () => {
+        expect(generate({}, { requestOptions: false })).toContain(
+          "headers: {'Content-Type': 'application/json'}",
+        );
+      });
+
+      it('sets no Content-Type when an optional body is left out', () => {
+        const impl = generate({}, {}, true);
+
+        expect(impl).toContain(
+          "pet === undefined || options.headers.has('Content-Type')",
+        );
+        expect(impl).toContain('...(pet === undefined ? {} :');
+      });
+
+      it('keeps static headers once, replaced by those of the caller', () => {
+        const impl = generate(
+          {},
+          {
+            requestOptions: { headers: { 'X-Static': 'yes' } },
+            angular: {
+              ...createVerbOption().override.angular,
+              observeMode: 'body',
+            },
+          },
+        );
+
+        expect(impl.match(/X-Static/g)).toHaveLength(1);
+        expect(impl).toContain('...(options?.headers ?? {');
+      });
+
+      it('passes the body to a mutator as it is', () => {
+        const impl = generate({
+          mutator: {
+            name: 'customInstance',
+            path: './custom-instance.ts',
+            default: false,
+            hasErrorType: false,
+            errorTypeName: '',
+            hasSecondArg: true,
+            hasThirdArg: false,
+            isHook: false,
+          },
+        });
+
+        expect(impl).toContain('data: pet');
+        expect(impl).not.toContain('JSON.stringify');
+      });
+
+      it('leaves the request as it is when the option is off', () => {
+        const impl = generate({}, { useBigInt: false });
+
+        expect(impl).not.toContain('JSON.stringify');
+        expect(impl).not.toContain('Content-Type');
+      });
+    });
+
     it('encodes `content` query values as JSON before merging options.params', () => {
       const impl = generateHttpClientImplementation(
         createVerbOption({

@@ -1,0 +1,170 @@
+openapi: 3.2.0
+info:
+  title: BigInt requests
+  version: 1.0.0
+paths:
+  /items:
+    get:
+      operationId: listItems
+      parameters:
+        - &id
+          name: id
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - &ids
+          name: ids
+          in: query
+          schema:
+            type: array
+            items:
+              type: integer
+              format: int64
+        - name: filter
+          in: query
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/Range'
+        - name: range
+          in: query
+          style: form
+          explode: false
+          schema:
+            $ref: '#/components/schemas/Range'
+        - name: json
+          in: query
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Range'
+      responses: &names
+        '200':
+          description: The names of the items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    post:
+      operationId: createItem
+      requestBody: &requiredItem
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Item'
+      responses: &noContent
+        '204':
+          description: No content
+    query:
+      operationId: queryItems
+      requestBody: *requiredItem
+      responses: *names
+    delete:
+      operationId: deleteItems
+      requestBody: *requiredItem
+      responses: *noContent
+  # The arguments share their names with the parameters of generated callbacks.
+  /items/{key}/{v}:
+    put:
+      operationId: replaceItem
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: v
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: X-Trace
+          in: header
+          schema:
+            type: string
+      requestBody: *requiredItem
+      responses: *noContent
+  /items/latest:
+    patch:
+      operationId: patchLatestItem
+      requestBody:
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/Item'
+      responses: *noContent
+  /items/search:
+    post:
+      operationId: searchItems
+      parameters:
+        - name: X-Trace
+          in: header
+          schema:
+            type: string
+      requestBody: *requiredItem
+      responses: *names
+  /items/export:
+    post:
+      operationId: exportItems
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Item'
+      responses:
+        '200':
+          description: The items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+            text/csv:
+              schema:
+                type: string
+  /items/serialized:
+    get:
+      operationId: listItemsSerialized
+      parameters:
+        - *id
+        - *ids
+      responses: *names
+  /items/mutator:
+    post:
+      operationId: createItemWithMutator
+      parameters:
+        - *id
+      requestBody: *requiredItem
+      responses: *noContent
+components:
+  schemas:
+    Item:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: integer
+          format: int64
+        related:
+          type: array
+          items:
+            type: integer
+            format: int64
+    Range:
+      type: object
+      properties:
+        min:
+          type: integer
+          format: int64
+        ids:
+          type: array
+          items:
+            type: integer
+            format: int64

@@ -26,6 +26,8 @@ import {
   type GeneratorImport,
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
+  getAngularContentTypeMember,
+  getAngularJsonBody,
   getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   getQueryParamsEncoding,
@@ -937,19 +939,29 @@ const buildResourceRequest = (
         `${serializer.name}(${body.implementation}${bodyRead}${body.isOptional ? '' : '!'})`
       : `${body.implementation}${bodyRead}`
     : undefined;
+  const jsonBody = getAngularJsonBody({
+    body,
+    source: `${body.implementation}${bodyRead}`,
+    implementation: bodyAccess,
+    isOptional: body.isOptional && !isBodyGuarded,
+    useBigInt: override.useBigInt,
+  });
   const bodyValue = hasFormData
     ? 'formData'
     : hasFormUrlEncoded
       ? 'formUrlEncoded'
-      : bodyAccess;
+      : (jsonBody?.implementation ?? bodyAccess);
 
   const paramsAccess = queryParams ? `params?.(${contextName})` : undefined;
-  const headersAccess = headers
+  const declaredHeaders = headers
     ? getAngularHeadersExpression(
         `headers?.(${contextName}) ?? {}`,
         headers.requiredNullableKeys,
       )
     : undefined;
+  const headersAccess = jsonBody
+    ? `{ ${getAngularContentTypeMember(jsonBody)}${declaredHeaders ? `, ...${declaredHeaders}` : ''} }`
+    : declaredHeaders;
   // Object-typed query param serialization (issue #3705), gated for
   // `override.angular.queryObjectSerialization`, `paramsFilter`, and
   // `paramsSerializer`.
@@ -2240,7 +2252,7 @@ export const generateHttpResourceHeader = ({
     hasGatedObjectQueryParamStrategies,
   );
   const filterParamsHelper = hasBuiltInFilteredQueryParams
-    ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams })}\n`
+    ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt: output.override.useBigInt })}\n`
     : '';
 
   const mutationImplementation = mutations
@@ -2278,6 +2290,7 @@ ${buildServiceClassOpen({
     ? `private readonly baseUrl = inject(${getBaseUrlTokenName(baseUrlOption.apiId)});`
     : undefined,
   hasObjectParams: mutations.some(hasGatedObjectQueryParamStrategies),
+  useBigInt: output.override.useBigInt,
   hasRequestOptionsQueryParams: mutations.some(
     (v) => !!v.queryParams && !v.mutator,
   ),
@@ -2439,7 +2452,7 @@ const buildHttpResourceFile = (
   );
   const hasObjectParams = retrievals.some(hasGatedObjectQueryParamStrategies);
   const filterParamsHelper = hasBuiltInFilteredQueryParams
-    ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams })}\n`
+    ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt: output.override.useBigInt })}\n`
     : '';
 
   const getRoute = (verbOption: GeneratorVerbOptions) =>

@@ -1220,6 +1220,51 @@ describe('angular httpResource generator', () => {
         expect(header).toContain('params: filterParams(encodedParams');
       });
 
+      it.each(['post', 'query'] as const)(
+        'serializes the JSON body of a %s request with useBigInt',
+        (verb) => {
+          const base = createVerbOption();
+          const output = createOutput();
+          output.override.useBigInt = true;
+          routeRegistry.set('searchPets', '/pets/search');
+
+          const header = generateHttpResourceHeader({
+            title: 'PetService',
+            isRequestOptions: true,
+            isMutator: false,
+            isGlobalMutator: false,
+            provideIn: 'root',
+            hasAwaitedType: false,
+            output,
+            verbOptions: {
+              searchPets: createVerbOption({
+                operationId: 'searchPets',
+                operationName: 'searchPets',
+                verb,
+                params: [],
+                props: [],
+                body: {
+                  ...base.body,
+                  definition: 'Pet',
+                  implementation: 'pet',
+                  contentType: 'application/json',
+                  isOptional: false,
+                },
+                override: { ...base.override, useBigInt: true },
+              }),
+            },
+            clientImplementation: '',
+          } as never);
+
+          expect(header).toContain(
+            'body: JSON.stringify(pet(), (_key, v: unknown)',
+          );
+          expect(header).toContain(
+            "headers: { 'Content-Type': 'application/json' }",
+          );
+        },
+      );
+
       it('encodes `content` query values as JSON', () => {
         const verbOption = createVerbOption({
           queryParams: {

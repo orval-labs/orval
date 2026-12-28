@@ -321,6 +321,32 @@ export default defineConfig({
       target: '../../tests/specifications/nullable-header-parameters.yaml',
     },
   },
+  // See `src/app/bigint-requests.spec.ts`.
+  bigintRequests: {
+    output: {
+      ...baseOutput,
+      mode: 'single',
+      target: 'src/api/bigint-requests/items.ts',
+      schemas: 'src/api/bigint-requests/model',
+      headers: true,
+      override: {
+        useBigInt: true,
+        angular: { retrievalClient: 'both' },
+        operations: {
+          listItemsSerialized: {
+            paramsSerializer: 'src/orval/mutator/custom-params-serializer.ts',
+          },
+          createItemWithMutator: {
+            mutator: {
+              path: 'src/orval/mutator/bigint-json-body.ts',
+              name: 'bigintJsonBody',
+            },
+          },
+        },
+      },
+    },
+    input: { target: '../../tests/specifications/bigint-requests.yaml' },
+  },
   // Artifact groups: one run writes the client, schemas, MSW and
   // Faker groups to their own directories, each with its own barrel. The
   // `@artifact-groups/*` specifiers are mapped in `tsconfig.json`, standing in

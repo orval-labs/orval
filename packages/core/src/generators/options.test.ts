@@ -31,6 +31,8 @@ import {
   getAngularFilteredParamsExpression,
   getAngularFilteredParamsHelperBody,
   getAngularHeadersExpression,
+  getAngularContentTypeMember,
+  getAngularJsonBody,
   getMutatorConfigHeaders,
   getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
@@ -1049,6 +1051,9 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
 
     it('sends bigints as JSON numbers with useBigInt', () => {
       expect({ ...encode({ ids: [1n] }, true) }).toEqual({ ids: '[1]' });
+      expect({ ...encode({ ids: [9007199254740993n] }, true) }).toEqual({
+        ids: '[9007199254740993]',
+      });
     });
 
     it.each([
@@ -1071,6 +1076,71 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
           ...overrides,
         }),
       ).toBe('params');
+    });
+  });
+
+  describe('getAngularJsonBody', () => {
+    const jsonBody = (overrides: Partial<GetterBody>, useBigInt = true) =>
+      getAngularJsonBody({
+        body: {
+          ...minimalBody,
+          definition: 'Item',
+          implementation: 'item',
+          isOptional: false,
+          contentType: 'application/json',
+          ...overrides,
+        },
+        useBigInt,
+      });
+
+    it.each([
+      ['application/json', '{"id":9007199254740993}'],
+      ['application/JSON; charset=utf-8', '{"id":9007199254740993}'],
+      ['application/merge-patch+json', '{"id":9007199254740993}'],
+    ])('serializes a %s body with every digit', (contentType, text) => {
+      const body = jsonBody({ contentType });
+
+      expect(body?.contentType).toBe(contentType);
+      expect(
+        runInNewContext(toScript(`(${body?.implementation})`), {
+          item: { id: 9007199254740993n },
+        }),
+      ).toBe(text);
+    });
+
+    it('rounds in a runtime without JSON.rawJSON', () => {
+      expect(
+        runInNewContext(
+          `delete JSON.rawJSON; ${toScript(`(${jsonBody({})?.implementation})`)}`,
+          { item: { id: 9007199254740993n } },
+        ),
+      ).toBe('{"id":9007199254740992}');
+    });
+
+    it.each([
+      ['useBigInt is off', {}, false],
+      ['there is no body', { definition: '' }, true],
+      ['the body is a Blob', { isBlob: true }, true],
+      ['the body is a form', { contentType: 'multipart/form-data' }, true],
+      [
+        'the body is a JSON stream',
+        { contentType: 'application/x-ndjson' },
+        true,
+      ],
+      ['the body has several media types', { contentType: '' }, true],
+    ])('returns undefined when %s', (_, overrides, useBigInt) => {
+      expect(jsonBody(overrides, useBigInt)).toBeUndefined();
+    });
+
+    it('leaves out the Content-Type of an omitted body', () => {
+      expect(
+        getAngularContentTypeMember({
+          contentType: 'application/json',
+          optionalSource: 'item',
+        }),
+      ).toBe(
+        "...(item === undefined ? {} : { 'Content-Type': 'application/json' })",
+      );
     });
   });
 
@@ -1185,6 +1255,51 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
       factory(moduleObject, moduleObject.exports);
       return moduleObject.exports as ReturnType<typeof loadFilterParams>;
     };
+
+    it.each([
+      ['the inline filter', undefined],
+      ['the helper without object params', false],
+      ['the helper with object params', true],
+    ])('sends the digits of a bigint with useBigInt in %s', (_, helper) => {
+      const large = 9007199254740993n;
+      const object = { min: large, ids: [1n, large] };
+      const strategies = {
+        flat: 'flatten',
+        deep: 'deepObject',
+        comma: 'comma',
+      } as const;
+      const params = {
+        id: large,
+        ids: [1n, large],
+        ...(helper !== false && { flat: object, deep: object, comma: object }),
+      };
+      const filtered =
+        helper === undefined
+          ? (runInNewContext(
+              toScript(
+                `(${getAngularFilteredParamsExpression('params', [], false, [], strategies, true)})`,
+              ),
+              { params },
+            ) as Record<string, unknown>)
+          : loadFilterParams(
+              getAngularFilteredParamsHelperBody({
+                hasObjectParams: helper,
+                useBigInt: true,
+              }),
+            )(params, new Set(), false, new Set(), strategies);
+
+      const digits = '9007199254740993';
+      expect(JSON.parse(JSON.stringify(filtered))).toEqual({
+        id: digits,
+        ids: ['1', digits],
+        ...(helper !== false && {
+          min: digits,
+          'deep[min]': digits,
+          'deep[ids]': ['1', digits],
+          comma: `min,${digits},ids,1,${digits}`,
+        }),
+      });
+    });
 
     it('flattens a form+explode:true object, dropping nested non-primitives', () => {
       const filterParams = loadFilterParams(
