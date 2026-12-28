@@ -3,12 +3,14 @@ import {
   getAngularFilteredParamsHelperBody,
   getAngularObjectParamStrategies,
   getDefaultContentType,
+  getReferencedIdentifiers,
   isBoolean,
   getSchemaLibrary,
   hasPackageVersionAtLeast,
   isOperationInTagBucket,
   isTextContentType,
   type NormalizedOutputOptions,
+  parseTemplateLiteral,
   pascal,
   type ResReqTypesValue,
   sanitize,
@@ -72,16 +74,81 @@ const hasUppercaseMediaType = (contentTypes: string[]): boolean =>
     return baseType !== baseType.toLowerCase();
   });
 
+// A name the generator declares in an operation must not shadow a name its
+// request function reads: an input, or a function or value the user's config
+// brings into the file.
+export const getReservedNames = (
+  {
+    props,
+    params,
+    queryParams,
+    body,
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  }: Pick<
+    GeneratorVerbOptions,
+    | 'props'
+    | 'params'
+    | 'queryParams'
+    | 'body'
+    | 'mutator'
+    | 'formData'
+    | 'formUrlEncoded'
+    | 'paramsSerializer'
+    | 'paramsFilter'
+  >,
+  route: string,
+): Set<string> => {
+  // Scanned one by one: in a joined text, a source that ends in a dot would
+  // make the next one look like a member name.
+  const expressions = [
+    ...parseTemplateLiteral(route).flatMap((part) =>
+      part.kind === 'expression' ? [part.source] : [],
+    ),
+    body.formData ?? '',
+    body.formUrlEncoded ?? '',
+    ...(queryParams?.formatTypeEncoding?.statements ?? []),
+    // An `encode` is a function name or an inline function.
+    ...params.map(({ formatTypeEncoding }) =>
+      formatTypeEncoding && 'encode' in formatTypeEncoding
+        ? formatTypeEncoding.encode
+        : '',
+    ),
+  ];
+  const functions = [
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  ];
+  return new Set([
+    ...props.map((prop) => prop.name),
+    ...functions.flatMap((used) => (used ? [used.name] : [])),
+    ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
+  ]);
+};
+
 /**
- * The expression the emitted `accept` checks test.
+ * The expression the emitted `accept` checks test. `accept` is the name of the
+ * argument, which differs next to a parameter named `accept`.
  */
-export const getAcceptExpression = (contentTypes: string[]): string =>
-  hasUppercaseMediaType(contentTypes) ? 'accept.toLowerCase()' : 'accept';
+export const getAcceptExpression = (
+  contentTypes: string[],
+  accept = 'accept',
+): string =>
+  hasUppercaseMediaType(contentTypes) ? `${accept}.toLowerCase()` : accept;
 
 /**
  * The emitted `accept` check that routes to the JSON branch.
  */
-export const buildAcceptJsonCondition = (contentTypes: string[]): string => {
+export const buildAcceptJsonCondition = (
+  contentTypes: string[],
+  accept = 'accept',
+): string => {
   // Only leave out the parameters when a declared type needs it, so output for
   // other specs stays unchanged.
   const misrouted = contentTypes.some(
@@ -90,19 +157,22 @@ export const buildAcceptJsonCondition = (contentTypes: string[]): string => {
       isJsonContentType(contentType),
   );
   if (misrouted) {
-    return `${getAcceptExpression(contentTypes)}.split(';')[0].includes('json')`;
+    return `${getAcceptExpression(contentTypes, accept)}.split(';')[0].includes('json')`;
   }
   return hasUppercaseMediaType(contentTypes)
-    ? `accept.toLowerCase().includes('json')`
-    : `accept.includes('json') || accept.includes('+json')`;
+    ? `${accept}.toLowerCase().includes('json')`
+    : `${accept}.includes('json') || ${accept}.includes('+json')`;
 };
 
 /**
  * The emitted `accept` check that routes to the text branch. It matches
  * `isTextContentType`, which types that branch.
  */
-export const buildAcceptTextCondition = (contentTypes: string[]): string => {
-  const accept = getAcceptExpression(contentTypes);
+export const buildAcceptTextCondition = (
+  contentTypes: string[],
+  acceptName = 'accept',
+): string => {
+  const accept = getAcceptExpression(contentTypes, acceptName);
   // The substring check agrees with `isTextContentType` for ordinary
   // declared types, and keeping it preserves byte-identical output for
   // existing specs. Only when a declared type would be misrouted by it
