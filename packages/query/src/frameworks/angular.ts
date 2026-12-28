@@ -199,6 +199,11 @@ export const createAngularAdapter = ({
       isRequestOptions,
       mutator,
     }: QueryInvocationContext): string {
+      const args = [
+        ...(!mutator || mutator.hasSecondArg ? ['http'] : []),
+        ...props.map((p) => `_${p.name}`),
+        '_options',
+      ];
       // Angular: () => { resolve getters; return options(http, ...); }
       return `() => {${
         props.length > 0
@@ -209,7 +214,7 @@ export const createAngularAdapter = ({
       }
     // Resolve options if getter function (for signal reactivity)
     const _options = typeof ${isRequestOptions ? 'options' : 'queryOptions'} === 'function' ? ${isRequestOptions ? 'options' : 'queryOptions'}() : ${isRequestOptions ? 'options' : 'queryOptions'};
-    return ${queryOptionsFnName}(${!mutator || mutator.hasSecondArg ? 'http' : ''}${props.length > 0 ? `${!mutator || mutator.hasSecondArg ? ', ' : ''}${props.map((p) => `_${p.name}`).join(', ')}` : ''}, _options);
+    return ${queryOptionsFnName}(${args.join(', ')});
   }`;
     },
 
