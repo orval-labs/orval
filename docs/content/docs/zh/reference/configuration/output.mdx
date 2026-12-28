@@ -4398,7 +4398,7 @@ getUser(user.id); // OK
 
 配置或移除 request options。设为 `false` 可完全移除。
 
-使用 `angular` client 时，对象形式也会为生成的 `httpResource` 函数设置默认值。这些函数只使用 Angular `HttpResourceRequest` 中存在的键，参见 [Request headers 和 HttpContext](/docs/guides/angular#request-headers-和-httpcontext)。
+使用 `angular` client 时，对象形式也会为生成的 `httpResource` 函数设置默认值。这些函数只使用 Angular `HttpResourceRequest` 中存在的键，参见 [Request headers 和 HttpContext](/zh/docs/guides/angular#request-headers-和-httpcontext)。
 
 使用 [`mutator`](#mutator) 时，对象形式的 `requestOptions` 会作为 mutator options 参数的默认值（大多数 client（如 `axios`）为第二个参数；`angular` client 为第三个参数，因为其第二个参数是 `HttpClient`），并与调用方传入的 `options` 合并（调用方的值优先）：
 

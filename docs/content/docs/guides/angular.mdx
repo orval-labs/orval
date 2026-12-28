@@ -879,13 +879,20 @@ object or `HttpContext` instance is read once per request computation and
 does not itself trigger a reload.
 </Callout>
 
-**Defaults for every request.** Generated `httpResource` helpers use the same
-[`override.requestOptions`](/docs/reference/configuration/output#requestoptions)
-as the service, also per operation or tag. Orval writes these keys to the
-`HttpResourceRequest`: `withCredentials`, `timeout`, `reportProgress`,
-`keepalive`, `cache`, `credentials`, `priority`, `mode`, `redirect`, `referrer`,
-`referrerPolicy`, `integrity`, `transferCache`, `context` and `headers`. Other
-keys, such as `observe`, `responseType` and `params`, apply to the service only.
+**Defaults for every request.** Generated `httpResource` helpers read
+[`override.requestOptions`](/docs/reference/configuration/output#requestoptions),
+the option that also configures the service, per output, tag or operation. Orval
+writes these keys to the `HttpResourceRequest`: `withCredentials`, `timeout`,
+`reportProgress`, `keepalive`, `cache`, `credentials`, `priority`, `mode`,
+`redirect`, `referrer`, `referrerPolicy`, `integrity`, `transferCache`,
+`context` and `headers`. Other keys, such as `observe`, `responseType` and
+`params`, apply to the service only. A config value cannot hold an `HttpContext`
+instance, so pass `context` at the call site.
+
+The two clients differ in two places. The service replaces static `headers` when
+an operation has header parameters or the call passes `headers`, and the
+resource merges them. A service method for an operation with multiple success
+content types does not apply static `requestOptions`, and its resource does.
 
 ```ts
 override: {
