@@ -97,6 +97,83 @@ export class PetDetailComponent {
 }
 ```
 
+## Response media type
+
+When an operation declares several success media types, such as JSON and
+`text/plain`, the request sends `Accept` with the first declared JSON type, which
+can be a vendor type such as `application/vnd.report+json`. Without JSON, it sends
+the first declared type. For example, this operation sends
+`Accept: application/json`:
+
+```yaml
+paths:
+  /report:
+    get:
+      operationId: report
+      responses:
+        '200':
+          description: A report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+```
+
+Orval names the union of its media types `ReportAccept`. Set `options.accept` to
+ask for another one:
+
+```ts
+format = signal<ReportAccept>('application/json');
+
+report = injectReport(() => ({ accept: this.format() }));
+```
+
+When the operation has parameters, they come before the options.
+
+Each media type has its own cache entry, and `invalidateReport` covers all of
+them. The default keeps the plain query key. The key of another media type gets
+`[{ $accept: 'text/plain' }]` after the parameters. A `queryKeyFilter` or a
+`queryOptions` mutator that drops this part makes the media types share one
+entry. A `query.queryKey` in the options replaces the generated key, so it must
+name the media type itself.
+
+`setReportQueryData` writes to the default entry, or to the entry of the media
+type in its last argument. With `$exactMatch` set to `false`, a call that names
+no media type also writes to the entries of the other media types. A call with a
+non-default media type but without parameters never matches entries that have
+parameters.
+
+JSON is parsed, text arrives as a string, and binary types arrive as a `Blob`.
+The declared return type is the union of these and does not depend on `accept`.
+
+Next to JSON, `accept` offers only the media types that arrive as their schema
+says. An XML body with an object schema arrives as a string, so it is left out.
+When only one media type remains, the operation has no `accept` option and
+always asks for that type, even when a declared `Accept` header parameter has
+another value.
+
+When an operation with an `accept` option declares an `Accept` header parameter,
+its value picks the media type if `accept` is not set and the value is one of the
+offered types. The request replaces any other value, such as the weighted list
+`application/vnd.report+json;q=0.9, application/json;q=0.8`, with the default
+media type.
+
+`getReportQueryKey`, `getReportQueryData` and `setReportQueryData` do not receive
+the headers. When an `Accept` header picks a non-default media type, pass that
+type to them as the last argument, `$accept`. Without it, they read and update
+the entry of the default media type.
+
+A `queryKey` mutator changes this: all three then take the headers and read the
+media type from them. With a `queryOptions` mutator that has a second parameter,
+`getReportQueryData` and `setReportQueryData` do the same, but
+`getReportQueryKey` does not. A `$accept` argument wins over the headers.
+
+The option is not generated for operations with a custom mutator. With
+`requestOptions: false`, only the request function has it.
+
 ## Mutations
 
 For POST, PUT, PATCH, DELETE operations, Orval generates mutation options factories and injectable mutation functions:

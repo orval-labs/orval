@@ -262,7 +262,10 @@ export const listPets = (
     ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
     : undefined;
   const url = `/v${version}/pets`;
-  const request$ = http.get<Pets>(url, { params: httpParams });
+  const request$ = http.get<Pets>(url, {
+    params: httpParams,
+    headers: { Accept: 'application/json' },
+  });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -510,7 +513,9 @@ export const showPetById = (
   options?: { signal?: AbortSignal | null },
 ): Promise<Pet> => {
   const url = `/v${version}/pets/${petId}`;
-  const request$ = http.get<Pet>(url);
+  const request$ = http.get<Pet>(url, {
+    headers: { Accept: 'application/json' },
+  });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),

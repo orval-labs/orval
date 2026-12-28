@@ -17,6 +17,7 @@ import {
   type NormalizedQueryOptions,
   type GetterResponse,
   getStandardSchemaLibrary,
+  getUniqueName,
   type InfiniteQueryParamLocation,
   isObject,
   hasStreamingSuccessResponse,
@@ -41,6 +42,13 @@ import {
 } from '@orval/core';
 import { isEventStreamResponse, isSharedRuntimeStyle } from '@orval/fetch';
 
+import {
+  getAcceptQueryKeyPart,
+  getAcceptValuesExpression,
+  getHeaderAcceptChoice,
+  getHeaderAcceptExpression,
+  type ResponseAccept,
+} from './accept';
 import { getHookOptions, getQueryErrorType, getQueryOptions } from './client';
 import type { FrameworkAdapter } from './framework-adapter';
 import { logger } from './logger';
@@ -623,6 +631,34 @@ export const resolveUseSkipToken = (
   adapter.outputClient === OutputClient.REACT_QUERY &&
   adapter.hasQueryV5;
 
+const joinArguments = (...args: (string | undefined)[]) =>
+  args.filter(Boolean).join(', ');
+
+/**
+ * The trailing parameter of the query key helpers. A parameter of the
+ * operation can be named `accept`, but generated names have no `$`.
+ */
+const getAcceptProp = (
+  accept: ResponseAccept | undefined,
+  name = '$accept',
+  fallback?: string,
+) => {
+  if (!accept) return '';
+  return fallback
+    ? `${name}: ${accept.typeName} | undefined = ${fallback}`
+    : `${name}?: ${accept.typeName}`;
+};
+
+/** Adds the media type to a key that a `queryKey` mutator returns. */
+const withAcceptKeyPart = (
+  queryKeyExpression: string,
+  accept: ResponseAccept | undefined,
+  acceptExpression: string | undefined,
+) =>
+  accept && acceptExpression
+    ? `[...${queryKeyExpression}, ${getAcceptQueryKeyPart(accept, acceptExpression)}] as const`
+    : queryKeyExpression;
+
 /**
  * Renders the `setXxxQueryData` helper as either a React hook (returns a
  * setter) or a plain function taking `queryClient`. Both shapes share the
@@ -640,12 +676,14 @@ const renderSetQueryDataHelper = ({
   fnName,
   propsSig,
   body,
+  acceptProp,
 }: {
   doc: string | undefined;
   isReactQuery: boolean;
   fnName: string;
   propsSig: string;
   body: string;
+  acceptProp: string;
 }) => {
   const docPrefix = doc ?? '';
   if (isReactQuery) {
@@ -656,7 +694,7 @@ const renderSetQueryDataHelper = ({
   };
 }\n`;
   }
-  return `${docPrefix}export const ${fnName} = (queryClient: QueryClient, ${propsSig}, $exactMatch: boolean = true) => {
+  return `${docPrefix}export const ${fnName} = (queryClient: QueryClient, ${propsSig}, $exactMatch: boolean = true${acceptProp && `, ${acceptProp}`}) => {
   ${body}
 }\n`;
 };
@@ -940,6 +978,9 @@ const generateQueryImplementation = ({
   useGetQueryData,
   useSkipToken,
   useDateStructuralSharing,
+  accept,
+  headerAccept,
+  headerAcceptChoice,
   isStreamedQuery,
   isStreamedEventStream,
   refetchMode,
@@ -989,6 +1030,12 @@ const generateQueryImplementation = ({
   useSkipToken?: boolean;
   /** See {@link shouldUseDateStructuralSharing}. */
   useDateStructuralSharing?: boolean;
+  /** Set when the query key depends on the media type. */
+  accept?: ResponseAccept;
+  /** See {@link getHeaderAcceptExpression}. */
+  headerAccept?: string;
+  /** `headerAccept` without the default. */
+  headerAcceptChoice?: string;
   /** See {@link isStreamedQueryOperation}. */
   isStreamedQuery: boolean;
   /** Whether the streamed query reads Server-Sent Events. */
@@ -1001,6 +1048,25 @@ const generateQueryImplementation = ({
     hasQueryV5WithDataTagError,
     hasQueryV5WithInfiniteQueryOptionsError,
   } = adapter;
+
+  // Without request options, a hook takes the query options themselves, which
+  // leaves no place for `accept`.
+  const optionAccept =
+    accept && isRequestOptions ? 'options?.accept' : undefined;
+  const acceptType = optionAccept && accept?.typeName;
+  // An `operationName` override or a mutator can have these names.
+  const reservedNames = new Set(
+    [operationName, queryOptionsMutator?.name, queryKeyMutator?.name].filter(
+      (reserved) => reserved !== undefined,
+    ),
+  );
+  const acceptName = getUniqueName('$accept', reservedNames);
+  // The query key and the request read one value, since the caller can change
+  // the options or the headers before `queryFn` runs.
+  const selectedAccept = [optionAccept, headerAccept]
+    .filter(Boolean)
+    .join(' ?? ');
+  const acceptExpression = selectedAccept ? acceptName : undefined;
 
   // Check if API has a param named "signal" to avoid conflict with AbortSignal
   const hasSignalParam = props.some(
@@ -1128,6 +1194,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
+    acceptType,
   });
   const undefinedInitialDataQueryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1141,6 +1208,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
+    acceptType,
   });
   const queryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1153,6 +1221,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
+    acceptType,
   });
 
   // Separate arguments for getQueryOptions function (includes http: HttpClient param for Angular)
@@ -1168,6 +1237,7 @@ const generateQueryImplementation = ({
     useRuntimeFetcher,
     options,
     lockedRequestOptions,
+    acceptType,
   });
 
   const queryOptions = getQueryOptions({
@@ -1179,6 +1249,7 @@ const generateQueryImplementation = ({
     hasSignalParam,
     useRuntimeFetcher,
     fetcherInOptions,
+    acceptExpression,
   });
 
   const hookOptions = getHookOptions({
@@ -1278,15 +1349,19 @@ const generateQueryImplementation = ({
   const queryOptionsFn = `export const ${queryOptionsFnName} = <TData = ${TData}, TError = ${errorType}>(${httpFirstParam}${queryPropsBeforeRequiredOptions} ${queryArgumentsForOptions}) => {
 
 ${hookOptions}
-
+${acceptExpression ? `\n  const ${acceptExpression} = ${selectedAccept};\n` : ''}
   const queryKey =  ${
     queryKeyMutator
-      ? `${queryKeyMutator.name}({ ${queryProperties} }${
-          queryKeyMutator.hasSecondArg
-            ? `, { url: \`${route}\`, queryOptions }`
-            : ''
-        });`
-      : `${adapter.getQueryKeyPrefix()}${queryKeyFnName}(${queryKeyProperties});`
+      ? `${withAcceptKeyPart(
+          `${queryKeyMutator.name}({ ${queryProperties} }${
+            queryKeyMutator.hasSecondArg
+              ? `, { url: \`${route}\`, queryOptions }`
+              : ''
+          })`,
+          accept,
+          acceptExpression,
+        )};`
+      : `${adapter.getQueryKeyPrefix()}${queryKeyFnName}(${joinArguments(queryKeyProperties, acceptExpression)});`
   }
 
   ${
@@ -1414,12 +1489,16 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
     (type === QueryType.SUSPENSE_QUERY && !useQuery) ||
     (type === QueryType.SUSPENSE_INFINITE && !useInfinite);
 
-  const buildBaseQueryKeyExpr = () =>
+  const buildBaseQueryKeyExpr = (keyAccept?: ResponseAccept) =>
     queryKeyMutator
-      ? `${queryKeyMutator.name}({ ${queryProperties} }${
-          queryKeyMutator.hasSecondArg ? `, { url: \`${route}\` }` : ''
-        })`
-      : `${queryKeyFnName}(${queryKeyProperties})`;
+      ? withAcceptKeyPart(
+          `${queryKeyMutator.name}({ ${queryProperties} }${
+            queryKeyMutator.hasSecondArg ? `, { url: \`${route}\` }` : ''
+          })`,
+          keyAccept,
+          acceptName,
+        )
+      : `${queryKeyFnName}(${joinArguments(queryKeyProperties, keyAccept && acceptName)})`;
 
   // queryOptions mutator may augment the queryKey (e.g. tenant prefix).
   // Route invalidate / set / get helpers through the mutator so the key
@@ -1458,9 +1537,23 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
 
   const shouldGenerateInvalidate = useInvalidate && isPrimaryQueryType;
   const invalidateFnName = camel(`invalidate-${name}`);
+  // Without the media type, this key is a prefix of the key of each of them.
   const invalidateQueryKeyExpr = applyQueryOptionsMutator(
     buildBaseQueryKeyExpr(),
   );
+  // A mutator can append to the key, so then the key of each media type goes
+  // through it. One call invalidates all matches, so a query that several keys
+  // match is refetched once.
+  const queriesName = getUniqueName('$queries', reservedNames);
+  const queriesDeclaration =
+    accept && queryOptionsMutator && !hasHookMutator
+      ? `const ${queriesName} = new Set(${getAcceptValuesExpression(accept)}.flatMap((${acceptName}) =>
+    queryClient.getQueryCache().findAll({ queryKey: ${applyQueryOptionsMutator(buildBaseQueryKeyExpr(accept))} })));`
+      : undefined;
+  const invalidateStatements = queriesDeclaration
+    ? `${queriesDeclaration}
+  await queryClient.invalidateQueries({ predicate: (query) => ${queriesName}.has(query) }, options);`
+    : `await queryClient.invalidateQueries({ queryKey: ${invalidateQueryKeyExpr} }, options);`;
 
   const shouldGenerateSetQueryData =
     useSetQueryData && isPrimaryQueryType && !hasHookMutator;
@@ -1471,7 +1564,18 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   // Route the set-query-data key through the same mutator as invalidate so
   // that any user-applied prefix (e.g. tenant) is honoured. Without this,
   // `setQueriesData` and `invalidateQueries` would target different keys.
-  const setQueryDataKeyExpr = applyQueryOptionsMutator(buildBaseQueryKeyExpr());
+  const setQueryDataKeyExpr = applyQueryOptionsMutator(
+    buildBaseQueryKeyExpr(accept),
+  );
+  // A prefix match without a media type covers all of them, as in invalidate.
+  const setAllMediaTypesStatement = queriesDeclaration
+    ? `if (!$exactMatch && !${acceptName}) {
+    ${queriesDeclaration}
+    queryClient.setQueriesData<${TData}>({ predicate: (query) => ${queriesName}.has(query) }, updater);
+    return;
+  }
+  `
+    : '';
   // These mutators receive `{ ${queryProperties} }`, headers included, so the
   // set and get helpers have to declare `headers`.
   const includeHeaders =
@@ -1479,6 +1583,14 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
     (!!queryOptionsMutator &&
       !queryOptionsMutator.isHook &&
       !!queryOptionsMutator.hasSecondArg);
+  // Helpers that take the headers find the same entry as the hook. Without a
+  // choice in them, `$accept` stays undefined, so a prefix match covers all
+  // media types.
+  const cacheHelperAcceptProp = getAcceptProp(
+    accept,
+    acceptName,
+    includeHeaders ? headerAcceptChoice : undefined,
+  );
   // `setQueriesData` can match by query-key prefix, so non-path props (query
   // params, body) are widened to `T | undefined` — passing `undefined`
   // together with `$exactMatch: false` updates every cached entry sharing the
@@ -1575,7 +1687,7 @@ ${
   shouldGenerateInvalidate
     ? `${invalidateDoc}export const ${invalidateFnName} = async (\n queryClient: QueryClient, ${queryProps} options?: InvalidateOptions\n  ): Promise<QueryClient> => {
 
-  await queryClient.invalidateQueries({ queryKey: ${invalidateQueryKeyExpr} }, options);
+  ${invalidateStatements}
 
   return queryClient;
 }\n`
@@ -1588,7 +1700,8 @@ ${
         isReactQuery,
         fnName: setQueryDataFnName,
         propsSig: `${setQueryDataProps}updater: ${TData} | undefined | ((old: ${TData} | undefined) => ${TData} | undefined)`,
-        body: `queryClient.setQueriesData<${TData}>({ exact: $exactMatch, queryKey: ${setQueryDataKeyExpr} }, updater);`,
+        body: `${setAllMediaTypesStatement}queryClient.setQueriesData<${TData}>({ exact: $exactMatch, queryKey: ${setQueryDataKeyExpr} }, updater);`,
+        acceptProp: cacheHelperAcceptProp,
       })
     : ''
 }
@@ -1600,7 +1713,7 @@ ${
   return (${getQueryDataProps}) =>
     queryClient.getQueryData<${TData}>(${setQueryDataKeyExpr});
 }\n`
-      : `${doc}export const ${getQueryDataFnName} = (queryClient: QueryClient, ${getQueryDataProps}) =>
+      : `${doc}export const ${getQueryDataFnName} = (queryClient: QueryClient, ${getQueryDataProps}${cacheHelperAcceptProp}) =>
   queryClient.getQueryData<${TData}>(${setQueryDataKeyExpr});\n`
     : ''
 }
@@ -1723,6 +1836,7 @@ export const generateQueryHook = async (
     deprecated,
     pathRoute,
     originalOperation,
+    headers,
   } = verbOptions;
   const {
     route,
@@ -1756,6 +1870,14 @@ export const generateQueryHook = async (
     context,
     outputClient,
   );
+
+  const responseAccept = adapter.getResponseAccept?.(verbOptions, context);
+  // A hook without request options can only pick a media type by header.
+  const headerAccept =
+    responseAccept && getHeaderAcceptExpression(responseAccept, headers);
+  const headerAcceptChoice =
+    responseAccept && getHeaderAcceptChoice(responseAccept, headers);
+  const accept = isRequestOptions || headerAccept ? responseAccept : undefined;
 
   let implementation = '';
   let mutators: GeneratorMutator[] | undefined;
@@ -2000,7 +2122,7 @@ export const generateQueryHook = async (
 
         // Note: do not unref() params in Vue - this will make key lose reactivity
         queryKeyFns += `
-${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyFnName} = (${queryKeyProps}) => {
+${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyFnName} = (${queryKeyProps}${getAcceptProp(accept)}) => {
     ${queryKeyTag ? 'const queryKey = ' : 'return '}[
     ${[
       queryOption.type === QueryType.INFINITE ||
@@ -2011,6 +2133,7 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
       queryKeyIdentifier,
       queryKeyParams,
       body.implementation,
+      accept ? getAcceptQueryKeyPart(accept, '$accept') : '',
     ]
       .filter((x) => !!x)
       .join(', ')}
@@ -2026,7 +2149,8 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
       // inline call — its second arg also carries `queryOptions` — so the
       // factories are only worth emitting when they are exported. Headers
       // stay in the signature: the mutator receives them inline and may key
-      // on them, so dropping them would miss the hook's cache entry.
+      // on them, so dropping them would miss the hook's cache entry. A declared
+      // `Accept` header also picks the media type, as it does in the hook.
       for (const queryOption of uniqueQueryOptionsByKeys) {
         const queryKeyProps = buildKeyShapedProps({
           props,
@@ -2037,10 +2161,14 @@ ${override.query.shouldExportKeys ? 'export ' : ''}const ${queryOption.queryKeyF
         });
 
         queryKeyFns += `
-export const ${queryOption.queryKeyFnName} = (${queryKeyProps}) =>
-    ${queryKeyMutator.name}({ ${queryProperties} }${
-      queryKeyMutator.hasSecondArg ? `, { url: \`${route}\` }` : ''
-    });
+export const ${queryOption.queryKeyFnName} = (${queryKeyProps}${getAcceptProp(accept, '$accept', headerAccept)}) =>
+    ${withAcceptKeyPart(
+      `${queryKeyMutator.name}({ ${queryProperties} }${
+        queryKeyMutator.hasSecondArg ? `, { url: \`${route}\` }` : ''
+      })`,
+      accept,
+      '$accept',
+    )};
 `;
       }
     }
@@ -2050,14 +2178,18 @@ ${queryKeyFns}`;
 
     let queryImplementations = '';
 
-    const useDateStructuralSharing = shouldUseDateStructuralSharing({
-      operationName,
-      response,
-      override,
-      context,
-      options: query.options,
-      adapter,
-    });
+    const useDateStructuralSharing = adapter
+      .getDateResponses(verbOptions, context)
+      .some((dateResponse) =>
+        shouldUseDateStructuralSharing({
+          operationName,
+          response: dateResponse,
+          override,
+          context,
+          options: query.options,
+          adapter,
+        }),
+      );
 
     for (const queryOption of queries) {
       queryImplementations += generateQueryImplementation({
@@ -2103,6 +2235,9 @@ ${queryKeyFns}`;
           operationQueryOptions?.useGetQueryData ?? query.useGetQueryData,
         useSkipToken,
         useDateStructuralSharing,
+        accept,
+        headerAccept,
+        headerAcceptChoice,
         isStreamedQuery,
         isStreamedEventStream:
           isStreamedQuery && isEventStreamResponse(response, context, override),
