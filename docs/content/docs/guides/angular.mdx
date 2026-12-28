@@ -879,10 +879,26 @@ object or `HttpContext` instance is read once per request computation and
 does not itself trigger a reload.
 </Callout>
 
-**Precedence.** Generated OpenAPI headers are applied first, extra `headers`
-from the options bag are merged on top (overriding any header with the same
-name), and `request` runs last. For operations with multiple success content
-types, the generated `Accept` header is always re-applied after your
+**Defaults for every request.** Generated `httpResource` helpers use the same
+[`override.requestOptions`](/docs/reference/configuration/output#requestoptions)
+as the service, also per operation or tag. Orval writes these keys to the
+`HttpResourceRequest`: `withCredentials`, `timeout`, `reportProgress`,
+`keepalive`, `cache`, `credentials`, `priority`, `mode`, `redirect`, `referrer`,
+`referrerPolicy`, `integrity`, `transferCache`, `context` and `headers`. Other
+keys, such as `observe`, `responseType` and `params`, apply to the service only.
+
+```ts
+override: {
+  angular: { retrievalClient: 'both' },
+  requestOptions: { withCredentials: true, timeout: 5000 },
+},
+```
+
+**Precedence.** Static `requestOptions` are applied first, and generated OpenAPI
+headers are merged over the static headers. A one-argument mutator receives that
+request. Extra `headers` from the options bag are then merged on top (overriding
+any header with the same name), and `request` runs last. For operations with
+multiple success content types, the generated `Accept` header is always re-applied after your
 extension so response-branch dispatch (the `accept` argument) stays correct —
 your `headers`/`context`/`request` can add or override any other header, but
 never `Accept`.

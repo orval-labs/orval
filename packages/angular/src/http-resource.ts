@@ -62,6 +62,7 @@ import {
   resolveSchemaImportDependencies,
   type SchemaOutputPlan,
   type SharedExports,
+  stringify,
   toObjectString,
   upath,
 } from '@orval/core';
@@ -872,6 +873,40 @@ const applySignalRoute = (
   });
 };
 
+// The keys of Angular's `HttpResourceRequest` that `override.requestOptions` can
+// set. The generated request sets `url`, `method`, `body` and `params` itself.
+// The other keys, such as `observe`, only exist on `HttpClient` methods.
+const STATIC_RESOURCE_REQUEST_KEYS: ReadonlySet<string> = new Set([
+  'withCredentials',
+  'timeout',
+  'reportProgress',
+  'keepalive',
+  'cache',
+  'credentials',
+  'priority',
+  'mode',
+  'redirect',
+  'referrer',
+  'referrerPolicy',
+  'integrity',
+  'transferCache',
+  'context',
+  'headers',
+]);
+
+const getStaticRequestOptions = ({
+  override: { requestOptions },
+}: Pick<GeneratorVerbOptions, 'override'>): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(isObject(requestOptions) ? requestOptions : {}).filter(
+      ([key, value]) =>
+        STATIC_RESOURCE_REQUEST_KEYS.has(key) && value !== undefined,
+    ),
+  );
+
+const hasStaticHeaders = (verbOption: GeneratorVerbOptions): boolean =>
+  'headers' in getStaticRequestOptions(verbOption);
+
 interface ResourceRequest {
   readonly bodyForm: string;
   readonly request: string;
@@ -944,12 +979,23 @@ const buildResourceRequest = (
       : bodyAccess;
 
   const paramsAccess = queryParams ? `params?.(${contextName})` : undefined;
-  const headersAccess = headers
+  const operationHeaders = headers
     ? getAngularHeadersExpression(
         `headers?.(${contextName}) ?? {}`,
         headers.requiredNullableKeys,
       )
     : undefined;
+  const { headers: staticHeaders, ...staticOptions } = getStaticRequestOptions({
+    override,
+  });
+  const staticHeadersValue = stringify(staticHeaders);
+  const headersValue =
+    staticHeadersValue && operationHeaders
+      ? `mergeOrvalResourceHeaders(${staticHeadersValue}, ${operationHeaders})`
+      : (staticHeadersValue ?? operationHeaders);
+  const staticLines = Object.entries(staticOptions).map(
+    ([key, value]) => `${key}: ${stringify(value)}`,
+  );
   // Object-typed query param serialization (issue #3705), gated for
   // `override.angular.queryObjectSerialization`, `paramsFilter`, and
   // `paramsSerializer`.
@@ -993,7 +1039,12 @@ const buildResourceRequest = (
     : undefined;
 
   const isGet = verb === 'get';
-  const hasExtras = !isGet || !!bodyValue || !!paramsValue || !!headersAccess;
+  const hasExtras =
+    !isGet ||
+    !!bodyValue ||
+    !!paramsValue ||
+    !!headersValue ||
+    staticLines.length > 0;
   const isUrlOnly = !hasExtras && !bodyForm;
 
   const requestLines = [
@@ -1001,7 +1052,8 @@ const buildResourceRequest = (
     isGet ? undefined : `method: '${verb.toUpperCase()}'`,
     bodyValue ? `body: ${bodyValue}` : undefined,
     paramsValue ? `params: ${paramsValue}` : undefined,
-    headersAccess ? `headers: ${headersAccess}` : undefined,
+    headersValue ? `headers: ${headersValue}` : undefined,
+    ...staticLines,
   ].filter(Boolean);
 
   const request = isUrlOnly
@@ -1597,6 +1649,11 @@ const buildHttpResourceFunction = (
   const isResourceCompatibleMutator =
     mutator !== undefined && !mutator.hasSecondArg;
 
+  const requestName = getUniqueName('request', reservedNames);
+  const baseRequest = isResourceCompatibleMutator
+    ? `${mutator.name}(${requestName})`
+    : requestName;
+
   if (uniqueContentTypes.length > 1) {
     const defaultContentType = jsonContentType ?? defaultSuccess.contentType;
     const acceptTypeName = getAcceptHelperName(typeName);
@@ -1742,7 +1799,6 @@ const buildHttpResourceFunction = (
       blobType;
 
     const buildRequestName = getUniqueName('buildRequest', reservedNames);
-    const requestName = getUniqueName('request', reservedNames);
 
     const buildBranchReturn = (type: ResReqTypesValue): string => {
       const factory = getSuccessTypeFactory(response, type);
@@ -1757,9 +1813,6 @@ const buildHttpResourceFunction = (
       ? buildBranchReturn(fallbackType)
       : `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`;
 
-    const baseRequest = isResourceCompatibleMutator
-      ? `${mutator.name}(${requestName})`
-      : requestName;
     const acceptExpression = getAcceptExpression(uniqueContentTypes);
 
     // JSON media types that differ in type or `parse` each get a branch of
@@ -1867,10 +1920,6 @@ export function ${resourceName}(
   const optionsExpression = buildOptionsExpression(resourceOptions.entries);
   const resourceCallOptions = optionsExpression ? `, ${optionsExpression}` : '';
 
-  const returnExpression = isResourceCompatibleMutator
-    ? `${mutator.name}(request)`
-    : 'request';
-
   if (isUrlOnly && !isResourceCompatibleMutator) {
     const extendedRequest = `applyOrvalRequestExtension(${request}, options)`;
     const urlOnlyFactory =
@@ -1892,8 +1941,8 @@ export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resour
 export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resourceValueType}> {
   ${baseUrlDeclaration}return ${resourceFactory}<${parsedDataType}>((${contextName}) => {
     ${factoryPrelude}
-    const request = ${request};
-    return applyOrvalRequestExtension(${returnExpression}, options);
+    const ${requestName} = ${request};
+    return applyOrvalRequestExtension(${baseRequest}, options);
   }${resourceCallOptions});
 }
 `,
@@ -1948,6 +1997,17 @@ function ${name}(
 }
 `;
 
+// With static headers, one header can come from the config, a mutator and the
+// caller in three spellings. In a plain object the last key wins, and a repeated
+// key keeps its first position, so the merge drops the spellings it replaces.
+const mergePlainHeadersIgnoringCase = `const replaced = new Set(Object.keys(extra).map((key) => key.toLowerCase()));
+  return {
+    ...Object.fromEntries(
+      Object.entries(base).filter(([key]) => !replaced.has(key.toLowerCase())),
+    ),
+    ...extra,
+  };`;
+
 const buildHttpResourceOptionsUtilities = (
   omitParse: boolean,
   resources: string,
@@ -1999,7 +2059,7 @@ function mergeOrvalResourceHeaders(
     }
     return merged;
   }
-  return { ...base, ...extra };
+  ${retrievals.some(hasStaticHeaders) ? mergePlainHeadersIgnoringCase : 'return { ...base, ...extra };'}
 }
 
 export function ${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(

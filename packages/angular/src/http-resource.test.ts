@@ -3219,6 +3219,190 @@ describe('angular httpResource generator', () => {
 
   // ─── Idle inputs (#4423) ──────────────────────────────────────────
 
+  describe('static requestOptions (#4914)', () => {
+    const generate = (
+      requestOptions: Record<string, unknown> | boolean,
+      overrides: Partial<GeneratorVerbOptions> = {},
+      route = '/api/pets/${petId}',
+    ) => {
+      const verbOption = createVerbOption(overrides);
+      routeRegistry.set('getPetById', route);
+      return asHeaderString(
+        generateHttpResourceHeader(
+          createHeaderParams({
+            verbOptions: {
+              getPetById: {
+                ...verbOption,
+                override: { ...verbOption.override, requestOptions },
+              },
+            },
+          }),
+        ),
+      ).replaceAll(/\s+/g, ' ');
+    };
+
+    const addTenant = {
+      name: 'addTenant',
+      path: './custom.ts',
+      default: false,
+      hasSecondArg: false,
+      hasThirdArg: false,
+    } as GeneratorMutator;
+
+    const jsonOrText = baseResponse({
+      definition: { success: 'Pet | string', errors: 'Error' },
+      types: {
+        success: [
+          createSuccessType('Pet', 'application/json'),
+          createSuccessType('string', 'text/plain'),
+        ],
+        errors: [],
+      },
+      contentTypes: ['application/json', 'text/plain'],
+    });
+
+    const operationHeaders: Partial<GeneratorVerbOptions> = {
+      headers: {
+        schema: { name: 'GetPetByIdHeaders', model: '', imports: [] },
+        deps: [],
+        isOptional: true,
+      },
+      props: [
+        ...createVerbOption().props,
+        {
+          name: 'headers',
+          definition: 'headers?: GetPetByIdHeaders',
+          implementation: 'headers?: GetPetByIdHeaders',
+          default: undefined,
+          required: false,
+          type: GetterPropType.HEADER,
+        },
+      ],
+    };
+
+    it('sets the static options on a request that was only a URL', () => {
+      const header = generate({ withCredentials: true, timeout: 5000 });
+
+      expect(header).toContain(
+        'const request = ({ url: `/api/pets/${petId()}`, withCredentials: true, timeout: 5000 }); return applyOrvalRequestExtension(request, options);',
+      );
+      expect(header).toContain('if (petId() === undefined) return undefined;');
+    });
+
+    it('sets the static options for several response media types', () => {
+      const header = generate(
+        { withCredentials: true, headers: { 'X-Tenant': 'acme' } },
+        { response: jsonOrText },
+      );
+
+      expect(header).toContain(
+        "const request = ({ url: `/api/pets/${petId()}`, headers: { 'X-Tenant': 'acme', }, withCredentials: true }); return setOrvalAcceptHeader(applyOrvalRequestExtension(request, options), accept);",
+      );
+    });
+
+    it.each([
+      ['one media type', baseResponse()],
+      ['several media types', jsonOrText],
+    ])(
+      'passes the static options to a one-argument mutator: %s',
+      (_, response) => {
+        const header = generate(
+          { timeout: 5000 },
+          { response, mutator: addTenant },
+        );
+
+        expect(header).toContain(
+          'const request = ({ url: `/api/pets/${petId()}`, timeout: 5000 });',
+        );
+        expect(header).toContain(
+          'applyOrvalRequestExtension(addTenant(request), options)',
+        );
+      },
+    );
+
+    it('writes every key of HttpResourceRequest that the config can set', () => {
+      const requestOptions = {
+        withCredentials: true,
+        timeout: 5000,
+        reportProgress: true,
+        keepalive: true,
+        cache: 'no-store',
+        credentials: 'include',
+        priority: 'high',
+        mode: 'cors',
+        redirect: 'follow',
+        referrer: 'about:client',
+        referrerPolicy: 'no-referrer',
+        integrity: 'sha256-x',
+        transferCache: { includeHeaders: ['etag'] },
+      };
+
+      expect(generate(requestOptions)).toContain(
+        "withCredentials: true, timeout: 5000, reportProgress: true, keepalive: true, cache: 'no-store', credentials: 'include', priority: 'high', mode: 'cors', redirect: 'follow', referrer: 'about:client', referrerPolicy: 'no-referrer', integrity: 'sha256-x', transferCache: { includeHeaders: ['etag'], } });",
+      );
+    });
+
+    it.each([
+      true,
+      false,
+      {},
+      {
+        observe: 'response',
+        responseType: 'json',
+        reportUploadProgress: true,
+        reportDownloadProgress: true,
+        url: '/other',
+        method: 'POST',
+        body: {},
+        params: { a: 1 },
+        custom: true,
+        timeout: undefined,
+      },
+    ])('leaves the request as it is for %j', (requestOptions) => {
+      expect(generate(requestOptions)).toBe(generate(true));
+    });
+
+    it('merges the operation headers over the static ones', () => {
+      expect(
+        generate({ headers: { 'X-Tenant': 'acme' } }, operationHeaders),
+      ).toContain(
+        `headers: mergeOrvalResourceHeaders({ 'X-Tenant': 'acme', }, ${getAngularHeadersExpression('headers?.() ?? {}').replaceAll(/\s+/g, ' ')}) });`,
+      );
+    });
+
+    it('ignores the case of header names only in files with static headers', () => {
+      const ignoresCase = 'const replaced = new Set(Object.keys(extra)';
+
+      expect(generate({ headers: { 'X-Tenant': 'acme' } })).toContain(
+        ignoresCase,
+      );
+      expect(generate({ timeout: 5000 })).not.toContain(ignoresCase);
+    });
+
+    it('keeps an input named `request` readable in the request factory', () => {
+      const param = {
+        name: 'request',
+        definition: 'request: string',
+        implementation: 'request: string',
+        default: undefined,
+        required: true,
+      };
+
+      expect(
+        generate(
+          { timeout: 5000 },
+          {
+            params: [{ ...param, imports: [] }],
+            props: [{ ...param, type: GetterPropType.PARAM }],
+          },
+          '/api/pets/${request}',
+        ),
+      ).toContain(
+        'const request2 = ({ url: `/api/pets/${request()}`, timeout: 5000 }); return applyOrvalRequestExtension(request2, options);',
+      );
+    });
+  });
+
   describe('idle inputs (#4423)', () => {
     const generate = (verbOption: ReturnType<typeof createVerbOption>) => {
       const header = asHeaderString(
