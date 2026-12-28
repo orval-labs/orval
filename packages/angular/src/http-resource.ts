@@ -1724,11 +1724,10 @@ const buildHttpResourceFunction = (
       ? `${mutator.name}(${requestName})`
       : requestName;
     const acceptExpression = getAcceptExpression(uniqueContentTypes);
-    const toAcceptLiteral = (contentType: string) =>
-      acceptExpression === 'accept' ? contentType : contentType.toLowerCase();
 
     // JSON media types that differ in type or `parse` each get a branch of
-    // their own. The first type wins when statuses share a media type.
+    // their own. It compares `accept` as declared, because a parameter value can
+    // be case-sensitive. The first type wins when statuses share a media type.
     const jsonReturns = uniqueContentTypes.flatMap((contentType) => {
       const type = successTypes.find(
         (successType) => successType.contentType === contentType,
@@ -1748,7 +1747,7 @@ const buildHttpResourceFunction = (
             ({
               contentType,
               branchReturn,
-            }) => `if (${acceptExpression} === '${jsStringLiteralEscape(toAcceptLiteral(contentType))}') {
+            }) => `if (accept === '${jsStringLiteralEscape(contentType)}') {
     ${branchReturn}
   }`,
           )

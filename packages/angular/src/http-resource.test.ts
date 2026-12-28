@@ -4075,17 +4075,17 @@ describe('angular httpResource generator', () => {
         );
       });
 
-      it('compares lowercase when the operation declares uppercase media types (#4927)', () => {
+      it('compares each media type as declared (#4927)', () => {
         const header = renderJsonTypes({
-          'application/JSON': 'Pet',
-          'application/vnd.API+json': 'Owner',
+          'application/JSON; profile=A': 'Pet',
+          'application/JSON; profile=a': 'Owner',
         });
 
-        expect(header).toContain(
-          "if (accept.toLowerCase() === 'application/json') {",
+        expect(header).toMatch(
+          /if \(accept === 'application\/JSON; profile=A'\) \{[^}]*parse: Pet\.parse/,
         );
-        expect(header).toContain(
-          "if (accept.toLowerCase() === 'application/vnd.api+json') {",
+        expect(header).toMatch(
+          /if \(accept === 'application\/JSON; profile=a'\) \{[^}]*parse: Owner\.parse/,
         );
       });
 
