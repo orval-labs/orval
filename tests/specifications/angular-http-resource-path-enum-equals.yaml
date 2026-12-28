@@ -1,0 +1,40 @@
+openapi: 3.0.3
+info:
+  title: Path enum values containing =
+  version: 1.0.0
+paths:
+  /items/{kind}:
+    get:
+      operationId: getItemByKind
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: ['a=b', 'c']
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: string
+  /modes/{mode}:
+    get:
+      operationId: getItemByMode
+      parameters:
+        - name: mode
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: ['a=b', 'c']
+            default: 'a=b'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: string

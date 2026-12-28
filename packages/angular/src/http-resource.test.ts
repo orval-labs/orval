@@ -2827,6 +2827,82 @@ describe('angular httpResource generator', () => {
 
   // ─── Mutator support ──────────────────────────────────────────────
 
+  // Enum values and defaults can hold `=`, so the default comes from the
+  // parameter metadata and not from a split of the signature text.
+  describe('path param types and defaults containing = (#4917)', () => {
+    const angular21 = { dependencies: { '@angular/core': '21.0.0' } };
+    const angular22 = { dependencies: { '@angular/core': '22.0.2' } };
+
+    // The shape `getParams` in core gives a path param.
+    const pathParam = (type: string, literal?: string, value?: unknown) => ({
+      name: 'kind',
+      definition: `kind${literal === undefined ? '' : '?'}: ${type}`,
+      implementation: `kind: ${type}${literal === undefined ? '' : ` = ${literal}`}`,
+      default: value,
+      required: true,
+      imports: [],
+    });
+
+    const generate = (
+      param: ReturnType<typeof pathParam>,
+      packageJson: NormalizedOutputOptions['packageJson'],
+    ) => {
+      routeRegistry.set('getPetById', '/items/${kind}');
+      return asHeaderString(
+        generateHttpResourceHeader(
+          createHeaderParams({
+            output: createOutput({ packageJson }),
+            verbOptions: {
+              getPetById: createVerbOption({
+                route: '/items/${kind}',
+                pathRoute: '/items/{kind}',
+                params: [param],
+                props: [{ ...param, type: GetterPropType.PARAM }],
+              }),
+            },
+          }),
+        ),
+      );
+    };
+
+    it.each([["'a=b' | 'c'"], ["'a=>b' | 'c'"], ['(value: string) => string']])(
+      'keeps a required %s param without a default',
+      (type) => {
+        const param = pathParam(type);
+
+        const v21 = generate(param, angular21);
+        expect(v21).toContain(`kind: Signal<${type} | undefined>`);
+        expect(v21).toContain('kind() === undefined ? undefined :');
+        expect(v21).toContain('`/items/${kind()}`');
+
+        const v22 = generate(param, angular22);
+        expect(v22).toContain(
+          `kind: (ctx: ResourceParamsContext) => ${type} | undefined`,
+        );
+        expect(v22).toContain('`/items/${kind(ctx)}`');
+      },
+    );
+
+    it.each([
+      ["'a=b' | 'c'", "'a=b'", 'a=b'],
+      ["'a=>b' | 'c'", "'a=>b'", 'a=>b'],
+      ['string', "'it\\'s = \"x\"'", 'it\'s = "x"'],
+      ['number', '0', 0],
+      ['Temporal.Instant', "Temporal.Instant.from('a=b')", 'a=b'],
+    ])('makes a %s param with default %s optional', (type, literal, value) => {
+      const param = pathParam(type, literal, value);
+
+      const v21 = generate(param, angular21);
+      expect(v21).toContain(`kind?: Signal<${type}>`);
+      expect(v21).toContain(`\`/items/\${kind?.() ?? ${literal}}\``);
+      expect(v21).not.toContain('kind() === undefined');
+
+      const v22 = generate(param, angular22);
+      expect(v22).toContain(`kind?: (ctx: ResourceParamsContext) => ${type}`);
+      expect(v22).toContain(`\`/items/\${kind?.(ctx) ?? ${literal}}\``);
+    });
+  });
+
   describe('mutator support', () => {
     it('passes request through mutator function', () => {
       const verbOption = createVerbOption({
