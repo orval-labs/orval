@@ -11,6 +11,7 @@ import {
   toObjectString,
 } from '@orval/core';
 
+import { getJsonResponses, getResponseAccept } from '../accept';
 import {
   generateAngularHttpRequestFunction,
   getQueryArgumentsRequestType,
@@ -142,6 +143,13 @@ export const createAngularAdapter = ({
       return '';
     },
 
+    getResponseAccept,
+
+    getDateResponses: (verbOptions, context) =>
+      getJsonResponses(verbOptions, context)?.map(
+        ({ response }) => response,
+      ) ?? [verbOptions.response],
+
     getQueryReturnType({ type }: QueryReturnTypeContext): string {
       if (type !== QueryType.INFINITE && type !== QueryType.SUSPENSE_INFINITE) {
         return `CreateQueryResult<TData, TError>`;
@@ -222,6 +230,7 @@ export const createAngularAdapter = ({
       forQueryOptions = false,
       hasInvalidation,
       useRuntimeFetcher,
+      acceptType,
     }): string {
       const definition = getQueryOptionsDefinition({
         operationName,
@@ -260,7 +269,7 @@ export const createAngularAdapter = ({
         !type && hasInvalidation ? 'skipInvalidation?: boolean, ' : '';
       const optionsType = `{ ${
         type ? 'query' : 'mutation'
-      }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${requestType}}`;
+      }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${requestType}${acceptType ? `, accept?: ${acceptType}` : ''}}`;
 
       return `options${isQueryRequired ? '' : '?'}: ${withGetter(optionsType)}\n`;
     },
