@@ -479,7 +479,11 @@ export function getResReqTypes(
                 };
               }
 
-              // Preserve declared schema-less media types so response-type selection sees them (#4974).
+              // Preserve declared schema-less media types so response-type selection sees them (#4974),
+              // without applying a fallback to non-SSE itemSchema entries (#4610).
+              if ('itemSchema' in mediaType) {
+                return;
+              }
               return {
                 value: defaultType,
                 imports: [],
