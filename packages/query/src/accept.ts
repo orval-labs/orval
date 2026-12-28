@@ -191,19 +191,24 @@ const countContentTypes = (types: { contentType: string }[]) =>
   new Set(types.map(({ contentType }) => contentType)).size;
 
 /**
- * Whether the bodies have one media type, which is read as text or binary. Core
- * records a response without `content` as `application/json`, which is no media
- * type to ask for.
+ * The media types of the success responses. Core records a response without
+ * `content` as `application/json`. That counts only next to declared JSON, or
+ * next to a single media type that core doesn't read as text or binary, such as
+ * text with an `enum`.
  */
-const hasOneRawMediaType = (response: GeneratorVerbOptions['response']) => {
-  const bodies = response.types.success.filter(
-    (type) => !isBodylessResponse(type),
+const getSuccessRepresentations = (
+  response: GeneratorVerbOptions['response'],
+) => {
+  const { success } = response.types;
+  const bodies = getRepresentations(
+    success.filter((type) => !isBodylessResponse(type)),
   );
-  return (
+  const hasOnlyRawBodies =
     !response.hasUntypedJson &&
-    !!getSuccessResponseType(response) &&
-    countContentTypes(getRepresentations(bodies)) === 1
-  );
+    (countContentTypes(bodies) === 1
+      ? !!getSuccessResponseType(response)
+      : !bodies.some(({ contentType }) => isJsonContentType(contentType)));
+  return hasOnlyRawBodies ? bodies : getRepresentations(success);
 };
 
 /**
@@ -218,8 +223,8 @@ const getMediaTypes = (
     return;
   }
 
-  const representations = getRepresentations(response.types.success);
-  if (countContentTypes(representations) <= 1 || hasOneRawMediaType(response)) {
+  const representations = getSuccessRepresentations(response);
+  if (countContentTypes(representations) <= 1) {
     return;
   }
 

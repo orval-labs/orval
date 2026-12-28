@@ -209,25 +209,122 @@ describe('getResponseAccept', () => {
       expect(accept?.defaultContentType).toBe('application/json');
     });
 
-    it('offers the further media types of a $ref response', () => {
-      const accept = getResponseAccept(
-        makeVerbOptions({
-          response: {
-            ...success(
-              {
-                ...image,
-                additionalRepresentations: [{ contentType: 'text/plain' }],
-              },
-              empty,
-            ),
-            isBlob: true,
-          },
-        }),
-        angularContext,
+    const csv = { value: 'string', contentType: 'text/csv' };
+    const pdf = { value: 'Blob', contentType: 'application/pdf' };
+    const several: [
+      name: string,
+      types: Partial<ResReqTypesValue>[],
+      responseTypes: Record<string, string>,
+      returnType: string,
+    ][] = [
+      [
+        'text',
+        [text, csv],
+        { 'text/plain': 'text', 'text/csv': 'text' },
+        'string | void',
+      ],
+      [
+        'a named string and text',
+        [{ ...csv, value: 'Name' }, text],
+        { 'text/csv': 'text', 'text/plain': 'text' },
+        'string | void',
+      ],
+      [
+        'text and an image',
+        [text, image],
+        { 'text/plain': 'text', 'image/png': 'blob' },
+        'string | Blob | void',
+      ],
+      [
+        'binary',
+        [image, pdf],
+        { 'image/png': 'blob', 'application/pdf': 'blob' },
+        'Blob | void',
+      ],
+      [
+        'the media types of a $ref response',
+        [{ ...image, additionalRepresentations: [text] }],
+        { 'image/png': 'blob', 'text/plain': 'text' },
+        'Blob | string | void',
+      ],
+    ];
+
+    describe.each(several)('with %s', (_name, types, responseTypes, type) => {
+      it.each(['201', '204', '205', '2XX'])(
+        'offers only the declared media types next to a %s',
+        (key) => {
+          const accept = getResponseAccept(
+            makeVerbOptions({
+              response: success(...types, { ...empty, key }),
+            }),
+            angularContext,
+          );
+
+          expect(Object.fromEntries(accept?.responseTypes ?? [])).toEqual(
+            responseTypes,
+          );
+          expect(accept?.defaultContentType).toBe(types[0].contentType);
+        },
       );
 
-      expect(accept?.responseTypes.has('image/png')).toBe(true);
+      it('returns what HttpClient returns, or void', async () => {
+        const nameImport = { name: 'Name' };
+        const response = success(
+          ...types.map((item) => ({ ...item, imports: [nameImport] })),
+          empty,
+        );
+        const { implementation, imports } = await generateQuery(
+          makeVerbOptions({
+            response: {
+              ...response,
+              imports: [nameImport],
+              definition: { success: 'Name | void', errors: 'unknown' },
+            },
+          }),
+          createTestGeneratorOptions({
+            route: '/report',
+            pathRoute: '/report',
+            context: {
+              output: {
+                client: OutputClient.ANGULAR_QUERY,
+                httpClient: OutputHttpClient.ANGULAR,
+              },
+            },
+          }),
+          OutputClient.ANGULAR_QUERY,
+        );
+
+        expect(implementation).toContain(`): Promise<${type}> =>`);
+        expect(implementation).not.toContain('application/json');
+        expect(imports).not.toContainEqual(expect.objectContaining(nameImport));
+      });
     });
+
+    it.each([
+      ['without a schema', success(text, csv, empty), true],
+      [
+        'of a vendor type',
+        success(
+          text,
+          csv,
+          { value: 'Item', contentType: 'application/vnd.item+json' },
+          empty,
+        ),
+        false,
+      ],
+    ])(
+      'still defaults to JSON %s next to several text types',
+      (_name, response, hasUntypedJson) => {
+        const accept = getResponseAccept(
+          makeVerbOptions({ response: { ...response, hasUntypedJson } }),
+          angularContext,
+        );
+
+        expect(accept?.responseTypes.get(accept.defaultContentType)).toBe(
+          'json',
+        );
+      },
+    );
   });
 
   it('leaves out another httpClient', () => {
