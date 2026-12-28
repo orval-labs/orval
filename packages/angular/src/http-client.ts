@@ -61,6 +61,7 @@ import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
   buildServiceClassOpen,
+  getReadNames,
   getRelevantVerbOptionsForTag,
   getSchemaOutputTypeRef,
   hasGatedObjectQueryParamStrategies,
@@ -897,18 +898,21 @@ export const generateHttpClientImplementation = (
       `${operationName}: the request body is sent unparsed. \`namingConvention.properties\` renames its keys, so the parsed body would not have the keys the server expects.`,
     );
   }
-  // A parameter or a hook can already use the name.
   const declaredHeadersName = getUniqueName(
     'declaredHeaders',
-    new Set(
-      [
-        ...props,
-        ...params,
-        paramsFilter,
-        paramsSerializer,
+    getReadNames(
+      {
+        props,
+        params,
+        queryParams,
+        body,
+        mutator,
         formData,
         formUrlEncoded,
-      ].flatMap((used) => (used ? [used.name] : [])),
+        paramsSerializer,
+        paramsFilter,
+      },
+      route,
     ),
   );
   const takenNames = new Set([

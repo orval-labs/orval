@@ -3070,6 +3070,56 @@ describe('angular HttpClient generator', () => {
       },
     );
 
+    it.each([
+      [
+        'path encoder',
+        '/api/pets/${petId}',
+        {
+          params: [
+            {
+              name: 'petId',
+              formatTypeEncoding: { encode: 'declaredHeaders' },
+            },
+          ],
+        },
+      ],
+      [
+        'query encoder',
+        '/api/pets',
+        {
+          queryParams: createQueryParams({
+            formatTypeEncoding: {
+              statements: [
+                'encodedParams.since = declaredHeaders(encodedParams.since);',
+              ],
+            },
+          }),
+        },
+      ],
+      ['value in the route', '/api/${declaredHeaders.tenant}/pets', {}],
+      [
+        'destructured path parameter',
+        '/api/pets/${declaredHeaders}',
+        { params: [{ name: 'declaredHeaders' }] },
+      ],
+    ])(
+      'keeps the header variable apart from a %s of that name',
+      (_name, route, options) => {
+        const impl = generateHttpClientImplementation(
+          createVerbOption({
+            headers: createQueryParams({
+              schema: { name: 'GetPetHeaders', model: '', imports: [] },
+            }),
+            ...options,
+          } as Parameters<typeof createVerbOption>[0]),
+          { ...createGeneratorOptions(), route },
+        );
+
+        expect(impl).toContain('const declaredHeaders2 = ');
+        expect(impl).not.toContain('const declaredHeaders = ');
+      },
+    );
+
     it('uses the shared query filter helper for mutator configs', () => {
       const verbOption = createVerbOption({
         queryParams: createQueryParams({

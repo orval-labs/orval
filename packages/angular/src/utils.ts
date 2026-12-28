@@ -3,6 +3,7 @@ import {
   getAngularFilteredParamsHelperBody,
   getAngularObjectParamStrategies,
   getDefaultContentType,
+  getReferencedIdentifiers,
   isBoolean,
   getSchemaLibrary,
   hasPackageVersionAtLeast,
@@ -395,3 +396,63 @@ export function getDefaultSuccessType(
     value: defaultType?.value ?? fallback,
   };
 }
+
+/**
+ * The names that a generated request reads: its inputs, and the functions and
+ * values that the user's config brings into the file. A local variable or
+ * parameter must not shadow them.
+ */
+export const getReadNames = (
+  {
+    props,
+    params,
+    queryParams,
+    body,
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  }: Pick<
+    GeneratorVerbOptions,
+    | 'props'
+    | 'params'
+    | 'queryParams'
+    | 'body'
+    | 'mutator'
+    | 'formData'
+    | 'formUrlEncoded'
+    | 'paramsSerializer'
+    | 'paramsFilter'
+  >,
+  route: string,
+): Set<string> => {
+  // Scanned one by one: in a joined text, a source that ends in a dot would
+  // make the next one look like a member name.
+  const expressions = [
+    route,
+    body.formData ?? '',
+    body.formUrlEncoded ?? '',
+    ...(queryParams?.formatTypeEncoding?.statements ?? []),
+    // An `encode` is a function name or an inline function.
+    ...params.map(({ formatTypeEncoding }) =>
+      formatTypeEncoding && 'encode' in formatTypeEncoding
+        ? formatTypeEncoding.encode
+        : '',
+    ),
+  ];
+  const functions = [
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  ];
+  return new Set([
+    ...props.map((prop) => prop.name),
+    // With named parameters, the props hold one object for all of them.
+    ...params.map((param) => param.name),
+    ...functions.flatMap((used) => (used ? [used.name] : [])),
+    ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
+  ]);
+};
