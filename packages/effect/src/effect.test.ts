@@ -4,6 +4,7 @@ import type {
   GeneratorVerbOptions,
   OpenApiMediaTypeObject,
   OpenApiNonBooleanSchemaObject,
+  OpenApiPathItemObject,
   OpenApiSchemaObject,
 } from '@orval/core';
 import { Schema as S4 } from 'effect';
@@ -2581,6 +2582,39 @@ describe('Effect 4 output', () => {
       'effect',
     );
     expect(implementation).toContain('S.Union([S.String, S.Number])');
+  });
+
+  it('reads a QUERY operation from the path item', async () => {
+    const content = {
+      'application/json': { schema: { type: 'string' as const } },
+    };
+    const pathItem: OpenApiPathItemObject = {
+      query: {
+        requestBody: { required: true, content },
+        responses: { '200': { description: 'ok', content } },
+      },
+    };
+    const context = createTestContextSpec({
+      spec: { paths: { '/pets': pathItem } },
+      output: {
+        override: {
+          effect: { version: 4, generate: { body: true, response: true } },
+        },
+      },
+    });
+    const { implementation } = await generateEffect(
+      {
+        typeName: 'queryPets',
+        verb: 'query',
+        override: context.output.override,
+      } as GeneratorVerbOptions,
+      { pathRoute: '/pets', context } as GeneratorOptions,
+      'effect',
+    );
+    expect(implementation).toContain('export const QueryPetsBody = S.String');
+    expect(implementation).toContain(
+      'export const QueryPetsResponse = S.String',
+    );
   });
 
   it('imports Effect only when the file has a decoding default', () => {

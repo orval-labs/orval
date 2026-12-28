@@ -3538,7 +3538,10 @@ export type OpenApiSchemasObject = Record<string, OpenApiSchemaObject>;
 export type OpenApiReferenceObject = ReferenceObject;
 export type OpenApiComponentsObject = ComponentsObject;
 export type OpenApiPathsObject = PathsObject;
-export type OpenApiPathItemObject = PathItemObject;
+/** Adds the `query` operation of OpenAPI 3.2, which the 3.1 types lack. */
+export type OpenApiPathItemObject = PathItemObject & {
+  query?: OperationObject;
+};
 export type OpenApiResponsesObject = ResponsesObject;
 export type OpenApiResponseObject = ResponseObject;
 export type OpenApiParameterObject = ParameterObject;

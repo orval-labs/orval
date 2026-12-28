@@ -7,6 +7,7 @@ import type {
   ZodVariantOption,
   OpenApiDocument,
   OpenApiParameterObject,
+  OpenApiPathItemObject,
   OpenApiReferenceObject,
   OpenApiResponsesObject,
   OpenApiSchemaObject,
@@ -8912,6 +8913,40 @@ const arrayQueryApiSchema = createTestGeneratorOptions({
   },
 });
 describe('generatePartOfSchemaGenerateZod', () => {
+  it('reads a QUERY operation from the path item', async () => {
+    const options = structuredClone(basicApiSchema);
+    const cats: OpenApiPathItemObject | undefined =
+      options.context.spec.paths?.['/cats'];
+    if (cats) {
+      cats.query = cats.post;
+      delete cats.post;
+    }
+    const all = {
+      param: true,
+      query: true,
+      header: true,
+      body: true,
+      response: true,
+    };
+    const verbOptions = createTestGeneratorVerbOptions({
+      pathRoute: '/cats',
+      verb: 'query',
+      operationName: 'test',
+      typeName: 'test',
+      override: { zod: { generate: all } },
+    });
+    const { implementation } = await generateZod(
+      verbOptions,
+      options,
+      testOutput,
+    );
+
+    expect(implementation).toContain('export const TestParams = zod.object(');
+    expect(implementation).toContain('export const TestBody = zod.object(');
+    expect(implementation).toContain('export const TestResponse = zod.object(');
+    expect(isObjectResponseSchema(verbOptions, options.context)).toBe(true);
+  });
+
   it('Default Config', async () => {
     const result = await generateZod(
       createTestGeneratorVerbOptions({
