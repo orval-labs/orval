@@ -2336,7 +2336,9 @@ describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () =>
             '204': { description: 'empty' },
           },
           operationName: 'readX',
-          context: createTestContextSpec(),
+          context: createTestContextSpec({
+            spec: { components: { schemas: { Name: { type: 'string' } } } },
+          }),
         }),
         override: { requestOptions: false },
       }),
@@ -2350,6 +2352,17 @@ describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () =>
   it('reads a text body as text and keeps void in the return type', () => {
     const implementation = generate({
       'text/plain': { schema: { type: 'string' } },
+    });
+
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'text' });",
+    );
+    expect(implementation).toContain('): Promise<string | void> =>');
+  });
+
+  it('reads text with a named string schema as text', () => {
+    const implementation = generate({
+      'text/plain': { schema: { $ref: '#/components/schemas/Name' } },
     });
 
     expect(implementation).toContain(

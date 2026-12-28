@@ -32,6 +32,7 @@ import {
   getSuccessResponseType,
   hasSchemaImport,
   isPrimitiveResponseType,
+  isStringOrBodyless,
   type GetterResponse,
   GetterPropType,
   getSchemaLibrary,
@@ -105,11 +106,12 @@ const getSuccessMediaTypes = (response: GetterResponse) =>
 /**
  * The type of a success body that `HttpClient` returns unparsed, or `undefined`
  * when the body keeps its schema type. A response that also declares JSON keeps
- * its union.
+ * its union. Text next to a response without a body is also `void`.
  */
 export const getRawResponseType = (
   response: GetterResponse,
-): 'string' | 'Blob' | undefined => {
+): 'string' | 'string | void' | 'Blob' | undefined => {
+  if (isStringOrBodyless(response)) return 'string | void';
   const responseType = getSuccessResponseType(response);
   if (
     !responseType ||

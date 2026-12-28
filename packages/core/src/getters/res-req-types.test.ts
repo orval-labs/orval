@@ -223,6 +223,61 @@ describe('getSuccessResponseType', () => {
       ).toBeUndefined();
     });
 
+    // A media type without a schema gets no type of its own.
+    it('keeps the JSON default when a JSON response has no schema', () => {
+      const jsonWithoutSchema = {
+        description: 'ok',
+        content: { 'application/json': {} },
+      };
+
+      expect(
+        getSuccessResponseType(
+          responseOf({
+            '200': {
+              description: 'ok',
+              content: {
+                ...text({ type: 'string' }).content,
+                ...jsonWithoutSchema.content,
+              },
+            },
+            '204': empty,
+          }),
+        ),
+      ).toBeUndefined();
+      expect(
+        getSuccessResponseType(
+          responseOf({
+            '200': text({ type: 'string' }),
+            '201': jsonWithoutSchema,
+            '204': empty,
+          }),
+        ),
+      ).toBeUndefined();
+    });
+
+    it.each<[string, OpenApiSchemaObject, 'text' | undefined]>([
+      ['a string', { type: 'string' }, 'text'],
+      ['an enum', { type: 'string', enum: ['a', 'b'] }, undefined],
+      ['an integer', { type: 'integer' }, undefined],
+    ])('reads text whose named schema is %s', (_, Name, expected) => {
+      const response = getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'text/plain': { schema: { $ref: '#/components/schemas/Name' } },
+            },
+          },
+          '204': empty,
+        },
+        operationName: 'readX',
+        context: extendContext({ spec: { components: { schemas: { Name } } } }),
+      });
+
+      expect(response.definition.success).toBe('Name | void');
+      expect(getSuccessResponseType(response)).toBe(expected);
+    });
+
     it('keeps the JSON default for a JSON body whose format maps to void', () => {
       const response = getResponse({
         responses: {

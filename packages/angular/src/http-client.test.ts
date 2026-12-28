@@ -4633,6 +4633,20 @@ describe('responses without content (#4974)', () => {
       { '200': ok({ 'text/plain': vendorJson }), '204': empty },
     ],
     [
+      'text, JSON without a schema and a 204',
+      {
+        '200': ok({ 'text/plain': string, 'application/json': {} }),
+        '204': empty,
+      },
+    ],
+    [
+      'an image, JSON without a schema and a 204',
+      {
+        '200': ok({ 'image/png': image, 'application/json': {} }),
+        '204': empty,
+      },
+    ],
+    [
       'text/json and a 204',
       { '200': ok({ 'text/json': string }), '204': empty },
     ],

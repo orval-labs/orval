@@ -924,7 +924,7 @@ export function generateAxiosOptions({
     !angularJsonBody &&
     !response.isBlob &&
     response.definition.success !== 'string' &&
-    !isStringOrBodyless(response.types.success)
+    !isStringOrBodyless(response)
   ) {
     if (isRequestOptions) {
       return isAngular

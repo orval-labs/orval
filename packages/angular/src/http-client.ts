@@ -451,8 +451,9 @@ export const getAcceptHelperName = (typeName: string) =>
  * @returns A de-duplicated list of response content types, excluding empty entries.
  */
 export const getUniqueContentTypes = (
-  successTypes: GeneratorVerbOptions['response']['types']['success'],
+  response: GeneratorVerbOptions['response'],
 ) => {
+  const successTypes = response.types.success;
   const getContentTypes = (types: typeof successTypes) => [
     ...new Set(types.map((t) => t.contentType).filter(Boolean)),
   ];
@@ -461,7 +462,7 @@ export const getUniqueContentTypes = (
   );
   const bodyContentTypes = getContentTypes(bodies);
   const isRawBody =
-    isStringOrBodyless(successTypes) ||
+    isStringOrBodyless(response) ||
     bodies.every(
       (type) =>
         type.value === 'Blob' &&
@@ -470,7 +471,7 @@ export const getUniqueContentTypes = (
         !isTextContentType(type.contentType),
     );
 
-  return bodyContentTypes.length === 1 && isRawBody
+  return bodyContentTypes.length === 1 && isRawBody && !response.hasUntypedJson
     ? bodyContentTypes
     : getContentTypes(successTypes);
 };
@@ -520,9 +521,7 @@ export const buildAcceptHelpers = (
 ): string =>
   verbOptions
     .flatMap((verbOption) => {
-      const contentTypes = getUniqueContentTypes(
-        verbOption.response.types.success,
-      );
+      const contentTypes = getUniqueContentTypes(verbOption.response);
       if (contentTypes.length <= 1) return [];
 
       return [buildAcceptHelper(verbOption.typeName, contentTypes, output)];
@@ -564,7 +563,7 @@ export const getHttpClientObserveOptions = (
     (verb) =>
       !verb.mutator &&
       verb.override.requestOptions !== false &&
-      getUniqueContentTypes(verb.response.types.success).length <= 1,
+      getUniqueContentTypes(verb.response).length <= 1,
   );
   const hasObserveOverloads = observeVerbs.some(
     ({ override }) =>
@@ -816,7 +815,7 @@ export const generateHttpClientImplementation = (
     ? wrappedValidation(schemaValueRef, 'events')
     : '';
 
-  const successContentTypes = getUniqueContentTypes(response.types.success);
+  const successContentTypes = getUniqueContentTypes(response);
   const mutatorAcceptTypeName =
     mutator && successContentTypes.length > 1
       ? getAcceptHelperName(typeName)
@@ -1014,7 +1013,7 @@ export const generateHttpClientImplementation = (
   const propsDefinition = toObjectString(props, 'definition');
 
   const successTypes = response.types.success;
-  const uniqueContentTypes = getUniqueContentTypes(successTypes);
+  const uniqueContentTypes = getUniqueContentTypes(response);
   const hasMultipleContentTypes = uniqueContentTypes.length > 1;
   const acceptTypeName = hasMultipleContentTypes
     ? getAcceptHelperName(typeName)
@@ -1520,7 +1519,7 @@ export const narrowsResponseEvents = (
   const validatesResponse =
     validate && !!resolveValidatableSchema(response.imports, dataType, output);
   const successTypes = response.types.success;
-  if (getUniqueContentTypes(successTypes).length <= 1) {
+  if (getUniqueContentTypes(response).length <= 1) {
     return (
       (observeMode === 'separate' || override.requestOptions !== false) &&
       (!!deserializer || validatesResponse)

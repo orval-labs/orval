@@ -9,6 +9,7 @@ import { keyword } from 'esutils';
 import { isPrimitiveResponseSchema } from '../generators/runtime-validation';
 import { resolveObject } from '../resolvers/object';
 import { resolveExampleRefs, resolveRef } from '../resolvers/ref';
+import { resolveValue } from '../resolvers/value';
 import { getOriginalRequestSchemaName } from '../schema-graph/request-projection';
 import {
   type ContextSpec,
@@ -481,8 +482,19 @@ export function getResReqTypes(
               !effectivePropName ||
               !mediaType.schema
             ) {
+              const isStringAlias =
+                mediaSchema !== undefined &&
+                !isInlineSchema(mediaSchema) &&
+                resolveValue({
+                  // `resolvedValue` is cached by `$ref`, so its schema can be
+                  // from an earlier version of the spec.
+                  schema: resolveRef<OpenApiSchemaObject>(mediaSchema, context)
+                    .schema,
+                  context,
+                }).value === 'string';
               return {
                 ...resolvedValue,
+                ...(isStringAlias && { isStringAlias }),
                 imports: resolvedValue.imports,
                 dependencies: resolvedValue.dependencies,
                 contentType,
@@ -632,14 +644,18 @@ export const isBodylessResponse = ({
  * bodyless response. Text that is JSON or has another schema type doesn't
  * count, because its value comes from parsing it as JSON.
  */
-export function isStringOrBodyless(successTypes: ResReqTypesValue[]): boolean {
-  const bodies = successTypes.filter((type) => !isBodylessResponse(type));
+export function isStringOrBodyless({
+  types: { success },
+  hasUntypedJson,
+}: GetterResponse): boolean {
+  const bodies = success.filter((type) => !isBodylessResponse(type));
   return (
+    !hasUntypedJson &&
     bodies.length > 0 &&
-    bodies.length < successTypes.length &&
+    bodies.length < success.length &&
     bodies.every(
-      ({ value, contentType }) =>
-        value === 'string' &&
+      ({ value, isStringAlias, contentType }) =>
+        (value === 'string' || isStringAlias) &&
         isTextContentType(contentType) &&
         !contentType.toLowerCase().includes('json'),
     )
@@ -661,7 +677,7 @@ export function getSuccessResponseType(
     return 'blob' as const;
   }
 
-  if (isStringOrBodyless(response.types.success)) {
+  if (isStringOrBodyless(response)) {
     return 'text' as const;
   }
 

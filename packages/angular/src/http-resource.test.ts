@@ -7514,10 +7514,14 @@ describe('useDatesTransform', () => {
 });
 
 describe('responses without content (#4974)', () => {
-  const generate = (content: NonNullable<OpenApiResponseObject['content']>) =>
+  const generate = (
+    content: NonNullable<OpenApiResponseObject['content']>,
+    output = createOutput(),
+  ) =>
     asHeaderString(
       generateHttpResourceHeader(
         createHeaderParams({
+          output,
           verbOptions: {
             readX: createVerbOption({
               operationName: 'readX',
@@ -7560,6 +7564,28 @@ describe('responses without content (#4974)', () => {
     expect(header).not.toContain('accept:');
     expect(header).toContain(call);
   });
+
+  // Orval parses no text or binary body, so the caller can.
+  it.each([
+    ['text/plain', { schema: { type: 'string' } }, 'string | void, string'],
+    ['application/pdf', {}, 'ArrayBuffer | void, ArrayBuffer'],
+  ] as const)(
+    'accepts a parse option for %s and a 204 with Zod schemas',
+    (mediaType, content, types) => {
+      const output = createOutput({
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      });
+      const header = generate({ [mediaType]: content }, output);
+
+      expect(header).toContain(
+        `options?: OrvalHttpResourceOptions<${types}, false>)`,
+      );
+      expect(header).not.toContain(`<${types}, true>`);
+    },
+  );
 
   it('keeps the application/json fallback for text, an image and a 204', () => {
     const header = generate({

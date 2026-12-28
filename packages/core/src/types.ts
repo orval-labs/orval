@@ -3081,6 +3081,8 @@ export interface GetterResponse {
     errors: ResReqTypesValue[];
   };
   contentTypes: string[];
+  /** A success response declares JSON without a schema, which `types` omits. */
+  hasUntypedJson?: boolean;
   schemas: GeneratorSchema[];
 
   originalSchema?: OpenApiResponsesObject;
@@ -3290,6 +3292,8 @@ export type ResReqTypesValue = ScalarValue & {
   formatTypeError?: string;
   formatTypeWarnings?: string[];
   isRef?: boolean;
+  /** The schema is a `$ref` to a component typed `string`. */
+  isStringAlias?: boolean;
   hasReadonlyProps?: boolean;
   key: string;
   contentType: string;

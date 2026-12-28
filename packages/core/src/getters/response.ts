@@ -104,6 +104,20 @@ export function getResponse({
     );
   });
 
+  const hasUntypedJson = entries.some(([status, response]) => {
+    if (!response || !status.startsWith('2')) return false;
+    const { content } = isInlineSchema(response)
+      ? response
+      : resolveRef<OpenApiResponseObject>(response, context).schema;
+    const untypedJson = Object.entries(content ?? {})
+      .filter(
+        ([contentType, { schema }]) =>
+          contentType.toLowerCase().includes('json') && schema === undefined,
+      )
+      .map(([contentType]) => ({ contentType }));
+    return filterByContentType(untypedJson, contentType).length > 0;
+  });
+
   const imports = filteredTypes.flatMap(({ imports }) => imports);
   const schemas = filteredTypes.flatMap(({ schemas }) => schemas);
 
@@ -143,6 +157,7 @@ export function getResponse({
     isBlob: groupedByStatus.success.some(isBinaryResponseType),
     types: groupedByStatus,
     contentTypes,
+    ...(hasUntypedJson && { hasUntypedJson }),
     schemas,
     originalSchema: responses,
   };

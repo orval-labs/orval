@@ -460,10 +460,7 @@ const getSuccessTypeFactory = (
   response: GeneratorVerbOptions['response'],
   successType: ResReqTypesValue,
 ): HttpResourceFactoryName => {
-  if (
-    !successType.contentType ||
-    getUniqueContentTypes(response.types.success).length <= 1
-  ) {
+  if (!successType.contentType || getUniqueContentTypes(response).length <= 1) {
     return getHttpResourceFactory(
       response,
       successType.contentType,
@@ -473,21 +470,23 @@ const getSuccessTypeFactory = (
   return getDispatchFactory(successType.contentType) ?? 'httpResource.blob';
 };
 
-/**
- * Whether the only body is a PDF or octet stream next to a bodyless 204. It
- * stays an `ArrayBuffer`, as in a multi-content resource. Without the 204 it
- * is a `Blob`.
- */
-const isArrayBufferOrBodyless = ({
-  types: { success },
-}: GeneratorVerbOptions['response']): boolean => {
-  const [contentType, ...others] = getUniqueContentTypes(success);
-  return (
-    others.length === 0 &&
-    success.some((type) => isBodylessResponse(type)) &&
-    getDispatchFactory(contentType) === 'httpResource.arrayBuffer'
+/** Whether the only body is text or binary next to a bodyless 204. */
+const isRawOrBodyless = (response: GeneratorVerbOptions['response']) => {
+  const contentTypes = getUniqueContentTypes(response);
+  return response.types.success.some(
+    (type) =>
+      isBodylessResponse(type) && !contentTypes.includes(type.contentType),
   );
 };
+
+/**
+ * A PDF or octet stream next to a bodyless 204 stays an `ArrayBuffer`, as in a
+ * multi-content resource. Without the 204 it is a `Blob`.
+ */
+const isArrayBufferOrBodyless = (response: GeneratorVerbOptions['response']) =>
+  isRawOrBodyless(response) &&
+  getDispatchFactory(getUniqueContentTypes(response)[0]) ===
+    'httpResource.arrayBuffer';
 
 const getHttpResourceRawType = (factory: HttpResourceFactoryName): string => {
   switch (factory) {
@@ -576,7 +575,7 @@ const getReservedNames = (
 };
 
 const hasSeveralContentTypes = ({ response }: GeneratorVerbOptions): boolean =>
-  getUniqueContentTypes(response.types.success).length > 1;
+  getUniqueContentTypes(response).length > 1;
 
 /** The `useDatesTransform` helpers a resource helper calls, by name. */
 interface ResourceDateHelperNames extends DateHelperNames {
@@ -606,7 +605,7 @@ const getJsonDeserializerGroups = (
     string,
     { name: string; contentTypes: string[]; successTypes: ResReqTypesValue[] }
   >();
-  for (const contentType of getUniqueContentTypes(success)) {
+  for (const contentType of getUniqueContentTypes(verbOption.response)) {
     if (!isJsonContentType(contentType)) continue;
 
     const successTypes = success.filter(
@@ -1221,7 +1220,7 @@ const getResourceValueTypes = (
     return { parsed: arrayBuffer, overall: arrayBuffer };
   }
   const successTypes = response.types.success;
-  if (getUniqueContentTypes(successTypes).length <= 1) {
+  if (getUniqueContentTypes(response).length <= 1) {
     return { parsed, overall: parsed };
   }
 
@@ -1485,9 +1484,15 @@ const buildHttpResourceOptionsArgument = (
   valueType: string,
   rawType: string,
   options: { readonly requiresDefaultValue: boolean },
-  omitParse = false,
+  omitParse: boolean,
+  omitsParseByDefault: boolean,
 ): string => {
-  const baseType = `${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<${valueType}, ${rawType}${omitParse ? ', true' : ''}>`;
+  const baseType = buildBranchOptionsType(
+    valueType,
+    rawType,
+    omitParse,
+    omitsParseByDefault,
+  );
   return options.requiresDefaultValue
     ? `options: ${baseType} & { defaultValue: NoInfer<${valueType}> }`
     : `options?: ${baseType}`;
@@ -1499,7 +1504,8 @@ const buildHttpResourceFunctionSignatures = (
   valueType: string,
   rawType: string,
   hasConfiguredDefaultValue: boolean,
-  omitParse = false,
+  omitParse: boolean,
+  omitsParseByDefault: boolean,
 ): string => {
   const args = toObjectString(props, 'implementation');
   if (hasConfiguredDefaultValue) {
@@ -1512,6 +1518,7 @@ const buildHttpResourceFunctionSignatures = (
           requiresDefaultValue: false,
         },
         omitParse,
+        omitsParseByDefault,
       ),
     )}): HttpResourceRef<${valueType}>`;
   }
@@ -1525,6 +1532,7 @@ const buildHttpResourceFunctionSignatures = (
         requiresDefaultValue: true,
       },
       omitParse,
+      omitsParseByDefault,
     ),
   );
   const implementationArgs = appendArgument(
@@ -1536,6 +1544,7 @@ const buildHttpResourceFunctionSignatures = (
         requiresDefaultValue: false,
       },
       omitParse,
+      omitsParseByDefault,
     ),
   );
 
@@ -1600,7 +1609,10 @@ const buildHttpResourceFunction = (
   const isZodOutput = isZodSchemaOutput(output);
   // The `parse` converting dates would replace the caller's, so the options
   // type leaves it out, as it does for schema output.
-  const omitParse = isZodOutput || !!dateHelpers.deserializer;
+  // A text or binary body next to a bodyless 204 isn't parsed, so the caller can
+  // pass `parse`, as for that branch of a multi-content resource.
+  const omitParse =
+    (isZodOutput && !isRawOrBodyless(response)) || !!dateHelpers.deserializer;
   const responseSchemaImports = getHttpResourceResponseImports(response);
   // A module-level export, so it takes the globally unique `typeName` (like its
   // `ResourceResult` alias) rather than the class-local method name (#4424).
@@ -1608,7 +1620,7 @@ const buildHttpResourceFunction = (
   const { parsed: parsedDataType, overall: overallReturnType } =
     getResourceValueTypes(response, output);
   const successTypes = response.types.success;
-  const uniqueContentTypes = getUniqueContentTypes(successTypes);
+  const uniqueContentTypes = getUniqueContentTypes(response);
   const resourceAlias = `export type ${pascal(
     typeName,
   )}ResourceResult = NonNullable<${overallReturnType}>`;
@@ -1961,6 +1973,7 @@ export function ${resourceName}(
     rawType,
     resourceOptions.hasDefaultValue,
     omitParse,
+    isZodOutput,
   );
   const implementationArgs = appendArgument(
     args,
@@ -1971,6 +1984,7 @@ export function ${resourceName}(
         requiresDefaultValue: false,
       },
       omitParse,
+      isZodOutput,
     ),
   );
   const optionsExpression = buildOptionsExpression(resourceOptions.entries);
