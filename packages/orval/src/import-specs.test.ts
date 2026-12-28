@@ -17,6 +17,7 @@ import {
   fillMissingResponseDescriptions,
   importSpecs,
   normalizeNullableRefs,
+  normalizeSseItemSchemas,
   normalizeToOpenApi31,
   normalizeUntypedNullables,
   preserveBinarySchemas,
@@ -155,10 +156,8 @@ const SSE_ITEM_SCHEMA_SPEC: OpenApiDocument = {
             description: 'Successful Response',
             content: {
               'text/event-stream': {
-                // `itemSchema` is not a Media Type Object field. OpenAPI 3.1
-                // allows schema, example, examples, encoding, and `x-` extensions.
-                // https://spec.openapis.org/oas/v3.1.1#media-type-object
-                // @ts-expect-error — itemSchema is not a Media Type Object field
+                // Added in OpenAPI 3.2, but FastAPI writes it to 3.1 documents.
+                // @ts-expect-error — not a 3.1 Media Type Object field
                 itemSchema: {
                   type: 'object',
                   properties: {
@@ -201,6 +200,82 @@ const SSE_ITEM_SCHEMA_SPEC: OpenApiDocument = {
   },
 };
 
+describe('normalizeSseItemSchemas', () => {
+  const pet = { $ref: '#/components/schemas/Pet' };
+  const event = (data: Record<string, unknown>) => ({
+    type: 'object',
+    properties: {
+      data,
+      event: { type: 'string' },
+      id: { type: 'string' },
+      retry: { type: 'integer', minimum: 0 },
+    },
+  });
+  const normalize = (
+    media: Record<string, unknown>,
+    contentType = 'text/event-stream',
+  ) => {
+    const response = { description: '', content: { [contentType]: media } };
+    const spec = {
+      openapi: '3.1.0',
+      paths: { '/events': { get: { responses: { '200': response } } } },
+      components: { responses: { Events: structuredClone(response) } },
+    };
+    normalizeSseItemSchemas(spec);
+    const result =
+      spec.paths['/events'].get.responses['200'].content[contentType];
+    expect(spec.components.responses.Events.content[contentType]).toEqual(
+      result,
+    );
+    return result;
+  };
+
+  it.each([
+    [
+      'the JSON model of the `data` field',
+      event({
+        type: 'string',
+        contentMediaType: 'application/json',
+        contentSchema: pet,
+      }),
+      pet,
+    ],
+    [
+      'the `data` string without a model',
+      event({ type: 'string' }),
+      { type: 'string' },
+    ],
+    ['a payload $ref as is', pet, pet],
+    [
+      'an object with other properties as is',
+      { type: 'object', properties: { data: { type: 'string' }, turn: {} } },
+      { type: 'object', properties: { data: { type: 'string' }, turn: {} } },
+    ],
+    [
+      'an object whose `data` is not a string as is',
+      { type: 'object', properties: { data: pet } },
+      { type: 'object', properties: { data: pet } },
+    ],
+  ])('uses %s', (_name, itemSchema, schema) => {
+    expect(normalize({ itemSchema })).toEqual({ schema });
+  });
+
+  it('prefers itemSchema over schema and ignores media type parameters', () => {
+    expect(
+      normalize(
+        { schema: { type: 'string' }, itemSchema: pet },
+        'text/event-stream; charset=utf-8',
+      ),
+    ).toEqual({ schema: pet });
+  });
+
+  it('leaves other media types alone', () => {
+    expect(normalize({ itemSchema: pet }, 'application/jsonl')).toEqual({
+      itemSchema: pet,
+    });
+  });
+});
+
 describe('validation', () => {
   it('should accept optional security alternatives during import', async () => {
     const workspace = 'test';
@@ -220,7 +295,7 @@ describe('validation', () => {
     ).toEqual([{}, { ApiKeyAuth: [] }]);
   });
 
-  it('should throw on non-standard fields like itemSchema by default', async () => {
+  it('should read itemSchema on a 3.1 SSE response as the event payload (#4959)', async () => {
     const workspace = 'test';
     const normalizedOptions = await normalizeOptions(
       {
@@ -231,8 +306,9 @@ describe('validation', () => {
       {},
     );
 
-    await expect(importSpecs(workspace, normalizedOptions)).rejects.toThrow(
-      'OpenAPI spec validation failed',
+    const spec = await importSpecs(workspace, normalizedOptions);
+    expect(spec.verbOptions.sse_endpoint.response.definition.success).toBe(
+      'string',
     );
   });
 
@@ -245,8 +321,7 @@ describe('validation', () => {
           target: SSE_ITEM_SCHEMA_SPEC,
           override: {
             transformer: (spec: OpenApiDocument) => {
-              // Strip the non-standard `itemSchema` field that would otherwise
-              // fail validation, replacing it with a compliant `schema` field.
+              // Read the whole event object as the payload.
               type MediaContent = Record<string, Record<string, unknown>>;
               const next = structuredClone(spec);
               const sseResponse = next.paths?.['/api/events/']?.post

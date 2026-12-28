@@ -4,6 +4,8 @@ import nodePath from 'node:path';
 import {
   FACTORY_MARKER,
   dynamicImport,
+  isBoolean,
+  isEventStreamMediaType,
   isNullOnlyEnum,
   isObject,
   isString,
@@ -124,6 +126,9 @@ async function resolveSpec(
       : applied;
   }
 
+  // Before validation, which rejects `itemSchema` in a 3.0/3.1 document.
+  normalizeSseItemSchemas(transformedData);
+
   if (unsafeDisableValidation) {
     logger.warn(
       `OpenAPI spec validation is disabled.\n` +
@@ -231,6 +236,80 @@ async function resolveSpec(
   markFactoryComponents(specification, refComponents);
 
   return specification as OpenApiDocument;
+}
+
+// ─── Server-Sent Events `itemSchema` (#4959) ──────────────────────────────
+
+const SSE_EVENT_FIELDS = new Set(['data', 'event', 'id', 'retry']);
+
+/**
+ * Move `itemSchema` of a `text/event-stream` media type to `schema`, where every
+ * generator reads the type of an event's payload. `itemSchema` is an OpenAPI 3.2
+ * field, but FastAPI also writes it to 3.1 documents.
+ *
+ * Mutates `node` in place, like the other pre-upgrade normalizations.
+ */
+export function normalizeSseItemSchemas(
+  node: unknown,
+  context: NodeContext = { kind: 'oas' },
+): void {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      normalizeSseItemSchemas(item, arrayMemberContext(context));
+    }
+    return;
+  }
+  // A schema holds no Media Type Objects.
+  if (
+    !isObject(node) ||
+    context.kind === 'schema' ||
+    context.kind === 'schemaMap'
+  ) {
+    return;
+  }
+
+  const isContent =
+    context.kind === 'oasMap' && context.mapKeyword === 'content';
+  for (const [key, value] of Object.entries(node)) {
+    if (holdsData(context.kind, key)) continue;
+    if (
+      isContent &&
+      isEventStreamMediaType(key) &&
+      isObject(value) &&
+      (isObject(value.itemSchema) || isBoolean(value.itemSchema))
+    ) {
+      value.schema = getSsePayloadSchema(value.itemSchema);
+      delete value.itemSchema;
+    }
+    normalizeSseItemSchemas(value, childContext(context, key));
+  }
+}
+
+/**
+ * OpenAPI 3.2 describes an SSE item as the whole event, with a JSON payload under
+ * the `contentSchema` of its `data` string. A stream yields only that payload. A
+ * schema that isn't such an event is taken as the payload itself.
+ */
+function getSsePayloadSchema(itemSchema: unknown): unknown {
+  if (!isObject(itemSchema) || !isObject(itemSchema.properties)) {
+    return itemSchema;
+  }
+
+  const { data } = itemSchema.properties;
+  if (
+    !isObject(data) ||
+    data.type !== 'string' ||
+    !Object.keys(itemSchema.properties).every((key) =>
+      SSE_EVENT_FIELDS.has(key),
+    )
+  ) {
+    return itemSchema;
+  }
+
+  return data.contentMediaType === 'application/json' &&
+    data.contentSchema !== undefined
+    ? data.contentSchema
+    : data;
 }
 
 // ─── Missing response description defaulting (#4271) ──────────────────────

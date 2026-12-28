@@ -7,7 +7,7 @@ When an operation's only success content type is `text/event-stream`, the Fetch 
 
 ## OpenAPI Schema
 
-The response schema describes the `data` of one event. On OpenAPI 3.2, `itemSchema` takes precedence over `schema`.
+The response schema describes the `data` of one event. `itemSchema` (OpenAPI 3.2, also accepted in the 3.0 and 3.1 documents FastAPI generates) takes precedence over `schema`. If it describes the whole event (`data`, `event`, `id`, `retry`), the type comes from its `data` field: the `contentSchema` of a JSON string, or else a plain string.
 
 ```yaml
 paths:

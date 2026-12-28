@@ -94,7 +94,7 @@ interface GetResReqContentTypesOptions {
   generatePrimitiveSchema?: boolean;
 }
 
-const isEventStreamMediaType = (contentType: string) =>
+export const isEventStreamMediaType = (contentType: string) =>
   contentType.split(';', 1)[0].trim().toLowerCase() === 'text/event-stream';
 
 const getMediaTypeSchema = (
