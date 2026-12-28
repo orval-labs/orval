@@ -706,33 +706,45 @@ export const getAngularJsonBody = ({
     : undefined;
 
 /**
- * The `Content-Type` member of a headers literal. It goes first, so any other
- * `Content-Type` replaces it: `HttpHeaders` keeps the last of the names that
- * differ only in case. A request without a body gets no `Content-Type`.
+ * The `Content-Type` member of a headers literal. It goes before the header
+ * parameters and takes the spelling of one that is a `Content-Type`, which then
+ * replaces it. A request without a body gets no `Content-Type`.
  */
-export const getAngularContentTypeMember = ({
-  contentType,
-  optionalSource,
-}: Omit<AngularJsonBody, 'implementation'>): string => {
-  const member = `'Content-Type': '${jsStringLiteralEscape(contentType)}'`;
+export const getAngularContentTypeMember = (
+  { contentType, optionalSource }: Omit<AngularJsonBody, 'implementation'>,
+  headerNames: readonly string[] = [],
+): string => {
+  const name =
+    headerNames.find((header) => header.toLowerCase() === 'content-type') ??
+    'Content-Type';
+  const member = `'${name}': '${jsStringLiteralEscape(contentType)}'`;
   return optionalSource
     ? `...(${optionalSource} === undefined ? {} : { ${member} })`
     : member;
 };
 
 /**
- * `options.headers`, an `HttpHeaders`, with the `declaredHeaders` and then the
- * `Content-Type` that it lacks.
+ * The caller's headers as an `HttpHeaders`, with the `declaredHeaders` and then
+ * the `Content-Type` that they lack. `HttpHeaders` ignores the case of a name.
+ * In a plain object, a `Content-Type` in another case would be a second key,
+ * and the caller's value could come before the one it has to replace.
  */
 export const getAngularJsonHttpHeadersExpression = (
   jsonBody: Omit<AngularJsonBody, 'implementation'>,
-  declaredHeaders?: string,
+  {
+    declaredHeaders,
+    callerHeaders = 'options?.headers',
+  }: {
+    declaredHeaders?: string;
+    /** The caller's headers when they are not an `HttpHeaders`. */
+    callerHeaders?: string;
+  } = {},
 ): string => {
-  if (declaredHeaders) {
-    return `[${declaredHeaders}, {${getAngularContentTypeMember(jsonBody)}}].flatMap((values) => Object.entries<string | string[]>(values)).reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options.headers)`;
-  }
-  const { contentType, optionalSource } = jsonBody;
-  return `(${optionalSource ? `${optionalSource} === undefined || ` : ''}options.headers.has('Content-Type') ? options.headers : options.headers.set('Content-Type', '${jsStringLiteralEscape(contentType)}'))`;
+  const contentType = `{ ${getAngularContentTypeMember(jsonBody)} }`;
+  const defaults = declaredHeaders
+    ? `[${declaredHeaders}, ${contentType}].flatMap((values) => Object.entries<string | string[]>(values))`
+    : `Object.entries<string>(${contentType})`;
+  return `${defaults}.reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(${callerHeaders}))`;
 };
 
 interface GenerateFormDataAndUrlEncodedFunctionOptions {
@@ -1050,7 +1062,6 @@ export function generateAxiosOptions({
     }
 
     if (angularJsonBody) {
-      const contentTypeMember = getAngularContentTypeMember(angularJsonBody);
       const declaredHeaders = headers
         ? getAngularHeadersExpression(
             'headers ?? {}',
@@ -1060,11 +1071,9 @@ export function generateAxiosOptions({
       // The caller's headers replace the static ones, as they do when only
       // `...options` sets them.
       const callerHeaders = isObject(staticHeaders)
-        ? `(options?.headers ?? ${stringify(staticHeaders)})`
-        : 'options?.headers';
-      value += `\n        headers: options?.headers instanceof HttpHeaders
-          ? ${getAngularJsonHttpHeadersExpression(angularJsonBody, declaredHeaders)}
-          : {${contentTypeMember}, ${declaredHeaders ? `...${declaredHeaders}, ` : ''}...${callerHeaders}},`;
+        ? `options?.headers ?? ${stringify(staticHeaders)}`
+        : undefined;
+      value += `\n        headers: ${getAngularJsonHttpHeadersExpression(angularJsonBody, { declaredHeaders, callerHeaders })},`;
     } else if (headers && isAngular) {
       const headersExpression = getAngularHeadersExpression(
         'headers ?? {}',

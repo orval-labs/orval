@@ -6,9 +6,12 @@
  */
 
 export * from './createItemWithMutatorParams';
+export * from './exportTypedItemsHeaders';
 export * from './item';
 export * from './listItemsParams';
 export * from './listItemsSerializedParams';
 export * from './range';
 export * from './replaceItemHeaders';
+export * from './scheduledItem';
 export * from './searchItemsHeaders';
+export * from './searchTypedItemsHeaders';

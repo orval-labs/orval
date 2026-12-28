@@ -960,7 +960,7 @@ const buildResourceRequest = (
       )
     : undefined;
   const headersAccess = jsonBody
-    ? `{ ${getAngularContentTypeMember(jsonBody)}${declaredHeaders ? `, ...${declaredHeaders}` : ''} }`
+    ? `{ ${getAngularContentTypeMember(jsonBody, headers?.paramNames)}${declaredHeaders ? `, ...${declaredHeaders}` : ''} }`
     : declaredHeaders;
   // Object-typed query param serialization (issue #3705), gated for
   // `override.angular.queryObjectSerialization`, `paramsFilter`, and
@@ -1960,6 +1960,23 @@ function ${name}(
 }
 `;
 
+// The generated `Content-Type`, a mutator and the caller can spell one header in
+// three ways. In a plain object the last key wins, and a repeated key keeps its
+// first position, so the merge drops the spellings it replaces.
+const mergePlainHeadersIgnoringCase = `const replaced = new Set(Object.keys(extra).map((key) => key.toLowerCase()));
+  return {
+    ...Object.fromEntries(
+      Object.entries(base).filter(([key]) => !replaced.has(key.toLowerCase())),
+    ),
+    ...extra,
+  };`;
+
+const hasJsonBody = ({
+  body,
+  override: { useBigInt },
+}: GeneratorVerbOptions): boolean =>
+  getAngularJsonBody({ body, useBigInt }) !== undefined;
+
 const buildHttpResourceOptionsUtilities = (
   omitParse: boolean,
   resources: string,
@@ -2011,7 +2028,7 @@ function mergeOrvalResourceHeaders(
     }
     return merged;
   }
-  return { ...base, ...extra };
+  ${retrievals.some(hasJsonBody) ? mergePlainHeadersIgnoringCase : 'return { ...base, ...extra };'}
 }
 
 export function ${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(

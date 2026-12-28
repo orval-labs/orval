@@ -1061,6 +1061,9 @@ export default defineConfig({
         useBigInt: true,
         requestOptions: { headers: { 'X-Static': 'yes' } },
         angular: { retrievalClient: 'both' },
+        operations: {
+          exportTypedItems: { angular: { observeMode: 'separate' } },
+        },
       },
     },
     input: {

@@ -1088,10 +1088,7 @@ describe('angular HttpClient generator', () => {
             'globalThis.JSON.stringify(pet, (_key, v: unknown)',
           );
           expect(impl).toContain(
-            "options.headers.has('Content-Type') ? options.headers : options.headers.set('Content-Type', 'application/json')",
-          );
-          expect(impl).toContain(
-            "{'Content-Type': 'application/json', ...options?.headers}",
+            "headers: Object.entries<string>({ 'Content-Type': 'application/json' }).reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers))",
           );
         },
       );
@@ -1105,9 +1102,6 @@ describe('angular HttpClient generator', () => {
       it('sets no Content-Type when an optional body is left out', () => {
         const impl = generate({}, {}, true);
 
-        expect(impl).toContain(
-          "pet === undefined || options.headers.has('Content-Type')",
-        );
         expect(impl).toContain('...(pet === undefined ? {} :');
       });
 
@@ -1124,7 +1118,7 @@ describe('angular HttpClient generator', () => {
         );
 
         expect(impl.match(/X-Static/g)).toHaveLength(1);
-        expect(impl).toContain('...(options?.headers ?? {');
+        expect(impl).toContain('new HttpHeaders(options?.headers ?? {');
       });
 
       it('passes the body to a mutator as it is', () => {
@@ -3756,6 +3750,21 @@ describe('runtimeValidation.requestBodies (#4145)', () => {
     expect(impl).not.toMatch(/`\/api\/pets`,\s*createPetsBody,/);
     // The caller still passes the schema's input type.
     expect(impl).toContain('createPetsBody: CreatePetsBody');
+  });
+
+  it('serializes the parsed body once with useBigInt', () => {
+    const verbOption = createPetsVerb();
+    const impl = generate({
+      ...verbOption,
+      override: { ...verbOption.override, useBigInt: true },
+    });
+
+    expect(
+      impl.match(
+        /`\/api\/pets`,\s*globalThis\.JSON\.stringify\(parsedCreatePetsBody, /g,
+      ),
+    ).toHaveLength(3);
+    expect(impl.match(/JSON\.stringify\(/g)).toHaveLength(3);
   });
 
   it('leaves the method unchanged when requestBodies is off', () => {

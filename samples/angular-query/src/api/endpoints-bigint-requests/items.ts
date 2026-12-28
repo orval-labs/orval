@@ -24,11 +24,14 @@ import { takeUntil } from 'rxjs/operators';
 
 import type {
   CreateItemWithMutatorParams,
+  ExportTypedItemsHeaders,
   Item,
   ListItemsParams,
   ListItemsSerializedParams,
   ReplaceItemHeaders,
+  ScheduledItem,
   SearchItemsHeaders,
+  SearchTypedItemsHeaders,
 } from '../model-bigint-requests';
 
 import { bigintJsonBody } from '../mutator/bigint-json-body';
@@ -1072,6 +1075,584 @@ export const injectExportItems = <
   );
 
   return injectMutation(() => exportItemsMutationOptions);
+};
+
+export const searchTypedItems = (
+  http: HttpClient,
+  item: Item,
+  headers?: SearchTypedItemsHeaders,
+  options?: { signal?: AbortSignal | null },
+): Promise<string[]> => {
+  const url = `/items/search/typed`;
+  const request$ = http.post<string[]>(
+    url,
+    globalThis.JSON.stringify(item, (_key, v: unknown) =>
+      typeof v === 'bigint'
+        ? ((
+            globalThis.JSON as { rawJSON?: (text: string) => unknown }
+          ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+        : v,
+    ),
+    {
+      headers: new HttpHeaders({
+        'Content-Type': 'application/json',
+        ...Object.fromEntries(
+          Object.entries(headers ?? {}).flatMap(([key, value]) => {
+            const values = ([value] as unknown[])
+              .flat()
+              .filter((item) => item != null)
+              .map((item) =>
+                item instanceof Date
+                  ? item.toISOString()
+                  : String(item as string | number),
+              );
+            return values.length > 0
+              ? [[key, Array.isArray(value) ? values : String(values[0])]]
+              : [];
+          }),
+        ),
+      }),
+    },
+  );
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getSearchTypedItemsMutationKey = () =>
+  ['searchTypedItems'] as const;
+
+export const getSearchTypedItemsMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof searchTypedItems>>,
+      TError,
+      SearchTypedItemsMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof searchTypedItems>>,
+  TError,
+  SearchTypedItemsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSearchTypedItemsMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof searchTypedItems>>,
+    SearchTypedItemsMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return searchTypedItems(http, data, headers, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SearchTypedItemsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof searchTypedItems>>
+>;
+export type SearchTypedItemsMutationBody = Item;
+export type SearchTypedItemsMutationError = unknown;
+export type SearchTypedItemsMutationVariables = {
+  data: Item;
+  headers?: SearchTypedItemsHeaders;
+};
+
+export const injectSearchTypedItems = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof searchTypedItems>>,
+    TError,
+    SearchTypedItemsMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof searchTypedItems>>,
+  TError,
+  SearchTypedItemsMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const searchTypedItemsMutationOptions = getSearchTypedItemsMutationOptions(
+    http,
+    options,
+  );
+
+  return injectMutation(() => searchTypedItemsMutationOptions);
+};
+
+export const exportTypedItems = (
+  http: HttpClient,
+  item: Item,
+  headers?: ExportTypedItemsHeaders,
+  options?: { signal?: AbortSignal | null },
+): Promise<string> => {
+  const url = `/items/search/typed/export`;
+  const request$ = http.post<string>(
+    url,
+    globalThis.JSON.stringify(item, (_key, v: unknown) =>
+      typeof v === 'bigint'
+        ? ((
+            globalThis.JSON as { rawJSON?: (text: string) => unknown }
+          ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+        : v,
+    ),
+    {
+      headers: new HttpHeaders({
+        'Content-Type': 'application/json',
+        ...Object.fromEntries(
+          Object.entries(headers ?? {}).flatMap(([key, value]) => {
+            const values = ([value] as unknown[])
+              .flat()
+              .filter((item) => item != null)
+              .map((item) =>
+                item instanceof Date
+                  ? item.toISOString()
+                  : String(item as string | number),
+              );
+            return values.length > 0
+              ? [[key, Array.isArray(value) ? values : String(values[0])]]
+              : [];
+          }),
+        ),
+      }),
+    },
+  );
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getExportTypedItemsMutationKey = () =>
+  ['exportTypedItems'] as const;
+
+export const getExportTypedItemsMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof exportTypedItems>>,
+      TError,
+      ExportTypedItemsMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof exportTypedItems>>,
+  TError,
+  ExportTypedItemsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getExportTypedItemsMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof exportTypedItems>>,
+    ExportTypedItemsMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return exportTypedItems(http, data, headers, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ExportTypedItemsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof exportTypedItems>>
+>;
+export type ExportTypedItemsMutationBody = Item;
+export type ExportTypedItemsMutationError = unknown;
+export type ExportTypedItemsMutationVariables = {
+  data: Item;
+  headers?: ExportTypedItemsHeaders;
+};
+
+export const injectExportTypedItems = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof exportTypedItems>>,
+    TError,
+    ExportTypedItemsMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof exportTypedItems>>,
+  TError,
+  ExportTypedItemsMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const exportTypedItemsMutationOptions = getExportTypedItemsMutationOptions(
+    http,
+    options,
+  );
+
+  return injectMutation(() => exportTypedItemsMutationOptions);
+};
+
+export const searchItemsByDay = (
+  http: HttpClient,
+  date: Date,
+  options?: { signal?: AbortSignal | null },
+): Promise<string[]> => {
+  const url = `/items/search/day`;
+  const request$ = http.post<string[]>(
+    url,
+    globalThis.JSON.stringify(
+      serializeSearchItemsByDayRequest(date),
+      (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+    ),
+    { headers: new HttpHeaders({ 'Content-Type': 'application/json' }) },
+  );
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+const serializeSearchItemsByDayRequest = (data: Date): Date => {
+  if (data == null) return data;
+  let copy = data;
+  copy =
+    copy instanceof Date
+      ? (copy.toISOString().slice(0, 10) as unknown as Date)
+      : copy;
+  return { toJSON: () => copy } as unknown as Date;
+};
+
+export const getSearchItemsByDayMutationKey = () =>
+  ['searchItemsByDay'] as const;
+
+export const getSearchItemsByDayMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof searchItemsByDay>>,
+      TError,
+      SearchItemsByDayMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof searchItemsByDay>>,
+  TError,
+  SearchItemsByDayMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSearchItemsByDayMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof searchItemsByDay>>,
+    SearchItemsByDayMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return searchItemsByDay(http, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SearchItemsByDayMutationResult = NonNullable<
+  Awaited<ReturnType<typeof searchItemsByDay>>
+>;
+export type SearchItemsByDayMutationBody = Date;
+export type SearchItemsByDayMutationError = unknown;
+export type SearchItemsByDayMutationVariables = { data: Date };
+
+export const injectSearchItemsByDay = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof searchItemsByDay>>,
+    TError,
+    SearchItemsByDayMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof searchItemsByDay>>,
+  TError,
+  SearchItemsByDayMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const searchItemsByDayMutationOptions = getSearchItemsByDayMutationOptions(
+    http,
+    options,
+  );
+
+  return injectMutation(() => searchItemsByDayMutationOptions);
+};
+
+export const searchItemsByInstant = (
+  http: HttpClient,
+  date: Date,
+  options?: { signal?: AbortSignal | null },
+): Promise<string[]> => {
+  const url = `/items/search/instant`;
+  const request$ = http.post<string[]>(
+    url,
+    globalThis.JSON.stringify(date, (_key, v: unknown) =>
+      typeof v === 'bigint'
+        ? ((
+            globalThis.JSON as { rawJSON?: (text: string) => unknown }
+          ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+        : v,
+    ),
+    { headers: new HttpHeaders({ 'Content-Type': 'application/json' }) },
+  );
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getSearchItemsByInstantMutationKey = () =>
+  ['searchItemsByInstant'] as const;
+
+export const getSearchItemsByInstantMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof searchItemsByInstant>>,
+      TError,
+      SearchItemsByInstantMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof searchItemsByInstant>>,
+  TError,
+  SearchItemsByInstantMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSearchItemsByInstantMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof searchItemsByInstant>>,
+    SearchItemsByInstantMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return searchItemsByInstant(http, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SearchItemsByInstantMutationResult = NonNullable<
+  Awaited<ReturnType<typeof searchItemsByInstant>>
+>;
+export type SearchItemsByInstantMutationBody = Date;
+export type SearchItemsByInstantMutationError = unknown;
+export type SearchItemsByInstantMutationVariables = { data: Date };
+
+export const injectSearchItemsByInstant = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof searchItemsByInstant>>,
+    TError,
+    SearchItemsByInstantMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof searchItemsByInstant>>,
+  TError,
+  SearchItemsByInstantMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const searchItemsByInstantMutationOptions =
+    getSearchItemsByInstantMutationOptions(http, options);
+
+  return injectMutation(() => searchItemsByInstantMutationOptions);
+};
+
+export const searchScheduledItems = (
+  http: HttpClient,
+  scheduledItem: ScheduledItem,
+  options?: { signal?: AbortSignal | null },
+): Promise<string[]> => {
+  const url = `/items/search/scheduled`;
+  const request$ = http.post<string[]>(
+    url,
+    globalThis.JSON.stringify(
+      serializeSearchScheduledItemsRequest(scheduledItem),
+      (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+    ),
+    { headers: new HttpHeaders({ 'Content-Type': 'application/json' }) },
+  );
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+const serializeSearchScheduledItemsRequest = (
+  data: ScheduledItem,
+): ScheduledItem => {
+  if (data == null) return data;
+  const copy = { ...data };
+  copy.day =
+    copy.day instanceof Date
+      ? (copy.day.toISOString().slice(0, 10) as unknown as Date)
+      : copy.day;
+  return copy;
+};
+
+export const getSearchScheduledItemsMutationKey = () =>
+  ['searchScheduledItems'] as const;
+
+export const getSearchScheduledItemsMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof searchScheduledItems>>,
+      TError,
+      SearchScheduledItemsMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof searchScheduledItems>>,
+  TError,
+  SearchScheduledItemsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSearchScheduledItemsMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof searchScheduledItems>>,
+    SearchScheduledItemsMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return searchScheduledItems(http, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SearchScheduledItemsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof searchScheduledItems>>
+>;
+export type SearchScheduledItemsMutationBody = ScheduledItem;
+export type SearchScheduledItemsMutationError = unknown;
+export type SearchScheduledItemsMutationVariables = { data: ScheduledItem };
+
+export const injectSearchScheduledItems = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof searchScheduledItems>>,
+    TError,
+    SearchScheduledItemsMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof searchScheduledItems>>,
+  TError,
+  SearchScheduledItemsMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const searchScheduledItemsMutationOptions =
+    getSearchScheduledItemsMutationOptions(http, options);
+
+  return injectMutation(() => searchScheduledItemsMutationOptions);
 };
 
 export const listItemsSerialized = (

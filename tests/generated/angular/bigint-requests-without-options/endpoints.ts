@@ -12,11 +12,14 @@ import type { Observable } from 'rxjs';
 
 import type {
   CreateItemWithMutatorParams,
+  ExportTypedItemsHeaders,
   Item,
   ListItemsParams,
   ListItemsSerializedParams,
   ReplaceItemHeaders,
+  ScheduledItem,
   SearchItemsHeaders,
+  SearchTypedItemsHeaders,
 } from './model';
 
 type AngularHttpParamValue =
@@ -186,6 +189,14 @@ export type ExportItemsAccept =
   (typeof ExportItemsAccept)[keyof typeof ExportItemsAccept];
 
 export const ExportItemsAccept = {
+  application_json: 'application/json',
+  text_csv: 'text/csv',
+} as const;
+
+export type ExportTypedItemsAccept =
+  (typeof ExportTypedItemsAccept)[keyof typeof ExportTypedItemsAccept];
+
+export const ExportTypedItemsAccept = {
   application_json: 'application/json',
   text_csv: 'text/csv',
 } as const;
@@ -552,6 +563,173 @@ export class BigIntRequestsService {
     );
   }
 
+  searchTypedItems<TData = string[]>(
+    item: Item,
+    headers?: SearchTypedItemsHeaders,
+  ): Observable<TData> {
+    return this.http.post<TData>(
+      `/items/search/typed`,
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+      ),
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          ...Object.fromEntries(
+            Object.entries(headers ?? {}).flatMap(([key, value]) => {
+              const values = ([value] as unknown[])
+                .flat()
+                .filter((item) => item != null)
+                .map((item) =>
+                  item instanceof Date
+                    ? item.toISOString()
+                    : String(item as string | number),
+                );
+              return values.length > 0
+                ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                : [];
+            }),
+          ),
+        },
+        observe: 'body',
+      },
+    );
+  }
+
+  exportTypedItems(
+    item: Item,
+    accept: ExportTypedItemsAccept = 'application/json',
+    headers?: ExportTypedItemsHeaders,
+  ): Observable<string> {
+    const requestHeaders = {
+      'Content-Type': 'application/json',
+      ...Object.fromEntries(
+        Object.entries(headers ?? {}).flatMap(([key, value]) => {
+          const values = ([value] as unknown[])
+            .flat()
+            .filter((item) => item != null)
+            .map((item) =>
+              item instanceof Date
+                ? item.toISOString()
+                : String(item as string | number),
+            );
+          return values.length > 0
+            ? [[key, Array.isArray(value) ? values : String(values[0])]]
+            : [];
+        }),
+      ),
+      Accept: accept,
+    };
+
+    if (accept.includes('json') || accept.includes('+json')) {
+      return this.http.post<string>(
+        `/items/search/typed/export`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          observe: 'body',
+          responseType: 'json',
+          headers: requestHeaders,
+        },
+      );
+    } else if (accept.startsWith('text/') || accept.includes('xml')) {
+      return this.http.post(
+        `/items/search/typed/export`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          observe: 'body',
+          responseType: 'text',
+          headers: requestHeaders,
+        },
+      );
+    }
+
+    return this.http.post<string>(
+      `/items/search/typed/export`,
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+      ),
+      {
+        observe: 'body',
+        responseType: 'json',
+        headers: requestHeaders,
+      },
+    );
+  }
+
+  searchItemsByDay<TData = string[]>(
+    searchItemsByDayBody: string,
+  ): Observable<TData> {
+    return this.http.post<TData>(
+      `/items/search/day`,
+      globalThis.JSON.stringify(searchItemsByDayBody, (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+      ),
+      {
+        headers: { 'Content-Type': 'application/json' },
+        observe: 'body',
+      },
+    );
+  }
+  searchItemsByInstant<TData = string[]>(
+    searchItemsByInstantBody: string,
+  ): Observable<TData> {
+    return this.http.post<TData>(
+      `/items/search/instant`,
+      globalThis.JSON.stringify(searchItemsByInstantBody, (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+      ),
+      {
+        headers: { 'Content-Type': 'application/json' },
+        observe: 'body',
+      },
+    );
+  }
+  searchScheduledItems<TData = string[]>(
+    scheduledItem: ScheduledItem,
+  ): Observable<TData> {
+    return this.http.post<TData>(
+      `/items/search/scheduled`,
+      globalThis.JSON.stringify(scheduledItem, (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+      ),
+      {
+        headers: { 'Content-Type': 'application/json' },
+        observe: 'body',
+      },
+    );
+  }
   listItemsSerialized<TData = string[]>(
     params?: ListItemsSerializedParams,
   ): Observable<TData> {
@@ -692,5 +870,10 @@ export type ReplaceItemClientResult = NonNullable<void>;
 export type PatchLatestItemClientResult = NonNullable<void>;
 export type SearchItemsClientResult = NonNullable<string[]>;
 export type ExportItemsClientResult = NonNullable<string[] | string>;
+export type SearchTypedItemsClientResult = NonNullable<string[]>;
+export type ExportTypedItemsClientResult = NonNullable<string>;
+export type SearchItemsByDayClientResult = NonNullable<string[]>;
+export type SearchItemsByInstantClientResult = NonNullable<string[]>;
+export type SearchScheduledItemsClientResult = NonNullable<string[]>;
 export type ListItemsSerializedClientResult = NonNullable<string[]>;
 export type CreateItemWithMutatorClientResult = NonNullable<void>;

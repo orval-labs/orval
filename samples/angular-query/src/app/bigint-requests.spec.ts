@@ -15,6 +15,10 @@ import {
   patchLatestItem,
   queryItems,
   replaceItem,
+  searchItemsByDay,
+  searchItemsByInstant,
+  searchScheduledItems,
+  searchTypedItems,
 } from '../api/endpoints-bigint-requests/items';
 import type { ListItemsParams } from '../api/model-bigint-requests';
 
@@ -122,6 +126,40 @@ describe('useBigInt', () => {
       }
     },
   );
+
+  // Without `useBigInt`, Angular sends the same text.
+  it.each<[name: string, send: () => Promise<unknown>, body: string]>([
+    [
+      'a date body',
+      () => searchItemsByDay(http, new Date(Date.UTC(2024, 0, 31))),
+      '"2024-01-31"',
+    ],
+    [
+      'a date-time body',
+      () => searchItemsByInstant(http, new Date('2024-01-31T10:00:00Z')),
+      '"2024-01-31T10:00:00.000Z"',
+    ],
+    [
+      'a date field',
+      () => searchScheduledItems(http, { id: LARGE, day: new Date(Date.UTC(2024, 0, 31)) }),
+      '{"id":9007199254740993,"day":"2024-01-31"}',
+    ],
+  ])('encodes %s once', async (_name, send, body) => {
+    expect(await sentRequest(send)).toMatchObject({
+      body,
+      contentType: 'application/json',
+    });
+  });
+
+  it.each<[value: string | undefined, contentType: string]>([
+    ['application/x-declared', 'application/x-declared'],
+    [undefined, 'application/json'],
+  ])('sends a content-type parameter of %s as %s', async (value, contentType) => {
+    const request = await sentRequest(() =>
+      searchTypedItems(http, { id: 1n }, { 'content-type': value }),
+    );
+    expect(request.contentType).toBe(contentType);
+  });
 
   it('sends no body and no Content-Type for an omitted body', async () => {
     expect(await sentRequest(() => patchLatestItem(http))).toMatchObject({

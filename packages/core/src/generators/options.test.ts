@@ -1151,6 +1151,15 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
       expect(jsonBody(overrides, useBigInt)).toBeUndefined();
     });
 
+    it('spells the Content-Type as a header parameter does', () => {
+      expect(
+        getAngularContentTypeMember({ contentType: 'application/json' }, [
+          'X-Trace',
+          'content-type',
+        ]),
+      ).toBe("'content-type': 'application/json'");
+    });
+
     it('leaves out the Content-Type of an omitted body', () => {
       expect(
         getAngularContentTypeMember({

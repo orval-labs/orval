@@ -193,6 +193,7 @@ export default defineConfig({
       formatter: 'prettier',
       override: {
         useBigInt: true,
+        useDatesTransform: true,
         operations: {
           listItemsSerialized: { paramsSerializer },
           createItemWithMutator: {

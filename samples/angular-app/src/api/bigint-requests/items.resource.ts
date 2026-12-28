@@ -8,7 +8,9 @@ import type {
   Item,
   ListItemsParams,
   ListItemsSerializedParams,
+  ScheduledItem,
   SearchItemsHeaders,
+  SearchTypedItemsHeaders,
 } from './model';
 
 import { HttpHeaders, httpResource } from '@angular/common/http';
@@ -107,7 +109,13 @@ function mergeOrvalResourceHeaders(
     }
     return merged;
   }
-  return { ...base, ...extra };
+  const replaced = new Set(Object.keys(extra).map((key) => key.toLowerCase()));
+  return {
+    ...Object.fromEntries(
+      Object.entries(base).filter(([key]) => !replaced.has(key.toLowerCase())),
+    ),
+    ...extra,
+  };
 }
 
 export function applyOrvalRequestExtension(
@@ -452,6 +460,184 @@ export function searchItemsResource(
   );
 }
 
+export function searchTypedItemsResource(
+  item: (ctx: ResourceParamsContext) => Item | undefined,
+  headers:
+    | ((ctx: ResourceParamsContext) => SearchTypedItemsHeaders)
+    | undefined,
+  options: OrvalHttpResourceOptions<string[], unknown> & {
+    defaultValue: NoInfer<string[]>;
+  },
+): HttpResourceRef<string[]>;
+export function searchTypedItemsResource(
+  item: (ctx: ResourceParamsContext) => Item | undefined,
+  headers?: (ctx: ResourceParamsContext) => SearchTypedItemsHeaders,
+  options?: OrvalHttpResourceOptions<string[], unknown>,
+): HttpResourceRef<string[] | undefined>;
+export function searchTypedItemsResource(
+  item: (ctx: ResourceParamsContext) => Item | undefined,
+  headers?: (ctx: ResourceParamsContext) => SearchTypedItemsHeaders,
+  options?: OrvalHttpResourceOptions<string[], unknown>,
+): HttpResourceRef<string[] | undefined> {
+  return httpResource<string[]>(
+    (ctx) => {
+      if (item(ctx) === undefined) return undefined;
+      const request = {
+        url: `/items/search/typed`,
+        method: 'POST',
+        body: globalThis.JSON.stringify(item(ctx), (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        headers: {
+          'content-type': 'application/json',
+          ...Object.fromEntries(
+            Object.entries(headers?.(ctx) ?? {}).flatMap(([key, value]) => {
+              const values = ([value] as unknown[])
+                .flat()
+                .filter((item) => item != null)
+                .map((item) =>
+                  item instanceof Date
+                    ? item.toISOString()
+                    : String(item as string | number),
+                );
+              return values.length > 0
+                ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                : [];
+            }),
+          ),
+        },
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchTypedItems',
+      ...copyOrvalResourceOptions(options),
+    },
+  );
+}
+
+export function searchItemsByDayResource(
+  date: (ctx: ResourceParamsContext) => Date | undefined,
+  options: OrvalHttpResourceOptions<string[], unknown> & {
+    defaultValue: NoInfer<string[]>;
+  },
+): HttpResourceRef<string[]>;
+export function searchItemsByDayResource(
+  date: (ctx: ResourceParamsContext) => Date | undefined,
+  options?: OrvalHttpResourceOptions<string[], unknown>,
+): HttpResourceRef<string[] | undefined>;
+export function searchItemsByDayResource(
+  date: (ctx: ResourceParamsContext) => Date | undefined,
+  options?: OrvalHttpResourceOptions<string[], unknown>,
+): HttpResourceRef<string[] | undefined> {
+  return httpResource<string[]>(
+    (ctx) => {
+      if (date(ctx) === undefined) return undefined;
+      const request = {
+        url: `/items/search/day`,
+        method: 'POST',
+        body: globalThis.JSON.stringify(
+          serializeSearchItemsByDayRequest(date(ctx)!),
+          (_key, v: unknown) =>
+            typeof v === 'bigint'
+              ? ((
+                  globalThis.JSON as { rawJSON?: (text: string) => unknown }
+                ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+              : v,
+        ),
+        headers: { 'Content-Type': 'application/json' },
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchItemsByDay',
+      ...copyOrvalResourceOptions(options),
+    },
+  );
+}
+
+export function searchItemsByInstantResource(
+  date: (ctx: ResourceParamsContext) => Date | undefined,
+  options: OrvalHttpResourceOptions<string[], unknown> & {
+    defaultValue: NoInfer<string[]>;
+  },
+): HttpResourceRef<string[]>;
+export function searchItemsByInstantResource(
+  date: (ctx: ResourceParamsContext) => Date | undefined,
+  options?: OrvalHttpResourceOptions<string[], unknown>,
+): HttpResourceRef<string[] | undefined>;
+export function searchItemsByInstantResource(
+  date: (ctx: ResourceParamsContext) => Date | undefined,
+  options?: OrvalHttpResourceOptions<string[], unknown>,
+): HttpResourceRef<string[] | undefined> {
+  return httpResource<string[]>(
+    (ctx) => {
+      if (date(ctx) === undefined) return undefined;
+      const request = {
+        url: `/items/search/instant`,
+        method: 'POST',
+        body: globalThis.JSON.stringify(date(ctx), (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        headers: { 'Content-Type': 'application/json' },
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchItemsByInstant',
+      ...copyOrvalResourceOptions(options),
+    },
+  );
+}
+
+export function searchScheduledItemsResource(
+  scheduledItem: (ctx: ResourceParamsContext) => ScheduledItem | undefined,
+  options: OrvalHttpResourceOptions<string[], unknown> & {
+    defaultValue: NoInfer<string[]>;
+  },
+): HttpResourceRef<string[]>;
+export function searchScheduledItemsResource(
+  scheduledItem: (ctx: ResourceParamsContext) => ScheduledItem | undefined,
+  options?: OrvalHttpResourceOptions<string[], unknown>,
+): HttpResourceRef<string[] | undefined>;
+export function searchScheduledItemsResource(
+  scheduledItem: (ctx: ResourceParamsContext) => ScheduledItem | undefined,
+  options?: OrvalHttpResourceOptions<string[], unknown>,
+): HttpResourceRef<string[] | undefined> {
+  return httpResource<string[]>(
+    (ctx) => {
+      if (scheduledItem(ctx) === undefined) return undefined;
+      const request = {
+        url: `/items/search/scheduled`,
+        method: 'POST',
+        body: globalThis.JSON.stringify(
+          serializeSearchScheduledItemsRequest(scheduledItem(ctx)!),
+          (_key, v: unknown) =>
+            typeof v === 'bigint'
+              ? ((
+                  globalThis.JSON as { rawJSON?: (text: string) => unknown }
+                ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+              : v,
+        ),
+        headers: { 'Content-Type': 'application/json' },
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchScheduledItems',
+      ...copyOrvalResourceOptions(options),
+    },
+  );
+}
+
 export function listItemsSerializedResource(
   params:
     | ((ctx: ResourceParamsContext) => ListItemsSerializedParams | undefined)
@@ -492,9 +678,35 @@ export function listItemsSerializedResource(
   );
 }
 
+const serializeSearchItemsByDayRequest = (data: Date): Date => {
+  if (data == null) return data;
+  let copy = data;
+  copy =
+    copy instanceof Date
+      ? (copy.toISOString().slice(0, 10) as unknown as Date)
+      : copy;
+  return { toJSON: () => copy } as unknown as Date;
+};
+
+const serializeSearchScheduledItemsRequest = (
+  data: ScheduledItem,
+): ScheduledItem => {
+  if (data == null) return data;
+  const copy = { ...data };
+  copy.day =
+    copy.day instanceof Date
+      ? (copy.day.toISOString().slice(0, 10) as unknown as Date)
+      : copy.day;
+  return copy;
+};
+
 export type ListItemsResourceResult = NonNullable<string[]>;
 export type QueryItemsResourceResult = NonNullable<string[]>;
 export type SearchItemsResourceResult = NonNullable<string[]>;
+export type SearchTypedItemsResourceResult = NonNullable<string[]>;
+export type SearchItemsByDayResourceResult = NonNullable<string[]>;
+export type SearchItemsByInstantResourceResult = NonNullable<string[]>;
+export type SearchScheduledItemsResourceResult = NonNullable<string[]>;
 export type ListItemsSerializedResourceResult = NonNullable<string[]>;
 
 /**

@@ -1331,12 +1331,11 @@ export const generateHttpClientImplementation = (
       observe && observe !== 'body' && jsonSchemaRef
         ? wrappedValidation(jsonSchemaRef, observe)
         : jsonValidationPipe;
-    const contentTypeMember = jsonBody
-      ? `${getAngularContentTypeMember(jsonBody)}, `
-      : '';
-    const acceptHeaders = `const headers = options?.headers instanceof HttpHeaders
-      ? ${jsonBody ? getAngularJsonHttpHeadersExpression(jsonBody) : 'options.headers'}.set('Accept', accept)
-      : { ${contentTypeMember}...(options?.headers ?? {}), Accept: accept };`;
+    const acceptHeaders = jsonBody
+      ? `const headers = ${getAngularJsonHttpHeadersExpression(jsonBody)}.set('Accept', accept);`
+      : `const headers = options?.headers instanceof HttpHeaders
+      ? options.headers.set('Accept', accept)
+      : { ...(options?.headers ?? {}), Accept: accept };`;
     const declaredHeaders = headers
       ? getAngularHeadersExpression(
           'headers ?? {}',
@@ -1344,12 +1343,14 @@ export const generateHttpClientImplementation = (
         )
       : undefined;
     const fixedAcceptHeaders = !isRequestOptions
-      ? `const requestHeaders = { ${contentTypeMember}${declaredHeaders ? `...${declaredHeaders}, ` : ''}Accept: accept };`
+      ? `const requestHeaders = { ${jsonBody ? `${getAngularContentTypeMember(jsonBody)}, ` : ''}${declaredHeaders ? `...${declaredHeaders}, ` : ''}Accept: accept };`
       : declaredHeaders
-        ? `const declaredHeaders = ${declaredHeaders};
+        ? jsonBody
+          ? `const requestHeaders = ${getAngularJsonHttpHeadersExpression(jsonBody, { declaredHeaders })}.set('Accept', accept);`
+          : `const declaredHeaders = ${declaredHeaders};
     const requestHeaders = options?.headers instanceof HttpHeaders
-      ? ${jsonBody ? getAngularJsonHttpHeadersExpression(jsonBody, 'declaredHeaders') : 'Object.entries(declaredHeaders).reduce((merged, [key, value]) => merged.has(key) ? merged : merged.set(key, value), options.headers)'}.set('Accept', accept)
-      : { ${contentTypeMember}...declaredHeaders, ...(options?.headers ?? {}), Accept: accept };`
+      ? Object.entries(declaredHeaders).reduce((merged, [key, value]) => merged.has(key) ? merged : merged.set(key, value), options.headers).set('Accept', accept)
+      : { ...declaredHeaders, ...(options?.headers ?? {}), Accept: accept };`
         : acceptHeaders;
     const acceptDispatch = (
       observe?: Observe,

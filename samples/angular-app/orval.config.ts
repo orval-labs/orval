@@ -331,11 +331,13 @@ export default defineConfig({
       headers: true,
       override: {
         useBigInt: true,
+        useDatesTransform: true,
         angular: { retrievalClient: 'both' },
         operations: {
           listItemsSerialized: {
             paramsSerializer: 'src/orval/mutator/custom-params-serializer.ts',
           },
+          exportTypedItems: { angular: { observeMode: 'separate' } },
           createItemWithMutator: {
             mutator: {
               path: 'src/orval/mutator/bigint-json-body.ts',

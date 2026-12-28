@@ -18,11 +18,14 @@ import type { Observable } from 'rxjs';
 
 import type {
   CreateItemWithMutatorParams,
+  ExportTypedItemsHeaders,
   Item,
   ListItemsParams,
   ListItemsSerializedParams,
   ReplaceItemHeaders,
+  ScheduledItem,
   SearchItemsHeaders,
+  SearchTypedItemsHeaders,
 } from './model';
 
 import { bigintJsonBody } from '../../orval/mutator/bigint-json-body';
@@ -232,6 +235,14 @@ export const ExportItemsAccept = {
   text_csv: 'text/csv',
 } as const;
 
+export type ExportTypedItemsAccept =
+  (typeof ExportTypedItemsAccept)[keyof typeof ExportTypedItemsAccept];
+
+export const ExportTypedItemsAccept = {
+  application_json: 'application/json',
+  text_csv: 'text/csv',
+} as const;
+
 @Injectable({ providedIn: 'root' })
 export class BigIntRequestsService {
   private readonly http = inject(HttpClient);
@@ -329,12 +340,15 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
-          headers:
+          headers: Object.entries<string>({
+            'Content-Type': 'application/json',
+          }).reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
             options?.headers instanceof HttpHeaders
-              ? options.headers.has('Content-Type')
-                ? options.headers
-                : options.headers.set('Content-Type', 'application/json')
-              : { 'Content-Type': 'application/json', ...options?.headers },
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
         },
       );
     }
@@ -352,12 +366,15 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
-          headers:
+          headers: Object.entries<string>({
+            'Content-Type': 'application/json',
+          }).reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
             options?.headers instanceof HttpHeaders
-              ? options.headers.has('Content-Type')
-                ? options.headers
-                : options.headers.set('Content-Type', 'application/json')
-              : { 'Content-Type': 'application/json', ...options?.headers },
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
         },
       );
     }
@@ -374,12 +391,15 @@ export class BigIntRequestsService {
       {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
-        headers:
+        headers: Object.entries<string>({
+          'Content-Type': 'application/json',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
           options?.headers instanceof HttpHeaders
-            ? options.headers.has('Content-Type')
-              ? options.headers
-              : options.headers.set('Content-Type', 'application/json')
-            : { 'Content-Type': 'application/json', ...options?.headers },
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       },
     );
   }
@@ -404,12 +424,15 @@ export class BigIntRequestsService {
       return this.http.request<TData>('QUERY', `/items`, {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
-        headers:
+        headers: Object.entries<string>({
+          'Content-Type': 'application/json',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
           options?.headers instanceof HttpHeaders
-            ? options.headers.has('Content-Type')
-              ? options.headers
-              : options.headers.set('Content-Type', 'application/json')
-            : { 'Content-Type': 'application/json', ...options?.headers },
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
         body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
           typeof v === 'bigint'
             ? ((
@@ -424,12 +447,15 @@ export class BigIntRequestsService {
       return this.http.request<TData>('QUERY', `/items`, {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
-        headers:
+        headers: Object.entries<string>({
+          'Content-Type': 'application/json',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
           options?.headers instanceof HttpHeaders
-            ? options.headers.has('Content-Type')
-              ? options.headers
-              : options.headers.set('Content-Type', 'application/json')
-            : { 'Content-Type': 'application/json', ...options?.headers },
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
         body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
           typeof v === 'bigint'
             ? ((
@@ -443,12 +469,15 @@ export class BigIntRequestsService {
     return this.http.request<TData>('QUERY', `/items`, {
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
-      headers:
+      headers: Object.entries<string>({
+        'Content-Type': 'application/json',
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
         options?.headers instanceof HttpHeaders
-          ? options.headers.has('Content-Type')
-            ? options.headers
-            : options.headers.set('Content-Type', 'application/json')
-          : { 'Content-Type': 'application/json', ...options?.headers },
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
       body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
           ? ((
@@ -479,12 +508,15 @@ export class BigIntRequestsService {
       return this.http.delete<TData>(`/items`, {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
-        headers:
+        headers: Object.entries<string>({
+          'Content-Type': 'application/json',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
           options?.headers instanceof HttpHeaders
-            ? options.headers.has('Content-Type')
-              ? options.headers
-              : options.headers.set('Content-Type', 'application/json')
-            : { 'Content-Type': 'application/json', ...options?.headers },
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
         body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
           typeof v === 'bigint'
             ? ((
@@ -499,12 +531,15 @@ export class BigIntRequestsService {
       return this.http.delete<TData>(`/items`, {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
-        headers:
+        headers: Object.entries<string>({
+          'Content-Type': 'application/json',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
           options?.headers instanceof HttpHeaders
-            ? options.headers.has('Content-Type')
-              ? options.headers
-              : options.headers.set('Content-Type', 'application/json')
-            : { 'Content-Type': 'application/json', ...options?.headers },
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
         body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
           typeof v === 'bigint'
             ? ((
@@ -518,12 +553,15 @@ export class BigIntRequestsService {
     return this.http.delete<TData>(`/items`, {
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
-      headers:
+      headers: Object.entries<string>({
+        'Content-Type': 'application/json',
+      }).reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
         options?.headers instanceof HttpHeaders
-          ? options.headers.has('Content-Type')
-            ? options.headers
-            : options.headers.set('Content-Type', 'application/json')
-          : { 'Content-Type': 'application/json', ...options?.headers },
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      ),
       body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
           ? ((
@@ -575,63 +613,32 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
-          headers:
-            options?.headers instanceof HttpHeaders
-              ? [
-                  Object.fromEntries(
-                    Object.entries(headers ?? {}).flatMap(([key, value]) => {
-                      const values = ([value] as unknown[])
-                        .flat()
-                        .filter((item) => item != null)
-                        .map((item) =>
-                          item instanceof Date
-                            ? item.toISOString()
-                            : String(item as string | number),
-                        );
-                      return values.length > 0
-                        ? [
-                            [
-                              key,
-                              Array.isArray(value) ? values : String(values[0]),
-                            ],
-                          ]
-                        : [];
-                    }),
-                  ),
-                  { 'Content-Type': 'application/json' },
-                ]
-                  .flatMap((values) =>
-                    Object.entries<string | string[]>(values),
-                  )
-                  .reduce(
-                    (merged, [key, value]) =>
-                      merged.has(key) ? merged : merged.set(key, value),
-                    options.headers,
-                  )
-              : {
-                  'Content-Type': 'application/json',
-                  ...Object.fromEntries(
-                    Object.entries(headers ?? {}).flatMap(([key, value]) => {
-                      const values = ([value] as unknown[])
-                        .flat()
-                        .filter((item) => item != null)
-                        .map((item) =>
-                          item instanceof Date
-                            ? item.toISOString()
-                            : String(item as string | number),
-                        );
-                      return values.length > 0
-                        ? [
-                            [
-                              key,
-                              Array.isArray(value) ? values : String(values[0]),
-                            ],
-                          ]
-                        : [];
-                    }),
-                  ),
-                  ...options?.headers,
-                },
+          headers: [
+            Object.fromEntries(
+              Object.entries(headers ?? {}).flatMap(([key, value]) => {
+                const values = ([value] as unknown[])
+                  .flat()
+                  .filter((item) => item != null)
+                  .map((item) =>
+                    item instanceof Date
+                      ? item.toISOString()
+                      : String(item as string | number),
+                  );
+                return values.length > 0
+                  ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                  : [];
+              }),
+            ),
+            { 'Content-Type': 'application/json' },
+          ]
+            .flatMap((values) => Object.entries<string | string[]>(values))
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -649,63 +656,32 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
-          headers:
-            options?.headers instanceof HttpHeaders
-              ? [
-                  Object.fromEntries(
-                    Object.entries(headers ?? {}).flatMap(([key, value]) => {
-                      const values = ([value] as unknown[])
-                        .flat()
-                        .filter((item) => item != null)
-                        .map((item) =>
-                          item instanceof Date
-                            ? item.toISOString()
-                            : String(item as string | number),
-                        );
-                      return values.length > 0
-                        ? [
-                            [
-                              key,
-                              Array.isArray(value) ? values : String(values[0]),
-                            ],
-                          ]
-                        : [];
-                    }),
-                  ),
-                  { 'Content-Type': 'application/json' },
-                ]
-                  .flatMap((values) =>
-                    Object.entries<string | string[]>(values),
-                  )
-                  .reduce(
-                    (merged, [key, value]) =>
-                      merged.has(key) ? merged : merged.set(key, value),
-                    options.headers,
-                  )
-              : {
-                  'Content-Type': 'application/json',
-                  ...Object.fromEntries(
-                    Object.entries(headers ?? {}).flatMap(([key, value]) => {
-                      const values = ([value] as unknown[])
-                        .flat()
-                        .filter((item) => item != null)
-                        .map((item) =>
-                          item instanceof Date
-                            ? item.toISOString()
-                            : String(item as string | number),
-                        );
-                      return values.length > 0
-                        ? [
-                            [
-                              key,
-                              Array.isArray(value) ? values : String(values[0]),
-                            ],
-                          ]
-                        : [];
-                    }),
-                  ),
-                  ...options?.headers,
-                },
+          headers: [
+            Object.fromEntries(
+              Object.entries(headers ?? {}).flatMap(([key, value]) => {
+                const values = ([value] as unknown[])
+                  .flat()
+                  .filter((item) => item != null)
+                  .map((item) =>
+                    item instanceof Date
+                      ? item.toISOString()
+                      : String(item as string | number),
+                  );
+                return values.length > 0
+                  ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                  : [];
+              }),
+            ),
+            { 'Content-Type': 'application/json' },
+          ]
+            .flatMap((values) => Object.entries<string | string[]>(values))
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -722,61 +698,32 @@ export class BigIntRequestsService {
       {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
-        headers:
-          options?.headers instanceof HttpHeaders
-            ? [
-                Object.fromEntries(
-                  Object.entries(headers ?? {}).flatMap(([key, value]) => {
-                    const values = ([value] as unknown[])
-                      .flat()
-                      .filter((item) => item != null)
-                      .map((item) =>
-                        item instanceof Date
-                          ? item.toISOString()
-                          : String(item as string | number),
-                      );
-                    return values.length > 0
-                      ? [
-                          [
-                            key,
-                            Array.isArray(value) ? values : String(values[0]),
-                          ],
-                        ]
-                      : [];
-                  }),
-                ),
-                { 'Content-Type': 'application/json' },
-              ]
-                .flatMap((values) => Object.entries<string | string[]>(values))
-                .reduce(
-                  (merged, [key, value]) =>
-                    merged.has(key) ? merged : merged.set(key, value),
-                  options.headers,
-                )
-            : {
-                'Content-Type': 'application/json',
-                ...Object.fromEntries(
-                  Object.entries(headers ?? {}).flatMap(([key, value]) => {
-                    const values = ([value] as unknown[])
-                      .flat()
-                      .filter((item) => item != null)
-                      .map((item) =>
-                        item instanceof Date
-                          ? item.toISOString()
-                          : String(item as string | number),
-                      );
-                    return values.length > 0
-                      ? [
-                          [
-                            key,
-                            Array.isArray(value) ? values : String(values[0]),
-                          ],
-                        ]
-                      : [];
-                  }),
-                ),
-                ...options?.headers,
-              },
+        headers: [
+          Object.fromEntries(
+            Object.entries(headers ?? {}).flatMap(([key, value]) => {
+              const values = ([value] as unknown[])
+                .flat()
+                .filter((item) => item != null)
+                .map((item) =>
+                  item instanceof Date
+                    ? item.toISOString()
+                    : String(item as string | number),
+                );
+              return values.length > 0
+                ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                : [];
+            }),
+          ),
+          { 'Content-Type': 'application/json' },
+        ]
+          .flatMap((values) => Object.entries<string | string[]>(values))
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
       },
     );
   }
@@ -810,20 +757,17 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
-          headers:
+          headers: Object.entries<string>({
+            ...(item === undefined
+              ? {}
+              : { 'Content-Type': 'application/merge-patch+json' }),
+          }).reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
             options?.headers instanceof HttpHeaders
-              ? item === undefined || options.headers.has('Content-Type')
-                ? options.headers
-                : options.headers.set(
-                    'Content-Type',
-                    'application/merge-patch+json',
-                  )
-              : {
-                  ...(item === undefined
-                    ? {}
-                    : { 'Content-Type': 'application/merge-patch+json' }),
-                  ...options?.headers,
-                },
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
         },
       );
     }
@@ -841,20 +785,17 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
-          headers:
+          headers: Object.entries<string>({
+            ...(item === undefined
+              ? {}
+              : { 'Content-Type': 'application/merge-patch+json' }),
+          }).reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
             options?.headers instanceof HttpHeaders
-              ? item === undefined || options.headers.has('Content-Type')
-                ? options.headers
-                : options.headers.set(
-                    'Content-Type',
-                    'application/merge-patch+json',
-                  )
-              : {
-                  ...(item === undefined
-                    ? {}
-                    : { 'Content-Type': 'application/merge-patch+json' }),
-                  ...options?.headers,
-                },
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
         },
       );
     }
@@ -871,20 +812,17 @@ export class BigIntRequestsService {
       {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
-        headers:
+        headers: Object.entries<string>({
+          ...(item === undefined
+            ? {}
+            : { 'Content-Type': 'application/merge-patch+json' }),
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
           options?.headers instanceof HttpHeaders
-            ? item === undefined || options.headers.has('Content-Type')
-              ? options.headers
-              : options.headers.set(
-                  'Content-Type',
-                  'application/merge-patch+json',
-                )
-            : {
-                ...(item === undefined
-                  ? {}
-                  : { 'Content-Type': 'application/merge-patch+json' }),
-                ...options?.headers,
-              },
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       },
     );
   }
@@ -922,63 +860,32 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
-          headers:
-            options?.headers instanceof HttpHeaders
-              ? [
-                  Object.fromEntries(
-                    Object.entries(headers ?? {}).flatMap(([key, value]) => {
-                      const values = ([value] as unknown[])
-                        .flat()
-                        .filter((item) => item != null)
-                        .map((item) =>
-                          item instanceof Date
-                            ? item.toISOString()
-                            : String(item as string | number),
-                        );
-                      return values.length > 0
-                        ? [
-                            [
-                              key,
-                              Array.isArray(value) ? values : String(values[0]),
-                            ],
-                          ]
-                        : [];
-                    }),
-                  ),
-                  { 'Content-Type': 'application/json' },
-                ]
-                  .flatMap((values) =>
-                    Object.entries<string | string[]>(values),
-                  )
-                  .reduce(
-                    (merged, [key, value]) =>
-                      merged.has(key) ? merged : merged.set(key, value),
-                    options.headers,
-                  )
-              : {
-                  'Content-Type': 'application/json',
-                  ...Object.fromEntries(
-                    Object.entries(headers ?? {}).flatMap(([key, value]) => {
-                      const values = ([value] as unknown[])
-                        .flat()
-                        .filter((item) => item != null)
-                        .map((item) =>
-                          item instanceof Date
-                            ? item.toISOString()
-                            : String(item as string | number),
-                        );
-                      return values.length > 0
-                        ? [
-                            [
-                              key,
-                              Array.isArray(value) ? values : String(values[0]),
-                            ],
-                          ]
-                        : [];
-                    }),
-                  ),
-                  ...options?.headers,
-                },
+          headers: [
+            Object.fromEntries(
+              Object.entries(headers ?? {}).flatMap(([key, value]) => {
+                const values = ([value] as unknown[])
+                  .flat()
+                  .filter((item) => item != null)
+                  .map((item) =>
+                    item instanceof Date
+                      ? item.toISOString()
+                      : String(item as string | number),
+                  );
+                return values.length > 0
+                  ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                  : [];
+              }),
+            ),
+            { 'Content-Type': 'application/json' },
+          ]
+            .flatMap((values) => Object.entries<string | string[]>(values))
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -996,63 +903,32 @@ export class BigIntRequestsService {
         {
           ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
-          headers:
-            options?.headers instanceof HttpHeaders
-              ? [
-                  Object.fromEntries(
-                    Object.entries(headers ?? {}).flatMap(([key, value]) => {
-                      const values = ([value] as unknown[])
-                        .flat()
-                        .filter((item) => item != null)
-                        .map((item) =>
-                          item instanceof Date
-                            ? item.toISOString()
-                            : String(item as string | number),
-                        );
-                      return values.length > 0
-                        ? [
-                            [
-                              key,
-                              Array.isArray(value) ? values : String(values[0]),
-                            ],
-                          ]
-                        : [];
-                    }),
-                  ),
-                  { 'Content-Type': 'application/json' },
-                ]
-                  .flatMap((values) =>
-                    Object.entries<string | string[]>(values),
-                  )
-                  .reduce(
-                    (merged, [key, value]) =>
-                      merged.has(key) ? merged : merged.set(key, value),
-                    options.headers,
-                  )
-              : {
-                  'Content-Type': 'application/json',
-                  ...Object.fromEntries(
-                    Object.entries(headers ?? {}).flatMap(([key, value]) => {
-                      const values = ([value] as unknown[])
-                        .flat()
-                        .filter((item) => item != null)
-                        .map((item) =>
-                          item instanceof Date
-                            ? item.toISOString()
-                            : String(item as string | number),
-                        );
-                      return values.length > 0
-                        ? [
-                            [
-                              key,
-                              Array.isArray(value) ? values : String(values[0]),
-                            ],
-                          ]
-                        : [];
-                    }),
-                  ),
-                  ...options?.headers,
-                },
+          headers: [
+            Object.fromEntries(
+              Object.entries(headers ?? {}).flatMap(([key, value]) => {
+                const values = ([value] as unknown[])
+                  .flat()
+                  .filter((item) => item != null)
+                  .map((item) =>
+                    item instanceof Date
+                      ? item.toISOString()
+                      : String(item as string | number),
+                  );
+                return values.length > 0
+                  ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                  : [];
+              }),
+            ),
+            { 'Content-Type': 'application/json' },
+          ]
+            .flatMap((values) => Object.entries<string | string[]>(values))
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
         },
       );
     }
@@ -1069,61 +945,32 @@ export class BigIntRequestsService {
       {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
-        headers:
-          options?.headers instanceof HttpHeaders
-            ? [
-                Object.fromEntries(
-                  Object.entries(headers ?? {}).flatMap(([key, value]) => {
-                    const values = ([value] as unknown[])
-                      .flat()
-                      .filter((item) => item != null)
-                      .map((item) =>
-                        item instanceof Date
-                          ? item.toISOString()
-                          : String(item as string | number),
-                      );
-                    return values.length > 0
-                      ? [
-                          [
-                            key,
-                            Array.isArray(value) ? values : String(values[0]),
-                          ],
-                        ]
-                      : [];
-                  }),
-                ),
-                { 'Content-Type': 'application/json' },
-              ]
-                .flatMap((values) => Object.entries<string | string[]>(values))
-                .reduce(
-                  (merged, [key, value]) =>
-                    merged.has(key) ? merged : merged.set(key, value),
-                  options.headers,
-                )
-            : {
-                'Content-Type': 'application/json',
-                ...Object.fromEntries(
-                  Object.entries(headers ?? {}).flatMap(([key, value]) => {
-                    const values = ([value] as unknown[])
-                      .flat()
-                      .filter((item) => item != null)
-                      .map((item) =>
-                        item instanceof Date
-                          ? item.toISOString()
-                          : String(item as string | number),
-                      );
-                    return values.length > 0
-                      ? [
-                          [
-                            key,
-                            Array.isArray(value) ? values : String(values[0]),
-                          ],
-                        ]
-                      : [];
-                  }),
-                ),
-                ...options?.headers,
-              },
+        headers: [
+          Object.fromEntries(
+            Object.entries(headers ?? {}).flatMap(([key, value]) => {
+              const values = ([value] as unknown[])
+                .flat()
+                .filter((item) => item != null)
+                .map((item) =>
+                  item instanceof Date
+                    ? item.toISOString()
+                    : String(item as string | number),
+                );
+              return values.length > 0
+                ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                : [];
+            }),
+          ),
+          { 'Content-Type': 'application/json' },
+        ]
+          .flatMap((values) => Object.entries<string | string[]>(values))
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
       },
     );
   }
@@ -1148,19 +995,17 @@ export class BigIntRequestsService {
     accept: ExportItemsAccept = 'application/json',
     options?: HttpClientOptions,
   ): Observable<string[] | string> {
-    const headers =
-      options?.headers instanceof HttpHeaders
-        ? (item === undefined || options.headers.has('Content-Type')
-            ? options.headers
-            : options.headers.set('Content-Type', 'application/json')
-          ).set('Accept', accept)
-        : {
-            ...(item === undefined
-              ? {}
-              : { 'Content-Type': 'application/json' }),
-            ...(options?.headers ?? {}),
-            Accept: accept,
-          };
+    const headers = Object.entries<string>({
+      ...(item === undefined ? {} : { 'Content-Type': 'application/json' }),
+    })
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.post<string[]>(
@@ -1209,6 +1054,706 @@ export class BigIntRequestsService {
         ...options,
         responseType: 'json',
         headers,
+      },
+    );
+  }
+
+  searchTypedItems<TData = string[]>(
+    item: Item,
+    headers?: SearchTypedItemsHeaders,
+    options?: HttpClientBodyOptions,
+  ): Observable<TData>;
+  searchTypedItems<TData = string[]>(
+    item: Item,
+    headers?: SearchTypedItemsHeaders,
+    options?: HttpClientEventOptions,
+  ): Observable<HttpEvent<TData>>;
+  searchTypedItems<TData = string[]>(
+    item: Item,
+    headers?: SearchTypedItemsHeaders,
+    options?: HttpClientResponseOptions,
+  ): Observable<AngularHttpResponse<TData>>;
+  searchTypedItems<TData = string[]>(
+    item: Item,
+    headers?: SearchTypedItemsHeaders,
+    options?: HttpClientObserveOptions,
+  ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
+    if (options?.observe === 'events') {
+      return this.http.post<TData>(
+        `/items/search/typed`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'events',
+          headers: [
+            Object.fromEntries(
+              Object.entries(headers ?? {}).flatMap(([key, value]) => {
+                const values = ([value] as unknown[])
+                  .flat()
+                  .filter((item) => item != null)
+                  .map((item) =>
+                    item instanceof Date
+                      ? item.toISOString()
+                      : String(item as string | number),
+                  );
+                return values.length > 0
+                  ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                  : [];
+              }),
+            ),
+            { 'Content-Type': 'application/json' },
+          ]
+            .flatMap((values) => Object.entries<string | string[]>(values))
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
+        },
+      );
+    }
+
+    if (options?.observe === 'response') {
+      return this.http.post<TData>(
+        `/items/search/typed`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'response',
+          headers: [
+            Object.fromEntries(
+              Object.entries(headers ?? {}).flatMap(([key, value]) => {
+                const values = ([value] as unknown[])
+                  .flat()
+                  .filter((item) => item != null)
+                  .map((item) =>
+                    item instanceof Date
+                      ? item.toISOString()
+                      : String(item as string | number),
+                  );
+                return values.length > 0
+                  ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                  : [];
+              }),
+            ),
+            { 'Content-Type': 'application/json' },
+          ]
+            .flatMap((values) => Object.entries<string | string[]>(values))
+            .reduce(
+              (merged, [key, value]) =>
+                merged.has(key) ? merged : merged.set(key, value),
+              options?.headers instanceof HttpHeaders
+                ? options.headers
+                : new HttpHeaders(options?.headers),
+            ),
+        },
+      );
+    }
+
+    return this.http.post<TData>(
+      `/items/search/typed`,
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+      ),
+      {
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
+        headers: [
+          Object.fromEntries(
+            Object.entries(headers ?? {}).flatMap(([key, value]) => {
+              const values = ([value] as unknown[])
+                .flat()
+                .filter((item) => item != null)
+                .map((item) =>
+                  item instanceof Date
+                    ? item.toISOString()
+                    : String(item as string | number),
+                );
+              return values.length > 0
+                ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                : [];
+            }),
+          ),
+          { 'Content-Type': 'application/json' },
+        ]
+          .flatMap((values) => Object.entries<string | string[]>(values))
+          .reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
+      },
+    );
+  }
+
+  exportTypedItems(
+    item: Item,
+    accept: ExportTypedItemsAccept = 'application/json',
+    headers?: ExportTypedItemsHeaders,
+    options?: HttpClientOptions & { readonly observe?: 'body' },
+  ): Observable<string> {
+    const requestHeaders = [
+      Object.fromEntries(
+        Object.entries(headers ?? {}).flatMap(([key, value]) => {
+          const values = ([value] as unknown[])
+            .flat()
+            .filter((item) => item != null)
+            .map((item) =>
+              item instanceof Date
+                ? item.toISOString()
+                : String(item as string | number),
+            );
+          return values.length > 0
+            ? [[key, Array.isArray(value) ? values : String(values[0])]]
+            : [];
+        }),
+      ),
+      { 'Content-Type': 'application/json' },
+    ]
+      .flatMap((values) => Object.entries<string | string[]>(values))
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', accept);
+
+    if (accept.includes('json') || accept.includes('+json')) {
+      return this.http.post<string>(
+        `/items/search/typed/export`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          ...options,
+          observe: 'body',
+          responseType: 'json',
+          headers: requestHeaders,
+        },
+      );
+    } else if (accept.startsWith('text/') || accept.includes('xml')) {
+      return this.http.post(
+        `/items/search/typed/export`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          ...options,
+          observe: 'body',
+          responseType: 'text',
+          headers: requestHeaders,
+        },
+      );
+    }
+
+    return this.http.post<string>(
+      `/items/search/typed/export`,
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+      ),
+      {
+        ...options,
+        observe: 'body',
+        responseType: 'json',
+        headers: requestHeaders,
+      },
+    );
+  }
+  exportTypedItemsEvent(
+    item: Item,
+    accept: ExportTypedItemsAccept = 'application/json',
+    headers?: ExportTypedItemsHeaders,
+    options?: HttpClientOptions & { readonly observe?: 'events' },
+  ): Observable<HttpEvent<string>> {
+    const requestHeaders = [
+      Object.fromEntries(
+        Object.entries(headers ?? {}).flatMap(([key, value]) => {
+          const values = ([value] as unknown[])
+            .flat()
+            .filter((item) => item != null)
+            .map((item) =>
+              item instanceof Date
+                ? item.toISOString()
+                : String(item as string | number),
+            );
+          return values.length > 0
+            ? [[key, Array.isArray(value) ? values : String(values[0])]]
+            : [];
+        }),
+      ),
+      { 'Content-Type': 'application/json' },
+    ]
+      .flatMap((values) => Object.entries<string | string[]>(values))
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', accept);
+
+    if (accept.includes('json') || accept.includes('+json')) {
+      return this.http.post<string>(
+        `/items/search/typed/export`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          ...options,
+          observe: 'events',
+          responseType: 'json',
+          headers: requestHeaders,
+        },
+      );
+    } else if (accept.startsWith('text/') || accept.includes('xml')) {
+      return this.http.post(
+        `/items/search/typed/export`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          ...options,
+          observe: 'events',
+          responseType: 'text',
+          headers: requestHeaders,
+        },
+      );
+    }
+
+    return this.http.post<string>(
+      `/items/search/typed/export`,
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+      ),
+      {
+        ...options,
+        observe: 'events',
+        responseType: 'json',
+        headers: requestHeaders,
+      },
+    );
+  }
+  exportTypedItemsResponse(
+    item: Item,
+    accept: ExportTypedItemsAccept = 'application/json',
+    headers?: ExportTypedItemsHeaders,
+    options?: HttpClientOptions & { readonly observe?: 'response' },
+  ): Observable<AngularHttpResponse<string>> {
+    const requestHeaders = [
+      Object.fromEntries(
+        Object.entries(headers ?? {}).flatMap(([key, value]) => {
+          const values = ([value] as unknown[])
+            .flat()
+            .filter((item) => item != null)
+            .map((item) =>
+              item instanceof Date
+                ? item.toISOString()
+                : String(item as string | number),
+            );
+          return values.length > 0
+            ? [[key, Array.isArray(value) ? values : String(values[0])]]
+            : [];
+        }),
+      ),
+      { 'Content-Type': 'application/json' },
+    ]
+      .flatMap((values) => Object.entries<string | string[]>(values))
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', accept);
+
+    if (accept.includes('json') || accept.includes('+json')) {
+      return this.http.post<string>(
+        `/items/search/typed/export`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          ...options,
+          observe: 'response',
+          responseType: 'json',
+          headers: requestHeaders,
+        },
+      );
+    } else if (accept.startsWith('text/') || accept.includes('xml')) {
+      return this.http.post(
+        `/items/search/typed/export`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          ...options,
+          observe: 'response',
+          responseType: 'text',
+          headers: requestHeaders,
+        },
+      );
+    }
+
+    return this.http.post<string>(
+      `/items/search/typed/export`,
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+      ),
+      {
+        ...options,
+        observe: 'response',
+        responseType: 'json',
+        headers: requestHeaders,
+      },
+    );
+  }
+  searchItemsByDay<TData = string[]>(
+    date: Date,
+    options?: HttpClientBodyOptions,
+  ): Observable<TData>;
+  searchItemsByDay<TData = string[]>(
+    date: Date,
+    options?: HttpClientEventOptions,
+  ): Observable<HttpEvent<TData>>;
+  searchItemsByDay<TData = string[]>(
+    date: Date,
+    options?: HttpClientResponseOptions,
+  ): Observable<AngularHttpResponse<TData>>;
+  searchItemsByDay<TData = string[]>(
+    date: Date,
+    options?: HttpClientObserveOptions,
+  ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
+    if (options?.observe === 'events') {
+      return this.http.post<TData>(
+        `/items/search/day`,
+        globalThis.JSON.stringify(
+          serializeSearchItemsByDayRequest(date),
+          (_key, v: unknown) =>
+            typeof v === 'bigint'
+              ? ((
+                  globalThis.JSON as { rawJSON?: (text: string) => unknown }
+                ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+              : v,
+        ),
+        {
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'events',
+          headers: Object.entries<string>({
+            'Content-Type': 'application/json',
+          }).reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
+        },
+      );
+    }
+
+    if (options?.observe === 'response') {
+      return this.http.post<TData>(
+        `/items/search/day`,
+        globalThis.JSON.stringify(
+          serializeSearchItemsByDayRequest(date),
+          (_key, v: unknown) =>
+            typeof v === 'bigint'
+              ? ((
+                  globalThis.JSON as { rawJSON?: (text: string) => unknown }
+                ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+              : v,
+        ),
+        {
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'response',
+          headers: Object.entries<string>({
+            'Content-Type': 'application/json',
+          }).reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
+        },
+      );
+    }
+
+    return this.http.post<TData>(
+      `/items/search/day`,
+      globalThis.JSON.stringify(
+        serializeSearchItemsByDayRequest(date),
+        (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+      ),
+      {
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
+        headers: Object.entries<string>({
+          'Content-Type': 'application/json',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
+      },
+    );
+  }
+
+  searchItemsByInstant<TData = string[]>(
+    date: Date,
+    options?: HttpClientBodyOptions,
+  ): Observable<TData>;
+  searchItemsByInstant<TData = string[]>(
+    date: Date,
+    options?: HttpClientEventOptions,
+  ): Observable<HttpEvent<TData>>;
+  searchItemsByInstant<TData = string[]>(
+    date: Date,
+    options?: HttpClientResponseOptions,
+  ): Observable<AngularHttpResponse<TData>>;
+  searchItemsByInstant<TData = string[]>(
+    date: Date,
+    options?: HttpClientObserveOptions,
+  ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
+    if (options?.observe === 'events') {
+      return this.http.post<TData>(
+        `/items/search/instant`,
+        globalThis.JSON.stringify(date, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'events',
+          headers: Object.entries<string>({
+            'Content-Type': 'application/json',
+          }).reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
+        },
+      );
+    }
+
+    if (options?.observe === 'response') {
+      return this.http.post<TData>(
+        `/items/search/instant`,
+        globalThis.JSON.stringify(date, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'response',
+          headers: Object.entries<string>({
+            'Content-Type': 'application/json',
+          }).reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
+        },
+      );
+    }
+
+    return this.http.post<TData>(
+      `/items/search/instant`,
+      globalThis.JSON.stringify(date, (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+      ),
+      {
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
+        headers: Object.entries<string>({
+          'Content-Type': 'application/json',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
+      },
+    );
+  }
+
+  searchScheduledItems<TData = string[]>(
+    scheduledItem: ScheduledItem,
+    options?: HttpClientBodyOptions,
+  ): Observable<TData>;
+  searchScheduledItems<TData = string[]>(
+    scheduledItem: ScheduledItem,
+    options?: HttpClientEventOptions,
+  ): Observable<HttpEvent<TData>>;
+  searchScheduledItems<TData = string[]>(
+    scheduledItem: ScheduledItem,
+    options?: HttpClientResponseOptions,
+  ): Observable<AngularHttpResponse<TData>>;
+  searchScheduledItems<TData = string[]>(
+    scheduledItem: ScheduledItem,
+    options?: HttpClientObserveOptions,
+  ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
+    if (options?.observe === 'events') {
+      return this.http.post<TData>(
+        `/items/search/scheduled`,
+        globalThis.JSON.stringify(
+          serializeSearchScheduledItemsRequest(scheduledItem),
+          (_key, v: unknown) =>
+            typeof v === 'bigint'
+              ? ((
+                  globalThis.JSON as { rawJSON?: (text: string) => unknown }
+                ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+              : v,
+        ),
+        {
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'events',
+          headers: Object.entries<string>({
+            'Content-Type': 'application/json',
+          }).reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
+        },
+      );
+    }
+
+    if (options?.observe === 'response') {
+      return this.http.post<TData>(
+        `/items/search/scheduled`,
+        globalThis.JSON.stringify(
+          serializeSearchScheduledItemsRequest(scheduledItem),
+          (_key, v: unknown) =>
+            typeof v === 'bigint'
+              ? ((
+                  globalThis.JSON as { rawJSON?: (text: string) => unknown }
+                ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+              : v,
+        ),
+        {
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'response',
+          headers: Object.entries<string>({
+            'Content-Type': 'application/json',
+          }).reduce(
+            (merged, [key, value]) =>
+              merged.has(key) ? merged : merged.set(key, value),
+            options?.headers instanceof HttpHeaders
+              ? options.headers
+              : new HttpHeaders(options?.headers),
+          ),
+        },
+      );
+    }
+
+    return this.http.post<TData>(
+      `/items/search/scheduled`,
+      globalThis.JSON.stringify(
+        serializeSearchScheduledItemsRequest(scheduledItem),
+        (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+      ),
+      {
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
+        headers: Object.entries<string>({
+          'Content-Type': 'application/json',
+        }).reduce(
+          (merged, [key, value]) =>
+            merged.has(key) ? merged : merged.set(key, value),
+          options?.headers instanceof HttpHeaders
+            ? options.headers
+            : new HttpHeaders(options?.headers),
+        ),
       },
     );
   }
@@ -1285,5 +1830,34 @@ export type ReplaceItemClientResult = NonNullable<void>;
 export type PatchLatestItemClientResult = NonNullable<void>;
 export type SearchItemsClientResult = NonNullable<string[]>;
 export type ExportItemsClientResult = NonNullable<string[] | string>;
+export type SearchTypedItemsClientResult = NonNullable<string[]>;
+export type ExportTypedItemsClientResult = NonNullable<string>;
+export type SearchItemsByDayClientResult = NonNullable<string[]>;
+
+const serializeSearchItemsByDayRequest = (data: Date): Date => {
+  if (data == null) return data;
+  let copy = data;
+  copy =
+    copy instanceof Date
+      ? (copy.toISOString().slice(0, 10) as unknown as Date)
+      : copy;
+  return { toJSON: () => copy } as unknown as Date;
+};
+
+export type SearchItemsByInstantClientResult = NonNullable<string[]>;
+export type SearchScheduledItemsClientResult = NonNullable<string[]>;
+
+const serializeSearchScheduledItemsRequest = (
+  data: ScheduledItem,
+): ScheduledItem => {
+  if (data == null) return data;
+  const copy = { ...data };
+  copy.day =
+    copy.day instanceof Date
+      ? (copy.day.toISOString().slice(0, 10) as unknown as Date)
+      : copy.day;
+  return copy;
+};
+
 export type ListItemsSerializedClientResult = NonNullable<string[]>;
 export type CreateItemWithMutatorClientResult = NonNullable<void>;
