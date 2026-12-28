@@ -252,24 +252,18 @@ type SseContents = Map<Record<string, unknown>, Set<string>>;
  * generator reads the type of an event's payload. `itemSchema` is an OpenAPI 3.2
  * field, but FastAPI also writes it to 3.1 documents.
  *
- * A schema this replaces is kept as a component when a `$ref` points into it.
+ * A schema this replaces is kept as a component when a reference points into it.
  *
- * Mutates `spec` in place, like the other pre-upgrade normalizations.
+ * Updates `spec` itself, like the other pre-upgrade normalizations, but copies
+ * every nested object it changes: a YAML alias may share one with literal data
+ * or another media type.
  */
 export function normalizeSseItemSchemas(spec: Record<string, unknown>): void {
   const contents: SseContents = new Map();
   collectSseItemSchemas(spec, { kind: 'oas' }, contents);
   if (contents.size === 0) return;
 
-  keepReferencedSseSchemas(spec, contents);
-
-  for (const [content, keys] of contents) {
-    for (const key of keys) {
-      const { itemSchema, ...media } = content[key] as Record<string, unknown>;
-      // A new object: a YAML alias may share this one with another media type.
-      content[key] = { ...media, ...getSsePayload(itemSchema) };
-    }
-  }
+  replaceSseItemSchemas(spec, contents);
 }
 
 function collectSseItemSchemas(
@@ -309,20 +303,20 @@ function collectSseItemSchemas(
 }
 
 /**
- * Copy each `itemSchema`, and each `schema` it takes precedence over, to
- * `components.schemas` when a local `$ref` points into it, and point the `$ref`
- * there. Otherwise the `$ref` would dangle or resolve to the payload instead.
+ * Replace each collected `itemSchema` with its payload. When a local reference
+ * points into one, or into a `schema` it takes precedence over, copy that schema
+ * to `components.schemas` and point the reference there. Otherwise the reference
+ * would dangle or resolve to the payload instead.
  */
-function keepReferencedSseSchemas(
+function replaceSseItemSchemas(
   spec: Record<string, unknown>,
   contents: SseContents,
 ): void {
   const names = new Map<unknown, string>();
-  const kept: Record<string, unknown> = {};
-  const components = isObject(spec.components) ? spec.components : {};
-  const schemas = isObject(components.schemas) ? components.schemas : {};
   const usedNames = new Set(
-    Object.keys(schemas).map((name) => name.toLowerCase()),
+    isObject(spec.components) && isObject(spec.components.schemas)
+      ? Object.keys(spec.components.schemas).map((name) => name.toLowerCase())
+      : [],
   );
 
   const keep = (schema: unknown): string => {
@@ -334,7 +328,6 @@ function keepReferencedSseSchemas(
     }
     usedNames.add(name.toLowerCase());
     names.set(schema, name);
-    kept[name] = schema;
     return name;
   };
 
@@ -364,32 +357,56 @@ function keepReferencedSseSchemas(
     return ref;
   };
 
-  // Resolve every `$ref` before changing any, since they are looked up by
-  // walking the document. A `$ref` in literal data is not a reference.
-  const retargeted = new Map<Record<string, unknown>, string>();
-  const walk = (node: unknown, context: NodeContext): void => {
+  // Copies what it changes, so `retarget` keeps resolving against the original
+  // document and literal data keeps its value.
+  const rewrite = (node: unknown, context: NodeContext): unknown => {
     if (Array.isArray(node)) {
-      for (const item of node) walk(item, arrayMemberContext(context));
-    } else if (isObject(node)) {
-      if (isString(node.$ref) && node.$ref.startsWith('#/')) {
-        const ref = retarget(node.$ref);
-        if (ref !== node.$ref) retargeted.set(node, ref);
-      }
-      for (const [key, value] of Object.entries(node)) {
-        if (!holdsData(context.kind, key)) {
-          walk(value, childContext(context, key));
-        }
-      }
+      const items = node.map((item) =>
+        rewrite(item, arrayMemberContext(context)),
+      );
+      return items.some((item, index) => item !== node[index]) ? items : node;
     }
-  };
-  walk(spec, { kind: 'oas' });
-  if (retargeted.size === 0) return;
+    if (!isObject(node)) return node;
 
-  for (const [node, ref] of retargeted) node.$ref = ref;
-  spec.components = {
-    ...components,
-    schemas: { ...schemas, ...structuredClone(kept) },
+    const mapKeyword =
+      context.kind === 'oasMap' ? context.mapKeyword : undefined;
+    const entries = Object.entries(node).map(([key, value]) => {
+      if (holdsData(context.kind, key)) return [key, value] as const;
+      if (isString(value)) {
+        // A discriminator's `mapping` holds references as plain strings.
+        const isReference = key === '$ref' || mapKeyword === 'mapping';
+        return [
+          key,
+          isReference && value.startsWith('#/') ? retarget(value) : value,
+        ] as const;
+      }
+      const child = rewrite(value, childContext(context, key));
+      if (
+        mapKeyword === 'content' &&
+        contents.get(node)?.has(key) &&
+        isObject(child)
+      ) {
+        const { itemSchema, ...media } = child;
+        return [key, { ...media, ...getSsePayload(itemSchema) }] as const;
+      }
+      return [key, child] as const;
+    });
+    return entries.some(([key, value]) => value !== node[key])
+      ? Object.fromEntries(entries)
+      : node;
   };
+
+  Object.assign(spec, rewrite(spec, { kind: 'oas' }));
+  if (names.size === 0) return;
+
+  // Rewriting a kept schema may keep another, which this loop then reaches too.
+  const kept: Record<string, unknown> = {};
+  for (const [schema, name] of names) {
+    kept[name] = structuredClone(rewrite(schema, { kind: 'schema' }));
+  }
+  const components = isObject(spec.components) ? spec.components : {};
+  const schemas = isObject(components.schemas) ? components.schemas : {};
+  spec.components = { ...components, schemas: { ...schemas, ...kept } };
 }
 
 /**
@@ -399,10 +416,7 @@ function keepReferencedSseSchemas(
  */
 function getSsePayload(itemSchema: unknown): Record<string, unknown> {
   const declared = collectSseEventData(itemSchema);
-  // Every declaration of `data` applies, so read their keywords together.
-  const data = Object.fromEntries(
-    (declared ?? []).flatMap((declaration) => Object.entries(declaration)),
-  );
+  const data = mergeSseEventData(declared ?? []);
   if (!declared || data.type !== 'string') return { schema: itemSchema };
 
   const isJson =
@@ -417,6 +431,52 @@ function getSsePayload(itemSchema: unknown): Record<string, unknown> {
         [SSE_JSON_MARKER]: true,
       }
     : { schema: data };
+}
+
+/** Keywords that constrain nothing, so the first declaration of one is enough. */
+const ANNOTATION_KEYWORDS = new Set([
+  '$comment',
+  'default',
+  'deprecated',
+  'description',
+  'example',
+  'examples',
+  'readOnly',
+  'title',
+  'writeOnly',
+]);
+
+/**
+ * One schema for all declarations of `data`, which apply together. A repeated
+ * `enum` is intersected, because types are generated from the outer one only.
+ * Any other repeated constraint goes to `allOf`.
+ */
+function mergeSseEventData(
+  declared: Record<string, unknown>[],
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  const repeated: unknown[] = [];
+  for (const { allOf, ...declaration } of declared) {
+    if (Array.isArray(allOf)) repeated.push(...(allOf as unknown[]));
+    const constraints: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(declaration)) {
+      const current = merged[key];
+      if (current === undefined) {
+        merged[key] = value;
+      } else if (current !== value && !ANNOTATION_KEYWORDS.has(key)) {
+        const shared =
+          key === 'enum' && Array.isArray(current) && Array.isArray(value)
+            ? current.filter((item) => value.includes(item))
+            : [];
+        if (shared.length > 0) merged[key] = shared;
+        else constraints[key] = value;
+      }
+    }
+    if (Object.keys(constraints).length > 0) {
+      repeated.push({ type: 'string', ...constraints });
+    }
+  }
+  return repeated.length > 0 ? { ...merged, allOf: repeated } : merged;
 }
 
 /**

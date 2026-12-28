@@ -309,6 +309,35 @@ describe('normalizeSseItemSchemas', () => {
       { type: 'string', minLength: 1 },
     ],
     [
+      'every constraint that `allOf` members repeat for `data`',
+      {
+        allOf: [
+          event({
+            type: 'string',
+            description: 'first',
+            enum: ['a', 'b'],
+            pattern: '^[a-c]',
+            minLength: 1,
+          }),
+          event({
+            type: 'string',
+            description: 'second',
+            enum: ['b', 'c'],
+            pattern: '[a-c]$',
+            minLength: 1,
+          }),
+        ],
+      },
+      {
+        type: 'string',
+        description: 'first',
+        enum: ['b'],
+        pattern: '^[a-c]',
+        minLength: 1,
+        allOf: [{ type: 'string', pattern: '[a-c]$' }],
+      },
+    ],
+    [
       'an object with other properties in `allOf` as is',
       { ...event({ type: 'string' }), allOf: [{ properties: { turn: {} } }] },
       { ...event({ type: 'string' }), allOf: [{ properties: { turn: {} } }] },
@@ -343,10 +372,14 @@ describe('normalizeSseItemSchemas', () => {
 
   it('leaves another media type that shares the object alone', () => {
     const media = { schema: { type: 'integer' }, itemSchema: pet };
-    const content = { 'text/event-stream': media, 'application/json': media };
-    normalizeSseItemSchemas({
-      paths: { '/events': { get: { responses: { '200': { content } } } } },
-    });
+    const response = {
+      content: { 'text/event-stream': media, 'application/json': media },
+    };
+    const spec = {
+      paths: { '/events': { get: { responses: { '200': response } } } },
+    };
+    normalizeSseItemSchemas(spec);
+    const { content } = spec.paths['/events'].get.responses['200'];
     expect(content['text/event-stream']).toEqual({ schema: pet });
     expect(content['application/json']).toEqual({
       schema: { type: 'integer' },
@@ -429,9 +462,11 @@ describe('normalizeSseItemSchemas', () => {
     const originalLiterals = structuredClone(literals);
 
     normalizeSseItemSchemas(spec);
-    expect(literals).toEqual(originalLiterals);
+    expect(
+      spec.paths['/literals'].get.responses['200'].content['application/json'],
+    ).toEqual(originalLiterals);
 
-    const refs = Object.values(responses).map(
+    const refs = Object.values(spec.paths['/other'].get.responses).map(
       ({ content }) => content['application/json'].schema.$ref,
     );
     expect(refs).toEqual([
@@ -454,6 +489,64 @@ describe('normalizeSseItemSchemas', () => {
     );
     const result = await importSpecs('test', options);
     expect(result.verbOptions).toHaveProperty('other');
+  });
+
+  it('retargets discriminator mappings and leaves aliased examples alone', () => {
+    const pointer =
+      '#/paths/~1events/get/responses/200/content/text~1event-stream/itemSchema';
+    const itemSchema = event({ type: 'string' });
+    // A YAML alias makes these the same object in a schema and in an example.
+    const reference = { $ref: pointer };
+    const union = {
+      oneOf: [reference, pet],
+      discriminator: {
+        propertyName: 'event',
+        mapping: { message: pointer, pet: pet.$ref, named: 'Pet' },
+      },
+    };
+    const original = structuredClone(union);
+    const other = (schema: unknown, example: unknown) => ({
+      get: {
+        responses: {
+          '200': { content: { 'application/json': { schema, example } } },
+        },
+      },
+    });
+    const spec = {
+      paths: {
+        '/events': {
+          get: {
+            responses: {
+              '200': { content: { 'text/event-stream': { itemSchema } } },
+            },
+          },
+        },
+        '/reference': other(reference, reference),
+        '/union': other(union, union),
+      },
+    };
+
+    normalizeSseItemSchemas(spec);
+
+    const kept = '#/components/schemas/SseItemSchema';
+    expect(spec).toMatchObject({
+      components: { schemas: { SseItemSchema: itemSchema } },
+    });
+    expect(spec.paths['/reference']).toEqual(
+      other({ $ref: kept }, { $ref: pointer }),
+    );
+    expect(spec.paths['/union']).toEqual(
+      other(
+        {
+          oneOf: [{ $ref: kept }, pet],
+          discriminator: {
+            propertyName: 'event',
+            mapping: { message: kept, pet: pet.$ref, named: 'Pet' },
+          },
+        },
+        original,
+      ),
+    );
   });
 
   it('prefers itemSchema over schema and ignores media type parameters', () => {
