@@ -686,23 +686,6 @@ describe('generateAxiosOptions', () => {
       );
     });
 
-    it('passes bigint digits to a paramsSerializer in request-options mode', () => {
-      const result = generateAxiosOptions({
-        response: minimalResponse,
-        isExactOptionalPropertyTypes: false,
-        queryParams: minimalSchema,
-        headers: undefined,
-        requestOptions: true,
-        hasSignal: false,
-        isAngular: true,
-        paramsSerializer: minimalParamsSerializer,
-        paramsSerializerOptions: undefined,
-        useBigInt: true,
-      });
-
-      expect(result).toContain("typeof value === 'bigint' ? String(value)");
-    });
-
     // Issue #3326: `filterParams` must not drop schema-declared object params
     // that a paramsSerializer can handle.
     it('passes the merged params to a paramsSerializer with only missing values dropped', () => {
@@ -1203,6 +1186,32 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
   });
 
   describe('buildAngularParamsFilterExpression threading', () => {
+    it.each([true, false])(
+      'hands bigint values to a paramsSerializer as they are, useSharedHelper: %s',
+      (useSharedHelper) => {
+        const result = buildAngularParamsFilterExpression({
+          paramsExpression: 'params',
+          preserveRequiredNullables: true,
+          useSharedHelper,
+          useBigInt: true,
+        });
+
+        expect(result).toBe(
+          'Object.fromEntries(Object.entries(params).filter(([, value]) => value != null))',
+        );
+      },
+    );
+
+    it('still converts bigint values without a paramsSerializer', () => {
+      const result = buildAngularParamsFilterExpression({
+        paramsExpression: 'params',
+        useSharedHelper: false,
+        useBigInt: true,
+      });
+
+      expect(result).toContain("typeof value === 'bigint'");
+    });
+
     it('threads objectParamStrategies through the shared-helper call', () => {
       const result = buildAngularParamsFilterExpression({
         paramsExpression: 'params',

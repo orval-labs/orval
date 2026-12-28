@@ -571,22 +571,15 @@ export const buildAngularParamsFilterExpression = ({
   objectParamStrategies?: Readonly<Record<string, AngularObjectParamStrategy>>;
   paramsFilter?: GeneratorMutator;
   useSharedHelper: boolean;
-  /**
-   * For the inline filter and a `paramsSerializer`. The shared helper is
-   * emitted once per file.
-   */
+  /** For the inline filter. The shared helper is emitted once per file. */
   useBigInt?: boolean;
 }): string => {
   if (paramsFilter) {
     return `${paramsFilter.name}(${paramsExpression})`;
   }
-  // A `bigint` reaches the serializer as its decimal digits.
   if (preserveRequiredNullables) {
     const keepsNull = getRequiredNullCondition(requiredNullableParamKeys);
-    const bigIntValues = useBigInt
-      ? `.map(([key, value]) => [key, Array.isArray(value) ? value.map((item) => typeof item === 'bigint' ? String(item) : item) : typeof value === 'bigint' ? String(value) : value] as const)`
-      : '';
-    return `Object.fromEntries(Object.entries(${paramsExpression}).filter(([${keepsNull ? 'key' : ''}, value]) => value != null${keepsNull})${bigIntValues})`;
+    return `Object.fromEntries(Object.entries(${paramsExpression}).filter(([${keepsNull ? 'key' : ''}, value]) => value != null${keepsNull}))`;
   }
   if (useSharedHelper) {
     return getAngularFilteredParamsCallExpression(
@@ -817,7 +810,6 @@ interface GenerateAxiosOptions {
   paramsSerializer?: GeneratorMutator;
   paramsSerializerOptions?: ParamsSerializerOptions;
   paramsFilter?: GeneratorMutator;
-  useBigInt?: boolean;
 }
 
 interface GenerateAxiosUrlOptions {
@@ -893,7 +885,6 @@ export function generateAxiosOptions({
   paramsSerializer,
   paramsSerializerOptions,
   paramsFilter,
-  useBigInt,
 }: GenerateAxiosOptions) {
   const isRequestOptions = requestOptions !== false;
   // Object-serialization strategies (issue #3705) are only meaningful when
@@ -969,7 +960,6 @@ export function generateAxiosOptions({
           objectParamStrategies: angularObjectParamStrategies,
           paramsFilter,
           useSharedHelper: false,
-          useBigInt,
         });
         value +=
           angularObserve && angularParamsRef
@@ -1057,7 +1047,6 @@ export function generateAxiosOptions({
           objectParamStrategies: angularObjectParamStrategies,
           paramsFilter,
           useSharedHelper: true,
-          useBigInt,
         });
         value += `\n        params: ${paramsSerializer.name}(${callExpr}),`;
       } else if (isAngular) {
@@ -1170,7 +1159,6 @@ interface GenerateOptionsOptions {
   paramsSerializer?: GeneratorMutator;
   paramsSerializerOptions?: ParamsSerializerOptions;
   paramsFilter?: GeneratorMutator;
-  useBigInt?: boolean;
 }
 
 export function generateOptions({
@@ -1195,7 +1183,6 @@ export function generateOptions({
   paramsSerializer,
   paramsSerializerOptions,
   paramsFilter,
-  useBigInt,
 }: GenerateOptionsOptions) {
   const bodyIdentifier = getIsBodyVerb(verb)
     ? generateBodyOptions(body, isFormData, isFormUrlEncoded)
@@ -1239,7 +1226,6 @@ export function generateOptions({
     paramsSerializer,
     paramsSerializerOptions,
     paramsFilter,
-    useBigInt,
   });
 
   const trimmedAxiosOptions = axiosOptions.trim();

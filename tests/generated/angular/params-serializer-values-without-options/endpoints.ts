@@ -21,24 +21,10 @@ export class QueryValuesAParamsSerializerReceivesService {
     return this.http.get<string>(`/things`, {
       params: customParamsSerializer(
         Object.fromEntries(
-          Object.entries(params ?? {})
-            .filter(
-              ([key, value]) =>
-                value != null || (value === null && ['cursor'].includes(key)),
-            )
-            .map(
-              ([key, value]) =>
-                [
-                  key,
-                  Array.isArray(value)
-                    ? value.map((item) =>
-                        typeof item === 'bigint' ? String(item) : item,
-                      )
-                    : typeof value === 'bigint'
-                      ? String(value)
-                      : value,
-                ] as const,
-            ),
+          Object.entries(params ?? {}).filter(
+            ([key, value]) =>
+              value != null || (value === null && ['cursor'].includes(key)),
+          ),
         ),
       ),
     });

@@ -983,9 +983,6 @@ export const generateHttpClientImplementation = (
     isAngular: true,
     isExactOptionalPropertyTypes,
     hasSignal: false,
-    // `generateOptions` builds the params of a serializer itself when
-    // `requestOptions` is off.
-    useBigInt: paramsSerializer && override.useBigInt,
   } as const;
 
   const propsDefinition = toObjectString(props, 'definition');

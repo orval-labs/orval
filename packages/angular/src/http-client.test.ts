@@ -994,36 +994,40 @@ describe('angular HttpClient generator', () => {
       expect(impl).not.toContain('new Set<string>(["filters"])');
     });
 
-    it('passes object params to a paramsSerializer as they are', () => {
-      const verbOption = createVerbOption({
-        queryParams: {
-          schema: { name: 'GetPetByIdParams', model: '', imports: [] },
-          deps: [],
-          isOptional: true,
-          originalSchema: {} as never,
-          requiredNullableKeys: [],
-          nonPrimitiveKeys: ['filters'],
-        },
-        paramsSerializer: {
-          name: 'mySerializer',
-          path: './my-serializer',
-          default: false,
-          hasErrorType: false,
-          errorTypeName: '',
-          hasSecondArg: false,
-          hasThirdArg: false,
-          isHook: false,
-        },
-      });
-      const options = createGeneratorOptions();
+    it.each([false, true])(
+      'passes object params to a paramsSerializer as they are, useBigInt: %s',
+      (useBigInt) => {
+        const verbOption = createVerbOption({
+          override: { ...createVerbOption().override, useBigInt },
+          queryParams: {
+            schema: { name: 'GetPetByIdParams', model: '', imports: [] },
+            deps: [],
+            isOptional: true,
+            originalSchema: {} as never,
+            requiredNullableKeys: [],
+            nonPrimitiveKeys: ['filters'],
+          },
+          paramsSerializer: {
+            name: 'mySerializer',
+            path: './my-serializer',
+            default: false,
+            hasErrorType: false,
+            errorTypeName: '',
+            hasSecondArg: false,
+            hasThirdArg: false,
+            isHook: false,
+          },
+        });
+        const options = createGeneratorOptions();
 
-      const impl = generateHttpClientImplementation(verbOption, options);
+        const impl = generateHttpClientImplementation(verbOption, options);
 
-      // `filterParams` would drop the object in `filters`.
-      expect(impl).toContain(
-        'mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([, value]) => value != null)))',
-      );
-    });
+        // `filterParams` would drop the object in `filters`.
+        expect(impl).toContain(
+          'mySerializer(Object.fromEntries(Object.entries({...params, ...paramsToObject(options?.params)}).filter(([, value]) => value != null)))',
+        );
+      },
+    );
 
     it('filters an encoded copy of formatType query values', () => {
       const verbOption = createVerbOption({

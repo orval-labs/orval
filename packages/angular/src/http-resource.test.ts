@@ -1297,46 +1297,50 @@ describe('angular httpResource generator', () => {
         expect(header).toContain("['filter'].includes(key)");
       });
 
-      it('passes object params to a paramsSerializer as they are', () => {
-        const verbOption = createVerbOption({
-          queryParams: {
-            schema: { name: 'GetPetByIdParams', model: '', imports: [] },
-            deps: [],
-            isOptional: true,
-            originalSchema: {} as never,
-            requiredNullableKeys: [],
-            nonPrimitiveKeys: ['filters'],
-          },
-          paramsSerializer: {
-            name: 'mySerializer',
-            path: './my-serializer',
-            default: false,
-            hasErrorType: false,
-            errorTypeName: '',
-            hasSecondArg: false,
-            hasThirdArg: false,
-            isHook: false,
-          },
-        });
-        routeRegistry.set('getPetById', '/api/pets/${petId}');
+      it.each([false, true])(
+        'passes object params to a paramsSerializer as they are, useBigInt: %s',
+        (useBigInt) => {
+          const verbOption = createVerbOption({
+            override: { ...createVerbOption().override, useBigInt },
+            queryParams: {
+              schema: { name: 'GetPetByIdParams', model: '', imports: [] },
+              deps: [],
+              isOptional: true,
+              originalSchema: {} as never,
+              requiredNullableKeys: [],
+              nonPrimitiveKeys: ['filters'],
+            },
+            paramsSerializer: {
+              name: 'mySerializer',
+              path: './my-serializer',
+              default: false,
+              hasErrorType: false,
+              errorTypeName: '',
+              hasSecondArg: false,
+              hasThirdArg: false,
+              isHook: false,
+            },
+          });
+          routeRegistry.set('getPetById', '/api/pets/${petId}');
 
-        const header = generateHttpResourceHeader({
-          title: 'PetService',
-          isRequestOptions: true,
-          isMutator: false,
-          isGlobalMutator: false,
-          provideIn: 'root',
-          hasAwaitedType: false,
-          output: createOutput(),
-          verbOptions: { getPetById: verbOption },
-          clientImplementation: '',
-        } as never);
+          const header = generateHttpResourceHeader({
+            title: 'PetService',
+            isRequestOptions: true,
+            isMutator: false,
+            isGlobalMutator: false,
+            provideIn: 'root',
+            hasAwaitedType: false,
+            output: createOutput(),
+            verbOptions: { getPetById: verbOption },
+            clientImplementation: '',
+          } as never);
 
-        // `filterParams` would drop the object in `filters`.
-        expect(header).toContain(
-          'mySerializer(Object.fromEntries(Object.entries(params?.() ?? {}).filter(([, value]) => value != null)))',
-        );
-      });
+          // `filterParams` would drop the object in `filters`.
+          expect(header).toContain(
+            'mySerializer(Object.fromEntries(Object.entries(params?.() ?? {}).filter(([, value]) => value != null)))',
+          );
+        },
+      );
 
       it('replaces the built-in filter with the user-supplied paramsFilter', () => {
         const verbOption = createVerbOption({

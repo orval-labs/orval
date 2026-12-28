@@ -1053,7 +1053,6 @@ const buildResourceRequest = (
         objectParamStrategies,
         paramsFilter,
         useSharedHelper: true,
-        useBigInt: override.useBigInt,
       })
     : undefined;
   const paramsValue = paramsAccess

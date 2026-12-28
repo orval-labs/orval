@@ -33,7 +33,10 @@ const spec = {
           query('ids', { type: 'array', items: { type: 'string' } }),
           query('filter', {
             type: 'object',
-            properties: { name: { type: 'string' } },
+            properties: {
+              name: { type: 'string' },
+              id: { type: 'integer', format: 'int64' },
+            },
           }),
           query('cursor', { type: 'string', nullable: true }, true),
           query('note', { type: 'string', nullable: true }),
@@ -115,12 +118,18 @@ describe.each([true, false])(
     };
 
     /** Runs a generated module and returns what the serializer receives. */
-    const run = (source: string, call: string, input: Params) => {
+    const run = (
+      source: string,
+      call: string,
+      input: Params,
+      options?: { params: Params },
+    ) => {
       let received: unknown;
       runInNewContext(
         `${toCommonJsScript(source.replaceAll(/^@Injectable\(.*$/gm, ''))}\n${call};`,
         {
           input,
+          options,
           exports: {},
           require: () => ({
             inject: () => ({ get: () => undefined }),
@@ -142,13 +151,15 @@ describe.each([true, false])(
       retrievalClient: 'httpClient' | 'httpResource',
       input: Params,
       useBigInt = false,
+      options?: { params: Params },
     ) =>
       run(
         sources.get(`${retrievalClient}-${useBigInt}`) ?? '',
         retrievalClient === 'httpClient'
-          ? 'new DemoService().listThings(input)'
+          ? 'new DemoService().listThings(input, options)'
           : 'listThingsResource(() => input)',
         input,
+        options,
       );
 
     beforeAll(async () => {
@@ -188,19 +199,27 @@ describe.each([true, false])(
     );
 
     it.each(['httpClient', 'httpResource'] as const)(
-      'passes the digits of a bigint with %s',
+      'passes bigint values as they are with %s',
       (retrievalClient) => {
-        expect(
-          send(
-            retrievalClient,
-            { big: 9007199254740993n, bigs: [1n, 9007199254740993n] },
-            true,
-          ),
-        ).toStrictEqual({
-          big: '9007199254740993',
-          bigs: ['1', '9007199254740993'],
-        });
+        const input = {
+          big: 9007199254740993n,
+          bigs: [1n, 9007199254740993n],
+          filter: { id: 9007199254740993n },
+        };
+
+        expect(send(retrievalClient, input, true)).toStrictEqual(input);
+        expect(send(retrievalClient, { bigs: [1n, null] }, true)).toStrictEqual(
+          { bigs: [1n, null] },
+        );
       },
     );
+
+    it.runIf(requestOptions)('passes options.params values as they are', () => {
+      const options = { params: { extra: 9007199254740993n, ids: [1n, null] } };
+
+      expect(send('httpClient', {}, true, options)).toStrictEqual(
+        options.params,
+      );
+    });
   },
 );
