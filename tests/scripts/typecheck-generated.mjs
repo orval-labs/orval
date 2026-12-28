@@ -6,7 +6,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -44,8 +44,9 @@ let hasFailure = false;
  * @param {string} slug
  * @param {Record<string, unknown>} config
  * @param {string} [label]
+ * @param {{ verifyCompiledFiles?: (files: Set<string>) => string | null }} [options]
  */
-function typecheck(slug, config, label = slug) {
+function typecheck(slug, config, label = slug, options = {}) {
   const tmpTsconfig = join(testsRoot, `tsconfig.${slug}.json`);
 
   writeFileSync(tmpTsconfig, JSON.stringify(config, null, 2));
@@ -55,12 +56,39 @@ function typecheck(slug, config, label = slug) {
   let ok = true;
   let error = '';
 
+  const tscArgs = ['tsc', '--noEmit'];
+  if (options.verifyCompiledFiles) {
+    tscArgs.push('--listFiles');
+  }
+  tscArgs.push('--project', tmpTsconfig);
+
   try {
-    execFileSync('bunx', ['tsc', '--noEmit', '--project', tmpTsconfig], {
+    const stdout = execFileSync('bunx', tscArgs, {
       cwd: testsRoot,
       stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 60_000,
-    });
+      timeout: 120_000,
+      maxBuffer: 64 * 1024 * 1024,
+    }).toString();
+
+    if (options.verifyCompiledFiles) {
+      const compiledFiles = new Set(
+        stdout
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((filePath) =>
+            relative(testsRoot, resolve(testsRoot, filePath)).replaceAll(
+              '\\',
+              '/',
+            ),
+          ),
+      );
+      const verificationError = options.verifyCompiledFiles(compiledFiles);
+      if (verificationError) {
+        ok = false;
+        error = verificationError;
+      }
+    }
   } catch (caught) {
     ok = false;
     error = readExecError(caught);
@@ -82,6 +110,27 @@ function typecheck(slug, config, label = slug) {
   } catch {}
 
   return ok;
+}
+
+/**
+ * Recursively lists `.ts`/`.tsx` files under a directory relative to `testsRoot`.
+ *
+ * @param {string} relativeDir
+ * @returns {string[]}
+ */
+function listTsFiles(relativeDir) {
+  const absDir = join(testsRoot, relativeDir);
+  /** @type {string[]} */
+  const files = [];
+  for (const entry of readdirSync(absDir, { withFileTypes: true })) {
+    const relPath = `${relativeDir}/${entry.name}`;
+    if (entry.isDirectory()) {
+      files.push(...listTsFiles(relPath));
+    } else if (entry.isFile() && /\.(?:ts|tsx)$/.test(entry.name)) {
+      files.push(relPath);
+    }
+  }
+  return files;
 }
 
 /** @param {unknown} caught */
@@ -284,31 +333,81 @@ if (
   hasFailure = true;
 }
 
-// ─── noUncheckedIndexedAccess gate (#4228) ───────────────────────────────
-// Nuxt enables this flag by default. The date (de)serializers index arrays and
-// maps inside bounded loops, so every such read must be asserted non-null.
-const noUncheckedIndexedAccessFolders = [
-  'dates-transform',
-  'dates-transform-hook-mutator',
-  'dates-transform-mutator',
-  'dates-transform-no-http-response',
+// ─── erasableSyntaxOnly gate (#5011) ─────────────────────────────────────
+// TypeScript 5.8+ / Node type stripping forbids non-erasable syntax such as
+// native TypeScript `enum` declarations. Native enum fixtures stay in the
+// regular typecheck above; this separate pass checks every other generated
+// client, mutator, and handwritten regression while excluding ONLY the
+// intentional `enumGenerationType: 'enum'` outputs and the regression test
+// that imports one of them.
+const erasableSyntaxOnlyExcludes = [
+  'generated/default/enums/native',
+  'generated/default/openapi-3.0-nullable-ref-enum-native-enums',
+  'generated/mock/enums-inline-tags-split-native',
+  'generated/mock/exact-optional-native-enum',
+  'regressions/openapi-3.0-nullable-ref-enum.ts',
 ];
 
+/** @param {string} relPath */
+function isExcludedFromErasableSyntaxOnly(relPath) {
+  return erasableSyntaxOnlyExcludes.some(
+    (excluded) => relPath === excluded || relPath.startsWith(`${excluded}/`),
+  );
+}
+
+const allProjectTsFiles = [
+  ...folders.flatMap((folder) => listTsFiles(`generated/${folder}`)),
+  ...listTsFiles('mutators'),
+  ...listTsFiles('regressions'),
+];
+const expectedErasableFiles = allProjectTsFiles.filter(
+  (file) => !isExcludedFromErasableSyntaxOnly(file),
+);
+const excludedErasableFiles = allProjectTsFiles.filter((file) =>
+  isExcludedFromErasableSyntaxOnly(file),
+);
+
 console.log(
-  `\nTypechecking ${noUncheckedIndexedAccessFolders.length} fetch clients with noUncheckedIndexedAccess...\n`,
+  `\nTypechecking ${expectedErasableFiles.length} files with erasableSyntaxOnly (excluding ${excludedErasableFiles.length} intentional native-enum files)...\n`,
 );
 
 if (
   !typecheck(
-    'no-unchecked-indexed-access',
+    'erasable-syntax-only',
     {
       extends: './tsconfig.json',
-      compilerOptions: { noUncheckedIndexedAccess: true },
-      include: noUncheckedIndexedAccessFolders.map(
-        (f) => `generated/fetch/${f}`,
-      ),
+      compilerOptions: { erasableSyntaxOnly: true },
+      include: [
+        ...folders.map((folder) => `generated/${folder}`),
+        'mutators',
+        'regressions',
+      ],
+      exclude: erasableSyntaxOnlyExcludes,
     },
-    'fetch (noUncheckedIndexedAccess)',
+    'all clients (erasableSyntaxOnly)',
+    {
+      verifyCompiledFiles(compiledFiles) {
+        const missing = expectedErasableFiles.filter(
+          (file) => !compiledFiles.has(file),
+        );
+        if (missing.length > 0) {
+          return `erasableSyntaxOnly missed ${missing.length} expected file(s): ${missing.slice(0, 10).join(', ')}`;
+        }
+        const staleExcludes = erasableSyntaxOnlyExcludes.filter(
+          (excluded) => !existsSync(join(testsRoot, excluded)),
+        );
+        if (staleExcludes.length > 0) {
+          return `erasableSyntaxOnly has stale exclude(s): ${staleExcludes.join(', ')}`;
+        }
+        const unexpectedlyIncluded = excludedErasableFiles.filter((file) =>
+          compiledFiles.has(file),
+        );
+        if (unexpectedlyIncluded.length > 0) {
+          return `erasableSyntaxOnly unexpectedly compiled excluded native-enum file(s): ${unexpectedlyIncluded.slice(0, 10).join(', ')}`;
+        }
+        return null;
+      },
+    },
   )
 ) {
   hasFailure = true;

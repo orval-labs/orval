@@ -311,7 +311,7 @@ export function getPetNoteResource(
     );
   };
 
-  if (accept.split(';')[0].includes('json')) {
+  if ((accept.split(';')[0] ?? '').includes('json')) {
     return httpResource<PetOutput>(buildRequest, {
       debugName: 'getPetNote',
       ...copyOrvalResourceOptions(options),

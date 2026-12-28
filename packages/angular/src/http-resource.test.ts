@@ -7419,7 +7419,9 @@ describe('useDatesTransform', () => {
       );
 
       expect(clientImplementation.match(/const deserialize/g)).toHaveLength(1);
-      expect(header).toContain("if (accept.split(';')[0].includes('json')) {");
+      expect(header).toContain(
+        "if ((accept.split(';')[0] ?? '').includes('json')) {",
+      );
       expect(header).toMatch(
         /startsWith\('text\/'\)[^{]*\{\s*return httpResource\.text<string>/,
       );

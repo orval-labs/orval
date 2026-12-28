@@ -103,10 +103,7 @@ export const getListPetsArrayInfiniteKeyLoader = (
         return null;
     }
 
-    return [
-      `/pets-array`,
-      ...(params ? [{ ...params, page }] : [{ page }]),
-    ] as const;
+    return [`/pets-array`, params ? { ...params, page } : { page }] as const;
   };
 };
 
@@ -269,10 +266,7 @@ export const getListPetsWrappedInfiniteKeyLoader = (
         return null;
     }
 
-    return [
-      `/pets-wrapped`,
-      ...(params ? [{ ...params, page }] : [{ page }]),
-    ] as const;
+    return [`/pets-wrapped`, params ? { ...params, page } : { page }] as const;
   };
 };
 
