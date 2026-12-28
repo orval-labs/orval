@@ -29,6 +29,7 @@ import type {
   CsvReportResponse,
   GetDeclaredHeaders,
   GetExportHeaders,
+  GetVersionsParams,
   GetXmlHeaders,
   Item,
   ReportParams,
@@ -214,7 +215,7 @@ export const getReportQueryKey = (
     `/report`,
     ...(params ? [params] : []),
     ...($accept && $accept !== 'application/json'
-      ? [{ $accept: $accept }]
+      ? [[{ $accept: $accept }]]
       : []),
   ] as const;
 };
@@ -515,7 +516,7 @@ export const getGetExportQueryKey = (
   return [
     `/exports/${accept}`,
     ...($accept && $accept !== 'application/json'
-      ? [{ $accept: $accept }]
+      ? [[{ $accept: $accept }]]
       : []),
   ] as const;
 };
@@ -717,7 +718,7 @@ export const getGetDeclaredQueryKey = ($accept?: GetDeclaredAccept) => {
   return [
     `/declared`,
     ...($accept && $accept !== 'application/json'
-      ? [{ $accept: $accept }]
+      ? [[{ $accept: $accept }]]
       : []),
   ] as const;
 };
@@ -1028,7 +1029,7 @@ export const getGetCsvFileQueryKey = ($accept?: GetCsvFileAccept) => {
   return [
     'csv-file',
     ...($accept && $accept !== 'application/json'
-      ? [{ $accept: $accept }]
+      ? [[{ $accept: $accept }]]
       : []),
   ] as const;
 };
@@ -1305,12 +1306,18 @@ export const getGetNamedCsvFileQueryData = (
 
 export const getVersions = (
   http: HttpClient,
+  params?: GetVersionsParams,
   options?: { signal?: AbortSignal | null; accept?: GetVersionsAccept },
 ): Promise<Item | Version> => {
+  const httpParams = params
+    ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
+    : undefined;
   const url = `/versions`;
   const $accept = options?.accept ?? 'application/json';
   const request$ = http
-    .get<Item | Version>(url, { headers: { Accept: $accept } })
+    .get<
+      Item | Version
+    >(url, { params: httpParams, headers: { Accept: $accept } })
     .pipe(
       map((data) =>
         $accept === 'application/json'
@@ -1350,11 +1357,15 @@ const deserializeGetVersionsResponse2 = (data: Version): Version => {
   return data;
 };
 
-export const getGetVersionsQueryKey = ($accept?: GetVersionsAccept) => {
+export const getGetVersionsQueryKey = (
+  params?: GetVersionsParams,
+  $accept?: GetVersionsAccept,
+) => {
   return [
     `/versions`,
+    ...(params ? [params] : []),
     ...($accept && $accept !== 'application/json'
-      ? [{ $accept: $accept }]
+      ? [[{ $accept: $accept }]]
       : []),
   ] as const;
 };
@@ -1364,6 +1375,7 @@ export const getGetVersionsQueryOptions = <
   TError = unknown,
 >(
   http: HttpClient,
+  params?: GetVersionsParams,
   options?: {
     query?: Partial<
       CreateQueryOptions<Awaited<ReturnType<typeof getVersions>>, TError, TData>
@@ -1376,11 +1388,12 @@ export const getGetVersionsQueryOptions = <
 
   const $accept = options?.accept;
 
-  const queryKey = queryOptions?.queryKey ?? getGetVersionsQueryKey($accept);
+  const queryKey =
+    queryOptions?.queryKey ?? getGetVersionsQueryKey(params, $accept);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getVersions>>> = ({
     signal,
-  }) => getVersions(http, { signal, ...fetchOptions, accept: $accept });
+  }) => getVersions(http, params, { signal, ...fetchOptions, accept: $accept });
 
   return {
     queryKey,
@@ -1403,6 +1416,7 @@ export function injectGetVersions<
   TData = Awaited<ReturnType<typeof getVersions>>,
   TError = unknown,
 >(
+  params?: GetVersionsParams | (() => GetVersionsParams | undefined),
   options?:
     | {
         query?: Partial<
@@ -1430,9 +1444,11 @@ export function injectGetVersions<
   const http = inject(HttpClient);
 
   const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _params = typeof params === 'function' ? params() : params;
     // Resolve options if getter function (for signal reactivity)
     const _options = typeof options === 'function' ? options() : options;
-    return getGetVersionsQueryOptions(http, _options);
+    return getGetVersionsQueryOptions(http, _params, _options);
   }) as CreateQueryResult<TData, TError>;
 
   return query;
@@ -1443,10 +1459,11 @@ export function injectGetVersions<
  */
 export const invalidateGetVersions = async (
   queryClient: QueryClient,
+  params?: GetVersionsParams,
   options?: InvalidateOptions,
 ): Promise<QueryClient> => {
   await queryClient.invalidateQueries(
-    { queryKey: getGetVersionsQueryKey() },
+    { queryKey: getGetVersionsQueryKey(params) },
     options,
   );
 
@@ -1455,6 +1472,7 @@ export const invalidateGetVersions = async (
 
 export const setGetVersionsQueryData = (
   queryClient: QueryClient,
+  params: GetVersionsParams | undefined,
   updater:
     | Awaited<ReturnType<typeof getVersions>>
     | undefined
@@ -1465,17 +1483,18 @@ export const setGetVersionsQueryData = (
   $accept?: GetVersionsAccept,
 ) => {
   queryClient.setQueriesData<Awaited<ReturnType<typeof getVersions>>>(
-    { exact: $exactMatch, queryKey: getGetVersionsQueryKey($accept) },
+    { exact: $exactMatch, queryKey: getGetVersionsQueryKey(params, $accept) },
     updater,
   );
 };
 
 export const getGetVersionsQueryData = (
   queryClient: QueryClient,
+  params?: GetVersionsParams,
   $accept?: GetVersionsAccept,
 ) =>
   queryClient.getQueryData<Awaited<ReturnType<typeof getVersions>>>(
-    getGetVersionsQueryKey($accept),
+    getGetVersionsQueryKey(params, $accept),
   );
 
 export const getVendor = (
@@ -1512,7 +1531,7 @@ export const getGetVendorQueryKey = ($accept?: GetVendorAccept) => {
   return [
     `/vendor`,
     ...($accept && $accept !== 'application/vnd.item+json'
-      ? [{ $accept: $accept }]
+      ? [[{ $accept: $accept }]]
       : []),
   ] as const;
 };
@@ -1656,7 +1675,7 @@ export type GetNotesAccept = 'text/plain' | 'image/png';
 export const getGetNotesQueryKey = ($accept?: GetNotesAccept) => {
   return [
     `/notes`,
-    ...($accept && $accept !== 'text/plain' ? [{ $accept: $accept }] : []),
+    ...($accept && $accept !== 'text/plain' ? [[{ $accept: $accept }]] : []),
   ] as const;
 };
 

@@ -11,7 +11,7 @@ import {
   toObjectString,
 } from '@orval/core';
 
-import { getResponseAccept } from '../accept';
+import { getJsonResponses, getResponseAccept } from '../accept';
 import {
   generateAngularHttpRequestFunction,
   getQueryArgumentsRequestType,
@@ -144,6 +144,11 @@ export const createAngularAdapter = ({
     },
 
     getResponseAccept,
+
+    getDateResponses: (verbOptions, context) =>
+      getJsonResponses(verbOptions, context)?.map(
+        ({ response }) => response,
+      ) ?? [verbOptions.response],
 
     getQueryReturnType({ type }: QueryReturnTypeContext): string {
       if (type !== QueryType.INFINITE && type !== QueryType.SUSPENSE_INFINITE) {

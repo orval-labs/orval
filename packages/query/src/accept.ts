@@ -148,8 +148,7 @@ const getMediaTypes = (
       }
     }
   }
-  const contentTypes = [...responseTypes.keys()];
-  if (contentTypes.length <= 1) return;
+  if (responseTypes.size <= 1) return;
 
   // Next to JSON, the request keeps the types of the schemas. An XML body with
   // an object schema arrives as a string, which contradicts its type, so a
@@ -159,6 +158,7 @@ const getMediaTypes = (
     for (const contentType of mistyped) responseTypes.delete(contentType);
   }
 
+  const contentTypes = [...responseTypes.keys()];
   return {
     defaultContentType: contentTypes.find(isJsonContentType) ?? contentTypes[0],
     responseTypes,
@@ -279,17 +279,17 @@ export const getAcceptExpression = (
   `options?.accept ?? ${getHeaderAcceptExpression(accept, headers) ?? quote(accept.defaultContentType)}`;
 
 /**
- * The `Accept` value of an operation that declares several media types but
- * leaves the caller no choice.
+ * The `Accept` value and the `responseType` of an operation that declares
+ * several media types but leaves the caller no choice.
  */
 export const getOnlyAccept = (
   verbOptions: GeneratorVerbOptions,
   context: ContextSpec,
 ) => {
   const mediaTypes = getMediaTypes(verbOptions, context);
-  return mediaTypes?.responseTypes.size === 1
-    ? quote(mediaTypes.defaultContentType)
-    : undefined;
+  if (mediaTypes?.responseTypes.size !== 1) return;
+  const [[contentType, responseType]] = mediaTypes.responseTypes;
+  return { value: quote(contentType), responseType };
 };
 
 /**
@@ -322,11 +322,11 @@ export const getAcceptResponseType = ({
 /**
  * The part of a query key that keeps the media types apart. The default adds
  * nothing, so its key is that of an operation with one media type. The others
- * add an object, since a string can equal a path parameter in a split key. Its
- * property is not `accept`, which can be the name of a query parameter.
+ * add an array with an object, since a string can equal a path parameter in a
+ * split key, and an object can equal the query parameters.
  */
 export const getAcceptQueryKeyPart = (
   { defaultContentType }: ResponseAccept,
   acceptExpression: string,
 ) =>
-  `...(${acceptExpression} && ${acceptExpression} !== ${quote(defaultContentType)} ? [{ $accept: ${acceptExpression} }] : [])`;
+  `...(${acceptExpression} && ${acceptExpression} !== ${quote(defaultContentType)} ? [[{ $accept: ${acceptExpression} }]] : [])`;

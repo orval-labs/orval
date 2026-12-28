@@ -3,6 +3,7 @@ import type {
   GeneratorMutator,
   GeneratorOptions,
   GeneratorVerbOptions,
+  GetterResponse,
   GetterParams,
   GetterProp,
   GetterProps,
@@ -175,6 +176,15 @@ export interface FrameworkAdapter {
     verbOptions: GeneratorVerbOptions,
     context: ContextSpec,
   ): ResponseAccept | undefined;
+
+  /**
+   * The responses that get a date deserializer. Default: the whole response.
+   * Angular: one for each JSON schema when there are several media types.
+   */
+  getDateResponses(
+    verbOptions: GeneratorVerbOptions,
+    context: ContextSpec,
+  ): GetterResponse[];
 
   // --- Return Types ---
   getQueryReturnType(context: QueryReturnTypeContext): string;
@@ -413,6 +423,7 @@ type DefaultableFields =
   | 'isAngularHttp'
   | 'getHttpFirstParam'
   | 'getMutationHttpPrefix'
+  | 'getDateResponses'
   | 'getRequestUnrefStatements'
   | 'getQueryOptionsUnrefStatements'
   | 'wrapHookMutatorCallback'

@@ -11,6 +11,7 @@ export * from './csvReportResponse';
 export * from './csvReportResponseOne';
 export * from './getDeclaredHeaders';
 export * from './getExportHeaders';
+export * from './getVersionsParams';
 export * from './getXmlHeaders';
 export * from './item';
 export * from './reportAccept';

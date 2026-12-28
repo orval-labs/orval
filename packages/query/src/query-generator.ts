@@ -45,7 +45,6 @@ import {
   getAcceptQueryKeyPart,
   getAcceptValuesExpression,
   getHeaderAcceptExpression,
-  getJsonResponses,
   type ResponseAccept,
 } from './accept';
 import { getHookOptions, getQueryErrorType, getQueryOptions } from './client';
@@ -2115,20 +2114,18 @@ ${queryKeyFns}`;
 
     let queryImplementations = '';
 
-    const jsonResponses = adapter.isAngularHttp
-      ? getJsonResponses(verbOptions, context)
-      : undefined;
-    const useDateStructuralSharing = (jsonResponses ?? [{ response }]).some(
-      (json) =>
+    const useDateStructuralSharing = adapter
+      .getDateResponses(verbOptions, context)
+      .some((dateResponse) =>
         shouldUseDateStructuralSharing({
           operationName,
-          response: json.response,
+          response: dateResponse,
           override,
           context,
           options: query.options,
           adapter,
         }),
-    );
+      );
 
     for (const queryOption of queries) {
       queryImplementations += generateQueryImplementation({

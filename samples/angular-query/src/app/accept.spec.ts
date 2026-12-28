@@ -16,6 +16,7 @@ import {
   getGetNamedCsvFileQueryKey,
   getExport,
   getGetNotesQueryOptions,
+  getGetVersionsQueryKey,
   getReportQueryData,
   getReportQueryKey,
   getReportQueryOptions,
@@ -120,7 +121,7 @@ describe('options.accept', () => {
         .map(({ queryKey, state }) => [queryKey, state.data]),
     ).toEqual([
       [['/report'], { id: 'x' }],
-      [['/report', { $accept: 'text/plain' }], 'all good'],
+      [['/report', [{ $accept: 'text/plain' }]], 'all good'],
     ]);
   });
 
@@ -165,7 +166,7 @@ describe('options.accept', () => {
     );
     expect(queryKeys).toEqual([
       ['/notes', 'tenant-a'],
-      ['/notes', { $accept: 'image/png' }, 'tenant-a'],
+      ['/notes', [{ $accept: 'image/png' }], 'tenant-a'],
     ]);
     for (const queryKey of queryKeys) queryClient.setQueryData(queryKey, 'old');
     queryClient.setQueryData(['/other'], 'old');
@@ -203,7 +204,20 @@ describe('options.accept', () => {
     ]);
     expect(getGetCsvFileQueryKey('text/csv')).toEqual([
       'csv-file',
-      { $accept: 'text/csv' },
+      [{ $accept: 'text/csv' }],
+    ]);
+  });
+
+  it('keeps a media type apart from a query parameter named $accept', () => {
+    const accept = 'application/vnd.version+json';
+
+    expect(getGetVersionsQueryKey({ $accept: accept })).toEqual([
+      '/versions',
+      { $accept: accept },
+    ]);
+    expect(getGetVersionsQueryKey(undefined, accept)).toEqual([
+      '/versions',
+      [{ $accept: accept }],
     ]);
   });
 
@@ -220,7 +234,7 @@ describe('options.accept', () => {
   });
 
   it('converts the dates of the JSON media type that accept asks for', async () => {
-    const response = getVersions(http, {
+    const response = getVersions(http, undefined, {
       accept: 'application/vnd.version+json',
     });
     httpMock.expectOne('/versions').flush({ releasedAt: '2026-01-02T00:00:00Z' });
@@ -237,7 +251,7 @@ describe('options.accept', () => {
       { accept: 'text/plain' },
     );
 
-    expect(queryKey).toEqual(['/report', { page: 2 }, { $accept: 'text/plain' }]);
+    expect(queryKey).toEqual(['/report', { page: 2 }, [{ $accept: 'text/plain' }]]);
   });
 
   it('passes accept through a mutation', async () => {
@@ -315,7 +329,7 @@ describe('options.accept', () => {
         .getQueryCache()
         .getAll()
         .map(({ queryKey }) => queryKey),
-    ).toEqual([['/declared'], ['/declared', { $accept: 'text/plain' }]]);
+    ).toEqual([['/declared'], ['/declared', [{ $accept: 'text/plain' }]]]);
   });
 
   it('reads a referenced binary schema as a Blob', async () => {

@@ -358,7 +358,8 @@ export const generateAngularHttpRequestFunction = (
   }
   // A declared `Accept` header parameter cannot replace this value, because
   // `responseType` reads the response as that media type.
-  const acceptValue = accept ? '$accept' : getOnlyAccept(verbOptions, context);
+  const onlyAccept = accept ? undefined : getOnlyAccept(verbOptions, context);
+  const acceptValue = accept ? '$accept' : onlyAccept?.value;
   if (headers) {
     const headersExpression = getAngularHeadersExpression(
       'headers ?? {}',
@@ -378,7 +379,7 @@ export const generateAngularHttpRequestFunction = (
   const dependsOnAccept = !!acceptResponseType && !acceptResponseType.constant;
   const constantResponseType = acceptResponseType
     ? acceptResponseType.constant
-    : getSuccessResponseType(response);
+    : (onlyAccept?.responseType ?? getSuccessResponseType(response));
   const responseTypeOption = dependsOnAccept
     ? '$responseType'
     : constantResponseType && constantResponseType !== 'json'

@@ -18,6 +18,7 @@ import {
 import {
   getAcceptResponseType,
   getAcceptTypeDefinition,
+  getOnlyAccept,
   getResponseAccept,
 } from './accept';
 import { generateQuery } from './index';
@@ -259,6 +260,45 @@ describe('getResponseAccept', () => {
     ]);
   });
 
+  describe('with a JSON media type that one status declares as binary', () => {
+    const ambiguous = {
+      key: '201',
+      contentType: 'application/json',
+      originalSchema: { type: 'string', format: 'binary' },
+    } as const;
+
+    it('takes the default from the offered media types', () => {
+      const accept = getResponseAccept(
+        makeVerbOptions({
+          response: success(
+            'application/json',
+            'text/plain',
+            'application/vnd.item+json',
+            ambiguous,
+          ),
+        }),
+        angularContext,
+      );
+
+      expect([...(accept?.responseTypes.keys() ?? [])]).toEqual([
+        'text/plain',
+        'application/vnd.item+json',
+      ]);
+      expect(accept?.defaultContentType).toBe('application/vnd.item+json');
+    });
+
+    it('reads the body as the only offered media type', () => {
+      expect(
+        getOnlyAccept(
+          makeVerbOptions({
+            response: success('application/json', 'text/plain', ambiguous),
+          }),
+          angularContext,
+        ),
+      ).toEqual({ value: "'text/plain'", responseType: 'text' });
+    });
+  });
+
   it('keeps every media type without JSON, whose types HttpClient decides', () => {
     const accept = getResponseAccept(
       makeVerbOptions({
@@ -362,7 +402,7 @@ describe('angular-query output for several media types (#4930)', () => {
     expect(implementation).toContain('const $accept = options?.accept;');
     expect(implementation).toContain('getReportQueryKey($accept)');
     expect(implementation).toContain(
-      "...($accept && $accept !== 'application/json' ? [{ $accept: $accept }] : [])",
+      "...($accept && $accept !== 'application/json' ? [[{ $accept: $accept }]] : [])",
     );
     expect(implementation).toContain('): Promise<Item | string> =>');
   });
@@ -539,6 +579,20 @@ describe('angular-query output for several media types (#4930)', () => {
         await generateWithDates(['application/json', 'application/pdf']),
       ).not.toContain('deserialize');
     });
+  });
+
+  it('reads the only media type left when it is not JSON', async () => {
+    expect(
+      await generate({
+        response: success('application/json', 'text/plain', {
+          key: '201',
+          contentType: 'application/json',
+          originalSchema: { type: 'string', format: 'binary' },
+        }),
+      }),
+    ).toContain(
+      "http.get(url, { headers: { Accept: 'text/plain' }, responseType: 'text' })",
+    );
   });
 
   it('sends the default Accept when there is no choice', async () => {

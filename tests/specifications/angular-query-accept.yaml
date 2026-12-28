@@ -130,6 +130,12 @@ paths:
   /versions:
     get:
       operationId: getVersions
+      parameters:
+        # Named like the media type in a query key.
+        - name: $accept
+          in: query
+          schema:
+            type: string
       responses:
         '200':
           description: Two JSON media types with their own dates
