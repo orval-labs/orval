@@ -3057,6 +3057,52 @@ describe('angular HttpClient generator', () => {
       expect(impl).toContain("responseType: 'text'");
     });
 
+    it('passes responseType blob when a binary success content type has a json parameter', () => {
+      const verbOption = createVerbOption({
+        operationId: 'downloadMixed',
+        operationName: 'downloadMixed',
+        typeName: 'downloadMixed',
+        response: baseResponse({
+          definition: { success: 'Pet | string | Blob', errors: 'Error' },
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              createSuccessType('string', 'text/plain'),
+              createSuccessType(
+                'Blob',
+                'application/octet-stream; profile="json"',
+              ),
+            ],
+            errors: [],
+          },
+          contentTypes: [
+            'application/json',
+            'text/plain',
+            'application/octet-stream; profile="json"',
+          ],
+        }),
+        mutator: {
+          name: 'customHttpRequest',
+          path: './custom-instance.ts',
+          default: false,
+          hasSecondArg: true,
+          hasThirdArg: false,
+          isHook: false,
+        } as GeneratorVerbOptions['mutator'],
+      });
+
+      const impl = generateHttpClientImplementation(
+        verbOption,
+        createGeneratorOptions(),
+      );
+
+      expect(impl).toContain(
+        "accept.split(';')[0].trim().toLowerCase().includes('json') ? 'json'",
+      );
+      expect(impl).toContain(": 'blob'");
+      expect(impl).toContain('downloadMixed<TData = Pet | string | Blob>');
+    });
+
     it('uses the shared query filter helper for mutator configs', () => {
       const verbOption = createVerbOption({
         queryParams: createQueryParams({

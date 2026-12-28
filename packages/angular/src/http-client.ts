@@ -797,13 +797,13 @@ export const generateHttpClientImplementation = (
       const hasMutatorBlobSuccess = response.types.success.some(
         ({ contentType }) =>
           !!contentType &&
-          !isJsonContentType(contentType) &&
+          !isJsonContentType((contentType.split(';')[0] ?? '').trim()) &&
           !isTextContentType(contentType),
       );
       const hasParamJson = successContentTypes.some(
         (ct) =>
           ct.includes(';') &&
-          !isJsonContentType(ct.split(';')[0]!.trim()) &&
+          !isJsonContentType((ct.split(';')[0] ?? '').trim()) &&
           ct.toLowerCase().includes('json'),
       );
       const acceptJsonCondition = hasParamJson
