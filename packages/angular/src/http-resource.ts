@@ -1,5 +1,6 @@
 import {
   buildAngularParamsFilterExpression,
+  callFormatTypeFunction,
   getAngularHeadersExpression,
   type ClientBuilder,
   type ClientDependenciesBuilder,
@@ -32,6 +33,7 @@ import {
   getAngularObjectParamStrategies,
   getQueryParamsEncoding,
   getFileInfo,
+  getBaseUrlRuntimeImports,
   getDateHelperNames,
   getFormatTypeFunctionImports,
   getImportExtension,
@@ -556,6 +558,58 @@ const getReservedNames = (
     ...functions.flatMap((used) => (used ? [used.name] : [])),
     ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
   ]);
+};
+
+/**
+ * The `formatType` encoders that the request code of an operation calls. A
+ * custom serializer, filter or form function takes the values as they are.
+ */
+const getCalledEncoders = (
+  {
+    params,
+    queryParams,
+    body,
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+    override,
+  }: GeneratorVerbOptions,
+  isMutation: boolean,
+  formatType: NormalizedOutputOptions['override']['formatType'],
+): string[] => {
+  // The mutator of an `HttpClient` method gets encoded values even so.
+  const encodesQuery =
+    !paramsFilter && (!paramsSerializer || (isMutation && !!mutator));
+  const isFormData = !override.formData.disabled && !!body.formData;
+  const isFormUrlEncoded = !isFormData && override.formUrlEncoded !== false;
+  const code = [
+    ...(encodesQuery
+      ? (queryParams?.formatTypeEncoding?.statements ?? [])
+      : []),
+    isFormData && !formData ? body.formData : '',
+    isFormUrlEncoded && !formUrlEncoded ? body.formUrlEncoded : '',
+  ].join('\n');
+
+  return [
+    // An `encode` is a function name or an inline function.
+    ...params.flatMap(({ formatTypeEncoding }) =>
+      formatTypeEncoding && 'encode' in formatTypeEncoding
+        ? [formatTypeEncoding.encode]
+        : [],
+    ),
+    // Only a call counts: a form field can have the name of an encoder.
+    ...Object.values(formatType ?? {}).flatMap((config) => {
+      if (!config?.encode) return [];
+      const call = callFormatTypeFunction(config.encode, '').slice(0, -1);
+      return new RegExp(
+        String.raw`(?<![\w$.]|\bnew )${escapeRegExp(call)}`,
+      ).test(code)
+        ? [config.encode]
+        : [];
+    }),
+  ];
 };
 
 const hasSeveralContentTypes = ({ response }: GeneratorVerbOptions): boolean =>
@@ -2491,6 +2545,15 @@ export const generateHttpResourceClient: ClientBuilder = (
     ),
     ...bodyValidationImports,
     ...mutationImports,
+    // The header calls these, so `generateOperations` doesn't see the calls.
+    ...getFormatTypeFunctionImports(
+      getCalledEncoders(
+        verbOptions,
+        isMutation,
+        options.context.output.override.formatType,
+      ).join('\n'),
+      options.context.output.override,
+    ),
     ...(baseUrlOption
       ? [
           {
@@ -2764,6 +2827,7 @@ const buildHttpResourceExtraFile = (
     ),
     // `useDatesTransform` calls these.
     ...getFormatTypeFunctionImports(implementation, output.override),
+    ...getBaseUrlRuntimeImports(output.baseUrl),
   ];
   // Type-only (no `values`): the helpers appear in parameter annotations
   // only. Extension handling mirrors the base-URL dependency below.
