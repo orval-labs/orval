@@ -181,7 +181,7 @@ describe('generateQuery — streamed queries', () => {
       );
 
       expect(implementation).toContain(
-        `, refetchMode: '${refetchMode}' })($context)) ?? []`,
+        `, refetchMode: '${refetchMode}', ...options?.streamedQuery })($context)) ?? []`,
       );
     },
   );
@@ -195,6 +195,58 @@ describe('generateQuery — streamed queries', () => {
 
     expect(implementation).toContain('experimental_streamedQuery(');
     expect(implementation).not.toContain('refetchMode');
+  });
+
+  it.each([
+    ['react-query', '5.86.0'],
+    ['vue-query', '5.92.7'],
+    ['solid-query', '5.86.0'],
+    ['svelte-query', '6.1.0'],
+  ] as const)(
+    'lets the caller of a %s hook override the configured streamed query options',
+    async (client, version) => {
+      const { implementation } = await generateQuery(
+        makeVerbOptions('text/event-stream', {
+          query: { streamedQuery: { refetchMode: 'append' } },
+        }),
+        makeOptions(version, OutputHttpClient.FETCH, client),
+        client,
+      );
+
+      expect(implementation).toContain(
+        'streamedQuery?: $StreamedQueryOptions<typeof watch>',
+      );
+      expect(implementation).toContain(
+        `, refetchMode: 'append', ...options?.streamedQuery })($context)) ?? []`,
+      );
+    },
+  );
+
+  it('takes no streamed query options without request options', async () => {
+    const verbOptions = makeVerbOptions('text/event-stream');
+    const { implementation } = await generateQuery(
+      {
+        ...verbOptions,
+        override: { ...verbOptions.override, requestOptions: false },
+      },
+      makeOptions('5.86.0'),
+      'react-query',
+    );
+
+    expect(implementation).toContain('experimental_streamedQuery(');
+    expect(implementation).not.toContain('streamedQuery?');
+    expect(implementation).not.toContain('options?.streamedQuery');
+  });
+
+  it('leaves the options of other queries alone', async () => {
+    const { implementation } = await generateQuery(
+      makeVerbOptions('application/json'),
+      makeOptions('5.86.0'),
+      'react-query',
+    );
+
+    expect(implementation).toContain('useWatch<');
+    expect(implementation).not.toContain('streamedQuery');
   });
 
   it('collects the chunks of an ndjson GET sent with ky', async () => {

@@ -793,6 +793,19 @@ const $toQueryStream = async <T>(
   return (async function* (): AsyncGenerator<$StreamedQueryChunk<T>> {})();
 };
 
+type $StreamedQueryOptions<T extends (...args: never) => unknown> = {
+  refetchMode?: 'append' | 'reset' | 'replace';
+} & (
+  | {
+      reducer: (
+        acc: $StreamedQueryData<T>,
+        chunk: $StreamedQueryData<T>[number],
+      ) => $StreamedQueryData<T>;
+      initialValue: $StreamedQueryData<T>;
+    }
+  | { reducer?: never; initialValue?: never }
+);
+
 export type listLogsResponse200 = {
   stream: TypedResponse<LogEntry> & AsyncIterable<LogEntry>;
   status: 200;
@@ -903,6 +916,7 @@ export const getListLogsQueryOptions = <
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof listLogs>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listLogs>;
     fetch?: RequestInit;
   },
 ) => {
@@ -921,6 +935,7 @@ export const getListLogsQueryOptions = <
             ...fetchOptions,
           }),
         ),
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return {
@@ -954,6 +969,7 @@ export function useListLogs<
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof listLogs>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listLogs>;
     fetch?: RequestInit;
   },
   queryClient?: QueryClient,
@@ -1143,6 +1159,7 @@ export const getGetArchiveQueryOptions = <
   query?: Partial<
     UseQueryOptions<$StreamedQueryData<typeof getArchive>, TError, TData>
   >;
+  streamedQuery?: $StreamedQueryOptions<typeof getArchive>;
   fetch?: RequestInit;
 }) => {
   const { query: queryOptions, fetch: fetchOptions } = options ?? {};
@@ -1155,6 +1172,7 @@ export const getGetArchiveQueryOptions = <
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(getArchive({ signal, ...fetchOptions })),
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
@@ -1186,6 +1204,7 @@ export function useGetArchive<
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof getArchive>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof getArchive>;
     fetch?: RequestInit;
   },
   queryClient?: QueryClient,
@@ -1382,6 +1401,7 @@ export const getWatchEventsQueryOptions = <
   query?: Partial<
     UseQueryOptions<$StreamedQueryData<typeof watchEvents>, TError, TData>
   >;
+  streamedQuery?: $StreamedQueryOptions<typeof watchEvents>;
   fetch?: RequestInit;
 }) => {
   const { query: queryOptions, fetch: fetchOptions } = options ?? {};
@@ -1394,6 +1414,7 @@ export const getWatchEventsQueryOptions = <
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(watchEvents({ signal, ...fetchOptions })),
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return {
@@ -1428,6 +1449,7 @@ export function useWatchEvents<
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof watchEvents>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof watchEvents>;
     fetch?: RequestInit;
   },
   queryClient?: QueryClient,
@@ -1906,6 +1928,7 @@ export const getGetDefaultQueryOptions = <
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof getDefault>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof getDefault>;
     fetch?: RequestInit;
   },
 ) => {
@@ -1921,6 +1944,7 @@ export const getGetDefaultQueryOptions = <
         $toQueryStream(
           getDefault(toValue(context), { signal, ...fetchOptions }),
         ),
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return {
@@ -1953,6 +1977,7 @@ export function useGetDefault<
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof getDefault>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof getDefault>;
     fetch?: RequestInit;
   },
   queryClient?: QueryClient,
@@ -2103,6 +2128,7 @@ export const getListContextQueryOptions = <
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof listContext>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listContext>;
     fetch?: RequestInit;
   },
 ) => {
@@ -2118,6 +2144,7 @@ export const getListContextQueryOptions = <
         $toQueryStream(
           listContext(toValue(context), { signal, ...fetchOptions }),
         ),
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return {
@@ -2154,6 +2181,7 @@ export function useListContext<
     query?: Partial<
       UseQueryOptions<$StreamedQueryData<typeof listContext>, TError, TData>
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listContext>;
     fetch?: RequestInit;
   },
   queryClient?: QueryClient,
