@@ -207,6 +207,7 @@ export const buildServiceClassOpen = ({
   hasQueryParams,
   baseUrlFieldInitializer,
   hasObjectParams = false,
+  useBigInt,
   hasObserveOverloads = true,
   observeOptionsTemplate,
   hasRequestOptionsQueryParams = false,
@@ -230,6 +231,8 @@ export const buildServiceClassOpen = ({
    * (issue #3705). Only meaningful when `hasQueryParams` is `true`.
    */
   hasObjectParams?: boolean;
+  /** Whether the emitted helper converts `bigint` values. */
+  useBigInt?: boolean;
   /**
    * Whether any operation in the file keeps the `events` / `response` observe
    * overloads. When none does, their option helper types would be unused (#4458).
@@ -257,9 +260,9 @@ ${
 
 ${observeOptionsTemplate ?? (hasObserveOverloads ? HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE : HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE)}
 
-${hasQueryParams ? getAngularFilteredParamsHelperBody({ hasObjectParams }) : ''}`
+${hasQueryParams ? getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt }) : ''}`
     : hasQueryParams
-      ? getAngularFilteredParamsHelperBody({ hasObjectParams })
+      ? getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt })
       : ''
 }
 

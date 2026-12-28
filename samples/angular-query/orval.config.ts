@@ -181,6 +181,34 @@ export default defineConfig({
       target: './params-hooks.yaml',
     },
   },
+  // See `src/app/bigint-requests.spec.ts`.
+  bigintRequests: {
+    output: {
+      target: 'src/api/endpoints-bigint-requests/items.ts',
+      schemas: 'src/api/model-bigint-requests',
+      client: 'angular-query',
+      httpClient: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+        useDatesTransform: true,
+        operations: {
+          listItemsSerialized: { paramsSerializer },
+          createItemWithMutator: {
+            mutator: {
+              path: 'src/api/mutator/bigint-json-body.ts',
+              name: 'bigintJsonBody',
+            },
+          },
+        },
+      },
+    },
+    input: {
+      target: '../../tests/specifications/bigint-requests.yaml',
+    },
+  },
   nullableHeaders: {
     output: {
       target: 'src/api/endpoints-nullable-headers/items.ts',

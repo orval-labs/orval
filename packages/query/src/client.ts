@@ -18,6 +18,8 @@ import {
   type GeneratorOptions,
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
+  getAngularContentTypeMember,
+  getAngularJsonBody,
   getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   getAngularHeadersExpression,
@@ -334,10 +336,22 @@ export const generateAngularHttpRequestFunction = (
         : 'params: httpParams',
     );
   }
-  if (headers) {
+  const jsonBody = getIsBodyVerb(verb)
+    ? getAngularJsonBody({
+        body,
+        implementation: serializedBody.implementation,
+        useBigInt: override.useBigInt,
+      })
+    : undefined;
+  const declaredHeaders = headers
+    ? getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)
+    : undefined;
+  if (jsonBody) {
     httpOptions.push(
-      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)})`,
+      `headers: new HttpHeaders({ ${getAngularContentTypeMember(jsonBody)}${declaredHeaders ? `, ...${declaredHeaders}` : ''} })`,
     );
+  } else if (declaredHeaders) {
+    httpOptions.push(`headers: new HttpHeaders(${declaredHeaders})`);
   }
 
   // Use only success response content types to determine responseType
@@ -363,10 +377,7 @@ export const generateAngularHttpRequestFunction = (
       : isFormUrlEncoded && body.formUrlEncoded
         ? 'formUrlEncoded'
         : body.definition
-          ? toObjectString([serializedBody], 'implementation').replace(
-              /,\s*$/,
-              '',
-            )
+          ? (jsonBody?.implementation ?? serializedBody.implementation)
           : '';
 
   switch (verb) {
@@ -1109,7 +1120,10 @@ export const getQueryHeader: ClientHeaderBuilder = (params) => {
     );
 
     return usesFilterParams
-      ? getAngularFilteredParamsHelperBody({ hasObjectParams })
+      ? getAngularFilteredParamsHelperBody({
+          hasObjectParams,
+          useBigInt: params.output.override.useBigInt,
+        })
       : '';
   }
 
