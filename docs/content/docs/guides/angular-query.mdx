@@ -93,6 +93,26 @@ export class PetDetailComponent {
 }
 ```
 
+## Response media type
+
+When an operation declares several success media types, such as JSON and
+`text/plain`, the request sends `Accept` with the JSON type, or with the first
+declared type when there is no JSON. Set `options.accept` to ask for another one:
+
+```ts
+format = signal<ReportAccept>('application/json');
+
+report = injectReport(() => ({ accept: this.format() }));
+```
+
+Each media type has its own cache entry, and `invalidateReport` covers all of
+them. JSON is parsed, text and XML arrive as a string, and binary types arrive as
+a `Blob`. The declared return type does not depend on `accept`: for an XML body
+with a schema it is still the type of that schema.
+
+The option is not generated for operations with a custom mutator. With
+`requestOptions: false`, only the request function has it.
+
 ## Mutations
 
 For POST, PUT, PATCH, DELETE operations, Orval generates mutation options factories and injectable mutation functions:

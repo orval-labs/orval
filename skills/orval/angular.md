@@ -76,6 +76,8 @@ export class PetDetailComponent {
 }
 ```
 
+An operation with several success media types requests JSON by default. Pass `accept` in the options to pick another one, for example `injectReport(() => ({ accept: 'text/plain' }))`. Each media type has its own cache entry. Operations with a custom mutator do not take `accept`.
+
 When `runtimeValidation: true` and `schemas.type: 'zod'`, responses pipe through Zod:
 
 ```ts

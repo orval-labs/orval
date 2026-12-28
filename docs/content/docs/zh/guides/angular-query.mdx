@@ -90,6 +90,20 @@ export class PetDetailComponent {
 }
 ```
 
+## 响应媒体类型
+
+当 operation 声明了多个成功响应的媒体类型（例如 JSON 和 `text/plain`）时，请求会在 `Accept` 中发送 JSON 类型；没有 JSON 时发送第一个声明的类型。设置 `options.accept` 可以请求其他类型：
+
+```ts
+format = signal<ReportAccept>('application/json');
+
+report = injectReport(() => ({ accept: this.format() }));
+```
+
+每种媒体类型都有自己的缓存条目，`invalidateReport` 会使所有条目失效。JSON 会被解析，文本和 XML 以字符串返回，二进制类型以 `Blob` 返回。声明的返回类型不随 `accept` 变化：带 schema 的 XML 响应体仍使用该 schema 的类型。
+
+使用自定义 mutator 的 operation 不会生成此选项。设置 `requestOptions: false` 时，只有请求函数带有此选项。
+
 ## Mutations（变更操作）
 
 对于 POST、PUT、PATCH、DELETE 操作，Orval 会生成 mutation options factory 和可注入 mutation 函数：
