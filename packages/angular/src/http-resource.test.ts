@@ -412,14 +412,15 @@ describe('angular httpResource generator', () => {
         },
       );
 
-      it.each<['get' | 'put', string, string, string[]]>([
-        ['get', 'Money', "decodeMoney('100')", ['decodeMoney']],
-        ['put', 'Money', "decodeMoney('100')", ['decodeMoney']],
+      it.each<['get' | 'put', string, string, string, string[]]>([
+        ['get', 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
+        ['put', 'Money', "decodeMoney('100')", '100', ['decodeMoney']],
         // Not called, only named like the decoder.
-        ['put', 'string', "'decodeMoney'", []],
+        ['put', 'string', "'decodeMoney'", 'decodeMoney', []],
+        ['get', 'string', "'decodeMoney(100)'", 'decodeMoney(100)', []],
       ])(
         'handles the default of a %s path param of type %s: %s',
-        async (verb, type, defaultCode, expected) => {
+        async (verb, type, defaultCode, schemaDefault, expected) => {
           const output = createOutput();
           output.override.formatType = {
             money: {
@@ -436,7 +437,7 @@ describe('angular httpResource generator', () => {
                   ...base.params[0],
                   definition: `petId?: ${type}`,
                   implementation: `petId: ${type} = ${defaultCode}`,
-                  default: '100',
+                  default: schemaDefault,
                 },
               ],
             }),

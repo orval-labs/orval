@@ -543,8 +543,6 @@ const getCalledFormatTypeFunctions = (
       : []),
     isFormData && !formData ? body.formData : '',
     isFormUrlEncoded && !formUrlEncoded ? body.formUrlEncoded : '',
-    // A path param default calls `decode`.
-    ...params.map(getRouteDefault),
   ].join('\n');
 
   return [
@@ -555,15 +553,28 @@ const getCalledFormatTypeFunctions = (
         : [],
     ),
     // Only a call counts: a form field can have the name of an encoder.
-    ...Object.values(formatType ?? {})
-      .flatMap((config) => [config?.encode, config?.decode])
-      .filter((fn): fn is string => {
-        if (!fn) return false;
-        const call = callFormatTypeFunction(fn, '').slice(0, -1);
-        return new RegExp(
-          String.raw`(?<![\w$.]|\bnew )${escapeRegExp(call)}`,
-        ).test(code);
-      }),
+    ...Object.values(formatType ?? {}).flatMap((config) => {
+      if (!config?.encode) return [];
+      const call = callFormatTypeFunction(config.encode, '').slice(0, -1);
+      return new RegExp(
+        String.raw`(?<![\w$.]|\bnew )${escapeRegExp(call)}`,
+      ).test(code)
+        ? [config.encode]
+        : [];
+    }),
+    // `getParams` writes a mapped path param default as this exact call. A
+    // string default that reads like one is quoted, so it does not match.
+    ...Object.values(formatType ?? {}).flatMap((config) => {
+      const decode = config?.decode;
+      return decode &&
+        params.some(
+          (param) =>
+            getRouteDefault(param) ===
+            callFormatTypeFunction(decode, `${stringify(param.default)}`),
+        )
+        ? [decode]
+        : [];
+    }),
   ];
 };
 
