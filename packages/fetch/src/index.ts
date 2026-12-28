@@ -607,7 +607,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     dateDeserializer
       ? `
   if (${bodyVariable} && ${checkContentType ? "contentType.includes('json') && " : ''}(${successStatusCondition})) {
-    ${expression} = ${dateDeserializer.name}(${expression} as ${response.definition.success}${dateDeserializer.takesContentType ? ", res.headers.get('content-type')" : ''});
+    ${expression} = ${dateDeserializer.name}(${expression} as ${response.definition.success}${dateDeserializer.takesContentType ? ", res.headers?.get?.('content-type')" : ''});
   }`
       : '';
 

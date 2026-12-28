@@ -3,6 +3,7 @@ import {
   filterByContentType,
   type GeneratedDateDeserializer,
   generateResponseDateDeserializer,
+  getContentTypeExpression,
   getResponseStatusCondition,
   type GeneratorOptions,
   type GeneratorVerbOptions,
@@ -1035,7 +1036,7 @@ export const getEnvelopeContentTypeArgument = (
   { fetch }: GeneratorVerbOptions['override'],
 ) =>
   takesContentType
-    ? `, res.headers?.${fetch.serializeResponseHeaders ? "['content-type']" : "get?.('content-type')"}`
+    ? `, ${fetch.serializeResponseHeaders ? getContentTypeExpression('res.headers') : "res.headers?.get?.('content-type')"}`
     : '';
 
 /**

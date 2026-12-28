@@ -25,6 +25,7 @@ import {
   getAngularObjectParamStrategies,
   getAngularHeadersExpression,
   getArrayResponseSchema,
+  getContentTypeExpression,
   getDateHelperNames,
   getHttpClientOptions,
   getIsBodyVerb,
@@ -480,9 +481,7 @@ export const generateAngularHttpRequestFunction = (
         const value = helper
           ? `${helper.name}(data${
               shouldValidateResponse ? ' as unknown' : ''
-            } as ${jsonType}${
-              helper.takesContentType && acceptValue ? `, ${acceptValue}` : ''
-            })`
+            } as ${jsonType})`
           : 'data';
         return isLast
           ? value
@@ -856,7 +855,7 @@ export const generateAxiosRequestFunction = (
     }.${verb}(${options})${
       dateDeserializer
         ? // An adapter can leave out the headers or spell them in any casing.
-          `.then((res) => { res.data = ${dateDeserializer.name}(res.data${dateDeserializer.takesContentType ? ", Object.entries(res.headers ?? {}).find(([name]) => name.toLowerCase() === 'content-type')?.[1]" : ''}); return res; })`
+          `.then((res) => { res.data = ${dateDeserializer.name}(res.data${dateDeserializer.takesContentType ? `, ${getContentTypeExpression('res.headers')}` : ''}); return res; })`
         : ''
     };
   }

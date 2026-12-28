@@ -87,6 +87,10 @@ describe('useDatesTransform - referenced response with several media types', () 
   const res = await fetch(url, init);
   return { status: res.status, headers: res.headers, data: await res.json() } as T;
 };
+export const sendSerialized = async <T>(url: string, init: RequestInit) => {
+  const { headers, ...res } = await send<{ headers: Headers }>(url, init);
+  return { ...res, headers: { 'Content-Type': headers.get('content-type') } } as T;
+};
 `,
     );
   });
@@ -191,7 +195,8 @@ describe('useDatesTransform - referenced response with several media types', () 
   });
 
   it.each([
-    ['angular-query', ['data as MixedResponse, $accept']],
+    // It knows only the media type that it asked for.
+    ['angular-query', ['data as MixedResponse']],
     [
       'angular',
       [
@@ -264,6 +269,17 @@ describe('useDatesTransform - referenced response with several media types', () 
       send: readFetch,
     },
     {
+      name: 'a fetch mutator that returns the headers as an object',
+      output: {
+        client: 'fetch',
+        override: {
+          mutator: { path: './mutator.ts', name: 'sendSerialized' },
+          fetch: { serializeResponseHeaders: true },
+        },
+      },
+      send: readFetch,
+    },
+    {
       name: 'the axios request',
       output: { client: 'react-query', httpClient: 'axios' },
       send: readAxios,
@@ -326,6 +342,77 @@ describe('useDatesTransform - referenced response with several media types', () 
       ).toStrictEqual({ failedAt: date });
     },
   );
+
+  it.each(readers)(
+    'converts no root date that a parameter tells from a string in $name',
+    async ({ output, send }) => {
+      await generate(
+        spec({
+          'application/json;profile=a': at,
+          'application/json;profile=b': { type: 'string' },
+        }),
+        output,
+      );
+
+      expect(await send('application/json;profile=b', '"hello"')).toBe('hello');
+    },
+  );
+
+  it.each(readers.slice(0, 2))(
+    'reads a response without headers in $name',
+    async ({ output }) => {
+      await generate(
+        spec({
+          'application/json': object({ createdAt: at }),
+          'application/problem+json': object({ failedAt: at }),
+        }),
+        output,
+      );
+      const text = JSON.stringify({ failedAt: iso });
+
+      expect(
+        await read({}, () => ({
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve(text),
+        })),
+      ).toEqual({ failedAt: date });
+    },
+  );
+
+  it('does not take the requested media type for the received one in angular-query', async () => {
+    await generate(
+      spec({
+        'application/json': object({ createdAt: at, when: at }),
+        'application/problem+json': object({
+          failedAt: at,
+          when: { type: 'string' },
+        }),
+      }),
+      { client: 'angular-query' },
+    );
+    const source = await readFile(path.join(workspace, 'client.ts'), 'utf8');
+    const [helper] =
+      /^const deserializeReadXResponse = [^]*?^};$/m.exec(source) ?? [];
+    const [, call] =
+      /map\(\(data\) => (deserializeReadXResponse\(.*?\))\)/.exec(source) ?? [];
+    await writeFile(
+      path.join(workspace, 'convert.ts'),
+      `type MixedResponse = any; type MixedResponseOne = any; type MixedResponseTwo = any;
+${helper}
+export const convert = (data: unknown, $accept: string) => ${call};`,
+    );
+    const { convert } = await dynamicImport<{
+      convert: (data: unknown, accept: string) => unknown;
+    }>('./convert.ts', workspace, false);
+
+    expect(
+      convert(
+        { failedAt: iso, when: 'maintenance window' },
+        'application/json',
+      ),
+    ).toEqual({ failedAt: date, when: 'maintenance window' });
+  });
 
   it('leaves the binary and text bodies of the axios request alone', async () => {
     await generate(

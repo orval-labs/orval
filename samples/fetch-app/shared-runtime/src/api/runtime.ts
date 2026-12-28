@@ -1033,7 +1033,7 @@ const decodeResponseBody = async (
       ? deserializeResponseDates(
           data,
           res.status,
-          res.headers.get('content-type'),
+          res.headers?.get?.('content-type'),
         )
       : data;
   };

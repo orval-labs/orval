@@ -5390,6 +5390,22 @@ describe('generateResponseDateDeserializer — referenced responses with several
     ).toStrictEqual({ failedAt: date, clash: iso });
   });
 
+  it('converts a root date of an unknown media type only beside objects', () => {
+    const profiles = (other: OpenApiSchemaObject) =>
+      build({
+        [`${JSON_TYPE};profile=a`]: at,
+        [`${JSON_TYPE};profile=b`]: other,
+      }).run;
+
+    expect(profiles(dated)?.(iso, JSON_TYPE)).toEqual(date);
+    expect(profiles({ type: 'array', items: at })?.(iso, JSON_TYPE)).toEqual(
+      date,
+    );
+    const run = profiles({ type: 'string' });
+    expect(run?.('hello', JSON_TYPE)).toBe('hello');
+    expect(run?.('hello')).toBe('hello');
+  });
+
   it('adds no required property that the body lacks', () => {
     const required = object({ createdAt: at, nested: object({ at }, ['at']) }, [
       'createdAt',

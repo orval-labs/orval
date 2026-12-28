@@ -3690,6 +3690,10 @@ export interface GeneratedDateDeserializer {
   takesContentType?: boolean;
 }
 
+/** The `Content-Type` in a plain object of headers, whose casing can vary. */
+export const getContentTypeExpression = (headers: string) =>
+  `Object.entries(${headers} ?? {}).find(([name]) => name.toLowerCase() === 'content-type')?.[1]`;
+
 const NDJSON_REGEX = /nd-?json/i;
 
 const normalizeMediaType = (contentType: string) =>
@@ -3787,12 +3791,29 @@ const generateRepresentationsDeserializer = ({
   let { lines } = conversions[0];
   if (takesContentType) {
     // Not every client knows the media type, and a parameter such as `profile`
-    // does not tell two apart. Such an object gets the conversions on which
-    // all the JSON types that declare the property agree.
-    const unknown =
-      groups.length > 1 && !conversions[0].convertsRoot
-        ? convert(groups.map(([type]) => type)).lines
-        : lines;
+    // does not tell two apart. Then an object gets the conversions on which
+    // all the JSON types that declare the property agree, and a root date is
+    // converted only when no other JSON type can be a string.
+    const getUnknownLines = () => {
+      if (groups.length === 1) return lines;
+      if (!conversions[0].convertsRoot) {
+        return convert(groups.map(([type]) => type)).lines;
+      }
+      return groups.slice(1).every(([{ originalSchema = {} }]) => {
+        const variant = classifyUnionVariant(
+          originalSchema,
+          context,
+          new Set(),
+        );
+        return (
+          (variant.kind === 'walkable' && variant.objectShaped) ||
+          isArrayVariant(originalSchema, context)
+        );
+      })
+        ? lines
+        : ['return body;'];
+    };
+    const unknown = getUnknownLines();
     const bodies = new Map([['', unknown]]);
     for (const [index, types] of groups.entries()) {
       for (const label of new Set(

@@ -1085,7 +1085,7 @@ const decodeResponseBody = async (
   const parseJson = (body: string) => {
     const data: unknown = parse(body, reviver);
     return deserializeResponseDates
-      ? deserializeResponseDates(data, res.status, res.headers.get('content-type'))
+      ? deserializeResponseDates(data, res.status, res.headers?.get?.('content-type'))
       : data;
   };
 
