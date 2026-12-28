@@ -352,6 +352,7 @@ export function listItemsResource(
           new Set<string>([]),
           { filter: 'deepObject', range: 'comma' } as const,
         ),
+        headers: { 'X-Static': 'yes' },
       };
       return applyOrvalRequestExtension(request, options);
     },
@@ -389,7 +390,10 @@ export function queryItemsResource(
               ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
             : v,
         ),
-        headers: { 'Content-Type': 'application/json' },
+        headers: mergeOrvalResourceHeaders(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        ),
       };
       return applyOrvalRequestExtension(request, options);
     },
@@ -430,24 +434,27 @@ export function searchItemsResource(
               ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
             : v,
         ),
-        headers: {
-          'Content-Type': 'application/json',
-          ...Object.fromEntries(
-            Object.entries(headers?.(ctx) ?? {}).flatMap(([key, value]) => {
-              const values = ([value] as unknown[])
-                .flat()
-                .filter((item) => item != null)
-                .map((item) =>
-                  item instanceof Date
-                    ? item.toISOString()
-                    : String(item as string | number),
-                );
-              return values.length > 0
-                ? [[key, Array.isArray(value) ? values : String(values[0])]]
-                : [];
-            }),
-          ),
-        },
+        headers: mergeOrvalResourceHeaders(
+          { 'X-Static': 'yes' },
+          {
+            'Content-Type': 'application/json',
+            ...Object.fromEntries(
+              Object.entries(headers?.(ctx) ?? {}).flatMap(([key, value]) => {
+                const values = ([value] as unknown[])
+                  .flat()
+                  .filter((item) => item != null)
+                  .map((item) =>
+                    item instanceof Date
+                      ? item.toISOString()
+                      : String(item as string | number),
+                  );
+                return values.length > 0
+                  ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                  : [];
+              }),
+            ),
+          },
+        ),
       };
       return applyOrvalRequestExtension(request, options);
     },
@@ -490,24 +497,27 @@ export function searchTypedItemsResource(
               ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
             : v,
         ),
-        headers: {
-          'content-type': 'application/json',
-          ...Object.fromEntries(
-            Object.entries(headers?.(ctx) ?? {}).flatMap(([key, value]) => {
-              const values = ([value] as unknown[])
-                .flat()
-                .filter((item) => item != null)
-                .map((item) =>
-                  item instanceof Date
-                    ? item.toISOString()
-                    : String(item as string | number),
-                );
-              return values.length > 0
-                ? [[key, Array.isArray(value) ? values : String(values[0])]]
-                : [];
-            }),
-          ),
-        },
+        headers: mergeOrvalResourceHeaders(
+          { 'X-Static': 'yes' },
+          {
+            'content-type': 'application/json',
+            ...Object.fromEntries(
+              Object.entries(headers?.(ctx) ?? {}).flatMap(([key, value]) => {
+                const values = ([value] as unknown[])
+                  .flat()
+                  .filter((item) => item != null)
+                  .map((item) =>
+                    item instanceof Date
+                      ? item.toISOString()
+                      : String(item as string | number),
+                  );
+                return values.length > 0
+                  ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                  : [];
+              }),
+            ),
+          },
+        ),
       };
       return applyOrvalRequestExtension(request, options);
     },
@@ -547,7 +557,10 @@ export function searchItemsByDayResource(
                 ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
               : v,
         ),
-        headers: { 'Content-Type': 'application/json' },
+        headers: mergeOrvalResourceHeaders(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        ),
       };
       return applyOrvalRequestExtension(request, options);
     },
@@ -587,7 +600,10 @@ export function searchItemsByInstantResource(
                 ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
               : v,
         ),
-        headers: { 'Content-Type': 'application/json' },
+        headers: mergeOrvalResourceHeaders(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        ),
       };
       return applyOrvalRequestExtension(request, options);
     },
@@ -627,7 +643,10 @@ export function searchScheduledItemsResource(
                 ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
               : v,
         ),
-        headers: { 'Content-Type': 'application/json' },
+        headers: mergeOrvalResourceHeaders(
+          { 'X-Static': 'yes' },
+          { 'Content-Type': 'application/json' },
+        ),
       };
       return applyOrvalRequestExtension(request, options);
     },
@@ -664,6 +683,7 @@ export function listItemsSerializedResource(
       const request = {
         url: `/items/serialized`,
         params: filterParams(params?.(ctx) ?? {}, new Set<string>([])),
+        headers: { 'X-Static': 'yes' },
       };
       return applyOrvalRequestExtension(request, options);
     },

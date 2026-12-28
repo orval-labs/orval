@@ -64,6 +64,7 @@ import {
   resolveSchemaImportDependencies,
   type SchemaOutputPlan,
   type SharedExports,
+  stringify,
   toObjectString,
   upath,
 } from '@orval/core';
@@ -659,19 +660,29 @@ const getResourceDateHelpers = (
   return { ...dateHelpers, jsonDeserializers, implementation };
 };
 
+interface HeaderHelperNames {
+  readonly setAccept: string;
+  readonly merge: string;
+}
+
 // One helper serves the whole file, so its name must be free in every operation.
-const getAcceptHeaderHelperName = (
+const getHeaderHelperNames = (
   verbOptions: readonly GeneratorVerbOptions[],
   getRoute: (verbOption: GeneratorVerbOptions) => string,
-): string =>
-  getUniqueName(
-    'setOrvalAcceptHeader',
-    new Set(
-      verbOptions.flatMap((verbOption) => [
-        ...getReservedNames(verbOption, getRoute(verbOption)),
-      ]),
-    ),
+): HeaderHelperNames => {
+  const reservedNames = new Set(
+    verbOptions.flatMap((verbOption) => [
+      ...getReservedNames(verbOption, getRoute(verbOption)),
+    ]),
   );
+  return {
+    setAccept: getUniqueName('setOrvalAcceptHeader', reservedNames),
+    // Only a request with static headers calls this helper next to the inputs.
+    merge: verbOptions.some(hasStaticHeaders)
+      ? getUniqueName('mergeOrvalResourceHeaders', reservedNames)
+      : 'mergeOrvalResourceHeaders',
+  };
+};
 
 const getInputType = (type: string, receivesContext: boolean): string =>
   receivesContext
@@ -874,6 +885,40 @@ const applySignalRoute = (
   });
 };
 
+// The keys of Angular's `HttpResourceRequest` that `override.requestOptions` can
+// set. The generated request sets `url`, `method`, `body` and `params` itself.
+// The other keys, such as `observe`, only exist on `HttpClient` methods.
+const STATIC_RESOURCE_REQUEST_KEYS: ReadonlySet<string> = new Set([
+  'withCredentials',
+  'timeout',
+  'reportProgress',
+  'keepalive',
+  'cache',
+  'credentials',
+  'priority',
+  'mode',
+  'redirect',
+  'referrer',
+  'referrerPolicy',
+  'integrity',
+  'transferCache',
+  'context',
+  'headers',
+]);
+
+const getStaticRequestOptions = ({
+  override: { requestOptions },
+}: Pick<GeneratorVerbOptions, 'override'>): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(isObject(requestOptions) ? requestOptions : {}).filter(
+      ([key, value]) =>
+        STATIC_RESOURCE_REQUEST_KEYS.has(key) && value !== undefined,
+    ),
+  );
+
+const hasStaticHeaders = (verbOption: GeneratorVerbOptions): boolean =>
+  'headers' in getStaticRequestOptions(verbOption);
+
 interface ResourceRequest {
   readonly bodyForm: string;
   readonly request: string;
@@ -897,6 +942,7 @@ const buildResourceRequest = (
   idleInputs: readonly IdleInput[],
   { serializer }: DateHelperNames,
   contextName: string,
+  mergeHeadersName: string,
 ): ResourceRequest => {
   const isFormData = !override.formData.disabled;
   const isFormUrlEncoded = override.formUrlEncoded !== false;
@@ -959,9 +1005,28 @@ const buildResourceRequest = (
         headers.requiredNullableKeys,
       )
     : undefined;
-  const headersAccess = jsonBody
-    ? `{ ${getAngularContentTypeMember(jsonBody, headers?.paramNames)}${declaredHeaders ? `, ...${declaredHeaders}` : ''} }`
-    : declaredHeaders;
+  const { headers: staticHeaders, ...staticOptions } = getStaticRequestOptions({
+    override,
+  });
+  // The operation headers go over the static ones, so the default stays out when
+  // the config sets a `Content-Type`.
+  const hasStaticContentType =
+    isObject(staticHeaders) &&
+    Object.keys(staticHeaders).some(
+      (name) => name.toLowerCase() === 'content-type',
+    );
+  const operationHeaders =
+    jsonBody && !hasStaticContentType
+      ? `{ ${getAngularContentTypeMember(jsonBody, headers?.paramNames)}${declaredHeaders ? `, ...${declaredHeaders}` : ''} }`
+      : declaredHeaders;
+  const staticHeadersValue = stringify(staticHeaders);
+  const headersValue =
+    staticHeadersValue && operationHeaders
+      ? `${mergeHeadersName}(${staticHeadersValue}, ${operationHeaders})`
+      : (staticHeadersValue ?? operationHeaders);
+  const staticLines = Object.entries(staticOptions).map(
+    ([key, value]) => `${key}: ${stringify(value)}`,
+  );
   // Object-typed query param serialization (issue #3705), gated for
   // `override.angular.queryObjectSerialization`, `paramsFilter`, and
   // `paramsSerializer`.
@@ -1005,7 +1070,12 @@ const buildResourceRequest = (
     : undefined;
 
   const isGet = verb === 'get';
-  const hasExtras = !isGet || !!bodyValue || !!paramsValue || !!headersAccess;
+  const hasExtras =
+    !isGet ||
+    !!bodyValue ||
+    !!paramsValue ||
+    !!headersValue ||
+    staticLines.length > 0;
   const isUrlOnly = !hasExtras && !bodyForm;
 
   const requestLines = [
@@ -1013,7 +1083,8 @@ const buildResourceRequest = (
     isGet ? undefined : `method: '${verb.toUpperCase()}'`,
     bodyValue ? `body: ${bodyValue}` : undefined,
     paramsValue ? `params: ${paramsValue}` : undefined,
-    headersAccess ? `headers: ${headersAccess}` : undefined,
+    headersValue ? `headers: ${headersValue}` : undefined,
+    ...staticLines,
   ].filter(Boolean);
 
   const request = isUrlOnly
@@ -1469,7 +1540,7 @@ const buildHttpResourceFunction = (
   verbOption: GeneratorVerbOptions,
   route: string,
   output: NormalizedOutputOptions,
-  acceptHeaderHelperName: string,
+  headerHelperNames: HeaderHelperNames,
   dateHelpers: ResourceDateHelperNames = {},
 ): { implementation: string; resourceAlias: string } => {
   const { typeName, response, props, params, mutator } = verbOption;
@@ -1589,6 +1660,7 @@ const buildHttpResourceFunction = (
     idleInputs,
     dateHelpers,
     contextName,
+    headerHelperNames.merge,
   );
 
   // Statements emitted at the top of the request factory, before the request
@@ -1608,6 +1680,11 @@ const buildHttpResourceFunction = (
   }
   const isResourceCompatibleMutator =
     mutator !== undefined && !mutator.hasSecondArg;
+
+  const requestName = getUniqueName('request', reservedNames);
+  const baseRequest = isResourceCompatibleMutator
+    ? `${mutator.name}(${requestName})`
+    : requestName;
 
   if (uniqueContentTypes.length > 1) {
     const defaultContentType = jsonContentType ?? defaultSuccess.contentType;
@@ -1754,7 +1831,6 @@ const buildHttpResourceFunction = (
       blobType;
 
     const buildRequestName = getUniqueName('buildRequest', reservedNames);
-    const requestName = getUniqueName('request', reservedNames);
 
     const buildBranchReturn = (type: ResReqTypesValue): string => {
       const factory = getSuccessTypeFactory(response, type);
@@ -1769,9 +1845,6 @@ const buildHttpResourceFunction = (
       ? buildBranchReturn(fallbackType)
       : `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`;
 
-    const baseRequest = isResourceCompatibleMutator
-      ? `${mutator.name}(${requestName})`
-      : requestName;
     const acceptExpression = getAcceptExpression(uniqueContentTypes);
 
     // JSON media types that differ in type or `parse` each get a branch of
@@ -1810,7 +1883,7 @@ export function ${resourceName}(
   ${baseUrlDeclaration}const ${buildRequestName} = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest | undefined => {
     ${factoryPrelude}
     const ${requestName} = ${request};
-    return ${acceptHeaderHelperName}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), accept);
+    return ${headerHelperNames.setAccept}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), accept);
   };
 
   ${jsonBranches}
@@ -1879,10 +1952,6 @@ export function ${resourceName}(
   const optionsExpression = buildOptionsExpression(resourceOptions.entries);
   const resourceCallOptions = optionsExpression ? `, ${optionsExpression}` : '';
 
-  const returnExpression = isResourceCompatibleMutator
-    ? `${mutator.name}(request)`
-    : 'request';
-
   if (isUrlOnly && !isResourceCompatibleMutator) {
     const extendedRequest = `applyOrvalRequestExtension(${request}, options)`;
     const urlOnlyFactory =
@@ -1904,8 +1973,8 @@ export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resour
 export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resourceValueType}> {
   ${baseUrlDeclaration}return ${resourceFactory}<${parsedDataType}>((${contextName}) => {
     ${factoryPrelude}
-    const request = ${request};
-    return applyOrvalRequestExtension(${returnExpression}, options);
+    const ${requestName} = ${request};
+    return applyOrvalRequestExtension(${baseRequest}, options);
   }${resourceCallOptions});
 }
 `,
@@ -1960,9 +2029,10 @@ function ${name}(
 }
 `;
 
-// The generated `Content-Type`, a mutator and the caller can spell one header in
-// three ways. In a plain object the last key wins, and a repeated key keeps its
-// first position, so the merge drops the spellings it replaces.
+// The config, the generated `Content-Type`, a mutator and the caller can each
+// spell one header their own way. In a plain object the last key wins, and a
+// repeated key keeps its first position, so the merge drops the spellings it
+// replaces.
 const mergePlainHeadersIgnoringCase = `const replaced = new Set(Object.keys(extra).map((key) => key.toLowerCase()));
   return {
     ...Object.fromEntries(
@@ -1981,7 +2051,7 @@ const buildHttpResourceOptionsUtilities = (
   omitParse: boolean,
   resources: string,
   retrievals: readonly GeneratorVerbOptions[],
-  acceptHeaderHelperName: string,
+  headerHelperNames: HeaderHelperNames,
 ): string => `
 export interface ${HTTP_RESOURCE_REQUEST_EXTENSION_TYPE_NAME} {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
@@ -1998,7 +2068,7 @@ export type ${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<TValue, TRaw = unknown, TOmitPars
     : HttpResourceOptions<TValue, TRaw>) &
   ${HTTP_RESOURCE_REQUEST_EXTENSION_TYPE_NAME};
 ${resources.includes('copyOrvalResourceOptions(') ? copyResourceOptionsHelper : ''}
-function mergeOrvalResourceHeaders(
+function ${headerHelperNames.merge}(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
 ): NonNullable<HttpResourceRequest['headers']> {
@@ -2028,7 +2098,7 @@ function mergeOrvalResourceHeaders(
     }
     return merged;
   }
-  ${retrievals.some(hasJsonBody) ? mergePlainHeadersIgnoringCase : 'return { ...base, ...extra };'}
+  ${retrievals.some((verbOption) => hasStaticHeaders(verbOption) || hasJsonBody(verbOption)) ? mergePlainHeadersIgnoringCase : 'return { ...base, ...extra };'}
 }
 
 export function ${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(
@@ -2048,7 +2118,7 @@ export function ${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(
   const extraHeaders =
     typeof options.headers === 'function' ? options.headers() : options.headers;
   if (extraHeaders) {
-    next = { ...next, headers: mergeOrvalResourceHeaders(next.headers, extraHeaders) };
+    next = { ...next, headers: ${headerHelperNames.merge}(next.headers, extraHeaders) };
   }
   const context =
     typeof options.context === 'function' ? options.context() : options.context;
@@ -2057,7 +2127,7 @@ export function ${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(
   }
   return options.request ? options.request(next) : next;
 }
-${retrievals.some(hasSeveralContentTypes) ? buildAcceptHeaderHelper(acceptHeaderHelperName) : ''}`;
+${retrievals.some(hasSeveralContentTypes) ? buildAcceptHeaderHelper(headerHelperNames.setAccept) : ''}`;
 
 const getContentTypeReturnType = (
   contentType: string | undefined,
@@ -2225,16 +2295,13 @@ export const generateHttpResourceHeader = ({
   );
   const getRoute = ({ operationName, route }: GeneratorVerbOptions) =>
     routeRegistry.get(operationName, route);
-  const acceptHeaderHelperName = getAcceptHeaderHelperName(
-    relevantVerbOptions,
-    getRoute,
-  );
+  const headerHelperNames = getHeaderHelperNames(relevantVerbOptions, getRoute);
   const builtResources = retrievals.map((verbOption) =>
     buildHttpResourceFunction(
       verbOption,
       getRoute(verbOption),
       output,
-      acceptHeaderHelperName,
+      headerHelperNames,
       getDeclaredDateHelpers(
         verbOption,
         clientImplementation,
@@ -2319,7 +2386,7 @@ ${mutationImplementation}
 `
     : '';
 
-  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, acceptHeaderHelperName)}${filterParamsHelper}${acceptHelpers ? `${acceptHelpers}\n\n` : ''}${resources}${classImplementation}${resourceTypes ? `\n${resourceTypes}\n` : ''}`;
+  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, headerHelperNames)}${filterParamsHelper}${acceptHelpers ? `${acceptHelpers}\n\n` : ''}${resources}${classImplementation}${resourceTypes ? `\n${resourceTypes}\n` : ''}`;
 };
 
 /**
@@ -2478,10 +2545,7 @@ const buildHttpResourceFile = (
       getOperationServers(verbOption, context),
       output.baseUrl,
     );
-  const acceptHeaderHelperName = getAcceptHeaderHelperName(
-    retrievals,
-    getRoute,
-  );
+  const headerHelperNames = getHeaderHelperNames(retrievals, getRoute);
   const builtResources = retrievals.map((verbOption) => {
     const route = getRoute(verbOption);
     registerErrorAlias(verbOption, context, route);
@@ -2491,7 +2555,7 @@ const buildHttpResourceFile = (
         verbOption,
         route,
         output,
-        acceptHeaderHelperName,
+        headerHelperNames,
         dateHelpers,
       ),
       dateHelpers: dateHelpers.implementation,
@@ -2506,7 +2570,7 @@ const buildHttpResourceFile = (
   // exports them, and the resource file imports them (see
   // `buildAcceptHelperImports`).
   return {
-    implementation: `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, acceptHeaderHelperName)}${filterParamsHelper}${resources}${dateHelpers}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`,
+    implementation: `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, headerHelperNames)}${filterParamsHelper}${resources}${dateHelpers}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`,
     dateHelpers,
   };
 };

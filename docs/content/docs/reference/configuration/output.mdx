@@ -5824,7 +5824,7 @@ This changes the types; response values are not converted at runtime. Plain `JSO
 The `angular` and `angular-query` clients send every digit of a `bigint`, in query parameters and in JSON:
 
 - JSON bodies, and query parameters declared with `content: application/json`, use [`JSON.rawJSON`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON). A runtime without it gets a `number`, which loses precision beyond `Number.MAX_SAFE_INTEGER`.
-- The generated code serializes the JSON body itself, so interceptors and `httpResource` request mutators receive a string. It sets the `Content-Type` that the spec declares, unless the caller sets one.
+- The generated code serializes the JSON body itself, so interceptors and `httpResource` request mutators receive a string. It sets the `Content-Type` that the spec declares, unless the caller, a header parameter or `requestOptions.headers` sets one.
 - An `HttpClient` mutator receives the body unserialized and has to serialize a `bigint` itself.
 - TanStack Query cannot hash a query key that contains a `bigint`. Set `queryKeyHashFn` for queries that take `bigint` parameters.
 
@@ -5873,6 +5873,8 @@ getUser(user.id); // OK
 **Type:** `Object | Boolean`
 
 Configure or remove request options. Set to `false` to remove entirely.
+
+With the `angular` client, the object form also sets defaults for generated `httpResource` functions. They only use the keys that Angular's `HttpResourceRequest` has, see [Request headers and HttpContext](/docs/guides/angular#request-headers-and-httpcontext).
 
 When you use a [`mutator`](#mutator), the object form sets default values for the mutator's options argument. That's the second argument for most clients, such as `axios`, and the third argument for the `angular` client, whose second argument is the `HttpClient`. Callers can still pass their own options, which override these defaults:
 
