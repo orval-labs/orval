@@ -57,6 +57,7 @@ import {
   getAcceptExpression,
   getAcceptResponseType,
   getAcceptTypeDefinition,
+  getBaseMediaType,
   getJsonResponses,
   getOnlyAccept,
   getResponseAccept,
@@ -114,9 +115,7 @@ const getSuccessMediaTypes = (response: GetterResponse) =>
   response.types.success
     // A `$ref` response lists its further media types on the first one.
     .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
-    .map(({ contentType }) =>
-      contentType.split(';', 1)[0].trim().toLowerCase(),
-    );
+    .map(({ contentType }) => getBaseMediaType(contentType));
 
 /**
  * The type of a success body that `HttpClient` returns unparsed, or `undefined`

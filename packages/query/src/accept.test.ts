@@ -247,6 +247,12 @@ describe('getResponseAccept', () => {
         { 'image/png': 'blob', 'text/plain': 'text' },
         'Blob | string | void',
       ],
+      ...['json', 'ndjson'].map((profile): (typeof several)[number] => [
+        `text with the profile ${profile}`,
+        [{ ...text, contentType: `text/plain; profile=${profile}` }, csv],
+        { [`text/plain; profile=${profile}`]: 'text', 'text/csv': 'text' },
+        'string | void',
+      ]),
       [
         'ndjson with a parameter that mentions JSON',
         [{ ...text, contentType: 'application/x-ndjson; profile=json' }, text],
@@ -392,6 +398,8 @@ describe('getResponseAccept', () => {
     [{ contentType: 'application/x-ndjson; profile=json' }, 'text'],
     [{ contentType: 'Application/ND-JSON ; charset=utf-8' }, 'text'],
     [{ contentType: 'application/vnd.item+ndjson' }, 'text'],
+    [{ contentType: 'text/plain; profile=ndjson' }, 'text'],
+    [{ contentType: 'text/plain; profile=json' }, 'text'],
     // JSON whose name or parameter only mentions ndjson.
     [{ contentType: 'application/json; profile=ndjson' }, 'json'],
     [{ contentType: 'application/vnd.ndjson-service+json' }, 'json'],
@@ -1071,6 +1079,21 @@ describe('angular-query output for several media types (#4930)', () => {
       expect(implementation).toContain(
         "map((data) => $accept === 'application/json' ? deserializeReportResponse2(data as created) : deserializeReportResponse3(data as updated))",
       );
+    });
+
+    // Core takes the parameter for JSON, but the request reads the body as text.
+    it('leaves out a deserializer when a $ref response has no JSON', async () => {
+      const implementation = await generate({
+        response: success({
+          ...date('created'),
+          contentType: 'text/plain; profile=json',
+          additionalRepresentations: [{ contentType: 'text/csv' }],
+        }),
+        override: { useDates: true, useDatesTransform: true },
+      });
+
+      expect(implementation).toContain('Promise<string>');
+      expect(implementation).not.toContain('deserialize');
     });
 
     it('leaves out a deserializer when JSON has no dates', async () => {

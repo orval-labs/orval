@@ -39,15 +39,20 @@ export interface ResponseAccept extends MediaTypes {
   typeName: string;
 }
 
+/** The media type in lower case, without its parameters. */
+export const getBaseMediaType = (contentType: string) =>
+  contentType.split(';', 1)[0].trim().toLowerCase();
+
 /**
- * Whether the type ends in `ndjson`. A parameter or another part of the name
- * that contains it doesn't count, as in `application/vnd.ndjson-service+json`.
+ * Whether the type ends in `ndjson`. Another part of the name that contains it
+ * doesn't count, as in `application/vnd.ndjson-service+json`.
  */
 const isNdjsonContentType = (contentType: string) =>
-  /^[^;]*\bnd-?json\s*(?:;|$)/i.test(contentType);
+  /\bnd-?json$/.test(getBaseMediaType(contentType));
 
 const isJsonContentType = (contentType: string) =>
-  /json/i.test(contentType) && !isNdjsonContentType(contentType);
+  getBaseMediaType(contentType).includes('json') &&
+  !isNdjsonContentType(contentType);
 
 type OpenApiSchema = NonNullable<ResReqTypesValue['originalSchema']>;
 
@@ -300,9 +305,10 @@ export interface JsonResponse {
 }
 
 /**
- * The JSON part of a response that declares several media types. `undefined`
- * when the operation declares one media type, or when a `$ref` response names
- * one type for all of them.
+ * The JSON part of a response that declares several media types, which is empty
+ * when the request reads none of them as JSON. `undefined` when the operation
+ * declares one media type, or when a `$ref` response names one type for all of
+ * them.
  */
 export const getJsonResponses = (
   verbOptions: GeneratorVerbOptions,
@@ -311,8 +317,10 @@ export const getJsonResponses = (
   const { response } = verbOptions;
   const { success } = response.types;
   const mediaTypes = getMediaTypes(verbOptions, context);
+  if (!mediaTypes) return;
+  const hasJson = [...mediaTypes.responseTypes.values()].includes('json');
   if (
-    !mediaTypes ||
+    hasJson &&
     success.some((type) => type.additionalRepresentations?.length)
   ) {
     return;
