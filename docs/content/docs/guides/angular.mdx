@@ -614,12 +614,12 @@ different `Accept` values.
 
 ```ts title="pets.service.ts"
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'application/json',
 ): HttpResourceRef<Pet | undefined>;
 
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'text/plain',
 ): HttpResourceRef<string | undefined>;
 ```
@@ -640,6 +640,11 @@ Because `accept` is read once at creation time, don't wrap it in a signal —
 call the resource function again with a different `accept` value if you need
 to switch content types at runtime.
 </Callout>
+
+These resources also stay idle and send no request while a required input holds
+`undefined`. An optional input that you pass also keeps the resource idle while
+it holds `undefined`. If you leave out an optional request body, the resource
+sends the request without a body.
 
 ### `both` mode
 
@@ -913,6 +918,12 @@ expect(req.request.context.get(BYPASS_GLOBAL_ERROR_HANDLER)).toBe(true);
 `HttpClient`-style mutators that require the generated `HttpClient` instance as
 an extra argument. If your mutator depends on that injected `HttpClient`
 parameter, prefer `httpClient` or `both` mode for that operation.
+
+Orval calls a mutator that takes one argument with the request, which is a URL
+string or an `HttpResourceRequest`. This also applies to operations with
+multiple response content types, where Orval sets the chosen `Accept` header
+after the mutator has run. Orval skips a two-argument mutator and logs a warning
+when it generates the code.
 
 ## httpResource + Zod schema types
 

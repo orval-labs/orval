@@ -2061,7 +2061,7 @@ describe('angular httpResource generator', () => {
         ]) {
           expect(header).toMatch(
             new RegExp(
-              `params: Signal<GetPetByIdParams>,\\s*${accept},\\s*version\\?: Signal<${type}>,`,
+              `params: Signal<GetPetByIdParams \\| undefined>,\\s*${accept},\\s*version\\?: Signal<${type}>,`,
             ),
           );
         }
@@ -2512,13 +2512,12 @@ describe('angular httpResource generator', () => {
       } as never) as string;
 
       const buildRequestIndex = header.indexOf(
-        'const buildRequest = (): HttpResourceRequest =>',
+        'const buildRequest = (): HttpResourceRequest | undefined =>',
       );
       expect(buildRequestIndex).toBeGreaterThan(-1);
       expect(header.indexOf('params?.()')).toBeGreaterThan(buildRequestIndex);
       expect(header).toContain('httpResource<Pet>(buildRequest');
       expect(header).toContain('httpResource.text<string>(buildRequest');
-      expect(header).not.toMatch(/\(\)\s*=>\s*\(\{\s*\.\.\.normalizedRequest/);
     });
 
     it('interpolates path-param signals inside the factory for url-only multi-content resources', () => {
@@ -2553,44 +2552,8 @@ describe('angular httpResource generator', () => {
       expect(buildRequestIndex).toBeGreaterThan(-1);
       expect(header.indexOf('${petId()}')).toBeGreaterThan(buildRequestIndex);
       expect(header).toContain(
-        'const normalizedRequest: HttpResourceRequest = { url: request }',
+        'return setOrvalAcceptHeader(applyOrvalRequestExtension(request, options), accept);',
       );
-    });
-
-    it('keeps the Accept merge inside the factory', () => {
-      const verbOption = createVerbOption({
-        response: baseResponse({
-          definition: { success: 'string | Pet', errors: 'Error' },
-          types: {
-            success: [
-              createSuccessType('Pet', 'application/json'),
-              createSuccessType('string', 'text/plain'),
-            ],
-            errors: [],
-          },
-          contentTypes: ['application/json', 'text/plain'],
-        }),
-      });
-      routeRegistry.set('getPetById', '/api/pets/${petId}');
-
-      const header = generateHttpResourceHeader({
-        title: 'PetService',
-        isRequestOptions: true,
-        isMutator: false,
-        isGlobalMutator: false,
-        provideIn: 'root',
-        hasAwaitedType: false,
-        output: createOutput(),
-        verbOptions: { getPetById: verbOption },
-        clientImplementation: '',
-      } as never) as string;
-
-      const buildRequestIndex = header.indexOf('const buildRequest');
-      expect(buildRequestIndex).toBeGreaterThan(-1);
-      expect(header.indexOf('Accept: accept')).toBeGreaterThan(
-        buildRequestIndex,
-      );
-      expect(header).toContain('instanceof HttpHeaders');
     });
 
     it('passes buildRequest to the arrayBuffer branch', () => {
@@ -2887,6 +2850,225 @@ describe('angular httpResource generator', () => {
       );
     });
 
+    describe('several response media types', () => {
+      const named = (name: string) =>
+        ({
+          name,
+          path: './custom.ts',
+          default: false,
+          hasSecondArg: false,
+          hasThirdArg: false,
+        }) as GeneratorMutator;
+
+      const generate = (
+        mutator: Partial<GeneratorMutator> | undefined,
+        overrides: Partial<GeneratorVerbOptions> = {},
+        route = '/api/pets/${petId}',
+        otherOperations: Record<string, GeneratorVerbOptions> = {},
+      ) => {
+        routeRegistry.set('getPetById', route);
+        return asHeaderString(
+          generateHttpResourceHeader({
+            title: 'PetService',
+            isRequestOptions: true,
+            isMutator: false,
+            isGlobalMutator: false,
+            provideIn: 'root',
+            hasAwaitedType: false,
+            output: createOutput(),
+            verbOptions: {
+              getPetById: createVerbOption({
+                response: baseResponse({
+                  definition: { success: 'Pet | string', errors: 'Error' },
+                  types: {
+                    success: [
+                      createSuccessType('Pet', 'application/json'),
+                      createSuccessType('string', 'text/plain'),
+                    ],
+                    errors: [],
+                  },
+                  contentTypes: ['application/json', 'text/plain'],
+                }),
+                ...(mutator && {
+                  mutator: { ...named('addTenant'), ...mutator },
+                }),
+                ...overrides,
+              }),
+              ...otherOperations,
+            },
+            clientImplementation: '',
+          } as never),
+        );
+      };
+
+      it('runs a one-argument mutator once, before the extension and Accept', () => {
+        const header = generate({});
+
+        expect(header).toContain(
+          'return setOrvalAcceptHeader(applyOrvalRequestExtension(addTenant(request), options), accept);',
+        );
+        expect(header.match(/addTenant\(/g)).toHaveLength(1);
+      });
+
+      it('warns when a two-argument mutator is skipped', () => {
+        const warn = vi
+          .spyOn(logger, 'warn')
+          .mockImplementation(() => undefined);
+
+        const header = generate({ hasSecondArg: true });
+
+        expect(warn).toHaveBeenCalledExactlyOnceWith(
+          'getPetById: httpResource skipped the two-argument mutator addTenant; httpResource has no HttpClient instance to pass to it.',
+        );
+        expect(header).not.toContain('addTenant');
+      });
+
+      it('drops every spelling of accept before it sets Accept', () => {
+        const header = generate(undefined);
+
+        expect(header).toContain("([key]) => key.toLowerCase() !== 'accept'");
+      });
+
+      it.each(['request', 'buildRequest'])(
+        'does not shadow a mutator named %s',
+        (name) => {
+          const header = generate({ name });
+
+          expect(header).toContain(`const ${name}2 = `);
+          expect(header).not.toContain(`const ${name} = `);
+          expect(header).toContain(
+            name === 'request'
+              ? 'applyOrvalRequestExtension(request(request2), options)'
+              : 'applyOrvalRequestExtension(buildRequest(request), options)',
+          );
+        },
+      );
+
+      it.each<[string, Partial<GeneratorVerbOptions>]>([
+        ['mutator', { mutator: named('setOrvalAcceptHeader') }],
+        ['form data hook', { formData: named('setOrvalAcceptHeader') }],
+        [
+          'form url encoded hook',
+          { formUrlEncoded: named('setOrvalAcceptHeader') },
+        ],
+        ['params filter', { paramsFilter: named('setOrvalAcceptHeader') }],
+        [
+          'params serializer',
+          { paramsSerializer: named('setOrvalAcceptHeader') },
+        ],
+        [
+          'path param encoder',
+          {
+            params: [
+              {
+                ...createVerbOption().params[0],
+                formatTypeEncoding: { encode: 'setOrvalAcceptHeader' },
+              },
+            ],
+          },
+        ],
+      ])(
+        'renames the Accept helper when a %s has its name',
+        (_kind, overrides) => {
+          const header = generate(undefined, overrides);
+
+          expect(header).toContain('function setOrvalAcceptHeader2(');
+          expect(header).not.toContain('function setOrvalAcceptHeader(');
+          expect(header).toContain(
+            `return setOrvalAcceptHeader2(applyOrvalRequestExtension(${overrides.mutator ? 'setOrvalAcceptHeader(request)' : 'request'}, options), accept);`,
+          );
+        },
+      );
+
+      it('renames the Accept helper when another operation in the file uses its name', () => {
+        const base = generate(undefined);
+        expect(base).toContain('function setOrvalAcceptHeader(');
+
+        const header = generate(undefined, {}, undefined, {
+          createPet: createVerbOption({
+            operationId: 'createPet',
+            operationName: 'createPet',
+            typeName: 'createPet',
+            verb: Verbs.POST,
+            mutator: named('setOrvalAcceptHeader'),
+          }),
+        });
+
+        expect(header).toContain('function setOrvalAcceptHeader2(');
+        expect(header).not.toContain('function setOrvalAcceptHeader(');
+      });
+
+      it.each(['setOrvalAcceptHeader', 'request', 'buildRequest'])(
+        'does not reuse the name of a runtime base URL named %s',
+        (name) => {
+          const header = generate(
+            undefined,
+            {},
+            `\${${name}}/api/pets/\${petId}`,
+          );
+
+          expect(header).toContain(`\`\${${name}}/api/pets/\${petId()}\``);
+          expect(header).toMatch(new RegExp(`(function|const) ${name}2\\b`));
+          expect(header).not.toMatch(new RegExp(`(function|const) ${name}\\b`));
+        },
+      );
+
+      it('does not shadow an input named request', () => {
+        const [param] = createVerbOption().params;
+        const request = {
+          ...param,
+          name: 'request',
+          definition: 'request: string',
+          implementation: 'request: string',
+        };
+        const header = generate(
+          undefined,
+          {
+            params: [request],
+            props: [{ ...request, type: GetterPropType.PARAM }],
+          },
+          '/api/requests/${request}',
+        );
+
+        expect(header).toContain(
+          'const request2 = `/api/requests/${request()}`;',
+        );
+      });
+
+      it.each([
+        [{ encode: 'toIso' }, 'toIso(petId()!)'],
+        [{ encode: 'String' }, 'String(petId())'],
+        [
+          { encode: 'toIso', nullable: true },
+          '((value) => value == null ? value : toIso(value))(petId())',
+        ],
+      ])('passes a guarded path param to the encoder %j', (encoding, read) => {
+        const [param] = createVerbOption().params;
+        const header = generate(undefined, {
+          params: [{ ...param, formatTypeEncoding: encoding }],
+        });
+
+        expect(header).toContain(`const request = \`/api/pets/\${${read}}\`;`);
+      });
+
+      it('emits no Accept helper when only a path has its name', () => {
+        const header = generate(
+          undefined,
+          { response: createVerbOption().response },
+          '/setOrvalAcceptHeader(/${petId}',
+        );
+
+        expect(header).toContain('/setOrvalAcceptHeader(/');
+        expect(header).not.toContain('function setOrvalAcceptHeader');
+      });
+
+      it('keeps its names when only static route text matches them', () => {
+        const header = generate(undefined, {}, '/api/request/${petId}');
+
+        expect(header).toContain('const request = `/api/request/${petId()}`;');
+      });
+    });
+
     it('supports caller-provided defaultValue overloads', () => {
       const verbOption = createVerbOption();
       routeRegistry.set('getPetById', '/api/pets/${petId}');
@@ -3062,11 +3244,29 @@ describe('angular httpResource generator', () => {
       expect(header).not.toContain('petId() === undefined');
     });
 
-    it('does not guard multi-content resources, whose request is built eagerly', () => {
+    it('keeps multi-content resources idle before it builds a form or calls the mutator', () => {
       routeRegistry.set('getPetById', '/api/pets/${petId}');
       const header = generate(
         createVerbOption({
           queryParams: createQueryParams(),
+          verb: Verbs.POST,
+          body: {
+            ...createVerbOption().body,
+            definition: 'SearchBody',
+            implementation: 'searchBody',
+            formData: 'const formData = new FormData();',
+          },
+          override: {
+            ...createVerbOption().override,
+            formData: { disabled: false, arrayHandling: 'serialize' },
+          },
+          mutator: {
+            name: 'addTenant',
+            path: './add-tenant.ts',
+            default: false,
+            hasSecondArg: false,
+            hasThirdArg: false,
+          } as GeneratorMutator,
           response: baseResponse({
             definition: { success: 'string | Pet', errors: 'Error' },
             types: {
@@ -3081,9 +3281,14 @@ describe('angular httpResource generator', () => {
         }),
       );
 
-      expect(header).toContain('petId: Signal<string>,');
-      expect(header).not.toContain('Signal<string | undefined>');
-      expect(header).not.toContain('return undefined;');
+      expect(header).toContain('petId: Signal<string | undefined>,');
+      const guard = header.indexOf(
+        'if (petId() === undefined) return undefined;',
+      );
+      const form = header.indexOf('const formData = new FormData();');
+      expect(guard).toBeGreaterThan(-1);
+      expect(form).toBeGreaterThan(guard);
+      expect(header.indexOf('addTenant(request)')).toBeGreaterThan(form);
     });
   });
 
@@ -3483,7 +3688,7 @@ describe('angular httpResource generator', () => {
       expect(header).not.toContain('params?: Signal<');
     });
 
-    it('re-applies Accept after the extension in multi-content-type branches, without a shadowing outer `headers` const', () => {
+    it('re-applies Accept after the extension in multi-content-type branches', () => {
       const verbOption = createVerbOption({
         response: baseResponse({
           definition: { success: 'string | Pet', errors: 'Error' },
@@ -3511,27 +3716,16 @@ describe('angular httpResource generator', () => {
         clientImplementation: '',
       } as never);
 
-      // No outer `const headers = ...` before the per-branch factories, and no
-      // separate `acceptHeaders` local either — the Accept-header merge is
-      // inlined directly in the shared `buildRequest` closure's return
-      // statement, and that single closure (not a per-branch factory) is
-      // passed to every accept-based branch.
-      expect(header).not.toContain('const headers =');
+      // Every accept-based branch gets the same `buildRequest` closure.
       expect(header).toContain('const buildRequest');
 
       const headerString = asHeaderString(header);
       expect(headerString.match(/const buildRequest/g)).toHaveLength(1);
-      const applyIndex = headerString.indexOf(
-        'applyOrvalRequestExtension(normalizedRequest, options)',
+      // Accept is applied AFTER the extension, so caller headers/context can
+      // never override branch dispatch.
+      expect(headerString).toContain(
+        'return setOrvalAcceptHeader(applyOrvalRequestExtension(request, options), accept);',
       );
-      expect(applyIndex).toBeGreaterThan(-1);
-      const acceptIndex = headerString.indexOf(
-        "extendedRequest.headers.set('Accept', accept)",
-        applyIndex,
-      );
-      // Accept is (re-)applied AFTER the extension is applied, so caller
-      // headers/context can never override branch dispatch.
-      expect(acceptIndex).toBeGreaterThan(applyIndex);
     });
 
     it('keeps the request extension fields on Zod-backed (TOmitParse=true) resource options', () => {
@@ -4290,14 +4484,14 @@ describe('angular httpResource generator', () => {
             ],
           },
           wide: [
-            "petId: (ctx: ResourceParamsContext) => string, accept: 'text/plain', searchBody?: (ctx: ResourceParamsContext) => SearchBody,",
-            'const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {',
+            "petId: (ctx: ResourceParamsContext) => string | undefined, accept: 'text/plain', searchBody?: (ctx: ResourceParamsContext) => SearchBody | undefined,",
+            'const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest | undefined => { if (petId(ctx) === undefined) return undefined; if (searchBody && searchBody(ctx) === undefined) return undefined; const request',
             'url: `/api/pets/${petId(ctx)}`',
             'body: searchBody?.(ctx)',
           ],
           narrow: [
-            "petId: Signal<string>, accept: 'text/plain', searchBody?: Signal<SearchBody>,",
-            'const buildRequest = (): HttpResourceRequest => {',
+            "petId: Signal<string | undefined>, accept: 'text/plain', searchBody?: Signal<SearchBody | undefined>,",
+            'const buildRequest = (): HttpResourceRequest | undefined => { if (petId() === undefined) return undefined; if (searchBody && searchBody() === undefined) return undefined; const request',
             'url: `/api/pets/${petId()}`',
             'body: searchBody?.()',
           ],
@@ -4453,7 +4647,7 @@ describe('angular httpResource generator', () => {
               },
             ],
           },
-          read: '`/api/pets/${ctx(petId(ctx2))}`',
+          read: '`/api/pets/${ctx(petId(ctx2)!)}`',
         },
         {
           kind: 'query param encoder',
@@ -4501,7 +4695,7 @@ describe('angular httpResource generator', () => {
               },
             ],
           },
-          read: '`/api/pets/${ctx(petId(ctx2))}.`',
+          read: '`/api/pets/${ctx(petId(ctx2)!)}.`',
         },
       ])('does not shadow a $kind named ctx', ({ overrides, route, read }) => {
         const header = generateHeader(
@@ -5041,6 +5235,53 @@ describe('angular httpResource generator', () => {
     // Both siblings feed the `tags-split` barrel through `export *`. A name
     // declared in both makes the barrel ambiguous (TS2308), so the resource
     // file imports the `Accept` helpers the service already exports.
+    it.each(['setOrvalAcceptHeader', 'request', 'buildRequest', 'ctx'])(
+      'does not reuse the name of a runtime base URL named %s in the resource file',
+      async (name) => {
+        const output = createOutput({
+          target: '/tmp/endpoints.ts',
+          baseUrl: { runtime: name },
+          packageJson: { dependencies: { '@angular/core': '^22.0.0' } },
+          override: {
+            ...createOutput().override,
+            angular: { ...angularOverride('both') },
+          },
+        });
+
+        const [file] = await generateHttpResourceExtraFiles(
+          {
+            getPetById: createVerbOption({
+              response: baseResponse({
+                definition: { success: 'string | Pet', errors: 'Error' },
+                types: {
+                  success: [
+                    createSuccessType('string', 'text/plain'),
+                    createSuccessType('Pet', 'application/json'),
+                  ],
+                  errors: [],
+                },
+                contentTypes: ['text/plain', 'application/json'],
+              }),
+            }),
+          },
+          output,
+          createContextSpec(output, {
+            workspace: '/tmp',
+            target: '/tmp/endpoints.ts',
+            projectName: 'pets',
+          }),
+        );
+
+        expect(file.content).toContain(`\`\${${name}}/`);
+        expect(file.content).toMatch(
+          new RegExp(`(function |const |\\()${name}2\\b`),
+        );
+        expect(file.content).not.toMatch(
+          new RegExp(`(function|const) ${name}\\b`),
+        );
+      },
+    );
+
     it('imports Accept helpers from the service sibling instead of redeclaring them', async () => {
       const petsVerb = createVerbOption({
         tags: ['Pets'],
@@ -6250,7 +6491,7 @@ describe('useDatesTransform', () => {
   it('serializes the body of a retrieval', async () => {
     const { header } = await generateFile([postVerb('searchPets', true)]);
 
-    expect(header).toContain('body: serializeSearchPetsRequest(petBody())');
+    expect(header).toContain('body: serializeSearchPetsRequest(petBody()!)');
   });
 
   it('calls a helper numbered past a parameter of the same name', async () => {

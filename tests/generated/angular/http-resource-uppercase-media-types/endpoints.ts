@@ -134,6 +134,23 @@ export function applyOrvalRequestExtension(
   }
   return options.request ? options.request(next) : next;
 }
+
+function setOrvalAcceptHeader(
+  request: HttpResourceRequest,
+  accept: string,
+): HttpResourceRequest {
+  const { headers } = request;
+  if (headers instanceof HttpHeaders) {
+    return { ...request, headers: headers.set('Accept', accept) };
+  }
+  const otherHeaders = Object.entries(headers ?? {}).filter(
+    ([key]) => key.toLowerCase() !== 'accept',
+  );
+  return {
+    ...request,
+    headers: { ...Object.fromEntries(otherHeaders), Accept: accept },
+  };
+}
 export type GetItemAccept = (typeof GetItemAccept)[keyof typeof GetItemAccept];
 
 export const GetItemAccept = {
@@ -143,41 +160,36 @@ export const GetItemAccept = {
 } as const;
 
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/JSON',
   options?: OrvalHttpResourceOptions<Item, unknown>,
 ): HttpResourceRef<Item | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/VND.API+JSON',
   options?: OrvalHttpResourceOptions<Item, unknown>,
 ): HttpResourceRef<Item | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'text/plain',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function getItemResource(
-  id: (ctx: ResourceParamsContext) => string,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemAccept = 'application/JSON',
   options?:
     | OrvalHttpResourceOptions<Item, unknown>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<Item | string | undefined> {
-  const buildRequest = (ctx: ResourceParamsContext): HttpResourceRequest => {
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
     const request = `/items/${id(ctx)}`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.toLowerCase().includes('json')) {

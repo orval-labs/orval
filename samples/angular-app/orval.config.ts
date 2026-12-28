@@ -168,9 +168,20 @@ export default defineConfig({
         angular: {
           retrievalClient: 'httpResource',
         },
-        // The response-type mutator needs HttpClient as its second argument, so
-        // it can't be used with httpResource.
         ...mockOverride,
+        operations: {
+          ...mockOverride.operations,
+          showPetById: {
+            ...mockOverride.operations.showPetById,
+            // The response-type mutator needs HttpClient as its second
+            // argument, so it can't be used with httpResource. This one takes
+            // the request only.
+            mutator: {
+              path: 'src/orval/mutator/add-tenant.ts',
+              name: 'addTenant',
+            },
+          },
+        },
       },
     },
     input: versionedInput,
