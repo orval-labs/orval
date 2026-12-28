@@ -10,6 +10,7 @@ import type {
   OpenApiReferenceObject,
   OpenApiRequestBodyObject,
   OpenApiResponseObject,
+  OpenApiResponsesObject,
   OpenApiSchemaObject,
 } from '../types';
 import { isString } from '../utils';
@@ -22,6 +23,7 @@ import {
   getSuccessResponseType,
   isEffectivelyObjectSchema,
 } from './res-req-types';
+import { getResponse } from './response';
 
 // Simulates an OpenAPI schema with a readOnly property
 const schemaWithReadOnly: OpenApiSchemaObject = {
@@ -162,6 +164,145 @@ describe('getSuccessResponseType', () => {
       expect(getSuccessResponseType(responseWith(contentType))).toBe('text');
     },
   );
+
+  describe('next to a response without content (#4974)', () => {
+    const responseOf = (responses: OpenApiResponsesObject) =>
+      getResponse({ responses, operationName: 'readX', context });
+    const text = (schema: OpenApiSchemaObject) => ({
+      description: 'ok',
+      content: { 'text/plain': { schema } },
+    });
+    const empty = { description: 'empty' };
+
+    it.each(['201', '204'])('requests text for a string and a %s', (status) => {
+      expect(
+        getSuccessResponseType(
+          responseOf({ '200': text({ type: 'string' }), [status]: empty }),
+        ),
+      ).toBe('text');
+    });
+
+    // JSON parsing turns the text `42` into the declared number.
+    it('keeps the JSON default for text that is not a string', () => {
+      expect(
+        getSuccessResponseType(
+          responseOf({ '200': text({ type: 'integer' }), '204': empty }),
+        ),
+      ).toBeUndefined();
+    });
+
+    it('keeps the JSON default when a JSON response is declared', () => {
+      expect(
+        getSuccessResponseType(
+          responseOf({
+            '200': {
+              description: 'ok',
+              content: {
+                'text/plain': { schema: { type: 'string' } },
+                'application/json': { schema: { type: 'string' } },
+              },
+            },
+            '204': empty,
+          }),
+        ),
+      ).toBeUndefined();
+    });
+
+    // `isTextContentType` accepts `text/json` too.
+    it('keeps the JSON default for text/json', () => {
+      expect(
+        getSuccessResponseType(
+          responseOf({
+            '200': {
+              description: 'ok',
+              content: { 'text/json': { schema: { type: 'string' } } },
+            },
+            '204': empty,
+          }),
+        ),
+      ).toBeUndefined();
+    });
+
+    // A media type without a schema gets no type of its own.
+    it('keeps the JSON default when a JSON response has no schema', () => {
+      const jsonWithoutSchema = {
+        description: 'ok',
+        content: { 'application/json': {} },
+      };
+
+      expect(
+        getSuccessResponseType(
+          responseOf({
+            '200': {
+              description: 'ok',
+              content: {
+                ...text({ type: 'string' }).content,
+                ...jsonWithoutSchema.content,
+              },
+            },
+            '204': empty,
+          }),
+        ),
+      ).toBeUndefined();
+      expect(
+        getSuccessResponseType(
+          responseOf({
+            '200': text({ type: 'string' }),
+            '201': jsonWithoutSchema,
+            '204': empty,
+          }),
+        ),
+      ).toBeUndefined();
+    });
+
+    it.each<[string, OpenApiSchemaObject, 'text' | undefined]>([
+      ['a string', { type: 'string' }, 'text'],
+      ['a string with properties', { type: 'string', properties: {} }, 'text'],
+      ['an object', { properties: { a: { type: 'string' } } }, undefined],
+      ['an enum', { type: 'string', enum: ['a', 'b'] }, undefined],
+      ['an integer', { type: 'integer' }, undefined],
+    ])('reads text whose named schema is %s', (_, Name, expected) => {
+      const response = getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'text/plain': { schema: { $ref: '#/components/schemas/Name' } },
+            },
+          },
+          '204': empty,
+        },
+        operationName: 'readX',
+        context: extendContext({ spec: { components: { schemas: { Name } } } }),
+      });
+
+      expect(response.definition.success).toBe('Name | void');
+      expect(getSuccessResponseType(response)).toBe(expected);
+    });
+
+    it('keeps the JSON default for a JSON body whose format maps to void', () => {
+      const response = getResponse({
+        responses: {
+          '200': text({ type: 'string' }),
+          '201': {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: { type: 'string', format: 'nothing' },
+              },
+            },
+          },
+        },
+        operationName: 'readX',
+        context: extendContext({
+          override: { formatType: { nothing: { type: 'void' } } },
+        }),
+      });
+
+      expect(response.definition.success).toBe('string | void');
+      expect(getSuccessResponseType(response)).toBeUndefined();
+    });
+  });
 });
 
 describe('getDefaultContentType', () => {

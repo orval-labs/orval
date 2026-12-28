@@ -9,6 +9,7 @@ import { keyword } from 'esutils';
 import { isPrimitiveResponseSchema } from '../generators/runtime-validation';
 import { resolveObject } from '../resolvers/object';
 import { resolveExampleRefs, resolveRef } from '../resolvers/ref';
+import { resolveValue } from '../resolvers/value';
 import { getOriginalRequestSchemaName } from '../schema-graph/request-projection';
 import {
   type ContextSpec,
@@ -207,6 +208,25 @@ function getResReqContentTypes({
   }
 
   return resolvedObject;
+}
+
+/** Whether the media type is text whose body is not parsed as JSON. */
+const isPlainTextContentType = (contentType: string) =>
+  isTextContentType(contentType) && !contentType.toLowerCase().includes('json');
+
+/** Whether the `$ref` points to a schema whose type is `string`. */
+function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
+  // Not the schema that `resolveObject` returns: it caches by `$ref`, so that
+  // one can be from an earlier version of the spec.
+  const { schema } = resolveRef<OpenApiSchemaObject>(ref, context);
+  // `resolveValue` walks every property, so an object skips it.
+  return (
+    typeof schema === 'object' &&
+    (schema.type
+      ? [schema.type].flat().includes('string')
+      : !schema.properties) &&
+    resolveValue({ schema, context }).value === 'string'
+  );
 }
 
 export function getResReqTypes(
@@ -494,8 +514,16 @@ export function getResReqTypes(
               !effectivePropName ||
               !mediaType.schema
             ) {
+              // Only success responses use it.
+              const isStringAlias =
+                key.startsWith('2') &&
+                isPlainTextContentType(contentType) &&
+                mediaSchema !== undefined &&
+                !isInlineSchema(mediaSchema) &&
+                isStringRef(mediaSchema, context);
               return {
                 ...resolvedValue,
+                ...(isStringAlias && { isStringAlias }),
                 imports: resolvedValue.imports,
                 dependencies: resolvedValue.dependencies,
                 contentType,
@@ -662,6 +690,58 @@ const isNonStreamingJson = (contentType: string): boolean => {
 };
 
 /**
+ * Whether an inline response declares no `content`. It is typed `void` and
+ * recorded as `application/json`. A schema whose format maps to `void` gives
+ * the same type, but such a response keeps its `originalSchema`.
+ */
+export const isBodylessResponse = ({
+  value,
+  originalSchema,
+}: ResReqTypesValue): boolean =>
+  value === 'void' && originalSchema === undefined;
+
+/**
+ * Whether the success responses are strings sent as text plus at least one
+ * bodyless response. Text that is JSON or has another schema type doesn't
+ * count, because its value comes from parsing it as JSON. A binary body with a
+ * text media type counts when `formatType` maps it to `string`. `isBlob` is true
+ * for that response.
+ */
+export function isStringNextToBodyless({
+  types: { success },
+  hasUntypedJson,
+}: GetterResponse): boolean {
+  const bodies = success.filter((type) => !isBodylessResponse(type));
+  return (
+    !hasUntypedJson &&
+    bodies.length > 0 &&
+    bodies.length < success.length &&
+    bodies.every(
+      ({ value, isStringAlias, contentType }) =>
+        (value === 'string' || isStringAlias) &&
+        isPlainTextContentType(contentType),
+    )
+  );
+}
+
+/**
+ * The response without the imports of its success types, for a client that
+ * declares the value that arrives instead. Imports that an error type also uses
+ * stay.
+ */
+export function omitSuccessImports(response: GetterResponse): GetterResponse {
+  const { success, errors } = response.types;
+  const uses = (types: ResReqTypesValue[], name: string) =>
+    types.some(({ imports }) => imports.some((imp) => imp.name === name));
+  return {
+    ...response,
+    imports: response.imports.filter(
+      ({ name }) => !uses(success, name) || uses(errors, name),
+    ),
+  };
+}
+
+/**
  * Determine the responseType option based on success content types only.
  * This avoids error-response content types influencing the responseType.
  */
@@ -674,6 +754,10 @@ export function getSuccessResponseType(
 
   if (response.isBlob) {
     return 'blob' as const;
+  }
+
+  if (isStringNextToBodyless(response)) {
+    return 'text' as const;
   }
 
   const hasJsonResponse = successContentTypes.some((contentType) =>

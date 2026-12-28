@@ -1,12 +1,18 @@
-import type { GeneratorMutator, GeneratorVerbOptions } from '@orval/core';
+import type {
+  GeneratorMutator,
+  GeneratorVerbOptions,
+  OpenApiResponsesObject,
+} from '@orval/core';
 import {
   GetterPropType,
   getOperationUrlHelperNames,
+  getResponse,
   OutputClient,
 } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
+  createTestContextSpec,
   createTestGeneratorOptions,
   createTestGeneratorVerbOptions,
 } from '../../core/src/test-utils';
@@ -839,5 +845,50 @@ describe('lockedRequestOptions', () => {
 
     expect(result.implementation).toMatch(/\.\.\.options,\s*transform: 'x',/);
     expect(result.implementation).not.toContain(' as ');
+  });
+});
+
+describe('generateAxiosFunctions with text responses (#4974)', () => {
+  const generate = (responses: OpenApiResponsesObject) =>
+    generateAxiosFunctions(
+      createVerbOptions({
+        queryParams: undefined,
+        props: [],
+        params: [],
+        response: getResponse({
+          responses,
+          operationName: 'getPet',
+          context: createTestContextSpec(),
+        }),
+      }),
+      generatorOptions,
+      OutputClient.AXIOS_FUNCTIONS,
+    );
+  const text = (type: 'string' | 'integer') => ({
+    description: 'ok',
+    content: { 'text/plain': { schema: { type } } },
+  });
+
+  it('reads a string next to a bodyless 204 as text', async () => {
+    const { implementation } = await generate({
+      '200': text('string'),
+      '204': { description: 'empty' },
+    });
+
+    expect(implementation).toContain("responseType: 'text'");
+    expect(implementation).toContain('AxiosResponse<string | void>');
+  });
+
+  // axios parses the text `42` into the declared number.
+  it.each<[string, OpenApiResponsesObject]>([
+    ['a string', { '200': text('string'), '201': text('integer') }],
+    [
+      'a bodyless 204',
+      { '200': text('integer'), '204': { description: 'empty' } },
+    ],
+  ])('sets no responseType for an integer next to %s', async (_, responses) => {
+    const { implementation } = await generate(responses);
+
+    expect(implementation).not.toContain('responseType');
   });
 });

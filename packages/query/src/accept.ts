@@ -4,8 +4,10 @@ import {
   type GeneratorVerbOptions,
   getComponentBaseNameSet,
   getComponentModelName,
+  getSuccessResponseType,
   getUniqueName,
   isBinaryResponseType,
+  isBodylessResponse,
   isInlineSchema,
   isStringLikeSchema,
   isTextContentType,
@@ -179,6 +181,31 @@ const getAcceptTypeName = (
   return getUniqueName(`${pascal(typeName)}Accept`, new Set(modelNames));
 };
 
+// A `$ref` response lists its further media types on the first one.
+const getRepresentations = (types: ResReqTypesValue[]) =>
+  types
+    .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
+    .filter(({ contentType }) => contentType);
+
+const countContentTypes = (types: { contentType: string }[]) =>
+  new Set(types.map(({ contentType }) => contentType)).size;
+
+/**
+ * Whether the bodies have one media type, which is read as text or binary. Core
+ * records a response without `content` as `application/json`, which is no media
+ * type to ask for.
+ */
+const hasOneRawMediaType = (response: GeneratorVerbOptions['response']) => {
+  const bodies = response.types.success.filter(
+    (type) => !isBodylessResponse(type),
+  );
+  return (
+    !response.hasUntypedJson &&
+    !!getSuccessResponseType(response) &&
+    countContentTypes(getRepresentations(bodies)) === 1
+  );
+};
+
 /**
  * `undefined` when the operation declares one success media type, or when a
  * custom mutator or another `httpClient` sends the request.
@@ -191,12 +218,10 @@ const getMediaTypes = (
     return;
   }
 
-  // A `$ref` response lists its further media types on the first one.
-  const representations = response.types.success
-    .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
-    .filter(({ contentType }) => contentType);
-  if (new Set(representations.map(({ contentType }) => contentType)).size <= 1)
+  const representations = getRepresentations(response.types.success);
+  if (countContentTypes(representations) <= 1 || hasOneRawMediaType(response)) {
     return;
+  }
 
   const responseTypes = new Map<string, HttpResponseType>();
   const mistyped = new Set<string>();

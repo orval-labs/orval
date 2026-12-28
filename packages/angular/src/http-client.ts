@@ -42,6 +42,10 @@ import {
   getIsBodyVerb,
   getQueryParamsEncoding,
   type GetterProp,
+  isBinaryResponseType,
+  isBodylessResponse,
+  isStringNextToBodyless,
+  omitSuccessImports,
   isTextContentType,
   isObject,
   omitBy,
@@ -443,11 +447,61 @@ export const getAcceptHelperName = (typeName: string) =>
  * The Angular generators use this to decide whether they need `Accept`
  * overloads or content-type-specific branching logic.
  *
+ * Core records a 204 without `content` as `application/json`. It doesn't count
+ * next to a single media type with a text `string` or a binary body. Other
+ * operations keep it, because removing their `accept` parameter breaks callers.
+ * For the same reason, a 201, 205 or `2XX` without `content` still counts here,
+ * while core's `isStringNextToBodyless` covers every bodyless success status.
+ *
  * @returns A de-duplicated list of response content types, excluding empty entries.
  */
 export const getUniqueContentTypes = (
-  successTypes: GeneratorVerbOptions['response']['types']['success'],
-) => [...new Set(successTypes.map((t) => t.contentType).filter(Boolean))];
+  response: GeneratorVerbOptions['response'],
+) => {
+  const successTypes = response.types.success;
+  const getContentTypes = (types: typeof successTypes) => [
+    ...new Set(types.map((t) => t.contentType).filter(Boolean)),
+  ];
+  const bodies = successTypes.filter(
+    (type) => type.key !== '204' || !isBodylessResponse(type),
+  );
+  const bodyContentTypes = getContentTypes(bodies);
+  const hasRawBodies =
+    (!response.isBlob && isStringNextToBodyless(response)) ||
+    bodies.every(
+      (type) =>
+        type.value === 'Blob' &&
+        isBinaryResponseType(type) &&
+        !isJsonContentType(type.contentType) &&
+        !isTextContentType(type.contentType),
+    );
+
+  return bodyContentTypes.length === 1 &&
+    hasRawBodies &&
+    !response.hasUntypedJson
+    ? bodyContentTypes
+    : getContentTypes(successTypes);
+};
+
+/**
+ * The type of the success body. A named string next to a bodyless 204 is
+ * `string` with branded types, because a brand does not accept the string that
+ * `HttpClient` returns. A mutator returns the declared type.
+ */
+export const getSuccessDataType = (
+  {
+    response,
+    mutator,
+  }: Pick<GeneratorVerbOptions, 'response'> &
+    Partial<Pick<GeneratorVerbOptions, 'mutator'>>,
+  output: ContextSpec['output'],
+): string =>
+  output.override.useBrandedTypes &&
+  !mutator &&
+  isStringNextToBodyless(response) &&
+  getUniqueContentTypes(response).length === 1
+    ? 'string | void'
+    : response.definition.success || 'unknown';
 
 const toAcceptHelperKey = (contentType: string): string =>
   contentType
@@ -494,9 +548,7 @@ export const buildAcceptHelpers = (
 ): string =>
   verbOptions
     .flatMap((verbOption) => {
-      const contentTypes = getUniqueContentTypes(
-        verbOption.response.types.success,
-      );
+      const contentTypes = getUniqueContentTypes(verbOption.response);
       if (contentTypes.length <= 1) return [];
 
       return [buildAcceptHelper(verbOption.typeName, contentTypes, output)];
@@ -538,7 +590,7 @@ export const getHttpClientObserveOptions = (
     (verb) =>
       !verb.mutator &&
       verb.override.requestOptions !== false &&
-      getUniqueContentTypes(verb.response.types.success).length <= 1,
+      getUniqueContentTypes(verb.response).length <= 1,
   );
   const hasObserveOverloads = observeVerbs.some(
     ({ override }) =>
@@ -724,7 +776,7 @@ export const generateHttpClientImplementation = (
     ? { ...body, implementation: `${serializer.name}(${body.implementation})` }
     : body;
 
-  const dataType = response.definition.success || 'unknown';
+  const dataType = getSuccessDataType({ response, mutator }, context.output);
   const isPrimitive = isPrimitiveType(dataType);
   const hasSchema = hasSchemaImport(response.imports, dataType);
   // An inline `type: array` response is `Item[]`, which the exact-name checks
@@ -810,7 +862,7 @@ export const generateHttpClientImplementation = (
       route,
     ),
   );
-  const successContentTypes = getUniqueContentTypes(response.types.success);
+  const successContentTypes = getUniqueContentTypes(response);
   const mutatorAcceptTypeName =
     mutator && successContentTypes.length > 1
       ? getAcceptHelperName(typeName)
@@ -1008,7 +1060,7 @@ export const generateHttpClientImplementation = (
   const propsDefinition = toObjectString(props, 'definition');
 
   const successTypes = response.types.success;
-  const uniqueContentTypes = getUniqueContentTypes(successTypes);
+  const uniqueContentTypes = getUniqueContentTypes(response);
   const hasMultipleContentTypes = uniqueContentTypes.length > 1;
   const acceptTypeName = hasMultipleContentTypes
     ? getAcceptHelperName(typeName)
@@ -1510,7 +1562,7 @@ export const narrowsResponseEvents = (
   const validatesResponse =
     validate && !!resolveValidatableSchema(response.imports, dataType, output);
   const successTypes = response.types.success;
-  if (getUniqueContentTypes(successTypes).length <= 1) {
+  if (getUniqueContentTypes(response).length <= 1) {
     return (
       (observeMode === 'separate' || override.requestOptions !== false) &&
       (!!deserializer || validatesResponse)
@@ -1700,10 +1752,19 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
     normalizedVerbOptions,
     { ...options, dateHelpers },
   );
+  const { response, mutator } = normalizedVerbOptions;
+  const omitsSchemaName =
+    !mutator &&
+    isStringNextToBodyless(response) &&
+    (options.context.output.override.useBrandedTypes ||
+      getUniqueContentTypes(response).length > 1);
+  const importedVerbOptions = omitsSchemaName
+    ? { ...normalizedVerbOptions, response: omitSuccessImports(response) }
+    : normalizedVerbOptions;
   const verbImports = generateVerbImports(
     validatedBody
-      ? withValueBodyImport(normalizedVerbOptions, validatedBody.importNames)
-      : normalizedVerbOptions,
+      ? withValueBodyImport(importedVerbOptions, validatedBody.importNames)
+      : importedVerbOptions,
   );
 
   const baseUrl = options.context.output.override.angular.baseUrl;

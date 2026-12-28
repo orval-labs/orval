@@ -2,12 +2,14 @@ import type {
   GeneratorMutator,
   GeneratorOptions,
   GeneratorVerbOptions,
+  OpenApiResponseObject,
   OpenApiSchemaObject,
   PackageJson,
   ResReqTypesValue,
 } from '@orval/core';
 import {
   getAngularHeadersExpression,
+  getResponse,
   GetterPropType,
   getOperationUrlHelperNames,
   OutputHttpClient,
@@ -15,8 +17,10 @@ import {
 import { describe, expect, it, vi } from 'vite-plus/test';
 
 import {
+  createTestContextSpec,
   createTestGeneratorOptions,
   createTestGeneratorVerbOptions,
+  type TestOverride,
 } from '../../core/src/test-utils';
 import {
   generateAngularHttpRequestFunction,
@@ -2313,6 +2317,106 @@ describe('generateAngularHttpRequestFunction with text and blob responses (#4921
     expect(implementation).not.toContain('options?.signal');
     expect(implementation).not.toContain('fromEvent(');
     expect(implementation).toContain('return lastValueFrom(request$);');
+  });
+});
+
+describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () => {
+  const generate = (
+    content: NonNullable<OpenApiResponseObject['content']>,
+    override: TestOverride = {},
+  ) =>
+    generateAngularHttpRequestFunction(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/x',
+        pathRoute: '/x',
+        operationName: 'readX',
+        response: getResponse({
+          responses: {
+            '200': { description: 'ok', content },
+            '204': { description: 'empty' },
+          },
+          operationName: 'readX',
+          context: createTestContextSpec({
+            spec: { components: { schemas: { Name: { type: 'string' } } } },
+            override,
+          }),
+        }),
+        override: { requestOptions: false },
+      }),
+      createTestGeneratorOptions({
+        route: '/x',
+        pathRoute: '/x',
+        context: {
+          output: {
+            httpClient: OutputHttpClient.ANGULAR,
+            override,
+          },
+        },
+      }),
+    );
+
+  it('reads a text body as text and keeps void in the return type', () => {
+    const implementation = generate({
+      'text/plain': { schema: { type: 'string' } },
+    });
+
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'text' });",
+    );
+    expect(implementation).toContain('): Promise<string | void> =>');
+  });
+
+  // A branded alias does not accept the string that `HttpClient` returns.
+  it.each([
+    ['its name', false, 'Name | void'],
+    ['string with branded types', true, 'string | void'],
+  ])(
+    'reads text with a named string schema as %s',
+    (_type, useBrandedTypes, returnType) => {
+      const implementation = generate(
+        { 'text/plain': { schema: { $ref: '#/components/schemas/Name' } } },
+        { useBrandedTypes },
+      );
+
+      expect(implementation).toContain(
+        "http.get(url, { responseType: 'text' });",
+      );
+      expect(implementation).toContain(`): Promise<${returnType}> =>`);
+    },
+  );
+
+  // `formatType` changes the type of the schema, not the `Blob` that arrives.
+  it.each([
+    ['mapped to string', { raw: { type: 'string' } }],
+    ['not mapped', undefined],
+  ])('returns a Blob for binary text with a format %s', (_name, formatType) => {
+    const implementation = generate(
+      {
+        'text/plain': {
+          schema: {
+            type: 'string',
+            format: 'raw',
+            contentMediaType: 'application/octet-stream',
+          },
+        },
+      },
+      { formatType },
+    );
+
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'blob' });",
+    );
+    expect(implementation).toContain('): Promise<Blob | void> =>');
+  });
+
+  it('keeps void in the return type of a binary body', () => {
+    const implementation = generate({ 'image/png': {} });
+
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'blob' });",
+    );
+    expect(implementation).toContain('): Promise<Blob | void> =>');
   });
 });
 

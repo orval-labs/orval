@@ -3,11 +3,14 @@ import type {
   GeneratorOptions,
   GeneratorVerbOptions,
   NormalizedOutputOptions,
+  OpenApiResponseObject,
+  OpenApiResponsesObject,
   OpenApiSchemaObject,
   ResReqTypesValue,
 } from '@orval/core';
 import {
   generateDependencyImports,
+  getResponse,
   GetterPropType,
   logger as coreLogger,
   Verbs,
@@ -4565,5 +4568,231 @@ describe('useDatesTransform', () => {
     expect(implementation).toContain('petBody: BodyType<Pet>');
     expect(implementation).toContain('data: petBody');
     expect(returnType?.()).not.toContain('serializeCreatePetRequest');
+  });
+});
+
+describe('responses without content (#4974)', () => {
+  const string = { schema: { type: 'string' } } as const;
+  const image = {};
+  const vendorJson = { schema: { type: 'integer' } } as const;
+  const empty = { description: 'empty' };
+  const output = createOutput();
+  output.override.formatType = {
+    blob: { type: 'Blob' },
+    nothing: { type: 'void' },
+    raw: { type: 'string' },
+  };
+  const readX = (responses: OpenApiResponsesObject) =>
+    createVerbOption({
+      operationName: 'readX',
+      typeName: 'readX',
+      response: getResponse({
+        responses,
+        operationName: 'readX',
+        context: createContextSpec(output),
+      }),
+    });
+  const ok = (content: NonNullable<OpenApiResponseObject['content']>) => ({
+    description: 'ok',
+    content,
+  });
+
+  it.each([
+    ['text/plain', string, 'text', 'string | void'],
+    ['image/png', image, 'blob', 'Blob | void'],
+  ])(
+    'generates no accept for %s and a 204',
+    (mediaType, content, responseType, dataType) => {
+      const verb = readX({ '200': ok({ [mediaType]: content }), '204': empty });
+      const header = generateAngularHeader(
+        createHeaderParams({ verbOptions: { readX: verb } }),
+      );
+      const implementation = generateHttpClientImplementation(
+        verb,
+        createGeneratorOptions(),
+      );
+
+      expect(header).not.toContain('ReadXAccept');
+      expect(implementation).not.toContain('accept');
+      expect(implementation).toContain(`responseType: '${responseType}'`);
+      expect(implementation).toContain(`readX<TData = ${dataType}>(`);
+    },
+  );
+
+  // Removing `accept` breaks callers, so only the shapes above lose it.
+  it.each<[string, OpenApiResponsesObject]>([
+    [
+      'vendor JSON and a 204',
+      { '200': ok({ 'application/vnd.test+json': vendorJson }), '204': empty },
+    ],
+    [
+      'two media types and a 204',
+      {
+        '200': ok({ 'text/plain': string, 'image/png': image }),
+        '204': empty,
+      },
+    ],
+    [
+      'text and a bodyless 201',
+      { '200': ok({ 'text/plain': string }), '201': empty },
+    ],
+    [
+      'text that is not a string and a 204',
+      { '200': ok({ 'text/plain': vendorJson }), '204': empty },
+    ],
+    [
+      'text, JSON without a schema and a 204',
+      {
+        '200': ok({ 'text/plain': string, 'application/json': {} }),
+        '204': empty,
+      },
+    ],
+    [
+      'an image, JSON without a schema and a 204',
+      {
+        '200': ok({ 'image/png': image, 'application/json': {} }),
+        '204': empty,
+      },
+    ],
+    [
+      'text/json and a 204',
+      { '200': ok({ 'text/json': string }), '204': empty },
+    ],
+    [
+      'text with a format mapped to Blob and a 204',
+      {
+        '200': ok({
+          'text/plain': { schema: { type: 'string', format: 'blob' } },
+        }),
+        '204': empty,
+      },
+    ],
+    [
+      'binary text with a format mapped to string and a 204',
+      {
+        '200': ok({
+          'text/plain': {
+            schema: {
+              type: 'string',
+              format: 'raw',
+              contentMediaType: 'application/octet-stream',
+            },
+          },
+        }),
+        '204': empty,
+      },
+    ],
+  ])('keeps the application/json accept for %s', (_, responses) => {
+    const implementation = generateHttpClientImplementation(
+      readX(responses),
+      createGeneratorOptions(),
+    );
+
+    expect(implementation).toContain(
+      "accept: 'application/json', options?: HttpClientOptions): Observable<void>;",
+    );
+  });
+
+  // `HttpClient` returns a string, which is not assignable to a branded type.
+  it.each([
+    [false, 'NameSchema | void'],
+    [true, 'string | void'],
+  ])(
+    'types a named string with useBrandedTypes %s as %s',
+    (useBrandedTypes, dataType) => {
+      const brandedOutput = createOutput();
+      brandedOutput.override.useBrandedTypes = useBrandedTypes;
+      const context = createContextSpec(brandedOutput);
+      context.spec.components = { schemas: { Name: { type: 'string' } } };
+      const verb = createVerbOption({
+        operationName: 'readX',
+        typeName: 'readX',
+        response: getResponse({
+          responses: {
+            '200': ok({
+              'text/plain': { schema: { $ref: '#/components/schemas/Name' } },
+            }),
+            '204': empty,
+          },
+          operationName: 'readX',
+          context,
+        }),
+      });
+
+      expect(
+        generateHttpClientImplementation(verb, {
+          ...createGeneratorOptions(),
+          context,
+        }),
+      ).toContain(`readX<TData = ${dataType}>(`);
+    },
+  );
+
+  // The import would be unused, which `noUnusedLocals` reports.
+  it.each<[string, OpenApiSchemaObject, boolean, string[]]>([
+    ['with a branded type', { type: 'string' }, true, []],
+    [
+      'for a binary body',
+      {
+        type: 'string',
+        format: 'raw',
+        contentMediaType: 'application/octet-stream',
+      },
+      false,
+      [],
+    ],
+    ['that the type names', { type: 'string' }, false, ['NameSchema']],
+  ])(
+    'imports a named string %s only when the file uses it',
+    async (name, Name, useBrandedTypes, expected) => {
+      const context = createContextSpec(
+        createOutput({
+          override: { ...output.override, useBrandedTypes },
+        }),
+      );
+      context.spec.components = { schemas: { Name } };
+      // Core caches a resolved `$ref` by project name.
+      context.projectName = name;
+      const { imports } = await generateAngular(
+        createVerbOption({
+          operationName: 'readX',
+          typeName: 'readX',
+          response: getResponse({
+            responses: {
+              '200': ok({
+                'text/plain': { schema: { $ref: '#/components/schemas/Name' } },
+              }),
+              '204': empty,
+            },
+            operationName: 'readX',
+            context,
+          }),
+        }),
+        { ...createGeneratorOptions(), context },
+        'angular',
+      );
+
+      expect(
+        imports.flatMap(({ name }) => (name === 'NameSchema' ? [name] : [])),
+      ).toEqual(expected);
+    },
+  );
+
+  it('keeps the accept of a 204 body whose format maps to void', () => {
+    const implementation = generateHttpClientImplementation(
+      readX({
+        '200': ok({ 'text/plain': string }),
+        '204': ok({
+          'application/vnd.test+json': {
+            schema: { type: 'string', format: 'nothing' },
+          },
+        }),
+      }),
+      createGeneratorOptions(),
+    );
+
+    expect(implementation).toContain(
+      "accept: 'application/vnd.test+json', options?: HttpClientOptions): Observable<void>;",
+    );
   });
 });
