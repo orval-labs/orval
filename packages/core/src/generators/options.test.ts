@@ -2058,12 +2058,14 @@ describe('Angular header parameters', () => {
     it.each([false, true])(
       'gives the mutator no headers when the caller passes none (exact: %s)',
       (isExact) => {
-        const read = (headers: unknown, contentType?: string) =>
-          (
-            evaluate(optionalHeadersConfig(isExact, contentType), headers) as {
-              headers?: unknown;
-            }
-          ).headers;
+        const read = (headers: unknown, contentType?: string) => {
+          const config = evaluate(
+            optionalHeadersConfig(isExact, contentType),
+            headers,
+          );
+          expect(config).toHaveProperty('headers');
+          return (config as { headers: unknown }).headers;
+        };
 
         expect(read(undefined)).toBeUndefined();
         expect(read({ 'X-Null': null, 'X-Trace': 'a' })).toEqual({
@@ -2105,13 +2107,26 @@ describe('Angular header parameters', () => {
       expect(evaluate(mutatorHeaders(), undefined)).toEqual({});
     });
 
-    it('stays assignable to the header type of the mutator', () => {
-      expect(
-        typeCheckFiles(
-          {
-            'mutator-headers.ts': `
+    const typeCheck = (source: string, exactOptionalPropertyTypes: boolean) =>
+      typeCheckFiles(
+        { 'mutator-headers.ts': source },
+        {
+          compilerOptions: {
+            strict: true,
+            exactOptionalPropertyTypes,
+            noUncheckedIndexedAccess: true,
+            target: 'ES2020',
+            lib: ['es2020'],
+            types: [],
+          },
+        },
+      );
+
+    it.each([false, true])(
+      'fits the header type of the mutator for required headers (exact: %s)',
+      (isExact) => {
+        const source = `
 type Headers = { 'X-Tenant': string; 'X-Trace'?: string };
-type OptionalHeaders = { 'X-Trace'?: string };
 type RichHeaders = {
   'X-Since': Date;
   'X-Tags': string[];
@@ -2119,34 +2134,70 @@ type RichHeaders = {
   'X-Note'?: string | null;
   'X-Labels'?: (string | null)[] | null;
 };
-declare const mutator: (config: { url?: string; method?: string; headers?: Record<string, string> }) => void;
-declare const typedMutator: <T>(config: { url?: string; method?: string; headers?: T }) => void;
+declare const mutator: (config: { headers?: Record<string, string> }) => void;
+declare const typedMutator: <T>(config: { headers?: T }) => void;
 export const send = (headers: Headers) => {
   mutator({ headers: ${mutatorHeaders()} });
   mutator({ headers: ${mutatorHeaders({ contentType: 'application/json' })} });
   typedMutator<Headers>({ headers: ${mutatorHeaders()} });
 };
-export const sendOptional = (headers?: OptionalHeaders) => {
-  mutator(${optionalHeadersConfig(true)});
-  mutator(${optionalHeadersConfig(true, 'application/json')});
-  typedMutator<OptionalHeaders>(${optionalHeadersConfig(true)});
-};
 export const sendRich = (headers: RichHeaders) => {
   typedMutator<RichHeaders>({ headers: ${mutatorHeaders()} });
   typedMutator<RichHeaders>({ headers: ${mutatorHeaders({}, ['X-Tenant'])} });
 };
-`,
-          },
-          {
-            compilerOptions: {
-              strict: true,
-              exactOptionalPropertyTypes: true,
-              noUncheckedIndexedAccess: true,
-              target: 'ES2020',
-              lib: ['es2020'],
-              types: [],
-            },
-          },
+`;
+
+        expect(typeCheck(source, isExact)).toEqual([]);
+      },
+    );
+
+    const sendOptionalHeaders = (
+      headersMember: string,
+      isExact: boolean,
+      contentType?: string,
+    ) => `
+type Headers = { 'X-Trace'?: string };
+declare const mutator: (config: {
+  url: string;
+  method: string;
+  ${headersMember};
+}) => void;
+export const send = (headers?: Headers) => {
+  mutator(${optionalHeadersConfig(isExact, contentType)});
+};
+`;
+
+    it.each([
+      ['headers?: Headers', false],
+      ['headers?: Record<string, string>', false],
+      ['headers: Headers | undefined', false],
+      ['headers: Headers | undefined', true],
+      ['headers?: Headers | undefined', true],
+    ])(
+      'fits a mutator with `%s` for optional headers (exact: %s)',
+      (headersMember, isExact) => {
+        expect(
+          typeCheck(sendOptionalHeaders(headersMember, isExact), isExact),
+        ).toEqual([]);
+      },
+    );
+
+    it('needs a mutator that accepts undefined for exact optional headers', () => {
+      const errors = typeCheck(
+        sendOptionalHeaders('headers?: Headers', true),
+        true,
+      );
+
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain('exactOptionalPropertyTypes');
+      expect(
+        typeCheck(
+          sendOptionalHeaders(
+            'headers?: Record<string, string>',
+            true,
+            'application/json',
+          ),
+          true,
         ),
       ).toEqual([]);
     });

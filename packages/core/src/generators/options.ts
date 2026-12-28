@@ -1212,8 +1212,6 @@ interface GenerateMutatorConfigOptions {
   paramsExpression?: string;
 }
 
-const HEADERS_GUARD = 'headers && ';
-
 /**
  * The `headers` expression a mutator config carries (`Content-Type`, header
  * parameters and `Accept`), or an empty string when it has none.
@@ -1253,7 +1251,7 @@ export function getMutatorConfigHeaders({
   }
   if (headers?.isOptional && isAngular) {
     // The mutator can tell an omitted argument from an empty object.
-    return `${HEADERS_GUARD}${getAngularMutatorHeadersExpression('headers', headers.requiredNullableKeys)}`;
+    return `headers && ${getAngularMutatorHeadersExpression('headers', headers.requiredNullableKeys)}`;
   }
   return headers ? headersExpression : '';
 }
@@ -1298,9 +1296,7 @@ export function generateMutatorConfig({
     ? ''
     : configHeaders === 'headers'
       ? ',\n      headers'
-      : isExactOptionalPropertyTypes && configHeaders.startsWith(HEADERS_GUARD)
-        ? `,\n      ...(${HEADERS_GUARD}{ headers: ${configHeaders.slice(HEADERS_GUARD.length)} })`
-        : `,\n      headers: ${configHeaders}`;
+      : `,\n      headers: ${configHeaders}`;
 
   // Use querySignal if API has a param named "signal" to avoid conflict
   const signalVar = hasSignalParam ? 'querySignal' : 'signal';
