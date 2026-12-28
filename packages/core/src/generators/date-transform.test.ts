@@ -5352,58 +5352,78 @@ describe('generateResponseDateDeserializer — referenced responses with several
     }
   });
 
-  it('converts what the JSON types agree on without a content type', () => {
-    const { run } = build({
-      [JSON_TYPE]: object({ createdAt: at, shared: at, clash: at }),
-      [PROBLEM]: object({
-        failedAt: at,
-        shared: at,
-        clash: { type: 'string' },
-      }),
-    });
+  const string: OpenApiSchemaObject = { type: 'string' };
 
-    expect(run?.({ failedAt: iso, shared: iso, clash: iso })).toStrictEqual({
-      failedAt: date,
-      shared: date,
-      clash: iso,
-    });
-  });
+  it.each([undefined, '', ' '])(
+    'converts the first JSON type for the content type %j',
+    (contentType) => {
+      const { run } = build({
+        [JSON_TYPE]: object({ createdAt: at, clash: at }),
+        [PROBLEM]: object({ failedAt: at, clash: string }),
+      });
 
-  it('keeps a root date beside a JSON object without a content type', () => {
-    const { run } = build({ [JSON_TYPE]: at, [PROBLEM]: dated });
+      expect(
+        run?.({ createdAt: iso, failedAt: iso, clash: iso }, contentType),
+      ).toStrictEqual({ createdAt: date, failedAt: iso, clash: date });
+    },
+  );
+
+  it.each([
+    ['an object', dated],
+    ['a string', string],
+  ])('converts a root date beside %s without a content type', (_, other) => {
+    const { run } = build({ [JSON_TYPE]: at, [PROBLEM]: other });
 
     expect(run?.(iso)).toEqual(date);
-    expect(run?.({ createdAt: iso })).toEqual({ createdAt: iso });
+    expect(run?.(iso, 'application/vnd.x+json')).toBe(iso);
   });
 
-  it('does not tell media types apart by a parameter', () => {
+  it('converts nothing without a content type when the first JSON type has no date', () => {
     const { run } = build({
-      [`${JSON_TYPE};profile=a`]: object({ createdAt: at, clash: at }),
-      [`${JSON_TYPE};profile=b`]: object({
-        failedAt: at,
-        clash: { type: 'string' },
-      }),
+      [JSON_TYPE]: object({ createdAt: string }),
+      [PROBLEM]: dated,
     });
 
-    expect(
-      run?.({ failedAt: iso, clash: iso }, `${JSON_TYPE};profile=b`),
-    ).toStrictEqual({ failedAt: date, clash: iso });
+    expect(run?.({ createdAt: iso })).toEqual({ createdAt: iso });
+    expect(run?.({ createdAt: iso }, PROBLEM)).toEqual({ createdAt: date });
   });
 
-  it('converts a root date of an unknown media type only beside objects', () => {
-    const profiles = (other: OpenApiSchemaObject) =>
-      build({
-        [`${JSON_TYPE};profile=a`]: at,
-        [`${JSON_TYPE};profile=b`]: other,
-      }).run;
+  it('tells media types apart by all their parameters', () => {
+    const { run } = build({
+      [`${JSON_TYPE};profile=a`]: object({ a: at }),
+      [`${JSON_TYPE}; version=2; Profile="A"`]: object({ b: at }),
+      [JSON_TYPE]: object({ c: at }),
+      [`${PROBLEM};profile=a`]: object({ d: at }),
+    });
+    const converted = (contentType?: string) =>
+      Object.entries(
+        run?.({ a: iso, b: iso, c: iso, d: iso }, contentType) as object,
+      )
+        .filter(([, value]) => value instanceof Date)
+        .map(([key]) => key)
+        .join('');
 
-    expect(profiles(dated)?.(iso, JSON_TYPE)).toEqual(date);
-    expect(profiles({ type: 'array', items: at })?.(iso, JSON_TYPE)).toEqual(
-      date,
-    );
-    const run = profiles({ type: 'string' });
-    expect(run?.('hello', JSON_TYPE)).toBe('hello');
-    expect(run?.('hello')).toBe('hello');
+    expect(converted(`${JSON_TYPE}; Profile="A"; charset=utf-8`)).toBe('a');
+    expect(converted(`${JSON_TYPE};profile=a;version=2`)).toBe('b');
+    expect(converted(`${JSON_TYPE};charset=utf-8`)).toBe('c');
+    // No other type shares its name, so its parameter decides nothing.
+    expect(converted(PROBLEM)).toBe('d');
+    expect(converted()).toBe('a');
+    expect(converted('application/vnd.x+json;profile=a')).toBe('');
+  });
+
+  it('converts the first JSON type for a content type without the parameter', () => {
+    const { run } = build({
+      [`${JSON_TYPE};profile=a`]: object({ clash: at }),
+      [`${JSON_TYPE};profile=b`]: object({ clash: string }),
+    });
+
+    for (const contentType of [JSON_TYPE, `${JSON_TYPE};profile=c`]) {
+      expect(run?.({ clash: iso }, contentType)).toEqual({ clash: date });
+    }
+    expect(run?.({ clash: iso }, `${JSON_TYPE};profile=b`)).toEqual({
+      clash: iso,
+    });
   });
 
   it('adds no required property that the body lacks', () => {

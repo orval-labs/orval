@@ -91,6 +91,11 @@ export const sendSerialized = async <T>(url: string, init: RequestInit) => {
   const { headers, ...res } = await send<{ headers: Headers }>(url, init);
   return { ...res, headers: { 'Content-Type': headers.get('content-type') } } as T;
 };
+type Schema = { parse: (data: unknown) => unknown };
+export const validate = async <T>(url: string, { schema, ...init }: RequestInit & { schema: Schema }) => {
+  const res = await send<{ data: unknown }>(url, init);
+  return { ...res, data: schema.parse(res.data) } as T;
+};
 `,
     );
   });
@@ -225,15 +230,14 @@ export const sendSerialized = async <T>(url: string, init: RequestInit) => {
     return response.data;
   };
 
-  type Read = (type: string, data: unknown) => Promise<unknown>;
+  type Read = (type: string | undefined, data: unknown) => Promise<unknown>;
   const readFetch: Read = (type, data) =>
-    read(
-      {},
-      () =>
-        new Response(data as string, {
-          headers: { 'content-type': type },
-        }),
-    );
+    read({}, () => {
+      const response = new Response(data as string);
+      response.headers.delete('content-type');
+      if (type) response.headers.set('content-type', type);
+      return response;
+    });
   // An adapter may return the headers with any casing.
   const readAxios: Read = (type, data) =>
     read(
@@ -243,7 +247,7 @@ export const sendSerialized = async <T>(url: string, init: RequestInit) => {
             data,
             status: 200,
             statusText: 'OK',
-            headers: { 'Content-Type': type },
+            headers: type ? { 'Content-Type': type } : {},
             config,
           }),
       },
@@ -321,25 +325,145 @@ export const sendSerialized = async <T>(url: string, init: RequestInit) => {
     },
   );
 
-  it.each(readers)(
-    'converts media types that differ only by a parameter in $name',
-    async ({ output, send }) => {
-      await generate(
-        spec({
-          'application/json;profile=a': object({ createdAt: at }, [
-            'createdAt',
-          ]),
-          'application/json;profile=b': object({ failedAt: at }, ['failedAt']),
-        }),
-        output,
-      );
+  const text: OpenApiSchemaObject = { type: 'string' };
+  // Each type rejects a body of the other one, and one that it did not convert.
+  const first = object({ when: at, detail: text, a: text }, [
+    'when',
+    'detail',
+    'a',
+  ]);
+  const second = object({ when: text, detail: at, b: text }, [
+    'when',
+    'detail',
+    'b',
+  ]);
+  const firstBody = { when: iso, detail: iso, a: 'a' };
+  const secondBody = { when: iso, detail: iso, b: 'b' };
+  const firstConverted = { ...firstBody, when: date };
+  const secondConverted = { ...secondBody, detail: date };
+  const twoTypes = spec({
+    'application/json': first,
+    'application/problem+json': second,
+  });
+  const twoProfiles = spec({
+    'application/json;profile=a': first,
+    'application/json; Profile="B"; charset=utf-8': second,
+  });
 
+  const zod = ({ override, ...output }: OutputOptions): OutputOptions => ({
+    ...output,
+    schemas: { path: './model', type: 'zod' },
+    override: {
+      ...override,
+      fetch: { ...override?.fetch, runtimeValidation: true },
+    },
+  });
+  const validated = [
+    ...readers,
+    ...readers.slice(0, 2).map(({ name, output, send }) => ({
+      name: `${name} with runtime validation`,
+      output: zod(output),
+      send,
+    })),
+  ];
+
+  it.each(validated)(
+    'tells media types apart by a parameter in $name',
+    async ({ output, send }) => {
+      await generate(twoProfiles, output);
+
+      for (const type of [
+        'application/json;profile=a',
+        'Application/JSON; charset=utf-8; Profile="A"',
+        // Without the parameter the first type applies.
+        'application/json; charset=utf-8',
+      ]) {
+        expect(await send(type, JSON.stringify(firstBody))).toStrictEqual(
+          firstConverted,
+        );
+      }
       expect(
         await send(
-          'application/json;profile=b',
-          JSON.stringify({ failedAt: iso }),
+          'application/json; version=1; profile=b',
+          JSON.stringify(secondBody),
         ),
-      ).toStrictEqual({ failedAt: date });
+      ).toStrictEqual(secondConverted);
+    },
+  );
+
+  it.each(readers)(
+    'converts a body without a media type as the first JSON type in $name',
+    async ({ output, send }) => {
+      await generate(twoTypes, output);
+
+      expect(await send(undefined, JSON.stringify(firstBody))).toStrictEqual(
+        firstConverted,
+      );
+    },
+  );
+
+  it.each(['inline', 'shared'] as const)(
+    'gives a mutator a schema that accepts the first JSON type with the %s runtime',
+    async (runtimeImplementationStyle) => {
+      await generate(
+        twoTypes,
+        zod({
+          client: 'fetch',
+          override: {
+            mutator: { path: './mutator.ts', name: 'validate' },
+            includeSchemaInArguments: true,
+            fetch: { runtimeImplementationStyle },
+          },
+        }),
+      );
+      // The shared runtime imports zod twice.
+      const client = path.join(workspace, 'client.ts');
+      const source = await readFile(client, 'utf8');
+      if (source.includes('z as zod')) {
+        await writeFile(
+          client,
+          source.replace("import * as zod from 'zod';", ''),
+        );
+      }
+
+      expect(
+        await readFetch('application/json', JSON.stringify(firstBody)),
+      ).toStrictEqual(firstConverted);
+    },
+  );
+
+  it.each<[string, OutputOptions]>([
+    ['typescript', {}],
+    ['zod', { schemas: { path: './model', type: 'zod' } }],
+  ])(
+    'converts the first JSON type in httpResource with %s schemas',
+    async (_, output) => {
+      await generate(twoTypes, {
+        ...output,
+        client: 'angular',
+        override: {
+          angular: { retrievalClient: 'httpResource', runtimeValidation: true },
+        },
+      });
+      // Angular needs an injector, and `parse` does not.
+      await writeFile(
+        path.join(workspace, 'http.ts'),
+        `export class HttpHeaders {}
+export const httpResource = (_: unknown, options: unknown) => options;`,
+      );
+      const client = path.join(workspace, 'client.ts');
+      const source = await readFile(client, 'utf8');
+      await writeFile(
+        client,
+        source.replaceAll("'@angular/common/http'", "'./http'"),
+      );
+      const { readXResource } = await dynamicImport<{
+        readXResource: () => { parse: (raw: unknown) => unknown };
+      }>('./client.ts', workspace, false);
+
+      expect(readXResource().parse({ ...firstBody })).toStrictEqual(
+        firstConverted,
+      );
     },
   );
 
@@ -368,29 +492,20 @@ export const sendSerialized = async <T>(url: string, init: RequestInit) => {
         }),
         output,
       );
-      const text = JSON.stringify({ failedAt: iso });
+      const json = JSON.stringify({ createdAt: iso });
 
       expect(
         await read({}, () => ({
           ok: true,
           status: 200,
-          text: () => Promise.resolve(text),
+          text: () => Promise.resolve(json),
         })),
-      ).toEqual({ failedAt: date });
+      ).toEqual({ createdAt: date });
     },
   );
 
   it('does not take the requested media type for the received one in angular-query', async () => {
-    await generate(
-      spec({
-        'application/json': object({ createdAt: at, when: at }),
-        'application/problem+json': object({
-          failedAt: at,
-          when: { type: 'string' },
-        }),
-      }),
-      { client: 'angular-query' },
-    );
+    await generate(twoTypes, { client: 'angular-query' });
     const source = await readFile(path.join(workspace, 'client.ts'), 'utf8');
     const [helper] =
       /^const deserializeReadXResponse = [^]*?^};$/m.exec(source) ?? [];
@@ -406,12 +521,9 @@ export const convert = (data: unknown, $accept: string) => ${call};`,
       convert: (data: unknown, accept: string) => unknown;
     }>('./convert.ts', workspace, false);
 
-    expect(
-      convert(
-        { failedAt: iso, when: 'maintenance window' },
-        'application/json',
-      ),
-    ).toEqual({ failedAt: date, when: 'maintenance window' });
+    expect(convert({ ...firstBody }, 'application/problem+json')).toStrictEqual(
+      firstConverted,
+    );
   });
 
   it('leaves the binary and text bodies of the axios request alone', async () => {

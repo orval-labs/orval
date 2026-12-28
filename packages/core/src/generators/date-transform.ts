@@ -3699,6 +3699,14 @@ const NDJSON_REGEX = /nd-?json/i;
 const normalizeMediaType = (contentType: string) =>
   contentType.split(';', 1)[0].trim().toLowerCase();
 
+/** The media type, then its parameters. `charset` says nothing of the body. */
+const getMediaTypeParts = ({ contentType }: ResReqTypesValue) =>
+  contentType
+    .toLowerCase()
+    .replaceAll(/[\s"]/g, '')
+    .split(';')
+    .filter((part) => part && !part.startsWith('charset='));
+
 /**
  * The deserializer of a referenced response with several media types. It takes
  * the response's alias, which joins them, converts a JSON body as its own type
@@ -3727,12 +3735,10 @@ const generateRepresentationsDeserializer = ({
     ? ' || body instanceof Blob || ArrayBuffer.isView(body) || (body as unknown) instanceof ArrayBuffer'
     : '';
 
-  const convert = (types: ResReqTypesValue[]) => {
-    const isUnion = types.length > 1;
-    const bodyType = types.map(({ value }) => value).join(' | ');
-    const schema: SchemaOrRef = isUnion
-      ? { anyOf: types.map(({ originalSchema = {} }) => originalSchema) }
-      : (types[0].originalSchema ?? {});
+  const convert = ({
+    value: bodyType,
+    originalSchema: schema = {},
+  }: ResReqTypesValue) => {
     const { result, declarations } = buildWithRecursion(
       { ...responseMode, guardsRequired: true },
       {
@@ -3749,7 +3755,7 @@ const generateRepresentationsDeserializer = ({
           visitedRefs: new Set(),
           depth: 0,
           mode,
-          typePath: isUnion ? undefined : bodyType,
+          typePath: bodyType,
         }),
     );
     const convertsRoot = writesToAccessorItself(schema, context);
@@ -3776,7 +3782,7 @@ const generateRepresentationsDeserializer = ({
       JSON.stringify(originalSchema),
     ).values(),
   ];
-  const conversions = groups.map(([type]) => convert([type]));
+  const conversions = groups.map(([type]) => convert(type));
   if (!conversions.some(({ converts }) => converts)) return undefined;
 
   const takesContentType =
@@ -3790,43 +3796,43 @@ const generateRepresentationsDeserializer = ({
     );
   let { lines } = conversions[0];
   if (takesContentType) {
-    // Not every client knows the media type, and a parameter such as `profile`
-    // does not tell two apart. Then an object gets the conversions on which
-    // all the JSON types that declare the property agree, and a root date is
-    // converted only when no other JSON type can be a string.
-    const getUnknownLines = () => {
-      if (groups.length === 1) return lines;
-      if (!conversions[0].convertsRoot) {
-        return convert(groups.map(([type]) => type)).lines;
-      }
-      return groups.slice(1).every(([{ originalSchema = {} }]) => {
-        const variant = classifyUnionVariant(
-          originalSchema,
-          context,
-          new Set(),
-        );
-        return (
-          (variant.kind === 'walkable' && variant.objectShaped) ||
-          isArrayVariant(originalSchema, context)
-        );
-      })
-        ? lines
-        : ['return body;'];
-    };
-    const unknown = getUnknownLines();
-    const bodies = new Map([['', unknown]]);
-    for (const [index, types] of groups.entries()) {
-      for (const label of new Set(
-        types.map(({ contentType }) => normalizeMediaType(contentType)),
-      )) {
-        bodies.set(
-          label,
-          bodies.has(label) ? unknown : conversions[index].lines,
-        );
-      }
+    const jsonTypes = groups.flatMap((types, index) =>
+      types.map((type) => ({
+        parts: getMediaTypeParts(type),
+        body: conversions[index].lines,
+      })),
+    );
+    // Types that only a parameter such as `profile` tells apart, the most
+    // specific one first.
+    const parameterized = jsonTypes
+      .filter(({ parts: [base], body }) =>
+        jsonTypes.some(
+          (other) => other.parts[0] === base && other.body !== body,
+        ),
+      )
+      .toSorted((a, b) => b.parts.length - a.parts.length);
+    // Not every client knows the media type, and a header can lack the
+    // parameter. Then the first JSON type applies.
+    const bodies = new Map([['', lines]]);
+    for (const type of jsonTypes) {
+      const label = parameterized.includes(type)
+        ? type.parts.join(';')
+        : type.parts[0];
+      if (!bodies.has(label)) bodies.set(label, type.body);
+    }
+    for (const { parts } of parameterized) {
+      if (!bodies.has(parts[0])) bodies.set(parts[0], lines);
     }
     lines = [
-      `switch (String(contentType ?? '').replace(/;.*/, '').trim().toLowerCase()) {`,
+      ...(parameterized.length > 0
+        ? [
+            `const parts = String(contentType ?? '').toLowerCase().replace(/[\\s"]/g, '').split(';');`,
+            `const declared = ${JSON.stringify(parameterized.map(({ parts }) => parts))};`,
+            `switch (declared.find((type) => type.every((part) => parts.includes(part)))?.join(';') ?? parts[0]) {`,
+          ]
+        : [
+            `switch (String(contentType ?? '').replace(/;.*/, '').trim().toLowerCase()) {`,
+          ]),
       ...indent([
         ...[...Map.groupBy(bodies, ([, body]) => body)].flatMap(
           ([body, entries]) => [
