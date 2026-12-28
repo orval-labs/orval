@@ -5156,6 +5156,7 @@ describe('generateResponseDateDeserializer — referenced responses with several
         useDatesTransform: true,
         formatType: {
           token: { type: 'URL', decode: '(value) => new URL(value)' },
+          upper: { type: 'string', decode: '(value) => value.toUpperCase()' },
         },
         components: { responses: { suffix: 'Response' } },
       },
@@ -5292,6 +5293,13 @@ describe('generateResponseDateDeserializer — referenced responses with several
       },
       { children: [{ at: iso }] },
       { children: [{ at: date }] },
+      blob,
+    ],
+    [
+      'binary, for a `formatType` that stays a string',
+      { [JSON_TYPE]: { type: 'string', format: 'upper' }, ...binary },
+      'a',
+      'A',
       blob,
     ],
     [

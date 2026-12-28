@@ -3720,7 +3720,7 @@ const generateRepresentationsDeserializer = ({
     !isBinaryResponseType(type);
   const others = representations.filter((type) => !isJson(type));
   const binaryCheck = others.some((type) => isBinaryResponseType(type))
-    ? ' || body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body)'
+    ? ' || body instanceof Blob || ArrayBuffer.isView(body) || (body as unknown) instanceof ArrayBuffer'
     : '';
 
   const convert = (types: ResReqTypesValue[]) => {
