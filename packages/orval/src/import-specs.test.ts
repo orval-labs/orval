@@ -239,6 +239,27 @@ describe('normalizeSseItemSchemas', () => {
         contentSchema: pet,
       }),
       pet,
+      true,
+    ],
+    [
+      'the model of a differently spelled JSON media type',
+      event({
+        type: 'string',
+        contentMediaType: 'Application/JSON; charset=utf-8',
+        contentSchema: pet,
+      }),
+      pet,
+      true,
+    ],
+    [
+      'a non-object with event properties as is',
+      { ...event({ type: 'string' }), type: 'array' },
+      { ...event({ type: 'string' }), type: 'array' },
+    ],
+    [
+      'a $ref with event properties as is',
+      { ...event({ type: 'string' }), ...pet },
+      { ...event({ type: 'string' }), ...pet },
     ],
     [
       'the `data` string without a model',
@@ -256,8 +277,101 @@ describe('normalizeSseItemSchemas', () => {
       { type: 'object', properties: { data: pet } },
       { type: 'object', properties: { data: pet } },
     ],
-  ])('uses %s', (_name, itemSchema, schema) => {
-    expect(normalize({ itemSchema })).toEqual({ schema });
+  ])('uses %s', (_name, itemSchema, schema, isJson = false) => {
+    expect(normalize({ itemSchema })).toEqual({
+      schema,
+      ...(isJson ? { 'x-orval-sse-json': true } : {}),
+    });
+  });
+
+  it('leaves another media type that shares the object alone', () => {
+    const media = { schema: { type: 'integer' }, itemSchema: pet };
+    const content = { 'text/event-stream': media, 'application/json': media };
+    normalizeSseItemSchemas({
+      paths: { '/events': { get: { responses: { '200': { content } } } } },
+    });
+    expect(content['text/event-stream']).toEqual({ schema: pet });
+    expect(content['application/json']).toEqual({
+      schema: { type: 'integer' },
+      itemSchema: pet,
+    });
+  });
+
+  it('keeps the schemas it replaces when a $ref points into them', async () => {
+    const pointer =
+      '#/paths/~1events~1%7Bid%7D/get/responses/200/content/text~1event-stream';
+    const itemSchema = event({
+      type: 'string',
+      contentMediaType: 'application/json',
+      contentSchema: { type: 'object', properties: { a: { type: 'string' } } },
+    });
+    const refTo = (path: string) => ({
+      description: '',
+      content: { 'application/json': { schema: { $ref: pointer + path } } },
+    });
+    const responses = {
+      '200': refTo('/itemSchema'),
+      '201': refTo('/itemSchema/properties/data/contentSchema'),
+      '202': refTo('/schema'),
+    };
+    const spec = {
+      openapi: '3.2.0',
+      info: { title: 'refs', version: '1' },
+      paths: {
+        '/events/{id}': {
+          get: {
+            operationId: 'events',
+            parameters: [
+              {
+                name: 'id',
+                in: 'path',
+                required: true,
+                schema: { type: 'string' },
+              },
+            ],
+            responses: {
+              '200': {
+                description: '',
+                content: {
+                  'text/event-stream': {
+                    schema: { type: 'integer' },
+                    itemSchema,
+                  },
+                },
+              },
+            },
+          },
+        },
+        '/other': { get: { operationId: 'other', responses } },
+      },
+      components: { schemas: { sseItemSchema: { type: 'boolean' } } },
+    };
+    const target = structuredClone(spec);
+
+    normalizeSseItemSchemas(spec);
+
+    const refs = Object.values(responses).map(
+      ({ content }) => content['application/json'].schema.$ref,
+    );
+    expect(refs).toEqual([
+      '#/components/schemas/SseItemSchema2',
+      '#/components/schemas/SseItemSchema2/properties/data/contentSchema',
+      '#/components/schemas/SseItemSchema3',
+    ]);
+    expect(spec.components.schemas).toEqual({
+      sseItemSchema: { type: 'boolean' },
+      SseItemSchema2: itemSchema,
+      SseItemSchema3: { type: 'integer' },
+    });
+
+    // The document still passes validation.
+    const options = await normalizeOptions(
+      { output: { target: '' }, input: { target: target as never } },
+      'test',
+      {},
+    );
+    const result = await importSpecs('test', options);
+    expect(result.verbOptions).toHaveProperty('other');
   });
 
   it('prefers itemSchema over schema and ignores media type parameters', () => {

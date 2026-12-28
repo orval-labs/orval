@@ -6,11 +6,13 @@ import {
   dynamicImport,
   isBoolean,
   isEventStreamMediaType,
+  isJsonValueContentType,
   isNullOnlyEnum,
   isObject,
   isString,
   isUrl,
   OPERATION_METHODS,
+  SSE_JSON_MARKER,
   type ExternalRefNamingStrategy,
   type NormalizedOptions,
   type OpenApiDocument,
@@ -242,20 +244,42 @@ async function resolveSpec(
 
 const SSE_EVENT_FIELDS = new Set(['data', 'event', 'id', 'retry']);
 
+/** The SSE media type keys of a Content Object that declare an `itemSchema`. */
+type SseContents = Map<Record<string, unknown>, Set<string>>;
+
 /**
  * Move `itemSchema` of a `text/event-stream` media type to `schema`, where every
  * generator reads the type of an event's payload. `itemSchema` is an OpenAPI 3.2
  * field, but FastAPI also writes it to 3.1 documents.
  *
- * Mutates `node` in place, like the other pre-upgrade normalizations.
+ * A schema this replaces is kept as a component when a `$ref` points into it.
+ *
+ * Mutates `spec` in place, like the other pre-upgrade normalizations.
  */
-export function normalizeSseItemSchemas(
+export function normalizeSseItemSchemas(spec: Record<string, unknown>): void {
+  const contents: SseContents = new Map();
+  collectSseItemSchemas(spec, { kind: 'oas' }, contents);
+  if (contents.size === 0) return;
+
+  keepReferencedSseSchemas(spec, contents);
+
+  for (const [content, keys] of contents) {
+    for (const key of keys) {
+      const { itemSchema, ...media } = content[key] as Record<string, unknown>;
+      // A new object: a YAML alias may share this one with another media type.
+      content[key] = { ...media, ...getSsePayload(itemSchema) };
+    }
+  }
+}
+
+function collectSseItemSchemas(
   node: unknown,
-  context: NodeContext = { kind: 'oas' },
+  context: NodeContext,
+  contents: SseContents,
 ): void {
   if (Array.isArray(node)) {
     for (const item of node) {
-      normalizeSseItemSchemas(item, arrayMemberContext(context));
+      collectSseItemSchemas(item, arrayMemberContext(context), contents);
     }
     return;
   }
@@ -278,11 +302,90 @@ export function normalizeSseItemSchemas(
       isObject(value) &&
       (isObject(value.itemSchema) || isBoolean(value.itemSchema))
     ) {
-      value.schema = getSsePayloadSchema(value.itemSchema);
-      delete value.itemSchema;
+      contents.set(node, (contents.get(node) ?? new Set()).add(key));
     }
-    normalizeSseItemSchemas(value, childContext(context, key));
+    collectSseItemSchemas(value, childContext(context, key), contents);
   }
+}
+
+/**
+ * Copy each `itemSchema`, and each `schema` it takes precedence over, to
+ * `components.schemas` when a local `$ref` points into it, and point the `$ref`
+ * there. Otherwise the `$ref` would dangle or resolve to the payload instead.
+ */
+function keepReferencedSseSchemas(
+  spec: Record<string, unknown>,
+  contents: SseContents,
+): void {
+  const names = new Map<unknown, string>();
+  const kept: Record<string, unknown> = {};
+  const components = isObject(spec.components) ? spec.components : {};
+  const schemas = isObject(components.schemas) ? components.schemas : {};
+  const usedNames = new Set(
+    Object.keys(schemas).map((name) => name.toLowerCase()),
+  );
+
+  const keep = (schema: unknown): string => {
+    const existing = names.get(schema);
+    if (existing) return existing;
+    let name = 'SseItemSchema';
+    for (let i = 2; usedNames.has(name.toLowerCase()); i++) {
+      name = `SseItemSchema${i}`;
+    }
+    usedNames.add(name.toLowerCase());
+    names.set(schema, name);
+    kept[name] = schema;
+    return name;
+  };
+
+  const retarget = (ref: string): string => {
+    const tokens = ref.slice(2).split('/');
+    let node: unknown = spec;
+    for (const [index, token] of tokens.entries()) {
+      if (!isObject(node) && !Array.isArray(node)) return ref;
+      const key = decodeRefToken(token);
+      const child = (node as Record<string, unknown>)[key];
+      const field = tokens.at(index + 1);
+      if (
+        isObject(node) &&
+        contents.get(node)?.has(key) &&
+        isObject(child) &&
+        (field === 'itemSchema' || field === 'schema') &&
+        child[field] !== undefined
+      ) {
+        return [
+          '#/components/schemas',
+          keep(child[field]),
+          ...tokens.slice(index + 2),
+        ].join('/');
+      }
+      node = child;
+    }
+    return ref;
+  };
+
+  // Resolve every `$ref` before changing any, since they are looked up by
+  // walking the document.
+  const retargeted = new Map<Record<string, unknown>, string>();
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+    } else if (isObject(node)) {
+      if (isString(node.$ref) && node.$ref.startsWith('#/')) {
+        const ref = retarget(node.$ref);
+        if (ref !== node.$ref) retargeted.set(node, ref);
+      }
+      for (const value of Object.values(node)) walk(value);
+    }
+  };
+  walk(spec);
+  if (retargeted.size === 0) return;
+
+  for (const [node, ref] of retargeted) node.$ref = ref;
+  spec.components = {
+    ...components,
+    schemas: { ...schemas, ...structuredClone(kept) },
+  };
 }
 
 /**
@@ -290,9 +393,14 @@ export function normalizeSseItemSchemas(
  * the `contentSchema` of its `data` string. A stream yields only that payload. A
  * schema that isn't such an event is taken as the payload itself.
  */
-function getSsePayloadSchema(itemSchema: unknown): unknown {
-  if (!isObject(itemSchema) || !isObject(itemSchema.properties)) {
-    return itemSchema;
+function getSsePayload(itemSchema: unknown): Record<string, unknown> {
+  if (
+    !isObject(itemSchema) ||
+    !isObject(itemSchema.properties) ||
+    itemSchema.$ref !== undefined ||
+    (itemSchema.type !== undefined && itemSchema.type !== 'object')
+  ) {
+    return { schema: itemSchema };
   }
 
   const { data } = itemSchema.properties;
@@ -303,13 +411,14 @@ function getSsePayloadSchema(itemSchema: unknown): unknown {
       SSE_EVENT_FIELDS.has(key),
     )
   ) {
-    return itemSchema;
+    return { schema: itemSchema };
   }
 
-  return data.contentMediaType === 'application/json' &&
+  return isString(data.contentMediaType) &&
+    isJsonValueContentType(data.contentMediaType) &&
     data.contentSchema !== undefined
-    ? data.contentSchema
-    : data;
+    ? { schema: data.contentSchema, [SSE_JSON_MARKER]: true }
+    : { schema: data };
 }
 
 // ─── Missing response description defaulting (#4271) ──────────────────────

@@ -94,6 +94,12 @@ interface GetResReqContentTypesOptions {
   generatePrimitiveSchema?: boolean;
 }
 
+/**
+ * Set to `true` by the import on an SSE Media Type Object whose events declare
+ * their `data` as JSON, so that a string payload is parsed too.
+ */
+export const SSE_JSON_MARKER = 'x-orval-sse-json';
+
 export const isEventStreamMediaType = (contentType: string) =>
   contentType.split(';', 1)[0].trim().toLowerCase() === 'text/event-stream';
 
