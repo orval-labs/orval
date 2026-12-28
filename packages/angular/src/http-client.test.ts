@@ -4997,7 +4997,7 @@ describe('request options with several response media types (#4968)', () => {
           /withCredentials: true,\s*\.\.\.\(options as/,
         );
         expect(implementation).toContain(
-          "{ ...(options?.headers ? {} : { 'X-Static': 'yes', }) } as Record<string, string | string[]>",
+          "Object.entries<string | string[]>({ ...(options?.headers ? {} : { 'X-Static': 'yes', }) })",
         );
         expect(implementation).not.toContain("responseType: 'blob'");
         for (const [call] of implementation.matchAll(/this\.http\.get[^;]+/g)) {
@@ -5040,18 +5040,40 @@ describe('request options with several response media types (#4968)', () => {
     },
   );
 
+  const jsonBody = {
+    ...createVerbOption().body,
+    implementation: 'item',
+    definition: 'Item',
+    contentType: 'application/json',
+  };
+
+  it.each([
+    ['header parameters', { headers }],
+    ['a generated Content-Type', { useBigInt: true, body: jsonBody }],
+    ['both', { headers, useBigInt: true, body: jsonBody }],
+  ] as const)(
+    'has the compiler check the static headers next to %s',
+    (_, overrides) => {
+      const implementation = generate({
+        verb: 'put',
+        requestOptions: { headers: { 'X-Null': null } },
+        ...overrides,
+      });
+
+      expect(implementation).toMatch(
+        /Array\.of<Record<string, string \| string\[\]>>\([\s\S]+'X-Null': null[\s\S]+\)\.flatMap\(Object\.entries\)/,
+      );
+      expect(implementation).not.toContain('as Record<string,');
+    },
+  );
+
   it('keeps the generated Content-Type below declared and static headers', () => {
     const implementation = generate({
       useBigInt: true,
       verb: 'put',
       headers,
       requestOptions: { headers: { 'content-type': 'application/x-static' } },
-      body: {
-        ...createVerbOption().body,
-        implementation: 'item',
-        definition: 'Item',
-        contentType: 'application/json',
-      },
+      body: jsonBody,
     });
 
     expect(implementation).toMatch(

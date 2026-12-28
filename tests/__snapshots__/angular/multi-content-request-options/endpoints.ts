@@ -896,7 +896,7 @@ export class AngularMultiContentRequestOptionsService {
     accept: GetExportAccept = 'application/json',
     options?: HttpClientOptions,
   ): Observable<Report | string | Blob> {
-    const requestHeaders = [
+    const requestHeaders = Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
           const values = ([value] as unknown[])
@@ -914,9 +914,9 @@ export class AngularMultiContentRequestOptionsService {
       ),
       {
         ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
-      } as Record<string, string | string[]>,
-    ]
-      .flatMap((values) => Object.entries<string | string[]>(values))
+      },
+    )
+      .flatMap(Object.entries)
       .reduce(
         (merged, [key, value]) =>
           merged.has(key) ? merged : merged.set(key, value),

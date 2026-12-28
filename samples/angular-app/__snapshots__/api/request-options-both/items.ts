@@ -154,7 +154,7 @@ export class AngularRequestOptionsService {
   ): Observable<GetItemReport200One | string> {
     const requestHeaders = Object.entries<string | string[]>({
       ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
-    } as Record<string, string | string[]>)
+    })
       .reduce(
         (merged, [key, value]) =>
           merged.has(key) ? merged : merged.set(key, value),

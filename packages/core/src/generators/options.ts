@@ -758,10 +758,7 @@ export const getAngularHttpHeadersExpression = ({
 }): string => {
   const defaults = [
     declaredHeaders,
-    // Without the type, TypeScript gives each literal in the array the keys of
-    // the other as `undefined`, which `Object.entries` rejects.
-    staticHeaders &&
-      `{ ...(options?.headers ? {} : ${staticHeaders}) } as Record<string, string | string[]>`,
+    staticHeaders && `{ ...(options?.headers ? {} : ${staticHeaders}) }`,
     jsonBody && `{ ${getAngularContentTypeMember(jsonBody)} }`,
   ].filter((values) => values !== undefined);
   const base = hasOptions
@@ -771,10 +768,15 @@ export const getAngularHttpHeadersExpression = ({
 
   const valueType =
     declaredHeaders || staticHeaders ? 'string | string[]' : 'string';
-  const entries =
-    defaults.length > 1
-      ? `[${defaults.join(', ')}].flatMap((values) => Object.entries<${valueType}>(values))`
-      : `Object.entries<${valueType}>(${defaults[0]})`;
+  let entries = `Object.entries<${valueType}>(${defaults[0]})`;
+  if (defaults.length > 1) {
+    // In an array literal, TypeScript gives each object the keys of the others
+    // as `undefined`, which `Object.entries` rejects. `Array.of` checks each
+    // object by itself. A cast would let a static `null` or number through.
+    entries = staticHeaders
+      ? `Array.of<Record<string, ${valueType}>>(${defaults.join(', ')}).flatMap(Object.entries)`
+      : `[${defaults.join(', ')}].flatMap((values) => Object.entries<${valueType}>(values))`;
+  }
   return `${entries}.reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), ${base})`;
 };
 

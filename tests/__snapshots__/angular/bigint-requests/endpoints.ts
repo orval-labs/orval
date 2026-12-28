@@ -1004,14 +1004,11 @@ export class BigIntRequestsService {
     accept: ExportItemsAccept = 'application/json',
     options?: HttpClientOptions,
   ): Observable<string[] | string> {
-    const requestHeaders = [
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) } as Record<
-        string,
-        string | string[]
-      >,
+    const requestHeaders = Array.of<Record<string, string | string[]>>(
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
       { ...(item === undefined ? {} : { 'Content-Type': 'application/json' }) },
-    ]
-      .flatMap((values) => Object.entries<string | string[]>(values))
+    )
+      .flatMap(Object.entries)
       .reduce(
         (merged, [key, value]) =>
           merged.has(key) ? merged : merged.set(key, value),
@@ -1095,14 +1092,11 @@ export class BigIntRequestsService {
     accept: ImportItemsAccept = 'application/json',
     options?: HttpClientOptions,
   ): Observable<string[] | string> {
-    const requestHeaders = [
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) } as Record<
-        string,
-        string | string[]
-      >,
+    const requestHeaders = Array.of<Record<string, string | string[]>>(
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
       { 'Content-Type': 'application/json' },
-    ]
-      .flatMap((values) => Object.entries<string | string[]>(values))
+    )
+      .flatMap(Object.entries)
       .reduce(
         (merged, [key, value]) =>
           merged.has(key) ? merged : merged.set(key, value),
@@ -1320,7 +1314,7 @@ export class BigIntRequestsService {
     headers?: ExportTypedItemsHeaders,
     options?: HttpClientOptions & { readonly observe?: 'body' },
   ): Observable<string> {
-    const requestHeaders = [
+    const requestHeaders = Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
           const values = ([value] as unknown[])
@@ -1336,13 +1330,10 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) } as Record<
-        string,
-        string | string[]
-      >,
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
       { 'Content-Type': 'application/json' },
-    ]
-      .flatMap((values) => Object.entries<string | string[]>(values))
+    )
+      .flatMap(Object.entries)
       .reduce(
         (merged, [key, value]) =>
           merged.has(key) ? merged : merged.set(key, value),
@@ -1411,7 +1402,7 @@ export class BigIntRequestsService {
     headers?: ExportTypedItemsHeaders,
     options?: HttpClientOptions & { readonly observe?: 'events' },
   ): Observable<HttpEvent<string>> {
-    const requestHeaders = [
+    const requestHeaders = Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
           const values = ([value] as unknown[])
@@ -1427,13 +1418,10 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) } as Record<
-        string,
-        string | string[]
-      >,
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
       { 'Content-Type': 'application/json' },
-    ]
-      .flatMap((values) => Object.entries<string | string[]>(values))
+    )
+      .flatMap(Object.entries)
       .reduce(
         (merged, [key, value]) =>
           merged.has(key) ? merged : merged.set(key, value),
@@ -1502,7 +1490,7 @@ export class BigIntRequestsService {
     headers?: ExportTypedItemsHeaders,
     options?: HttpClientOptions & { readonly observe?: 'response' },
   ): Observable<AngularHttpResponse<string>> {
-    const requestHeaders = [
+    const requestHeaders = Array.of<Record<string, string | string[]>>(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
           const values = ([value] as unknown[])
@@ -1518,13 +1506,10 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
-      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) } as Record<
-        string,
-        string | string[]
-      >,
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
       { 'Content-Type': 'application/json' },
-    ]
-      .flatMap((values) => Object.entries<string | string[]>(values))
+    )
+      .flatMap(Object.entries)
       .reduce(
         (merged, [key, value]) =>
           merged.has(key) ? merged : merged.set(key, value),
