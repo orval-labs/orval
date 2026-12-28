@@ -234,13 +234,13 @@ export function listMultiContentResource(
 ): HttpResourceRef<Item[] | undefined>;
 export function listMultiContentResource(
   accept: 'text/plain',
-  options?: OrvalHttpResourceOptions<string, string, true>,
+  options?: OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<string | undefined>;
 export function listMultiContentResource(
   accept: ListMultiContentAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Item[], unknown, true>
-    | OrvalHttpResourceOptions<string, string, true>,
+    | OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<Item[] | string | undefined> {
   const buildRequest = (): HttpResourceRequest | undefined => {
     const request = `/multi-content`;
@@ -261,7 +261,7 @@ export function listMultiContentResource(
     return httpResource.text<string>(buildRequest, {
       debugName: 'listMultiContent',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<string, string, true>);
+    } as unknown as OrvalHttpResourceOptions<string, string, false>);
   }
 
   return httpResource<Item[]>(buildRequest, {

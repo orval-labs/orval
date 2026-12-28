@@ -223,14 +223,14 @@ export function getEventResource(
 export function getEventResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'text/plain',
-  options?: OrvalHttpResourceOptions<string, string, true>,
+  options?: OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<string | undefined>;
 export function getEventResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetEventAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<GetEvent200OneOutput, unknown, true>
-    | OrvalHttpResourceOptions<string, string, true>,
+    | OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<GetEvent200OneOutput | string | undefined> {
   const buildRequest = (
     ctx: ResourceParamsContext,
@@ -259,7 +259,7 @@ export function getEventResource(
     return httpResource.text<string>(buildRequest, {
       debugName: 'getEvent',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<string, string, true>);
+    } as unknown as OrvalHttpResourceOptions<string, string, false>);
   }
 
   return httpResource<GetEvent200OneOutput>(buildRequest, {
@@ -281,14 +281,14 @@ export function getEventReportResource(
 export function getEventReportResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/pdf',
-  options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, true>,
+  options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, false>,
 ): HttpResourceRef<ArrayBuffer | undefined>;
 export function getEventReportResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetEventReportAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<EventOutput, unknown, true>
-    | OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, true>,
+    | OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, false>,
 ): HttpResourceRef<EventOutput | ArrayBuffer | undefined> {
   const buildRequest = (
     ctx: ResourceParamsContext,
@@ -313,7 +313,7 @@ export function getEventReportResource(
     return httpResource.arrayBuffer<ArrayBuffer>(buildRequest, {
       debugName: 'getEventReport',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, true>);
+    } as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, false>);
   }
 
   return httpResource<EventOutput>(buildRequest, {

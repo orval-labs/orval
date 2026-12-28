@@ -272,11 +272,19 @@ export const getRequestBodySchema = (
 };
 
 /**
+ * Whether generated code converts the dates of an operation. A Valibot or
+ * Effect schema converts the date strings itself and rejects a `Date`.
+ */
+export const convertsDates = (
+  { override }: Pick<GeneratorVerbOptions, 'override'>,
+  output: NormalizedOutputOptions,
+): boolean => !!override.useDatesTransform && !getStandardSchemaLibrary(output);
+
+/**
  * The `useDatesTransform` helpers of an operation, and their declarations:
  * `deserialize{Op}Response` for its JSON success body and
  * `serialize{Op}Request` for its JSON request body, each only when there is
- * something to convert. A Valibot or Effect schema converts the date strings
- * itself and rejects a `Date`. A body parsed under
+ * something to convert. A body parsed under
  * `runtimeValidation.requestBodies` is sent as the schema returns it, and one
  * typed through a mutator's `BodyType` need not have the schema's shape.
  */
@@ -285,9 +293,8 @@ export const getDateHelpers = (
   context: ContextSpec,
   { parsesBody }: { parsesBody: boolean },
 ): DateHelperNames & { implementation: string } => {
-  const { operationName, response, body, verb, props, mutator, override } =
-    verbOptions;
-  if (!override.useDatesTransform || getStandardSchemaLibrary(context.output)) {
+  const { operationName, response, body, verb, props, mutator } = verbOptions;
+  if (!convertsDates(verbOptions, context.output)) {
     return { implementation: '' };
   }
 

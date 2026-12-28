@@ -239,7 +239,7 @@ export default defineConfig({
     },
     input: versionedInput,
   },
-  // Operations with several JSON media types, see
+  // Operations with several response media types, see
   // `src/app/http-resource-multi-content-parse.spec.ts`.
   multiContentZod: {
     output: {
@@ -254,6 +254,35 @@ export default defineConfig({
           retrievalClient: 'httpResource',
           runtimeValidation: true,
         },
+      },
+    },
+    input: { target: './multi-content.yaml' },
+  },
+  multiContentDates: {
+    output: {
+      ...baseOutput,
+      target: 'src/api/multi-content-dates/multi-content.ts',
+      schemas: 'src/api/multi-content-dates/model',
+      override: {
+        angular: { retrievalClient: 'httpResource' },
+        useDates: true,
+        useDatesTransform: true,
+      },
+    },
+    input: { target: './multi-content.yaml' },
+  },
+  multiContentDatesZod: {
+    output: {
+      ...baseOutput,
+      target: 'src/api/multi-content-dates-zod/multi-content.ts',
+      schemas: {
+        type: 'zod',
+        path: 'src/api/multi-content-dates-zod/model',
+      },
+      override: {
+        angular: { retrievalClient: 'httpResource', runtimeValidation: true },
+        useDates: true,
+        useDatesTransform: true,
       },
     },
     input: { target: './multi-content.yaml' },

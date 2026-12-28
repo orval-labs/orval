@@ -8,6 +8,7 @@ import {
   type ClientHeaderBuilder,
   type ContextSpec,
   dedupeSchemaImports,
+  dedupeUnionType,
   emitResponseValidation,
   composesArraySchema,
   encodeRouteParameters,
@@ -20,6 +21,7 @@ import {
   generateDependencyImports,
   generateFormDataAndUrlEncodedFunction,
   generateMutatorImports,
+  generateResponseDateDeserializer,
   type GeneratorDependency,
   type GeneratorImport,
   type GeneratorVerbOptions,
@@ -74,6 +76,7 @@ import {
 } from './constants';
 import {
   buildAcceptHelpers,
+  convertsDates,
   type DateHelperNames,
   DEFER_IMPORT,
   generateHttpClientImplementation,
@@ -521,6 +524,105 @@ const getReservedNames = (
 
 const hasSeveralContentTypes = ({ response }: GeneratorVerbOptions): boolean =>
   getUniqueContentTypes(response.types.success).length > 1;
+
+/** The `useDatesTransform` helpers a resource helper calls, by name. */
+interface ResourceDateHelperNames extends DateHelperNames {
+  /**
+   * The deserializer of each JSON media type of an operation with several
+   * media types.
+   */
+  jsonDeserializers?: ReadonlyMap<string, { readonly name: string }>;
+}
+
+/**
+ * The JSON success types of an operation with several media types, grouped by
+ * the deserializer that converts them. Media types with the same schema share
+ * one. The names depend on the operation alone, because the header looks up
+ * the helpers that `generateHttpResourceClient` declared.
+ */
+const getJsonDeserializerGroups = (
+  verbOption: GeneratorVerbOptions,
+  route: string,
+) => {
+  if (!hasSeveralContentTypes(verbOption)) return [];
+
+  const { success } = verbOption.response.types;
+  const { deserializer } = getDateHelperNames(verbOption.operationName);
+  const takenNames = getReservedNames(verbOption, route);
+  const groups = new Map<
+    string,
+    { name: string; contentTypes: string[]; successTypes: ResReqTypesValue[] }
+  >();
+  for (const contentType of getUniqueContentTypes(success)) {
+    if (!isJsonContentType(contentType)) continue;
+
+    const successTypes = success.filter(
+      (type) => type.contentType === contentType,
+    );
+    const key = JSON.stringify(
+      successTypes.map(({ value, originalSchema }) => [value, originalSchema]),
+    );
+    const group = groups.get(key);
+    if (group) {
+      group.contentTypes.push(contentType);
+      continue;
+    }
+
+    const name = getUniqueName(deserializer, takenNames);
+    takenNames.add(name);
+    groups.set(key, { name, contentTypes: [contentType], successTypes });
+  }
+  return [...groups.values()];
+};
+
+/**
+ * `getDateHelpers` for an operation rendered as `httpResource`. Each JSON
+ * branch of a helper with several media types parses its own response type, so
+ * it gets a deserializer for that type.
+ */
+const getResourceDateHelpers = (
+  verbOption: GeneratorVerbOptions,
+  context: ContextSpec,
+  route: string,
+): ResourceDateHelperNames & { implementation: string } => {
+  const dateHelpers = getDateHelpers(verbOption, context, {
+    parsesBody: false,
+  });
+  if (!convertsDates(verbOption, context.output)) return dateHelpers;
+
+  const { operationName, response } = verbOption;
+  const jsonDeserializers = new Map<string, { name: string }>();
+  let { implementation } = dateHelpers;
+  for (const { name, contentTypes, successTypes } of getJsonDeserializerGroups(
+    verbOption,
+    route,
+  )) {
+    const deserializer = generateResponseDateDeserializer({
+      operationName,
+      name,
+      context,
+      response: {
+        ...response,
+        definition: {
+          ...response.definition,
+          success: dedupeUnionType(
+            successTypes.map(({ value }) => value).join(' | '),
+          ),
+        },
+        types: { ...response.types, success: successTypes },
+        // Set when any media type is binary, which these are not.
+        isBlob: false,
+      },
+    });
+    if (!deserializer) continue;
+
+    implementation += `\n${deserializer.implementation}`;
+    for (const contentType of contentTypes) {
+      jsonDeserializers.set(contentType, { name });
+    }
+  }
+  return { ...dateHelpers, jsonDeserializers, implementation };
+};
 
 // One helper serves the whole file, so its name must be free in every operation.
 const getAcceptHeaderHelperName = (
@@ -1147,7 +1249,7 @@ const getParseExpression = (
   // Dates are converted before the schema validates, since `zod.date()`
   // rejects the wire string.
   if (deserializer) {
-    const decoded = `${deserializer.name}(raw as ${response.definition.success})`;
+    const decoded = `${deserializer.name}(raw as ${responseTypeOverride ?? response.definition.success})`;
     return `(raw: unknown) => ${resolved ? validate(resolved.schemaRef, 'clone-expression', decoded) : decoded}`;
   }
 
@@ -1319,7 +1421,7 @@ const buildHttpResourceFunction = (
   route: string,
   output: NormalizedOutputOptions,
   acceptHeaderHelperName: string,
-  dateHelpers: DateHelperNames = {},
+  dateHelpers: ResourceDateHelperNames = {},
 ): { implementation: string; resourceAlias: string } => {
   const { typeName, response, props, params, mutator } = verbOption;
 
@@ -1489,8 +1591,22 @@ const buildHttpResourceFunction = (
           .map((type) => getBranchReturnType(type)),
       ),
     ].join(' | ');
-    const getBranchRawType = (type: ResReqTypesValue): string =>
-      getHttpResourceRawType(getSuccessTypeFactory(response, type));
+    const getBranchDeserializer = (type: ResReqTypesValue) =>
+      getSuccessTypeFactory(response, type) === 'httpResource'
+        ? dateHelpers.jsonDeserializers?.get(type.contentType)
+        : undefined;
+    // Only a JSON branch can have a generated `parse`, so the caller may pass
+    // one to the other branches.
+    const getBranchOptionsType = (type: ResReqTypesValue): string => {
+      const factory = getSuccessTypeFactory(response, type);
+      return buildBranchOptionsType(
+        getBranchReturnType(type),
+        getHttpResourceRawType(factory),
+        factory === 'httpResource' &&
+          (isZodOutput || !!getBranchDeserializer(type)),
+        isZodOutput,
+      );
+    };
     // Per-branch options types (one per distinct content-type branch).
     // Deduped so text-like content types (text/plain, application/xml) that
     // share the same factory don't produce duplicate union members.
@@ -1498,13 +1614,7 @@ const buildHttpResourceFunction = (
       ...new Set(
         successTypes
           .filter((type) => type.contentType)
-          .map((type) =>
-            buildBranchOptionsType(
-              getBranchReturnType(type),
-              getBranchRawType(type),
-              omitParse,
-            ),
-          ),
+          .map((type) => getBranchOptionsType(type)),
       ),
     ];
     // The implementation signature accepts the union of branch option types.
@@ -1525,7 +1635,7 @@ const buildHttpResourceFunction = (
           // oxlint-disable-next-line typescript/no-unnecessary-condition
           `accept: '${jsStringLiteralEscape(type.contentType ?? '')}'`,
           optionalPart,
-          `options?: ${buildBranchOptionsType(returnType, getBranchRawType(type), omitParse)}`,
+          `options?: ${getBranchOptionsType(type)}`,
         ]
           .filter(Boolean)
           .join(',\n    ');
@@ -1549,27 +1659,24 @@ const buildHttpResourceFunction = (
         const optionsType = buildBranchOptionsType(
           unionReturnType,
           'unknown',
-          omitParse,
+          isZodOutput,
+          isZodOutput,
         );
         return `${buildOptionsExpression()} as unknown as ${optionsType}`;
       }
 
-      const factory = getSuccessTypeFactory(response, type);
       const branchOptions = buildHttpResourceOptionsLiteral(
         verbOption,
-        factory,
+        getSuccessTypeFactory(response, type),
         output,
         type.value,
+        getBranchDeserializer(type),
       );
       const branchOptionsExpression = buildOptionsExpression(
         branchOptions.entries,
       );
 
-      return `${branchOptionsExpression} as unknown as ${buildBranchOptionsType(
-        getBranchReturnType(type),
-        getHttpResourceRawType(factory),
-        omitParse,
-      )}`;
+      return `${branchOptionsExpression} as unknown as ${getBranchOptionsType(type)}`;
     };
 
     const findBranchType = (factory: HttpResourceFactoryName) =>
@@ -1937,8 +2044,9 @@ const buildBranchOptionsType = (
   valueType: string,
   rawType: string,
   omitParse: boolean,
+  omitsParseByDefault: boolean,
 ) =>
-  `${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<${valueType}, ${rawType}${omitParse ? ', true' : ''}>`;
+  `${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<${valueType}, ${rawType}${omitParse ? ', true' : omitsParseByDefault ? ', false' : ''}>`;
 
 const buildResourceStateUtilities = (): string => `
 /**
@@ -1983,15 +2091,29 @@ export function ${TO_RESOURCE_STATE_FUNCTION_NAME}<T>(ref: HttpResourceRef<T>): 
  * `generateHttpResourceClient` returns them as the operation's code.
  */
 const getDeclaredDateHelpers = (
-  { operationName, props }: GeneratorVerbOptions,
+  verbOption: GeneratorVerbOptions,
   clientImplementation: string,
-): DateHelperNames => {
-  const { deserializer, serializer } = getDateHelperNames(operationName, props);
+  route: string,
+): ResourceDateHelperNames => {
+  const { deserializer, serializer } = getDateHelperNames(
+    verbOption.operationName,
+    verbOption.props,
+  );
   const declared = (name: string) =>
     clientImplementation.includes(`const ${name} = `) ? { name } : undefined;
   return {
     deserializer: declared(deserializer),
     serializer: declared(serializer),
+    jsonDeserializers: new Map(
+      getJsonDeserializerGroups(verbOption, route).flatMap(
+        ({ name, contentTypes }) => {
+          const helper = declared(name);
+          return helper
+            ? contentTypes.map((contentType) => [contentType, helper] as const)
+            : [];
+        },
+      ),
+    ),
   };
 };
 
@@ -2048,7 +2170,11 @@ export const generateHttpResourceHeader = ({
       getRoute(verbOption),
       output,
       acceptHeaderHelperName,
-      getDeclaredDateHelpers(verbOption, clientImplementation),
+      getDeclaredDateHelpers(
+        verbOption,
+        clientImplementation,
+        getRoute(verbOption),
+      ),
     ),
   );
   const resources = builtResources.map((r) => r.implementation).join('\n');
@@ -2090,7 +2216,11 @@ export const generateHttpResourceHeader = ({
       const generatorOptions: HttpClientGeneratorContext = {
         route: fullRoute,
         context: { output },
-        dateHelpers: getDeclaredDateHelpers(verbOption, clientImplementation),
+        dateHelpers: getDeclaredDateHelpers(
+          verbOption,
+          clientImplementation,
+          fullRoute,
+        ),
       };
 
       return generateHttpClientImplementation(verbOption, generatorOptions);
@@ -2190,9 +2320,11 @@ export const generateHttpResourceClient: ClientBuilder = (
   const validatedBody = isMutation
     ? getRequestBodySchema(verbOptions, options.context.output)
     : undefined;
-  const dateHelpers = getDateHelpers(verbOptions, options.context, {
-    parsesBody: !!validatedBody,
-  });
+  const dateHelpers = isMutation
+    ? getDateHelpers(verbOptions, options.context, {
+        parsesBody: !!validatedBody,
+      })
+    : getResourceDateHelpers(verbOptions, options.context, options.route);
   const mutationImports = isMutation
     ? [
         getAngularHttpResponseImport(
@@ -2284,13 +2416,12 @@ const buildHttpResourceFile = (
     getRoute,
   );
   const builtResources = retrievals.map((verbOption) => {
-    const dateHelpers = getDateHelpers(verbOption, context, {
-      parsesBody: false,
-    });
+    const route = getRoute(verbOption);
+    const dateHelpers = getResourceDateHelpers(verbOption, context, route);
     return {
       ...buildHttpResourceFunction(
         verbOption,
-        getRoute(verbOption),
+        route,
         output,
         acceptHeaderHelperName,
         dateHelpers,

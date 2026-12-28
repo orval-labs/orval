@@ -3690,6 +3690,7 @@ export const generateResponseDateDeserializer = ({
   response,
   context,
   props,
+  name = getDateHelperNames(operationName, props).deserializer,
   eventStream = false,
 }: {
   operationName: string;
@@ -3697,6 +3698,8 @@ export const generateResponseDateDeserializer = ({
   context: ContextSpec;
   /** See {@link getDateHelperNames}. */
   props?: GetterProps;
+  /** For a client that declares several deserializers for one operation. */
+  name?: string;
   /**
    * Builds the deserializer for one `text/event-stream` event instead of the
    * whole body: the schema of the single event-stream success response
@@ -3786,7 +3789,6 @@ export const generateResponseDateDeserializer = ({
     : writesToAccessorItself(schema, context)
       ? '!data'
       : "typeof data !== 'object' || data === null";
-  const name = getDateHelperNames(operationName, props).deserializer;
   const implementation = `const ${name} = (data: ${dataType}): ${dataType} => {
   if (${skipped}) return data;
 ${indent([...declarations.flatMap((it) => it.split('\n')), ...result.statements]).join('\n')}
