@@ -156,6 +156,10 @@ app.get('/pets/:petId', ...showPetByIdHandlers);
 export default app;
 ```
 
+## HEAD Operations
+
+Hono 4 answers a `HEAD` request with the `GET` route of the same path and leaves out the body. It never calls the handler that Orval generates for a `head` operation. Without a `GET` operation on that path, the request returns 404 by default.
+
 ## Full Examples
 
 - [Basic Hono with Zod](https://github.com/orval-labs/orval/tree/master/samples/hono/hono-with-zod)
