@@ -3692,6 +3692,7 @@ export const generateResponseDateDeserializer = ({
   props,
   name = getDateHelperNames(operationName, props).deserializer,
   eventStream = false,
+  calledWithJsonOnly = false,
 }: {
   operationName: string;
   response: GetterResponse;
@@ -3706,6 +3707,8 @@ export const generateResponseDateDeserializer = ({
    * describes each event's `data`, so the client calls it once per event.
    */
   eventStream?: boolean;
+  /** The client reads the content type and passes a JSON body only. */
+  calledWithJsonOnly?: boolean;
 }): GeneratedDateDeserializer | undefined => {
   if (response.isBlob && !eventStream) return undefined;
 
@@ -3784,10 +3787,12 @@ export const generateResponseDateDeserializer = ({
   );
   if (result.statements.length === 0) return undefined;
 
-  // A referenced response can store several media types in one success entry.
-  // For such a response, keep the deserializer only when every statement assigns
-  // a converted date to the whole body directly.
+  // A referenced response can store several media types in one success entry,
+  // and its type is their union. A client that passes any of them needs a
+  // deserializer that type-checks on the union, which only a direct date
+  // assignment to the whole body does.
   if (
+    !calledWithJsonOnly &&
     !eventStream &&
     successTypes.some((type) => type.additionalRepresentations?.length) &&
     !result.statements.every((statement) =>

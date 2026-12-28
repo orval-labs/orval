@@ -141,6 +141,46 @@ describe('shouldUseDateStructuralSharing (#4644)', () => {
     expect(shouldUseDateStructuralSharing(base)).toBe(true);
   });
 
+  it.each([
+    ['react-query', OutputHttpClient.FETCH, true],
+    ['react-query', OutputHttpClient.KY, true],
+    ['react-query', OutputHttpClient.ANGULAR, true],
+    ['react-query', OutputHttpClient.AXIOS, false],
+    ['angular-query', OutputHttpClient.FETCH, false],
+  ] as const)(
+    'follows the %s %s request on a referenced response with several media types',
+    (outputClient, httpClient, expected) => {
+      const [success] = dated.types.success;
+      expect(
+        shouldUseDateStructuralSharing({
+          ...base,
+          adapter: createFrameworkAdapter({ outputClient, queryVersion: 5 }),
+          response: {
+            ...dated,
+            types: {
+              success: [
+                {
+                  ...success,
+                  additionalRepresentations: [
+                    {
+                      contentType: 'text/plain',
+                      originalSchema: { type: 'string' },
+                    },
+                  ],
+                },
+              ],
+              errors: [],
+            },
+          },
+          context: {
+            ...context,
+            output: { ...context.output, httpClient },
+          },
+        }),
+      ).toBe(expected);
+    },
+  );
+
   it('skips a response without dates', () => {
     expect(
       shouldUseDateStructuralSharing({

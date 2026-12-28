@@ -5068,6 +5068,36 @@ describe('generateResponseDateDeserializer', () => {
     },
   );
 
+  it('keeps a referenced mixed response for a client that passes only JSON', () => {
+    const result = generateResponseDateDeserializer({
+      operationName: 'getPet',
+      response: makeResponse({
+        successTypes: [
+          {
+            originalSchema: datedSchema,
+            additionalRepresentations: [
+              {
+                contentType: 'application/octet-stream',
+                originalSchema: { type: 'string', format: 'binary' },
+              },
+            ],
+          },
+        ],
+      }),
+      context: makeContext(),
+      calledWithJsonOnly: true,
+    });
+
+    expect(result?.implementation).toBe(
+      `const deserializeGetPetResponse = (data: Pet): Pet => {
+  if (data == null) return data;
+  data.createdAt = typeof data.createdAt === 'string' ? new Date(data.createdAt) : data.createdAt;
+  return data;
+};
+`,
+    );
+  });
+
   describe('with several success responses', () => {
     const at: OpenApiSchemaObject = { type: 'string', format: 'date-time' };
     const booking = {

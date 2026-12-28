@@ -1649,6 +1649,7 @@ export const shouldUseDateStructuralSharing = ({
   operationName,
   response,
   override,
+  mutator,
   context,
   options,
   adapter,
@@ -1656,6 +1657,7 @@ export const shouldUseDateStructuralSharing = ({
   operationName: string;
   response: GetterResponse;
   override: GeneratorVerbOptions['override'];
+  mutator?: GeneratorVerbOptions['mutator'];
   context: ContextSpec;
   options?: object | boolean;
   adapter: FrameworkAdapter;
@@ -1665,7 +1667,15 @@ export const shouldUseDateStructuralSharing = ({
   !!override.useDatesTransform &&
   !getStandardSchemaLibrary(context.output) &&
   !(isObject(options) && Object.hasOwn(options, 'structuralSharing')) &&
-  !!generateResponseDateDeserializer({ operationName, response, context });
+  !!generateResponseDateDeserializer({
+    operationName,
+    response,
+    context,
+    // As the request function decides: only the fetch one, without a mutator,
+    // picks the JSON body itself.
+    calledWithJsonOnly:
+      !mutator && adapter.usesFetchRequestFunction(context.output.httpClient),
+  });
 
 export const generateQueryHook = async (
   verbOptions: GeneratorVerbOptions,
@@ -2025,6 +2035,7 @@ ${queryKeyFns}`;
       operationName,
       response,
       override,
+      mutator,
       context,
       options: query.options,
       adapter,

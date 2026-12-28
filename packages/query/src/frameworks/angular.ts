@@ -307,6 +307,8 @@ export const createAngularAdapter = ({
       return getQueryTypeForFramework(type);
     },
 
+    usesFetchRequestFunction: () => false,
+
     generateRequestFunction(
       verbOptions: GeneratorVerbOptions,
       options: GeneratorOptions,
