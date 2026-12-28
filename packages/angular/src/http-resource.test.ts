@@ -411,6 +411,47 @@ describe('angular httpResource generator', () => {
           );
         },
       );
+
+      it.each<['get' | 'put', string, string, string[]]>([
+        ['get', 'Money', "decodeMoney('100')", ['decodeMoney']],
+        ['put', 'Money', "decodeMoney('100')", ['decodeMoney']],
+        // Not called, only named like the decoder.
+        ['put', 'string', "'decodeMoney'", []],
+      ])(
+        'handles the default of a %s path param of type %s: %s',
+        async (verb, type, defaultCode, expected) => {
+          const output = createOutput();
+          output.override.formatType = {
+            money: {
+              type: 'Money',
+              decode: 'decodeMoney',
+              decodeImport: { name: 'decodeMoney', importPath: '../helpers' },
+            },
+          };
+          const { imports } = await generateHttpResourceClient(
+            createVerbOption({
+              verb,
+              params: [
+                {
+                  ...base.params[0],
+                  definition: `petId?: ${type}`,
+                  implementation: `petId: ${type} = ${defaultCode}`,
+                  default: '100',
+                },
+              ],
+            }),
+            createGeneratorOptions({ context: createContextSpec(output) }),
+            'angular',
+            output,
+          );
+
+          expect(
+            imports
+              .filter(({ importPath }) => importPath === '../helpers')
+              .map(({ name }) => name),
+          ).toEqual(expected);
+        },
+      );
     });
 
     it('returns the mutation ClientResult alias as returnType', async () => {

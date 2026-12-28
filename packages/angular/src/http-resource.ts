@@ -514,10 +514,10 @@ const supportsResourceContext = (output: NormalizedOutputOptions): boolean =>
   false;
 
 /**
- * The `formatType` encoders that the request code of an operation calls. A
+ * The `formatType` functions that the request code of an operation calls. A
  * custom serializer, filter or form function takes the values as they are.
  */
-const getCalledEncoders = (
+const getCalledFormatTypeFunctions = (
   {
     params,
     queryParams,
@@ -543,6 +543,8 @@ const getCalledEncoders = (
       : []),
     isFormData && !formData ? body.formData : '',
     isFormUrlEncoded && !formUrlEncoded ? body.formUrlEncoded : '',
+    // A path param default calls `decode`.
+    ...params.map(getRouteDefault),
   ].join('\n');
 
   return [
@@ -553,15 +555,15 @@ const getCalledEncoders = (
         : [],
     ),
     // Only a call counts: a form field can have the name of an encoder.
-    ...Object.values(formatType ?? {}).flatMap((config) => {
-      if (!config?.encode) return [];
-      const call = callFormatTypeFunction(config.encode, '').slice(0, -1);
-      return new RegExp(
-        String.raw`(?<![\w$.]|\bnew )${escapeRegExp(call)}`,
-      ).test(code)
-        ? [config.encode]
-        : [];
-    }),
+    ...Object.values(formatType ?? {})
+      .flatMap((config) => [config?.encode, config?.decode])
+      .filter((fn): fn is string => {
+        if (!fn) return false;
+        const call = callFormatTypeFunction(fn, '').slice(0, -1);
+        return new RegExp(
+          String.raw`(?<![\w$.]|\bnew )${escapeRegExp(call)}`,
+        ).test(code);
+      }),
   ];
 };
 
@@ -2507,7 +2509,7 @@ export const generateHttpResourceClient: ClientBuilder = (
     ...mutationImports,
     // The header calls these, so `generateOperations` doesn't see the calls.
     ...getFormatTypeFunctionImports(
-      getCalledEncoders(
+      getCalledFormatTypeFunctions(
         verbOptions,
         isMutation,
         options.context.output.override.formatType,
