@@ -3035,6 +3035,17 @@ describe('angular httpResource generator', () => {
         );
       });
 
+      it('emits no Accept helper when only a path has its name', () => {
+        const header = generate(
+          undefined,
+          { response: createVerbOption().response },
+          '/setOrvalAcceptHeader(/${petId}',
+        );
+
+        expect(header).toContain('/setOrvalAcceptHeader(/');
+        expect(header).not.toContain('function setOrvalAcceptHeader');
+      });
+
       it('keeps its names when only static route text matches them', () => {
         const header = generate(undefined, {}, '/api/request/${petId}');
 

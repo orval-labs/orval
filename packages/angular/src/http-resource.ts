@@ -517,6 +517,9 @@ const getReservedNames = (
   ]);
 };
 
+const hasSeveralContentTypes = ({ response }: GeneratorVerbOptions): boolean =>
+  getUniqueContentTypes(response.types.success).length > 1;
+
 // One helper serves the whole file, so its name must be free in every operation.
 const getAcceptHeaderHelperName = (
   verbOptions: readonly GeneratorVerbOptions[],
@@ -1733,6 +1736,7 @@ function ${name}(
 const buildHttpResourceOptionsUtilities = (
   omitParse: boolean,
   resources: string,
+  retrievals: readonly GeneratorVerbOptions[],
   acceptHeaderHelperName: string,
 ): string => `
 export interface ${HTTP_RESOURCE_REQUEST_EXTENSION_TYPE_NAME} {
@@ -1809,7 +1813,7 @@ export function ${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(
   }
   return options.request ? options.request(next) : next;
 }
-${resources.includes(`${acceptHeaderHelperName}(`) ? buildAcceptHeaderHelper(acceptHeaderHelperName) : ''}`;
+${retrievals.some(hasSeveralContentTypes) ? buildAcceptHeaderHelper(acceptHeaderHelperName) : ''}`;
 
 const getContentTypeReturnType = (
   contentType: string | undefined,
@@ -2047,7 +2051,7 @@ ${mutationImplementation}
 `
     : '';
 
-  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, acceptHeaderHelperName)}${filterParamsHelper}${acceptHelpers ? `${acceptHelpers}\n\n` : ''}${resources}${classImplementation}${resourceTypes ? `\n${resourceTypes}\n` : ''}`;
+  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, acceptHeaderHelperName)}${filterParamsHelper}${acceptHelpers ? `${acceptHelpers}\n\n` : ''}${resources}${classImplementation}${resourceTypes ? `\n${resourceTypes}\n` : ''}`;
 };
 
 /**
@@ -2231,7 +2235,7 @@ const buildHttpResourceFile = (
   // The `Accept` helpers are not declared here: the service sibling already
   // exports them, and the resource file imports them (see
   // `buildAcceptHelperImports`).
-  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, acceptHeaderHelperName)}${filterParamsHelper}${resources}${dateHelperImplementations}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`;
+  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, acceptHeaderHelperName)}${filterParamsHelper}${resources}${dateHelperImplementations}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`;
 };
 
 /**
@@ -2251,10 +2255,7 @@ const buildAcceptHelperImports = (
   retrievals: readonly GeneratorVerbOptions[],
 ): GeneratorImport[] =>
   retrievals
-    .filter(
-      (verbOption) =>
-        getUniqueContentTypes(verbOption.response.types.success).length > 1,
-    )
+    .filter(hasSeveralContentTypes)
     .map((verbOption) => ({ name: getAcceptHelperName(verbOption.typeName) }));
 
 /**
