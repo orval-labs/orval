@@ -15,6 +15,7 @@ import {
   getDelimitedParameters,
   getFormObjectParameters,
   getFormObjectParametersDeclaration,
+  getJsonParameters,
   getJsonReplacerArgument,
   getFormObjectQueryImplementation,
   getIsBodyVerb,
@@ -455,13 +456,27 @@ const generateImplementation = (
       ? getFormObjectQueryImplementation(useBigInt)
       : '';
 
+  const jsonParameterNames = getJsonParameters(parameterObjects).map(
+    (parameter) => parameter.name,
+  );
+  const jsonImplementation =
+    jsonParameterNames.length > 0
+      ? `const jsonParameters = ${JSON.stringify(jsonParameterNames)};
+
+      if (typeof value === 'object' && jsonParameters.includes(key)) {
+        normalizedParams.append(key, JSON.stringify(value${getJsonReplacerArgument(useBigInt)}));
+        return;
+      }
+        `
+      : '';
+
   const paramsEncoding = getQueryParamsEncoding(queryParams, 'params');
 
   const queryParamsCode = queryParams
     ? `${paramsEncoding ? `${paramsEncoding}\n    ` : ''}const normalizedParams = new URLSearchParams();
 ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<string, string>(${JSON.stringify(delimitedParametersEntries)});\n    const delimitedEntries: string[] = [];\n` : ''}${deepObjectParameters.length > 0 ? '    const deepObjectEntries: string[] = [];\n' : ''}${getFormObjectParametersDeclaration(formObjectParameters, '    ')}
     Object.entries(${paramsEncoding ? 'encodedParams' : 'params || {}'}).forEach(([key, value]) => {
-      ${delimitedArrayImplementation}${explodeArrayImplementation}${deepObjectImplementation}${formObjectImplementation}
+      ${jsonImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${deepObjectImplementation}${formObjectImplementation}
       ${
         // When every parameter is declared as an exploded array, scalar values
         // are a type error at the call site (orval generates array-only types),

@@ -31,6 +31,10 @@ import {
   getAngularFilteredParamsExpression,
   getAngularFilteredParamsHelperBody,
   getAngularHeadersExpression,
+  getAngularContentTypeMember,
+  getAngularJsonBody,
+  getMutatorConfigHeaders,
+  getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   omitLockedRequestOptions,
 } from './options';
@@ -999,6 +1003,175 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
     });
   });
 
+  describe('getAngularJsonParamsExpression', () => {
+    const queryParams = { ...minimalQueryParam, jsonKeys: ['filter', 'ids'] };
+    const encode = (params: unknown, useBigInt = false) =>
+      runInNewContext(
+        toScript(
+          `(${getAngularJsonParamsExpression({
+            paramsExpression: 'params',
+            queryParams,
+            queryObjectSerialization: 'spec',
+            useBigInt,
+          })})`,
+        ),
+        { params },
+      ) as Record<string, unknown>;
+
+    it('encodes the objects and arrays of `content` params as JSON', () => {
+      expect({
+        ...encode({ filter: { limit: 2 }, ids: [1, 2], tags: ['a'], page: 1 }),
+      }).toEqual({ filter: '{"limit":2}', ids: '[1,2]', tags: ['a'], page: 1 });
+    });
+
+    it('keeps strings and missing values, and sends null as JSON', () => {
+      expect({ ...encode({ filter: '{"limit":2}', ids: undefined }) }).toEqual({
+        filter: '{"limit":2}',
+        ids: undefined,
+      });
+      expect({ ...encode({ filter: null }) }).toEqual({ filter: 'null' });
+      expect({ ...encode(undefined) }).toEqual({});
+    });
+
+    it('escapes the parameter names', () => {
+      const key = "it's\u2028\\";
+      const expression = getAngularJsonParamsExpression({
+        paramsExpression: 'params',
+        queryParams: { ...minimalQueryParam, jsonKeys: [key] },
+        queryObjectSerialization: 'spec',
+      });
+
+      expect(expression).not.toContain('\u2028');
+      expect({
+        ...(runInNewContext(`(${expression})`, {
+          params: { [key]: [1] },
+        }) as Record<string, unknown>),
+      }).toEqual({ [key]: '[1]' });
+    });
+
+    it('sends bigints as JSON numbers with useBigInt', () => {
+      expect({ ...encode({ ids: [1n] }, true) }).toEqual({ ids: '[1]' });
+      expect({ ...encode({ ids: [9007199254740993n] }, true) }).toEqual({
+        ids: '[9007199254740993]',
+      });
+    });
+
+    it.each([
+      ['there are no `content` params', { queryParams: minimalQueryParam }],
+      [
+        'a paramsSerializer is configured',
+        { paramsSerializer: minimalParamsSerializer },
+      ],
+      ['a paramsFilter is configured', { paramsFilter: minimalParamsFilter }],
+      [
+        'queryObjectSerialization is legacy',
+        { queryObjectSerialization: 'legacy' as const },
+      ],
+    ])('returns the expression unchanged when %s', (_, overrides) => {
+      expect(
+        getAngularJsonParamsExpression({
+          paramsExpression: 'params',
+          queryParams,
+          queryObjectSerialization: 'spec',
+          ...overrides,
+        }),
+      ).toBe('params');
+    });
+  });
+
+  describe('getAngularJsonBody', () => {
+    const jsonBody = (overrides: Partial<GetterBody>, useBigInt = true) =>
+      getAngularJsonBody({
+        body: {
+          ...minimalBody,
+          definition: 'Item',
+          implementation: 'item',
+          isOptional: false,
+          contentType: 'application/json',
+          ...overrides,
+        },
+        useBigInt,
+      });
+
+    it.each([
+      ['application/json', '{"id":9007199254740993}'],
+      ['application/JSON; charset=utf-8', '{"id":9007199254740993}'],
+      ['application/merge-patch+json', '{"id":9007199254740993}'],
+    ])('serializes a %s body with every digit', (contentType, text) => {
+      const body = jsonBody({ contentType });
+
+      expect(body?.contentType).toBe(contentType);
+      expect(
+        runInNewContext(toScript(`(${body?.implementation})`), {
+          item: { id: 9007199254740993n },
+        }),
+      ).toBe(text);
+    });
+
+    it('keeps every digit in a file with a schema named JSON', () => {
+      const params = getAngularJsonParamsExpression({
+        paramsExpression: 'params',
+        queryParams: { ...minimalQueryParam, jsonKeys: ['filter'] },
+        queryObjectSerialization: 'spec',
+        useBigInt: true,
+      });
+      const item = { id: 9007199254740993n };
+
+      expect(
+        runInNewContext(
+          toScript(
+            `const JSON = { a: 'a' }; [${jsonBody({})?.implementation}, (${params}).filter].join()`,
+          ),
+          { item, params: { filter: item } },
+        ),
+      ).toBe('{"id":9007199254740993},{"id":9007199254740993}');
+    });
+
+    it('rounds in a runtime without JSON.rawJSON', () => {
+      expect(
+        runInNewContext(
+          `delete JSON.rawJSON; ${toScript(`(${jsonBody({})?.implementation})`)}`,
+          { item: { id: 9007199254740993n } },
+        ),
+      ).toBe('{"id":9007199254740992}');
+    });
+
+    it.each([
+      ['useBigInt is off', {}, false],
+      ['there is no body', { definition: '' }, true],
+      ['the body is a Blob', { isBlob: true }, true],
+      ['the body is a form', { contentType: 'multipart/form-data' }, true],
+      [
+        'the body is a JSON stream',
+        { contentType: 'application/x-ndjson' },
+        true,
+      ],
+      ['the body has several media types', { contentType: '' }, true],
+    ])('returns undefined when %s', (_, overrides, useBigInt) => {
+      expect(jsonBody(overrides, useBigInt)).toBeUndefined();
+    });
+
+    it('spells the Content-Type as a header parameter does', () => {
+      expect(
+        getAngularContentTypeMember({ contentType: 'application/json' }, [
+          'X-Trace',
+          'content-type',
+        ]),
+      ).toBe("'content-type': 'application/json'");
+    });
+
+    it('leaves out the Content-Type of an omitted body', () => {
+      expect(
+        getAngularContentTypeMember({
+          contentType: 'application/json',
+          optionalSource: 'item',
+        }),
+      ).toBe(
+        "...(item === undefined ? {} : { 'Content-Type': 'application/json' })",
+      );
+    });
+  });
+
   describe('getAngularObjectParamStrategies gating', () => {
     const objectQueryParams: GetterQueryParam['objectQueryParams'] = [
       { key: 'arg0', strategy: 'flatten' },
@@ -1110,6 +1283,51 @@ export const c = filterParams(params, new Set<string>([]), false, new Set<string
       factory(moduleObject, moduleObject.exports);
       return moduleObject.exports as ReturnType<typeof loadFilterParams>;
     };
+
+    it.each([
+      ['the inline filter', undefined],
+      ['the helper without object params', false],
+      ['the helper with object params', true],
+    ])('sends the digits of a bigint with useBigInt in %s', (_, helper) => {
+      const large = 9007199254740993n;
+      const object = { min: large, ids: [1n, large] };
+      const strategies = {
+        flat: 'flatten',
+        deep: 'deepObject',
+        comma: 'comma',
+      } as const;
+      const params = {
+        id: large,
+        ids: [1n, large],
+        ...(helper !== false && { flat: object, deep: object, comma: object }),
+      };
+      const filtered =
+        helper === undefined
+          ? (runInNewContext(
+              toScript(
+                `(${getAngularFilteredParamsExpression('params', [], false, [], strategies, true)})`,
+              ),
+              { params },
+            ) as Record<string, unknown>)
+          : loadFilterParams(
+              getAngularFilteredParamsHelperBody({
+                hasObjectParams: helper,
+                useBigInt: true,
+              }),
+            )(params, new Set(), false, new Set(), strategies);
+
+      const digits = '9007199254740993';
+      expect(JSON.parse(JSON.stringify(filtered))).toEqual({
+        id: digits,
+        ids: ['1', digits],
+        ...(helper !== false && {
+          min: digits,
+          'deep[min]': digits,
+          'deep[ids]': ['1', digits],
+          comma: `min,${digits},ids,1,${digits}`,
+        }),
+      });
+    });
 
     it('flattens a form+explode:true object, dropping nested non-primitives', () => {
       const filterParams = loadFilterParams(
@@ -1910,20 +2128,230 @@ describe('Angular header parameters', () => {
     originalSchema: {},
   };
 
-  it('stringifies values and drops undefined ones', () => {
-    const headers = {
-      'X-Tenant-Id': 42,
-      'X-Dry-Run': false,
-      'X-Tags': [1, 'a'],
-      'X-Trace': undefined,
-    };
+  const evaluate = (expression: string, headers: unknown): unknown =>
+    runInNewContext(toScript(`(${expression})`), { headers, Date });
 
+  it('stringifies values and drops missing ones', () => {
     expect(
-      runInNewContext(getAngularHeadersExpression('headers'), { headers }),
+      evaluate(getAngularHeadersExpression('headers'), {
+        'X-Tenant-Id': 42,
+        'X-Dry-Run': false,
+        'X-Tags': [1, 'a', null, undefined],
+        'X-Since': new Date(0),
+        'X-Days': [new Date(0)],
+        'X-Null-Text': 'null',
+        'X-Empty-Text': '',
+        'X-Null': null,
+        'X-Undefined': undefined,
+        'X-No-Tags': [],
+        'X-Null-Tags': [null],
+      }),
     ).toEqual({
       'X-Tenant-Id': '42',
       'X-Dry-Run': 'false',
       'X-Tags': ['1', 'a'],
+      'X-Since': '1970-01-01T00:00:00.000Z',
+      'X-Days': ['1970-01-01T00:00:00.000Z'],
+      'X-Null-Text': 'null',
+      'X-Empty-Text': '',
+    });
+  });
+
+  it('keeps null for the required nullable headers only', () => {
+    expect(
+      evaluate(getAngularHeadersExpression('headers', ['X-Required']), {
+        'X-Required': null,
+        'X-Optional': null,
+      }),
+    ).toEqual({ 'X-Required': 'null' });
+    expect(
+      evaluate(getAngularHeadersExpression('headers', ['X-Required']), {
+        'X-Required': [null],
+      }),
+    ).toEqual({});
+  });
+
+  describe('with a mutator', () => {
+    const mutatorHeaders = (
+      body: Partial<GetterBody> = {},
+      requiredNullableKeys: string[] = [],
+    ) =>
+      getMutatorConfigHeaders({
+        body: { ...minimalBody, contentType: '', ...body },
+        headers: { ...minimalQueryParam, requiredNullableKeys },
+        isAngular: true,
+      });
+    const optionalHeadersConfig = (
+      isExactOptionalPropertyTypes: boolean,
+      contentType = '',
+    ) =>
+      generateMutatorConfig({
+        route: '/items',
+        body: { ...minimalBody, contentType, implementation: '' },
+        headers: { ...minimalQueryParam, isOptional: true },
+        response: headerResponse,
+        verb: Verbs.POST,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        hasSignal: false,
+        isExactOptionalPropertyTypes,
+        isAngular: true,
+      });
+
+    it.each([false, true])(
+      'gives the mutator no headers when the caller passes none (exact: %s)',
+      (isExact) => {
+        const read = (headers: unknown, contentType?: string) => {
+          const config = evaluate(
+            optionalHeadersConfig(isExact, contentType),
+            headers,
+          );
+          expect(config).toHaveProperty('headers');
+          return (config as { headers: unknown }).headers;
+        };
+
+        expect(read(undefined)).toBeUndefined();
+        expect(read({ 'X-Null': null, 'X-Trace': 'a' })).toEqual({
+          'X-Trace': 'a',
+        });
+        expect(read({ 'X-Null': null })).toEqual({});
+        expect(read(undefined, 'application/json')).toEqual({
+          'Content-Type': 'application/json',
+        });
+      },
+    );
+
+    it('drops missing values and keeps the others as they are', () => {
+      const since = new Date(0);
+
+      expect(
+        evaluate(
+          mutatorHeaders({ contentType: 'application/json' }, ['X-Required']),
+          {
+            'X-Tenant-Id': 42,
+            'X-Tags': [1, null],
+            'X-Since': since,
+            'X-Required': null,
+            'X-Null': null,
+            'X-Undefined': undefined,
+            'X-No-Tags': [],
+            'X-Null-Tags': [null],
+          },
+        ),
+      ).toEqual({
+        'Content-Type': 'application/json',
+        'X-Tenant-Id': 42,
+        'X-Tags': [1],
+        'X-Since': since,
+        'X-Required': null,
+        'X-No-Tags': [],
+        'X-Null-Tags': [],
+      });
+      expect(evaluate(mutatorHeaders(), undefined)).toEqual({});
+    });
+
+    const typeCheck = (source: string, exactOptionalPropertyTypes: boolean) =>
+      typeCheckFiles(
+        { 'mutator-headers.ts': source },
+        {
+          compilerOptions: {
+            strict: true,
+            exactOptionalPropertyTypes,
+            noUncheckedIndexedAccess: true,
+            target: 'ES2020',
+            lib: ['es2020'],
+            types: [],
+          },
+        },
+      );
+
+    it.each([false, true])(
+      'fits the header type of the mutator for required headers (exact: %s)',
+      (isExact) => {
+        const source = `
+type Headers = { 'X-Tenant': string; 'X-Trace'?: string };
+type RichHeaders = {
+  'X-Since': Date;
+  'X-Tags': string[];
+  'X-Limit': number;
+  'X-Note'?: string | null;
+  'X-Labels'?: (string | null)[] | null;
+};
+declare const mutator: (config: { headers?: Record<string, string> }) => void;
+declare const typedMutator: <T>(config: { headers?: T }) => void;
+export const send = (headers: Headers) => {
+  mutator({ headers: ${mutatorHeaders()} });
+  mutator({ headers: ${mutatorHeaders({ contentType: 'application/json' })} });
+  typedMutator<Headers>({ headers: ${mutatorHeaders()} });
+};
+export const sendRich = (headers: RichHeaders) => {
+  typedMutator<RichHeaders>({ headers: ${mutatorHeaders()} });
+  typedMutator<RichHeaders>({ headers: ${mutatorHeaders({}, ['X-Tenant'])} });
+};
+`;
+
+        expect(typeCheck(source, isExact)).toEqual([]);
+      },
+    );
+
+    const sendOptionalHeaders = (
+      headersMember: string,
+      isExact: boolean,
+      contentType?: string,
+    ) => `
+type Headers = { 'X-Trace'?: string };
+declare const mutator: (config: {
+  url: string;
+  method: string;
+  ${headersMember};
+}) => void;
+export const send = (headers?: Headers) => {
+  mutator(${optionalHeadersConfig(isExact, contentType)});
+};
+`;
+
+    it.each([
+      ['headers?: Headers', false],
+      ['headers?: Record<string, string>', false],
+      ['headers: Headers | undefined', false],
+      ['headers: Headers | undefined', true],
+      ['headers?: Headers | undefined', true],
+    ])(
+      'fits a mutator with `%s` for optional headers (exact: %s)',
+      (headersMember, isExact) => {
+        expect(
+          typeCheck(sendOptionalHeaders(headersMember, isExact), isExact),
+        ).toEqual([]);
+      },
+    );
+
+    it('needs a mutator that accepts undefined for exact optional headers', () => {
+      const errors = typeCheck(
+        sendOptionalHeaders('headers?: Headers', true),
+        true,
+      );
+
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain('exactOptionalPropertyTypes');
+      expect(
+        typeCheck(
+          sendOptionalHeaders(
+            'headers?: Record<string, string>',
+            true,
+            'application/json',
+          ),
+          true,
+        ),
+      ).toEqual([]);
+    });
+
+    it('passes headers as they are without Angular', () => {
+      expect(
+        getMutatorConfigHeaders({
+          body: { ...minimalBody, contentType: '' },
+          headers: minimalQueryParam,
+        }),
+      ).toBe('headers');
     });
   });
 
@@ -1953,9 +2381,9 @@ describe('Angular header parameters', () => {
         return new HttpHeaders({ ...this.entries, [key]: value });
       }
     }
-    const headers = { 'X-Tenant-Id': 42, 'X-Trace': 'param' };
+    const headers = { 'X-Tenant-Id': 42, 'X-Trace': 'param', 'X-Note': null };
     const run = (options: unknown): unknown =>
-      runInNewContext(headersExpression ?? '', {
+      runInNewContext(toScript(`(${headersExpression})`), {
         headers,
         options,
         HttpHeaders,

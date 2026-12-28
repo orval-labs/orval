@@ -21,6 +21,7 @@ import {
   createTestGeneratorOptions,
   createTestGeneratorVerbOptions,
 } from '../../core/src/test-utils';
+import { toScript } from '../../core/src/test-utils/typescript';
 import { generateSolidStart, generateSolidStartHeader } from './index';
 
 type SolidStartGeneratorOptions = Parameters<typeof generateSolidStart>[1];
@@ -35,6 +36,7 @@ type TestParameter = {
   // Record keeps widened fixture objects assignable. OpenApiSchemaObject
   // adds JSON Schema booleans, which Record<string, unknown> rejects.
   schema?: OpenApiSchemaObject | Record<string, unknown>;
+  content?: Record<string, unknown>;
 };
 
 function makeContext(
@@ -283,6 +285,51 @@ describe('generateSolidStart — query string serialization', () => {
     expect(implementation).toContain(
       "if (formObjectParameters.get(key) === 'flatten') {",
     );
+  });
+
+  it('sends objects and arrays declared with `content` as JSON', async () => {
+    const json = (name: string, type: 'object' | 'array') => ({
+      name,
+      in: 'query',
+      content: { 'application/json': { schema: { type } } },
+    });
+    const context = makeContext([
+      json('filter', 'object'),
+      json('ids', 'array'),
+      json('raw', 'object'),
+      { name: 'page', in: 'query', schema: { type: 'integer' } },
+    ]);
+    context.output.override.useBigInt = true;
+
+    const implementation = await generateImplementation(
+      makeVerbOptions({ queryParams: STUB_QUERY_PARAMS }),
+      makeOptions(context),
+    );
+    const queryBuilder =
+      /const normalizedParams = [\s\S]*?const queryString = .*;/.exec(
+        implementation,
+      )?.[0];
+    expect(queryBuilder).toBeDefined();
+
+    const queryString = runInNewContext(
+      `(() => { ${toScript(queryBuilder ?? '')}; return queryString; })()`,
+      {
+        URLSearchParams,
+        params: {
+          filter: { limit: 2, name: 'a&b' },
+          ids: [1n, 2n],
+          raw: '{"a":1}',
+          page: 3,
+        },
+      },
+    ) as string;
+
+    expect(Object.fromEntries(new URLSearchParams(queryString))).toEqual({
+      filter: '{"limit":2,"name":"a&b"}',
+      ids: '[1,2]',
+      raw: '{"a":1}',
+      page: '3',
+    });
   });
 
   it('treats a query array param as exploded when style and explode are both omitted (OpenAPI default)', async () => {

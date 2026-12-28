@@ -14,6 +14,13 @@ If you want the short version:
 - enable `override.angular.runtimeValidation` when you generate Zod schemas and
   want runtime response validation
 
+## Supported Angular versions
+
+Orval supports the Angular versions that
+[Angular itself supports](https://angular.dev/reference/releases), on the latest
+minor of each major. Today that is 21.2 and the latest 22.x. When Angular 21
+leaves LTS in June 2027, the minimum becomes 22.
+
 ## Configuration
 
 Set `output.client` to `angular` to enable Orval's Angular generator:
@@ -59,6 +66,11 @@ Mutation-style operations such as create, update, delete, and most imperative
 `POST` calls continue to use generated `HttpClient` service methods by default.
 If you need different behavior for a specific operation, use an operation-level
 Angular override.
+
+On Angular v22 and later, the `options` parameter of the generated service
+methods uses Angular's own `HttpClientCommonOptions` type. On earlier versions,
+or when Orval cannot detect the version, Orval writes the list of options into
+the generated file.
 
 Register the generated service via DI (standalone or module-based apps both
 work):
@@ -442,10 +454,9 @@ On Angular v22, `reportUploadProgress: true` requires
 `provideHttpClient(withXhr())`. The default `fetch` backend throws `NG02824`.
 `reportDownloadProgress` works with both backends.
 
-## httpResource Output (Angular v20+)
+## httpResource Output [#httpresource-output-angular-v20]
 
-Enable the `httpResource` retrieval mode with `override.angular.retrievalClient`.
-The generated code requires Angular v20 or later:
+Enable the `httpResource` retrieval mode with `override.angular.retrievalClient`:
 
 ```ts title="orval.config.ts"
 import { defineConfig } from 'orval';
@@ -494,6 +505,27 @@ resource stays idle and sends no request, as Angular's `resource()` does with
 const petId = signal<string | undefined>(undefined);
 const pet = showPetByIdResource(petId); // idle until petId is set
 ```
+
+### Chain resources (Angular v22+)
+
+When your project uses Angular v22 or later, each input is a function that
+receives Angular's resource context instead of a `Signal`. Use its `chain`
+function to load a resource with the value of another one:
+
+```ts title="pet.page.ts"
+readonly petId = signal('1');
+readonly pet = showPetByIdResource(this.petId, 'application/json');
+readonly image = downloadFileResource(({ chain }) => chain(this.pet)?.id);
+```
+
+`image` is loading while `pet` loads and has an error when `pet` fails. Signals
+still work as inputs. The input for a `multipart/form-data` or
+`application/x-www-form-urlencoded` body stays a `Signal`. See
+[Chaining resources](https://angular.dev/guide/signals/resource#chaining-resources)
+in the Angular docs.
+
+Orval reads the Angular version from your installed packages or `package.json`.
+If the version is older or unknown, inputs keep the `Signal` type shown above.
 
 ### Which operations become `httpResource` functions?
 
@@ -582,12 +614,12 @@ different `Accept` values.
 
 ```ts title="pets.service.ts"
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'application/json',
 ): HttpResourceRef<Pet | undefined>;
 
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'text/plain',
 ): HttpResourceRef<string | undefined>;
 ```
@@ -608,6 +640,11 @@ Because `accept` is read once at creation time, don't wrap it in a signal —
 call the resource function again with a different `accept` value if you need
 to switch content types at runtime.
 </Callout>
+
+These resources also stay idle and send no request while a required input holds
+`undefined`. An optional input that you pass also keeps the resource idle while
+it holds `undefined`. If you leave out an optional request body, the resource
+sends the request without a body.
 
 ### `both` mode
 
@@ -842,10 +879,33 @@ object or `HttpContext` instance is read once per request computation and
 does not itself trigger a reload.
 </Callout>
 
-**Precedence.** Generated OpenAPI headers are applied first, extra `headers`
-from the options bag are merged on top (overriding any header with the same
-name), and `request` runs last. For operations with multiple success content
-types, the generated `Accept` header is always re-applied after your
+**Defaults for every request.** Generated `httpResource` helpers read
+[`override.requestOptions`](/docs/reference/configuration/output#requestoptions),
+the option that also configures the service, per output, tag or operation. Orval
+writes these keys to the `HttpResourceRequest`: `withCredentials`, `timeout`,
+`reportProgress`, `keepalive`, `cache`, `credentials`, `priority`, `mode`,
+`redirect`, `referrer`, `referrerPolicy`, `integrity`, `transferCache`,
+`context` and `headers`. Other keys, such as `observe`, `responseType` and
+`params`, apply to the service only. A config value cannot hold an `HttpContext`
+instance, so pass `context` at the call site.
+
+The two clients differ in two places. The service replaces static `headers` when
+an operation has header parameters or the call passes `headers`, and the
+resource merges them. A service method for an operation with multiple success
+content types does not apply static `requestOptions`, and its resource does.
+
+```ts
+override: {
+  angular: { retrievalClient: 'both' },
+  requestOptions: { withCredentials: true, timeout: 5000 },
+},
+```
+
+**Precedence.** Static `requestOptions` are applied first, and generated OpenAPI
+headers are merged over the static headers. A one-argument mutator receives that
+request. Extra `headers` from the options bag are then merged on top (overriding
+any header with the same name), and `request` runs last. For operations with
+multiple success content types, the generated `Accept` header is always re-applied after your
 extension so response-branch dispatch (the `accept` argument) stays correct —
 your `headers`/`context`/`request` can add or override any other header, but
 never `Accept`.
@@ -881,6 +941,12 @@ expect(req.request.context.get(BYPASS_GLOBAL_ERROR_HANDLER)).toBe(true);
 `HttpClient`-style mutators that require the generated `HttpClient` instance as
 an extra argument. If your mutator depends on that injected `HttpClient`
 parameter, prefer `httpClient` or `both` mode for that operation.
+
+Orval calls a mutator that takes one argument with the request, which is a URL
+string or an `HttpResourceRequest`. This also applies to operations with
+multiple response content types, where Orval sets the chosen `Accept` header
+after the mutator has run. Orval skips a two-argument mutator and logs a warning
+when it generates the code.
 
 ## httpResource + Zod schema types
 
@@ -1313,6 +1379,10 @@ primitive-only rules the top-level filter already applies — OpenAPI does not
 define a style/explode encoding for them either, so they never reach the
 wire as `"[object Object]"`.
 
+Parameters declared with `content: application/json` instead of `schema` have
+no `style`/`explode`. Their objects and arrays are sent as JSON, for example
+`filter={"limit":2}`.
+
 To restore the pre-#3705 behavior (object-typed query params silently
 dropped), set:
 
@@ -1373,11 +1443,12 @@ export default defineConfig({
 // values for you — return exactly the shape Angular's HttpParams should see.
 export const filterPetstoreParams = (
   params: Record<string, unknown>,
-): Record<string, unknown> => {
-  const result: Record<string, unknown> = {};
+): Record<string, string> => {
+  const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined) continue;
-    result[key] = value;
+    if (value === undefined || value === null) continue;
+    result[key] =
+      typeof value === 'object' ? JSON.stringify(value) : String(value);
   }
   return result;
 };

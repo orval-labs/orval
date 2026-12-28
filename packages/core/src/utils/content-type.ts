@@ -152,6 +152,14 @@ export function isFormUrlEncodedContentType(contentType: string): boolean {
 }
 
 /**
+ * Whether a content type is one JSON value: `application/json`, `text/json` or
+ * a `+json` type, in any letter case. Newline-delimited JSON is not.
+ */
+export function isJsonValueContentType(contentType: string): boolean {
+  return /[/+]json$/.test(baseMediaType(contentType));
+}
+
+/**
  * Looks up `mediaType` in a `content` map. Media type names are
  * case-insensitive (RFC 9110 §8.3.1) and may carry parameters, so a key
  * declared as `application/json; charset=utf-8` matches `application/json`.

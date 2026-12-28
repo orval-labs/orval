@@ -11,16 +11,20 @@ import {
   httpResource,
 } from '@angular/common/http';
 import type {
+  HttpClientCommonOptions,
   HttpContext,
   HttpEvent,
-  HttpParams,
   HttpResourceOptions,
   HttpResourceRef,
   HttpResourceRequest,
 } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
@@ -224,23 +228,25 @@ function filterParams(
   return filteredParams;
 }
 export function listEventsResource(
-  params: Signal<ListEventsParams | undefined> | undefined,
+  params:
+    | ((ctx: ResourceParamsContext) => ListEventsParams | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<Event[], unknown, true> & {
     defaultValue: NoInfer<Event[]>;
   },
 ): HttpResourceRef<Event[]>;
 export function listEventsResource(
-  params?: Signal<ListEventsParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => ListEventsParams | undefined,
   options?: OrvalHttpResourceOptions<Event[], unknown, true>,
 ): HttpResourceRef<Event[] | undefined>;
 export function listEventsResource(
-  params?: Signal<ListEventsParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => ListEventsParams | undefined,
   options?: OrvalHttpResourceOptions<Event[], unknown, true>,
 ): HttpResourceRef<Event[] | undefined> {
   return httpResource<Event[]>(
-    () => {
-      if (params && params() === undefined) return undefined;
-      const encodedParams = { ...params?.() };
+    (ctx) => {
+      if (params && params(ctx) === undefined) return undefined;
+      const encodedParams = { ...params?.(ctx) };
       if (encodedParams.after != null) {
         encodedParams.after =
           typeof encodedParams.after === 'string'
@@ -263,31 +269,10 @@ export function listEventsResource(
   );
 }
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly reportUploadProgress?: boolean;
-  readonly reportDownloadProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';

@@ -46,13 +46,24 @@ describe('withNuxtDefaults', () => {
     },
   );
 
-  it.each(['vue-query', 'pinia-colada'] as const)(
-    'leaves %s on axios alone',
-    (client) => {
-      const { output } = resolve({ client, httpClient: 'axios' });
-      expect(output.override).toBeUndefined();
-    },
-  );
+  it('adds no target to schemas without a client', () => {
+    const schemas = { path: './model.ts', mode: 'single' as const };
+    expect(resolve({ schemas }).output.target).toBeUndefined();
+    expect(resolve({ schemas, client: 'fetch' }).output.target).toBe(
+      '/app/gen',
+    );
+    expect(resolve({}).output.target).toBe('/app/gen');
+  });
+
+  it.each([
+    ['vue-query', 'axios'],
+    ['vue-query', 'ky'],
+    ['pinia-colada', 'axios'],
+    ['pinia-colada', 'ky'],
+  ] as const)('leaves %s on %s alone', (client, httpClient) => {
+    const { output } = resolve({ client, httpClient });
+    expect(output.override).toBeUndefined();
+  });
 
   it('keeps the default fetch for event streams with media type parameters', () => {
     const { mutator: used } = resolve(

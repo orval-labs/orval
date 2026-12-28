@@ -128,11 +128,11 @@ Fetch output already has its own URL helper and is unchanged by this feature.
 
 ## httpClient
 
-**Type:** `'fetch' | 'axios' | 'angular'`
+**Type:** `'fetch' | 'axios' | 'ky' | 'angular'`
 **Default:** `'fetch'`
 
-HTTP transport used by compatible generated clients. Use `fetch` or `axios` for
-query clients, and `angular` for `angular` and `angular-query` output.
+HTTP transport used by compatible generated clients. Use `fetch`, `axios` or
+`ky` for query clients, and `angular` for `angular` and `angular-query` output.
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -143,6 +143,70 @@ export default defineConfig({
     },
   },
 });
+```
+
+### ky
+
+`httpClient: 'ky'` sends requests with [ky](https://github.com/sindresorhus/ky)
+2, which you install in your project. It works with the clients `fetch`,
+`react-query`, `vue-query`, `svelte-query`, `solid-query`, `swr` and
+`pinia-colada`.
+
+ky throws on an error response, so the generated functions return only the
+success types. The error of a hook is an `HTTPError` with the parsed body in
+`data`, or a timeout or network error without a `response`. Check
+`isHTTPError(error)` from ky before you read either.
+
+By default, ky retries `GET`, `PUT`, `DELETE` and `HEAD` requests twice after a
+network error or a status such as 503, and times out after 10 seconds. TanStack
+Query and SWR retry as well, so set `retry: 0` to leave retries to them:
+
+```ts
+useListPets(params, { ky: { retry: 0, timeout: 30_000 } });
+```
+
+Pinia Colada takes these options as `request` instead of `ky`.
+
+Differences from `fetch`:
+
+- `useRuntimeFetcher`, `httpClientInjection: 'factory'` and
+  `runtimeImplementationStyle: 'shared'` are rejected.
+- `runtimeValidation.errorResponses` has no effect, and `jsonReviver` does not
+  apply to error bodies.
+- As with `fetch`, passing `undefined` for a generated header such as
+  `Content-Type` keeps the generated value. ky itself would remove it.
+- An operation that only returns `text/event-stream` needs its own mutator that
+  calls ky with `throwHttpErrors: false` and returns the raw `Response`, as in
+  [Custom Mutator](/docs/guides/stream-sse#custom-mutator).
+
+To use your own ky instance, call it from a [mutator](#mutator).
+This one reads JSON and text responses. Read binary and NDJSON responses
+yourself, and return only `data` with
+`override.fetch.includeHttpResponseReturnType: false`:
+
+```ts title="custom-ky.ts"
+import ky, { type HTTPError, type KyError, type Options } from 'ky';
+
+const api = ky.create({ prefix: 'https://api.example.com' });
+
+export const customKy = async <T>(
+  url: string,
+  options?: Options,
+): Promise<T> => {
+  const res = await api(url, options);
+  const type = res.headers.get('content-type')?.toLowerCase() ?? '';
+  const isEmpty = [204, 205].includes(res.status);
+  const body = await res.text();
+  // Only a text response has a value when its body is empty.
+  const text = body || (!isEmpty && type.startsWith('text/') ? '' : undefined);
+  const data: unknown =
+    text && type.includes('json') ? JSON.parse(text) : text;
+
+  return { data, status: res.status, headers: res.headers } as T;
+};
+
+export type ErrorType<Error> = KyError &
+  Partial<Pick<HTTPError<Error>, 'data' | 'request' | 'response'>>;
 ```
 
 ## schemas
@@ -1986,6 +2050,25 @@ Unlike `enabled`, this also covers `refetch()`: no request is sent with an unres
 
 React Query v5 only. Suspense queries are unaffected — TanStack excludes `SkipToken` from their `queryFn`.
 
+### streamedQuery
+
+**Type:** `Object`
+
+Options for the [streamed queries](/docs/guides/stream-ndjson#tanstack-query) of NDJSON and SSE operations.
+
+#### refetchMode
+
+**Type:** `'reset' | 'append' | 'replace'`
+**Default:** `'reset'` (TanStack Query's default)
+
+What a refetch does with the entries already received. A hook's [`streamedQuery` option](/docs/guides/stream-ndjson#reducing-the-entries) overrides it.
+
+- `reset`: clears them, and the query is `pending` until the next entry. With `initialData` set, newer TanStack Query versions (5.108.0, for example) go back to that data instead, and the status stays `success`.
+- `append`: keeps them and adds the new ones. A stream that starts over produces duplicates.
+- `replace`: keeps them until the new stream ends, then swaps. Avoid it for an SSE stream that stays open, since `data` would never update.
+
+`append` and `replace` keep entries that were fetched with earlier credentials. The generated query key doesn't include request headers, so if the user or tenant can change, give each one its own query key or `QueryClient`, or clear the cache on the switch. Don't put raw credentials in a key.
+
 ### docs
 
 **Type:** `Object`
@@ -3148,6 +3231,8 @@ for the full explanation and a worked example.
   `explode: true` (the OpenAPI default) spreads the object's properties as
   top-level query params, `form` + `explode: false` joins them into a single
   comma-separated value, and `deepObject` emits bracketed `name[prop]` keys.
+  Objects and arrays of parameters declared with `content: application/json`
+  are sent as JSON.
 - `legacy`: restore the pre-#3705 behavior of silently dropping object-typed
   query params from the generated request.
 
@@ -5246,10 +5331,12 @@ export default defineConfig({
 });
 ```
 
+The `HttpClient` services of the `angular` client, and `angular-query` with `httpClient: 'angular'`, ignore `paramsSerializer` when a [`mutator`](#mutator) is set. The mutator gets the filtered query params.
+
 For Axios and Angular the function receives the params object and can return any value Axios/Angular accepts. For the fetch client it must return a `string` (the raw query string without the leading `?`):
 
 ```ts title="custom-params-serializer-fn.ts"
-// Axios / Angular
+// Axios
 export const customParamsSerializerFn = (
   params: Record<string, any>,
 ): string => {
@@ -5258,7 +5345,19 @@ export const customParamsSerializerFn = (
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join('&');
 };
+```
 
+```ts title="custom-params-serializer-fn.ts"
+// Angular: returns what the `params` option of `HttpClient` accepts
+import { HttpParams } from '@angular/common/http';
+
+export const customParamsSerializerFn = (
+  params: Record<string, unknown>,
+): HttpParams =>
+  new HttpParams({ fromObject: { query: JSON.stringify(params) } });
+```
+
+```ts title="custom-params-serializer-fn.ts"
 // fetch client — must return a string
 export const customParamsSerializer = (
   params: Record<string, unknown> | undefined,
@@ -5339,12 +5438,12 @@ export default defineConfig({
 ```ts title="custom-params-filter-fn.ts"
 export const customParamsFilterFn = (
   params: Record<string, unknown>,
-): Record<string, unknown> => {
-  const result: Record<string, unknown> = {};
+): Record<string, string> => {
+  const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined) {
-      result[key] = value;
-    }
+    if (value === undefined || value === null) continue;
+    result[key] =
+      typeof value === 'object' ? JSON.stringify(value) : String(value);
   }
   return result;
 };
@@ -5554,7 +5653,8 @@ a union.
 
 Success responses with different JSON bodies are converted as a `oneOf` of them
 is, so a property they declare differently is skipped. An operation whose
-success responses have several media types is not converted.
+success responses have several media types is only converted by an Angular
+`httpResource` helper, which converts each JSON media type by its own schema.
 
 Current limitations: a request body with several media types, several JSON media
 types, or a blob body generates no serializer, since there is no single JSON
@@ -5740,6 +5840,13 @@ This changes the types; response values are not converted at runtime. Plain `JSO
 
 `JSON.stringify` throws on a `bigint`, so the `fetch` request builder and the `solid-start` client convert the `bigint` values of a JSON request to `number`. Values beyond `Number.MAX_SAFE_INTEGER` lose precision.
 
+The `angular` and `angular-query` clients send every digit of a `bigint`, in query parameters and in JSON:
+
+- JSON bodies, and query parameters declared with `content: application/json`, use [`JSON.rawJSON`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON). A runtime without it gets a `number`, which loses precision beyond `Number.MAX_SAFE_INTEGER`.
+- The generated code serializes the JSON body itself, so interceptors and `httpResource` request mutators receive a string. It sets the `Content-Type` that the spec declares, unless the caller, a header parameter or `requestOptions.headers` sets one. The caller's `options.headers` replace a generated header of the same name in any letter case. An `httpResource` request mutator or `request` option that replaces the whole header set must keep `Content-Type` or set it again, because Angular labels a string body `text/plain` without it.
+- An `HttpClient` mutator receives the body unserialized and has to serialize a `bigint` itself.
+- TanStack Query cannot hash a query key that contains a `bigint`. Set `queryKeyHashFn` for queries that take `bigint` parameters.
+
 ```ts title="orval.config.ts"
 export default defineConfig({
   petstore: {
@@ -5785,6 +5892,8 @@ getUser(user.id); // OK
 **Type:** `Object | Boolean`
 
 Configure or remove request options. Set to `false` to remove entirely.
+
+With the `angular` client, the object form also sets defaults for generated `httpResource` functions. They only use the keys that Angular's `HttpResourceRequest` has, see [Request headers and HttpContext](/docs/guides/angular#request-headers-and-httpcontext).
 
 When you use a [`mutator`](#mutator), the object form sets default values for the mutator's options argument. That's the second argument for most clients, such as `axios`, and the third argument for the `angular` client, whose second argument is the `HttpClient`. Callers can still pass their own options, which override these defaults:
 

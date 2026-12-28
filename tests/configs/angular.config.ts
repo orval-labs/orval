@@ -78,6 +78,36 @@ export default defineConfig({
       target: '../specifications/date-type.yaml',
     },
   },
+  // An idle input is typed `T | undefined`, which `encodeDayjs` rejects.
+  formatTypeMultiContent: {
+    output: {
+      target: '../generated/angular/format-type-multi-content/endpoints.ts',
+      schemas: '../generated/angular/format-type-multi-content/model',
+      client: 'angular',
+      override: {
+        angular: { retrievalClient: 'httpResource' },
+        useDatesTransform: true,
+        formatType: {
+          'date-time': {
+            type: 'Dayjs',
+            import: { name: 'Dayjs', importPath: 'dayjs' },
+            decode: 'dayjs',
+            decodeImport: { name: 'dayjs', importPath: 'dayjs', default: true },
+            encode: 'encodeDayjs',
+            encodeImport: {
+              name: 'encodeDayjs',
+              importPath: '../../../mutators/dayjs-encode',
+            },
+          },
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/angular-multi-content-format-type.yaml',
+    },
+  },
   // `date` converts to `Date`, the mapped `date-time` through `formatType`.
   datesTransform: {
     output: {
@@ -589,6 +619,33 @@ export default defineConfig({
       target: '../specifications/angular-multi-content-query-params.yaml',
     },
   },
+  httpResourceMultiContentMutator: {
+    output: {
+      target:
+        '../generated/angular/http-resource-multi-content-mutator/endpoints.ts',
+      schemas: '../generated/angular/http-resource-multi-content-mutator/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+        },
+        mutator: {
+          path: '../mutators/custom-http-resource-request.ts',
+          name: 'addTenant',
+        },
+        operations: {
+          confirmReservation: {
+            angular: { retrievalClient: 'httpResource' },
+          },
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-query-params.yaml',
+    },
+  },
   uppercaseMediaTypes: {
     output: {
       target: '../generated/angular/uppercase-media-types/endpoints.ts',
@@ -715,6 +772,113 @@ export default defineConfig({
     },
     input: {
       target: '../specifications/angular-multi-content-dispatch.yaml',
+    },
+  },
+  // JSON media types with different schemas, and a schema named `Error`.
+  httpResourceMultiContentParseZod: {
+    output: {
+      target:
+        '../generated/angular/http-resource-multi-content-parse-zod/endpoints.ts',
+      schemas: {
+        type: 'zod',
+        path: '../generated/angular/http-resource-multi-content-parse-zod/model',
+      },
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+          runtimeValidation: true,
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-parse.yaml',
+    },
+  },
+  // `useDatesTransform` converts the JSON branches, each with its own type.
+  httpResourceMultiContentDates: {
+    output: {
+      target:
+        '../generated/angular/http-resource-multi-content-dates/endpoints.ts',
+      schemas: '../generated/angular/http-resource-multi-content-dates/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: { retrievalClient: 'httpResource' },
+        useDates: true,
+        useDatesTransform: true,
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-parse.yaml',
+    },
+  },
+  httpResourceMultiContentDatesBoth: {
+    output: {
+      mode: 'tags-split',
+      target:
+        '../generated/angular/http-resource-multi-content-dates-both/endpoints.ts',
+      schemas:
+        '../generated/angular/http-resource-multi-content-dates-both/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: { retrievalClient: 'both' },
+        useDates: true,
+        useDatesTransform: true,
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-parse.yaml',
+    },
+  },
+  httpResourceMultiContentDatesZod: {
+    output: {
+      mode: 'split',
+      target:
+        '../generated/angular/http-resource-multi-content-dates-zod/endpoints.ts',
+      schemas: {
+        type: 'zod',
+        path: '../generated/angular/http-resource-multi-content-dates-zod/model',
+      },
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: { retrievalClient: 'httpResource', runtimeValidation: true },
+        useDates: true,
+        useDatesTransform: true,
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-parse.yaml',
+    },
+  },
+  // A schema named like the alias of `Error`, and media types whose parameters
+  // must not decide the branch.
+  httpResourceMultiContentNames: {
+    output: {
+      target:
+        '../generated/angular/http-resource-multi-content-names/endpoints.ts',
+      schemas: {
+        type: 'zod',
+        path: '../generated/angular/http-resource-multi-content-names/model',
+      },
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: { retrievalClient: 'httpResource', runtimeValidation: true },
+        useDates: true,
+        useDatesTransform: true,
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-names.yaml',
     },
   },
   issue3103: {
@@ -853,6 +1017,76 @@ export default defineConfig({
     },
     input: {
       target: '../specifications/issue-3705.yaml',
+    },
+  },
+  jsonQueryParams: {
+    output: {
+      target: '../generated/angular/json-query-params/endpoints.ts',
+      schemas: '../generated/angular/json-query-params/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/json-query-params.yaml',
+    },
+  },
+  jsonQueryParamsHttpResource: {
+    output: {
+      target:
+        '../generated/angular/json-query-params-http-resource/endpoints.ts',
+      schemas: '../generated/angular/json-query-params-http-resource/model',
+      client: 'angular',
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/json-query-params.yaml',
+    },
+  },
+  bigintRequests: {
+    output: {
+      target: '../generated/angular/bigint-requests/endpoints.ts',
+      schemas: '../generated/angular/bigint-requests/model',
+      client: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+        requestOptions: { headers: { 'X-Static': 'yes' } },
+        angular: { retrievalClient: 'both' },
+        operations: {
+          exportTypedItems: { angular: { observeMode: 'separate' } },
+        },
+      },
+    },
+    input: {
+      target: '../specifications/bigint-requests.yaml',
+    },
+  },
+  bigintRequestsWithoutOptions: {
+    output: {
+      target:
+        '../generated/angular/bigint-requests-without-options/endpoints.ts',
+      schemas: '../generated/angular/bigint-requests-without-options/model',
+      client: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+        requestOptions: false,
+        angular: { observeMode: 'body' },
+      },
+    },
+    input: {
+      target: '../specifications/bigint-requests.yaml',
     },
   },
   issue3712: {
@@ -1094,6 +1328,103 @@ export default defineConfig({
     },
     input: {
       target: '../specifications/query-method.yaml',
+    },
+  },
+  // Path param types and defaults that contain `=` (#4917).
+  httpResourcePathEnumEquals: {
+    output: {
+      target:
+        '../generated/angular/http-resource-path-enum-equals/endpoints.ts',
+      schemas: '../generated/angular/http-resource-path-enum-equals/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-http-resource-path-enum-equals.yaml',
+    },
+  },
+  // Static request options on the service and on the resources (#4914).
+  // `observe` and `reportUploadProgress` only exist on the service.
+  requestOptionsBoth: {
+    output: {
+      target: '../generated/angular/request-options-both/endpoints.ts',
+      schemas: '../generated/angular/request-options-both/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'both',
+        },
+        requestOptions: {
+          withCredentials: true,
+          timeout: 5000,
+          headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+          observe: 'response',
+          reportUploadProgress: false,
+        },
+        tags: {
+          reports: { requestOptions: { timeout: 60_000 } },
+        },
+        operations: {
+          getHealth: { requestOptions: false },
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-request-options.yaml',
+    },
+  },
+  requestOptionsHttpResource: {
+    output: {
+      target: '../generated/angular/request-options-http-resource/endpoints.ts',
+      schemas: '../generated/angular/request-options-http-resource/model',
+      client: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+        },
+        operations: {
+          getItemReport: {
+            mutator: {
+              path: '../mutators/custom-http-resource-request.ts',
+              name: 'addTenant',
+            },
+          },
+          listReports: {
+            mutator: {
+              path: '../mutators/custom-http-resource-request.ts',
+              name: 'addTenant',
+            },
+          },
+        },
+        requestOptions: {
+          headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+          reportProgress: true,
+          keepalive: true,
+          cache: 'no-store',
+          credentials: 'include',
+          priority: 'high',
+          mode: 'cors',
+          redirect: 'follow',
+          referrer: 'about:client',
+          referrerPolicy: 'no-referrer',
+          integrity: 'sha256-orval',
+          transferCache: { includeHeaders: ['etag'] },
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-request-options.yaml',
     },
   },
 });

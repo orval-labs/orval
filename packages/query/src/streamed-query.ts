@@ -1,9 +1,9 @@
 import {
   type ContextSpec,
   type GeneratorVerbOptions,
+  isFetchBasedHttpClient,
   type OutputClient,
   type OutputClientFunc,
-  OutputHttpClient,
   STREAMED_QUERY_HELPER_NAME,
   Verbs,
 } from '@orval/core';
@@ -19,15 +19,17 @@ import {
   isQueryV5WithStreamedSuspense,
 } from './dependencies';
 
-// `$` cannot appear in a schema's type name, so neither type can clash with one.
+// `$` cannot appear in a schema's type name, so no type here can clash with one.
 const STREAMED_QUERY_DATA_TYPE_NAME = '$StreamedQueryData';
+export const STREAMED_QUERY_OPTIONS_TYPE_NAME = '$StreamedQueryOptions';
 
 /**
  * Whether a `GET` operation's queries are built on TanStack Query's
  * `experimental_streamedQuery`: the installed version ships it, and the
  * generated request function resolves to an `AsyncIterable`. That is only the
- * fetch client's: axios and Angular's `HttpClient` buffer the body. A hook
- * mutator is left out, since its request function is not a module-level one.
+ * fetch and ky clients': axios and Angular's `HttpClient` buffer the body. A
+ * hook mutator is left out, since its request function is not a module-level
+ * one.
  */
 export const isStreamedQueryOperation = (
   verbOptions: GeneratorVerbOptions,
@@ -38,7 +40,7 @@ export const isStreamedQueryOperation = (
   const { version } = verbOptions.override.query;
   if (
     verbOptions.verb !== Verbs.GET ||
-    (output.httpClient !== OutputHttpClient.FETCH &&
+    (!isFetchBasedHttpClient(output.httpClient) &&
       !isSharedRuntimeStyle(output)) ||
     (version !== undefined && version < 5) ||
     !isQueryV5WithStreamedQuery(output.packageJson, outputClient)
@@ -111,3 +113,19 @@ const ${STREAMED_QUERY_HELPER_NAME} = async <T,>(request: Promise<T>): Promise<A
   }
   return (async function* (): AsyncGenerator<$StreamedQueryChunk<T>> {})();
 };`;
+
+/**
+ * Type of a hook's `streamedQuery` option, emitted once per file when a hook
+ * takes one. The reducer keeps the cached data an array of chunks, which the
+ * query key and the cache helpers are typed with. TanStack Query requires
+ * `reducer` and `initialValue` together.
+ */
+export const STREAMED_QUERY_OPTIONS_HELPER = `type ${STREAMED_QUERY_OPTIONS_TYPE_NAME}<T extends (...args: never) => unknown> = {
+  refetchMode?: 'append' | 'reset' | 'replace';
+} & (
+  | {
+      reducer: (acc: ${STREAMED_QUERY_DATA_TYPE_NAME}<T>, chunk: ${STREAMED_QUERY_DATA_TYPE_NAME}<T>[number]) => ${STREAMED_QUERY_DATA_TYPE_NAME}<T>;
+      initialValue: ${STREAMED_QUERY_DATA_TYPE_NAME}<T>;
+    }
+  | { reducer?: never; initialValue?: never }
+);`;

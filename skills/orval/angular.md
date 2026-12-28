@@ -51,11 +51,17 @@ export function injectShowPetById<TData = Pet, TError = unknown>(
 }
 
 export const injectCreatePets = <TError = Error, TContext = unknown>(
-  options?: { mutation?: CreateMutationOptions<...>; request?: HttpClientOptions },
+  options?:
+    | { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }
+    | (() => { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }),
 ): CreateMutationResult<...> => {
   const http = inject(HttpClient);
   const queryClient = inject(QueryClient);
-  return injectMutation(() => getCreatePetsMutationOptions(http, queryClient, options));
+  if (typeof options === 'function') {
+    return injectMutation(() => getCreatePetsMutationOptions(http, queryClient, options()));
+  }
+  const mutationOptions = getCreatePetsMutationOptions(http, queryClient, options);
+  return injectMutation(() => mutationOptions);
 };
 ```
 
@@ -75,6 +81,8 @@ export class PetDetailComponent {
   });
 }
 ```
+
+An operation with several success media types requests the first declared JSON media type by default, or the first declared media type when none is JSON. Pass `accept` in the options to pick another one whose runtime value matches its schema type, for example `injectReport(() => ({ accept: 'text/plain' }))` for an operation `report` without parameters. Parameters come before the options. Each media type has its own cache entry. Operations with a custom mutator do not take `accept`, and neither do operations with only one such type, such as JSON plus XML with an object schema.
 
 When `runtimeValidation: true` and `schemas.type: 'zod'`, responses pipe through Zod:
 

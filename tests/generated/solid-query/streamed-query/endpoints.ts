@@ -800,6 +800,19 @@ const $toQueryStream = async <T>(
   return (async function* (): AsyncGenerator<$StreamedQueryChunk<T>> {})();
 };
 
+type $StreamedQueryOptions<T extends (...args: never) => unknown> = {
+  refetchMode?: 'append' | 'reset' | 'replace';
+} & (
+  | {
+      reducer: (
+        acc: $StreamedQueryData<T>,
+        chunk: $StreamedQueryData<T>[number],
+      ) => $StreamedQueryData<T>;
+      initialValue: $StreamedQueryData<T>;
+    }
+  | { reducer?: never; initialValue?: never }
+);
+
 export type listLogsResponse200 = {
   stream: TypedResponse<LogEntry> & AsyncIterable<LogEntry>;
   status: 200;
@@ -913,6 +926,7 @@ export const getListLogsQueryOptions = <
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listLogs>;
     fetch?: RequestInit;
   },
 ) => {
@@ -928,6 +942,8 @@ export const getListLogsQueryOptions = <
         $toQueryStream(
           listLogs(serviceId, params, { signal, ...fetchOptions }),
         ),
+      refetchMode: 'replace',
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return {
@@ -970,6 +986,7 @@ export function useListLogs<
         >,
         'initialData'
       >;
+    streamedQuery?: $StreamedQueryOptions<typeof listLogs>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -1000,6 +1017,7 @@ export function useListLogs<
         >,
         'initialData'
       >;
+    streamedQuery?: $StreamedQueryOptions<typeof listLogs>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -1020,6 +1038,7 @@ export function useListLogs<
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listLogs>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -1040,6 +1059,7 @@ export function useListLogs<
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listLogs>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -1197,6 +1217,7 @@ export const getGetArchiveQueryOptions = <
     >,
     'initialData'
   >;
+  streamedQuery?: $StreamedQueryOptions<typeof getArchive>;
   fetch?: RequestInit;
 }) => {
   const { query: queryOptions, fetch: fetchOptions } = options ?? {};
@@ -1209,6 +1230,8 @@ export const getGetArchiveQueryOptions = <
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(getArchive({ signal, ...fetchOptions })),
+      refetchMode: 'append',
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return { queryKey, queryFn, ...queryOptions };
@@ -1247,6 +1270,7 @@ export function useGetArchive<
         >,
         'initialData'
       >;
+    streamedQuery?: $StreamedQueryOptions<typeof getArchive>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -1278,6 +1302,7 @@ export function useGetArchive<
         >,
         'initialData'
       >;
+    streamedQuery?: $StreamedQueryOptions<typeof getArchive>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -1299,6 +1324,7 @@ export function useGetArchive<
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof getArchive>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -1320,6 +1346,7 @@ export function useGetArchive<
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof getArchive>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -1486,6 +1513,7 @@ export const getWatchEventsQueryOptions = <
     >,
     'initialData'
   >;
+  streamedQuery?: $StreamedQueryOptions<typeof watchEvents>;
   fetch?: RequestInit;
 }) => {
   const { query: queryOptions, fetch: fetchOptions } = options ?? {};
@@ -1498,6 +1526,8 @@ export const getWatchEventsQueryOptions = <
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(watchEvents({ signal, ...fetchOptions })),
+      refetchMode: 'append',
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return {
@@ -1539,6 +1569,7 @@ export function useWatchEvents<
         >,
         'initialData'
       >;
+    streamedQuery?: $StreamedQueryOptions<typeof watchEvents>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -1567,6 +1598,7 @@ export function useWatchEvents<
         >,
         'initialData'
       >;
+    streamedQuery?: $StreamedQueryOptions<typeof watchEvents>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -1585,6 +1617,7 @@ export function useWatchEvents<
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof watchEvents>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -1603,6 +1636,7 @@ export function useWatchEvents<
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof watchEvents>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -2100,6 +2134,7 @@ export const getGetDefaultQueryOptions = <
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof getDefault>;
     fetch?: RequestInit;
   },
 ) => {
@@ -2113,6 +2148,8 @@ export const getGetDefaultQueryOptions = <
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(getDefault(context, { signal, ...fetchOptions })),
+      refetchMode: 'append',
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return {
@@ -2154,6 +2191,7 @@ export function useGetDefault<
         >,
         'initialData'
       >;
+    streamedQuery?: $StreamedQueryOptions<typeof getDefault>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -2183,6 +2221,7 @@ export function useGetDefault<
         >,
         'initialData'
       >;
+    streamedQuery?: $StreamedQueryOptions<typeof getDefault>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -2202,6 +2241,7 @@ export function useGetDefault<
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof getDefault>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -2221,6 +2261,7 @@ export function useGetDefault<
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof getDefault>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -2340,6 +2381,7 @@ export const getListContextQueryOptions = <
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listContext>;
     fetch?: RequestInit;
   },
 ) => {
@@ -2353,6 +2395,8 @@ export const getListContextQueryOptions = <
     (await experimental_streamedQuery({
       streamFn: ({ signal }) =>
         $toQueryStream(listContext(context, { signal, ...fetchOptions })),
+      refetchMode: 'append',
+      ...options?.streamedQuery,
     })($context)) ?? [];
 
   return {
@@ -2394,6 +2438,7 @@ export function useListContext<
         >,
         'initialData'
       >;
+    streamedQuery?: $StreamedQueryOptions<typeof listContext>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -2423,6 +2468,7 @@ export function useListContext<
         >,
         'initialData'
       >;
+    streamedQuery?: $StreamedQueryOptions<typeof listContext>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -2442,6 +2488,7 @@ export function useListContext<
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listContext>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,
@@ -2461,6 +2508,7 @@ export function useListContext<
       >,
       'initialData'
     >;
+    streamedQuery?: $StreamedQueryOptions<typeof listContext>;
     fetch?: RequestInit;
   }>,
   queryClient?: () => QueryClient,

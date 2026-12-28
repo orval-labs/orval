@@ -15,7 +15,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import * as zod from 'zod';
 
@@ -212,25 +216,27 @@ function filterParams(
   return filteredParams;
 }
 export function listEventsResource(
-  params: Signal<ListEventsParams | undefined> | undefined,
+  params:
+    | ((ctx: ResourceParamsContext) => ListEventsParams | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<EventOutput[], unknown, true> & {
     defaultValue: NoInfer<EventOutput[]>;
   },
 ): HttpResourceRef<EventOutput[]>;
 export function listEventsResource(
-  params?: Signal<ListEventsParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => ListEventsParams | undefined,
   options?: OrvalHttpResourceOptions<EventOutput[], unknown, true>,
 ): HttpResourceRef<EventOutput[] | undefined>;
 export function listEventsResource(
-  params?: Signal<ListEventsParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => ListEventsParams | undefined,
   options?: OrvalHttpResourceOptions<EventOutput[], unknown, true>,
 ): HttpResourceRef<EventOutput[] | undefined> {
   return httpResource<EventOutput[]>(
-    () => {
-      if (params && params() === undefined) return undefined;
+    (ctx) => {
+      if (params && params(ctx) === undefined) return undefined;
       const request = {
         url: `/events`,
-        params: filterParams(params?.() ?? {}, new Set<string>([])),
+        params: filterParams(params?.(ctx) ?? {}, new Set<string>([])),
       };
       return applyOrvalRequestExtension(request, options);
     },
@@ -244,25 +250,25 @@ export function listEventsResource(
 }
 
 export function getEventAtResource(
-  startsAt: Signal<Temporal.Instant | undefined>,
+  startsAt: (ctx: ResourceParamsContext) => Temporal.Instant | undefined,
   options: OrvalHttpResourceOptions<EventOutput, unknown, true> & {
     defaultValue: NoInfer<EventOutput>;
   },
 ): HttpResourceRef<EventOutput>;
 export function getEventAtResource(
-  startsAt: Signal<Temporal.Instant | undefined>,
+  startsAt: (ctx: ResourceParamsContext) => Temporal.Instant | undefined,
   options?: OrvalHttpResourceOptions<EventOutput, unknown, true>,
 ): HttpResourceRef<EventOutput | undefined>;
 export function getEventAtResource(
-  startsAt: Signal<Temporal.Instant | undefined>,
+  startsAt: (ctx: ResourceParamsContext) => Temporal.Instant | undefined,
   options?: OrvalHttpResourceOptions<EventOutput, unknown, true>,
 ): HttpResourceRef<EventOutput | undefined> {
   return httpResource<EventOutput>(
-    () =>
-      startsAt() === undefined
+    (ctx) =>
+      startsAt(ctx) === undefined
         ? undefined
         : applyOrvalRequestExtension(
-            `/events/at/${String(startsAt())}`,
+            `/events/at/${String(startsAt(ctx))}`,
             options,
           ),
     {
@@ -275,25 +281,25 @@ export function getEventAtResource(
 }
 
 export function getEventUntilResource(
-  endsAt: Signal<Temporal.Instant | null | undefined>,
+  endsAt: (ctx: ResourceParamsContext) => Temporal.Instant | null | undefined,
   options: OrvalHttpResourceOptions<EventOutput, unknown, true> & {
     defaultValue: NoInfer<EventOutput>;
   },
 ): HttpResourceRef<EventOutput>;
 export function getEventUntilResource(
-  endsAt: Signal<Temporal.Instant | null | undefined>,
+  endsAt: (ctx: ResourceParamsContext) => Temporal.Instant | null | undefined,
   options?: OrvalHttpResourceOptions<EventOutput, unknown, true>,
 ): HttpResourceRef<EventOutput | undefined>;
 export function getEventUntilResource(
-  endsAt: Signal<Temporal.Instant | null | undefined>,
+  endsAt: (ctx: ResourceParamsContext) => Temporal.Instant | null | undefined,
   options?: OrvalHttpResourceOptions<EventOutput, unknown, true>,
 ): HttpResourceRef<EventOutput | undefined> {
   return httpResource<EventOutput>(
-    () =>
-      endsAt() === undefined
+    (ctx) =>
+      endsAt(ctx) === undefined
         ? undefined
         : applyOrvalRequestExtension(
-            `/events/until/${((value) => (value == null ? value : String(value)))(endsAt())}`,
+            `/events/until/${((value) => (value == null ? value : String(value)))(endsAt(ctx))}`,
             options,
           ),
     {

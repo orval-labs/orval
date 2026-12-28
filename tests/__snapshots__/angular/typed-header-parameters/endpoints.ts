@@ -6,9 +6,8 @@
  */
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import type {
-  HttpContext,
+  HttpClientCommonOptions,
   HttpEvent,
-  HttpParams,
   HttpResponse as AngularHttpResponse,
 } from '@angular/common/http';
 
@@ -18,31 +17,10 @@ import type { Observable } from 'rxjs';
 
 import type { ListItemsHeaders } from './model';
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly reportUploadProgress?: boolean;
-  readonly reportDownloadProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';
@@ -87,12 +65,24 @@ export class TypedHeaderParametersService {
           options?.headers instanceof HttpHeaders
             ? Object.entries(
                 Object.fromEntries(
-                  Object.entries(headers ?? {})
-                    .filter(([, value]) => value !== undefined)
-                    .map(([key, value]) => [
-                      key,
-                      Array.isArray(value) ? value.map(String) : String(value),
-                    ]),
+                  Object.entries(headers ?? {}).flatMap(([key, value]) => {
+                    const values = ([value] as unknown[])
+                      .flat()
+                      .filter((item) => item != null)
+                      .map((item) =>
+                        item instanceof Date
+                          ? item.toISOString()
+                          : String(item as string | number),
+                      );
+                    return values.length > 0
+                      ? [
+                          [
+                            key,
+                            Array.isArray(value) ? values : String(values[0]),
+                          ],
+                        ]
+                      : [];
+                  }),
                 ),
               ).reduce(
                 (merged, [key, value]) =>
@@ -101,12 +91,24 @@ export class TypedHeaderParametersService {
               )
             : {
                 ...Object.fromEntries(
-                  Object.entries(headers ?? {})
-                    .filter(([, value]) => value !== undefined)
-                    .map(([key, value]) => [
-                      key,
-                      Array.isArray(value) ? value.map(String) : String(value),
-                    ]),
+                  Object.entries(headers ?? {}).flatMap(([key, value]) => {
+                    const values = ([value] as unknown[])
+                      .flat()
+                      .filter((item) => item != null)
+                      .map((item) =>
+                        item instanceof Date
+                          ? item.toISOString()
+                          : String(item as string | number),
+                      );
+                    return values.length > 0
+                      ? [
+                          [
+                            key,
+                            Array.isArray(value) ? values : String(values[0]),
+                          ],
+                        ]
+                      : [];
+                  }),
                 ),
                 ...options?.headers,
               },
@@ -121,12 +123,24 @@ export class TypedHeaderParametersService {
           options?.headers instanceof HttpHeaders
             ? Object.entries(
                 Object.fromEntries(
-                  Object.entries(headers ?? {})
-                    .filter(([, value]) => value !== undefined)
-                    .map(([key, value]) => [
-                      key,
-                      Array.isArray(value) ? value.map(String) : String(value),
-                    ]),
+                  Object.entries(headers ?? {}).flatMap(([key, value]) => {
+                    const values = ([value] as unknown[])
+                      .flat()
+                      .filter((item) => item != null)
+                      .map((item) =>
+                        item instanceof Date
+                          ? item.toISOString()
+                          : String(item as string | number),
+                      );
+                    return values.length > 0
+                      ? [
+                          [
+                            key,
+                            Array.isArray(value) ? values : String(values[0]),
+                          ],
+                        ]
+                      : [];
+                  }),
                 ),
               ).reduce(
                 (merged, [key, value]) =>
@@ -135,12 +149,24 @@ export class TypedHeaderParametersService {
               )
             : {
                 ...Object.fromEntries(
-                  Object.entries(headers ?? {})
-                    .filter(([, value]) => value !== undefined)
-                    .map(([key, value]) => [
-                      key,
-                      Array.isArray(value) ? value.map(String) : String(value),
-                    ]),
+                  Object.entries(headers ?? {}).flatMap(([key, value]) => {
+                    const values = ([value] as unknown[])
+                      .flat()
+                      .filter((item) => item != null)
+                      .map((item) =>
+                        item instanceof Date
+                          ? item.toISOString()
+                          : String(item as string | number),
+                      );
+                    return values.length > 0
+                      ? [
+                          [
+                            key,
+                            Array.isArray(value) ? values : String(values[0]),
+                          ],
+                        ]
+                      : [];
+                  }),
                 ),
                 ...options?.headers,
               },
@@ -154,12 +180,19 @@ export class TypedHeaderParametersService {
         options?.headers instanceof HttpHeaders
           ? Object.entries(
               Object.fromEntries(
-                Object.entries(headers ?? {})
-                  .filter(([, value]) => value !== undefined)
-                  .map(([key, value]) => [
-                    key,
-                    Array.isArray(value) ? value.map(String) : String(value),
-                  ]),
+                Object.entries(headers ?? {}).flatMap(([key, value]) => {
+                  const values = ([value] as unknown[])
+                    .flat()
+                    .filter((item) => item != null)
+                    .map((item) =>
+                      item instanceof Date
+                        ? item.toISOString()
+                        : String(item as string | number),
+                    );
+                  return values.length > 0
+                    ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                    : [];
+                }),
               ),
             ).reduce(
               (merged, [key, value]) =>
@@ -168,12 +201,19 @@ export class TypedHeaderParametersService {
             )
           : {
               ...Object.fromEntries(
-                Object.entries(headers ?? {})
-                  .filter(([, value]) => value !== undefined)
-                  .map(([key, value]) => [
-                    key,
-                    Array.isArray(value) ? value.map(String) : String(value),
-                  ]),
+                Object.entries(headers ?? {}).flatMap(([key, value]) => {
+                  const values = ([value] as unknown[])
+                    .flat()
+                    .filter((item) => item != null)
+                    .map((item) =>
+                      item instanceof Date
+                        ? item.toISOString()
+                        : String(item as string | number),
+                    );
+                  return values.length > 0
+                    ? [[key, Array.isArray(value) ? values : String(values[0])]]
+                    : [];
+                }),
               ),
               ...options?.headers,
             },

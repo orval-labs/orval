@@ -5,6 +5,10 @@ description: 生成 TanStack Query for Angular
 
 从 OpenAPI 规范生成可注入的 [TanStack Query for Angular](https://tanstack.com/query/latest/docs/framework/angular/overview) 函数。
 
+## 支持的 Angular 版本
+
+Orval 支持 [Angular 官方仍在支持](https://angular.dev/reference/releases)的版本，且要求使用各主版本的最新次版本。目前是 21.2 和最新的 22.x。Angular 21 的 LTS 于 2027 年 6 月结束后，最低版本将变为 22。
+
 ## 配置
 
 ```ts title="orval.config.ts"
@@ -74,6 +78,7 @@ export function injectShowPetById<TData = Pet, TError = unknown>(
 @Component({...})
 export class PetDetailComponent {
   petId = signal('1');
+  retries = signal(3);
 
   // 当 petId() 变化时，query 会重新执行
   pet = injectShowPetById(() => this.petId());
@@ -83,8 +88,58 @@ export class PetDetailComponent {
     () => this.petId(),
     () => ({ query: { enabled: this.isEnabled() } }),
   );
+
+  // options getter：retries() 变化时会更新
+  createPet = injectCreatePets(() => ({ mutation: { retry: this.retries() } }));
 }
 ```
+
+## 响应媒体类型
+
+当 operation 声明了多个成功响应的媒体类型（例如 JSON 和 `text/plain`）时，请求会在 `Accept` 中发送第一个声明的 JSON 类型，它可能是 `application/vnd.report+json` 这样的厂商类型；没有 JSON 时发送第一个声明的类型。例如，下面的 operation 会发送 `Accept: application/json`：
+
+```yaml
+paths:
+  /report:
+    get:
+      operationId: report
+      responses:
+        '200':
+          description: A report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+```
+
+Orval 将其媒体类型的联合命名为 `ReportAccept`。设置 `options.accept` 可以请求其他类型：
+
+```ts
+format = signal<ReportAccept>('application/json');
+
+report = injectReport(() => ({ accept: this.format() }));
+```
+
+当 operation 带有参数时，参数位于 options 之前。
+
+每种媒体类型都有自己的缓存条目，`invalidateReport` 会使所有条目失效。默认类型使用不变的 query key；其他媒体类型的 key 会在参数之后附加 `[{ $accept: 'text/plain' }]`。如果 `queryKeyFilter` 或 `queryOptions` mutator 去掉这一部分，各媒体类型就会共用一个条目。options 中的 `query.queryKey` 会替换生成的 key，因此它必须自行包含媒体类型。
+
+`setReportQueryData` 写入默认条目，或写入最后一个参数所指定媒体类型的条目。当 `$exactMatch` 为 `false` 且未指定媒体类型时，它也会写入其他媒体类型的条目。指定了非默认媒体类型但没有传入参数的调用，不会匹配带有参数的条目。
+
+JSON 会被解析，文本以字符串返回，二进制类型以 `Blob` 返回。声明的返回类型是这些类型的联合，不随 `accept` 变化。
+
+存在 JSON 时，`accept` 只提供实际返回值与 schema 类型一致的媒体类型。使用对象 schema 的 XML 响应体以字符串返回，因此不在其中。如果只剩一个媒体类型，该 operation 没有 `accept` 选项，并始终请求该类型，即使声明的 `Accept` 请求头参数是其他值。
+
+当带有 `accept` 选项的 operation 声明了 `Accept` 请求头参数、未设置 `accept`，并且参数值是可选的媒体类型之一时，该值决定媒体类型。其他任何值，例如带权重的列表 `application/vnd.report+json;q=0.9, application/json;q=0.8`，都会在请求中被替换为默认媒体类型。
+
+`getReportQueryKey`、`getReportQueryData` 和 `setReportQueryData` 不接收请求头。当 `Accept` 请求头选择了非默认媒体类型时，请将该类型作为最后一个参数 `$accept` 传给它们。否则，它们读取和更新的是默认媒体类型的缓存条目。
+
+使用 `queryKey` mutator 时则不同：三者都会接收请求头，并从中读取媒体类型。使用带有第二个参数的 `queryOptions` mutator 时，`getReportQueryData` 和 `setReportQueryData` 也是如此，但 `getReportQueryKey` 不是。`$accept` 参数优先于请求头。
+
+使用自定义 mutator 的 operation 不会生成此选项。设置 `requestOptions: false` 时，只有请求函数带有此选项。
 
 ## Mutations（变更操作）
 
@@ -115,13 +170,15 @@ export const getCreatePetsMutationOptions = <TError = Error, TContext = unknown>
 
 // 可注入 mutation 函数
 export const injectCreatePets = <TError = Error, TContext = unknown>(
-  options?: {
-    mutation?: CreateMutationOptions<...>;
-    fetch?: RequestInit;
-  },
+  options?:
+    | { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }
+    | (() => { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }),
 ): CreateMutationResult<...> => {
   const http = inject(HttpClient);
   const queryClient = inject(QueryClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getCreatePetsMutationOptions(http, queryClient, options()));
+  }
   const mutationOptions = getCreatePetsMutationOptions(http, queryClient, options);
   return injectMutation(() => mutationOptions);
 };

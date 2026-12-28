@@ -314,6 +314,7 @@ export interface NormalizedOperationOptions {
     properties?: MockProperties;
   };
   contentType?: OverrideOutputContentType;
+  splitByContentType?: boolean;
   query?: NormalizedQueryOptions;
   angular?: NormalizedAngularOptions;
   swr?: SwrOptions;
@@ -706,6 +707,7 @@ export type OutputClient = (typeof OutputClient)[keyof typeof OutputClient];
 export const OutputHttpClient = {
   AXIOS: 'axios',
   FETCH: 'fetch',
+  KY: 'ky',
   ANGULAR: 'angular',
 } as const;
 
@@ -2031,6 +2033,23 @@ export interface NormalizedAngularRuntimeValidation extends NormalizedRuntimeVal
 
 export type InfiniteQueryParamLocation = 'query' | 'body';
 
+export interface StreamedQueryOptions {
+  /**
+   * What a refetch does with the entries already received. Left to TanStack
+   * Query's own default, `'reset'`, when unset.
+   *
+   * - `'reset'`: clear them and go back to `pending`, or to `initialData` when
+   *   set (depends on the TanStack Query version)
+   * - `'append'`: keep them and add the new ones
+   * - `'replace'`: keep them until the new stream ends, then swap
+   *
+   * `'append'` and `'replace'` keep entries fetched with earlier credentials.
+   * The generated query key has no request headers, so use a separate key or
+   * `QueryClient` per user or tenant.
+   */
+  refetchMode?: 'append' | 'reset' | 'replace';
+}
+
 export interface QueryDocsOptions {
   /**
    * Add an `@route METHOD /path` line to the JSDoc of generated hooks.
@@ -2084,6 +2103,10 @@ export interface NormalizedQueryOptions {
    * Extra JSDoc emitted on generated query and mutation hooks.
    */
   docs?: QueryDocsOptions;
+  /**
+   * Options for the queries of NDJSON and SSE operations.
+   */
+  streamedQuery?: StreamedQueryOptions;
 
   options?: Record<string, unknown>;
   queryKey?: NormalizedMutator;
@@ -2131,6 +2154,10 @@ export interface QueryOptions {
    * Extra JSDoc emitted on generated query and mutation hooks.
    */
   docs?: QueryDocsOptions;
+  /**
+   * Options for the queries of NDJSON and SSE operations.
+   */
+  streamedQuery?: StreamedQueryOptions;
   /**
    * Classify operations as Queries or Mutations, overriding the default
    * `GET` → Query rule. Useful for read-only `POST` search endpoints.
@@ -2391,6 +2418,8 @@ export interface OperationOptions {
     data?: MockData;
     properties?: MockProperties;
   };
+  contentType?: OverrideOutputContentType;
+  splitByContentType?: boolean;
   query?: QueryOptions;
   angular?: AngularOptions;
   swr?: SwrOptions;
@@ -3193,6 +3222,12 @@ export interface GetterQueryParam {
     key: string;
     strategy: 'flatten' | 'comma' | 'deepObject';
   }[];
+  /**
+   * Names of query parameters declared with `content`. Used by Angular
+   * generators to send their objects and arrays as JSON, when no
+   * `paramsSerializer`/`paramsFilter` is configured.
+   */
+  jsonKeys?: string[];
 }
 
 export type GetterPropType =

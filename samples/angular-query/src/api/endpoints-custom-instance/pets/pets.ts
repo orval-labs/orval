@@ -151,7 +151,7 @@ export const getSearchPetsQueryOptions = <
     request?: SecondParameter<typeof responseType>;
   },
 ) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
+  const { query: queryOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getSearchPetsQueryKey(params);
 
@@ -245,7 +245,7 @@ export const getListPetsQueryOptions = <
     request?: SecondParameter<typeof responseType>;
   },
 ) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
+  const { query: queryOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListPetsQueryKey(params);
 
@@ -346,13 +346,13 @@ export const getCreatePetsMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreatePetsMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
+  const { mutation: mutationOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
+    : { mutation: { mutationKey } };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createPets>>,
@@ -374,24 +374,36 @@ export type CreatePetsMutationError = ErrorType<Error>;
 export type CreatePetsMutationVariables = { data: CreatePetsBody };
 
 /** @summary Create a pet */
-export const injectCreatePets = <
-  TError = ErrorType<Error>,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof createPets>>,
-    TError,
-    CreatePetsMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof responseType>;
-}): CreateMutationResult<
+export const injectCreatePets = <TError = ErrorType<Error>, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createPets>>,
+          TError,
+          CreatePetsMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof responseType>;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createPets>>,
+          TError,
+          CreatePetsMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof responseType>;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof createPets>>,
   TError,
   CreatePetsMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getCreatePetsMutationOptions(http, options()));
+  }
   const createPetsMutationOptions = getCreatePetsMutationOptions(http, options);
 
   return injectMutation(() => createPetsMutationOptions);
@@ -424,7 +436,7 @@ export const getShowPetByIdQueryOptions = <
     request?: SecondParameter<typeof responseType>;
   },
 ) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
+  const { query: queryOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getShowPetByIdQueryKey(petId);
 
@@ -524,13 +536,13 @@ export const getDeletePetMutationOptions = <
   TContext
 > => {
   const mutationKey = getDeletePetMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
+  const { mutation: mutationOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
+    : { mutation: { mutationKey } };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deletePet>>,
@@ -552,24 +564,36 @@ export type DeletePetMutationError = ErrorType<Error>;
 export type DeletePetMutationVariables = { petId: string };
 
 /** @summary Delete a pet */
-export const injectDeletePet = <
-  TError = ErrorType<Error>,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof deletePet>>,
-    TError,
-    DeletePetMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof responseType>;
-}): CreateMutationResult<
+export const injectDeletePet = <TError = ErrorType<Error>, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof deletePet>>,
+          TError,
+          DeletePetMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof responseType>;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof deletePet>>,
+          TError,
+          DeletePetMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof responseType>;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof deletePet>>,
   TError,
   DeletePetMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getDeletePetMutationOptions(http, options()));
+  }
   const deletePetMutationOptions = getDeletePetMutationOptions(http, options);
 
   return injectMutation(() => deletePetMutationOptions);
@@ -615,13 +639,13 @@ export const getUpdatePetMutationOptions = <
   TContext
 > => {
   const mutationKey = getUpdatePetMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
+  const { mutation: mutationOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
+    : { mutation: { mutationKey } };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updatePet>>,
@@ -643,24 +667,36 @@ export type UpdatePetMutationError = ErrorType<Error>;
 export type UpdatePetMutationVariables = { petId: string; data: Pet };
 
 /** @summary Update a pet */
-export const injectUpdatePet = <
-  TError = ErrorType<Error>,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof updatePet>>,
-    TError,
-    UpdatePetMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof responseType>;
-}): CreateMutationResult<
+export const injectUpdatePet = <TError = ErrorType<Error>, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof updatePet>>,
+          TError,
+          UpdatePetMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof responseType>;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof updatePet>>,
+          TError,
+          UpdatePetMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof responseType>;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof updatePet>>,
   TError,
   UpdatePetMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getUpdatePetMutationOptions(http, options()));
+  }
   const updatePetMutationOptions = getUpdatePetMutationOptions(http, options);
 
   return injectMutation(() => updatePetMutationOptions);
@@ -706,13 +742,13 @@ export const getPatchPetMutationOptions = <
   TContext
 > => {
   const mutationKey = getPatchPetMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
+  const { mutation: mutationOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
+    : { mutation: { mutationKey } };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof patchPet>>,
@@ -734,24 +770,36 @@ export type PatchPetMutationError = ErrorType<Error>;
 export type PatchPetMutationVariables = { petId: string; data: PatchPetBody };
 
 /** @summary Partially update a pet */
-export const injectPatchPet = <
-  TError = ErrorType<Error>,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof patchPet>>,
-    TError,
-    PatchPetMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof responseType>;
-}): CreateMutationResult<
+export const injectPatchPet = <TError = ErrorType<Error>, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof patchPet>>,
+          TError,
+          PatchPetMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof responseType>;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof patchPet>>,
+          TError,
+          PatchPetMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof responseType>;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof patchPet>>,
   TError,
   PatchPetMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getPatchPetMutationOptions(http, options()));
+  }
   const patchPetMutationOptions = getPatchPetMutationOptions(http, options);
 
   return injectMutation(() => patchPetMutationOptions);
@@ -784,7 +832,7 @@ export const getShowPetTextQueryOptions = <
     request?: SecondParameter<typeof responseType>;
   },
 ) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
+  const { query: queryOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getShowPetTextQueryKey(petId);
 
@@ -891,13 +939,13 @@ export const getUploadFileMutationOptions = <
   TContext
 > => {
   const mutationKey = getUploadFileMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
+  const { mutation: mutationOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
+    : { mutation: { mutationKey } };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof uploadFile>>,
@@ -925,21 +973,36 @@ export type UploadFileMutationVariables = { petId: number; data?: Blob };
 export const injectUploadFile = <
   TError = ErrorType<void | Error>,
   TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof uploadFile>>,
-    TError,
-    UploadFileMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof responseType>;
-}): CreateMutationResult<
+>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof uploadFile>>,
+          TError,
+          UploadFileMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof responseType>;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof uploadFile>>,
+          TError,
+          UploadFileMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof responseType>;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof uploadFile>>,
   TError,
   UploadFileMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getUploadFileMutationOptions(http, options()));
+  }
   const uploadFileMutationOptions = getUploadFileMutationOptions(http, options);
 
   return injectMutation(() => uploadFileMutationOptions);
@@ -992,13 +1055,13 @@ export const getUploadFormDataMutationOptions = <
   TContext
 > => {
   const mutationKey = getUploadFormDataMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
+  const { mutation: mutationOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
+    : { mutation: { mutationKey } };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof uploadFormData>>,
@@ -1029,21 +1092,38 @@ export type UploadFormDataMutationVariables = {
 export const injectUploadFormData = <
   TError = ErrorType<void | Error>,
   TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof uploadFormData>>,
-    TError,
-    UploadFormDataMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof responseType>;
-}): CreateMutationResult<
+>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof uploadFormData>>,
+          TError,
+          UploadFormDataMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof responseType>;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof uploadFormData>>,
+          TError,
+          UploadFormDataMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof responseType>;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof uploadFormData>>,
   TError,
   UploadFormDataMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() =>
+      getUploadFormDataMutationOptions(http, options()),
+    );
+  }
   const uploadFormDataMutationOptions = getUploadFormDataMutationOptions(
     http,
     options,
@@ -1088,7 +1168,7 @@ export const getDownloadFileQueryOptions = <
     request?: SecondParameter<typeof responseType>;
   },
 ) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
+  const { query: queryOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getDownloadFileQueryKey(petId);
 
@@ -1183,7 +1263,7 @@ export const getHealthCheckQueryOptions = <
     request?: SecondParameter<typeof responseType>;
   },
 ) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
+  const { query: queryOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getHealthCheckQueryKey();
 

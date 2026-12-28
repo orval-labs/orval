@@ -169,6 +169,102 @@ describe('generateQuery — streamed queries', () => {
     expect(implementation).toContain(')($queryContext)) ?? []');
   });
 
+  it.each(['append', 'reset', 'replace'] as const)(
+    'passes refetchMode %s to the streamed query',
+    async (refetchMode) => {
+      const { implementation } = await generateQuery(
+        makeVerbOptions('text/event-stream', {
+          query: { streamedQuery: { refetchMode } },
+        }),
+        makeOptions('5.86.0'),
+        'react-query',
+      );
+
+      expect(implementation).toContain(
+        `, refetchMode: '${refetchMode}', ...options?.streamedQuery })($context)) ?? []`,
+      );
+    },
+  );
+
+  it('leaves refetchMode to TanStack Query by default', async () => {
+    const { implementation } = await generateQuery(
+      makeVerbOptions('text/event-stream'),
+      makeOptions('5.86.0'),
+      'react-query',
+    );
+
+    expect(implementation).toContain('experimental_streamedQuery(');
+    expect(implementation).not.toContain('refetchMode');
+  });
+
+  it.each([
+    ['react-query', '5.86.0'],
+    ['vue-query', '5.92.7'],
+    ['solid-query', '5.86.0'],
+    ['svelte-query', '6.1.0'],
+  ] as const)(
+    'lets the caller of a %s hook override the configured streamed query options',
+    async (client, version) => {
+      const { implementation } = await generateQuery(
+        makeVerbOptions('text/event-stream', {
+          query: { streamedQuery: { refetchMode: 'append' } },
+        }),
+        makeOptions(version, OutputHttpClient.FETCH, client),
+        client,
+      );
+
+      expect(implementation).toContain(
+        'streamedQuery?: $StreamedQueryOptions<typeof watch>',
+      );
+      expect(implementation).toContain(
+        `, refetchMode: 'append', ...options?.streamedQuery })($context)) ?? []`,
+      );
+    },
+  );
+
+  it('takes no streamed query options without request options', async () => {
+    const verbOptions = makeVerbOptions('text/event-stream');
+    const { implementation } = await generateQuery(
+      {
+        ...verbOptions,
+        override: { ...verbOptions.override, requestOptions: false },
+      },
+      makeOptions('5.86.0'),
+      'react-query',
+    );
+
+    expect(implementation).toContain('experimental_streamedQuery(');
+    expect(implementation).not.toContain('streamedQuery?');
+    expect(implementation).not.toContain('options?.streamedQuery');
+  });
+
+  it('leaves the options of other queries alone', async () => {
+    const { implementation } = await generateQuery(
+      makeVerbOptions('application/json'),
+      makeOptions('5.86.0'),
+      'react-query',
+    );
+
+    expect(implementation).toContain('useWatch<');
+    expect(implementation).not.toContain('streamedQuery');
+  });
+
+  it('collects the chunks of an ndjson GET sent with ky', async () => {
+    const { implementation } = await generateQuery(
+      makeVerbOptions('application/x-ndjson', {
+        query: { signal: true, useQuery: true },
+      }),
+      makeOptions('5.86.0', OutputHttpClient.KY),
+      'react-query',
+    );
+
+    expect(implementation).toContain('const stream = await ky(');
+    expect(implementation).toContain(
+      '(await experimental_streamedQuery({ streamFn: ({ signal }) => $toQueryStream(watch(',
+    );
+    expect(implementation).toContain('{ signal, ...kyOptions }');
+  });
+
   it.each([
     ['an older TanStack Query', makeOptions('5.85.9')],
     ['axios', makeOptions('5.86.0', OutputHttpClient.AXIOS)],

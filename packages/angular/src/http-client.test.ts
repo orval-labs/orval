@@ -6,7 +6,12 @@ import type {
   OpenApiSchemaObject,
   ResReqTypesValue,
 } from '@orval/core';
-import { GetterPropType, logger as coreLogger, Verbs } from '@orval/core';
+import {
+  generateDependencyImports,
+  GetterPropType,
+  logger as coreLogger,
+  Verbs,
+} from '@orval/core';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { ANGULAR_HTTP_CLIENT_DEPENDENCIES } from './constants';
@@ -25,6 +30,7 @@ import {
   createAngularOutput,
   createQueryParams,
 } from './test-helpers';
+import { HTTP_CLIENT_OPTIONS_TEMPLATE } from './types';
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -377,6 +383,86 @@ describe('angular HttpClient generator', () => {
       expect(header).toContain('type HttpClientObserveOptions');
     });
 
+    describe('HttpClientOptions per Angular version (#4898)', () => {
+      const alias =
+        "type HttpClientOptions = Omit<HttpClientCommonOptions, 'observe' | 'responseType'>;";
+
+      const generate = (
+        packageJson: NormalizedOutputOptions['packageJson'],
+        overrides: Parameters<typeof createHeaderParams>[0] = {},
+      ) => {
+        const output = createOutput({ packageJson });
+        const header = generateAngularHeader(
+          createHeaderParams({ output, ...overrides }),
+        );
+        const imports = generateDependencyImports(
+          header as string,
+          getAngularDependencies(false, false, packageJson) as Parameters<
+            typeof generateDependencyImports
+          >[1],
+          undefined,
+          false,
+          false,
+        );
+        return { header, imports };
+      };
+
+      it.each([
+        { dependencies: { '@angular/core': '^22.0.0' } },
+        {
+          dependencies: { '@angular/core': 'catalog:angular' },
+          resolvedVersions: { '@angular/core': '22.3.4' },
+        },
+      ])("uses Angular's type from version 22: %j", (packageJson) => {
+        const { header, imports } = generate(packageJson);
+
+        expect(header).toContain(alias);
+        expect(header).not.toContain('interface HttpClientOptions');
+        expect(header).toContain(
+          'type HttpClientBodyOptions = HttpClientOptions & {',
+        );
+        expect(imports).toMatch(
+          /import type \{\s*HttpClientCommonOptions\s*\} from '@angular\/common\/http';/,
+        );
+        expect(imports).not.toMatch(/\bHttp(Headers|Context|Params)\b/);
+      });
+
+      it.each([
+        undefined,
+        {},
+        { dependencies: { '@angular/core': 'catalog:angular' } },
+        { dependencies: { '@angular/core': '^21.2.0' } },
+        {
+          dependencies: { '@angular/core': '>=21.0.0' },
+          resolvedVersions: { '@angular/core': '21.2.28' },
+        },
+      ])(
+        'keeps the interface when Angular may be older than 22: %j',
+        (packageJson) => {
+          const { header, imports } = generate(packageJson);
+
+          expect(header).toContain(HTTP_CLIENT_OPTIONS_TEMPLATE);
+          expect(header).not.toContain('HttpClientCommonOptions');
+          expect(imports).toContain('HttpContext');
+          expect(imports).toContain('HttpParams');
+          expect(imports).not.toContain('HttpClientCommonOptions');
+        },
+      );
+
+      it.each([{ isRequestOptions: false }, { isGlobalMutator: true }])(
+        'does not import the type when no options type is emitted: %j',
+        (overrides) => {
+          const { header, imports } = generate(
+            { dependencies: { '@angular/core': '22.0.0' } },
+            overrides,
+          );
+
+          expect(header).not.toContain('HttpClientCommonOptions');
+          expect(imports).not.toContain('HttpClientCommonOptions');
+        },
+      );
+    });
+
     it('omits event and response option types when observeOverloads is false (#4458)', () => {
       const verbOption = createVerbOption();
       verbOption.override.angular.observeOverloads = false;
@@ -389,6 +475,44 @@ describe('angular HttpClient generator', () => {
       expect(header).toContain('type HttpClientObserveOptions');
       expect(header).not.toContain('HttpClientEventOptions');
       expect(header).not.toContain('HttpClientResponseOptions');
+    });
+
+    it('omits the observe option types when every operation has several response content types', () => {
+      const multiContent = createVerbOption({
+        response: {
+          ...baseResponse(),
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              createSuccessType('string', 'text/plain'),
+            ],
+            errors: [],
+          },
+          contentTypes: ['application/json', 'text/plain'],
+        },
+      });
+
+      const header = generateAngularHeader(
+        createHeaderParams({ verbOptions: { getPetById: multiContent } }),
+      );
+      expect(header).toContain('interface HttpClientOptions');
+      expect(header).not.toMatch(
+        /HttpClient(Body|Event|Response|Observe)Options/,
+      );
+
+      const mixedHeader = generateAngularHeader(
+        createHeaderParams({
+          verbOptions: {
+            getPetById: multiContent,
+            listPets: createVerbOption({
+              operationId: 'listPets',
+              operationName: 'listPets',
+            }),
+          },
+        }),
+      );
+      expect(mixedHeader).toContain('type HttpClientEventOptions');
+      expect(mixedHeader).toContain('type HttpClientObserveOptions');
     });
 
     it('keeps event and response option types when observeOverloads is enabled', () => {
@@ -922,6 +1046,123 @@ describe('angular HttpClient generator', () => {
       );
       expect(impl).toContain(
         'filterParams({...encodedParams, ...paramsToObject(options?.params)}',
+      );
+    });
+
+    describe('useBigInt', () => {
+      const jsonVerbOption = (
+        overrides: Partial<GeneratorVerbOptions> = {},
+        overrideOptions: object = {},
+        isOptional = false,
+      ) => {
+        const verbOption = createVerbOption();
+        return createVerbOption({
+          verb: 'post',
+          body: {
+            ...verbOption.body,
+            definition: 'Pet',
+            implementation: 'pet',
+            contentType: 'application/json',
+            isOptional,
+          },
+          override: {
+            ...verbOption.override,
+            useBigInt: true,
+            ...overrideOptions,
+          },
+          ...overrides,
+        });
+      };
+      const generate = (...args: Parameters<typeof jsonVerbOption>) =>
+        generateHttpClientImplementation(
+          jsonVerbOption(...args),
+          createGeneratorOptions(),
+        );
+
+      it.each(['post', 'put', 'patch', 'delete', 'query'] as const)(
+        'serializes the JSON body of a %s request and sets its Content-Type',
+        (verb) => {
+          const impl = generate({ verb });
+
+          expect(impl).toContain(
+            'globalThis.JSON.stringify(pet, (_key, v: unknown)',
+          );
+          expect(impl).toContain(
+            "headers: Object.entries<string>({ 'Content-Type': 'application/json' }).reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers))",
+          );
+        },
+      );
+
+      it('sets the Content-Type without request options', () => {
+        expect(generate({}, { requestOptions: false })).toContain(
+          "headers: {'Content-Type': 'application/json'}",
+        );
+      });
+
+      it('sets no Content-Type when an optional body is left out', () => {
+        const impl = generate({}, {}, true);
+
+        expect(impl).toContain('...(pet === undefined ? {} :');
+      });
+
+      it('keeps static headers once, replaced by those of the caller', () => {
+        const impl = generate(
+          {},
+          {
+            requestOptions: { headers: { 'X-Static': 'yes' } },
+            angular: {
+              ...createVerbOption().override.angular,
+              observeMode: 'body',
+            },
+          },
+        );
+
+        expect(impl.match(/X-Static/g)).toHaveLength(1);
+        expect(impl).toContain('new HttpHeaders(options?.headers ?? {');
+      });
+
+      it('passes the body to a mutator as it is', () => {
+        const impl = generate({
+          mutator: {
+            name: 'customInstance',
+            path: './custom-instance.ts',
+            default: false,
+            hasErrorType: false,
+            errorTypeName: '',
+            hasSecondArg: true,
+            hasThirdArg: false,
+            isHook: false,
+          },
+        });
+
+        expect(impl).toContain('data: pet');
+        expect(impl).not.toContain('JSON.stringify');
+      });
+
+      it('leaves the request as it is when the option is off', () => {
+        const impl = generate({}, { useBigInt: false });
+
+        expect(impl).not.toContain('JSON.stringify');
+        expect(impl).not.toContain('Content-Type');
+      });
+    });
+
+    it('encodes `content` query values as JSON before merging options.params', () => {
+      const impl = generateHttpClientImplementation(
+        createVerbOption({
+          queryParams: {
+            schema: { name: 'GetPetByIdParams', model: '', imports: [] },
+            deps: [],
+            isOptional: true,
+            jsonKeys: ['filter'],
+          },
+        }),
+        createGeneratorOptions(),
+      );
+
+      expect(impl).toContain("['filter'].includes(key)");
+      expect(impl).toMatch(
+        /filterParams\(\{\.\.\.Object\.fromEntries\(.*JSON\.stringify\(value\).*, \.\.\.paramsToObject\(options\?\.params\)\}/,
       );
     });
 
@@ -2869,7 +3110,9 @@ describe('angular HttpClient generator', () => {
       );
 
       expect(impl).toContain("accept: GetPetFileAccept = 'application/json'");
-      expect(impl).toContain('headers: {...headers, Accept: accept}');
+      expect(impl).toMatch(
+        /headers: \{\.\.\.Object\.fromEntries\(.*\) as NonNullable<typeof headers>, Accept: accept\}/,
+      );
     });
 
     it('uses the shared query filter helper for mutator configs', () => {
@@ -3507,6 +3750,21 @@ describe('runtimeValidation.requestBodies (#4145)', () => {
     expect(impl).not.toMatch(/`\/api\/pets`,\s*createPetsBody,/);
     // The caller still passes the schema's input type.
     expect(impl).toContain('createPetsBody: CreatePetsBody');
+  });
+
+  it('serializes the parsed body once with useBigInt', () => {
+    const verbOption = createPetsVerb();
+    const impl = generate({
+      ...verbOption,
+      override: { ...verbOption.override, useBigInt: true },
+    });
+
+    expect(
+      impl.match(
+        /`\/api\/pets`,\s*globalThis\.JSON\.stringify\(parsedCreatePetsBody, /g,
+      ),
+    ).toHaveLength(3);
+    expect(impl.match(/JSON\.stringify\(/g)).toHaveLength(3);
   });
 
   it('leaves the method unchanged when requestBodies is off', () => {

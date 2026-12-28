@@ -13,7 +13,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import {
   GetItemLabel200One,
@@ -141,6 +145,23 @@ export function applyOrvalRequestExtension(
   }
   return options.request ? options.request(next) : next;
 }
+
+function setOrvalAcceptHeader(
+  request: HttpResourceRequest,
+  accept: string,
+): HttpResourceRequest {
+  const { headers } = request;
+  if (headers instanceof HttpHeaders) {
+    return { ...request, headers: headers.set('Accept', accept) };
+  }
+  const otherHeaders = Object.entries(headers ?? {}).filter(
+    ([key]) => key.toLowerCase() !== 'accept',
+  );
+  return {
+    ...request,
+    headers: { ...Object.fromEntries(otherHeaders), Accept: accept },
+  };
+}
 export type GetItemAccept = (typeof GetItemAccept)[keyof typeof GetItemAccept];
 
 export const GetItemAccept = {
@@ -213,34 +234,29 @@ export const GetItemReportAccept = {
 } as const;
 
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<ItemOutput | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/vnd.api+json',
   options?: OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<ItemOutput | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemAccept = 'application/json',
   options?: OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<ItemOutput | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/items/${id()}`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
+    const request = `/items/${id(ctx)}`;
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
@@ -259,36 +275,31 @@ export function getItemResource(
 }
 
 export function getItemImageResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<ImageMetadataOutput, unknown, true>,
 ): HttpResourceRef<ImageMetadataOutput | undefined>;
 export function getItemImageResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'image/png',
-  options?: OrvalHttpResourceOptions<Blob, Blob, true>,
+  options?: OrvalHttpResourceOptions<Blob, Blob, false>,
 ): HttpResourceRef<Blob | undefined>;
 export function getItemImageResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemImageAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ImageMetadataOutput, unknown, true>
-    | OrvalHttpResourceOptions<Blob, Blob, true>,
+    | OrvalHttpResourceOptions<Blob, Blob, false>,
 ): HttpResourceRef<ImageMetadataOutput | Blob | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/items/${id()}/image`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
+    const request = `/items/${id(ctx)}/image`;
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
@@ -307,7 +318,7 @@ export function getItemImageResource(
     return httpResource.blob<Blob>(buildRequest, {
       debugName: 'getItemImage',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<Blob, Blob, true>);
+    } as unknown as OrvalHttpResourceOptions<Blob, Blob, false>);
   }
 
   return httpResource<ImageMetadataOutput>(buildRequest, {
@@ -318,36 +329,31 @@ export function getItemImageResource(
 }
 
 export function getItemFileResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<ItemOutput | undefined>;
 export function getItemFileResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/octet-stream',
-  options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, true>,
+  options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, false>,
 ): HttpResourceRef<ArrayBuffer | undefined>;
 export function getItemFileResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemFileAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ItemOutput, unknown, true>
-    | OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, true>,
+    | OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, false>,
 ): HttpResourceRef<ItemOutput | ArrayBuffer | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/items/${id()}/file`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
+    const request = `/items/${id(ctx)}/file`;
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
@@ -362,7 +368,7 @@ export function getItemFileResource(
     return httpResource.arrayBuffer<ArrayBuffer>(buildRequest, {
       debugName: 'getItemFile',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, true>);
+    } as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, false>);
   }
 
   return httpResource<ItemOutput>(buildRequest, {
@@ -373,36 +379,31 @@ export function getItemFileResource(
 }
 
 export function getItemPreviewResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'text/plain',
-  options?: OrvalHttpResourceOptions<string, string, true>,
+  options?: OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<string | undefined>;
 export function getItemPreviewResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'image/png',
-  options?: OrvalHttpResourceOptions<Blob, Blob, true>,
+  options?: OrvalHttpResourceOptions<Blob, Blob, false>,
 ): HttpResourceRef<Blob | undefined>;
 export function getItemPreviewResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemPreviewAccept = 'text/plain',
   options?:
-    | OrvalHttpResourceOptions<string, string, true>
-    | OrvalHttpResourceOptions<Blob, Blob, true>,
+    | OrvalHttpResourceOptions<string, string, false>
+    | OrvalHttpResourceOptions<Blob, Blob, false>,
 ): HttpResourceRef<string | Blob | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/items/${id()}/preview`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
+    const request = `/items/${id(ctx)}/preview`;
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
@@ -416,56 +417,51 @@ export function getItemPreviewResource(
     return httpResource.text<string>(buildRequest, {
       debugName: 'getItemPreview',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<string, string, true>);
+    } as unknown as OrvalHttpResourceOptions<string, string, false>);
   }
 
   if (accept.startsWith('image/') || accept.includes('blob')) {
     return httpResource.blob<Blob>(buildRequest, {
       debugName: 'getItemPreview',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<Blob, Blob, true>);
+    } as unknown as OrvalHttpResourceOptions<Blob, Blob, false>);
   }
 
   return httpResource.text<string>(buildRequest, {
     debugName: 'getItemPreview',
     ...copyOrvalResourceOptions(options),
-  } as unknown as OrvalHttpResourceOptions<string, string, true>);
+  } as unknown as OrvalHttpResourceOptions<string, string, false>);
 }
 
 export function getItemNameResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<GetItemName200OneOutput, unknown, true>,
 ): HttpResourceRef<GetItemName200OneOutput | undefined>;
 export function getItemNameResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/vnd.api+json',
   options?: OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<ItemOutput | undefined>;
 export function getItemNameResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemNameAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<GetItemName200OneOutput, unknown, true>
     | OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<GetItemName200OneOutput | ItemOutput | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/items/${id()}/name`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
+    const request = `/items/${id(ctx)}/name`;
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
-  if (accept.includes('json') || accept.includes('+json')) {
+  if (accept === 'application/json') {
     return httpResource<GetItemName200OneOutput>(buildRequest, {
       debugName: 'getItemName',
       ...copyOrvalResourceOptions(options),
@@ -475,6 +471,14 @@ export function getItemNameResource(
       unknown,
       true
     >);
+  }
+
+  if (accept === 'application/vnd.api+json') {
+    return httpResource<ItemOutput>(buildRequest, {
+      debugName: 'getItemName',
+      ...copyOrvalResourceOptions(options),
+      parse: Item.parse,
+    } as unknown as OrvalHttpResourceOptions<ItemOutput, unknown, true>);
   }
 
   return httpResource<GetItemName200OneOutput>(buildRequest, {
@@ -489,36 +493,31 @@ export function getItemNameResource(
 }
 
 export function getItemLabelResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<GetItemLabel200OneOutput, unknown, true>,
 ): HttpResourceRef<GetItemLabel200OneOutput | undefined>;
 export function getItemLabelResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'text/plain',
-  options?: OrvalHttpResourceOptions<string, string, true>,
+  options?: OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<string | undefined>;
 export function getItemLabelResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemLabelAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<GetItemLabel200OneOutput, unknown, true>
-    | OrvalHttpResourceOptions<string, string, true>,
+    | OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<GetItemLabel200OneOutput | string | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/items/${id()}/label`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
+    const request = `/items/${id(ctx)}/label`;
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
@@ -537,7 +536,7 @@ export function getItemLabelResource(
     return httpResource.text<string>(buildRequest, {
       debugName: 'getItemLabel',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<string, string, true>);
+    } as unknown as OrvalHttpResourceOptions<string, string, false>);
   }
 
   return httpResource<GetItemLabel200OneOutput>(buildRequest, {
@@ -552,36 +551,31 @@ export function getItemLabelResource(
 }
 
 export function getItemArchiveResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<ItemOutput | undefined>;
 export function getItemArchiveResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/zip',
-  options?: OrvalHttpResourceOptions<Blob, Blob, true>,
+  options?: OrvalHttpResourceOptions<Blob, Blob, false>,
 ): HttpResourceRef<Blob | undefined>;
 export function getItemArchiveResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemArchiveAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ItemOutput, unknown, true>
-    | OrvalHttpResourceOptions<Blob, Blob, true>,
+    | OrvalHttpResourceOptions<Blob, Blob, false>,
 ): HttpResourceRef<ItemOutput | Blob | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/items/${id()}/archive`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
+    const request = `/items/${id(ctx)}/archive`;
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
@@ -595,40 +589,35 @@ export function getItemArchiveResource(
   return httpResource.blob<Blob>(buildRequest, {
     debugName: 'getItemArchive',
     ...copyOrvalResourceOptions(options),
-  } as unknown as OrvalHttpResourceOptions<Blob, Blob, true>);
+  } as unknown as OrvalHttpResourceOptions<Blob, Blob, false>);
 }
 
 export function getItemDocumentResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<ItemOutput | undefined>;
 export function getItemDocumentResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/yaml',
-  options?: OrvalHttpResourceOptions<Blob, Blob, true>,
+  options?: OrvalHttpResourceOptions<Blob, Blob, false>,
 ): HttpResourceRef<Blob | undefined>;
 export function getItemDocumentResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemDocumentAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ItemOutput, unknown, true>
-    | OrvalHttpResourceOptions<Blob, Blob, true>,
+    | OrvalHttpResourceOptions<Blob, Blob, false>,
 ): HttpResourceRef<ItemOutput | Blob | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/items/${id()}/document`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
+    const request = `/items/${id(ctx)}/document`;
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
@@ -642,40 +631,35 @@ export function getItemDocumentResource(
   return httpResource.blob<Blob>(buildRequest, {
     debugName: 'getItemDocument',
     ...copyOrvalResourceOptions(options),
-  } as unknown as OrvalHttpResourceOptions<Blob, Blob, true>);
+  } as unknown as OrvalHttpResourceOptions<Blob, Blob, false>);
 }
 
 export function getItemReportResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<ItemOutput | undefined>;
 export function getItemReportResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/x-pdf',
-  options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, true>,
+  options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, false>,
 ): HttpResourceRef<ArrayBuffer | undefined>;
 export function getItemReportResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemReportAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ItemOutput, unknown, true>
-    | OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, true>,
+    | OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, false>,
 ): HttpResourceRef<ItemOutput | ArrayBuffer | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/items/${id()}/report`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
+    const request = `/items/${id(ctx)}/report`;
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
@@ -690,7 +674,7 @@ export function getItemReportResource(
     return httpResource.arrayBuffer<ArrayBuffer>(buildRequest, {
       debugName: 'getItemReport',
       ...copyOrvalResourceOptions(options),
-    } as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, true>);
+    } as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, false>);
   }
 
   return httpResource<ItemOutput>(buildRequest, {
@@ -701,24 +685,24 @@ export function getItemReportResource(
 }
 
 export function getItemScanResource(
-  id: Signal<string | undefined>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<Blob, Blob, true> & {
     defaultValue: NoInfer<Blob>;
   },
 ): HttpResourceRef<Blob>;
 export function getItemScanResource(
-  id: Signal<string | undefined>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Blob, Blob, true>,
 ): HttpResourceRef<Blob | undefined>;
 export function getItemScanResource(
-  id: Signal<string | undefined>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Blob, Blob, true>,
 ): HttpResourceRef<Blob | undefined> {
   return httpResource.blob<Blob>(
-    () =>
-      id() === undefined
+    (ctx) =>
+      id(ctx) === undefined
         ? undefined
-        : applyOrvalRequestExtension(`/items/${id()}/scan`, options),
+        : applyOrvalRequestExtension(`/items/${id(ctx)}/scan`, options),
     {
       debugName: 'getItemScan',
       ...copyOrvalResourceOptions(options),
@@ -727,24 +711,24 @@ export function getItemScanResource(
 }
 
 export function getItemSettingsResource(
-  id: Signal<string | undefined>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<ItemOutput, unknown, true> & {
     defaultValue: NoInfer<ItemOutput>;
   },
 ): HttpResourceRef<ItemOutput>;
 export function getItemSettingsResource(
-  id: Signal<string | undefined>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<ItemOutput | undefined>;
 export function getItemSettingsResource(
-  id: Signal<string | undefined>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<ItemOutput | undefined> {
   return httpResource<ItemOutput>(
-    () =>
-      id() === undefined
+    (ctx) =>
+      id(ctx) === undefined
         ? undefined
-        : applyOrvalRequestExtension(`/items/${id()}/settings`, options),
+        : applyOrvalRequestExtension(`/items/${id(ctx)}/settings`, options),
     {
       debugName: 'getItemSettings',
       ...copyOrvalResourceOptions(options),
@@ -754,24 +738,24 @@ export function getItemSettingsResource(
 }
 
 export function getLatestItemResource(
-  id: Signal<string | undefined>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<Item | void, unknown, true> & {
     defaultValue: NoInfer<Item | void>;
   },
 ): HttpResourceRef<Item | void>;
 export function getLatestItemResource(
-  id: Signal<string | undefined>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Item | void, unknown, true>,
 ): HttpResourceRef<Item | void | undefined>;
 export function getLatestItemResource(
-  id: Signal<string | undefined>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Item | void, unknown, true>,
 ): HttpResourceRef<Item | void | undefined> {
   return httpResource<Item | void>(
-    () =>
-      id() === undefined
+    (ctx) =>
+      id(ctx) === undefined
         ? undefined
-        : applyOrvalRequestExtension(`/items/${id()}/latest`, options),
+        : applyOrvalRequestExtension(`/items/${id(ctx)}/latest`, options),
     {
       debugName: 'getLatestItem',
       ...copyOrvalResourceOptions(options),

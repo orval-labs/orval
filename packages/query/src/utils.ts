@@ -51,6 +51,9 @@ export const normalizeQueryOptions = (
             queryOptions.useInfiniteQueryParamLocation,
         }
       : {}),
+    ...(queryOptions.streamedQuery
+      ? { streamedQuery: queryOptions.streamedQuery }
+      : {}),
     ...(queryOptions.options ? { options: queryOptions.options } : {}),
     ...(queryOptions.queryKey
       ? {

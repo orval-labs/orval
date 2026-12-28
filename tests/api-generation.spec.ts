@@ -21,6 +21,7 @@ await describeApiGenerationSnapshots({
     generated('effect-schemas'),
     generated('fetch'),
     generated('hono'),
+    generated('ky'),
     generated('mcp'),
     generated('mock'),
     generated('multi-files'),
@@ -175,7 +176,7 @@ test('angular issue-3713 multi-content resources read signals inside the httpRes
 
   const buildRequestIdx = impl.indexOf('const buildRequest');
   expect(buildRequestIdx).toBeGreaterThan(-1);
-  expect(impl.indexOf('params?.()')).toBeGreaterThan(buildRequestIdx);
+  expect(impl.indexOf('params?.(ctx)')).toBeGreaterThan(buildRequestIdx);
   // Prettier may wrap the call across lines (`httpResource<Items>(\n
   // buildRequest,`), so allow whitespace between the callee and the arg.
   expect(impl).toMatch(/httpResource<Items>\(\s*buildRequest/);
@@ -203,8 +204,10 @@ test('angular http-resource-headers exposes request descriptor extension (#3710)
 
   // The already-supported OpenAPI `in: header` forwarding (top-level
   // `output.headers: true`) still works alongside the new extension.
-  expect(content).toContain('Object.entries(headers?.() ?? {})');
-  expect(content).toMatch(/headers[?]?:\s*Signal<[A-Za-z]+Headers>/);
+  expect(content).toContain('Object.entries(headers?.(ctx) ?? {})');
+  expect(content).toMatch(
+    /headers[?]?:\s*\(ctx: ResourceParamsContext\) => [A-Za-z]+Headers\b/,
+  );
 });
 
 test('angular issue-3712 sends required nullable params as empty string without a serializer', async () => {
@@ -230,7 +233,7 @@ test('angular issue-3712 httpResource has the same empty-string fallback', async
   expect(content).toContain(
     "filteredParams[key] = preserveRequiredNullables ? null : '';",
   );
-  expect(content).toContain('params: filterParams(params?.() ?? {}');
+  expect(content).toContain('params: filterParams(params?.(ctx) ?? {}');
 });
 
 test('angular issue-3712 still passes literal null to a configured paramsSerializer', async () => {

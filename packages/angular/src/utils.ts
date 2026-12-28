@@ -5,6 +5,7 @@ import {
   getDefaultContentType,
   isBoolean,
   getSchemaLibrary,
+  hasPackageVersionAtLeast,
   isOperationInTagBucket,
   isTextContentType,
   type NormalizedOutputOptions,
@@ -16,6 +17,7 @@ import {
 
 import {
   HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE,
+  HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE,
   HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE,
   HTTP_CLIENT_OPTIONS_TEMPLATE,
   THIRD_PARAMETER_TEMPLATE,
@@ -53,9 +55,10 @@ export const isPrimitiveType = (t: string | undefined): t is PrimitiveType =>
  * Whether a content type is JSON, including `+json` suffixes such as
  * `application/problem+json` (`json` is a substring of both). Media type
  * names are case-insensitive (RFC 9110 §8.3.1), so `application/JSON` counts.
+ * Parameters do not count: `text/plain; profile=json` is text.
  */
 export const isJsonContentType = (contentType: string): boolean =>
-  contentType.toLowerCase().includes('json');
+  contentType.split(';')[0].toLowerCase().includes('json');
 
 /**
  * Whether the emitted `accept` checks lowercase at runtime: only when the
@@ -78,10 +81,21 @@ export const getAcceptExpression = (contentTypes: string[]): string =>
 /**
  * The emitted `accept` check that routes to the JSON branch.
  */
-export const buildAcceptJsonCondition = (contentTypes: string[]): string =>
-  hasUppercaseMediaType(contentTypes)
+export const buildAcceptJsonCondition = (contentTypes: string[]): string => {
+  // Only leave out the parameters when a declared type needs it, so output for
+  // other specs stays unchanged.
+  const misrouted = contentTypes.some(
+    (contentType) =>
+      contentType.toLowerCase().includes('json') !==
+      isJsonContentType(contentType),
+  );
+  if (misrouted) {
+    return `${getAcceptExpression(contentTypes)}.split(';')[0].includes('json')`;
+  }
+  return hasUppercaseMediaType(contentTypes)
     ? `accept.toLowerCase().includes('json')`
     : `accept.includes('json') || accept.includes('+json')`;
+};
 
 /**
  * The emitted `accept` check that routes to the text branch. It matches
@@ -173,6 +187,13 @@ const PARAMS_TO_OBJECT_TEMPLATE = `function paramsToObject(params: object | unde
   );
 }`;
 
+// Older versions do not export `HttpClientCommonOptions`, so an unknown version
+// counts as unsupported.
+const supportsCommonOptions = (
+  packageJson: NormalizedOutputOptions['packageJson'],
+): boolean =>
+  hasPackageVersionAtLeast(packageJson, '@angular/core', '22.0.0') ?? false;
+
 /**
  * Builds the opening of an @Injectable Angular service class.
  * Shared between httpClient-only mode and the mutation section of httpResource mode.
@@ -186,10 +207,12 @@ export const buildServiceClassOpen = ({
   hasQueryParams,
   baseUrlFieldInitializer,
   hasObjectParams = false,
+  useBigInt,
   hasObserveOverloads = true,
   observeOptionsTemplate,
   hasRequestOptionsQueryParams = false,
   acceptHelpers,
+  packageJson,
 }: {
   title: string;
   isRequestOptions: boolean;
@@ -208,6 +231,8 @@ export const buildServiceClassOpen = ({
    * (issue #3705). Only meaningful when `hasQueryParams` is `true`.
    */
   hasObjectParams?: boolean;
+  /** Whether the emitted helper converts `bigint` values. */
+  useBigInt?: boolean;
   /**
    * Whether any operation in the file keeps the `events` / `response` observe
    * overloads. When none does, their option helper types would be unused (#4458).
@@ -221,6 +246,8 @@ export const buildServiceClassOpen = ({
   hasRequestOptionsQueryParams?: boolean;
   /** Emitted verbatim before the class; callers add their own trailing blank line. */
   acceptHelpers?: string;
+  /** Decides whether `HttpClientOptions` comes from Angular or is written out. */
+  packageJson?: NormalizedOutputOptions['packageJson'];
 }): string => {
   const provideInValue = provideIn
     ? `{ providedIn: '${isBoolean(provideIn) ? 'root' : provideIn}' }`
@@ -229,13 +256,13 @@ export const buildServiceClassOpen = ({
   return `
 ${
   isRequestOptions && !isGlobalMutator
-    ? `${HTTP_CLIENT_OPTIONS_TEMPLATE}
+    ? `${supportsCommonOptions(packageJson) ? HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE : HTTP_CLIENT_OPTIONS_TEMPLATE}
 
 ${observeOptionsTemplate ?? (hasObserveOverloads ? HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE : HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE)}
 
-${hasQueryParams ? getAngularFilteredParamsHelperBody({ hasObjectParams }) : ''}`
+${hasQueryParams ? getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt }) : ''}`
     : hasQueryParams
-      ? getAngularFilteredParamsHelperBody({ hasObjectParams })
+      ? getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt })
       : ''
 }
 

@@ -125,6 +125,8 @@ for (const folder of folders) {
 const exactOptionalFolders = [
   'base-url-token-both',
   'base-url-token-http-resource',
+  'bigint-requests',
+  'bigint-requests-without-options',
   'dates-transform-split-both',
   'dates-transform-split-http-resource',
   'dates-transform-tags-both',

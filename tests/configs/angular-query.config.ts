@@ -34,6 +34,92 @@ const datesTransform = (
   },
 });
 
+// #4919: `paramsFilter`, then `paramsSerializer`, on a string and an object
+// query param.
+const paramsHooks = (name: string, override: OverrideOutput = {}) => ({
+  output: {
+    target: `../generated/angular-query/${name}/endpoints.ts`,
+    schemas: `../generated/angular-query/${name}/model`,
+    client: 'angular-query' as const,
+    httpClient: 'angular' as const,
+    override: {
+      paramsFilter: {
+        path: '../mutators/params-filter.ts',
+        name: 'flattenParamsFilter',
+      },
+      paramsSerializer: {
+        path: '../mutators/params-serializer.ts',
+        name: 'customParamsSerializer',
+      },
+      ...override,
+    },
+    clean: true,
+    formatter: 'prettier' as const,
+  },
+  input: {
+    target: '../specifications/issue-3326.yaml',
+  },
+});
+
+// #4921: `HttpClient` returns an event stream as a string.
+const eventStream = (
+  name: string,
+  override: OverrideOutput = {},
+  schemaType?: 'zod',
+) => ({
+  output: {
+    target: `../generated/angular-query/${name}/endpoints.ts`,
+    schemas: schemaType
+      ? { type: schemaType, path: `../generated/angular-query/${name}/model` }
+      : `../generated/angular-query/${name}/model`,
+    client: 'angular-query' as const,
+    httpClient: 'angular' as const,
+    override,
+    clean: true,
+    formatter: 'prettier' as const,
+  },
+  input: {
+    target: '../specifications/angular-query-event-stream.yaml',
+  },
+});
+
+// #4930: `options.accept` picks one of several success media types.
+const accept = (
+  name: string,
+  { query, ...override }: OverrideOutput = {},
+  {
+    schemaType,
+    headers = true,
+  }: { schemaType?: 'zod'; headers?: boolean } = {},
+) => ({
+  output: {
+    target: `../generated/angular-query/${name}/endpoints.ts`,
+    schemas: schemaType
+      ? { type: schemaType, path: `../generated/angular-query/${name}/model` }
+      : `../generated/angular-query/${name}/model`,
+    client: 'angular-query' as const,
+    httpClient: 'angular' as const,
+    headers,
+    override: {
+      ...override,
+      query: {
+        useInfinite: true,
+        useInfiniteQueryParam: 'page',
+        usePrefetch: true,
+        useInvalidate: true,
+        useSetQueryData: true,
+        useGetQueryData: true,
+        ...query,
+      },
+    },
+    clean: true,
+    formatter: 'prettier' as const,
+  },
+  input: {
+    target: '../specifications/angular-query-accept.yaml',
+  },
+});
+
 export default defineConfig({
   logLevel: 'error',
   basic: {
@@ -194,6 +280,36 @@ export default defineConfig({
     { query: { signal: true, runtimeValidation: true } },
     'zod',
   ),
+  jsonQueryParams: {
+    output: {
+      target: '../generated/angular-query/json-query-params/endpoints.ts',
+      schemas: '../generated/angular-query/json-query-params/model',
+      client: 'angular-query',
+      httpClient: 'angular',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/json-query-params.yaml',
+    },
+  },
+  bigintRequests: {
+    output: {
+      target: '../generated/angular-query/bigint-requests/endpoints.ts',
+      schemas: '../generated/angular-query/bigint-requests/model',
+      client: 'angular-query',
+      httpClient: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+      },
+    },
+    input: {
+      target: '../specifications/bigint-requests.yaml',
+    },
+  },
   queryMethod: {
     output: {
       target: '../generated/angular-query/query-method/endpoints.ts',
@@ -207,4 +323,61 @@ export default defineConfig({
       target: '../specifications/query-method.yaml',
     },
   },
+  eventStream: eventStream('event-stream'),
+  eventStreamZod: eventStream(
+    'event-stream-zod',
+    { query: { runtimeValidation: true } },
+    'zod',
+  ),
+  paramsHooks: paramsHooks('params-hooks'),
+  paramsHooksMutator: paramsHooks('params-hooks-mutator', {
+    mutator: {
+      path: '../mutators/custom-client-angular-query.ts',
+      name: 'customClient',
+    },
+  }),
+  accept: accept('accept', {
+    operations: {
+      getCsvFile: { query: { shouldSplitQueryKey: true } },
+      getNamedCsvFile: { query: { shouldSplitQueryKey: true } },
+      getDeclaredItem: {
+        query: {
+          queryKey: {
+            path: '../mutators/custom-query-key.ts',
+            name: 'customQueryKey',
+          },
+        },
+      },
+      getNotes: {
+        query: {
+          queryOptions: {
+            path: '../mutators/append-tenant.ts',
+            name: 'appendTenant',
+            useHooks: false,
+          },
+        },
+      },
+    },
+  }),
+  acceptZod: accept(
+    'accept-zod',
+    {
+      useDates: true,
+      useDatesTransform: true,
+      query: { runtimeValidation: true },
+    },
+    { schemaType: 'zod' },
+  ),
+  acceptQueryKey: accept(
+    'accept-query-key',
+    {
+      query: {
+        queryKey: {
+          path: '../mutators/custom-query-key.ts',
+          name: 'customQueryKey',
+        },
+      },
+    },
+    { headers: false },
+  ),
 });

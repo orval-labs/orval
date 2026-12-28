@@ -10,6 +10,7 @@ import {
 } from '@orval/core';
 import type {
   OperationValibotOptions,
+  FetchOptions,
   FormatTypeMap,
   McpOptions,
   NormalizedSchemaOptions,
@@ -1611,6 +1612,44 @@ describe('normalizeOptions', () => {
       expect(
         normalized.output.override.operations.listPets?.query?.docs,
       ).toBeUndefined();
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves streamedQuery.refetchMode on output and operation overrides (#4960)', async () => {
+    const workspace = await createTempWorkspace();
+
+    try {
+      const normalized = await normalizeOptions(
+        {
+          input: {
+            target: {
+              openapi: '3.1.0',
+              info: { title: 'Test', version: '1.0.0' },
+              paths: {},
+            },
+          },
+          output: {
+            target: './generated.ts',
+            override: {
+              query: { streamedQuery: { refetchMode: 'append' } },
+              operations: {
+                listLogs: {
+                  query: { streamedQuery: { refetchMode: 'replace' } },
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      const { query, operations } = normalized.output.override;
+      expect(query.streamedQuery).toEqual({ refetchMode: 'append' });
+      expect(operations.listLogs?.query?.streamedQuery).toEqual({
+        refetchMode: 'replace',
+      });
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }
@@ -5274,6 +5313,113 @@ describe('normalizeOptions', () => {
       }
     },
   );
+
+  describe('httpClient: ky', () => {
+    const normalizeKy = async (output: OutputOptions) => {
+      const workspace = await createTempWorkspace();
+      try {
+        return await normalizeOptions(
+          {
+            input: {
+              target: {
+                openapi: '3.1.0',
+                info: { title: 'Test', version: '1.0.0' },
+                paths: {},
+              },
+            },
+            output: { target: './generated.ts', httpClient: 'ky', ...output },
+          },
+          workspace,
+        );
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    };
+
+    it.each([
+      'axios',
+      'axios-functions',
+      'angular',
+      'angular-query',
+      'solid-start',
+      'mcp',
+      'hono',
+      'zod',
+      'effect',
+      'valibot',
+    ] as const)('rejects the %s client', async (client) => {
+      await expect(normalizeKy({ client })).rejects.toThrow(
+        `\`httpClient: 'ky'\` is not supported by \`client: '${client}'\``,
+      );
+    });
+
+    it('rejects the default client, naming the ones to use, but not a custom one', async () => {
+      await expect(normalizeKy({})).rejects.toThrow(
+        /`client: 'axios-functions'`.*fetch, react-query, vue-query, svelte-query, solid-query, swr, pinia-colada/,
+      );
+      await expect(
+        normalizeKy({ client: () => ({ client: () => ({}) }) as never }),
+      ).resolves.toBeDefined();
+    });
+
+    it.each([
+      ['runtimeImplementationStyle', { runtimeImplementationStyle: 'shared' }],
+      ['httpClientInjection', { httpClientInjection: 'factory' }],
+      ['useRuntimeFetcher', { useRuntimeFetcher: true }],
+    ] as const)('rejects override.fetch.%s', async (name, fetch) => {
+      await expect(
+        normalizeKy({ client: 'fetch', override: { fetch } }),
+      ).rejects.toThrow(
+        new RegExp(
+          `override\\.fetch\\.${name}.* is not supported with \`httpClient: 'ky'\``,
+        ),
+      );
+    });
+
+    it.each([
+      [
+        'an operation',
+        (fetch: FetchOptions) => ({ operations: { a: { fetch } } }),
+      ],
+      ['a tag', (fetch: FetchOptions) => ({ tags: { a: { fetch } } })],
+    ])(
+      'rejects useRuntimeFetcher of %s, not the options only read globally',
+      async (_, override) => {
+        await expect(
+          normalizeKy({
+            client: 'fetch',
+            override: override({ useRuntimeFetcher: true }),
+          }),
+        ).rejects.toThrow(/override\.fetch\.useRuntimeFetcher/);
+        await expect(
+          normalizeKy({
+            client: 'fetch',
+            override: override({ runtimeImplementationStyle: 'shared' }),
+          }),
+        ).resolves.toBeDefined();
+      },
+    );
+
+    it('warns that optionsParamRequired cannot apply, naming the options of ky', async () => {
+      logWarningSpy.mockClear();
+      await normalizeKy({ client: 'fetch', optionsParamRequired: true });
+
+      expect(logWarningSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/httpClient: 'ky'.*type `KyRequestOptions`/),
+      );
+    });
+
+    it('validates responses with the fetch setting', async () => {
+      logWarningSpy.mockClear();
+      await normalizeKy({
+        client: 'react-query',
+        schemas: { type: 'zod', path: './model' },
+        override: { fetch: { runtimeValidation: true } },
+      });
+
+      expect(logWarningSpy).not.toHaveBeenCalled();
+    });
+  });
 
   describe('runtimeValidation settings', () => {
     const zod = { path: './model', type: 'zod' } as const;

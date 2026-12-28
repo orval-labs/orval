@@ -1,0 +1,105 @@
+openapi: 3.0.3
+info:
+  title: Nullable header parameters
+  version: 1.0.0
+paths:
+  /items:
+    get:
+      operationId: listItems
+      parameters:
+        - $ref: '#/components/parameters/Tenant'
+        - $ref: '#/components/parameters/Note'
+        - $ref: '#/components/parameters/Tags'
+        - $ref: '#/components/parameters/Since'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          $ref: '#/components/responses/Items'
+    # The samples send this operation through a custom mutator.
+    post:
+      operationId: createItem
+      parameters:
+        - $ref: '#/components/parameters/Tenant'
+        - $ref: '#/components/parameters/Note'
+        - $ref: '#/components/parameters/Tags'
+        - $ref: '#/components/parameters/Since'
+        - $ref: '#/components/parameters/Limit'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Items'
+    # The samples send this one through the mutator too, without a body.
+    delete:
+      operationId: deleteItems
+      parameters:
+        - $ref: '#/components/parameters/Note'
+      responses:
+        '200':
+          $ref: '#/components/responses/Items'
+  /reviews:
+    get:
+      operationId: listReviews
+      parameters:
+        - $ref: '#/components/parameters/Note'
+        - name: X-Reviewer
+          in: header
+          required: true
+          schema:
+            type: string
+            nullable: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Items'
+components:
+  parameters:
+    Tenant:
+      name: X-Tenant
+      in: header
+      required: true
+      schema:
+        type: string
+    Note:
+      name: X-Note
+      in: header
+      schema:
+        type: string
+        nullable: true
+    Tags:
+      name: X-Tags
+      in: header
+      schema:
+        type: array
+        nullable: true
+        items:
+          type: string
+          nullable: true
+    Since:
+      name: X-Since
+      in: header
+      schema:
+        type: string
+        format: date-time
+        nullable: true
+    Limit:
+      name: X-Limit
+      in: header
+      schema:
+        type: integer
+        nullable: true
+  responses:
+    Items:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              type: string

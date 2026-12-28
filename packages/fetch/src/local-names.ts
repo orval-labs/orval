@@ -23,18 +23,20 @@ type NamedOptions = Pick<GeneratorVerbOptions, 'body' | 'params' | 'props'>;
 /**
  * Prefixes the parameters named like a local of the request function with `_`
  * (#4855). Only the bindings of the function change: callers pass parameters
- * by position, and named path parameters keep their keys.
+ * by position, and named path parameters keep their keys. A function that calls
+ * ky also keeps the import free.
  */
 export const renameFetchLocals = (
   { body, params, props }: NamedOptions,
   route: string,
+  usesKy = false,
 ): NamedOptions & { route: string } => {
   const takenNames = new Set([
     ...params.map(({ name }) => name),
     ...props.map(({ name }) => name),
   ]);
   const getName = (name: string) => {
-    if (!FETCH_LOCAL_NAMES.has(name)) return name;
+    if (!FETCH_LOCAL_NAMES.has(name) && !(usesKy && name === 'ky')) return name;
     let renamed = `_${name}`;
     while (takenNames.has(renamed)) renamed = `_${renamed}`;
     takenNames.add(renamed);

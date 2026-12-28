@@ -17,6 +17,7 @@ import {
   getStandardSchemaLibrary,
   resolveStandardSchema,
   getArrayResponseSchema,
+  getSchemaValueRef,
   generateBodyOptions,
   generateFormDataAndUrlEncodedFunction,
   generateMutatorConfig,
@@ -25,6 +26,10 @@ import {
   generateVerbImports,
   type GeneratorVerbOptions,
   getAngularHeadersExpression,
+  getAngularContentTypeMember,
+  getAngularJsonBody,
+  getAngularJsonHttpHeadersExpression,
+  getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   getDefaultContentType,
   type GeneratedDateDeserializer,
@@ -96,9 +101,6 @@ const hasSchemaImport = (
   typeName: string | undefined,
 ): boolean =>
   typeName != undefined && imports.some((imp) => imp.name === typeName);
-
-const getSchemaValueRef = (typeName: string): string =>
-  typeName === 'Error' ? 'ErrorSchema' : typeName;
 
 /**
  * How a single response type is validated, or `undefined` when it cannot be.
@@ -273,11 +275,19 @@ export const getRequestBodySchema = (
 };
 
 /**
+ * Whether generated code converts the dates of an operation. A Valibot or
+ * Effect schema converts the date strings itself and rejects a `Date`.
+ */
+export const convertsDates = (
+  { override }: Pick<GeneratorVerbOptions, 'override'>,
+  output: NormalizedOutputOptions,
+): boolean => !!override.useDatesTransform && !getStandardSchemaLibrary(output);
+
+/**
  * The `useDatesTransform` helpers of an operation, and their declarations:
  * `deserialize{Op}Response` for its JSON success body and
  * `serialize{Op}Request` for its JSON request body, each only when there is
- * something to convert. A Valibot or Effect schema converts the date strings
- * itself and rejects a `Date`. A body parsed under
+ * something to convert. A body parsed under
  * `runtimeValidation.requestBodies` is sent as the schema returns it, and one
  * typed through a mutator's `BodyType` need not have the schema's shape.
  */
@@ -286,9 +296,8 @@ export const getDateHelpers = (
   context: ContextSpec,
   { parsesBody }: { parsesBody: boolean },
 ): DateHelperNames & { implementation: string } => {
-  const { operationName, response, body, verb, props, mutator, override } =
-    verbOptions;
-  if (!override.useDatesTransform || getStandardSchemaLibrary(context.output)) {
+  const { operationName, response, body, verb, props, mutator } = verbOptions;
+  if (!convertsDates(verbOptions, context.output)) {
     return { implementation: '' };
   }
 
@@ -328,11 +337,23 @@ export const DEFER_IMPORT: GeneratorImport = {
 };
 
 /**
- * Promotes the parsed request-body schema to a value import. A schema named
- * `Error` keeps a type import and gets its value aliased to `ErrorSchema`, so
- * it does not shadow the global `Error` (the httpResource path does not go
- * through `generateVerbImports`, which does the same for responses).
+ * Promotes parsed schemas to value imports. A schema named `Error` keeps a
+ * type import and gets its value aliased to `errorAlias`, so it does not
+ * shadow the global `Error` (the httpResource path does not go through
+ * `generateVerbImports`, which does the same).
  */
+export const withValueImports = (
+  imports: readonly GeneratorImport[],
+  isParsed: (name: string) => boolean,
+  errorAlias = getSchemaValueRef('Error'),
+): GeneratorImport[] =>
+  imports.flatMap((imp) => {
+    if (!isParsed(imp.name)) return [imp];
+    if (imp.name !== 'Error') return [{ ...imp, values: true }];
+    return [imp, { ...imp, alias: errorAlias, values: true }];
+  });
+
+/** Promotes the parsed request-body schema with {@link withValueImports}. */
 export const withValueBodyImport = (
   verbOptions: GeneratorVerbOptions,
   importNames: readonly string[],
@@ -340,14 +361,9 @@ export const withValueBodyImport = (
   ...verbOptions,
   body: {
     ...verbOptions.body,
-    imports: verbOptions.body.imports.flatMap((imp) => {
-      if (!importNames.includes(imp.name)) return [imp];
-      if (imp.name !== 'Error') return [{ ...imp, values: true }];
-      return [
-        imp,
-        { ...imp, alias: getSchemaValueRef(imp.name), values: true },
-      ];
-    }),
+    imports: withValueImports(verbOptions.body.imports, (name) =>
+      importNames.includes(name),
+    ),
   },
 });
 
@@ -514,22 +530,24 @@ export const getHttpClientObserveOptions = (
     }
   }
 
-  const hasObserveOverloads = verbs.some(
+  // Only these methods use the observe option types. Methods with several
+  // response content types take `HttpClientOptions` instead.
+  const observeVerbs = verbs.filter(
+    (verb) =>
+      !verb.mutator &&
+      verb.override.requestOptions !== false &&
+      getUniqueContentTypes(verb.response.types.success).length <= 1,
+  );
+  const hasObserveOverloads = observeVerbs.some(
     ({ override }) =>
       override.angular.observeMode === 'overloads' ||
       (override.angular.observeMode === undefined &&
         override.angular.observeOverloads !== false),
   );
-  const hasLegacyObserveOptions = verbs.some(
+  const hasLegacyObserveOptions = observeVerbs.some(
     ({ override }) =>
       override.angular.observeMode === undefined ||
       override.angular.observeMode === 'overloads',
-  );
-  const needsBodyOptions = verbs.some(
-    (verb) =>
-      !verb.mutator &&
-      verb.override.requestOptions !== false &&
-      getUniqueContentTypes(verb.response.types.success).length <= 1,
   );
 
   return {
@@ -537,7 +555,7 @@ export const getHttpClientObserveOptions = (
     ...(!verbs.length || hasLegacyObserveOptions
       ? {}
       : {
-          observeOptionsTemplate: needsBodyOptions
+          observeOptionsTemplate: observeVerbs.length
             ? HTTP_CLIENT_BODY_OPTIONS_TEMPLATE
             : '',
         }),
@@ -592,11 +610,13 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
       ? `private readonly baseUrl = inject(${getBaseUrlTokenName(output.override.angular.baseUrl.apiId)});`
       : undefined,
     hasObjectParams,
+    useBigInt: output.override.useBigInt,
     hasRequestOptionsQueryParams: relevantVerbs.some(
       (v) => !!v.queryParams && !v.mutator,
     ),
     ...getHttpClientObserveOptions(relevantVerbs),
     acceptHelpers: `${acceptHelpers}\n\n`,
+    packageJson: output.packageJson,
   });
 };
 
@@ -905,9 +925,20 @@ export const generateHttpClientImplementation = (
   for (let suffix = 1; takenNames.has(parsedBodyName); suffix++) {
     parsedBodyName = `${baseParsedBodyName}${suffix}`;
   }
-  const sentBody = validatedBody
-    ? { ...body, implementation: parsedBodyName }
-    : serializedBody;
+  const bodyValue = validatedBody
+    ? parsedBodyName
+    : serializedBody.implementation;
+  const jsonBody = getIsBodyVerb(verb)
+    ? getAngularJsonBody({
+        body,
+        implementation: bodyValue,
+        useBigInt: override.useBigInt,
+      })
+    : undefined;
+  const sentBody = {
+    ...body,
+    implementation: jsonBody?.implementation ?? bodyValue,
+  };
   const withBodyValidation = (statements: string) =>
     validatedBody
       ? `return defer(() => {
@@ -932,6 +963,7 @@ export const generateHttpClientImplementation = (
   const optionsBase = {
     route,
     body: sentBody,
+    angularJsonBody: jsonBody,
     headers,
     queryParams,
     objectQueryParamStrategies: objectParamStrategies,
@@ -970,12 +1002,22 @@ export const generateHttpClientImplementation = (
       paramsFilter || paramsSerializer
         ? undefined
         : getQueryParamsEncoding(queryParams, 'params');
+    const operationParams = getAngularJsonParamsExpression({
+      paramsExpression: paramsEncoding
+        ? 'encodedParams'
+        : isRequestOptions
+          ? 'params'
+          : 'params ?? {}',
+      queryParams,
+      paramsSerializer,
+      paramsFilter,
+      queryObjectSerialization: override.angular.queryObjectSerialization,
+      useBigInt: override.useBigInt,
+    });
     const filterExpr = buildAngularParamsFilterExpression({
       paramsExpression: isRequestOptions
-        ? `{...${paramsEncoding ? 'encodedParams' : 'params'}, ...paramsToObject(options?.params)}`
-        : paramsEncoding
-          ? 'encodedParams'
-          : 'params ?? {}',
+        ? `{...${operationParams}, ...paramsToObject(options?.params)}`
+        : operationParams,
       requiredNullableParamKeys: queryParams.requiredNullableKeys ?? [],
       preserveRequiredNullables: !!paramsSerializer,
       // Only pass non-primitive params through the built-in `filterParams`
@@ -992,6 +1034,7 @@ export const generateHttpClientImplementation = (
       // Request-options path uses the shared `filterParams` helper emitted in
       // the file header; the non-request-options path inlines an IIFE.
       useSharedHelper: isRequestOptions,
+      useBigInt: override.useBigInt,
     });
     paramsDeclaration = paramsSerializer
       ? `const ${angularParamsRef} = ${paramsSerializer.name}(${filterExpr});\n\n    `
@@ -1288,16 +1331,23 @@ export const generateHttpClientImplementation = (
       observe && observe !== 'body' && jsonSchemaRef
         ? wrappedValidation(jsonSchemaRef, observe)
         : jsonValidationPipe;
-    const acceptHeaders = `const headers = options?.headers instanceof HttpHeaders
+    const acceptHeaders = jsonBody
+      ? `const headers = ${getAngularJsonHttpHeadersExpression(jsonBody)}.set('Accept', accept);`
+      : `const headers = options?.headers instanceof HttpHeaders
       ? options.headers.set('Accept', accept)
       : { ...(options?.headers ?? {}), Accept: accept };`;
     const declaredHeaders = headers
-      ? getAngularHeadersExpression('headers ?? {}')
+      ? getAngularHeadersExpression(
+          'headers ?? {}',
+          headers.requiredNullableKeys,
+        )
       : undefined;
     const fixedAcceptHeaders = !isRequestOptions
-      ? `const requestHeaders = { ${declaredHeaders ? `...${declaredHeaders}, ` : ''}Accept: accept };`
+      ? `const requestHeaders = { ${jsonBody ? `${getAngularContentTypeMember(jsonBody)}, ` : ''}${declaredHeaders ? `...${declaredHeaders}, ` : ''}Accept: accept };`
       : declaredHeaders
-        ? `const declaredHeaders = ${declaredHeaders};
+        ? jsonBody
+          ? `const requestHeaders = ${getAngularJsonHttpHeadersExpression(jsonBody, { declaredHeaders })}.set('Accept', accept);`
+          : `const declaredHeaders = ${declaredHeaders};
     const requestHeaders = options?.headers instanceof HttpHeaders
       ? Object.entries(declaredHeaders).reduce((merged, [key, value]) => merged.has(key) ? merged : merged.set(key, value), options.headers).set('Accept', accept)
       : { ...declaredHeaders, ...(options?.headers ?? {}), Accept: accept };`

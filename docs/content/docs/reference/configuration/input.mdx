@@ -440,8 +440,7 @@ Disable OpenAPI spec validation during code generation.
 When `true`, orval skips both spec-level validation (`@scalar/openapi-parser`)
 and the component-key check, and proceeds with code generation regardless of
 spec errors. Intended as an escape hatch for specs that use non-standard
-extensions (e.g. FastAPI's `itemSchema` on `text/event-stream` responses) which
-a compliant validator would otherwise reject. Prefer
+extensions which a compliant validator would otherwise reject. Prefer
 [`override.transformer`](#transformer) — which runs before validation — when
 the spec can be repaired in-place.
 

@@ -1,0 +1,93 @@
+openapi: '3.0.3'
+info:
+  version: 1.0.0
+  title: Angular Multi-Content Names Test
+  description: Multi-content responses with schema names and media types that are easy to confuse
+paths:
+  /faults/{id}:
+    get:
+      summary: Get a schema named Error, or one named like its import alias
+      operationId: getFault
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The fault, or its schema
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+            application/schema+json:
+              schema:
+                $ref: '#/components/schemas/ErrorSchema'
+  /pets/{id}:
+    get:
+      summary: Get media types that differ only in the case of a parameter value
+      operationId: getPet
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The pet in two profiles
+          content:
+            application/JSON; profile=A:
+              schema:
+                $ref: '#/components/schemas/Pet'
+            application/JSON; profile=a:
+              schema:
+                $ref: '#/components/schemas/Item'
+  /pets/{id}/note:
+    get:
+      summary: Get JSON, or text with json in a parameter value
+      operationId: getPetNote
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The pet, or a note
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+            text/plain; profile=json:
+              schema:
+                $ref: '#/components/schemas/Item'
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  schemas:
+    Error:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+    ErrorSchema:
+      type: object
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+    Pet:
+      type: object
+      required:
+        - bornAt
+      properties:
+        bornAt:
+          type: string
+          format: date-time
+    Item:
+      type: object
+      required:
+        - soldAt
+      properties:
+        soldAt:
+          type: string
+          format: date-time

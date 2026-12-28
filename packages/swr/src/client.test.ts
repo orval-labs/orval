@@ -6,7 +6,15 @@ import {
   createTestGeneratorOptions,
   createTestGeneratorVerbOptions,
 } from '../../core/src/test-utils';
-import { generateSwrRequestFunction, getSwrErrorType } from './client';
+import {
+  generateSwrRequestFunction,
+  getHttpRequestSecondArg,
+  getSwrErrorType,
+  getSwrMutationFetcherOptionType,
+  getSwrMutationFetcherType,
+  getSwrRequestOptions,
+  getSwrRequestSecondArg,
+} from './client';
 
 describe('query parameter type extraction', () => {
   it('extracts type name from query param GetterProp', () => {
@@ -236,5 +244,63 @@ describe('getSwrErrorType', () => {
     expect(getSwrErrorType(response, OutputHttpClient.AXIOS)).toBe(
       'AxiosError<Error>',
     );
+  });
+});
+
+describe('swr ky http client', () => {
+  const response = {
+    definition: { success: 'Pets', errors: 'Error' },
+    types: { success: [{}], errors: [{}] },
+  } as Parameters<typeof getSwrErrorType>[0];
+
+  it('types and passes the hook option as the options of ky', () => {
+    expect(getSwrRequestOptions(OutputHttpClient.KY)).toBe(
+      'ky?: KyRequestOptions',
+    );
+    expect(getSwrRequestSecondArg(OutputHttpClient.KY)).toBe('ky: kyOptions');
+    expect(getHttpRequestSecondArg(OutputHttpClient.KY)).toBe('kyOptions');
+    expect(getSwrMutationFetcherOptionType(OutputHttpClient.KY)).toBe(
+      'KyRequestOptions',
+    );
+  });
+
+  it('wraps the error type in the errors of ky', () => {
+    expect(getSwrErrorType(response, OutputHttpClient.KY)).toBe(
+      'KyRequestError<Error>',
+    );
+  });
+
+  it('types a mutation fetcher with the success response, as ky throws the others', () => {
+    expect(
+      getSwrMutationFetcherType(
+        response,
+        OutputHttpClient.KY,
+        true,
+        'createPets',
+      ),
+    ).toBe('Promise<createPetsResponseSuccess>');
+    expect(
+      getSwrMutationFetcherType(
+        response,
+        OutputHttpClient.KY,
+        false,
+        'createPets',
+      ),
+    ).toBe('Promise<Pets>');
+  });
+
+  it('issues the request with ky instead of axios or fetch', () => {
+    const implementation = generateSwrRequestFunction(
+      { ...createVerbOptions('Pet'), mutator: undefined },
+      createTestGeneratorOptions({
+        route: '/pets',
+        pathRoute: '/pets',
+        context: { output: { httpClient: OutputHttpClient.KY } },
+      }),
+    );
+
+    expect(implementation).toContain('await ky(');
+    expect(implementation).toContain('options?: KyRequestOptions');
+    expect(implementation).not.toMatch(/\bfetch\(|axios/);
   });
 });

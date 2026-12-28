@@ -1,4 +1,5 @@
 import {
+  buildAngularParamsFilterExpression,
   camel,
   type ClientHeaderBuilder,
   emitResponseValidation,
@@ -12,20 +13,26 @@ import {
   generateOptions,
   generateRequestDateSerializer,
   generateResponseDateDeserializer,
+  type GeneratedDateDeserializer,
   type GeneratorDependency,
   type GeneratorMutator,
   type GeneratorOptions,
   type GeneratorVerbOptions,
-  getAngularFilteredParamsCallExpression,
   getAngularFilteredParamsHelperBody,
+  getAngularContentTypeMember,
+  getAngularJsonBody,
+  getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   getAngularHeadersExpression,
   getArrayResponseSchema,
+  getDateHelperNames,
+  getHttpClientOptions,
   getIsBodyVerb,
   getQueryParamsEncoding,
   getSchemaOutputTypeRef,
   getSchemaValueRef,
   getSuccessResponseType,
+  getUniqueName,
   hasSchemaImport,
   isPrimitiveResponseType,
   type GetterResponse,
@@ -33,6 +40,7 @@ import {
   getSchemaLibrary,
   getStandardSchemaLibrary,
   resolveStandardSchema,
+  isFetchBasedHttpClient,
   isOperationInTagBucket,
   isSyntheticDefaultImportsAllow,
   OutputHttpClient,
@@ -41,7 +49,18 @@ import {
 } from '@orval/core';
 import { generateFetchHeader } from '@orval/fetch';
 
+import {
+  getAcceptCondition,
+  getAcceptExpression,
+  getAcceptResponseType,
+  getAcceptTypeDefinition,
+  getJsonResponses,
+  getOnlyAccept,
+  getResponseAccept,
+  type ResponseAccept,
+} from './accept';
 import type { FrameworkAdapter } from './framework-adapter';
+import { logger } from './logger';
 import { getHasSignal } from './utils';
 
 export const AXIOS_DEPENDENCIES = [
@@ -88,8 +107,49 @@ export const ANGULAR_HTTP_DEPENDENCIES = [
   },
 ] as const satisfies readonly GeneratorDependency[];
 
+const getSuccessMediaTypes = (response: GetterResponse) =>
+  response.types.success
+    // A `$ref` response lists its further media types on the first one.
+    .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
+    .map(({ contentType }) =>
+      contentType.split(';', 1)[0].trim().toLowerCase(),
+    );
+
+/**
+ * The type of a success body that `HttpClient` returns unparsed, or `undefined`
+ * when the body keeps its schema type. A response that also declares JSON keeps
+ * its union.
+ */
+export const getRawResponseType = (
+  response: GetterResponse,
+  accept?: ResponseAccept,
+): string | undefined => {
+  if (accept) {
+    const responseTypes = new Set(accept.responseTypes.values());
+    return responseTypes.has('json')
+      ? undefined
+      : [...responseTypes]
+          .map((type) => (type === 'text' ? 'string' : 'Blob'))
+          .join(' | ');
+  }
+  const responseType = getSuccessResponseType(response);
+  if (
+    !responseType ||
+    getSuccessMediaTypes(response).some((type) => type.includes('json'))
+  ) {
+    return;
+  }
+  return responseType === 'text' ? 'string' : 'Blob';
+};
+
+const ANGULAR_HTTP_CLIENT_REQUIRED =
+  "`client: 'angular-query'` needs `httpClient: 'angular'`, so set it or omit `httpClient`. Current Angular versions already send `HttpClient` requests with the Fetch API, and older versions enable it with `provideHttpClient(withFetch())`. For a transport other than `HttpClient`, set an `override.mutator` that takes one argument.";
+
 export const generateAngularHttpRequestFunction = (
-  {
+  verbOptions: GeneratorVerbOptions,
+  { route: _route, context }: GeneratorOptions,
+) => {
+  const {
     headers,
     queryParams,
     operationName,
@@ -104,9 +164,7 @@ export const generateAngularHttpRequestFunction = (
     params,
     paramsSerializer,
     paramsFilter,
-  }: GeneratorVerbOptions,
-  { route: _route, context }: GeneratorOptions,
-) => {
+  } = verbOptions;
   const route = encodeRouteParameters(
     _route,
     params,
@@ -130,19 +188,17 @@ export const generateAngularHttpRequestFunction = (
     isFormUrlEncoded,
   });
 
-  const { deserializer, serializer } = getAngularDateHelpers({
-    operationName,
-    response,
-    body,
-    props,
-    verb,
-    mutator,
-    override,
+  const { deserializers, serializer } = getAngularDateHelpers(
+    verbOptions,
     context,
-  });
+  );
+  const hasDeserializer = deserializers.some(({ helper }) => helper);
   // Emitted after the operation so its doc comment stays attached to it; the
   // helpers are only referenced at call time, so there is no TDZ issue.
-  const dateHelpersImplementation = [deserializer, serializer]
+  const dateHelpersImplementation = [
+    ...deserializers.map(({ helper }) => helper),
+    serializer,
+  ]
     .filter((helper) => helper !== undefined)
     .map(({ implementation }) => `\n${implementation}`)
     .join('');
@@ -150,15 +206,18 @@ export const generateAngularHttpRequestFunction = (
     ? { ...body, implementation: `${serializer.name}(${body.implementation})` }
     : body;
 
+  const isExactOptionalPropertyTypes =
+    !!context.output.tsconfig?.compilerOptions?.exactOptionalPropertyTypes;
+
   // Handle mutator case
   if (mutator) {
-    const isExactOptionalPropertyTypes =
-      !!context.output.tsconfig?.compilerOptions?.exactOptionalPropertyTypes;
     const isAngular = context.output.httpClient === OutputHttpClient.ANGULAR;
-    // The built-in Angular params filter would drop a mapped value.
-    const paramsEncoding = isAngular
-      ? getQueryParamsEncoding(queryParams, 'params')
-      : undefined;
+    // The built-in Angular params filter would drop a mapped value. A
+    // `paramsFilter` takes the values as they are.
+    const paramsEncoding =
+      isAngular && !paramsFilter
+        ? getQueryParamsEncoding(queryParams, 'params')
+        : undefined;
 
     const mutatorConfig = generateMutatorConfig({
       route,
@@ -173,6 +232,7 @@ export const generateAngularHttpRequestFunction = (
       hasSignalParam,
       isExactOptionalPropertyTypes,
       isAngular,
+      paramsFilter,
       paramsExpression: paramsEncoding ? 'encodedParams' : undefined,
     });
 
@@ -193,12 +253,17 @@ export const generateAngularHttpRequestFunction = (
       ${bodyForm}${paramsEncoding ? `\n      ${paramsEncoding}` : ''}
       return ${mutator.name}<${response.definition.success || 'unknown'}>(
       ${mutatorConfig},
-      ${requestOptions})${deserializer ? `.then(${deserializer.name})` : ''};
+      ${requestOptions})${deserializers[0]?.helper ? `.then(${deserializers[0].helper.name})` : ''};
     }
   ${dateHelpersImplementation}`;
   }
 
-  // Generate native Angular HttpClient implementation
+  // Generate native Angular HttpClient implementation. Its `HttpClient` and
+  // RxJS imports are added only for `httpClient: 'angular'`.
+  if (context.output.httpClient !== OutputHttpClient.ANGULAR) {
+    throw new Error(ANGULAR_HTTP_CLIENT_REQUIRED);
+  }
+
   const queryProps = toObjectString(props, 'implementation').replace(
     /,\s*$/,
     '',
@@ -214,7 +279,12 @@ export const generateAngularHttpRequestFunction = (
     getSchemaValueRef,
     context.output,
   );
+  const accept = getResponseAccept(verbOptions, context);
+  // `HttpClient` returns a text or blob body unparsed, so it has no schema to
+  // go through.
+  const rawResponseType = getRawResponseType(response, accept);
   const shouldValidateResponse =
+    !rawResponseType &&
     override.query.runtimeValidation?.enabled &&
     isZodOutput &&
     !isPrimitiveResponseType(responseType) &&
@@ -224,55 +294,120 @@ export const generateAngularHttpRequestFunction = (
   // type (HttpClient generic and Promise return) references the `XOutput`
   // alias — the bare schema name aliases `zod.input`, which diverges under
   // `coerce`, `useDates`, defaults and transforms (#3941).
-  const dataType = shouldValidateResponse
-    ? (responseArraySchema?.outputTypeRef ??
-      getSchemaOutputTypeRef(responseType))
-    : responseType;
+  const dataType =
+    rawResponseType ??
+    (shouldValidateResponse
+      ? (responseArraySchema?.outputTypeRef ??
+        getSchemaOutputTypeRef(responseType))
+      : responseType);
+
+  if (getSuccessMediaTypes(response).includes('text/event-stream')) {
+    logger.warn(
+      `${operationName}: \`lastValueFrom\` does not resolve until the server closes the \`text/event-stream\` response. Use \`client: 'fetch'\` to read the events as they arrive.`,
+    );
+  }
 
   // Build URL with query params - use httpParams to avoid shadowing the 'params' variable
   const hasQueryParams = queryParams?.schema.name;
+  const hasParamsHook = !!(paramsFilter ?? paramsSerializer);
   // The queryParams variable from function props is always named 'params'
-  const paramsEncoding = hasQueryParams
-    ? getQueryParamsEncoding(queryParams, 'params')
-    : undefined;
-  const filteredParamsExpression = getAngularFilteredParamsCallExpression(
-    paramsEncoding ? 'encodedParams' : 'params',
-    queryParams?.requiredNullableKeys,
-    false,
-    [],
-    getAngularObjectParamStrategies({
-      queryParams,
-      paramsSerializer,
-      paramsFilter,
-      queryObjectSerialization: override.angular.queryObjectSerialization,
-    }),
-  );
+  const paramsEncoding =
+    hasQueryParams && !hasParamsHook
+      ? getQueryParamsEncoding(queryParams, 'params')
+      : undefined;
+  // Either hook gets the values as they are. A `paramsFilter` gets all of
+  // them. A `paramsSerializer` gets what the filter returns or, without one,
+  // all but the missing values.
+  const filteredParamsExpression =
+    paramsSerializer && !paramsFilter
+      ? getPresentParamsExpression(queryParams?.requiredNullableKeys)
+      : buildAngularParamsFilterExpression({
+          paramsExpression: hasParamsHook
+            ? 'params ?? {}'
+            : getAngularJsonParamsExpression({
+                paramsExpression: paramsEncoding ? 'encodedParams' : 'params',
+                queryParams,
+                queryObjectSerialization:
+                  override.angular.queryObjectSerialization,
+                useBigInt: override.useBigInt,
+              }),
+          requiredNullableParamKeys: queryParams?.requiredNullableKeys,
+          objectParamStrategies: getAngularObjectParamStrategies({
+            queryParams,
+            paramsSerializer,
+            paramsFilter,
+            queryObjectSerialization: override.angular.queryObjectSerialization,
+          }),
+          paramsFilter,
+          useSharedHelper: true,
+        });
+  // As in the `angular` client, the hooks also run when the caller passes no
+  // params, and `HttpClient` gets what they return.
+  const httpParamsExpression = paramsSerializer
+    ? `${paramsSerializer.name}(${filteredParamsExpression})`
+    : paramsFilter
+      ? filteredParamsExpression
+      : `params ? new HttpParams({ fromObject: ${filteredParamsExpression} }) : undefined`;
   const urlConstruction = hasQueryParams
-    ? `${paramsEncoding ? `${paramsEncoding}\n    ` : ''}const httpParams = params ? new HttpParams({ fromObject: ${filteredParamsExpression} }) : undefined;
+    ? `${paramsEncoding ? `${paramsEncoding}\n    ` : ''}const httpParams = ${httpParamsExpression};
     const url = \`${route}\`;`
     : `const url = \`${route}\`;`;
 
   // Build request options
   const httpOptions: string[] = [];
   if (hasQueryParams) {
-    httpOptions.push('params: httpParams');
-  }
-  if (headers) {
     httpOptions.push(
-      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}')})`,
+      isExactOptionalPropertyTypes
+        ? '...(httpParams ? { params: httpParams } : {})'
+        : 'params: httpParams',
     );
+  }
+  // A declared `Accept` header parameter cannot replace this value, because
+  // `responseType` reads the response as that media type.
+  const onlyAccept = accept ? undefined : getOnlyAccept(verbOptions, context);
+  const acceptValue = accept ? '$accept' : onlyAccept?.value;
+  const jsonBody = getIsBodyVerb(verb)
+    ? getAngularJsonBody({
+        body,
+        implementation: serializedBody.implementation,
+        useBigInt: override.useBigInt,
+      })
+    : undefined;
+  const declaredHeaders = headers
+    ? getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)
+    : undefined;
+  const requestHeaders = jsonBody
+    ? `{ ${getAngularContentTypeMember(jsonBody)}${declaredHeaders ? `, ...${declaredHeaders}` : ''} }`
+    : declaredHeaders;
+  if (requestHeaders) {
+    httpOptions.push(
+      `headers: new HttpHeaders(${requestHeaders})${acceptValue ? `.set('Accept', ${acceptValue})` : ''}`,
+    );
+  } else if (acceptValue) {
+    httpOptions.push(`headers: { Accept: ${acceptValue} }`);
   }
 
   // Use only success response content types to determine responseType
   // (response.contentTypes includes error responses which may be JSON and would
   // incorrectly prevent text/blob responseType from being set)
-  const successResponseType = getSuccessResponseType(response);
-  const responseTypeOption = successResponseType
-    ? `'${successResponseType}'`
-    : undefined;
+  const acceptResponseType = accept && getAcceptResponseType(accept);
+  const dependsOnAccept = !!acceptResponseType && !acceptResponseType.constant;
+  const constantResponseType = acceptResponseType
+    ? acceptResponseType.constant
+    : (onlyAccept?.responseType ?? getSuccessResponseType(response));
+  const responseTypeOption = dependsOnAccept
+    ? '$responseType'
+    : constantResponseType && constantResponseType !== 'json'
+      ? `'${constantResponseType}'`
+      : undefined;
   if (responseTypeOption) {
     httpOptions.push(`responseType: ${responseTypeOption}`);
   }
+
+  const acceptDeclarations = acceptResponseType
+    ? `const $accept = ${getAcceptExpression(accept, headers)};
+    ${dependsOnAccept ? `const $responseType = ${acceptResponseType.expression};\n    ` : ''}`
+    : '';
 
   const optionsStr =
     httpOptions.length > 0 ? `, { ${httpOptions.join(', ')} }` : '';
@@ -286,13 +421,13 @@ export const generateAngularHttpRequestFunction = (
       : isFormUrlEncoded && body.formUrlEncoded
         ? 'formUrlEncoded'
         : body.definition
-          ? toObjectString([serializedBody], 'implementation').replace(
-              /,\s*$/,
-              '',
-            )
+          ? (jsonBody?.implementation ?? serializedBody.implementation)
           : '';
 
-  switch (verb) {
+  // The overloads of `http.get()` and the like take one literal `responseType`.
+  // `request()` also takes one that is only known at run time.
+  const requestVerb = dependsOnAccept ? 'query' : verb;
+  switch (requestVerb) {
     case 'get':
     case 'head': {
       httpCall = `http.${verb}${httpGeneric}(url${optionsStr})`;
@@ -309,9 +444,11 @@ export const generateAngularHttpRequestFunction = (
       // same request on every version.
       const queryOptions = [
         ...httpOptions,
-        ...(bodyArg ? [`body: ${bodyArg}`] : []),
+        ...(bodyArg && verb !== 'get' && verb !== 'head'
+          ? [`body: ${bodyArg}`]
+          : []),
       ];
-      httpCall = `http.request${httpGeneric}('QUERY', url${queryOptions.length > 0 ? `, { ${queryOptions.join(', ')} }` : ''})`;
+      httpCall = `http.request${httpGeneric}('${verb.toUpperCase()}', url${queryOptions.length > 0 ? `, { ${queryOptions.join(', ')} }` : ''})`;
       break;
     }
     default: {
@@ -321,15 +458,36 @@ export const generateAngularHttpRequestFunction = (
     }
   }
 
+  // The pipes below take a JSON body, so another media type bypasses them.
+  const pipesOnlyJson =
+    dependsOnAccept && (hasDeserializer || shouldValidateResponse);
+  const responseDeclaration = pipesOnlyJson
+    ? `const $response = ${httpCall};\n    `
+    : '';
+  if (pipesOnlyJson) {
+    httpCall = '$response';
+  }
+
   // Dates are converted before the validation pipe runs, since `zod.date()`
   // rejects the wire string. A validated call is typed as the schema output,
   // which need not overlap the type the deserializer takes.
   // The deserializer exists only for a JSON success body, which never sets a
   // `responseType` option, so the call keeps its `HttpClient` generic here.
-  if (deserializer) {
-    httpCall = `${httpCall}.pipe(map((data) => ${deserializer.name}(data${
-      shouldValidateResponse ? ' as unknown' : ''
-    } as ${responseType})))`;
+  if (hasDeserializer) {
+    const conversion = deserializers
+      .map(({ helper, contentTypes, dataType: jsonType }, index) => {
+        const isLast = index === deserializers.length - 1;
+        const value = helper
+          ? `${helper.name}(data${
+              shouldValidateResponse ? ' as unknown' : ''
+            } as ${jsonType})`
+          : 'data';
+        return isLast
+          ? value
+          : `${getAcceptCondition(contentTypes)} ? ${value} : `;
+      })
+      .join('');
+    httpCall = `${httpCall}.pipe(map((data) => ${conversion}))`;
   }
 
   // If validation is enabled, pipe through the shared runtime-validation emitter
@@ -347,12 +505,23 @@ export const generateAngularHttpRequestFunction = (
     })}`;
   }
 
+  if (pipesOnlyJson) {
+    httpCall = `$responseType === 'json' ? ${httpCall} : $response`;
+  }
+
   // For Angular, we use takeUntil with fromEvent to handle AbortSignal cancellation
   // This follows the pattern from TanStack Query Angular documentation
   // Note: signal can be null (from RequestInit), so we accept null | undefined
-  const optionsParam = hasSignal
-    ? 'options?: { signal?: AbortSignal | null }'
-    : '';
+  const optionTypes = [
+    ...(hasSignal ? ['signal?: AbortSignal | null'] : []),
+    ...(accept
+      ? [
+          `accept?: ${accept.typeName}${isExactOptionalPropertyTypes ? ' | undefined' : ''}`,
+        ]
+      : []),
+  ];
+  const optionsParam =
+    optionTypes.length > 0 ? `options?: { ${optionTypes.join('; ')} }` : '';
 
   // Build additional params after http, handling empty queryProps properly
   const additionalParams = [queryProps, optionsParam]
@@ -365,52 +534,81 @@ export const generateAngularHttpRequestFunction = (
   ): Promise<${dataType}> => {
     ${bodyForm}
     ${urlConstruction}
-    const request$ = ${httpCall};
-    if (options?.signal) {
+    ${acceptDeclarations}${responseDeclaration}const request$ = ${httpCall};
+${
+  hasSignal
+    ? `    if (options?.signal) {
       return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))));
     }
-    return lastValueFrom(request$);
+`
+    : ''
+}    return lastValueFrom(request$);
   }
-${dateHelpersImplementation}`;
+${accept ? `\n${getAcceptTypeDefinition(accept)}\n` : ''}${dateHelpersImplementation}`;
 };
+
+/**
+ * The query params without `undefined` and `null` values. A required nullable
+ * param keeps its `null`.
+ */
+const getPresentParamsExpression = (requiredNullableKeys: string[] = []) => {
+  const keepsNull =
+    requiredNullableKeys.length > 0
+      ? ` || (value === null && ${JSON.stringify(requiredNullableKeys)}.includes(key))`
+      : '';
+  return `Object.fromEntries(Object.entries(params ?? {}).filter(([${keepsNull ? 'key' : ''}, value]) => value != null${keepsNull}))`;
+};
+
+/** The conversion of the JSON bodies that have the same schemas. */
+interface ResponseDeserializer {
+  contentTypes: string[];
+  dataType: string;
+  /** `undefined` when the bodies hold no dates. */
+  helper?: GeneratedDateDeserializer;
+}
 
 /**
  * The `useDatesTransform` helpers of an angular-query operation:
  * `deserialize{Op}Response` for its JSON success body and
  * `serialize{Op}Request` for its JSON request body, each only when there is
- * something to convert. A Valibot or Effect schema converts the date strings
- * itself and rejects a `Date`, and a body typed through a mutator's `BodyType`
- * need not have the schema's shape.
+ * something to convert. JSON media types with different schemas each get a
+ * deserializer. A Valibot or Effect schema converts the date strings itself
+ * and rejects a `Date`, and a body typed through a mutator's `BodyType` need
+ * not have the schema's shape.
  */
-const getAngularDateHelpers = ({
-  operationName,
-  response,
-  body,
-  props,
-  verb,
-  mutator,
-  override,
-  context,
-}: Pick<
-  GeneratorVerbOptions,
-  | 'operationName'
-  | 'response'
-  | 'body'
-  | 'props'
-  | 'verb'
-  | 'mutator'
-  | 'override'
-> &
-  Pick<GeneratorOptions, 'context'>) => {
+const getAngularDateHelpers = (
+  verbOptions: GeneratorVerbOptions,
+  context: GeneratorOptions['context'],
+): {
+  deserializers: ResponseDeserializer[];
+  serializer?: ReturnType<typeof generateRequestDateSerializer>;
+} => {
+  const { operationName, response, body, props, verb, mutator, override } =
+    verbOptions;
   if (!override.useDatesTransform || getStandardSchemaLibrary(context.output)) {
-    return {};
+    return { deserializers: [] };
   }
 
-  const deserializer = generateResponseDateDeserializer({
-    operationName,
-    response,
-    context,
-    props,
+  const takenNames = new Set(props.map(({ name }) => name));
+  const deserializers = (
+    getJsonResponses(verbOptions, context) ?? [{ contentTypes: [], response }]
+  ).map(({ contentTypes, response: jsonResponse }) => {
+    const name = getUniqueName(
+      getDateHelperNames(operationName).deserializer,
+      takenNames,
+    );
+    const helper = generateResponseDateDeserializer({
+      operationName,
+      response: jsonResponse,
+      context,
+      name,
+    });
+    if (helper) takenNames.add(name);
+    return {
+      contentTypes,
+      dataType: jsonResponse.definition.success || 'unknown',
+      helper,
+    };
   });
   const serializer =
     getIsBodyVerb(verb) && !mutator?.bodyTypeName
@@ -424,7 +622,7 @@ const getAngularDateHelpers = ({
         })
       : undefined;
 
-  return { deserializer, serializer };
+  return { deserializers, serializer };
 };
 export const generateAxiosRequestFunction = (
   {
@@ -707,13 +905,11 @@ export const getQueryArgumentsRequestType = (
     omitLockedRequestOptions(type, lockedRequestOptions);
 
   if (!mutator) {
-    if (httpClient === OutputHttpClient.AXIOS) {
-      return `axios?: ${omitLocked('AxiosRequestConfig')}`;
-    }
-    if (httpClient === OutputHttpClient.FETCH && useRuntimeFetcher) {
-      return `fetch?: ${omitLocked('RequestInit')}, fetcher?: typeof globalThis.fetch`;
-    }
-    return `fetch?: ${omitLocked('RequestInit')}`;
+    const { name, type } = getHttpClientOptions(httpClient);
+    const requestType = `${name}?: ${omitLocked(type)}`;
+    return httpClient === OutputHttpClient.FETCH && useRuntimeFetcher
+      ? `${requestType}, fetcher?: typeof globalThis.fetch`
+      : requestType;
   }
 
   if (mutator.hasSecondArg && !mutator.isHook) {
@@ -740,6 +936,7 @@ export const getQueryOptions = ({
   hasSignalParam = false,
   useRuntimeFetcher = false,
   fetcherInOptions = false,
+  acceptExpression,
 }: {
   isRequestOptions: boolean;
   mutator?: GeneratorMutator;
@@ -750,6 +947,8 @@ export const getQueryOptions = ({
   useRuntimeFetcher?: boolean;
   /** The shared runtime takes the fetcher as `options.fetch`, not a third argument. */
   fetcherInOptions?: boolean;
+  /** The media type for an operation that can pick one of several. */
+  acceptExpression?: string;
 }) => {
   // Use querySignal if API has a param named "signal" to avoid conflict
   const signalVar = hasSignalParam ? 'querySignal' : 'signal';
@@ -757,17 +956,24 @@ export const getQueryOptions = ({
   const signalProp = hasSignalParam ? `signal: ${signalVar}` : 'signal';
 
   if (!mutator && isRequestOptions) {
-    const options =
-      httpClient === OutputHttpClient.AXIOS ? 'axiosOptions' : 'fetchOptions';
+    const options = `${getHttpClientOptions(httpClient).name}Options`;
     const passesFetcher =
       httpClient === OutputHttpClient.FETCH && useRuntimeFetcher;
     const fetcherArg = passesFetcher && !fetcherInOptions ? ', fetcherFn' : '';
-    const fetcherOption =
-      passesFetcher && fetcherInOptions ? FETCHER_OPTION : '';
+    const extraOptions = acceptExpression
+      ? `, accept: ${acceptExpression}`
+      : passesFetcher && fetcherInOptions
+        ? FETCHER_OPTION
+        : '';
 
     if (!hasSignal) {
-      return fetcherOption
-        ? `{ ...${options}${fetcherOption} }`
+      // Angular's generated HttpClient function only accepts an options object
+      // for AbortSignal and `accept`.
+      if (httpClient === OutputHttpClient.ANGULAR) {
+        return acceptExpression ? `{ accept: ${acceptExpression} }` : '';
+      }
+      return extraOptions
+        ? `{ ...${options}${extraOptions} }`
         : `${options}${fetcherArg}`;
     }
 
@@ -775,7 +981,7 @@ export const getQueryOptions = ({
       isExactOptionalPropertyTypes
         ? `...(${signalVar} ? { ${signalProp} } : {})`
         : signalProp
-    }, ...${options}${fetcherOption} }${fetcherArg}`;
+    }, ...${options}${extraOptions} }${fetcherArg}`;
   }
 
   // For Angular mutators with hasSecondArg, pass http through options parameter
@@ -811,22 +1017,31 @@ export const getQueryOptions = ({
     if (httpClient === OutputHttpClient.ANGULAR && mutator) {
       return signalVar;
     }
-    return `{ ${signalProp} }`;
+    return `{ ${signalProp}${acceptExpression ? `, accept: ${acceptExpression}` : ''} }`;
   }
 
-  return '';
+  return acceptExpression ? `{ accept: ${acceptExpression} }` : '';
 };
+
+// Angular passes `http` as the mutator's second argument, so its output never
+// reads the `request` option.
+const usesMutatorRequestOptions = (
+  httpClient: OutputHttpClient,
+  mutator?: GeneratorMutator,
+) => !!mutator?.hasSecondArg && httpClient !== OutputHttpClient.ANGULAR;
 
 export const getHookOptions = ({
   isRequestOptions,
   httpClient,
   mutator,
   useRuntimeFetcher = false,
+  hasSignal = true,
 }: {
   isRequestOptions: boolean;
   httpClient: OutputHttpClient;
   mutator?: GeneratorMutator;
   useRuntimeFetcher?: boolean;
+  hasSignal?: boolean;
 }) => {
   if (!isRequestOptions) {
     return '';
@@ -834,17 +1049,15 @@ export const getHookOptions = ({
 
   let value = 'const {query: queryOptions';
 
-  if (!mutator) {
-    if (httpClient === OutputHttpClient.AXIOS) {
-      value += ', axios: axiosOptions';
-    } else if (httpClient === OutputHttpClient.FETCH && useRuntimeFetcher) {
-      value += ', fetch: fetchOptions, fetcher: fetcherFn';
-    } else {
-      value += ', fetch: fetchOptions';
+  if (!mutator && !(httpClient === OutputHttpClient.ANGULAR && !hasSignal)) {
+    const { name } = getHttpClientOptions(httpClient);
+    value += `, ${name}: ${name}Options`;
+    if (httpClient === OutputHttpClient.FETCH && useRuntimeFetcher) {
+      value += ', fetcher: fetcherFn';
     }
   }
 
-  if (mutator?.hasSecondArg) {
+  if (usesMutatorRequestOptions(httpClient, mutator)) {
     value += ', request: requestOptions';
   }
 
@@ -880,7 +1093,7 @@ export const getQueryErrorType = (
 
   if (mutator) {
     const errorTypeArgument =
-      httpClient === OutputHttpClient.FETCH && includeHttpErrorResponse
+      isFetchBasedHttpClient(httpClient) && includeHttpErrorResponse
         ? response.types.errors.length > 0
           ? `${operationName}ResponseError`
           : 'never'
@@ -892,6 +1105,10 @@ export const getQueryErrorType = (
 
   if (httpClient === OutputHttpClient.AXIOS) {
     return `AxiosError<${errorsType}>`;
+  }
+
+  if (httpClient === OutputHttpClient.KY) {
+    return `KyRequestError<${errorsType}>`;
   }
 
   // With `forceSuccessResponse`, the fetch client narrows its return type to
@@ -916,21 +1133,22 @@ export const getHooksOptionImplementation = (
   mutationKeyFnName: string,
   mutator?: GeneratorMutator,
   useRuntimeFetcher?: boolean,
+  omitsOptions = false,
 ) => {
   const fetcherOption =
     httpClient === OutputHttpClient.FETCH && useRuntimeFetcher
       ? ', fetcher: fetcherFn'
       : '';
-  const options =
-    httpClient === OutputHttpClient.AXIOS
-      ? ', axios: axiosOptions'
-      : `, fetch: fetchOptions${fetcherOption}`;
+  const { name } = getHttpClientOptions(httpClient);
+  const options = omitsOptions
+    ? ''
+    : `, ${name}: ${name}Options${fetcherOption}`;
 
   return isRequestOptions
     ? `const mutationKey = ${mutationKeyFnName}();
 const {mutation: mutationOptions${
         mutator
-          ? mutator.hasSecondArg
+          ? usesMutatorRequestOptions(httpClient, mutator)
             ? ', request: requestOptions'
             : ''
           : options
@@ -938,7 +1156,7 @@ const {mutation: mutationOptions${
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
       : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }${mutator?.hasSecondArg ? ', request: undefined' : ''}${mutator ? '' : httpClient === OutputHttpClient.AXIOS ? ', axios: undefined' : ', fetch: undefined'}};`
+      : {mutation: { mutationKey, }${usesMutatorRequestOptions(httpClient, mutator) ? ', request: undefined' : ''}${mutator || omitsOptions ? '' : `, ${name}: undefined`}};`
     : '';
 };
 
@@ -948,15 +1166,17 @@ export const getMutationRequestArgs = (
   mutator?: GeneratorMutator,
   useRuntimeFetcher?: boolean,
   fetcherInOptions = false,
+  hasAccept = false,
+  omitsOptions = false,
 ) => {
   const passesFetcher =
     httpClient === OutputHttpClient.FETCH && useRuntimeFetcher;
   const options =
-    httpClient === OutputHttpClient.AXIOS
-      ? 'axiosOptions'
-      : passesFetcher && fetcherInOptions
-        ? `{ ...fetchOptions${FETCHER_OPTION} }`
-        : 'fetchOptions';
+    passesFetcher && fetcherInOptions
+      ? `{ ...fetchOptions${FETCHER_OPTION} }`
+      : hasAccept
+        ? `{ ...${getHttpClientOptions(httpClient).name}Options, accept: options?.accept }`
+        : `${getHttpClientOptions(httpClient).name}Options`;
   const fetcherArg = passesFetcher && !fetcherInOptions ? ', fetcherFn' : '';
 
   // For Angular mutators with hasSecondArg, pass http (which is injected in inject* fn)
@@ -970,12 +1190,14 @@ export const getMutationRequestArgs = (
       ? mutator.hasSecondArg
         ? 'requestOptions'
         : ''
-      : `${options}${fetcherArg}`
+      : omitsOptions
+        ? ''
+        : `${options}${fetcherArg}`
     : '';
 };
 
 export const getQueryHeader: ClientHeaderBuilder = (params) => {
-  if (params.output.httpClient === OutputHttpClient.FETCH) {
+  if (isFetchBasedHttpClient(params.output.httpClient)) {
     return generateFetchHeader(params);
   }
 
@@ -983,7 +1205,14 @@ export const getQueryHeader: ClientHeaderBuilder = (params) => {
     const relevantVerbs = Object.values(params.verbOptions).filter(
       (verbOption) => isOperationInTagBucket(verbOption, params.tag),
     );
-    const hasQueryParams = relevantVerbs.some((v) => v.queryParams);
+    // A `paramsFilter` replaces the helper, and so does a `paramsSerializer`
+    // unless a mutator sends the request.
+    const usesFilterParams = relevantVerbs.some(
+      (v) =>
+        v.queryParams &&
+        !v.paramsFilter &&
+        (!v.paramsSerializer || !!v.mutator),
+    );
     // Object query params (deepObject, exploded form) need the helper's
     // object-serialization overload, as in the Angular client.
     const hasObjectParams = relevantVerbs.some(
@@ -1000,8 +1229,11 @@ export const getQueryHeader: ClientHeaderBuilder = (params) => {
         ).length > 0,
     );
 
-    return hasQueryParams
-      ? getAngularFilteredParamsHelperBody({ hasObjectParams })
+    return usesFilterParams
+      ? getAngularFilteredParamsHelperBody({
+          hasObjectParams,
+          useBigInt: params.output.override.useBigInt,
+        })
       : '';
   }
 

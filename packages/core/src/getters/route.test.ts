@@ -663,6 +663,46 @@ describe('encodeRouteParameters', () => {
   ];
   const route = '${baseUrl}/days/${day}/files/${path}/${id}';
 
+  it.each([
+    'petId(ctx)',
+    'petId?.(ctx) ?? 1',
+    'pathParams(ctx).petId',
+    'pathParams(ctx)?.petId',
+    'pathParams(ctx)?.petId ?? 1',
+    'petId(ctx2)',
+    'pathParams(ctx2)?.petId',
+    'petId()!',
+    'petId(ctx)!',
+    'pathParams()!.petId',
+    'pathParams(ctx)!.petId',
+  ])('matches a parameter read with a context argument: %s', (read) => {
+    const route = `/pets/\${${read}}`;
+
+    expect(encodeRouteParameters(route, [param('petId')], true)).toBe(
+      `/pets/\${encodeURIComponent(String(${read}))}`,
+    );
+    expect(
+      encodeRouteParameters(
+        route,
+        [param('petId', { allowReserved: true })],
+        true,
+      ),
+    ).toBe(route);
+  });
+
+  it.each([
+    'petId(other)',
+    'petId?.(other) ?? 1',
+    'pathParams(other).petId',
+    'pathParams(other)?.petId',
+    'petId(ctx, other)',
+    'petId(ctxOther)',
+  ])('leaves an unrelated call alone: %s', (read) => {
+    const route = `/pets/\${${read}}`;
+
+    expect(encodeRouteParameters(route, [param('petId')], true)).toBe(route);
+  });
+
   it('encodes formatType values', () => {
     expect(encodeRouteParameters(route, params)).toBe(
       '${baseUrl}/days/${toIso(day)}/files/${((value) => value.path)(path)}/${id}',

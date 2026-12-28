@@ -16,6 +16,7 @@ import {
   FETCH_HTTP_CLIENTS,
   type GlobalMockOptions,
   getFileInfo,
+  getHttpClientOptions,
   getSchemaLibrary,
   getTagKey,
   type FetchOptions,
@@ -28,6 +29,7 @@ import {
   type InputOptions,
   type OpenApiDocument,
   isBoolean,
+  isFetchBasedHttpClient,
   isFunction,
   isNullish,
   isObject,
@@ -678,7 +680,7 @@ function getRuntimeValidationKey(
   if (client === OutputClient.FETCH) return 'fetch';
   if (client === OutputClient.ANGULAR) return 'angular';
   if (client === OutputClient.ANGULAR_QUERY) return 'query';
-  return FETCH_HTTP_CLIENTS.has(client) && httpClient === OutputHttpClient.FETCH
+  return FETCH_HTTP_CLIENTS.has(client) && isFetchBasedHttpClient(httpClient)
     ? 'fetch'
     : undefined;
 }
@@ -865,6 +867,47 @@ function validateContentMapper(
   ) {
     throw new Error(
       `The spec \`${contentMapper.specPath}\` does not end with an extension of Orval's content mapper in the tsconfig (${extensions.map((extension) => `\`${extension}\``).join(', ')}), so TypeScript cannot resolve the models imported from it.`,
+    );
+  }
+}
+
+/**
+ * ky takes the place of `fetch` in the inline request functions, so it needs a
+ * client built on them, and no option that hands over `fetch` itself.
+ */
+function validateKyHttpClient(output: NormalizedOutputOptions): void {
+  const { client, httpClient, override } = output;
+  // A custom client decides for itself what it generates.
+  if (httpClient !== OutputHttpClient.KY || !isString(client)) return;
+
+  if (client !== OutputClient.FETCH && !FETCH_HTTP_CLIENTS.has(client)) {
+    throw new Error(
+      styleText(
+        'red',
+        `\`httpClient: 'ky'\` is not supported by \`client: '${client}'\`. Use one of: ${[OutputClient.FETCH, ...FETCH_HTTP_CLIENTS].join(', ')}.`,
+      ),
+    );
+  }
+
+  const unsupportedOption = [
+    override.fetch.runtimeImplementationStyle === 'shared' &&
+      "runtimeImplementationStyle: 'shared'",
+    override.fetch.httpClientInjection === 'factory' &&
+      "httpClientInjection: 'factory'",
+    // The only one of the three that is also read per operation and tag.
+    [
+      override,
+      ...Object.values(override.operations),
+      ...Object.values(override.tags),
+    ].some((level) => level?.fetch?.useRuntimeFetcher) &&
+      'useRuntimeFetcher: true',
+  ].find(Boolean);
+  if (unsupportedOption) {
+    throw new Error(
+      styleText(
+        'red',
+        `\`override.fetch.${unsupportedOption}\` is not supported with \`httpClient: 'ky'\`.`,
+      ),
     );
   }
 }
@@ -1894,6 +1937,7 @@ export async function normalizeOptions(
   }
 
   await validateSchemaRoutes(normalizedOptions.output);
+  validateKyHttpClient(normalizedOptions.output);
   validateRuntimeValidation(normalizedOptions.output);
 
   if (
@@ -2024,12 +2068,15 @@ export async function normalizeOptions(
   }
 
   if (
-    normalizedOptions.output.httpClient === OutputHttpClient.FETCH &&
+    isFetchBasedHttpClient(normalizedOptions.output.httpClient) &&
     normalizedOptions.output.optionsParamRequired &&
     normalizedOptions.output.override.requestOptions !== false
   ) {
+    const { name, type } = getHttpClientOptions(
+      normalizedOptions.output.httpClient,
+    );
     logger.warn(
-      `With \`httpClient: 'fetch'\`, \`optionsParamRequired: true\` cannot make the generated \`options\` parameter required. The fetch \`options\` parameter remains optional with type \`RequestInit\` (\`optionsParamRequired\` may still affect other generated parameters). Set \`httpClient: 'axios'\` to make the \`options\` parameter required.`,
+      `With \`httpClient: '${name}'\`, \`optionsParamRequired: true\` cannot make the generated \`options\` parameter required. The ${name} \`options\` parameter remains optional with type \`${type}\` (\`optionsParamRequired\` may still affect other generated parameters). Set \`httpClient: 'axios'\` to make the \`options\` parameter required.`,
     );
   }
 
@@ -2830,6 +2877,13 @@ function normalizeQueryOptions(
     ...(isNullish(queryOptions.docs?.route)
       ? {}
       : { docs: { route: queryOptions.docs.route } }),
+    ...(isNullish(queryOptions.streamedQuery?.refetchMode)
+      ? {}
+      : {
+          streamedQuery: {
+            refetchMode: queryOptions.streamedQuery.refetchMode,
+          },
+        }),
     ...(isNullish(queryOptions.isQuery)
       ? {}
       : { isQuery: queryOptions.isQuery }),

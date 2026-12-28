@@ -310,12 +310,24 @@ export const getFormObjectParameters = (
  * The replacer argument of a generated `JSON.stringify` call, `''` without
  * `useBigInt`. `JSON.stringify` throws on a `bigint`, so it is sent as a JSON
  * number, which rounds values beyond `Number.MAX_SAFE_INTEGER`. A schema named
- * `Number` can shadow the global in a generated file, hence `globalThis`.
+ * `Number` or `JSON` can shadow the global in a generated file, hence
+ * `globalThis`.
+ *
+ * `keepDigits` sends every digit through `JSON.rawJSON`, and rounds only in a
+ * runtime that lacks it. TypeScript's `JSON` type does not declare it either.
  */
-export const getJsonReplacerArgument = (useBigInt: boolean | undefined) =>
-  useBigInt
-    ? `, (_key, v: unknown) => typeof v === 'bigint' ? globalThis.Number(v) : v`
-    : '';
+export const getJsonReplacerArgument = (
+  useBigInt: boolean | undefined,
+  { keepDigits = false }: { keepDigits?: boolean } = {},
+) => {
+  if (!useBigInt) return '';
+  const rounded = 'globalThis.Number(v)';
+  return `, (_key, v: unknown) => typeof v === 'bigint' ? ${
+    keepDigits
+      ? `(globalThis.JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(v.toString()) ?? ${rounded}`
+      : rounded
+  } : v`;
+};
 
 /**
  * The generated `forEach` branch that serializes the {@link getFormObjectParameters}

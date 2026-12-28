@@ -1,3 +1,4 @@
+import { getJsonReplacerArgument } from '../getters/query-param-serialization';
 import { getSuccessResponseType } from '../getters/res-req-types';
 import {
   type GeneratorMutator,
@@ -15,6 +16,7 @@ import {
   getIsBodyVerb,
   isFormDataContentType,
   isFormUrlEncodedContentType,
+  isJsonValueContentType,
   isObject,
   isString,
   jsStringLiteralEscape,
@@ -28,8 +30,39 @@ import {
  */
 export type AngularObjectParamStrategy = 'flatten' | 'comma' | 'deepObject';
 
-export const getAngularHeadersExpression = (headersExpression: string) =>
-  `Object.fromEntries(Object.entries(${headersExpression}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, Array.isArray(value) ? value.map(String) : String(value)]))`;
+const getRequiredNullCondition = (requiredNullableKeys: string[]) =>
+  requiredNullableKeys.length > 0
+    ? ` || (value === null && ${JSON.stringify(requiredNullableKeys)}.includes(key))`
+    : '';
+
+/**
+ * Converts header parameters to what Angular's `HttpHeaders` accepts. `null`
+ * and `undefined` have no header form, so those values and array items are left
+ * out, and so is an array that has no items left. A `Date` is sent as ISO text.
+ *
+ * A `null` for a required nullable header is still sent as the text `null`:
+ * the server expects the header, and OpenAPI does not say how to send `null`.
+ */
+export const getAngularHeadersExpression = (
+  headersExpression: string,
+  requiredNullableKeys: string[] = [],
+) =>
+  `Object.fromEntries(Object.entries(${headersExpression}).flatMap(([key, value]) => {
+    const values = ([value] as unknown[]).flat().filter((item) => item != null${getRequiredNullCondition(requiredNullableKeys)}).map((item) => item instanceof Date ? item.toISOString() : String(item as string | number));
+    return values.length > 0 ? [[key, Array.isArray(value) ? values : String(values[0])]] : [];
+  }))`;
+
+/**
+ * The header parameters for an Angular mutator, which converts the values
+ * itself. Only `null` and `undefined` are left out, so what remains still has
+ * the declared type: a `Date` stays a `Date`, an array stays even when it is
+ * empty, and a required nullable header keeps its `null`.
+ */
+const getAngularMutatorHeadersExpression = (
+  headersExpression: string,
+  requiredNullableKeys: string[] = [],
+) =>
+  `Object.fromEntries(Object.entries(${headersExpression}).filter(([${requiredNullableKeys.length > 0 ? 'key' : ''}, value]) => value != null${getRequiredNullCondition(requiredNullableKeys)}).map(([key, value]) => [key, Array.isArray(value) ? value.filter((item) => item != null) : value])) as NonNullable<typeof headers>`;
 
 /**
  * Filters query params for Angular's HttpClient.
@@ -50,6 +83,8 @@ export const getAngularHeadersExpression = (headersExpression: string) =>
  * Returns an inline IIFE expression. For paths that benefit from a shared helper
  * (e.g. observe-mode branches), prefer getAngularFilteredParamsCallExpression +
  * getAngularFilteredParamsHelperBody instead.
+ *
+ * With `useBigInt`, a `bigint` is sent as its decimal digits.
  */
 export const getAngularFilteredParamsExpression = (
   paramsExpression: string,
@@ -59,7 +94,19 @@ export const getAngularFilteredParamsExpression = (
   objectParamStrategies: Readonly<
     Record<string, AngularObjectParamStrategy>
   > = {},
+  useBigInt = false,
 ): string => {
+  const bigIntCheck = (name: string) =>
+    useBigInt ? `typeof ${name} === 'bigint' || ` : '';
+  // The values have the params' own types here. One without a `bigint` narrows
+  // to `never`, which has no `toString`.
+  const bigIntToString = (name: string) =>
+    useBigInt
+      ? `typeof ${name} === 'bigint' ? (${name} as unknown as bigint).toString() : `
+      : '';
+  const bigIntItems = useBigInt
+    ? `.map((item) => ${bigIntToString('item')}item)`
+    : '';
   const hasPassthrough = nonPrimitiveKeys.length > 0;
   const hasObjectStrategies = Object.keys(objectParamStrategies).length > 0;
   const filteredParamValueType = hasPassthrough
@@ -91,7 +138,7 @@ export const getAngularFilteredParamsExpression = (
             const filteredItems = propValue.filter(
               (item) =>
                 item != null &&
-                (typeof item === 'string' ||
+                (${bigIntCheck('item')}typeof item === 'string' ||
                   typeof item === 'number' ||
                   typeof item === 'boolean'),
             ) as Array<string | number | boolean>;
@@ -100,7 +147,7 @@ export const getAngularFilteredParamsExpression = (
             }
           } else if (
             propValue != null &&
-            (typeof propValue === 'string' ||
+            (${bigIntCheck('propValue')}typeof propValue === 'string' ||
               typeof propValue === 'number' ||
               typeof propValue === 'boolean')
           ) {
@@ -123,20 +170,20 @@ export const getAngularFilteredParamsExpression = (
             const filteredProp = propValue.filter(
               (item) =>
                 item != null &&
-                (typeof item === 'string' ||
+                (${bigIntCheck('item')}typeof item === 'string' ||
                   typeof item === 'number' ||
                   typeof item === 'boolean'),
-            ) as Array<string | number | boolean>;
+            )${bigIntItems} as Array<string | number | boolean>;
             if (filteredProp.length) {
               filteredParams[targetKey] = filteredProp;
             }
           } else if (
             propValue != null &&
-            (typeof propValue === 'string' ||
+            (${bigIntCheck('propValue')}typeof propValue === 'string' ||
               typeof propValue === 'number' ||
               typeof propValue === 'boolean')
           ) {
-            filteredParams[targetKey] = propValue;
+            filteredParams[targetKey] = ${bigIntToString('propValue')}propValue;
           } else if (
             propValue instanceof Date &&
             !Number.isNaN(propValue.getTime())
@@ -176,11 +223,11 @@ export const getAngularFilteredParamsExpression = (
       filteredParams[key] = (value as unknown as Date).toISOString();
     } else if (
       value != null &&
-      (typeof value === 'string' ||
+      (${bigIntCheck('value')}typeof value === 'string' ||
         typeof value === 'number' ||
         typeof value === 'boolean')
     ) {
-      filteredParams[key] = value;
+      filteredParams[key] = ${bigIntToString('value')}value;
     }
 `;
   const passthroughDecl = hasPassthrough
@@ -199,7 +246,7 @@ ${passthroughBranch}${objectStrategyBranch}    if (Array.isArray(value)) {
         .filter(
           (item) =>
             item != null &&
-            (typeof item === 'string' ||
+            (${bigIntCheck('item')}typeof item === 'string' ||
               typeof item === 'number' ||
               typeof item === 'boolean' ||
               ((item as unknown) instanceof Date &&
@@ -208,7 +255,7 @@ ${passthroughBranch}${objectStrategyBranch}    if (Array.isArray(value)) {
         .map((item) =>
           (item as unknown) instanceof Date
             ? (item as unknown as Date).toISOString()
-            : item,
+            : ${bigIntToString('item')}item,
         ) as Array<string | number | boolean>;
       if (filtered.length) {
         filteredParams[key] = filtered;
@@ -236,10 +283,17 @@ ${preserveNullableBranch}${scalarBranch}  }
  * `null` is preserved for the serializer to encode. Without a serializer,
  * `null` is instead emitted as an empty string (`''`, wire form `?key=`) so
  * the key is not silently dropped. See #3712.
+ *
+ * With `useBigInt`, a `bigint` is sent as its decimal digits.
  */
 export const getAngularFilteredParamsHelperBody = ({
   hasObjectParams = false,
-}: { hasObjectParams?: boolean } = {}): string => {
+  useBigInt = false,
+}: { hasObjectParams?: boolean; useBigInt?: boolean } = {}): string => {
+  const bigIntCheck = (name: string) =>
+    useBigInt ? `typeof ${name} === 'bigint' || ` : '';
+  const bigIntToString = (name: string) =>
+    useBigInt ? `typeof ${name} === 'bigint' ? ${name}.toString() : ` : '';
   if (!hasObjectParams) {
     return `type AngularHttpParamValue = string | number | boolean | Array<string | number | boolean>;
 type AngularHttpParamValueWithNullable = AngularHttpParamValue | null;
@@ -281,13 +335,13 @@ function filterParams(
         .filter(
           (item) =>
             item != null &&
-            (typeof item === 'string' ||
+            (${bigIntCheck('item')}typeof item === 'string' ||
               typeof item === 'number' ||
               typeof item === 'boolean' ||
               (item instanceof Date && !Number.isNaN(item.getTime()))),
         )
         .map((item) =>
-          item instanceof Date ? item.toISOString() : item,
+          item instanceof Date ? item.toISOString() : ${bigIntToString('item')}item,
         ) as Array<string | number | boolean>;
       if (filtered.length) {
         filteredParams[key] = filtered;
@@ -304,11 +358,11 @@ function filterParams(
       filteredParams[key] = value.toISOString();
     } else if (
       value != null &&
-      (typeof value === 'string' ||
+      (${bigIntCheck('value')}typeof value === 'string' ||
         typeof value === 'number' ||
         typeof value === 'boolean')
     ) {
-      filteredParams[key] = value;
+      filteredParams[key] = ${bigIntToString('value')}value;
     }
   }
   return filteredParams;
@@ -359,12 +413,12 @@ function filterParams(
       .filter(
         (item) =>
           item != null &&
-          (typeof item === 'string' ||
+          (${bigIntCheck('item')}typeof item === 'string' ||
             typeof item === 'number' ||
             typeof item === 'boolean' ||
             (item instanceof Date && !Number.isNaN(item.getTime()))),
       )
-      .map((item) => (item instanceof Date ? item.toISOString() : item)) as Array<
+      .map((item) => (item instanceof Date ? item.toISOString() : ${bigIntToString('item')}item)) as Array<
       string | number | boolean
     >;
   for (const [key, value] of Object.entries(params as Record<string, unknown>)) {
@@ -392,7 +446,7 @@ function filterParams(
             }
           } else if (
             propValue != null &&
-            (typeof propValue === 'string' ||
+            (${bigIntCheck('propValue')}typeof propValue === 'string' ||
               typeof propValue === 'number' ||
               typeof propValue === 'boolean')
           ) {
@@ -418,11 +472,11 @@ function filterParams(
             }
           } else if (
             propValue != null &&
-            (typeof propValue === 'string' ||
+            (${bigIntCheck('propValue')}typeof propValue === 'string' ||
               typeof propValue === 'number' ||
               typeof propValue === 'boolean')
           ) {
-            filteredParams[targetKey] = propValue;
+            filteredParams[targetKey] = ${bigIntToString('propValue')}propValue;
           } else if (
             propValue instanceof Date &&
             !Number.isNaN(propValue.getTime())
@@ -450,11 +504,11 @@ function filterParams(
       filteredParams[key] = value.toISOString();
     } else if (
       value != null &&
-      (typeof value === 'string' ||
+      (${bigIntCheck('value')}typeof value === 'string' ||
         typeof value === 'number' ||
         typeof value === 'boolean')
     ) {
-      filteredParams[key] = value;
+      filteredParams[key] = ${bigIntToString('value')}value;
     }
   }
   return filteredParams;
@@ -502,6 +556,7 @@ export const buildAngularParamsFilterExpression = ({
   objectParamStrategies = {},
   paramsFilter,
   useSharedHelper,
+  useBigInt,
 }: {
   paramsExpression: string;
   requiredNullableParamKeys?: string[];
@@ -510,6 +565,8 @@ export const buildAngularParamsFilterExpression = ({
   objectParamStrategies?: Readonly<Record<string, AngularObjectParamStrategy>>;
   paramsFilter?: GeneratorMutator;
   useSharedHelper: boolean;
+  /** For the inline filter. The shared helper is emitted once per file. */
+  useBigInt?: boolean;
 }): string => {
   if (paramsFilter) {
     return `${paramsFilter.name}(${paramsExpression})`;
@@ -529,6 +586,7 @@ export const buildAngularParamsFilterExpression = ({
     preserveRequiredNullables,
     nonPrimitiveKeys,
     objectParamStrategies,
+    useBigInt,
   );
 };
 
@@ -566,6 +624,127 @@ export const getAngularObjectParamStrategies = ({
   return Object.fromEntries(
     queryParams.objectQueryParams.map(({ key, strategy }) => [key, strategy]),
   );
+};
+
+/**
+ * Wraps a query params expression so the objects and arrays of parameters
+ * declared with `content` are sent as JSON, which `filterParams` then passes on
+ * as strings. Strings are kept, since they can already be JSON.
+ *
+ * Wrap the operation's own params only: `options.params` values are sent as
+ * they are. Returns the expression unchanged in the cases
+ * {@link getAngularObjectParamStrategies} returns no strategies for.
+ */
+export const getAngularJsonParamsExpression = ({
+  paramsExpression,
+  queryParams,
+  paramsSerializer,
+  paramsFilter,
+  queryObjectSerialization,
+  useBigInt,
+}: {
+  paramsExpression: string;
+  queryParams?: GetterQueryParam;
+  paramsSerializer?: GeneratorMutator;
+  paramsFilter?: GeneratorMutator;
+  queryObjectSerialization: 'spec' | 'legacy';
+  useBigInt?: boolean;
+}): string => {
+  if (
+    paramsFilter ||
+    paramsSerializer ||
+    queryObjectSerialization === 'legacy' ||
+    !queryParams?.jsonKeys?.length
+  ) {
+    return paramsExpression;
+  }
+  const jsonKeys = queryParams.jsonKeys
+    .map((key) => `'${jsStringLiteralEscape(key)}'`)
+    .join(', ');
+  return `Object.fromEntries(Object.entries({ ...${paramsExpression} }).map(([key, value]) => [key, typeof value === 'object' && [${jsonKeys}].includes(key) ? ${useBigInt ? 'globalThis.' : ''}JSON.stringify(value${getJsonReplacerArgument(useBigInt, { keepDigits: true })}) : value]))`;
+};
+
+/** A JSON body that the generated Angular code serializes itself. */
+export interface AngularJsonBody {
+  /** The expression that gives the JSON text. */
+  implementation: string;
+  contentType: string;
+  /** The body as the caller passes it, when the caller can leave it out. */
+  optionalSource?: string;
+}
+
+/**
+ * The JSON body of an Angular request with `useBigInt`, `undefined` for any
+ * other body. `HttpClient` calls `JSON.stringify` without a replacer, which
+ * throws on a `bigint`. It also labels a string body `text/plain`, so the
+ * request needs {@link getAngularContentTypeMember} in its headers.
+ */
+export const getAngularJsonBody = ({
+  body,
+  source = body.implementation,
+  implementation = source,
+  isOptional = body.isOptional,
+  useBigInt,
+}: {
+  body: GetterBody;
+  /** The expression that reads the body the caller passed. */
+  source?: string;
+  /** The expression for the value to send, such as a converted `source`. */
+  implementation?: string;
+  isOptional?: boolean;
+  useBigInt: boolean | undefined;
+}): AngularJsonBody | undefined =>
+  useBigInt &&
+  body.definition &&
+  !body.isBlob &&
+  isJsonValueContentType(body.contentType)
+    ? {
+        implementation: `globalThis.JSON.stringify(${implementation}${getJsonReplacerArgument(useBigInt, { keepDigits: true })})`,
+        contentType: body.contentType,
+        ...(isOptional && { optionalSource: source }),
+      }
+    : undefined;
+
+/**
+ * The `Content-Type` member of a headers literal. It goes before the header
+ * parameters and takes the spelling of one that is a `Content-Type`, which then
+ * replaces it. A request without a body gets no `Content-Type`.
+ */
+export const getAngularContentTypeMember = (
+  { contentType, optionalSource }: Omit<AngularJsonBody, 'implementation'>,
+  headerNames: readonly string[] = [],
+): string => {
+  const name =
+    headerNames.find((header) => header.toLowerCase() === 'content-type') ??
+    'Content-Type';
+  const member = `'${name}': '${jsStringLiteralEscape(contentType)}'`;
+  return optionalSource
+    ? `...(${optionalSource} === undefined ? {} : { ${member} })`
+    : member;
+};
+
+/**
+ * The caller's headers as an `HttpHeaders`, with the `declaredHeaders` and then
+ * the `Content-Type` that they lack. `HttpHeaders` ignores the case of a name.
+ * In a plain object, a `Content-Type` in another case would be a second key,
+ * and the caller's value could come before the one it has to replace.
+ */
+export const getAngularJsonHttpHeadersExpression = (
+  jsonBody: Omit<AngularJsonBody, 'implementation'>,
+  {
+    declaredHeaders,
+    callerHeaders = 'options?.headers',
+  }: {
+    declaredHeaders?: string;
+    /** The caller's headers when they are not an `HttpHeaders`. */
+    callerHeaders?: string;
+  } = {},
+): string => {
+  const contentType = `{ ${getAngularContentTypeMember(jsonBody)} }`;
+  const defaults = declaredHeaders
+    ? `[${declaredHeaders}, ${contentType}].flatMap((values) => Object.entries<string | string[]>(values))`
+    : `Object.entries<string>(${contentType})`;
+  return `${defaults}.reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(${callerHeaders}))`;
 };
 
 interface GenerateFormDataAndUrlEncodedFunctionOptions {
@@ -609,8 +788,11 @@ interface GenerateAxiosOptions {
   >;
   queryParams?: GeneratorSchema;
   headers?: GeneratorSchema;
+  requiredNullableHeaderKeys?: string[];
   /** Request body media type to send as `Content-Type`. */
   contentType?: string;
+  /** The body, when the generated Angular code serializes it. */
+  angularJsonBody?: AngularJsonBody;
   requestOptions?: object | boolean;
   lockedRequestOptions?: Record<string, unknown>;
   hasSignal: boolean;
@@ -684,7 +866,9 @@ export function generateAxiosOptions({
   objectQueryParamStrategies,
   queryParams,
   headers,
+  requiredNullableHeaderKeys,
   contentType,
+  angularJsonBody,
   requestOptions,
   lockedRequestOptions,
   hasSignal,
@@ -734,6 +918,7 @@ export function generateAxiosOptions({
     !queryParams &&
     !headers &&
     !contentType &&
+    !angularJsonBody &&
     !response.isBlob &&
     response.definition.success !== 'string'
   ) {
@@ -783,8 +968,10 @@ export function generateAxiosOptions({
       }
     }
 
-    if (headers && isAngular) {
-      value += `\n        headers: ${getAngularHeadersExpression('headers ?? {}')},`;
+    if (angularJsonBody) {
+      value += `\n        headers: {${getAngularContentTypeMember(angularJsonBody)}${headers ? `, ...${getAngularHeadersExpression('headers ?? {}', requiredNullableHeaderKeys)}` : ''}},`;
+    } else if (headers && isAngular) {
+      value += `\n        headers: ${getAngularHeadersExpression('headers ?? {}', requiredNullableHeaderKeys)},`;
     } else if (contentType) {
       value += `\n        headers: {${contentTypeHeader}${headers ? ', ...headers' : ''}},`;
     } else if (headers) {
@@ -825,9 +1012,9 @@ export function generateAxiosOptions({
       Object.keys(splitLockedRequestOptions(lockedRequestOptions).rest),
     );
     const staticMembers = Object.fromEntries(
-      Object.entries(mergesHeaders ? staticOptions : requestOptions).filter(
-        ([key]) => !generatedKeys.has(key) && !lockedKeys.has(key),
-      ),
+      Object.entries(
+        mergesHeaders || angularJsonBody ? staticOptions : requestOptions,
+      ).filter(([key]) => !generatedKeys.has(key) && !lockedKeys.has(key)),
     );
     value += `\n ${stringify(staticMembers)?.slice(1, -1)}`;
   }
@@ -874,8 +1061,24 @@ export function generateAxiosOptions({
       }
     }
 
-    if (headers && isAngular) {
-      const headersExpression = getAngularHeadersExpression('headers ?? {}');
+    if (angularJsonBody) {
+      const declaredHeaders = headers
+        ? getAngularHeadersExpression(
+            'headers ?? {}',
+            requiredNullableHeaderKeys,
+          )
+        : undefined;
+      // The caller's headers replace the static ones, as they do when only
+      // `...options` sets them.
+      const callerHeaders = isObject(staticHeaders)
+        ? `options?.headers ?? ${stringify(staticHeaders)}`
+        : undefined;
+      value += `\n        headers: ${getAngularJsonHttpHeadersExpression(angularJsonBody, { declaredHeaders, callerHeaders })},`;
+    } else if (headers && isAngular) {
+      const headersExpression = getAngularHeadersExpression(
+        'headers ?? {}',
+        requiredNullableHeaderKeys,
+      );
       value += `\n        headers: options?.headers instanceof HttpHeaders
           ? Object.entries(${headersExpression}).reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options.headers)
           : {...${headersExpression}, ...options?.headers},`;
@@ -931,6 +1134,8 @@ interface GenerateOptionsOptions {
   angularParamsRef?: string;
   headers?: GetterQueryParam;
   queryParams?: GetterQueryParam;
+  /** See {@link getAngularJsonBody}. `body` already holds its expression. */
+  angularJsonBody?: AngularJsonBody;
   /**
    * Per-parameter object-serialization strategies (issue #3705), already
    * gated by the caller for `override.angular.queryObjectSerialization` and
@@ -961,6 +1166,7 @@ export function generateOptions({
   angularParamsRef,
   headers,
   queryParams,
+  angularJsonBody,
   objectQueryParamStrategies,
   response,
   verb,
@@ -1007,7 +1213,9 @@ export function generateOptions({
     objectQueryParamStrategies,
     queryParams: queryParams?.schema,
     headers: headers?.schema,
+    requiredNullableHeaderKeys: headers?.requiredNullableKeys,
     contentType,
+    angularJsonBody: bodyIdentifier ? angularJsonBody : undefined,
     requestOptions,
     lockedRequestOptions,
     isExactOptionalPropertyTypes,
@@ -1153,20 +1361,31 @@ export function getMutatorConfigHeaders({
 }): string {
   const shouldSetContentType =
     body.contentType && !(isAngular && isFormDataContentType(body.contentType));
+  const headersExpression =
+    headers && isAngular
+      ? getAngularMutatorHeadersExpression(
+          'headers ?? {}',
+          headers.requiredNullableKeys,
+        )
+      : 'headers';
 
   if (accept) {
     return `{${
       shouldSetContentType
         ? `'Content-Type': '${jsStringLiteralEscape(body.contentType)}', `
         : ''
-    }${headers ? '...headers, ' : ''}Accept: ${accept}}`;
+    }${headers ? `...${headersExpression}, ` : ''}Accept: ${accept}}`;
   }
   if (shouldSetContentType) {
     return `{'Content-Type': '${jsStringLiteralEscape(
       body.contentType,
-    )}', ${headers ? '...headers' : ''}}`;
+    )}', ${headers ? `...${headersExpression}` : ''}}`;
   }
-  return headers ? 'headers' : '';
+  if (headers?.isOptional && isAngular) {
+    // The mutator can tell an omitted argument from an empty object.
+    return `headers && ${getAngularMutatorHeadersExpression('headers', headers.requiredNullableKeys)}`;
+  }
+  return headers ? headersExpression : '';
 }
 
 export function generateMutatorConfig({
@@ -1326,7 +1545,36 @@ export function getLockedRequestOptionsUnsupportedReason(
   return undefined;
 }
 
-/** Clients that build their requests with `@orval/fetch` when `httpClient` is fetch. */
+/**
+ * Whether `@orval/fetch` generates the requests of an HTTP client: fetch, and
+ * ky, which wraps it and is called the same way.
+ */
+export const isFetchBasedHttpClient = (
+  httpClient: OutputHttpClient | undefined,
+): boolean =>
+  httpClient === OutputHttpClient.FETCH || httpClient === OutputHttpClient.KY;
+
+/**
+ * Name and type of the request options a generated hook takes, such as
+ * `axios?: AxiosRequestConfig`.
+ */
+export const getHttpClientOptions = (
+  httpClient: OutputHttpClient,
+): { name: string; type: string } => {
+  switch (httpClient) {
+    case OutputHttpClient.AXIOS: {
+      return { name: 'axios', type: 'AxiosRequestConfig' };
+    }
+    case OutputHttpClient.KY: {
+      return { name: 'ky', type: 'KyRequestOptions' };
+    }
+    default: {
+      return { name: 'fetch', type: 'RequestInit' };
+    }
+  }
+};
+
+/** Clients that build their requests with `@orval/fetch` when `httpClient` is fetch or ky. */
 export const FETCH_HTTP_CLIENTS: ReadonlySet<string> = new Set([
   OutputClient.REACT_QUERY,
   OutputClient.VUE_QUERY,
@@ -1355,18 +1603,18 @@ export const usesFetchRequestBuilder = (
   }
   return (
     FETCH_HTTP_CLIENTS.has(output.client) &&
-    output.httpClient === OutputHttpClient.FETCH
+    isFetchBasedHttpClient(output.httpClient)
   );
 };
 
-/** Whether the generated request functions call `fetch` rather than axios. */
+/** Whether the generated request functions call `fetch` or ky rather than axios. */
 export function isFetchRequestFunction({
   client,
   httpClient,
 }: Pick<NormalizedOutputOptions, 'client' | 'httpClient'>): boolean {
   return (
     client === OutputClient.FETCH ||
-    (httpClient === OutputHttpClient.FETCH &&
+    (isFetchBasedHttpClient(httpClient) &&
       client !== OutputClient.AXIOS &&
       client !== OutputClient.AXIOS_FUNCTIONS)
   );
