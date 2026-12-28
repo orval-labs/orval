@@ -1416,45 +1416,50 @@ describe('angular httpResource generator', () => {
         expect(header).toContain("['filter'].includes(key)");
       });
 
-      it('passes nonPrimitiveKeys through when a paramsSerializer is configured', () => {
-        const verbOption = createVerbOption({
-          queryParams: {
-            schema: { name: 'GetPetByIdParams', model: '', imports: [] },
-            deps: [],
-            isOptional: true,
-            originalSchema: {} as never,
-            requiredNullableKeys: [],
-            nonPrimitiveKeys: ['filters'],
-          },
-          paramsSerializer: {
-            name: 'mySerializer',
-            path: './my-serializer',
-            default: false,
-            hasErrorType: false,
-            errorTypeName: '',
-            hasSecondArg: false,
-            hasThirdArg: false,
-            isHook: false,
-          },
-        });
-        routeRegistry.set('getPetById', '/api/pets/${petId}');
+      it.each([false, true])(
+        'passes object params to a paramsSerializer as they are, useBigInt: %s',
+        (useBigInt) => {
+          const verbOption = createVerbOption({
+            override: { ...createVerbOption().override, useBigInt },
+            queryParams: {
+              schema: { name: 'GetPetByIdParams', model: '', imports: [] },
+              deps: [],
+              isOptional: true,
+              originalSchema: {} as never,
+              requiredNullableKeys: [],
+              nonPrimitiveKeys: ['filters'],
+            },
+            paramsSerializer: {
+              name: 'mySerializer',
+              path: './my-serializer',
+              default: false,
+              hasErrorType: false,
+              errorTypeName: '',
+              hasSecondArg: false,
+              hasThirdArg: false,
+              isHook: false,
+            },
+          });
+          routeRegistry.set('getPetById', '/api/pets/${petId}');
 
-        const header = generateHttpResourceHeader({
-          title: 'PetService',
-          isRequestOptions: true,
-          isMutator: false,
-          isGlobalMutator: false,
-          provideIn: 'root',
-          hasAwaitedType: false,
-          output: createOutput(),
-          verbOptions: { getPetById: verbOption },
-          clientImplementation: '',
-        } as never);
+          const header = generateHttpResourceHeader({
+            title: 'PetService',
+            isRequestOptions: true,
+            isMutator: false,
+            isGlobalMutator: false,
+            provideIn: 'root',
+            hasAwaitedType: false,
+            output: createOutput(),
+            verbOptions: { getPetById: verbOption },
+            clientImplementation: '',
+          } as never);
 
-        // The serializer can consume the raw object, so the passthrough set
-        // surfaces as the fourth filterParams argument.
-        expect(header).toContain('new Set<string>(["filters"])');
-      });
+          // `filterParams` would drop the object in `filters`.
+          expect(header).toContain(
+            'mySerializer(Object.fromEntries(Object.entries(params?.() ?? {}).filter(([, value]) => value != null)))',
+          );
+        },
+      );
 
       it('replaces the built-in filter with the user-supplied paramsFilter', () => {
         const verbOption = createVerbOption({
@@ -1563,7 +1568,7 @@ describe('angular httpResource generator', () => {
         expect(header).toContain('{"arg0":"flatten"} as const');
       });
 
-      it('suppresses the strategies when a paramsSerializer is configured', () => {
+      it('passes object params to a paramsSerializer without the strategies', () => {
         const verbOption = createVerbOption({
           operationName: 'searchCatalog',
           queryParams: { ...objectQueryParams, nonPrimitiveKeys: ['arg0'] },
@@ -1593,7 +1598,9 @@ describe('angular httpResource generator', () => {
         } as never);
 
         expect(header).not.toContain('as const');
-        expect(header).toContain('new Set<string>(["arg0"])');
+        expect(header).toContain(
+          'mySerializer(Object.fromEntries(Object.entries(params?.() ?? {}).filter(([, value]) => value != null)))',
+        );
       });
 
       it('suppresses the strategies when a paramsFilter is configured', () => {

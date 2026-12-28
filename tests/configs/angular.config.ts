@@ -39,6 +39,36 @@ const datesTransformMode = (
   };
 };
 
+// A `paramsSerializer` gets the query values as they are. `email` maps to a type
+// without `encode`.
+const paramsSerializerValues = (name: string, override: object) => ({
+  output: {
+    target: `../generated/angular/${name}/endpoints.ts`,
+    schemas: `../generated/angular/${name}/model`,
+    client: 'angular' as const,
+    override: {
+      useDates: true,
+      formatType: {
+        'date-time': {
+          type: 'Map<string, string>',
+          encode: '(value) => JSON.stringify([...value])',
+        },
+        email: { type: 'Set<string>' },
+      },
+      paramsSerializer: {
+        path: '../mutators/params-serializer.ts',
+        name: 'customParamsSerializer',
+      },
+      ...override,
+    },
+    clean: true,
+    formatter: 'prettier' as const,
+  },
+  input: {
+    target: '../specifications/angular-params-serializer.yaml',
+  },
+});
+
 export default defineConfig({
   logLevel: 'error',
   petstore: {
@@ -1136,6 +1166,14 @@ export default defineConfig({
       target: '../specifications/issue-3712.yaml',
     },
   },
+  paramsSerializerValues: paramsSerializerValues(
+    'params-serializer-values',
+    {},
+  ),
+  paramsSerializerValuesWithoutOptions: paramsSerializerValues(
+    'params-serializer-values-without-options',
+    { useBigInt: true, requestOptions: false },
+  ),
   urlEncodeParameters: {
     output: {
       target: '../generated/angular/url-encode-parameters/endpoints.ts',

@@ -3199,9 +3199,9 @@ export interface GetterQueryParam {
   /**
    * Names of query parameters whose declared schema is non-primitive
    * (object, array of objects, or untyped). Used by Angular generators to
-   * preserve these values through the default `filterParams` helper instead
-   * of silently dropping them — the user's `paramsSerializer`, `mutator`, or
-   * `paramsFilter` is then responsible for handling them. See issue #3326.
+   * preserve these values through the default `filterParams` helper in a
+   * `mutator` call instead of silently dropping them — the user's `mutator` is
+   * then responsible for handling them. See issue #3326.
    */
   nonPrimitiveKeys?: string[];
   /**

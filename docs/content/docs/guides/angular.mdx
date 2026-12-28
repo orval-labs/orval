@@ -1259,35 +1259,35 @@ For generated `httpResource` helpers, read the error through the resource's
 Angular's `HttpParams` only accepts primitives (`string`, `number`, `boolean`,
 and arrays of those). Anything else — objects, arrays of objects, `null`,
 `undefined` — is rejected or silently stringified to `"[object Object]"`. To
-make `HttpParams` safe, the generated Angular client passes every query
-parameter through an internal `filterParams` helper before handing it to
-`HttpClient`.
+make `HttpParams` safe, the generated Angular client filters the query
+parameters before handing them to `HttpClient`, unless a `paramsSerializer` or
+[`paramsFilter`](#custom-filter-with-overrideparamsfilter) takes over.
+
+A `paramsSerializer` without a `paramsFilter` receives every value except
+`undefined`, and except `null` unless the parameter is required and nullable.
+`Date` objects, `formatType` values, arrays with their `null` items and, with
+`useBigInt`, `bigint` values arrive unconverted, so your serializer must convert
+them. An `HttpClient` service operation with a `mutator` does not call the
+serializer.
 
 ### Default behaviour (schema-aware passthrough)
 
 1. **Primitive params** keep the existing nullish-stripping, with one
    exception: a param the spec declares both `required` and `nullable`.
    Silently dropping a required param would send a request that violates the
-   OpenAPI contract, so it is never simply removed. Without a
-   `paramsSerializer`, a `null` value for such a param is sent as an empty
-   string (`?key=`) so the key still reaches the wire. With a
-   `paramsSerializer` configured, the literal `null` is passed through for
-   the serializer to encode instead. Optional nullable params are still
-   dropped when `null` — only required-nullable params get this treatment.
+   OpenAPI contract, so it is never simply removed. A `null` value for such a
+   param is sent as an empty string (`?key=`) so the key still reaches the
+   wire. Optional nullable params are still dropped when `null` — only
+   required-nullable params get this treatment.
    See [issue #3712](https://github.com/orval-labs/orval/issues/3712).
 2. **Schema-declared object params** are serialized according to the OpenAPI
    parameter's `style`/`explode` (see
-   [Object query parameters](#object-query-parameters-style--explode) below)
-   **when no `paramsSerializer` is configured**. When a `paramsSerializer`
-   *is* configured, the object is instead passed through untouched — that
-   serializer becomes the consumer responsible for turning the raw object
-   into something `HttpParams` can send.
-3. **Arrays of objects** are passed through untouched **only when a
-   `paramsSerializer` is configured**; without one (or a `paramsFilter`, see
-   below) there is no consumer that can handle a raw object, so the param is
-   dropped. OpenAPI defines no style/explode encoding for arrays of objects,
-   so — unlike plain object params — this case is unaffected by the
-   object-serialization behavior above.
+   [Object query parameters](#object-query-parameters-style--explode) below).
+3. **Arrays of objects** are dropped. OpenAPI defines no style/explode
+   encoding for them.
+
+An `HttpClient` service operation with a `mutator` hands objects and arrays of
+objects to the mutator untouched.
 
 ```yaml title="openapi.yaml"
 parameters:
@@ -1475,16 +1475,15 @@ The exact rules the default helper applies — useful as a starting point you
 can adapt:
 
 ```ts title="default-filter-behaviour.ts"
-// This is the logic orval emits when no `paramsFilter` is configured.
-// `passthroughKeys` is only non-empty when a `paramsSerializer` is also
-// configured (it carries the schema-declared object/array-of-object keys).
+// This is the logic orval emits when neither a `paramsFilter` nor a
+// `paramsSerializer` takes over.
+// `passthroughKeys` is only non-empty for an `HttpClient` service operation
+// with a `mutator` (it carries the schema-declared object/array-of-object keys).
 // `objectParamStrategies` carries the per-key style/explode strategy
-// (issue #3705) and is empty when a `paramsSerializer` is configured or
-// `queryObjectSerialization: 'legacy'` is set.
-// `preserveRequiredNullables` is true only when a `paramsSerializer` is
-// configured — that's what lets the literal `null` survive for the
-// serializer to encode; without one, a required-nullable `null` becomes an
-// empty string so the key still reaches the wire (see #3712).
+// (issue #3705) and is empty for such an operation or with
+// `queryObjectSerialization: 'legacy'`.
+// A required-nullable `null` becomes an empty string so the key still reaches
+// the wire (see #3712).
 // Copy/adapt the parts you want; drop the rest.
 type Primitive = string | number | boolean;
 type Value = Primitive | Primitive[] | null;
@@ -1493,7 +1492,6 @@ type ObjectParamStrategy = 'flatten' | 'comma' | 'deepObject';
 export const defaultFilter = (
   params: Record<string, unknown>,
   requiredNullableKeys = new Set<string>(),
-  preserveRequiredNullables = false,
   passthroughKeys = new Set<string>(),
   objectParamStrategies: Readonly<Record<string, ObjectParamStrategy>> = {},
 ): Record<string, Value | unknown> => {
@@ -1536,7 +1534,7 @@ export const defaultFilter = (
       const filtered = filterPrimitives(value);
       if (filtered.length) out[key] = filtered;
     } else if (value === null && requiredNullableKeys.has(key)) {
-      out[key] = preserveRequiredNullables ? null : '';
+      out[key] = '';
     } else if (
       value != null &&
       (typeof value === 'string' ||
