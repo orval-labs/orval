@@ -7,6 +7,7 @@ import type {
   ResReqTypesValue,
 } from '@orval/core';
 import {
+  getAngularHeadersExpression,
   GetterPropType,
   getOperationUrlHelperNames,
   OutputHttpClient,
@@ -1651,13 +1652,14 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
           schema: { name: 'ListPetsHeaders', model: '', imports: [] },
           deps: [],
           isOptional: false,
+          requiredNullableKeys: ['X-Reviewer'],
         },
       }),
       makeAngularOptions(),
     );
 
     expect(implementation).toContain(
-      'headers: new HttpHeaders(Object.fromEntries(Object.entries(headers ?? {}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, Array.isArray(value) ? value.map(String) : String(value)])))',
+      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}', ['X-Reviewer'])})`,
     );
   });
 

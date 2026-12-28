@@ -336,7 +336,7 @@ export const generateAngularHttpRequestFunction = (
   }
   if (headers) {
     httpOptions.push(
-      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}')})`,
+      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)})`,
     );
   }
 

@@ -7,7 +7,11 @@ import type {
   OpenApiSchemaObject,
   ResReqTypesValue,
 } from '@orval/core';
-import { GetterPropType, Verbs } from '@orval/core';
+import {
+  getAngularHeadersExpression,
+  GetterPropType,
+  Verbs,
+} from '@orval/core';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { createTestContextSpec } from '../../core/src/test-utils';
@@ -3566,6 +3570,7 @@ describe('angular httpResource generator', () => {
           schema: { name: 'GetPetByIdHeaders', model: '', imports: [] },
           deps: [],
           isOptional: false,
+          requiredNullableKeys: ['X-Reviewer'],
         } as never,
         props: [
           {
@@ -3609,7 +3614,7 @@ describe('angular httpResource generator', () => {
       expect(header).toContain('headers: Signal<GetPetByIdHeaders>');
       expect(header).not.toContain('headers?: Signal<GetPetByIdHeaders>');
       expect(header).toContain(
-        'headers: Object.fromEntries(Object.entries(headers?.() ?? {}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, Array.isArray(value) ? value.map(String) : String(value)]))',
+        `headers: ${getAngularHeadersExpression('headers?.() ?? {}', ['X-Reviewer'])}`,
       );
     });
 

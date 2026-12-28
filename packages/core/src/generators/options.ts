@@ -29,8 +29,39 @@ import {
  */
 export type AngularObjectParamStrategy = 'flatten' | 'comma' | 'deepObject';
 
-export const getAngularHeadersExpression = (headersExpression: string) =>
-  `Object.fromEntries(Object.entries(${headersExpression}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, Array.isArray(value) ? value.map(String) : String(value)]))`;
+const getRequiredNullCondition = (requiredNullableKeys: string[]) =>
+  requiredNullableKeys.length > 0
+    ? ` || (value === null && ${JSON.stringify(requiredNullableKeys)}.includes(key))`
+    : '';
+
+/**
+ * Converts header parameters to what Angular's `HttpHeaders` accepts. `null`
+ * and `undefined` have no header form, so those values and array items are left
+ * out, and so is an array that has no items left. A `Date` is sent as ISO text.
+ *
+ * A `null` for a required nullable header is still sent as the text `null`:
+ * the server expects the header, and OpenAPI does not say how to send `null`.
+ */
+export const getAngularHeadersExpression = (
+  headersExpression: string,
+  requiredNullableKeys: string[] = [],
+) =>
+  `Object.fromEntries(Object.entries(${headersExpression}).flatMap(([key, value]) => {
+    const values = ([value] as unknown[]).flat().filter((item) => item != null${getRequiredNullCondition(requiredNullableKeys)}).map((item) => item instanceof Date ? item.toISOString() : String(item as string | number));
+    return values.length > 0 ? [[key, Array.isArray(value) ? values : String(values[0])]] : [];
+  }))`;
+
+/**
+ * The header parameters for an Angular mutator, which converts the values
+ * itself. Only `null` and `undefined` are left out, so what remains still has
+ * the declared type: a `Date` stays a `Date`, an array stays even when it is
+ * empty, and a required nullable header keeps its `null`.
+ */
+const getAngularMutatorHeadersExpression = (
+  headersExpression: string,
+  requiredNullableKeys: string[] = [],
+) =>
+  `Object.fromEntries(Object.entries(${headersExpression}).filter(([${requiredNullableKeys.length > 0 ? 'key' : ''}, value]) => value != null${getRequiredNullCondition(requiredNullableKeys)}).map(([key, value]) => [key, Array.isArray(value) ? value.filter((item) => item != null) : value])) as NonNullable<typeof headers>`;
 
 /**
  * Filters query params for Angular's HttpClient.
@@ -648,6 +679,7 @@ interface GenerateAxiosOptions {
   >;
   queryParams?: GeneratorSchema;
   headers?: GeneratorSchema;
+  requiredNullableHeaderKeys?: string[];
   /** Request body media type to send as `Content-Type`. */
   contentType?: string;
   requestOptions?: object | boolean;
@@ -723,6 +755,7 @@ export function generateAxiosOptions({
   objectQueryParamStrategies,
   queryParams,
   headers,
+  requiredNullableHeaderKeys,
   contentType,
   requestOptions,
   lockedRequestOptions,
@@ -823,7 +856,7 @@ export function generateAxiosOptions({
     }
 
     if (headers && isAngular) {
-      value += `\n        headers: ${getAngularHeadersExpression('headers ?? {}')},`;
+      value += `\n        headers: ${getAngularHeadersExpression('headers ?? {}', requiredNullableHeaderKeys)},`;
     } else if (contentType) {
       value += `\n        headers: {${contentTypeHeader}${headers ? ', ...headers' : ''}},`;
     } else if (headers) {
@@ -914,7 +947,10 @@ export function generateAxiosOptions({
     }
 
     if (headers && isAngular) {
-      const headersExpression = getAngularHeadersExpression('headers ?? {}');
+      const headersExpression = getAngularHeadersExpression(
+        'headers ?? {}',
+        requiredNullableHeaderKeys,
+      );
       value += `\n        headers: options?.headers instanceof HttpHeaders
           ? Object.entries(${headersExpression}).reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options.headers)
           : {...${headersExpression}, ...options?.headers},`;
@@ -1046,6 +1082,7 @@ export function generateOptions({
     objectQueryParamStrategies,
     queryParams: queryParams?.schema,
     headers: headers?.schema,
+    requiredNullableHeaderKeys: headers?.requiredNullableKeys,
     contentType,
     requestOptions,
     lockedRequestOptions,
@@ -1192,20 +1229,31 @@ export function getMutatorConfigHeaders({
 }): string {
   const shouldSetContentType =
     body.contentType && !(isAngular && isFormDataContentType(body.contentType));
+  const headersExpression =
+    headers && isAngular
+      ? getAngularMutatorHeadersExpression(
+          'headers ?? {}',
+          headers.requiredNullableKeys,
+        )
+      : 'headers';
 
   if (accept) {
     return `{${
       shouldSetContentType
         ? `'Content-Type': '${jsStringLiteralEscape(body.contentType)}', `
         : ''
-    }${headers ? '...headers, ' : ''}Accept: ${accept}}`;
+    }${headers ? `...${headersExpression}, ` : ''}Accept: ${accept}}`;
   }
   if (shouldSetContentType) {
     return `{'Content-Type': '${jsStringLiteralEscape(
       body.contentType,
-    )}', ${headers ? '...headers' : ''}}`;
+    )}', ${headers ? `...${headersExpression}` : ''}}`;
   }
-  return headers ? 'headers' : '';
+  if (headers?.isOptional && isAngular) {
+    // The mutator can tell an omitted argument from an empty object.
+    return `headers && ${getAngularMutatorHeadersExpression('headers', headers.requiredNullableKeys)}`;
+  }
+  return headers ? headersExpression : '';
 }
 
 export function generateMutatorConfig({
