@@ -119,11 +119,12 @@ const getSuccessMediaTypes = (response: GetterResponse) =>
 /**
  * The type of a success body that `HttpClient` returns unparsed, or `undefined`
  * when the body keeps its schema type. A response that also declares JSON keeps
- * its union. Text next to a response without a body is also `void`.
+ * its union. A string next to a response without a body keeps its name.
  */
 export const getRawResponseType = (
   response: GetterResponse,
   accept?: ResponseAccept,
+  useBrandedTypes = false,
 ): string | undefined => {
   if (accept) {
     const responseTypes = new Set(accept.responseTypes.values());
@@ -133,7 +134,10 @@ export const getRawResponseType = (
           .map((type) => (type === 'text' ? 'string' : 'Blob'))
           .join(' | ');
   }
-  if (isStringOrBodyless(response)) return 'string | void';
+  if (isStringOrBodyless(response)) {
+    // The string that `HttpClient` returns is not assignable to a branded type.
+    return useBrandedTypes ? 'string | void' : response.definition.success;
+  }
   const responseType = getSuccessResponseType(response);
   if (
     !responseType ||
@@ -284,7 +288,11 @@ export const generateAngularHttpRequestFunction = (
   const accept = getResponseAccept(verbOptions, context);
   // `HttpClient` returns a text or blob body unparsed, so it has no schema to
   // go through.
-  const rawResponseType = getRawResponseType(response, accept);
+  const rawResponseType = getRawResponseType(
+    response,
+    accept,
+    context.output.override.useBrandedTypes,
+  );
   const shouldValidateResponse =
     !rawResponseType &&
     override.query.runtimeValidation?.enabled &&

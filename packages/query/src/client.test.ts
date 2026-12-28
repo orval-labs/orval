@@ -2320,7 +2320,10 @@ describe('generateAngularHttpRequestFunction with text and blob responses (#4921
 });
 
 describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () => {
-  const generate = (content: NonNullable<OpenApiResponseObject['content']>) =>
+  const generate = (
+    content: NonNullable<OpenApiResponseObject['content']>,
+    useBrandedTypes = false,
+  ) =>
     generateAngularHttpRequestFunction(
       createTestGeneratorVerbOptions({
         verb: 'get',
@@ -2342,7 +2345,12 @@ describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () =>
       createTestGeneratorOptions({
         route: '/x',
         pathRoute: '/x',
-        context: { output: { httpClient: OutputHttpClient.ANGULAR } },
+        context: {
+          output: {
+            httpClient: OutputHttpClient.ANGULAR,
+            override: { useBrandedTypes },
+          },
+        },
       }),
     );
 
@@ -2357,16 +2365,24 @@ describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () =>
     expect(implementation).toContain('): Promise<string | void> =>');
   });
 
-  it('reads text with a named string schema as text', () => {
-    const implementation = generate({
-      'text/plain': { schema: { $ref: '#/components/schemas/Name' } },
-    });
+  // A branded alias does not accept the string that `HttpClient` returns.
+  it.each([
+    ['its name', false, 'Name | void'],
+    ['string with branded types', true, 'string | void'],
+  ])(
+    'reads text with a named string schema as %s',
+    (_type, useBrandedTypes, returnType) => {
+      const implementation = generate(
+        { 'text/plain': { schema: { $ref: '#/components/schemas/Name' } } },
+        useBrandedTypes,
+      );
 
-    expect(implementation).toContain(
-      "http.get(url, { responseType: 'text' });",
-    );
-    expect(implementation).toContain('): Promise<string | void> =>');
-  });
+      expect(implementation).toContain(
+        "http.get(url, { responseType: 'text' });",
+      );
+      expect(implementation).toContain(`): Promise<${returnType}> =>`);
+    },
+  );
 
   it('keeps void in the return type of a binary body', () => {
     const implementation = generate({ 'image/png': {} });
