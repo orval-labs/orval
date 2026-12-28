@@ -1,9 +1,9 @@
 import {
   type ContextSpec,
+  dedupeUnionType,
   type GeneratorVerbOptions,
   getComponentBaseNameSet,
   getComponentModelName,
-  getDefaultContentType,
   getUniqueName,
   isBinaryResponseType,
   isInlineSchema,
@@ -160,9 +160,7 @@ const getMediaTypes = (
   }
 
   return {
-    defaultContentType:
-      contentTypes.find(isJsonContentType) ??
-      getDefaultContentType(contentTypes),
+    defaultContentType: contentTypes.find(isJsonContentType) ?? contentTypes[0],
     responseTypes,
   };
 };
@@ -180,6 +178,67 @@ export const getResponseAccept = (
     ? { ...mediaTypes, typeName: getAcceptTypeName(verbOptions, context) }
     : undefined;
 };
+
+/** The JSON responses of an operation that have the same schemas. */
+export interface JsonResponse {
+  contentTypes: string[];
+  /** The response as if it declared only `contentTypes`. */
+  response: GeneratorVerbOptions['response'];
+}
+
+/**
+ * The JSON part of a response that declares several media types. `undefined`
+ * when the operation declares one media type, or when a `$ref` response names
+ * one type for all of them.
+ */
+export const getJsonResponses = (
+  verbOptions: GeneratorVerbOptions,
+  context: ContextSpec,
+): JsonResponse[] | undefined => {
+  const { response } = verbOptions;
+  const { success } = response.types;
+  const mediaTypes = getMediaTypes(verbOptions, context);
+  if (
+    !mediaTypes ||
+    success.some((type) => type.additionalRepresentations?.length)
+  ) {
+    return;
+  }
+
+  const groups = new Map<string, JsonResponse>();
+  for (const [contentType, responseType] of mediaTypes.responseTypes) {
+    if (responseType !== 'json') continue;
+
+    const types = success.filter((type) => type.contentType === contentType);
+    const key = JSON.stringify(
+      types.map(({ value, originalSchema }) => [value, originalSchema]),
+    );
+    const group = groups.get(key);
+    if (group) {
+      group.contentTypes.push(contentType);
+      continue;
+    }
+    groups.set(key, {
+      contentTypes: [contentType],
+      response: {
+        ...response,
+        definition: {
+          ...response.definition,
+          success: dedupeUnionType(types.map(({ value }) => value).join(' | ')),
+        },
+        types: { ...response.types, success: types },
+        isBlob: false,
+      },
+    });
+  }
+  return [...groups.values()];
+};
+
+/** Whether `$accept` is one of the media types. */
+export const getAcceptCondition = (contentTypes: string[]) =>
+  contentTypes
+    .map((contentType) => `$accept === ${quote(contentType)}`)
+    .join(' || ');
 
 const quote = (contentType: string) =>
   `'${jsStringLiteralEscape(contentType)}'`;
@@ -199,8 +258,8 @@ const getAcceptHeaderName = (headers: GeneratorVerbOptions['headers']) =>
 
 /**
  * The media type that a caller asks for through a declared `Accept` header
- * parameter. A value that is not one of the media types counts as none, since
- * the request could not tell how to read its response.
+ * parameter, or the default. A value that is not one of the media types counts
+ * as none, since the request could not tell how to read its response.
  */
 export const getHeaderAcceptExpression = (
   accept: ResponseAccept,
@@ -209,7 +268,7 @@ export const getHeaderAcceptExpression = (
   const name = getAcceptHeaderName(headers);
   return name === undefined
     ? undefined
-    : `${getAcceptValuesExpression(accept)}.find((type) => type === headers?.${name}?.toString())`;
+    : `${getAcceptValuesExpression(accept)}.find((type) => type === headers?.${name}?.toString()) ?? ${quote(accept.defaultContentType)}`;
 };
 
 /** The value of `$accept`: what the caller asks for, or the default. */
@@ -217,13 +276,7 @@ export const getAcceptExpression = (
   accept: ResponseAccept,
   headers: GeneratorVerbOptions['headers'],
 ) =>
-  [
-    'options?.accept',
-    getHeaderAcceptExpression(accept, headers),
-    quote(accept.defaultContentType),
-  ]
-    .filter(Boolean)
-    .join(' ?? ');
+  `options?.accept ?? ${getHeaderAcceptExpression(accept, headers) ?? quote(accept.defaultContentType)}`;
 
 /**
  * The `Accept` value of an operation that declares several media types but
@@ -255,10 +308,10 @@ export const getAcceptResponseType = ({
     (responseType) => responseType !== defaultResponseType,
   );
   const conditions = others.map((responseType) => {
-    const checks = [...responseTypes]
+    const contentTypes = [...responseTypes]
       .filter(([, type]) => type === responseType)
-      .map(([contentType]) => `$accept === ${quote(contentType)}`);
-    return `${checks.join(' || ')} ? '${responseType}' : `;
+      .map(([contentType]) => contentType);
+    return `${getAcceptCondition(contentTypes)} ? '${responseType}' : `;
   });
   return {
     expression: `${conditions.join('')}'${defaultResponseType}'`,
@@ -268,10 +321,12 @@ export const getAcceptResponseType = ({
 
 /**
  * The part of a query key that keeps the media types apart. The default adds
- * nothing, so its key is that of an operation with one media type.
+ * nothing, so its key is that of an operation with one media type. The others
+ * add an object, since a string can equal a path parameter in a split key. Its
+ * property is not `accept`, which can be the name of a query parameter.
  */
 export const getAcceptQueryKeyPart = (
   { defaultContentType }: ResponseAccept,
   acceptExpression: string,
 ) =>
-  `...(${acceptExpression} && ${acceptExpression} !== ${quote(defaultContentType)} ? [${acceptExpression}] : [])`;
+  `...(${acceptExpression} && ${acceptExpression} !== ${quote(defaultContentType)} ? [{ $accept: ${acceptExpression} }] : [])`;

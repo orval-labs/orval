@@ -13,3 +13,4 @@ export * from './item';
 export * from './reportAccept';
 export * from './reportParams';
 export * from './reportResponse';
+export * from './version';

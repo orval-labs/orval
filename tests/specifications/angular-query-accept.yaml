@@ -110,6 +110,36 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/CsvReport'
+  # Its split query key can end with the media type of a CSV file.
+  /csv-file/{name}:
+    get:
+      operationId: getNamedCsvFile
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One media type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+  /versions:
+    get:
+      operationId: getVersions
+      responses:
+        '200':
+          description: Two JSON media types with their own dates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+            application/vnd.version+json:
+              schema:
+                $ref: '#/components/schemas/Version'
   /vendor:
     get:
       operationId: getVendor
@@ -185,6 +215,13 @@ components:
         id:
           type: string
         createdAt:
+          type: string
+          format: date-time
+    Version:
+      type: object
+      required: [releasedAt]
+      properties:
+        releasedAt:
           type: string
           format: date-time
     # Takes the name of the generated type of the `report` operation.

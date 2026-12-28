@@ -222,8 +222,12 @@ export default defineConfig({
       clean: true,
       formatter: 'prettier',
       override: {
-        operations: {
-          getNotes: {
+        useDates: true,
+useDatesTransform: true,
+operations: {
+getCsvFile: { query: { shouldSplitQueryKey: true } },
+getNamedCsvFile: { query: { shouldSplitQueryKey: true } },
+getNotes: {
             query: {
               queryOptions: {
                 path: 'src/api/mutator/append-tenant.ts',

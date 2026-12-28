@@ -38,6 +38,7 @@ import type {
   Item,
   ReportParams,
   ReportResponse,
+  Version,
 } from './model';
 
 import { customQueryKey } from '../../../mutators/custom-query-key';
@@ -159,7 +160,9 @@ export const getReportInfiniteQueryKey = (
 ) =>
   [
     ...customQueryKey({ params }, { url: `/report` }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 
 export const getReportQueryKey = (
@@ -168,7 +171,9 @@ export const getReportQueryKey = (
 ) =>
   [
     ...customQueryKey({ params }, { url: `/report` }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 
 export const useReportInfiniteQueryOptions = <
@@ -200,7 +205,9 @@ export const useReportInfiniteQueryOptions = <
 
   const queryKey = [
     ...customQueryKey({ params }, { url: `/report`, queryOptions }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 
   const queryFn: QueryFunction<
@@ -351,7 +358,9 @@ export const setReportInfiniteQueryData = (
       exact: $exactMatch,
       queryKey: [
         ...customQueryKey({ params }, { url: `/report` }),
-        ...($accept && $accept !== 'application/json' ? [$accept] : []),
+        ...($accept && $accept !== 'application/json'
+          ? [{ $accept: $accept }]
+          : []),
       ] as const,
     },
     updater,
@@ -367,7 +376,9 @@ export const getReportInfiniteQueryData = (
     InfiniteData<Awaited<ReturnType<typeof report>>, ReportParams['page']>
   >([
     ...customQueryKey({ params }, { url: `/report` }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const);
 
 export const useReportQueryOptions = <
@@ -390,7 +401,9 @@ export const useReportQueryOptions = <
 
   const queryKey = [
     ...customQueryKey({ params }, { url: `/report`, queryOptions }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof report>>> = ({
@@ -500,7 +513,9 @@ export const setReportQueryData = (
       exact: $exactMatch,
       queryKey: [
         ...customQueryKey({ params }, { url: `/report` }),
-        ...($accept && $accept !== 'application/json' ? [$accept] : []),
+        ...($accept && $accept !== 'application/json'
+          ? [{ $accept: $accept }]
+          : []),
       ] as const,
     },
     updater,
@@ -514,7 +529,9 @@ export const getReportQueryData = (
 ) =>
   queryClient.getQueryData<Awaited<ReturnType<typeof report>>>([
     ...customQueryKey({ params }, { url: `/report` }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const);
 
 export const createReport = (
@@ -649,7 +666,9 @@ export const getGetExportQueryKey = (
 ) =>
   [
     ...customQueryKey({ accept }, { url: `/exports/${accept}` }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 
 export const useGetExportQueryOptions = <
@@ -672,7 +691,9 @@ export const useGetExportQueryOptions = <
 
   const queryKey = [
     ...customQueryKey({ accept }, { url: `/exports/${accept}`, queryOptions }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getExport>>> = ({
@@ -793,7 +814,9 @@ export const setGetExportQueryData = (
       exact: $exactMatch,
       queryKey: [
         ...customQueryKey({ accept }, { url: `/exports/${accept}` }),
-        ...($accept && $accept !== 'application/json' ? [$accept] : []),
+        ...($accept && $accept !== 'application/json'
+          ? [{ $accept: $accept }]
+          : []),
       ] as const,
     },
     updater,
@@ -807,7 +830,9 @@ export const getGetExportQueryData = (
 ) =>
   queryClient.getQueryData<Awaited<ReturnType<typeof getExport>>>([
     ...customQueryKey({ accept }, { url: `/exports/${accept}` }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const);
 
 export const getDeclared = (
@@ -834,7 +859,9 @@ export type GetDeclaredAccept = 'application/json' | 'text/plain';
 export const getGetDeclaredQueryKey = ($accept?: GetDeclaredAccept) =>
   [
     ...customQueryKey({}, { url: `/declared` }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 
 export const useGetDeclaredQueryOptions = <
@@ -856,7 +883,9 @@ export const useGetDeclaredQueryOptions = <
 
   const queryKey = [
     ...customQueryKey({}, { url: `/declared`, queryOptions }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getDeclared>>> = ({
@@ -970,7 +999,9 @@ export const setGetDeclaredQueryData = (
       exact: $exactMatch,
       queryKey: [
         ...customQueryKey({}, { url: `/declared` }),
-        ...($accept && $accept !== 'application/json' ? [$accept] : []),
+        ...($accept && $accept !== 'application/json'
+          ? [{ $accept: $accept }]
+          : []),
       ] as const,
     },
     updater,
@@ -983,7 +1014,9 @@ export const getGetDeclaredQueryData = (
 ) =>
   queryClient.getQueryData<Awaited<ReturnType<typeof getDeclared>>>([
     ...customQueryKey({}, { url: `/declared` }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const);
 
 export const getXml = (
@@ -1147,7 +1180,9 @@ export type GetCsvFileAccept = 'application/json' | 'text/csv';
 export const getGetCsvFileQueryKey = ($accept?: GetCsvFileAccept) =>
   [
     ...customQueryKey({}, { url: `/csv-file` }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 
 export const useGetCsvFileQueryOptions = <
@@ -1169,7 +1204,9 @@ export const useGetCsvFileQueryOptions = <
 
   const queryKey = [
     ...customQueryKey({}, { url: `/csv-file`, queryOptions }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getCsvFile>>> = ({
@@ -1283,7 +1320,9 @@ export const setGetCsvFileQueryData = (
       exact: $exactMatch,
       queryKey: [
         ...customQueryKey({}, { url: `/csv-file` }),
-        ...($accept && $accept !== 'application/json' ? [$accept] : []),
+        ...($accept && $accept !== 'application/json'
+          ? [{ $accept: $accept }]
+          : []),
       ] as const,
     },
     updater,
@@ -1296,7 +1335,369 @@ export const getGetCsvFileQueryData = (
 ) =>
   queryClient.getQueryData<Awaited<ReturnType<typeof getCsvFile>>>([
     ...customQueryKey({}, { url: `/csv-file` }),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
+  ] as const);
+
+export const getNamedCsvFile = (
+  http: HttpClient,
+  name: string,
+  options?: { signal?: AbortSignal | null },
+): Promise<Item> => {
+  const url = `/csv-file/${name}`;
+  const request$ = http.get<Item>(url);
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export const getGetNamedCsvFileQueryKey = (name: string) =>
+  customQueryKey({ name }, { url: `/csv-file/${name}` });
+
+export const useGetNamedCsvFileQueryOptions = <
+  TData = Awaited<ReturnType<typeof getNamedCsvFile>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  name: string,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getNamedCsvFile>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = customQueryKey(
+    { name },
+    { url: `/csv-file/${name}`, queryOptions },
+  );
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getNamedCsvFile>>> = ({
+    signal,
+  }) => getNamedCsvFile(http, name, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: name !== null && name !== undefined,
+    ...queryOptions,
+  } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getNamedCsvFile>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetNamedCsvFileQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getNamedCsvFile>>
+>;
+export type GetNamedCsvFileQueryError = unknown;
+
+export function injectGetNamedCsvFile<
+  TData = Awaited<ReturnType<typeof getNamedCsvFile>>,
+  TError = unknown,
+>(
+  name: string | (() => string),
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getNamedCsvFile>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getNamedCsvFile>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _name = typeof name === 'function' ? name() : name;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return useGetNamedCsvFileQueryOptions(http, _name, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const prefetchGetNamedCsvFileQuery = async <
+  TData = Awaited<ReturnType<typeof getNamedCsvFile>>,
+  TError = unknown,
+>(
+  queryClient: QueryClient,
+  http: HttpClient,
+  name: string,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getNamedCsvFile>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+): Promise<QueryClient> => {
+  const queryOptions = useGetNamedCsvFileQueryOptions(http, name, options);
+
+  if (queryOptions.enabled === false) {
+    return queryClient;
+  }
+
+  await queryClient.query(queryOptions).catch(() => {});
+
+  return queryClient;
+};
+
+/**
+ * @summary Invalidates the {@link injectGetNamedCsvFile} query
+ */
+export const invalidateGetNamedCsvFile = async (
+  queryClient: QueryClient,
+  name: string,
+  options?: InvalidateOptions,
+): Promise<QueryClient> => {
+  await queryClient.invalidateQueries(
+    { queryKey: customQueryKey({ name }, { url: `/csv-file/${name}` }) },
+    options,
+  );
+
+  return queryClient;
+};
+
+export const setGetNamedCsvFileQueryData = (
+  queryClient: QueryClient,
+  name: string,
+  updater:
+    | Awaited<ReturnType<typeof getNamedCsvFile>>
+    | undefined
+    | ((
+        old: Awaited<ReturnType<typeof getNamedCsvFile>> | undefined,
+      ) => Awaited<ReturnType<typeof getNamedCsvFile>> | undefined),
+  $exactMatch: boolean = true,
+) => {
+  queryClient.setQueriesData<Awaited<ReturnType<typeof getNamedCsvFile>>>(
+    {
+      exact: $exactMatch,
+      queryKey: customQueryKey({ name }, { url: `/csv-file/${name}` }),
+    },
+    updater,
+  );
+};
+
+export const getGetNamedCsvFileQueryData = (
+  queryClient: QueryClient,
+  name: string,
+) =>
+  queryClient.getQueryData<Awaited<ReturnType<typeof getNamedCsvFile>>>(
+    customQueryKey({ name }, { url: `/csv-file/${name}` }),
+  );
+
+export const getVersions = (
+  http: HttpClient,
+  options?: { signal?: AbortSignal | null; accept?: GetVersionsAccept },
+): Promise<Item | Version> => {
+  const url = `/versions`;
+  const $accept = options?.accept ?? 'application/json';
+  const request$ = http.get<Item | Version>(url, {
+    headers: { Accept: $accept },
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export type GetVersionsAccept =
+  | 'application/json'
+  | 'application/vnd.version+json';
+
+export const getGetVersionsQueryKey = ($accept?: GetVersionsAccept) =>
+  [
+    ...customQueryKey({}, { url: `/versions` }),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
+  ] as const;
+
+export const useGetVersionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getVersions>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<Awaited<ReturnType<typeof getVersions>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+    accept?: GetVersionsAccept;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const $accept = options?.accept;
+
+  const queryKey = [
+    ...customQueryKey({}, { url: `/versions`, queryOptions }),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
+  ] as const;
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getVersions>>> = ({
+    signal,
+  }) => getVersions(http, { signal, ...fetchOptions, accept: $accept });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getVersions>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetVersionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getVersions>>
+>;
+export type GetVersionsQueryError = unknown;
+
+export function injectGetVersions<
+  TData = Awaited<ReturnType<typeof getVersions>>,
+  TError = unknown,
+>(
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getVersions>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+        accept?: GetVersionsAccept;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getVersions>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+        accept?: GetVersionsAccept;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return useGetVersionsQueryOptions(http, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const prefetchGetVersionsQuery = async <
+  TData = Awaited<ReturnType<typeof getVersions>>,
+  TError = unknown,
+>(
+  queryClient: QueryClient,
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<Awaited<ReturnType<typeof getVersions>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+    accept?: GetVersionsAccept;
+  },
+): Promise<QueryClient> => {
+  const queryOptions = useGetVersionsQueryOptions(http, options);
+
+  if (queryOptions.enabled === false) {
+    return queryClient;
+  }
+
+  await queryClient.query(queryOptions).catch(() => {});
+
+  return queryClient;
+};
+
+/**
+ * @summary Invalidates the {@link injectGetVersions} query
+ */
+export const invalidateGetVersions = async (
+  queryClient: QueryClient,
+  options?: InvalidateOptions,
+): Promise<QueryClient> => {
+  await queryClient.invalidateQueries(
+    { queryKey: customQueryKey({}, { url: `/versions` }) },
+    options,
+  );
+
+  return queryClient;
+};
+
+export const setGetVersionsQueryData = (
+  queryClient: QueryClient,
+  updater:
+    | Awaited<ReturnType<typeof getVersions>>
+    | undefined
+    | ((
+        old: Awaited<ReturnType<typeof getVersions>> | undefined,
+      ) => Awaited<ReturnType<typeof getVersions>> | undefined),
+  $exactMatch: boolean = true,
+  $accept?: GetVersionsAccept,
+) => {
+  queryClient.setQueriesData<Awaited<ReturnType<typeof getVersions>>>(
+    {
+      exact: $exactMatch,
+      queryKey: [
+        ...customQueryKey({}, { url: `/versions` }),
+        ...($accept && $accept !== 'application/json'
+          ? [{ $accept: $accept }]
+          : []),
+      ] as const,
+    },
+    updater,
+  );
+};
+
+export const getGetVersionsQueryData = (
+  queryClient: QueryClient,
+  $accept?: GetVersionsAccept,
+) =>
+  queryClient.getQueryData<Awaited<ReturnType<typeof getVersions>>>([
+    ...customQueryKey({}, { url: `/versions` }),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const);
 
 export const getVendor = (
@@ -1319,7 +1720,9 @@ export type GetVendorAccept = 'application/vnd.item+json' | 'application/json';
 export const getGetVendorQueryKey = ($accept?: GetVendorAccept) =>
   [
     ...customQueryKey({}, { url: `/vendor` }),
-    ...($accept && $accept !== 'application/vnd.item+json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/vnd.item+json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 
 export const useGetVendorQueryOptions = <
@@ -1341,7 +1744,9 @@ export const useGetVendorQueryOptions = <
 
   const queryKey = [
     ...customQueryKey({}, { url: `/vendor`, queryOptions }),
-    ...($accept && $accept !== 'application/vnd.item+json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/vnd.item+json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getVendor>>> = ({
@@ -1456,7 +1861,7 @@ export const setGetVendorQueryData = (
       queryKey: [
         ...customQueryKey({}, { url: `/vendor` }),
         ...($accept && $accept !== 'application/vnd.item+json'
-          ? [$accept]
+          ? [{ $accept: $accept }]
           : []),
       ] as const,
     },
@@ -1470,7 +1875,9 @@ export const getGetVendorQueryData = (
 ) =>
   queryClient.getQueryData<Awaited<ReturnType<typeof getVendor>>>([
     ...customQueryKey({}, { url: `/vendor` }),
-    ...($accept && $accept !== 'application/vnd.item+json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/vnd.item+json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const);
 
 export const getNotes = (
@@ -1497,7 +1904,7 @@ export type GetNotesAccept = 'text/plain' | 'image/png';
 export const getGetNotesQueryKey = ($accept?: GetNotesAccept) =>
   [
     ...customQueryKey({}, { url: `/notes` }),
-    ...($accept && $accept !== 'text/plain' ? [$accept] : []),
+    ...($accept && $accept !== 'text/plain' ? [{ $accept: $accept }] : []),
   ] as const;
 
 export const useGetNotesQueryOptions = <
@@ -1519,7 +1926,7 @@ export const useGetNotesQueryOptions = <
 
   const queryKey = [
     ...customQueryKey({}, { url: `/notes`, queryOptions }),
-    ...($accept && $accept !== 'text/plain' ? [$accept] : []),
+    ...($accept && $accept !== 'text/plain' ? [{ $accept: $accept }] : []),
   ] as const;
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getNotes>>> = ({
@@ -1633,7 +2040,7 @@ export const setGetNotesQueryData = (
       exact: $exactMatch,
       queryKey: [
         ...customQueryKey({}, { url: `/notes` }),
-        ...($accept && $accept !== 'text/plain' ? [$accept] : []),
+        ...($accept && $accept !== 'text/plain' ? [{ $accept: $accept }] : []),
       ] as const,
     },
     updater,
@@ -1646,7 +2053,7 @@ export const getGetNotesQueryData = (
 ) =>
   queryClient.getQueryData<Awaited<ReturnType<typeof getNotes>>>([
     ...customQueryKey({}, { url: `/notes` }),
-    ...($accept && $accept !== 'text/plain' ? [$accept] : []),
+    ...($accept && $accept !== 'text/plain' ? [{ $accept: $accept }] : []),
   ] as const);
 
 export const listItems = (

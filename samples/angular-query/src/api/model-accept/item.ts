@@ -7,5 +7,5 @@
 
 export interface Item {
   id: string;
-  createdAt?: string;
+  createdAt?: Date;
 }

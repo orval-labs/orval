@@ -45,6 +45,7 @@ import {
   getAcceptQueryKeyPart,
   getAcceptValuesExpression,
   getHeaderAcceptExpression,
+  getJsonResponses,
   type ResponseAccept,
 } from './accept';
 import { getHookOptions, getQueryErrorType, getQueryOptions } from './client';
@@ -1041,7 +1042,7 @@ const generateQueryImplementation = ({
   );
   const acceptName = getUniqueName('$accept', reservedNames);
   // The query key and the request read one value, since the caller can change
-  // the options object before `queryFn` runs.
+  // the options or the headers before `queryFn` runs.
   const selectedAccept = [optionAccept, headerAccept]
     .filter(Boolean)
     .join(' ?? ');
@@ -1228,7 +1229,7 @@ const generateQueryImplementation = ({
     hasSignalParam,
     useRuntimeFetcher,
     fetcherInOptions,
-    acceptExpression: isRequestOptions ? acceptExpression : undefined,
+    acceptExpression,
   });
 
   const hookOptions = getHookOptions({
@@ -2114,14 +2115,20 @@ ${queryKeyFns}`;
 
     let queryImplementations = '';
 
-    const useDateStructuralSharing = shouldUseDateStructuralSharing({
-      operationName,
-      response,
-      override,
-      context,
-      options: query.options,
-      adapter,
-    });
+    const jsonResponses = adapter.isAngularHttp
+      ? getJsonResponses(verbOptions, context)
+      : undefined;
+    const useDateStructuralSharing = (jsonResponses ?? [{ response }]).some(
+      (json) =>
+        shouldUseDateStructuralSharing({
+          operationName,
+          response: json.response,
+          override,
+          context,
+          options: query.options,
+          adapter,
+        }),
+    );
 
     for (const queryOption of queries) {
       queryImplementations += generateQueryImplementation({

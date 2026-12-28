@@ -16,3 +16,4 @@ export * from './item.zod';
 export * from './reportAccept.zod';
 export * from './reportParams.zod';
 export * from './reportResponse.zod';
+export * from './version.zod';

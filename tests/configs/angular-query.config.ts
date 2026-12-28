@@ -321,6 +321,8 @@ export default defineConfig({
   }),
   accept: accept('accept', {
     operations: {
+      getCsvFile: { query: { shouldSplitQueryKey: true } },
+      getNamedCsvFile: { query: { shouldSplitQueryKey: true } },
       getNotes: {
         query: {
           queryOptions: {

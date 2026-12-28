@@ -137,6 +137,7 @@ describe('getResponseAccept', () => {
     [['text/plain', 'application/vnd.item+json'], 'application/vnd.item+json'],
     [['application/x-ndjson', 'application/json'], 'application/json'],
     [['image/png', 'text/plain'], 'image/png'],
+    [['text/plain', 'application/nd-json'], 'text/plain'],
   ])('asks for the default of %j', (contentTypes, defaultContentType) => {
     expect(
       getResponseAccept(
@@ -360,6 +361,9 @@ describe('angular-query output for several media types (#4930)', () => {
     );
     expect(implementation).toContain('const $accept = options?.accept;');
     expect(implementation).toContain('getReportQueryKey($accept)');
+    expect(implementation).toContain(
+      "...($accept && $accept !== 'application/json' ? [{ $accept: $accept }] : [])",
+    );
     expect(implementation).toContain('): Promise<Item | string> =>');
   });
 
@@ -432,7 +436,7 @@ describe('angular-query output for several media types (#4930)', () => {
         `const $accept = options?.accept ?? ${headerAccept} ?? 'application/json';`,
       );
       expect(implementation).toContain(
-        `const $accept = options?.accept ?? ${headerAccept};`,
+        `const $accept = options?.accept ?? ${headerAccept} ?? 'application/json';\n\n  const queryKey`,
       );
       expect(implementation).toContain('getReportQueryKey($accept)');
       expect(implementation).toContain(
@@ -447,9 +451,13 @@ describe('angular-query output for several media types (#4930)', () => {
         override: { requestOptions: false },
       });
 
-      expect(implementation).toContain(`const $accept = ${headerAccept};`);
+      expect(implementation).toContain(
+        `const $accept = ${headerAccept} ?? 'application/json';`,
+      );
       expect(implementation).toContain('getReportQueryKey($accept)');
-      expect(implementation).toContain('report(http, headers, { signal })');
+      expect(implementation).toContain(
+        'report(http, headers, { signal, accept: $accept })',
+      );
     });
 
     it('keeps the only Accept there is, which decides how to read the body', async () => {
@@ -464,6 +472,72 @@ describe('angular-query output for several media types (#4930)', () => {
 
       expect(implementation).toContain(".set('Accept', 'application/json')");
       expect(implementation).not.toContain('$accept');
+    });
+  });
+
+  describe('with useDatesTransform', () => {
+    const date = (name: string): Partial<ResReqTypesValue> => ({
+      value: name,
+      originalSchema: {
+        type: 'object',
+        properties: { [name]: { type: 'string', format: 'date-time' } },
+      },
+    });
+    const generateWithDates = (
+      types: Parameters<typeof success>,
+      overrides: Parameters<typeof makeVerbOptions>[0] = {},
+    ) =>
+      generate({
+        ...overrides,
+        response: { ...success(...types), isBlob: true },
+        override: { useDates: true, useDatesTransform: true },
+      });
+
+    it('converts the dates of JSON next to text and a binary type', async () => {
+      const implementation = await generateWithDates([
+        { ...date('created'), contentType: 'application/json' },
+        'text/plain',
+        'application/pdf',
+      ]);
+
+      expect(implementation).toContain(
+        "$responseType === 'json' ? $response.pipe(map((data) => deserializeReportResponse(data as created))) : $response",
+      );
+      expect(implementation).toContain(
+        'const deserializeReportResponse = (data: created): created =>',
+      );
+      expect(implementation).toContain('$dateAwareStructuralSharing');
+    });
+
+    it('converts each JSON schema and avoids the parameter names', async () => {
+      const implementation = await generateWithDates(
+        [
+          { ...date('created'), contentType: 'application/json' },
+          { ...date('updated'), contentType: 'application/vnd.b+json' },
+        ],
+        {
+          props: [
+            {
+              name: 'deserializeReportResponse',
+              definition: 'deserializeReportResponse: string',
+              implementation: 'deserializeReportResponse: string',
+              default: false,
+              required: true,
+              type: GetterPropType.PARAM,
+            },
+          ],
+        },
+      );
+
+      expect(implementation).toContain(
+        "map((data) => $accept === 'application/json' ? deserializeReportResponse2(data as created) : deserializeReportResponse3(data as updated))",
+      );
+    });
+
+    it('leaves out a deserializer when JSON has no dates', async () => {
+      expect(
+        await generateWithDates(['application/json', 'application/pdf']),
+      ).not.toContain('deserialize');
     });
   });
 

@@ -42,6 +42,7 @@ import type {
   ItemOutput,
   ReportParams,
   ReportResponseOutput,
+  Version,
 } from './model';
 
 import * as zod from 'zod';
@@ -182,11 +183,15 @@ export const report = (
       : $accept === 'application/pdf'
         ? 'blob'
         : 'json';
-  const request$ = http.request('GET', url, {
+  const $response = http.request('GET', url, {
     params: httpParams,
     headers: { Accept: $accept },
     responseType: $responseType,
   });
+  const request$ =
+    $responseType === 'json'
+      ? $response.pipe(map((data) => deserializeReportResponse(data as Item)))
+      : $response;
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -200,6 +205,17 @@ export type ReportAccept2 =
   | 'application/json'
   | 'application/pdf';
 
+const deserializeReportResponse = (data: Item): Item => {
+  if (data == null) return data;
+  if (data.createdAt != null) {
+    data.createdAt =
+      typeof data.createdAt === 'string'
+        ? new Date(data.createdAt)
+        : data.createdAt;
+  }
+  return data;
+};
+
 export const getReportInfiniteQueryKey = (
   params?: ReportParams,
   $accept?: ReportAccept2,
@@ -208,7 +224,9 @@ export const getReportInfiniteQueryKey = (
     'infinite',
     `/report`,
     ...(params ? [params] : []),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 };
 
@@ -219,7 +237,9 @@ export const getReportQueryKey = (
   return [
     `/report`,
     ...(params ? [params] : []),
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 };
 
@@ -264,7 +284,12 @@ export const getReportInfiniteQueryOptions = <
       { signal, ...fetchOptions, accept: $accept },
     );
 
-  return { queryKey, queryFn, ...queryOptions } as CreateInfiniteQueryOptions<
+  return {
+    queryKey,
+    queryFn,
+    structuralSharing: $dateAwareStructuralSharing,
+    ...queryOptions,
+  } as CreateInfiniteQueryOptions<
     Awaited<ReturnType<typeof report>>,
     TError,
     TData,
@@ -438,11 +463,12 @@ export const getReportQueryOptions = <
     signal,
   }) => report(http, params, { signal, ...fetchOptions, accept: $accept });
 
-  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
-    Awaited<ReturnType<typeof report>>,
-    TError,
-    TData
-  >;
+  return {
+    queryKey,
+    queryFn,
+    structuralSharing: $dateAwareStructuralSharing,
+    ...queryOptions,
+  } as CreateQueryOptions<Awaited<ReturnType<typeof report>>, TError, TData>;
 };
 
 export type ReportQueryResult = NonNullable<Awaited<ReturnType<typeof report>>>;
@@ -559,11 +585,17 @@ export const createReport = (
   const url = `/report`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
-  const request$ = http.request('POST', url, {
+  const $response = http.request('POST', url, {
     headers: { Accept: $accept },
     responseType: $responseType,
     body: item,
   });
+  const request$ =
+    $responseType === 'json'
+      ? $response.pipe(
+          map((data) => deserializeCreateReportResponse(data as Item)),
+        )
+      : $response;
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -573,6 +605,17 @@ export const createReport = (
 };
 
 export type CreateReportAccept = 'application/json' | 'text/plain';
+
+const deserializeCreateReportResponse = (data: Item): Item => {
+  if (data == null) return data;
+  if (data.createdAt != null) {
+    data.createdAt =
+      typeof data.createdAt === 'string'
+        ? new Date(data.createdAt)
+        : data.createdAt;
+  }
+  return data;
+};
 
 export const getCreateReportMutationKey = () => ['createReport'] as const;
 
@@ -664,7 +707,7 @@ export const getExport = (
   const url = `/exports/${accept}`;
   const $accept = options?.accept ?? 'application/json';
   const $responseType = $accept === 'text/csv' ? 'text' : 'json';
-  const request$ = http.request('GET', url, {
+  const $response = http.request('GET', url, {
     headers: new HttpHeaders(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -684,6 +727,12 @@ export const getExport = (
     ).set('Accept', $accept),
     responseType: $responseType,
   });
+  const request$ =
+    $responseType === 'json'
+      ? $response.pipe(
+          map((data) => deserializeGetExportResponse(data as Item)),
+        )
+      : $response;
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -694,13 +743,26 @@ export const getExport = (
 
 export type GetExportAccept = 'application/json' | 'text/csv';
 
+const deserializeGetExportResponse = (data: Item): Item => {
+  if (data == null) return data;
+  if (data.createdAt != null) {
+    data.createdAt =
+      typeof data.createdAt === 'string'
+        ? new Date(data.createdAt)
+        : data.createdAt;
+  }
+  return data;
+};
+
 export const getGetExportQueryKey = (
   accept: string,
   $accept?: GetExportAccept,
 ) => {
   return [
     `/exports/${accept}`,
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 };
 
@@ -739,6 +801,7 @@ export const getGetExportQueryOptions = <
     queryKey,
     queryFn,
     enabled: accept !== null && accept !== undefined,
+    structuralSharing: $dateAwareStructuralSharing,
     ...queryOptions,
   } as CreateQueryOptions<Awaited<ReturnType<typeof getExport>>, TError, TData>;
 };
@@ -876,7 +939,7 @@ export const getDeclared = (
     ) ??
     'application/json';
   const $responseType = $accept === 'text/plain' ? 'text' : 'json';
-  const request$ = http.request('GET', url, {
+  const $response = http.request('GET', url, {
     headers: new HttpHeaders(
       Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
@@ -896,6 +959,12 @@ export const getDeclared = (
     ).set('Accept', $accept),
     responseType: $responseType,
   });
+  const request$ =
+    $responseType === 'json'
+      ? $response.pipe(
+          map((data) => deserializeGetDeclaredResponse(data as Item)),
+        )
+      : $response;
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -906,10 +975,23 @@ export const getDeclared = (
 
 export type GetDeclaredAccept = 'application/json' | 'text/plain';
 
+const deserializeGetDeclaredResponse = (data: Item): Item => {
+  if (data == null) return data;
+  if (data.createdAt != null) {
+    data.createdAt =
+      typeof data.createdAt === 'string'
+        ? new Date(data.createdAt)
+        : data.createdAt;
+  }
+  return data;
+};
+
 export const getGetDeclaredQueryKey = ($accept?: GetDeclaredAccept) => {
   return [
     `/declared`,
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 };
 
@@ -933,7 +1015,8 @@ export const getGetDeclaredQueryOptions = <
     options?.accept ??
     (['application/json', 'text/plain'] as const).find(
       (type) => type === headers?.Accept?.toString(),
-    );
+    ) ??
+    'application/json';
 
   const queryKey = queryOptions?.queryKey ?? getGetDeclaredQueryKey($accept);
 
@@ -942,7 +1025,12 @@ export const getGetDeclaredQueryOptions = <
   }) =>
     getDeclared(http, headers, { signal, ...fetchOptions, accept: $accept });
 
-  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+  return {
+    queryKey,
+    queryFn,
+    structuralSharing: $dateAwareStructuralSharing,
+    ...queryOptions,
+  } as CreateQueryOptions<
     Awaited<ReturnType<typeof getDeclared>>,
     TError,
     TData
@@ -1272,7 +1360,9 @@ export type GetCsvFileAccept = 'application/json' | 'text/csv';
 export const getGetCsvFileQueryKey = ($accept?: GetCsvFileAccept) => {
   return [
     `/csv-file`,
-    ...($accept && $accept !== 'application/json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 };
 
@@ -1415,6 +1505,396 @@ export const getGetCsvFileQueryData = (
     getGetCsvFileQueryKey($accept),
   );
 
+export const getNamedCsvFile = (
+  http: HttpClient,
+  name: string,
+  options?: { signal?: AbortSignal | null },
+): Promise<ItemOutput> => {
+  const url = `/csv-file/${name}`;
+  const request$ = http
+    .get<ItemOutput>(url)
+    .pipe(
+      map((data) =>
+        deserializeGetNamedCsvFileResponse(data as unknown as Item),
+      ),
+    )
+    .pipe(map((data) => Item.parse(data)));
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+const deserializeGetNamedCsvFileResponse = (data: Item): Item => {
+  if (data == null) return data;
+  if (data.createdAt != null) {
+    data.createdAt =
+      typeof data.createdAt === 'string'
+        ? new Date(data.createdAt)
+        : data.createdAt;
+  }
+  return data;
+};
+
+export const getGetNamedCsvFileQueryKey = (name: string) => {
+  return [`/csv-file/${name}`] as const;
+};
+
+export const getGetNamedCsvFileQueryOptions = <
+  TData = Awaited<ReturnType<typeof getNamedCsvFile>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  name: string,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getNamedCsvFile>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetNamedCsvFileQueryKey(name);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getNamedCsvFile>>> = ({
+    signal,
+  }) => getNamedCsvFile(http, name, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: name !== null && name !== undefined,
+    structuralSharing: $dateAwareStructuralSharing,
+    ...queryOptions,
+  } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getNamedCsvFile>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetNamedCsvFileQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getNamedCsvFile>>
+>;
+export type GetNamedCsvFileQueryError = unknown;
+
+export function injectGetNamedCsvFile<
+  TData = Awaited<ReturnType<typeof getNamedCsvFile>>,
+  TError = unknown,
+>(
+  name: string | (() => string),
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getNamedCsvFile>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getNamedCsvFile>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _name = typeof name === 'function' ? name() : name;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getGetNamedCsvFileQueryOptions(http, _name, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const prefetchGetNamedCsvFileQuery = async <
+  TData = Awaited<ReturnType<typeof getNamedCsvFile>>,
+  TError = unknown,
+>(
+  queryClient: QueryClient,
+  http: HttpClient,
+  name: string,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof getNamedCsvFile>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+): Promise<QueryClient> => {
+  const queryOptions = getGetNamedCsvFileQueryOptions(http, name, options);
+
+  if (queryOptions.enabled === false) {
+    return queryClient;
+  }
+
+  await queryClient.query(queryOptions).catch(() => {});
+
+  return queryClient;
+};
+
+/**
+ * @summary Invalidates the {@link injectGetNamedCsvFile} query
+ */
+export const invalidateGetNamedCsvFile = async (
+  queryClient: QueryClient,
+  name: string,
+  options?: InvalidateOptions,
+): Promise<QueryClient> => {
+  await queryClient.invalidateQueries(
+    { queryKey: getGetNamedCsvFileQueryKey(name) },
+    options,
+  );
+
+  return queryClient;
+};
+
+export const setGetNamedCsvFileQueryData = (
+  queryClient: QueryClient,
+  name: string,
+  updater:
+    | Awaited<ReturnType<typeof getNamedCsvFile>>
+    | undefined
+    | ((
+        old: Awaited<ReturnType<typeof getNamedCsvFile>> | undefined,
+      ) => Awaited<ReturnType<typeof getNamedCsvFile>> | undefined),
+  $exactMatch: boolean = true,
+) => {
+  queryClient.setQueriesData<Awaited<ReturnType<typeof getNamedCsvFile>>>(
+    { exact: $exactMatch, queryKey: getGetNamedCsvFileQueryKey(name) },
+    updater,
+  );
+};
+
+export const getGetNamedCsvFileQueryData = (
+  queryClient: QueryClient,
+  name: string,
+) =>
+  queryClient.getQueryData<Awaited<ReturnType<typeof getNamedCsvFile>>>(
+    getGetNamedCsvFileQueryKey(name),
+  );
+
+export const getVersions = (
+  http: HttpClient,
+  options?: { signal?: AbortSignal | null; accept?: GetVersionsAccept },
+): Promise<Item | Version> => {
+  const url = `/versions`;
+  const $accept = options?.accept ?? 'application/json';
+  const request$ = http
+    .get<Item | Version>(url, { headers: { Accept: $accept } })
+    .pipe(
+      map((data) =>
+        $accept === 'application/json'
+          ? deserializeGetVersionsResponse(data as Item)
+          : deserializeGetVersionsResponse2(data as Version),
+      ),
+    );
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export type GetVersionsAccept =
+  | 'application/json'
+  | 'application/vnd.version+json';
+
+const deserializeGetVersionsResponse = (data: Item): Item => {
+  if (data == null) return data;
+  if (data.createdAt != null) {
+    data.createdAt =
+      typeof data.createdAt === 'string'
+        ? new Date(data.createdAt)
+        : data.createdAt;
+  }
+  return data;
+};
+
+const deserializeGetVersionsResponse2 = (data: Version): Version => {
+  if (data == null) return data;
+  data.releasedAt =
+    typeof data.releasedAt === 'string'
+      ? new Date(data.releasedAt)
+      : data.releasedAt;
+  return data;
+};
+
+export const getGetVersionsQueryKey = ($accept?: GetVersionsAccept) => {
+  return [
+    `/versions`,
+    ...($accept && $accept !== 'application/json'
+      ? [{ $accept: $accept }]
+      : []),
+  ] as const;
+};
+
+export const getGetVersionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getVersions>>,
+  TError = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<Awaited<ReturnType<typeof getVersions>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+    accept?: GetVersionsAccept;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const $accept = options?.accept;
+
+  const queryKey = queryOptions?.queryKey ?? getGetVersionsQueryKey($accept);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getVersions>>> = ({
+    signal,
+  }) => getVersions(http, { signal, ...fetchOptions, accept: $accept });
+
+  return {
+    queryKey,
+    queryFn,
+    structuralSharing: $dateAwareStructuralSharing,
+    ...queryOptions,
+  } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getVersions>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetVersionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getVersions>>
+>;
+export type GetVersionsQueryError = unknown;
+
+export function injectGetVersions<
+  TData = Awaited<ReturnType<typeof getVersions>>,
+  TError = unknown,
+>(
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getVersions>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+        accept?: GetVersionsAccept;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<
+            Awaited<ReturnType<typeof getVersions>>,
+            TError,
+            TData
+          >
+        >;
+        fetch?: RequestInit;
+        accept?: GetVersionsAccept;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === 'function' ? options() : options;
+    return getGetVersionsQueryOptions(http, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const prefetchGetVersionsQuery = async <
+  TData = Awaited<ReturnType<typeof getVersions>>,
+  TError = unknown,
+>(
+  queryClient: QueryClient,
+  http: HttpClient,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<Awaited<ReturnType<typeof getVersions>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+    accept?: GetVersionsAccept;
+  },
+): Promise<QueryClient> => {
+  const queryOptions = getGetVersionsQueryOptions(http, options);
+
+  if (queryOptions.enabled === false) {
+    return queryClient;
+  }
+
+  await queryClient.query(queryOptions).catch(() => {});
+
+  return queryClient;
+};
+
+/**
+ * @summary Invalidates the {@link injectGetVersions} query
+ */
+export const invalidateGetVersions = async (
+  queryClient: QueryClient,
+  options?: InvalidateOptions,
+): Promise<QueryClient> => {
+  await queryClient.invalidateQueries(
+    { queryKey: getGetVersionsQueryKey() },
+    options,
+  );
+
+  return queryClient;
+};
+
+export const setGetVersionsQueryData = (
+  queryClient: QueryClient,
+  updater:
+    | Awaited<ReturnType<typeof getVersions>>
+    | undefined
+    | ((
+        old: Awaited<ReturnType<typeof getVersions>> | undefined,
+      ) => Awaited<ReturnType<typeof getVersions>> | undefined),
+  $exactMatch: boolean = true,
+  $accept?: GetVersionsAccept,
+) => {
+  queryClient.setQueriesData<Awaited<ReturnType<typeof getVersions>>>(
+    { exact: $exactMatch, queryKey: getGetVersionsQueryKey($accept) },
+    updater,
+  );
+};
+
+export const getGetVersionsQueryData = (
+  queryClient: QueryClient,
+  $accept?: GetVersionsAccept,
+) =>
+  queryClient.getQueryData<Awaited<ReturnType<typeof getVersions>>>(
+    getGetVersionsQueryKey($accept),
+  );
+
 export const getVendor = (
   http: HttpClient,
   options?: { signal?: AbortSignal | null; accept?: GetVendorAccept },
@@ -1423,6 +1903,7 @@ export const getVendor = (
   const $accept = options?.accept ?? 'application/vnd.item+json';
   const request$ = http
     .get<ItemOutput>(url, { headers: { Accept: $accept } })
+    .pipe(map((data) => deserializeGetVendorResponse(data as unknown as Item)))
     .pipe(map((data) => Item.parse(data)));
   if (options?.signal) {
     return lastValueFrom(
@@ -1434,10 +1915,23 @@ export const getVendor = (
 
 export type GetVendorAccept = 'application/vnd.item+json' | 'application/json';
 
+const deserializeGetVendorResponse = (data: Item): Item => {
+  if (data == null) return data;
+  if (data.createdAt != null) {
+    data.createdAt =
+      typeof data.createdAt === 'string'
+        ? new Date(data.createdAt)
+        : data.createdAt;
+  }
+  return data;
+};
+
 export const getGetVendorQueryKey = ($accept?: GetVendorAccept) => {
   return [
     `/vendor`,
-    ...($accept && $accept !== 'application/vnd.item+json' ? [$accept] : []),
+    ...($accept && $accept !== 'application/vnd.item+json'
+      ? [{ $accept: $accept }]
+      : []),
   ] as const;
 };
 
@@ -1464,11 +1958,12 @@ export const getGetVendorQueryOptions = <
     signal,
   }) => getVendor(http, { signal, ...fetchOptions, accept: $accept });
 
-  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
-    Awaited<ReturnType<typeof getVendor>>,
-    TError,
-    TData
-  >;
+  return {
+    queryKey,
+    queryFn,
+    structuralSharing: $dateAwareStructuralSharing,
+    ...queryOptions,
+  } as CreateQueryOptions<Awaited<ReturnType<typeof getVendor>>, TError, TData>;
 };
 
 export type GetVendorQueryResult = NonNullable<
@@ -1604,7 +2099,7 @@ export type GetNotesAccept = 'text/plain' | 'image/png';
 export const getGetNotesQueryKey = ($accept?: GetNotesAccept) => {
   return [
     `/notes`,
-    ...($accept && $accept !== 'text/plain' ? [$accept] : []),
+    ...($accept && $accept !== 'text/plain' ? [{ $accept: $accept }] : []),
   ] as const;
 };
 

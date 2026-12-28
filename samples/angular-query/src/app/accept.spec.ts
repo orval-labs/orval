@@ -10,11 +10,16 @@ import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query';
 import {
   getCsvFile,
   getDeclared,
+  getGetCsvFileQueryKey,
+  getGetDeclaredQueryKey,
+  getGetDeclaredQueryOptions,
+  getGetNamedCsvFileQueryKey,
   getExport,
   getGetNotesQueryOptions,
   getReportQueryData,
   getReportQueryKey,
   getReportQueryOptions,
+  getVersions,
   getXml,
   injectCreateReport,
   injectGetDeclared,
@@ -115,7 +120,7 @@ describe('options.accept', () => {
         .map(({ queryKey, state }) => [queryKey, state.data]),
     ).toEqual([
       [['/report'], { id: 'x' }],
-      [['/report', 'text/plain'], 'all good'],
+      [['/report', { $accept: 'text/plain' }], 'all good'],
     ]);
   });
 
@@ -160,7 +165,7 @@ describe('options.accept', () => {
     );
     expect(queryKeys).toEqual([
       ['/notes', 'tenant-a'],
-      ['/notes', 'image/png', 'tenant-a'],
+      ['/notes', { $accept: 'image/png' }, 'tenant-a'],
     ]);
     for (const queryKey of queryKeys) queryClient.setQueryData(queryKey, 'old');
     queryClient.setQueryData(['/other'], 'old');
@@ -175,6 +180,56 @@ describe('options.accept', () => {
     ).toEqual([true, true, false]);
   });
 
+  it('requests the media type of the query key when the headers change', async () => {
+    const headers: { Accept?: string } = {};
+    const query = getGetDeclaredQueryOptions(http, headers);
+    headers.Accept = 'text/plain';
+
+    const response = queryClient.fetchQuery(query);
+
+    const testRequest = await nextRequest('/declared');
+    expect(testRequest.request.headers.get('Accept')).toBe('application/json');
+    testRequest.flush({ id: 'x' });
+    await response;
+    expect(queryClient.getQueryData(getGetDeclaredQueryKey())).toEqual({
+      id: 'x',
+    });
+  });
+
+  it('keeps a media type apart from a path parameter in a split key', () => {
+    expect(getGetNamedCsvFileQueryKey('text/csv')).toEqual([
+      'csv-file',
+      'text/csv',
+    ]);
+    expect(getGetCsvFileQueryKey('text/csv')).toEqual([
+      'csv-file',
+      { $accept: 'text/csv' },
+    ]);
+  });
+
+  it('converts the dates of JSON next to text and a binary type', async () => {
+    const json = report(http);
+    httpMock
+      .expectOne('/report')
+      .flush({ id: 'x', createdAt: '2026-01-02T00:00:00Z' });
+
+    await expect(json).resolves.toEqual({
+      id: 'x',
+      createdAt: new Date('2026-01-02T00:00:00Z'),
+    });
+  });
+
+  it('converts the dates of the JSON media type that accept asks for', async () => {
+    const response = getVersions(http, {
+      accept: 'application/vnd.version+json',
+    });
+    httpMock.expectOne('/versions').flush({ releasedAt: '2026-01-02T00:00:00Z' });
+
+    await expect(response).resolves.toEqual({
+      releasedAt: new Date('2026-01-02T00:00:00Z'),
+    });
+  });
+
   it('adds the media type after the params in the query key', () => {
     const { queryKey } = getReportQueryOptions(
       http,
@@ -182,7 +237,7 @@ describe('options.accept', () => {
       { accept: 'text/plain' },
     );
 
-    expect(queryKey).toEqual(['/report', { page: 2 }, 'text/plain']);
+    expect(queryKey).toEqual(['/report', { page: 2 }, { $accept: 'text/plain' }]);
   });
 
   it('passes accept through a mutation', async () => {
@@ -260,7 +315,7 @@ describe('options.accept', () => {
         .getQueryCache()
         .getAll()
         .map(({ queryKey }) => queryKey),
-    ).toEqual([['/declared'], ['/declared', 'text/plain']]);
+    ).toEqual([['/declared'], ['/declared', { $accept: 'text/plain' }]]);
   });
 
   it('reads a referenced binary schema as a Blob', async () => {
