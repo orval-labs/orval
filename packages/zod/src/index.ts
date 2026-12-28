@@ -3630,6 +3630,36 @@ const readDefaultRhs = (expr: string, consts: string[]): string => {
     .replace(/;$/, '');
 };
 
+// Whether the parts declare each property that `isSet` selects the same way. Of
+// a union, one member has to agree with the other parts.
+const agreeOnProperties = (
+  parts: ZodValidationSchemaDefinition[],
+  isSet: (key: string) => boolean,
+  outer: ReadonlyMap<string, string> = new Map(),
+): boolean => {
+  const flat = flattenAllOf(parts);
+  const declared = new Map(outer);
+  for (const part of flat.filter(isPlainObjectPart)) {
+    const args = part.functions[0][1];
+    if (!isObject(args)) continue;
+    for (const [key, definition] of Object.entries(
+      args as Record<string, ZodValidationSchemaDefinition>,
+    )) {
+      if (!isSet(key)) continue;
+      const rendered = comparable(withoutOptional(definition));
+      if ((declared.get(key) ?? rendered) !== rendered) return false;
+      declared.set(key, rendered);
+    }
+  }
+  return flat
+    .filter(({ functions }) => functions[0] && isUnionFunction(functions[0][0]))
+    .every(({ functions }) =>
+      (functions[0][1] as ZodValidationSchemaDefinition[]).some((member) =>
+        agreeOnProperties([member], isSet, declared),
+      ),
+    );
+};
+
 const mergeAllOfDefaults = (
   parts: ZodValidationSchemaDefinition[],
 ): MergedDefault | undefined => {
@@ -3654,6 +3684,11 @@ const mergeAllOfDefaults = (
     ? 'prefault'
     : 'default';
   if (resolved.every((item) => item.rhs.startsWith('{'))) {
+    // The merge keeps one declaration per property, so a value that one part
+    // sets may not fit the declaration of another.
+    const isSet = (key: string): boolean =>
+      resolved.some((item) => item.rhs.includes(`${JSON.stringify(key)}:`));
+    if (!agreeOnProperties(parts, isSet)) return undefined;
     return {
       fn,
       expr: `{ ${resolved.map((item) => `...${item.expr}`).join(', ')} }`,
@@ -3773,20 +3808,32 @@ const isFlattenableAllOf = (part: ZodValidationSchemaDefinition): boolean =>
     );
 
 // The part with `.nullable()`, placed before the functions that follow it in a
-// generated definition.
+// generated definition. A part that is nullable already gets its refinements
+// moved before it, as the added `.nullable()` lets `null` skip them.
 const withNullable = (
   part: ZodValidationSchemaDefinition,
 ): ZodValidationSchemaDefinition => {
-  if (hasFunction(part, ['nullable', 'nullish'])) return part;
-  const index = part.functions.findIndex(
-    ([fn]) =>
-      fn === 'default' || fn === 'prefault' || ANNOTATION_FUNCTIONS.has(fn),
-  );
-  const functions = [...part.functions];
-  functions.splice(index === -1 ? functions.length : index, 0, [
-    'nullable',
-    undefined,
-  ]);
+  let functions: ZodValidationSchemaDefinition['functions'];
+  if (hasFunction(part, ['nullable', 'nullish'])) {
+    const { before, after } = splitFunctionsAtNullable(part.functions);
+    if (!after.some(isRefinementFunction)) return part;
+    functions = [
+      ...before,
+      ...after.filter(isRefinementFunction),
+      part.functions[before.length],
+      ...after.filter((entry) => !isRefinementFunction(entry)),
+    ];
+  } else {
+    const index = part.functions.findIndex(
+      ([fn]) =>
+        fn === 'default' || fn === 'prefault' || ANNOTATION_FUNCTIONS.has(fn),
+    );
+    functions = [...part.functions];
+    functions.splice(index === -1 ? functions.length : index, 0, [
+      'nullable',
+      undefined,
+    ]);
+  }
   const copy: ZodValidationSchemaDefinition = {
     functions,
     consts: part.consts,
@@ -3803,8 +3850,9 @@ const flattenAllOf = (
   parts.flatMap((part) => {
     if (!isFlattenableAllOf(part)) return [part];
     const rawInner = part.functions[0][1] as ZodValidationSchemaDefinition[];
-    const innerAcceptsNull =
-      rawInner.length > 0 && rawInner.every(isNullablePart);
+    const innerMayAcceptNull =
+      rawInner.length > 0 &&
+      rawInner.every((inner) => restrictToNull(inner) !== undefined);
     const tail = part.functions.slice(1);
     const tailNullableIdx = tail.findIndex(([fn]) => fn === 'nullable');
     // `(A & B) | null` accepts the same values as `(A | null) & (B | null)`.
@@ -3818,7 +3866,7 @@ const flattenAllOf = (
       if (entry[0] !== 'refine') continue;
       // An outer `.nullable()` lets `null` skip the refinements before it. With
       // no outer one, they run on the `null` that the inner parts accept.
-      if (tailNullableIdx === -1 ? innerAcceptsNull : idx > tailNullableIdx) {
+      if (tailNullableIdx === -1 ? innerMayAcceptNull : idx > tailNullableIdx) {
         postRefines.push(entry);
       } else {
         preRefines.push(entry);

@@ -1613,3 +1613,147 @@ describe.each(targets)('third review regression coverage (%s)', (target) => {
     },
   );
 });
+
+describe.each(targets)('fourth review regression coverage (%s)', (target) => {
+  const obj = (key: string, type = 'string'): OpenApiNonBooleanSchemaObject =>
+    ({
+      type: 'object',
+      required: [key],
+      properties: { [key]: { type } },
+    }) as OpenApiNonBooleanSchemaObject;
+  const nullable = (
+    schema: OpenApiNonBooleanSchemaObject,
+  ): OpenApiNonBooleanSchemaObject => ({ ...schema, type: ['object', 'null'] });
+  const refined = (
+    schema: OpenApiNonBooleanSchemaObject,
+  ): OpenApiNonBooleanSchemaObject => ({
+    ...schema,
+    type: 'object',
+    format: 'tested',
+  });
+  const refineWith = (
+    callable: (value: unknown) => boolean,
+  ): SchemaExtension => [
+    {
+      type: 'object',
+      format: 'tested',
+      validatorsGenerator: () => ({ callable, bindings: null }),
+    },
+  ];
+  const notNull = refineWith((value) => value !== null);
+
+  it.each([
+    { wrapper: 'nullable', acceptsNull: true },
+    { wrapper: 'plain', acceptsNull: false },
+  ])(
+    'runs the refinement of a nested nullable allOf on null only without an outer nullable ($wrapper)',
+    ({ wrapper, acceptsNull }) => {
+      const inner = { allOf: [refined({ allOf: [nullable(obj('a'))] })] };
+      const { accepts } = build(
+        {
+          allOf: [
+            wrapper === 'nullable' ? nullable(inner) : inner,
+            nullable(obj('b')),
+          ],
+        },
+        { target, schemaExtension: notNull },
+      );
+      expect(accepts(null)).toBe(acceptsNull);
+      expect(accepts({ a: '1', b: '2' })).toBe(true);
+      expect(accepts({ a: '1', b: '2', extra: '3' })).toBe(false);
+    },
+  );
+
+  it('keeps a refinement on objects when an outer nullable lets null skip it', () => {
+    const { accepts } = build(
+      {
+        allOf: [
+          nullable({ allOf: [refined({ allOf: [nullable(obj('a'))] })] }),
+          nullable(obj('b')),
+        ],
+      },
+      {
+        target,
+        schemaExtension: refineWith(
+          (value) => (value as { a: string }).a !== 'bad',
+        ),
+      },
+    );
+    expect(accepts(null)).toBe(true);
+    expect(accepts({ a: '1', b: '2' })).toBe(true);
+    expect(accepts({ a: 'bad', b: '2' })).toBe(false);
+  });
+
+  it.each([
+    { name: 'an empty schema', first: {} },
+    {
+      name: 'a union with null',
+      first: { anyOf: [{ type: 'null' }, obj('b')] },
+    },
+  ] as { name: string; first: OpenApiNonBooleanSchemaObject }[])(
+    'keeps a refinement on null next to $name',
+    ({ first }) => {
+      const schema = (wrap: typeof refined): OpenApiNonBooleanSchemaObject => ({
+        allOf: [
+          wrap({ allOf: [first, nullable(obj('a'))] }),
+          nullable({ anyOf: [obj('c'), obj('d')] }),
+        ],
+      });
+      const options = { target, schemaExtension: notNull };
+      expect(build(schema(refined), options).accepts(null)).toBe(false);
+      expect(
+        build(
+          schema((inner) => nullable(refined(inner))),
+          options,
+        ).accepts(null),
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    { name: 'conflicting', type: 'integer', kept: false },
+    { name: 'matching', type: 'string', kept: true },
+  ])(
+    'handles a combined default for a property with $name declarations',
+    ({ type, kept }) => {
+      const plain: OpenApiNonBooleanSchemaObject = {
+        ...obj('a', type),
+        required: [],
+        default: {},
+      };
+      const union: OpenApiNonBooleanSchemaObject = {
+        anyOf: [obj('a', type), { ...obj('a', type), required: [] }],
+        default: {},
+      };
+      for (const other of [plain, union]) {
+        const { code, parse } = build(
+          { allOf: [{ ...obj('a'), default: { a: 'x' } }, other] },
+          { target },
+        );
+        expect(code.includes('efault(')).toBe(kept);
+        expect(parse(undefined).success).toBe(kept);
+      }
+    },
+  );
+
+  it('keeps a combined default that does not set the conflicting property', () => {
+    const { parse } = build(
+      {
+        allOf: [
+          {
+            type: 'object',
+            properties: { a: { type: 'string' }, b: { type: 'string' } },
+            default: { b: 'x' },
+          },
+          {
+            type: 'object',
+            properties: { a: { type: 'integer' } },
+            default: {},
+          },
+        ],
+      },
+      { target },
+    );
+    expect(parse(undefined)).toMatchObject({ success: true, data: { b: 'x' } });
+  });
+});
