@@ -2998,6 +2998,46 @@ describe('angular httpResource generator', () => {
       );
     });
 
+    it.each([
+      {
+        case: 'a required path param',
+        schemaDefault: undefined,
+        definition: "kind: 'a=b' | 'c'",
+        implementation: "kind: 'a=b' | 'c'",
+        signal: "kind: Signal<'a=b' | 'c' | undefined>",
+        route: '`/items/${kind()}`',
+      },
+      {
+        case: 'a path param with a default',
+        schemaDefault: 'a=b',
+        definition: "kind?: 'a=b' | 'c'",
+        implementation: "kind: 'a=b' | 'c' = 'a=b'",
+        signal: "kind?: Signal<'a=b' | 'c'>",
+        route: "`/items/${kind?.() ?? 'a=b'}`",
+      },
+    ])(
+      'keeps an enum value that contains `=` in $case (#4917)',
+      ({ schemaDefault, definition, implementation, signal, route }) => {
+        const kindParam = {
+          name: 'kind',
+          definition,
+          implementation,
+          default: schemaDefault,
+          required: true,
+        };
+        routeRegistry.set('getPetById', '/items/${kind}');
+        const header = generate(
+          createVerbOption({
+            params: [{ ...kindParam, imports: [] }],
+            props: [{ ...kindParam, type: GetterPropType.PARAM }],
+          }),
+        );
+
+        expect(header).toContain(signal);
+        expect(header).toContain(route);
+      },
+    );
+
     it('leaves path params with a default as they are', () => {
       routeRegistry.set('getPetById', '/api/pets/${petId}');
       const header = generate(

@@ -448,17 +448,19 @@ const getHttpResourceRawType = (factory: HttpResourceFactoryName): string => {
   }
 };
 
-const getTypeWithoutDefault = (definition: string): string => {
-  const match = /^([^:]+):\s*(.+)$/.exec(definition);
-  if (!match) return definition;
-  return match[2].replace(/\s*=\s*.*$/, '').trim();
+const getTypeFromDefinition = (definition: string): string => {
+  const match = /^([^:]+):\s*(.+)$/s.exec(definition);
+  return match ? match[2].trim() : definition;
 };
 
-const getDefaultValueFromImplementation = (
-  implementation: string,
+// The type may contain `=` itself, as in `'a=b' | 'c'`, so the default is what
+// follows the whole `name: type = ` prefix that the parameter getter writes.
+const getRouteDefault = (
+  param: GeneratorVerbOptions['params'][number],
 ): string | undefined => {
-  const match = /=\s*(.+)$/.exec(implementation);
-  return match ? match[1].trim() : undefined;
+  if (param.default === undefined) return undefined;
+  const type = getTypeFromDefinition(param.definition);
+  return param.implementation.slice(`${param.name}: ${type} = `.length);
 };
 
 interface SignalProp {
@@ -473,7 +475,7 @@ const withSignal = (
     acceptsUndefined,
   }: { readonly hasDefault: boolean; readonly acceptsUndefined: boolean },
 ): SignalProp => {
-  const type = getTypeWithoutDefault(prop.definition);
+  const type = getTypeFromDefinition(prop.definition);
   const nameMatch = /^([^:]+):/.exec(prop.definition);
   const namePart = nameMatch ? nameMatch[1] : prop.name;
   const hasOptionalMark = namePart.includes('?');
@@ -496,11 +498,6 @@ const isDirectRequestBody = ({
   return !!body.definition && !hasFormData && !hasFormUrlEncoded;
 };
 
-// The parameter getter writes a schema default into the implementation, so this
-// is the default the route and the generated signal both go by.
-const hasRouteDefault = (param: GeneratorVerbOptions['params'][number]) =>
-  getDefaultValueFromImplementation(param.implementation) !== undefined;
-
 interface IdleInput {
   readonly name: string;
   readonly optional: boolean;
@@ -519,7 +516,9 @@ const getIdleInputs = (
 ): IdleInput[] => {
   if (!supportsIdleGuard) return [];
   const routeDefaults = new Set(
-    verbOption.params.filter(hasRouteDefault).map((param) => param.name),
+    verbOption.params
+      .filter((param) => param.default !== undefined)
+      .map((param) => param.name),
   );
   return verbOption.props.flatMap((prop): IdleInput[] => {
     switch (prop.type) {
@@ -561,7 +560,7 @@ const buildSignalProps = (
   idleInputs: readonly IdleInput[],
 ): GeneratorVerbOptions['props'] => {
   const paramDefaults = new Map(
-    params.map((param) => [param.name, hasRouteDefault(param)]),
+    params.map((param) => [param.name, param.default !== undefined]),
   );
   const acceptsUndefined = new Set(idleInputs.map((input) => input.name));
 
@@ -618,9 +617,7 @@ const applySignalRoute = (
     const param = paramsByName.get(expression);
     if (!param) return expression;
 
-    const defaultValue = getDefaultValueFromImplementation(
-      param.implementation,
-    );
+    const defaultValue = getRouteDefault(param);
     if (useNamedParams) {
       return defaultValue === undefined
         ? (namedParamsMayBeUndefined ? 'pathParams()?.' : 'pathParams().') +
