@@ -443,10 +443,14 @@ export const generateAngularHttpRequestFunction = (
     ${bodyForm}
     ${urlConstruction}
     const request$ = ${httpCall};
-    if (options?.signal) {
+${
+  hasSignal
+    ? `    if (options?.signal) {
       return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))));
     }
-    return lastValueFrom(request$);
+`
+    : ''
+}    return lastValueFrom(request$);
   }
 ${dateHelpersImplementation}`;
 };
@@ -852,6 +856,10 @@ export const getQueryOptions = ({
       passesFetcher && fetcherInOptions ? FETCHER_OPTION : '';
 
     if (!hasSignal) {
+      // Angular's generated HttpClient function only accepts an options object for AbortSignal.
+      if (httpClient === OutputHttpClient.ANGULAR) {
+        return '';
+      }
       return fetcherOption
         ? `{ ...${options}${fetcherOption} }`
         : `${options}${fetcherArg}`;
@@ -915,11 +923,13 @@ export const getHookOptions = ({
   httpClient,
   mutator,
   useRuntimeFetcher = false,
+  hasSignal = true,
 }: {
   isRequestOptions: boolean;
   httpClient: OutputHttpClient;
   mutator?: GeneratorMutator;
   useRuntimeFetcher?: boolean;
+  hasSignal?: boolean;
 }) => {
   if (!isRequestOptions) {
     return '';
@@ -927,7 +937,7 @@ export const getHookOptions = ({
 
   let value = 'const {query: queryOptions';
 
-  if (!mutator) {
+  if (!mutator && !(httpClient === OutputHttpClient.ANGULAR && !hasSignal)) {
     const { name } = getHttpClientOptions(httpClient);
     value += `, ${name}: ${name}Options`;
     if (httpClient === OutputHttpClient.FETCH && useRuntimeFetcher) {

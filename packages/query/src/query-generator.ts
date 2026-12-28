@@ -1177,6 +1177,7 @@ const generateQueryImplementation = ({
     httpClient,
     mutator,
     useRuntimeFetcher,
+    hasSignal,
   });
 
   const queryFnArguments = getQueryFnArguments({
@@ -1258,9 +1259,9 @@ const generateQueryImplementation = ({
   // This avoids TS1016 "required param cannot follow optional param"
   const httpFirstParam = adapter.getHttpFirstParam(mutator);
 
-  const requestCall = `${operationName}(${httpFunctionProps}${
-    httpFunctionProps ? ', ' : ''
-  }${queryOptions})`;
+  const requestCall = `${operationName}(${[httpFunctionProps, queryOptions]
+    .filter(Boolean)
+    .join(', ')})`;
 
   // No generated parameter name contains `$`, but an `operationName` override can.
   const streamedQueryContext =

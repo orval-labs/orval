@@ -249,6 +249,25 @@ describe('getQueryOptions', () => {
       });
       expect(result).toBe('{ signal, ...fetchOptions }');
     });
+
+    it('should omit options args for Angular client when hasSignal is false', () => {
+      expect(
+        getQueryOptions({
+          isRequestOptions: true,
+          mutator: undefined,
+          isExactOptionalPropertyTypes: false,
+          hasSignal: false,
+          httpClient: OutputHttpClient.ANGULAR,
+        }),
+      ).toBe('');
+      expect(
+        getHookOptions({
+          isRequestOptions: true,
+          httpClient: OutputHttpClient.ANGULAR,
+          hasSignal: false,
+        }),
+      ).toBe('const {query: queryOptions} = options ?? {};');
+    });
   });
 
   describe('with mutator', () => {
@@ -2245,5 +2264,28 @@ describe('generateAngularHttpRequestFunction with text and blob responses (#4921
 
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('omits options?.signal handling when query.signal is false (#4977)', () => {
+    const implementation = generateAngularHttpRequestFunction(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/items',
+        pathRoute: '/items',
+        operationName: 'readItems',
+        override: { query: { signal: false } },
+      }),
+      createTestGeneratorOptions({
+        route: '/items',
+        pathRoute: '/items',
+        context: {
+          output: { httpClient: OutputHttpClient.ANGULAR },
+        },
+      }),
+    );
+
+    expect(implementation).not.toContain('options?.signal');
+    expect(implementation).not.toContain('fromEvent(');
+    expect(implementation).toContain('return lastValueFrom(request$);');
   });
 });
