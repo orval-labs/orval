@@ -743,6 +743,20 @@ describe('getQueryOptions - fetcher support', () => {
   });
 });
 
+describe('generateAxiosRequestFunction with the QUERY method', () => {
+  it('sends a QUERY operation through request()', () => {
+    const implementation = generateAxiosRequestFunction(
+      createTestGeneratorVerbOptions({ verb: 'query' }),
+      createTestGeneratorOptions({ route: '/pets', pathRoute: '/pets' }),
+      createFrameworkAdapter({ outputClient: 'react-query' }),
+    );
+
+    expect(implementation).toMatch(/return axios(\.default)?\.request\(\{/);
+    expect(implementation).toContain("method: 'QUERY'");
+    expect(implementation).toContain('url: `/pets`');
+  });
+});
+
 describe('generateAxiosRequestFunction with useDatesTransform', () => {
   const datedSchema: OpenApiSchemaObject = {
     type: 'object',

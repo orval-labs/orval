@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import { logger } from '../utils';
 import {
+  camelPathParamName,
   encodeRouteParameters,
   escapeRouteForSingleQuotes,
   getBaseUrlRuntimeImports,
@@ -19,6 +20,10 @@ import {
   parseRoutePath,
   wrapRouteParameters,
 } from './route';
+
+test('preserves toFormValue as a path parameter name', () => {
+  expect(camelPathParamName('toFormValue')).toBe('toFormValue');
+});
 
 describe('getRoute getter', () => {
   for (const [input, expected] of [

@@ -39,6 +39,7 @@ import {
   SOURCE_FILE_EXTENSIONS,
   type Tsconfig,
   upath,
+  Verbs,
 } from '@orval/core';
 import {
   generateZodSections,
@@ -198,17 +199,30 @@ export const getHonoHeader: ClientHeaderBuilder = ({
 export const getHonoFooter: ClientFooterBuilder = () =>
   ';\n\nexport default app;\n';
 
+// The verbs that `Hono` has a method for. Any other goes through `.on()`.
+const HONO_METHODS = new Set<Verbs>([
+  Verbs.GET,
+  Verbs.POST,
+  Verbs.PUT,
+  Verbs.DELETE,
+  Verbs.OPTIONS,
+  Verbs.PATCH,
+]);
+
 const generateHonoRoute = (
   { operationName, verb }: GeneratorVerbOptions,
   pathRoute: string,
 ) => {
   const path = getRoute(pathRoute);
+  const method = HONO_METHODS.has(verb)
+    ? `${verb}(`
+    : `on('${verb.toUpperCase()}', `;
 
   // `getRoute` only rewrites `{param}` placeholders and sanitizes the
   // captured parameter names; the literal path text passes through
   // unescaped. It is embedded below in a single-quoted literal, so escape it
   // for that context here rather than trusting the document's path text.
-  return `\n  .${verb.toLowerCase()}('${jsStringLiteralEscape(path)}', ...${operationName}Handlers)`;
+  return `\n  .${method}'${jsStringLiteralEscape(path)}', ...${operationName}Handlers)`;
 };
 
 export const generateHono: ClientBuilder = (verbOptions, options) => {

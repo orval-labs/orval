@@ -30,6 +30,7 @@ import {
   jsStringLiteralEscape,
   type OpenApiParameterObject,
   type OpenApiParameterWithSchemaObject,
+  type OpenApiPathItemObject,
   type OpenApiReferenceObject,
   type OpenApiSchemaObject,
   pascal,
@@ -269,8 +270,9 @@ const generateImplementation = (
   // Detect explode parameters from the OpenAPI spec
   // Merge path-item and operation-level parameters per the OpenAPI spec:
   // operation-level parameters override path-level ones with the same (in, name).
-  const pathItem = context.spec.paths?.[pathRoute];
-  const operation = pathItem && verb !== 'query' ? pathItem[verb] : undefined;
+  const pathItem: OpenApiPathItemObject | undefined =
+    context.spec.paths?.[pathRoute];
+  const operation = pathItem?.[verb];
   const mergedParameters = [
     ...(pathItem?.parameters ?? []),
     ...(operation?.parameters ?? []),

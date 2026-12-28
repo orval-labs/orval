@@ -47,6 +47,7 @@ import {
   type NormalizedOverrideOutput,
   type OpenApiNonBooleanSchemaObject,
   type OpenApiParameterObject,
+  type OpenApiPathItemObject,
   type OpenApiReferenceObject,
   type OpenApiRequestBodyObject,
   type OpenApiResponseObject,
@@ -6833,14 +6834,13 @@ const parseResponseSchema = (
     context.output.override.zod.version,
     context.output.packageJson,
   );
+  const pathItem: OpenApiPathItemObject | undefined =
+    context.spec.paths?.[pathRoute];
 
   return {
     isZodV4,
     ...parseBodyAndResponse({
-      data: getSingleResponse(
-        (verb === 'query' ? undefined : context.spec.paths?.[pathRoute]?.[verb])
-          ?.responses,
-      ),
+      data: getSingleResponse(pathItem?.[verb]?.responses),
       context,
       name: 'response',
       strict: override.zod.strict.response,
@@ -7231,13 +7231,14 @@ const generateZodRoute = async (
   const useReusableSchemas = usesReusableSchemas(context);
   const schemaExtension =
     override.zod.schemaExtension ?? context.output.override.zod.schemaExtension;
-  const spec = context.spec.paths?.[pathRoute];
+  const spec: OpenApiPathItemObject | undefined =
+    context.spec.paths?.[pathRoute];
 
   if (spec == undefined) {
     throw new Error(`No such path ${pathRoute} in ${context.projectName}`);
   }
 
-  const operation = verb === 'query' ? undefined : spec[verb];
+  const operation = spec[verb];
   const parameters = [
     ...(spec.parameters ?? []),
     ...(operation?.parameters ?? []),

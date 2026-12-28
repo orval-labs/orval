@@ -214,6 +214,24 @@ describe('Axios URL helpers', () => {
     expect(implementation).not.toContain('axios.get(getGetPetUrl(');
   });
 
+  it.each([
+    { factory: false, call: 'return axios.request({' },
+    { factory: true, call: 'return axiosInstance.request({' },
+  ])(
+    'sends a QUERY operation through request() with factory=$factory',
+    ({ factory, call }) => {
+      const { implementation } = generateAxios(
+        createVerbOptions({ verb: 'query' }),
+        generatorOptions,
+        factory,
+      );
+
+      expect(implementation).toContain(call);
+      expect(implementation).toContain("method: 'QUERY'");
+      expect(implementation).toContain('url: `/pets/${petId}`');
+    },
+  );
+
   it('keeps the exact route expression received by Axios generation', () => {
     const encodedRoute = '/pets/${encodeURIComponent(String(petId))}';
     const implementation = generateAxios(

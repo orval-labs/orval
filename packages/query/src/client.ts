@@ -48,6 +48,7 @@ import {
   OutputHttpClient,
   pascal,
   toObjectString,
+  Verbs,
 } from '@orval/core';
 import { generateFetchHeader } from '@orval/fetch';
 
@@ -865,7 +866,7 @@ export const generateAxiosRequestFunction = (
     ${bodyForm}
     return axios${
       isSyntheticDefaultImportsAllowed ? '' : '.default'
-    }.${verb}(${options})${
+    }.${verb === Verbs.QUERY ? 'request' : verb}(${options})${
       dateDeserializer
         ? // An adapter can leave out the headers or spell them in any casing.
           `.then((res) => { res.data = ${dateDeserializer.name}(res.data${dateDeserializer.takesContentType ? `, ${getContentTypeExpression('res.headers')}` : ''}); return res; })`

@@ -569,4 +569,16 @@ export default defineConfig({
       target: '../specifications/issue-4855-reserved-param-names.yaml',
     },
   },
+  'query-method': {
+    output: {
+      target: '../generated/axios/query-method/endpoints.ts',
+      schemas: '../generated/axios/query-method/model',
+      client: 'axios',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-method.yaml',
+    },
+  },
 });

@@ -186,4 +186,15 @@ export default defineConfig({
       target: '../specifications/date-type.yaml',
     },
   },
+  'query-method': {
+    output: {
+      target: '../generated/effect/query-method/endpoints.ts',
+      client: 'effect',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-method.yaml',
+    },
+  },
 });

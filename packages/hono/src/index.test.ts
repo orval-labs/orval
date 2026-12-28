@@ -1023,6 +1023,86 @@ export const updateItemHandlers = createFactory().createHandlers((c: UpdateItemC
   );
 });
 
+describe('generated Hono routes', () => {
+  it.each(['get', 'put', 'post', 'delete', 'options', 'patch'] as const)(
+    'registers %s with its own method',
+    (method) => {
+      const client = generateHono(
+        createTestGeneratorVerbOptions({
+          operationName: 'runItem',
+          verb: method,
+        }),
+        createTestGeneratorOptions({
+          pathRoute: '/items',
+          override: { hono: { compositeRoute: '' } },
+        }),
+        OutputClient.HONO,
+      ) as GeneratorClient;
+
+      expect(client.implementation).toContain(
+        `.${method}('/items', ...runItemHandlers)`,
+      );
+    },
+  );
+
+  it.each(['head', 'query'] as const)(
+    'registers %s through on() and keeps the types of the handlers',
+    (method) => {
+      const client = generateHono(
+        createTestGeneratorVerbOptions({
+          operationName: 'runItem',
+          verb: method,
+        }),
+        createTestGeneratorOptions({
+          pathRoute: '/items/{id}',
+          override: { hono: { compositeRoute: '' } },
+        }),
+        OutputClient.HONO,
+      ) as GeneratorClient;
+
+      expect(client.implementation).toContain(
+        `.on('${method.toUpperCase()}', '/items/:id', ...runItemHandlers)`,
+      );
+      expect(
+        typeCheck(
+          {
+            'route.ts': `
+import { Hono } from 'hono';
+import type { ExtractSchema } from 'hono/types';
+import { createFactory } from 'hono/factory';
+import { validator } from 'hono/validator';
+
+const runItemHandlers = createFactory().createHandlers(
+  validator('query', () => ({ limit: 1 })),
+  (c) => {
+    const limit: number = c.req.valid('query').limit;
+    return c.json({ limit });
+  },
+);
+const app = new Hono()${client.implementation};
+type Route = ExtractSchema<typeof app>['/items/:id']['$${method}'];
+export const output: Route['output'] = { limit: 1 };
+// @ts-expect-error The route keeps the response type of the handler.
+export const wrong: Route['output'] = { limit: 'one' };
+`,
+          },
+          {
+            tempParent: path.resolve(import.meta.dirname, '..'),
+            compilerOptions: {
+              strict: true,
+              skipLibCheck: true,
+              types: [],
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              target: 'ES2022',
+            },
+          },
+        ),
+      ).toEqual([]);
+    },
+  );
+});
+
 describe('single-quote escaping in generated route literals', () => {
   const contextVerb = (
     overrides: Parameters<typeof createTestGeneratorVerbOptions>[0] = {},

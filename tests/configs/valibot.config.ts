@@ -279,4 +279,15 @@ export default defineConfig({
       },
     };
   })(),
+  'query-method': {
+    output: {
+      target: '../generated/valibot/query-method/endpoints.ts',
+      client: 'valibot',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-method.yaml',
+    },
+  },
 });

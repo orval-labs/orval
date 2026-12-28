@@ -16,6 +16,7 @@ import {
   isSyntheticDefaultImportsAllow,
   OutputHttpClient,
   toObjectString,
+  Verbs,
 } from '@orval/core';
 import {
   fetchResponseTypeName,
@@ -171,7 +172,7 @@ const generateAxiosRequestFunction = (
   }>> => {${bodyForm}
     return axios${
       isSyntheticDefaultImportsAllowed ? '' : '.default'
-    }.${verb}(${options});
+    }.${verb === Verbs.QUERY ? 'request' : verb}(${options});
   }
 `;
 };

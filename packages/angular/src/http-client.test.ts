@@ -3131,6 +3131,69 @@ describe('angular HttpClient generator', () => {
       );
     });
 
+    it.each<[string, string[], string]>([
+      [
+        'JSON, text and blob',
+        ['application/json', 'text/plain', 'application/pdf'],
+        "responseType: accept2.includes('json') || accept2.includes('+json') ? 'json' : accept2.startsWith('text/') || accept2.includes('xml') ? 'text' : 'blob'",
+      ],
+      [
+        'a JSON media type parameter',
+        ['application/foo;profile=json', 'text/plain'],
+        "responseType: accept2.split(';')[0].trim().toLowerCase().includes('json') ? 'json' : accept2.startsWith('text/') || accept2.includes('xml') ? 'text' : 'blob'",
+      ],
+    ])(
+      'tests the renamed accept argument in the responseType for %s',
+      (_, contentTypes, expected) => {
+        const valueFor = (contentType: string) => {
+          if (contentType === 'text/plain') return 'string';
+          if (contentType === 'application/pdf') return 'Blob';
+          return 'Report';
+        };
+        const success = contentTypes.map((contentType) =>
+          createSuccessType(valueFor(contentType), contentType),
+        );
+        const verbOption = createVerbOption({
+          operationId: 'getReport',
+          operationName: 'getReport',
+          typeName: 'getReport',
+          props: [
+            {
+              name: 'accept',
+              definition: 'accept: string',
+              implementation: 'accept: string',
+              default: false,
+              required: true,
+              type: GetterPropType.PARAM,
+            },
+          ],
+          response: baseResponse({
+            definition: {
+              success: success.map(({ value }) => value).join(' | '),
+              errors: 'Error',
+            },
+            types: { success, errors: [] },
+            contentTypes,
+          }),
+          mutator: {
+            name: 'customHttpRequest',
+            path: './custom-instance.ts',
+            default: false,
+            hasSecondArg: true,
+            hasThirdArg: false,
+            isHook: false,
+          } as GeneratorVerbOptions['mutator'],
+        });
+
+        const implementation = generateHttpClientImplementation(
+          verbOption,
+          createGeneratorOptions({ route: '/reports/${accept}' }),
+        );
+
+        expect(implementation).toContain(expected);
+      },
+    );
+
     it('passes responseType text to custom mutators for text/plain operations with JSON errors', () => {
       const verbOption = createVerbOption({
         operationId: 'health',
