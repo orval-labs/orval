@@ -7533,7 +7533,12 @@ describe('responses without content (#4974)', () => {
                   '204': { description: 'empty' },
                 },
                 operationName: 'readX',
-                context: createTestContextSpec(),
+                context: createTestContextSpec({
+                  spec: {
+                    components: { schemas: { Name: { type: 'string' } } },
+                  },
+                  override: { formatType: { raw: { type: 'string' } } },
+                }),
               }),
             }),
           },
@@ -7586,6 +7591,43 @@ describe('responses without content (#4974)', () => {
       expect(header).not.toContain(`<${types}, true>`);
     },
   );
+
+  // `httpResource.text` returns a string, which is not assignable to a branded
+  // type.
+  it.each([
+    [false, 'Name | void'],
+    [true, 'string | void'],
+  ])(
+    'types a named string with useBrandedTypes %s as %s',
+    (useBrandedTypes, valueType) => {
+      const output = createOutput();
+      output.override.useBrandedTypes = useBrandedTypes;
+      const header = generate(
+        { 'text/plain': { schema: { $ref: '#/components/schemas/Name' } } },
+        output,
+      );
+
+      expect(header).toContain(`httpResource.text<${valueType}>(`);
+      expect(header).toContain(
+        `options?: OrvalHttpResourceOptions<${valueType}, string>)`,
+      );
+    },
+  );
+
+  it('keeps the accept of binary text with a format mapped to string', () => {
+    const header = generate({
+      'text/plain': {
+        schema: {
+          type: 'string',
+          format: 'raw',
+          contentMediaType: 'application/octet-stream',
+        },
+      },
+    });
+
+    expect(header).toContain("accept: ReadXAccept = 'application/json'");
+    expect(header).toContain('httpResource.text<string>(');
+  });
 
   it('keeps the application/json fallback for text, an image and a 204', () => {
     const header = generate({

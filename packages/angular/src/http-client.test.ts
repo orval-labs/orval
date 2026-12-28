@@ -4573,6 +4573,7 @@ describe('responses without content (#4974)', () => {
   output.override.formatType = {
     blob: { type: 'Blob' },
     nothing: { type: 'void' },
+    raw: { type: 'string' },
   };
   const readX = (responses: OpenApiResponsesObject) =>
     createVerbOption({
@@ -4659,6 +4660,21 @@ describe('responses without content (#4974)', () => {
         '204': empty,
       },
     ],
+    [
+      'binary text with a format mapped to string and a 204',
+      {
+        '200': ok({
+          'text/plain': {
+            schema: {
+              type: 'string',
+              format: 'raw',
+              contentMediaType: 'application/octet-stream',
+            },
+          },
+        }),
+        '204': empty,
+      },
+    ],
   ])('keeps the application/json accept for %s', (_, responses) => {
     const implementation = generateHttpClientImplementation(
       readX(responses),
@@ -4669,6 +4685,41 @@ describe('responses without content (#4974)', () => {
       "accept: 'application/json', options?: HttpClientOptions): Observable<void>;",
     );
   });
+
+  // `HttpClient` returns a string, which is not assignable to a branded type.
+  it.each([
+    [false, 'NameSchema | void'],
+    [true, 'string | void'],
+  ])(
+    'types a named string with useBrandedTypes %s as %s',
+    (useBrandedTypes, dataType) => {
+      const brandedOutput = createOutput();
+      brandedOutput.override.useBrandedTypes = useBrandedTypes;
+      const context = createContextSpec(brandedOutput);
+      context.spec.components = { schemas: { Name: { type: 'string' } } };
+      const verb = createVerbOption({
+        operationName: 'readX',
+        typeName: 'readX',
+        response: getResponse({
+          responses: {
+            '200': ok({
+              'text/plain': { schema: { $ref: '#/components/schemas/Name' } },
+            }),
+            '204': empty,
+          },
+          operationName: 'readX',
+          context,
+        }),
+      });
+
+      expect(
+        generateHttpClientImplementation(verb, {
+          ...createGeneratorOptions(),
+          context,
+        }),
+      ).toContain(`readX<TData = ${dataType}>(`);
+    },
+  );
 
   it('keeps the accept of a 204 body whose format maps to void', () => {
     const implementation = generateHttpClientImplementation(

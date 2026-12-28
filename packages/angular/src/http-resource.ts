@@ -93,6 +93,7 @@ import {
   withValueImports,
   narrowsResponseEvents,
   getAcceptHelperName,
+  getSuccessDataType,
   getUniqueContentTypes,
   type HttpClientGeneratorContext,
   buildClientResultAlias,
@@ -1197,7 +1198,7 @@ const getResourceValueTypes = (
   response: GeneratorVerbOptions['response'],
   output: NormalizedOutputOptions,
 ): { parsed: string; overall: string } => {
-  const dataType = response.definition.success || 'unknown';
+  const dataType = getSuccessDataType({ response }, output);
   const responseSchemaImports = getHttpResourceResponseImports(response);
   const hasResponseSchemaImport = responseSchemaImports.some(
     (imp) => imp.name === dataType,
@@ -1605,7 +1606,7 @@ const buildHttpResourceFunction = (
   }`;
   };
 
-  const dataType = response.definition.success || 'unknown';
+  const dataType = getSuccessDataType({ response }, output);
   const isZodOutput = isZodSchemaOutput(output);
   // The `parse` converting dates would replace the caller's, so the options
   // type leaves it out, as it does for schema output.

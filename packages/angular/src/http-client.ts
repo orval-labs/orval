@@ -462,7 +462,7 @@ export const getUniqueContentTypes = (
   );
   const bodyContentTypes = getContentTypes(bodies);
   const isRawBody =
-    isStringOrBodyless(response) ||
+    (!response.isBlob && isStringOrBodyless(response)) ||
     bodies.every(
       (type) =>
         type.value === 'Blob' &&
@@ -475,6 +475,26 @@ export const getUniqueContentTypes = (
     ? bodyContentTypes
     : getContentTypes(successTypes);
 };
+
+/**
+ * The type of the success body. A named string next to a bodyless 204 is
+ * `string` with branded types, because a brand does not accept the string that
+ * `HttpClient` returns. A mutator returns the declared type.
+ */
+export const getSuccessDataType = (
+  {
+    response,
+    mutator,
+  }: Pick<GeneratorVerbOptions, 'response'> &
+    Partial<Pick<GeneratorVerbOptions, 'mutator'>>,
+  output: ContextSpec['output'],
+): string =>
+  output.override.useBrandedTypes &&
+  !mutator &&
+  isStringOrBodyless(response) &&
+  getUniqueContentTypes(response).length === 1
+    ? 'string | void'
+    : response.definition.success || 'unknown';
 
 const toAcceptHelperKey = (contentType: string): string =>
   contentType
@@ -747,7 +767,7 @@ export const generateHttpClientImplementation = (
     ? { ...body, implementation: `${serializer.name}(${body.implementation})` }
     : body;
 
-  const dataType = response.definition.success || 'unknown';
+  const dataType = getSuccessDataType({ response, mutator }, context.output);
   const isPrimitive = isPrimitiveType(dataType);
   const hasSchema = hasSchemaImport(response.imports, dataType);
   // An inline `type: array` response is `Item[]`, which the exact-name checks

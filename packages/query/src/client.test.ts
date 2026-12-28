@@ -20,6 +20,7 @@ import {
   createTestContextSpec,
   createTestGeneratorOptions,
   createTestGeneratorVerbOptions,
+  type TestOverride,
 } from '../../core/src/test-utils';
 import {
   generateAngularHttpRequestFunction,
@@ -2322,7 +2323,7 @@ describe('generateAngularHttpRequestFunction with text and blob responses (#4921
 describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () => {
   const generate = (
     content: NonNullable<OpenApiResponseObject['content']>,
-    useBrandedTypes = false,
+    override: TestOverride = {},
   ) =>
     generateAngularHttpRequestFunction(
       createTestGeneratorVerbOptions({
@@ -2338,6 +2339,7 @@ describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () =>
           operationName: 'readX',
           context: createTestContextSpec({
             spec: { components: { schemas: { Name: { type: 'string' } } } },
+            override,
           }),
         }),
         override: { requestOptions: false },
@@ -2348,7 +2350,7 @@ describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () =>
         context: {
           output: {
             httpClient: OutputHttpClient.ANGULAR,
-            override: { useBrandedTypes },
+            override,
           },
         },
       }),
@@ -2374,7 +2376,7 @@ describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () =>
     (_type, useBrandedTypes, returnType) => {
       const implementation = generate(
         { 'text/plain': { schema: { $ref: '#/components/schemas/Name' } } },
-        useBrandedTypes,
+        { useBrandedTypes },
       );
 
       expect(implementation).toContain(
@@ -2383,6 +2385,30 @@ describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () =>
       expect(implementation).toContain(`): Promise<${returnType}> =>`);
     },
   );
+
+  // `formatType` changes the type of the schema, not the `Blob` that arrives.
+  it.each([
+    ['mapped to string', { raw: { type: 'string' } }],
+    ['not mapped', undefined],
+  ])('returns a Blob for binary text with a format %s', (_name, formatType) => {
+    const implementation = generate(
+      {
+        'text/plain': {
+          schema: {
+            type: 'string',
+            format: 'raw',
+            contentMediaType: 'application/octet-stream',
+          },
+        },
+      },
+      { formatType },
+    );
+
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'blob' });",
+    );
+    expect(implementation).toContain('): Promise<Blob | void> =>');
+  });
 
   it('keeps void in the return type of a binary body', () => {
     const implementation = generate({ 'image/png': {} });

@@ -135,6 +135,8 @@ export const getRawResponseType = (
           .join(' | ');
   }
   if (isStringOrBodyless(response)) {
+    // `formatType` can type a binary body as a string.
+    if (response.isBlob) return 'Blob | void';
     // The string that `HttpClient` returns is not assignable to a branded type.
     return useBrandedTypes ? 'string | void' : response.definition.success;
   }
