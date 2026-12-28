@@ -3931,6 +3931,40 @@ describe('angular httpResource generator', () => {
       expect(header).not.toContain('petId() === undefined');
     });
 
+    it.each([
+      ['formData', false, 'const formData = 1;', 'searchBody()'],
+      ['formUrlEncoded', false, 'const formUrlEncoded = 1;', 'searchBody()'],
+      ['formData', true, 'const formData = 1;', 'searchBody?.()'],
+    ])(
+      'builds the %s of a body from the value of its signal, optional: %s (#5042)',
+      (name, isOptional, form, value) => {
+        routeRegistry.set('getPetById', '/api/pets/search');
+        const header = generate(
+          createVerbOption({
+            verb: Verbs.POST,
+            params: [],
+            props: [],
+            body: {
+              ...createVerbOption().body,
+              definition: 'SearchBody',
+              implementation: 'searchBody',
+              isOptional,
+              [name]: form,
+            },
+            override: {
+              ...createVerbOption().override,
+              formData: { disabled: false, arrayHandling: 'serialize' },
+            },
+          }),
+        );
+
+        const code = header.replaceAll(/\s+/g, ' ');
+        expect(code).toContain(`const ${name} = ((searchBody) => {`);
+        expect(code).toContain(`return ${name}; })(${value});`);
+        expect(code).toContain(`body: ${name} `);
+      },
+    );
+
     it('keeps multi-content resources idle before it builds a form or calls the mutator', () => {
       routeRegistry.set('getPetById', '/api/pets/${petId}');
       const header = generate(
@@ -5441,6 +5475,23 @@ describe('angular httpResource generator', () => {
           expect(header).not.toContain('Signal<');
         },
       );
+
+      it('reads the signal of a form body without the context (#5042)', () => {
+        const header = generateHeader(
+          createVerbOption({
+            verb: Verbs.POST,
+            body: { ...jsonBody(false), formData: 'const formData = 1;' },
+            override: {
+              ...createVerbOption().override,
+              formData: { disabled: false, arrayHandling: 'serialize' },
+            },
+          }),
+          angular22,
+        );
+
+        expect(header).toContain('petId(ctx) === undefined');
+        expect(header).toContain('return formData; })(searchBody())');
+      });
 
       it.each(inputKinds)(
         'keeps the signal type before Angular 22: $kind',

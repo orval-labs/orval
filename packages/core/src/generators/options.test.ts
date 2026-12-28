@@ -2098,6 +2098,51 @@ describe('generateOptions', () => {
     });
   });
 
+  it('puts the response type and headers of an Angular dispatch last', () => {
+    const result = generateOptions({
+      route: '/pets',
+      body: minimalBody,
+      headers: {
+        schema: { name: 'GetPetsHeaders', model: '', imports: [] },
+        deps: [],
+        isOptional: false,
+        originalSchema: {},
+      },
+      response: {
+        imports: [],
+        definition: { success: 'string', errors: 'unknown' },
+        isBlob: false,
+        types: { success: [], errors: [] },
+        contentTypes: ['text/plain'],
+        schemas: [],
+        originalSchema: {},
+      },
+      verb: Verbs.GET,
+      requestOptions: {
+        withCredentials: true,
+        headers: { 'X-Static': 'yes' },
+        responseType: 'text',
+      },
+      isFormData: false,
+      isFormUrlEncoded: false,
+      isAngular: true,
+      angularObserve: 'body',
+      angularDispatch: { responseType: 'blob', headersRef: 'requestHeaders' },
+      isExactOptionalPropertyTypes: false,
+      hasSignal: false,
+    });
+
+    expect(result.match(/withCredentials|\.\.\.|\w+(?=: )/g)).toEqual([
+      'withCredentials',
+      '...',
+      'observe',
+      'responseType',
+      'headers',
+    ]);
+    expect(result).toContain("responseType: 'blob'");
+    expect(result).toContain('headers: requestHeaders');
+  });
+
   describe('Angular static observe option', () => {
     const generate = (requestOptions: boolean | object) =>
       generateOptions({

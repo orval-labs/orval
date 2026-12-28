@@ -129,6 +129,28 @@ paths:
             text/csv:
               schema:
                 type: string
+  # The body is required and there are no header parameters.
+  /items/import:
+    post:
+      operationId: importItems
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Item'
+      responses:
+        '200':
+          description: The items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+            text/csv:
+              schema:
+                type: string
   # A header parameter that differs only in case from the generated header.
   /items/search/typed:
     post:

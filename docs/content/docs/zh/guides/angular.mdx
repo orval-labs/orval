@@ -719,9 +719,9 @@ const pet = showPetByIdResource(petId, 'application/json', undefined, {
 如果值会读取 signal，请使用函数形式，例如 `headers: () => ...`、`context: () => ...` 或 `request: (req) => ...`。Orval 会在 `httpResource` 的响应式 factory **内部** 调用这些函数，因此当其中读取的 signal 发生变化时，resource 会自动重新加载。普通对象或 `HttpContext` 实例只会在每次请求计算时读取一次，本身不会触发重新加载。
 </Callout>
 
-**所有请求的默认值。** 生成的 `httpResource` helper 会读取 [`override.requestOptions`](/zh/docs/reference/configuration/output#requestoptions)，这个选项同时也配置 Service，可以按 output、tag 或 operation 设置。Orval 会把以下键写入 `HttpResourceRequest`：`withCredentials`、`timeout`、`reportProgress`、`keepalive`、`cache`、`credentials`、`priority`、`mode`、`redirect`、`referrer`、`referrerPolicy`、`integrity`、`transferCache`、`context` 和 `headers`。其他键（例如 `observe`、`responseType` 和 `params`）只对 Service 生效。配置值无法表示 `HttpContext` 实例，因此请在调用处传入 `context`。
+**所有请求的默认值。** 生成的 `httpResource` helper 会读取 [`override.requestOptions`](/zh/docs/reference/configuration/output#requestoptions)，这个选项同时也配置 Service，可以按 output、tag 或 operation 设置。Orval 会把以下键写入 `HttpResourceRequest`：`withCredentials`、`timeout`、`reportProgress`、`keepalive`、`cache`、`credentials`、`priority`、`mode`、`redirect`、`referrer`、`referrerPolicy`、`integrity`、`transferCache`、`context` 和 `headers`。其他键（例如 `observe`、`responseType` 和 `params`）不会传给 resource。配置值无法表示 `HttpContext` 实例，因此请在调用处传入 `context`。
 
-两种 client 有两处不同。当 operation 带有 header 参数或调用时传入 `headers` 时，Service 会替换静态 `headers`，而 resource 会合并它们。对于具有多个成功内容类型的 operation，Service 方法不会应用静态 `requestOptions`，而对应的 resource 会应用。
+两种 client 对静态 `headers` 的处理不同。resource 会把 header 参数和调用时传入的 `headers` 合并到静态 header 之上。Service 在调用传入 `headers` 时会丢弃静态 `headers`。对于具有多个成功内容类型的 operation，Service 会把 header 参数合并到静态 header 之上，自行设置 `observe` 和 `responseType`，并在 operation 带有 query 参数时忽略静态 `params`。
 
 ```ts
 override: {
