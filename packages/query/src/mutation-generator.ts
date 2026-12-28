@@ -736,6 +736,9 @@ export const generateMutationHook = async ({
   const hasInvalidation =
     uniqueInvalidates.length > 0 && adapter.supportsMutationInvalidation();
 
+  const accept = isRequestOptions
+    ? adapter.getResponseAccept?.(verbOptions, context)
+    : undefined;
   const useRuntimeFetcher = override.fetch.useRuntimeFetcher;
   const fetcherInOptions = isSharedRuntimeStyle(context.output);
 
@@ -749,6 +752,7 @@ export const generateMutationHook = async ({
     hasInvalidation,
     useRuntimeFetcher,
     lockedRequestOptions: override.lockedRequestOptions,
+    acceptType: accept?.typeName,
   });
 
   // Separate arguments for getMutationOptions function (includes http: HttpClient param for Angular)
@@ -763,6 +767,7 @@ export const generateMutationHook = async ({
     hasInvalidation,
     useRuntimeFetcher,
     lockedRequestOptions: override.lockedRequestOptions,
+    acceptType: accept?.typeName,
   });
 
   const mutationOptionsFnName = camel(
@@ -784,9 +789,11 @@ export const generateMutationHook = async ({
       ? `${query.shouldExportKeys ? 'export ' : ''}const ${mutationKeyFnName} = () => ['${camel(operationName)}'] as const;`
       : '';
 
-  // Without a signal the Angular request function takes no request options.
+  // Without a signal or an `accept` option the Angular request function takes
+  // no request options.
   const omitsOptions =
     adapter.isAngularHttp &&
+    !accept &&
     !getHasSignal({ overrideQuerySignal: query.signal });
 
   const hooksOptionImplementation = getHooksOptionImplementation(
@@ -822,7 +829,7 @@ ${hooksOptionImplementation}
 
           return  ${operationReferenceName}(${adapter.getMutationHttpPrefix(mutator)}${properties}${
             properties ? ',' : ''
-          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions, omitsOptions)})
+          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions, !!accept, omitsOptions)})
         }
 
 ${

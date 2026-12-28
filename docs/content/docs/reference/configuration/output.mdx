@@ -2050,6 +2050,25 @@ Unlike `enabled`, this also covers `refetch()`: no request is sent with an unres
 
 React Query v5 only. Suspense queries are unaffected — TanStack excludes `SkipToken` from their `queryFn`.
 
+### streamedQuery
+
+**Type:** `Object`
+
+Options for the [streamed queries](/docs/guides/stream-ndjson#tanstack-query) of NDJSON and SSE operations.
+
+#### refetchMode
+
+**Type:** `'reset' | 'append' | 'replace'`
+**Default:** `'reset'` (TanStack Query's default)
+
+What a refetch does with the entries already received:
+
+- `reset`: clears them, and the query is `pending` until the next entry. With `initialData` set, newer TanStack Query versions (5.108.0, for example) go back to that data instead, and the status stays `success`.
+- `append`: keeps them and adds the new ones. A stream that starts over produces duplicates.
+- `replace`: keeps them until the new stream ends, then swaps. Avoid it for an SSE stream that stays open, since `data` would never update.
+
+`append` and `replace` keep entries that were fetched with earlier credentials. The generated query key doesn't include request headers, so if the user or tenant can change, give each one its own query key or `QueryClient`, or clear the cache on the switch. Don't put raw credentials in a key.
+
 ### docs
 
 **Type:** `Object`

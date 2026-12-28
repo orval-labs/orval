@@ -1045,24 +1045,24 @@ export const injectSearchItems = <TError = unknown, TContext = unknown>(
 export const exportItems = (
   http: HttpClient,
   item?: Item,
-  options?: { signal?: AbortSignal | null },
+  options?: { signal?: AbortSignal | null; accept?: ExportItemsAccept },
 ): Promise<string[] | string> => {
   const url = `/items/export`;
-  const request$ = http.post<string[] | string>(
-    url,
-    globalThis.JSON.stringify(item, (_key, v: unknown) =>
+  const $accept = options?.accept ?? 'application/json';
+  const $responseType = $accept === 'text/csv' ? 'text' : 'json';
+  const request$ = http.request('POST', url, {
+    headers: new HttpHeaders({
+      ...(item === undefined ? {} : { 'Content-Type': 'application/json' }),
+    }).set('Accept', $accept),
+    responseType: $responseType,
+    body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
         ? ((
             globalThis.JSON as { rawJSON?: (text: string) => unknown }
           ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
         : v,
     ),
-    {
-      headers: new HttpHeaders({
-        ...(item === undefined ? {} : { 'Content-Type': 'application/json' }),
-      }),
-    },
-  );
+  });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -1070,6 +1070,8 @@ export const exportItems = (
   }
   return lastValueFrom(request$);
 };
+
+export type ExportItemsAccept = 'application/json' | 'text/csv';
 
 export const getExportItemsMutationKey = () => ['exportItems'] as const;
 
@@ -1086,6 +1088,7 @@ export const getExportItemsMutationOptions = <
       TContext
     >;
     fetch?: RequestInit;
+    accept?: ExportItemsAccept;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof exportItems>>,
@@ -1108,7 +1111,10 @@ export const getExportItemsMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return exportItems(http, data, fetchOptions);
+    return exportItems(http, data, {
+      ...fetchOptions,
+      accept: options?.accept,
+    });
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1131,6 +1137,7 @@ export const injectExportItems = <TError = unknown, TContext = unknown>(
           TContext
         >;
         fetch?: RequestInit;
+        accept?: ExportItemsAccept;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -1140,6 +1147,7 @@ export const injectExportItems = <TError = unknown, TContext = unknown>(
           TContext
         >;
         fetch?: RequestInit;
+        accept?: ExportItemsAccept;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof exportItems>>,
@@ -1302,39 +1310,39 @@ export const exportTypedItems = (
   http: HttpClient,
   item: Item,
   headers?: ExportTypedItemsHeaders,
-  options?: { signal?: AbortSignal | null },
+  options?: { signal?: AbortSignal | null; accept?: ExportTypedItemsAccept },
 ): Promise<string> => {
   const url = `/items/search/typed/export`;
-  const request$ = http.post<string>(
-    url,
-    globalThis.JSON.stringify(item, (_key, v: unknown) =>
+  const $accept = options?.accept ?? 'application/json';
+  const $responseType = $accept === 'text/csv' ? 'text' : 'json';
+  const request$ = http.request('POST', url, {
+    headers: new HttpHeaders({
+      'Content-Type': 'application/json',
+      ...Object.fromEntries(
+        Object.entries(headers ?? {}).flatMap(([key, value]) => {
+          const values = ([value] as unknown[])
+            .flat()
+            .filter((item) => item != null)
+            .map((item) =>
+              item instanceof Date
+                ? item.toISOString()
+                : String(item as string | number),
+            );
+          return values.length > 0
+            ? [[key, Array.isArray(value) ? values : String(values[0])]]
+            : [];
+        }),
+      ),
+    }).set('Accept', $accept),
+    responseType: $responseType,
+    body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
       typeof v === 'bigint'
         ? ((
             globalThis.JSON as { rawJSON?: (text: string) => unknown }
           ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
         : v,
     ),
-    {
-      headers: new HttpHeaders({
-        'Content-Type': 'application/json',
-        ...Object.fromEntries(
-          Object.entries(headers ?? {}).flatMap(([key, value]) => {
-            const values = ([value] as unknown[])
-              .flat()
-              .filter((item) => item != null)
-              .map((item) =>
-                item instanceof Date
-                  ? item.toISOString()
-                  : String(item as string | number),
-              );
-            return values.length > 0
-              ? [[key, Array.isArray(value) ? values : String(values[0])]]
-              : [];
-          }),
-        ),
-      }),
-    },
-  );
+  });
   if (options?.signal) {
     return lastValueFrom(
       request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
@@ -1342,6 +1350,8 @@ export const exportTypedItems = (
   }
   return lastValueFrom(request$);
 };
+
+export type ExportTypedItemsAccept = 'application/json' | 'text/csv';
 
 export const getExportTypedItemsMutationKey = () =>
   ['exportTypedItems'] as const;
@@ -1359,6 +1369,7 @@ export const getExportTypedItemsMutationOptions = <
       TContext
     >;
     fetch?: RequestInit;
+    accept?: ExportTypedItemsAccept;
   },
 ): CreateMutationOptions<
   Awaited<ReturnType<typeof exportTypedItems>>,
@@ -1381,7 +1392,10 @@ export const getExportTypedItemsMutationOptions = <
   > = (props) => {
     const { data, headers } = props ?? {};
 
-    return exportTypedItems(http, data, headers, fetchOptions);
+    return exportTypedItems(http, data, headers, {
+      ...fetchOptions,
+      accept: options?.accept,
+    });
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1407,6 +1421,7 @@ export const injectExportTypedItems = <TError = unknown, TContext = unknown>(
           TContext
         >;
         fetch?: RequestInit;
+        accept?: ExportTypedItemsAccept;
       }
     | (() => {
         mutation?: CreateMutationOptions<
@@ -1416,6 +1431,7 @@ export const injectExportTypedItems = <TError = unknown, TContext = unknown>(
           TContext
         >;
         fetch?: RequestInit;
+        accept?: ExportTypedItemsAccept;
       }),
 ): CreateMutationResult<
   Awaited<ReturnType<typeof exportTypedItems>>,
