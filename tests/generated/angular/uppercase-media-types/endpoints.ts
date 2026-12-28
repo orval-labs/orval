@@ -58,32 +58,36 @@ export class AngularUppercaseMediaTypesTestService {
     accept: GetItemAccept = 'application/JSON',
     options?: HttpClientOptions,
   ): Observable<Item | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.toLowerCase().includes('json')) {
       return this.http.get<Item>(`/items/${id}`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       });
     } else if (
       accept.toLowerCase().startsWith('text/') ||
       accept.toLowerCase().includes('xml')
     ) {
       return this.http.get(`/items/${id}`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http.get<Item>(`/items/${id}`, {
-      ...options,
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
       responseType: 'json',
-      headers,
+      headers: requestHeaders,
     });
   }
 }

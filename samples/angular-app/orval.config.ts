@@ -411,6 +411,37 @@ export default defineConfig({
       target: '../../tests/specifications/angular-request-options.yaml',
     },
   },
+  // See `src/app/multi-content-request-options.spec.ts`.
+  multiContentRequestOptions: {
+    output: {
+      ...baseOutput,
+      mode: 'single',
+      target: 'src/api/multi-content-request-options/reports.ts',
+      schemas: 'src/api/multi-content-request-options/model',
+      headers: true,
+      override: {
+        angular: { retrievalClient: 'both' },
+        requestOptions: { withCredentials: true, timeout: 5000 },
+        operations: {
+          getExport: {
+            requestOptions: {
+              headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+              observe: 'response',
+              responseType: 'arraybuffer',
+            },
+          },
+          putReport: { angular: { observeMode: 'body' } },
+          deleteReport: { angular: { observeMode: 'separate' } },
+          getArchive: { angular: { observeMode: 'overloads' } },
+          getPublicReport: { requestOptions: false },
+        },
+      },
+    },
+    input: {
+      target:
+        '../../tests/specifications/angular-multi-content-request-options.yaml',
+    },
+  },
   // Artifact groups: one run writes the client, schemas, MSW and
   // Faker groups to their own directories, each with its own barrel. The
   // `@artifact-groups/*` specifiers are mapped in `tsconfig.json`, standing in

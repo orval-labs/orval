@@ -213,34 +213,35 @@ export class HTTPQUERYMethodService {
     accept: QueryPetReportAccept = 'application/json',
     options?: HttpClientOptions,
   ): Observable<Pet | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.request<Pet>('QUERY', `/pets/report`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
-
+        headers: requestHeaders,
         body: petFilter,
       });
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.request('QUERY', `/pets/report`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
-
+        headers: requestHeaders,
         body: petFilter,
       }) as Observable<string>;
     }
 
     return this.http.request<Pet>('QUERY', `/pets/report`, {
-      ...options,
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
       responseType: 'json',
-      headers,
-
+      headers: requestHeaders,
       body: petFilter,
     });
   }

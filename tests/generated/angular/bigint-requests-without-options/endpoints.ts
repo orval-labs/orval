@@ -4,7 +4,7 @@
  * BigInt requests
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
 
@@ -507,10 +507,15 @@ export class BigIntRequestsService {
     item?: Item,
     accept: ExportItemsAccept = 'application/json',
   ): Observable<string[] | string> {
-    const requestHeaders = {
+    const requestHeaders = Object.entries<string>({
       ...(item === undefined ? {} : { 'Content-Type': 'application/json' }),
-      Accept: accept,
-    };
+    })
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        new HttpHeaders(),
+      )
+      .set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.post<string[]>(
@@ -605,9 +610,8 @@ export class BigIntRequestsService {
     accept: ExportTypedItemsAccept = 'application/json',
     headers?: ExportTypedItemsHeaders,
   ): Observable<string> {
-    const requestHeaders = {
-      'Content-Type': 'application/json',
-      ...Object.fromEntries(
+    const requestHeaders = [
+      Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
           const values = ([value] as unknown[])
             .flat()
@@ -622,8 +626,15 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
-      Accept: accept,
-    };
+      { 'Content-Type': 'application/json' },
+    ]
+      .flatMap((values) => Object.entries<string | string[]>(values))
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        new HttpHeaders(),
+      )
+      .set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.post<string>(

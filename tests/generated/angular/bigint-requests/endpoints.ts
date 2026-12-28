@@ -996,9 +996,11 @@ export class BigIntRequestsService {
     accept: ExportItemsAccept = 'application/json',
     options?: HttpClientOptions,
   ): Observable<string[] | string> {
-    const headers = Object.entries<string>({
-      ...(item === undefined ? {} : { 'Content-Type': 'application/json' }),
-    })
+    const requestHeaders = [
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
+      { ...(item === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    ]
+      .flatMap((values) => Object.entries<string | string[]>(values))
       .reduce(
         (merged, [key, value]) =>
           merged.has(key) ? merged : merged.set(key, value),
@@ -1019,9 +1021,10 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
           responseType: 'json',
-          headers,
+          headers: requestHeaders,
         },
       );
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
@@ -1035,9 +1038,10 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
           responseType: 'text',
-          headers,
+          headers: requestHeaders,
         },
       ) as Observable<string>;
     }
@@ -1052,9 +1056,10 @@ export class BigIntRequestsService {
           : v,
       ),
       {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       },
     );
   }
@@ -1229,6 +1234,7 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
       { 'Content-Type': 'application/json' },
     ]
       .flatMap((values) => Object.entries<string | string[]>(values))
@@ -1252,7 +1258,7 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'body',
           responseType: 'json',
           headers: requestHeaders,
@@ -1269,7 +1275,7 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'body',
           responseType: 'text',
           headers: requestHeaders,
@@ -1287,7 +1293,7 @@ export class BigIntRequestsService {
           : v,
       ),
       {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
         responseType: 'json',
         headers: requestHeaders,
@@ -1316,6 +1322,7 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
       { 'Content-Type': 'application/json' },
     ]
       .flatMap((values) => Object.entries<string | string[]>(values))
@@ -1339,7 +1346,7 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
           responseType: 'json',
           headers: requestHeaders,
@@ -1356,7 +1363,7 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
           responseType: 'text',
           headers: requestHeaders,
@@ -1374,7 +1381,7 @@ export class BigIntRequestsService {
           : v,
       ),
       {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
         responseType: 'json',
         headers: requestHeaders,
@@ -1403,6 +1410,7 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
+      { ...(options?.headers ? {} : { 'X-Static': 'yes' }) },
       { 'Content-Type': 'application/json' },
     ]
       .flatMap((values) => Object.entries<string | string[]>(values))
@@ -1426,7 +1434,7 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
           responseType: 'json',
           headers: requestHeaders,
@@ -1443,7 +1451,7 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
           responseType: 'text',
           headers: requestHeaders,
@@ -1461,7 +1469,7 @@ export class BigIntRequestsService {
           : v,
       ),
       {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
         responseType: 'json',
         headers: requestHeaders,

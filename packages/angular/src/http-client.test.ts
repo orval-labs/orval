@@ -2031,11 +2031,12 @@ describe('angular HttpClient generator', () => {
 
       const impl = generateHttpClientImplementation(verbOption, options);
 
-      expect(impl).toContain(
-        'this.http.put<Pet>(`/api/pets/${petId}`, updatePetBody, {',
+      const call = impl.replaceAll(/\s+/g, ' ');
+      expect(call).toContain(
+        'this.http.put<Pet>( `/api/pets/${petId}`, updatePetBody,{',
       );
-      expect(impl).toContain(
-        'this.http.put(`/api/pets/${petId}`, updatePetBody, {',
+      expect(call).toContain(
+        'this.http.put( `/api/pets/${petId}`, updatePetBody,{',
       );
     });
 
@@ -2121,8 +2122,8 @@ describe('angular HttpClient generator', () => {
       );
 
       // The HTTP call itself must still pass the body as the positional argument
-      expect(impl).toContain(
-        'this.http.post<Pet>(`/api/reservations/${token}/confirm`, confirmReservationBody, {',
+      expect(impl.replaceAll(/\s+/g, ' ')).toContain(
+        'this.http.post<Pet>( `/api/reservations/${token}/confirm`, confirmReservationBody,{',
       );
     });
 
@@ -2274,7 +2275,9 @@ describe('angular HttpClient generator', () => {
       expect(impl).not.toContain('Pet | undefined');
 
       // The HTTP call must pass the body as the positional argument.
-      expect(impl).toContain('this.http.put<Pet>(`/api/pets/${petId}`, pet, {');
+      expect(impl.replaceAll(/\s+/g, ' ')).toContain(
+        'this.http.put<Pet>( `/api/pets/${petId}`, pet,{',
+      );
     });
 
     it('preserves query params for multi-content responses', () => {
@@ -4879,6 +4882,204 @@ describe('responses without content (#4974)', () => {
 
     expect(implementation).toContain(
       "accept: 'application/vnd.test+json', options?: HttpClientOptions): Observable<void>;",
+    );
+  });
+});
+
+describe('request options with several response media types (#4968)', () => {
+  const headers = {
+    schema: { name: 'ReadXHeaders', model: '', imports: [] },
+    deps: [],
+    isOptional: false,
+    originalSchema: {},
+  } satisfies NonNullable<GeneratorVerbOptions['headers']>;
+  const prop = (name: string) => ({
+    name,
+    definition: `${name}: string`,
+    implementation: `${name}: string`,
+    default: undefined,
+    required: true,
+  });
+  const generate = ({
+    observeMode,
+    requestOptions = true,
+    pathParam = 'id',
+    useBigInt = false,
+    ...overrides
+  }: Partial<GeneratorVerbOptions> & {
+    observeMode?: 'body' | 'separate' | 'overloads';
+    requestOptions?: Record<string, unknown> | boolean;
+    pathParam?: string;
+    useBigInt?: boolean;
+  }) => {
+    const { override } = createVerbOption();
+    return generateHttpClientImplementation(
+      createVerbOption({
+        operationName: 'readX',
+        typeName: 'readX',
+        params: [],
+        response: baseResponse({
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              createSuccessType('string', 'text/plain'),
+            ],
+            errors: [],
+          },
+        }),
+        ...overrides,
+        props: [
+          { ...prop(pathParam), type: GetterPropType.PARAM },
+          ...(overrides.headers
+            ? [{ ...prop('headers'), type: GetterPropType.HEADER }]
+            : []),
+        ],
+        override: {
+          ...override,
+          requestOptions,
+          useBigInt,
+          angular: { ...override.angular, observeMode },
+        },
+      }),
+      createGeneratorOptions({ route: `/x/\${${pathParam}}` }),
+    );
+  };
+  /** The names that the methods declare with `const`, once per method. */
+  const constants = (implementation: string) => [
+    ...new Set(
+      [...implementation.matchAll(/^ *const (\w+) = /gm)]
+        .map(([, name]) => name)
+        // A callback in the header expression declares it.
+        .filter((name) => name !== 'values'),
+    ),
+  ];
+
+  describe.each([undefined, 'overloads', 'body', 'separate'] as const)(
+    'observeMode %s',
+    (observeMode) => {
+      it('does not redeclare the headers parameter', () => {
+        const implementation = generate({ observeMode, headers });
+
+        expect(constants(implementation)).toEqual(['requestHeaders']);
+        expect(implementation).toContain('Object.entries(headers ?? {})');
+      });
+
+      it.each([
+        'requestHeaders',
+        'declaredHeaders',
+        'filteredParams',
+        'accept',
+      ])('declares no variable with the name of the parameter %s', (name) => {
+        const implementation = generate({
+          observeMode,
+          headers,
+          pathParam: name,
+          queryParams: createQueryParams(),
+        });
+
+        expect(constants(implementation)).toHaveLength(2);
+        expect(constants(implementation)).not.toContain(name);
+        expect(implementation).toContain(`\`/x/\${${name}}\``);
+      });
+
+      it('applies the static options before the ones of the caller', () => {
+        const implementation = generate({
+          observeMode,
+          requestOptions: {
+            withCredentials: true,
+            headers: { 'X-Static': 'yes' },
+            observe: 'response',
+            responseType: 'blob',
+          },
+        });
+
+        expect(implementation).toMatch(
+          /withCredentials: true,\s*\.\.\.\(options as/,
+        );
+        expect(implementation).toContain(
+          "{ ...(options?.headers ? {} : { 'X-Static': 'yes', }) }",
+        );
+        expect(implementation).not.toContain("responseType: 'blob'");
+        for (const [call] of implementation.matchAll(/this\.http\.get[^;]+/g)) {
+          expect(call.match(/headers:|observe:|responseType:/g)).toEqual([
+            'observe:',
+            'responseType:',
+            'headers:',
+          ]);
+        }
+      });
+
+      it.each([undefined, headers])(
+        'reads no options with requestOptions off (header parameters: %o)',
+        (declared) => {
+          const implementation = generate({
+            observeMode,
+            requestOptions: false,
+            headers: declared,
+          });
+
+          expect(implementation).not.toMatch(/\boptions\b/);
+          expect(implementation).toContain('new HttpHeaders()');
+          expect(implementation.includes('headers ?? {}')).toBe(!!declared);
+        },
+      );
+
+      // `HttpHeaders` ignores the case of a name, a plain object does not.
+      it.each([undefined, headers])(
+        'sets Accept on an HttpHeaders (header parameters: %o)',
+        (declared) => {
+          const implementation = generate({ observeMode, headers: declared });
+
+          expect(implementation).toContain(
+            'options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)',
+          );
+          expect(implementation).toContain(".set('Accept', accept);");
+          expect(implementation).not.toContain('Accept: accept');
+        },
+      );
+    },
+  );
+
+  it('keeps the generated Content-Type below declared and static headers', () => {
+    const implementation = generate({
+      useBigInt: true,
+      verb: 'put',
+      headers,
+      requestOptions: { headers: { 'content-type': 'application/x-static' } },
+      body: {
+        ...createVerbOption().body,
+        implementation: 'item',
+        definition: 'Item',
+        contentType: 'application/json',
+      },
+    });
+
+    expect(implementation).toMatch(
+      /headers \?\? \{\}[\s\S]+'content-type': 'application\/x-static'[\s\S]+'Content-Type': 'application\/json'/,
+    );
+  });
+
+  it('imports HttpHeaders as a value with requestOptions off', async () => {
+    const { override } = createVerbOption();
+    const { imports } = await generateAngular(
+      createVerbOption({
+        response: baseResponse({
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              createSuccessType('string', 'text/plain'),
+            ],
+            errors: [],
+          },
+        }),
+        override: { ...override, requestOptions: false },
+      }),
+      createGeneratorOptions(),
+      'angular',
+    );
+
+    expect(imports.find(({ name }) => name === 'HttpHeaders')?.values).toBe(
+      true,
     );
   });
 });

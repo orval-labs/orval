@@ -995,7 +995,7 @@ export class BigIntRequestsService {
     accept: ExportItemsAccept = 'application/json',
     options?: HttpClientOptions,
   ): Observable<string[] | string> {
-    const headers = Object.entries<string>({
+    const requestHeaders = Object.entries<string>({
       ...(item === undefined ? {} : { 'Content-Type': 'application/json' }),
     })
       .reduce(
@@ -1018,9 +1018,10 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
           responseType: 'json',
-          headers,
+          headers: requestHeaders,
         },
       );
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
@@ -1034,9 +1035,10 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
           responseType: 'text',
-          headers,
+          headers: requestHeaders,
         },
       ) as Observable<string>;
     }
@@ -1051,9 +1053,10 @@ export class BigIntRequestsService {
           : v,
       ),
       {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       },
     );
   }
@@ -1251,7 +1254,7 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'body',
           responseType: 'json',
           headers: requestHeaders,
@@ -1268,7 +1271,7 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'body',
           responseType: 'text',
           headers: requestHeaders,
@@ -1286,7 +1289,7 @@ export class BigIntRequestsService {
           : v,
       ),
       {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
         responseType: 'json',
         headers: requestHeaders,
@@ -1338,7 +1341,7 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
           responseType: 'json',
           headers: requestHeaders,
@@ -1355,7 +1358,7 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'events',
           responseType: 'text',
           headers: requestHeaders,
@@ -1373,7 +1376,7 @@ export class BigIntRequestsService {
           : v,
       ),
       {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
         responseType: 'json',
         headers: requestHeaders,
@@ -1425,7 +1428,7 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
           responseType: 'json',
           headers: requestHeaders,
@@ -1442,7 +1445,7 @@ export class BigIntRequestsService {
             : v,
         ),
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
           observe: 'response',
           responseType: 'text',
           headers: requestHeaders,
@@ -1460,7 +1463,7 @@ export class BigIntRequestsService {
           : v,
       ),
       {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
         responseType: 'json',
         headers: requestHeaders,

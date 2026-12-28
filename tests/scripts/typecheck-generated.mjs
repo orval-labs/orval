@@ -214,6 +214,22 @@ if (
   hasFailure = true;
 }
 
+// An operation with several response media types declares its own variables, so
+// each one has to be used (#4968).
+if (
+  !typecheck(
+    'no-unused-angular',
+    {
+      extends: './tsconfig.json',
+      compilerOptions: { noUnusedLocals: true },
+      include: ['generated/angular/multi-content-request-options'],
+    },
+    'angular (noUnusedLocals)',
+  )
+) {
+  hasFailure = true;
+}
+
 // The same gate for react-query, where `queryOptions()` type-checks the emitted
 // literal instead of an `as` cast laundering it, so the caller-options spread
 // must not widen `queryFn` to `… | undefined` (#4163), and the infinite-query

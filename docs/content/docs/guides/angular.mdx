@@ -889,10 +889,11 @@ writes these keys to the `HttpResourceRequest`: `withCredentials`, `timeout`,
 `params`, apply to the service only. A config value cannot hold an `HttpContext`
 instance, so pass `context` at the call site.
 
-The two clients differ in two places. The service replaces static `headers` when
-an operation has header parameters or the call passes `headers`, and the
-resource merges them. A service method for an operation with multiple success
-content types does not apply static `requestOptions`, and its resource does.
+The two clients treat static `headers` differently. The resource merges header
+parameters and the `headers` of the call over them. The service drops them when
+the call passes `headers`, or when an operation with one success content type has
+header parameters. For an operation with multiple success content types, the
+service merges header parameters over them.
 
 ```ts
 override: {
