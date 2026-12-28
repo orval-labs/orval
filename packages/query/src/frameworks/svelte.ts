@@ -180,6 +180,7 @@ export const createSvelteAdapter = ({
       hasInvalidation,
       useRuntimeFetcher,
       lockedRequestOptions,
+      streamedQueryType,
     }): string {
       const definition = getQueryOptionsDefinition({
         operationName,
@@ -210,9 +211,12 @@ export const createSvelteAdapter = ({
       const isQueryRequired = initialData === 'defined';
       const skipInvalidationProp =
         !type && hasInvalidation ? 'skipInvalidation?: boolean, ' : '';
+      const streamedQueryProp = streamedQueryType
+        ? `streamedQuery?: ${streamedQueryType}, `
+        : '';
       const optionsType = `{ ${
         type ? 'query' : 'mutation'
-      }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${requestType}}`;
+      }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${streamedQueryProp}${requestType}}`;
 
       return `options${isQueryRequired ? '' : '?'}: ${hasSvelteQueryV6 && !forQueryOptions ? '() => ' : ''}${optionsType}\n`;
     },

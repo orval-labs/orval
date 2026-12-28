@@ -18,6 +18,7 @@ export default defineConfig({
             'ky-runtime.spec.ts',
             'msw-query-handler-runtime.spec.ts',
             'mixed-content-responses-runtime.spec.ts',
+            'streamed-query-runtime.spec.ts',
             'axios-url-runtime.spec.ts',
             'angular-zod-array-validation.spec.ts',
             'angular-observe-methods.spec.ts',

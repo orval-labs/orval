@@ -186,6 +186,16 @@ export interface FrameworkAdapter {
     context: ContextSpec,
   ): GetterResponse[];
 
+  /**
+   * Whether a mutation calls the request function without request options.
+   * Default: never. Angular: with neither a signal nor an `accept` option, since
+   * its request function then takes none.
+   */
+  omitsMutationRequestOptions(
+    verbOptions: GeneratorVerbOptions,
+    hasAccept: boolean,
+  ): boolean;
+
   // --- Return Types ---
   getQueryReturnType(context: QueryReturnTypeContext): string;
   getMutationReturnType(context: MutationReturnTypeContext): string;
@@ -337,6 +347,8 @@ export interface FrameworkAdapter {
     lockedRequestOptions?: Record<string, unknown>;
     /** The type of the `accept` option, when the operation takes one. */
     acceptType?: string;
+    /** The type of the `streamedQuery` option, for a streamed query. */
+    streamedQueryType?: string;
     /** `override.query.options` — the keys already written into the literal. */
     options?: object | boolean;
   }): string;
@@ -424,6 +436,7 @@ type DefaultableFields =
   | 'getHttpFirstParam'
   | 'getMutationHttpPrefix'
   | 'getDateResponses'
+  | 'omitsMutationRequestOptions'
   | 'getRequestUnrefStatements'
   | 'getQueryOptionsUnrefStatements'
   | 'wrapHookMutatorCallback'

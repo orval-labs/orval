@@ -65,6 +65,7 @@ import {
   allowsStreamedSuspense,
   isStreamedQueryOperation,
   SSE_STALE_TIME,
+  STREAMED_QUERY_OPTIONS_TYPE_NAME,
   withStreamedQueryDataType,
 } from './streamed-query';
 import {
@@ -1054,6 +1055,10 @@ const generateQueryImplementation = ({
   const optionAccept =
     accept && isRequestOptions ? 'options?.accept' : undefined;
   const acceptType = optionAccept && accept?.typeName;
+  const streamedQueryType =
+    isStreamedQuery && isRequestOptions
+      ? `${STREAMED_QUERY_OPTIONS_TYPE_NAME}<typeof ${operationName}>`
+      : undefined;
   // An `operationName` override or a mutator can have these names.
   const reservedNames = new Set(
     [operationName, queryOptionsMutator?.name, queryKeyMutator?.name].filter(
@@ -1195,6 +1200,7 @@ const generateQueryImplementation = ({
     options,
     lockedRequestOptions,
     acceptType,
+    streamedQueryType,
   });
   const undefinedInitialDataQueryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1209,6 +1215,7 @@ const generateQueryImplementation = ({
     options,
     lockedRequestOptions,
     acceptType,
+    streamedQueryType,
   });
   const queryArguments = adapter.generateQueryArguments({
     operationName,
@@ -1222,6 +1229,7 @@ const generateQueryImplementation = ({
     options,
     lockedRequestOptions,
     acceptType,
+    streamedQueryType,
   });
 
   // Separate arguments for getQueryOptions function (includes http: HttpClient param for Angular)
@@ -1238,6 +1246,7 @@ const generateQueryImplementation = ({
     options,
     lockedRequestOptions,
     acceptType,
+    streamedQueryType,
   });
 
   const queryOptions = getQueryOptions({
@@ -1392,7 +1401,7 @@ ${acceptExpression ? `\n  const ${acceptExpression} = ${selectedAccept};\n` : ''
           // TanStack Query rejects.
           `async (${streamedQueryContext}) => (await experimental_streamedQuery({ streamFn: (${queryFnArguments}) => ${STREAMED_QUERY_HELPER_NAME}(${requestCall})${
             refetchMode ? `, refetchMode: '${refetchMode}'` : ''
-          } })(${streamedQueryContext})) ?? []`
+          }${streamedQueryType ? ', ...options?.streamedQuery' : ''} })(${streamedQueryContext})) ?? []`
         : `(${queryFnArguments}) => ${requestCall}`
     };
 

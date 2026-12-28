@@ -1227,6 +1227,60 @@ describe('generateQuery — streaming responses', () => {
   });
 });
 
+describe('generateQuery — mutation request options without query.signal', () => {
+  const generate = (
+    client: 'angular-query' | 'react-query',
+    overrides: Parameters<typeof createTestGeneratorVerbOptions>[0] = {},
+  ) =>
+    generateQuery(
+      createTestGeneratorVerbOptions({
+        ...overrides,
+        verb: 'post',
+        override: {
+          requestOptions: true,
+          query: { signal: false, useMutation: true },
+        },
+      }),
+      createTestGeneratorOptions({
+        context: {
+          output: { client, httpClient: OutputHttpClient.ANGULAR },
+        },
+      }),
+      client,
+    );
+
+  it('passes none to the angular-query request function', async () => {
+    const { implementation } = await generate('angular-query');
+
+    expect(implementation).toMatch(/return\s+testOperation\(http,\s*\)/);
+    expect(implementation).not.toContain('fetchOptions');
+  });
+
+  it('still passes `accept` to the angular-query request function', async () => {
+    const { response } = createTestGeneratorVerbOptions();
+    const success = ['application/json', 'text/plain'].map((contentType) =>
+      successType({
+        value: 'string',
+        contentType,
+        originalSchema: { type: 'string' },
+      }),
+    );
+
+    const { implementation } = await generate('angular-query', {
+      response: { ...response, types: { ...response.types, success } },
+    });
+
+    expect(implementation).toContain('accept: options?.accept');
+    expect(implementation).toContain('fetch: fetchOptions');
+  });
+
+  it('still passes them for react-query with the Angular HttpClient', async () => {
+    const { implementation } = await generate('react-query');
+
+    expect(implementation).toMatch(/return\s+testOperation\(fetchOptions\)/);
+  });
+});
+
 // A `queryKey` mutator, and a `queryOptions` mutator with a second argument,
 // receive the headers, so the cache helpers have to declare them (#4976).
 describe('generateQuery — headers in the get/set query data helpers', () => {

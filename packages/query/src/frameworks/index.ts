@@ -76,6 +76,7 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
     getHttpFunctionQueryProps: (qp) => qp,
     getQueryType: (type) => type,
     getDateResponses: ({ response }) => [response],
+    omitsMutationRequestOptions: () => false,
 
     // --- Boolean defaults ---
     shouldDestructureNamedPathParams: () => true,
@@ -188,6 +189,7 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
       hasInvalidation,
       useRuntimeFetcher,
       lockedRequestOptions,
+      streamedQueryType,
       options,
     }) {
       const prefix = composed.getQueryOptionsDefinitionPrefix();
@@ -239,9 +241,12 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
         initialData === 'defined' || requiresUserQueryOptions;
       const skipInvalidationProp =
         !type && hasInvalidation ? 'skipInvalidation?: boolean, ' : '';
+      const streamedQueryProp = streamedQueryType
+        ? `streamedQuery?: ${streamedQueryType}, `
+        : '';
       const optionsType = `{ ${
         type ? 'query' : 'mutation'
-      }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${requestType}}`;
+      }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${streamedQueryProp}${requestType}}`;
 
       return `options${isQueryRequired ? '' : '?'}: ${wrapHookType(optionsType)}\n`;
     },

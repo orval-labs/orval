@@ -16,6 +16,7 @@ import {
   OutputClient,
   resolveRef,
   type ResReqTypesValue,
+  SSE_JSON_MARKER,
 } from '@orval/core';
 
 /**
@@ -186,6 +187,28 @@ const combineSseParseModes = (modes: SseDataParseMode[]): SseDataParseMode => {
   return modes.every((mode) => mode === 'json') ? 'json' : 'auto';
 };
 
+/** Whether the spec declares the `data` of an entry's events as JSON. */
+const declaresSseJson = (
+  { key, contentType }: Pick<ResReqTypesValue, 'key' | 'contentType'>,
+  response: GeneratorVerbOptions['response'],
+  context: ContextSpec | undefined,
+): boolean => {
+  const declared: unknown = response.originalSchema?.[key];
+  if (typeof declared !== 'object' || declared === null) return false;
+  if ('$ref' in declared && !context) return false;
+  const { content } =
+    '$ref' in declared && context
+      ? resolveRef<OpenApiResponseObject>(
+          declared as OpenApiReferenceObject,
+          context,
+        ).schema
+      : (declared as OpenApiResponseObject);
+  const mediaType = content?.[contentType] as
+    | Record<string, unknown>
+    | undefined;
+  return mediaType?.[SSE_JSON_MARKER] === true;
+};
+
 /**
  * Determines how SSE `data:` payloads should be decoded for an operation:
  * - `'text'`: every event is declared as a string (a `string`, a string enum
@@ -194,7 +217,7 @@ const combineSseParseModes = (modes: SseDataParseMode[]): SseDataParseMode => {
  * - `'auto'`: schema-less `unknown`/`any`, or a union that admits a string
  *   next to JSON values; invalid JSON falls back to the raw text
  * - `'json'`: typed JSON schema (throws on invalid JSON instead of yielding a
- *   mistyped string)
+ *   mistyped string), or any type when the event declares its `data` as JSON
  *
  * When success statuses declare event types that decode differently, the
  * result maps each status key (`'200'`, `'2XX'`) to its own mode, so the
@@ -204,8 +227,8 @@ export const getSseDataParseMode = (
   response: GeneratorVerbOptions['response'],
   context?: ContextSpec,
 ): SseDataParseMode | Record<string, SseDataParseMode> => {
-  const sseEntries: SseEntry[] = response.types.success.filter(
-    ({ contentType }) => isContentTypeEventStream(contentType),
+  const sseEntries = response.types.success.filter(({ contentType }) =>
+    isContentTypeEventStream(contentType),
   );
   if (sseEntries.length === 0) {
     return getSseEntryParseMode(
@@ -219,7 +242,9 @@ export const getSseDataParseMode = (
     const status = entry.key.toUpperCase();
     modesByStatus.set(status, [
       ...(modesByStatus.get(status) ?? []),
-      getSseEntryParseMode(entry, context),
+      declaresSseJson(entry, response, context)
+        ? 'json'
+        : getSseEntryParseMode(entry, context),
     ]);
   }
   const statusModes = [...modesByStatus].map(
