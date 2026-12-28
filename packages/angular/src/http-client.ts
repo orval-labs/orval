@@ -803,7 +803,7 @@ export const generateHttpClientImplementation = (
       const hasParamJson = successContentTypes.some(
         (ct) =>
           ct.includes(';') &&
-          !isJsonContentType(ct) &&
+          !isJsonContentType(ct.split(';')[0]!.trim()) &&
           ct.toLowerCase().includes('json'),
       );
       const acceptJsonCondition = hasParamJson

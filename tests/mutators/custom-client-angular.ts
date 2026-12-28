@@ -25,12 +25,40 @@ const responseType = <Result>(
     responseType?: 'json' | 'text' | 'blob' | 'arraybuffer';
   },
   http: HttpClient,
-): Observable<Result> =>
-  http.request<Result>(method, url, {
+): Observable<Result> => {
+  const normalizedHeaders = headers as
+    | Record<string, string | string[]>
+    | undefined;
+  if (responseType === 'text') {
+    return http.request(method, url, {
+      params,
+      body: data,
+      headers: normalizedHeaders,
+      responseType: 'text',
+    }) as Observable<Result>;
+  }
+  if (responseType === 'blob') {
+    return http.request(method, url, {
+      params,
+      body: data,
+      headers: normalizedHeaders,
+      responseType: 'blob',
+    }) as Observable<Result>;
+  }
+  if (responseType === 'arraybuffer') {
+    return http.request(method, url, {
+      params,
+      body: data,
+      headers: normalizedHeaders,
+      responseType: 'arraybuffer',
+    }) as Observable<Result>;
+  }
+  return http.request<Result>(method, url, {
     params,
     body: data,
-    headers: headers as Record<string, string | string[]> | undefined,
-    responseType: responseType as 'json',
+    headers: normalizedHeaders,
+    responseType: 'json',
   });
+};
 
 export default responseType;
