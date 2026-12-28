@@ -12,12 +12,16 @@ on:
     branches:
       - 'master'
       - 'next'
+  # Lets a merge queue wait for these checks. No effect until one is enabled.
+  merge_group:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Each push gets its own group. In a shared group, the next merge cancels
+  # this run and a failure shows up on the wrong commit.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
