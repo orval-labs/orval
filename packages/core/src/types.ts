@@ -2037,9 +2037,14 @@ export interface StreamedQueryOptions {
    * What a refetch does with the entries already received. Left to TanStack
    * Query's own default, `'reset'`, when unset.
    *
-   * - `'reset'`: clear them and go back to `pending`
+   * - `'reset'`: clear them and go back to `pending`, or to `initialData` when
+   *   set (depends on the TanStack Query version)
    * - `'append'`: keep them and add the new ones
    * - `'replace'`: keep them until the new stream ends, then swap
+   *
+   * `'append'` and `'replace'` keep entries fetched with earlier credentials.
+   * The generated query key has no request headers, so use a separate key or
+   * `QueryClient` per user or tenant.
    */
   refetchMode?: 'append' | 'reset' | 'replace';
 }
