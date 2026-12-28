@@ -203,6 +203,24 @@ function getResReqContentTypes({
   return resolvedObject;
 }
 
+/** Whether the media type is text whose body is not parsed as JSON. */
+const isPlainTextContentType = (contentType: string) =>
+  isTextContentType(contentType) && !contentType.toLowerCase().includes('json');
+
+/** Whether the `$ref` points to a schema whose type is `string`. */
+function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
+  // Not the schema that `resolveObject` returns: it caches by `$ref`, so that
+  // one can be from an earlier version of the spec.
+  const { schema } = resolveRef<OpenApiSchemaObject>(ref, context);
+  // `resolveValue` walks every property, so an object skips it.
+  return (
+    typeof schema === 'object' &&
+    !schema.properties &&
+    [schema.type ?? 'string'].flat().includes('string') &&
+    resolveValue({ schema, context }).value === 'string'
+  );
+}
+
 export function getResReqTypes(
   responsesOrRequests: [
     string,
@@ -489,15 +507,10 @@ export function getResReqTypes(
               !mediaType.schema
             ) {
               const isStringAlias =
+                isPlainTextContentType(contentType) &&
                 mediaSchema !== undefined &&
                 !isInlineSchema(mediaSchema) &&
-                resolveValue({
-                  // `resolvedValue` is cached by `$ref`, so its schema can be
-                  // from an earlier version of the spec.
-                  schema: resolveRef<OpenApiSchemaObject>(mediaSchema, context)
-                    .schema,
-                  context,
-                }).value === 'string';
+                isStringRef(mediaSchema, context);
               return {
                 ...resolvedValue,
                 ...(isStringAlias && { isStringAlias }),
@@ -662,8 +675,7 @@ export function isStringOrBodyless({
     bodies.every(
       ({ value, isStringAlias, contentType }) =>
         (value === 'string' || isStringAlias) &&
-        isTextContentType(contentType) &&
-        !contentType.toLowerCase().includes('json'),
+        isPlainTextContentType(contentType),
     )
   );
 }
