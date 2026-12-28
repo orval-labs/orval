@@ -2998,6 +2998,21 @@ describe('angular httpResource generator', () => {
         expect(header).not.toContain('function setOrvalAcceptHeader(');
       });
 
+      it.each(['setOrvalAcceptHeader', 'request', 'buildRequest'])(
+        'does not reuse the name of a runtime base URL named %s',
+        (name) => {
+          const header = generate(
+            undefined,
+            {},
+            `\${${name}}/api/pets/\${petId}`,
+          );
+
+          expect(header).toContain(`\`\${${name}}/api/pets/\${petId()}\``);
+          expect(header).toMatch(new RegExp(`(function|const) ${name}2\\b`));
+          expect(header).not.toMatch(new RegExp(`(function|const) ${name}\\b`));
+        },
+      );
+
       it('does not shadow an input named request', () => {
         const [param] = createVerbOption().params;
         const request = {
@@ -5193,6 +5208,53 @@ describe('angular httpResource generator', () => {
     // Both siblings feed the `tags-split` barrel through `export *`. A name
     // declared in both makes the barrel ambiguous (TS2308), so the resource
     // file imports the `Accept` helpers the service already exports.
+    it.each(['setOrvalAcceptHeader', 'request', 'buildRequest', 'ctx'])(
+      'does not reuse the name of a runtime base URL named %s in the resource file',
+      async (name) => {
+        const output = createOutput({
+          target: '/tmp/endpoints.ts',
+          baseUrl: { runtime: name },
+          packageJson: { dependencies: { '@angular/core': '^22.0.0' } },
+          override: {
+            ...createOutput().override,
+            angular: { ...angularOverride('both') },
+          },
+        });
+
+        const [file] = await generateHttpResourceExtraFiles(
+          {
+            getPetById: createVerbOption({
+              response: baseResponse({
+                definition: { success: 'string | Pet', errors: 'Error' },
+                types: {
+                  success: [
+                    createSuccessType('string', 'text/plain'),
+                    createSuccessType('Pet', 'application/json'),
+                  ],
+                  errors: [],
+                },
+                contentTypes: ['text/plain', 'application/json'],
+              }),
+            }),
+          },
+          output,
+          createContextSpec(output, {
+            workspace: '/tmp',
+            target: '/tmp/endpoints.ts',
+            projectName: 'pets',
+          }),
+        );
+
+        expect(file.content).toContain(`\`\${${name}}/`);
+        expect(file.content).toMatch(
+          new RegExp(`(function |const |\\()${name}2\\b`),
+        );
+        expect(file.content).not.toMatch(
+          new RegExp(`(function|const) ${name}\\b`),
+        );
+      },
+    );
+
     it('imports Accept helpers from the service sibling instead of redeclaring them', async () => {
       const petsVerb = createVerbOption({
         tags: ['Pets'],

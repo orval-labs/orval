@@ -520,12 +520,13 @@ const getReservedNames = (
 // One helper serves the whole file, so its name must be free in every operation.
 const getAcceptHeaderHelperName = (
   verbOptions: readonly GeneratorVerbOptions[],
+  getRoute: (verbOption: GeneratorVerbOptions) => string,
 ): string =>
   getUniqueName(
     'setOrvalAcceptHeader',
     new Set(
       verbOptions.flatMap((verbOption) => [
-        ...getReservedNames(verbOption, verbOption.route),
+        ...getReservedNames(verbOption, getRoute(verbOption)),
       ]),
     ),
   );
@@ -1959,20 +1960,21 @@ export const generateHttpResourceHeader = ({
   const hasBuiltInFilteredQueryParams = retrievals.some(
     (verbOption) => !!verbOption.queryParams && !verbOption.paramsFilter,
   );
-  const acceptHeaderHelperName = getAcceptHeaderHelperName(relevantVerbOptions);
-  const builtResources = retrievals.map((verbOption) => {
-    const fullRoute = routeRegistry.get(
-      verbOption.operationName,
-      verbOption.route,
-    );
-    return buildHttpResourceFunction(
+  const getRoute = ({ operationName, route }: GeneratorVerbOptions) =>
+    routeRegistry.get(operationName, route);
+  const acceptHeaderHelperName = getAcceptHeaderHelperName(
+    relevantVerbOptions,
+    getRoute,
+  );
+  const builtResources = retrievals.map((verbOption) =>
+    buildHttpResourceFunction(
       verbOption,
-      fullRoute,
+      getRoute(verbOption),
       output,
       acceptHeaderHelperName,
       getDeclaredDateHelpers(verbOption, clientImplementation),
-    );
-  });
+    ),
+  );
   const resources = builtResources.map((r) => r.implementation).join('\n');
   const resourceTypes = builtResources.map((r) => r.resourceAlias).join('\n');
 
@@ -2194,20 +2196,24 @@ const buildHttpResourceFile = (
     ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams })}\n`
     : '';
 
-  const acceptHeaderHelperName = getAcceptHeaderHelperName(retrievals);
-  const builtResources = retrievals.map((verbOption) => {
-    const fullRoute = getFullRoute(
+  const getRoute = (verbOption: GeneratorVerbOptions) =>
+    getFullRoute(
       verbOption.route,
       getOperationServers(verbOption, context),
       output.baseUrl,
     );
+  const acceptHeaderHelperName = getAcceptHeaderHelperName(
+    retrievals,
+    getRoute,
+  );
+  const builtResources = retrievals.map((verbOption) => {
     const dateHelpers = getDateHelpers(verbOption, context, {
       parsesBody: false,
     });
     return {
       ...buildHttpResourceFunction(
         verbOption,
-        fullRoute,
+        getRoute(verbOption),
         output,
         acceptHeaderHelperName,
         dateHelpers,
