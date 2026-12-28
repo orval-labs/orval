@@ -26,6 +26,9 @@ import {
   generateVerbImports,
   type GeneratorVerbOptions,
   getAngularHeadersExpression,
+  getAngularContentTypeMember,
+  getAngularJsonBody,
+  getAngularJsonHttpHeadersExpression,
   getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   getDefaultContentType,
@@ -607,6 +610,7 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
       ? `private readonly baseUrl = inject(${getBaseUrlTokenName(output.override.angular.baseUrl.apiId)});`
       : undefined,
     hasObjectParams,
+    useBigInt: output.override.useBigInt,
     hasRequestOptionsQueryParams: relevantVerbs.some(
       (v) => !!v.queryParams && !v.mutator,
     ),
@@ -921,9 +925,20 @@ export const generateHttpClientImplementation = (
   for (let suffix = 1; takenNames.has(parsedBodyName); suffix++) {
     parsedBodyName = `${baseParsedBodyName}${suffix}`;
   }
-  const sentBody = validatedBody
-    ? { ...body, implementation: parsedBodyName }
-    : serializedBody;
+  const bodyValue = validatedBody
+    ? parsedBodyName
+    : serializedBody.implementation;
+  const jsonBody = getIsBodyVerb(verb)
+    ? getAngularJsonBody({
+        body,
+        implementation: bodyValue,
+        useBigInt: override.useBigInt,
+      })
+    : undefined;
+  const sentBody = {
+    ...body,
+    implementation: jsonBody?.implementation ?? bodyValue,
+  };
   const withBodyValidation = (statements: string) =>
     validatedBody
       ? `return defer(() => {
@@ -948,6 +963,7 @@ export const generateHttpClientImplementation = (
   const optionsBase = {
     route,
     body: sentBody,
+    angularJsonBody: jsonBody,
     headers,
     queryParams,
     objectQueryParamStrategies: objectParamStrategies,
@@ -1018,6 +1034,7 @@ export const generateHttpClientImplementation = (
       // Request-options path uses the shared `filterParams` helper emitted in
       // the file header; the non-request-options path inlines an IIFE.
       useSharedHelper: isRequestOptions,
+      useBigInt: override.useBigInt,
     });
     paramsDeclaration = paramsSerializer
       ? `const ${angularParamsRef} = ${paramsSerializer.name}(${filterExpr});\n\n    `
@@ -1314,7 +1331,9 @@ export const generateHttpClientImplementation = (
       observe && observe !== 'body' && jsonSchemaRef
         ? wrappedValidation(jsonSchemaRef, observe)
         : jsonValidationPipe;
-    const acceptHeaders = `const headers = options?.headers instanceof HttpHeaders
+    const acceptHeaders = jsonBody
+      ? `const headers = ${getAngularJsonHttpHeadersExpression(jsonBody)}.set('Accept', accept);`
+      : `const headers = options?.headers instanceof HttpHeaders
       ? options.headers.set('Accept', accept)
       : { ...(options?.headers ?? {}), Accept: accept };`;
     const declaredHeaders = headers
@@ -1324,9 +1343,11 @@ export const generateHttpClientImplementation = (
         )
       : undefined;
     const fixedAcceptHeaders = !isRequestOptions
-      ? `const requestHeaders = { ${declaredHeaders ? `...${declaredHeaders}, ` : ''}Accept: accept };`
+      ? `const requestHeaders = { ${jsonBody ? `${getAngularContentTypeMember(jsonBody)}, ` : ''}${declaredHeaders ? `...${declaredHeaders}, ` : ''}Accept: accept };`
       : declaredHeaders
-        ? `const declaredHeaders = ${declaredHeaders};
+        ? jsonBody
+          ? `const requestHeaders = ${getAngularJsonHttpHeadersExpression(jsonBody, { declaredHeaders })}.set('Accept', accept);`
+          : `const declaredHeaders = ${declaredHeaders};
     const requestHeaders = options?.headers instanceof HttpHeaders
       ? Object.entries(declaredHeaders).reduce((merged, [key, value]) => merged.has(key) ? merged : merged.set(key, value), options.headers).set('Accept', accept)
       : { ...declaredHeaders, ...(options?.headers ?? {}), Accept: accept };`

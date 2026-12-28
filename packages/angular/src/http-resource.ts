@@ -26,6 +26,8 @@ import {
   type GeneratorImport,
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
+  getAngularContentTypeMember,
+  getAngularJsonBody,
   getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   getQueryParamsEncoding,
@@ -983,14 +985,21 @@ const buildResourceRequest = (
         `${serializer.name}(${body.implementation}${bodyRead}${body.isOptional ? '' : '!'})`
       : `${body.implementation}${bodyRead}`
     : undefined;
+  const jsonBody = getAngularJsonBody({
+    body,
+    source: `${body.implementation}${bodyRead}`,
+    implementation: bodyAccess,
+    isOptional: body.isOptional && !isBodyGuarded,
+    useBigInt: override.useBigInt,
+  });
   const bodyValue = hasFormData
     ? 'formData'
     : hasFormUrlEncoded
       ? 'formUrlEncoded'
-      : bodyAccess;
+      : (jsonBody?.implementation ?? bodyAccess);
 
   const paramsAccess = queryParams ? `params?.(${contextName})` : undefined;
-  const operationHeaders = headers
+  const declaredHeaders = headers
     ? getAngularHeadersExpression(
         `headers?.(${contextName}) ?? {}`,
         headers.requiredNullableKeys,
@@ -999,6 +1008,17 @@ const buildResourceRequest = (
   const { headers: staticHeaders, ...staticOptions } = getStaticRequestOptions({
     override,
   });
+  // The operation headers go over the static ones, so the default stays out when
+  // the config sets a `Content-Type`.
+  const hasStaticContentType =
+    isObject(staticHeaders) &&
+    Object.keys(staticHeaders).some(
+      (name) => name.toLowerCase() === 'content-type',
+    );
+  const operationHeaders =
+    jsonBody && !hasStaticContentType
+      ? `{ ${getAngularContentTypeMember(jsonBody, headers?.paramNames)}${declaredHeaders ? `, ...${declaredHeaders}` : ''} }`
+      : declaredHeaders;
   const staticHeadersValue = stringify(staticHeaders);
   const headersValue =
     staticHeadersValue && operationHeaders
@@ -2009,9 +2029,10 @@ function ${name}(
 }
 `;
 
-// With static headers, one header can come from the config, a mutator and the
-// caller in three spellings. In a plain object the last key wins, and a repeated
-// key keeps its first position, so the merge drops the spellings it replaces.
+// The config, the generated `Content-Type`, a mutator and the caller can each
+// spell one header their own way. In a plain object the last key wins, and a
+// repeated key keeps its first position, so the merge drops the spellings it
+// replaces.
 const mergePlainHeadersIgnoringCase = `const replaced = new Set(Object.keys(extra).map((key) => key.toLowerCase()));
   return {
     ...Object.fromEntries(
@@ -2019,6 +2040,12 @@ const mergePlainHeadersIgnoringCase = `const replaced = new Set(Object.keys(extr
     ),
     ...extra,
   };`;
+
+const hasJsonBody = ({
+  body,
+  override: { useBigInt },
+}: GeneratorVerbOptions): boolean =>
+  getAngularJsonBody({ body, useBigInt }) !== undefined;
 
 const buildHttpResourceOptionsUtilities = (
   omitParse: boolean,
@@ -2071,7 +2098,7 @@ function ${headerHelperNames.merge}(
     }
     return merged;
   }
-  ${retrievals.some(hasStaticHeaders) ? mergePlainHeadersIgnoringCase : 'return { ...base, ...extra };'}
+  ${retrievals.some((verbOption) => hasStaticHeaders(verbOption) || hasJsonBody(verbOption)) ? mergePlainHeadersIgnoringCase : 'return { ...base, ...extra };'}
 }
 
 export function ${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(
@@ -2309,7 +2336,7 @@ export const generateHttpResourceHeader = ({
     hasGatedObjectQueryParamStrategies,
   );
   const filterParamsHelper = hasBuiltInFilteredQueryParams
-    ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams })}\n`
+    ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt: output.override.useBigInt })}\n`
     : '';
 
   const mutationImplementation = mutations
@@ -2347,6 +2374,7 @@ ${buildServiceClassOpen({
     ? `private readonly baseUrl = inject(${getBaseUrlTokenName(baseUrlOption.apiId)});`
     : undefined,
   hasObjectParams: mutations.some(hasGatedObjectQueryParamStrategies),
+  useBigInt: output.override.useBigInt,
   hasRequestOptionsQueryParams: mutations.some(
     (v) => !!v.queryParams && !v.mutator,
   ),
@@ -2508,7 +2536,7 @@ const buildHttpResourceFile = (
   );
   const hasObjectParams = retrievals.some(hasGatedObjectQueryParamStrategies);
   const filterParamsHelper = hasBuiltInFilteredQueryParams
-    ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams })}\n`
+    ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt: output.override.useBigInt })}\n`
     : '';
 
   const getRoute = (verbOption: GeneratorVerbOptions) =>

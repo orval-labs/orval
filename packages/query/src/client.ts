@@ -19,6 +19,8 @@ import {
   type GeneratorOptions,
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
+  getAngularContentTypeMember,
+  getAngularJsonBody,
   getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   getAngularHeadersExpression,
@@ -360,13 +362,22 @@ export const generateAngularHttpRequestFunction = (
   // `responseType` reads the response as that media type.
   const onlyAccept = accept ? undefined : getOnlyAccept(verbOptions, context);
   const acceptValue = accept ? '$accept' : onlyAccept?.value;
-  if (headers) {
-    const headersExpression = getAngularHeadersExpression(
-      'headers ?? {}',
-      headers.requiredNullableKeys,
-    );
+  const jsonBody = getIsBodyVerb(verb)
+    ? getAngularJsonBody({
+        body,
+        implementation: serializedBody.implementation,
+        useBigInt: override.useBigInt,
+      })
+    : undefined;
+  const declaredHeaders = headers
+    ? getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)
+    : undefined;
+  const requestHeaders = jsonBody
+    ? `{ ${getAngularContentTypeMember(jsonBody)}${declaredHeaders ? `, ...${declaredHeaders}` : ''} }`
+    : declaredHeaders;
+  if (requestHeaders) {
     httpOptions.push(
-      `headers: new HttpHeaders(${headersExpression})${acceptValue ? `.set('Accept', ${acceptValue})` : ''}`,
+      `headers: new HttpHeaders(${requestHeaders})${acceptValue ? `.set('Accept', ${acceptValue})` : ''}`,
     );
   } else if (acceptValue) {
     httpOptions.push(`headers: { Accept: ${acceptValue} }`);
@@ -406,10 +417,7 @@ export const generateAngularHttpRequestFunction = (
       : isFormUrlEncoded && body.formUrlEncoded
         ? 'formUrlEncoded'
         : body.definition
-          ? toObjectString([serializedBody], 'implementation').replace(
-              /,\s*$/,
-              '',
-            )
+          ? (jsonBody?.implementation ?? serializedBody.implementation)
           : '';
 
   // The overloads of `http.get()` and the like take one literal `responseType`.
@@ -1212,7 +1220,10 @@ export const getQueryHeader: ClientHeaderBuilder = (params) => {
     );
 
     return usesFilterParams
-      ? getAngularFilteredParamsHelperBody({ hasObjectParams })
+      ? getAngularFilteredParamsHelperBody({
+          hasObjectParams,
+          useBigInt: params.output.override.useBigInt,
+        })
       : '';
   }
 

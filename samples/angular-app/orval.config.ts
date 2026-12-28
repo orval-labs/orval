@@ -321,6 +321,34 @@ export default defineConfig({
       target: '../../tests/specifications/nullable-header-parameters.yaml',
     },
   },
+  // See `src/app/bigint-requests.spec.ts`.
+  bigintRequests: {
+    output: {
+      ...baseOutput,
+      mode: 'single',
+      target: 'src/api/bigint-requests/items.ts',
+      schemas: 'src/api/bigint-requests/model',
+      headers: true,
+      override: {
+        useBigInt: true,
+        useDatesTransform: true,
+        angular: { retrievalClient: 'both' },
+        operations: {
+          listItemsSerialized: {
+            paramsSerializer: 'src/orval/mutator/custom-params-serializer.ts',
+          },
+          exportTypedItems: { angular: { observeMode: 'separate' } },
+          createItemWithMutator: {
+            mutator: {
+              path: 'src/orval/mutator/bigint-json-body.ts',
+              name: 'bigintJsonBody',
+            },
+          },
+        },
+      },
+    },
+    input: { target: '../../tests/specifications/bigint-requests.yaml' },
+  },
   // Static `requestOptions` on the service and on the resources. See
   // `src/app/http-resource-request-options.spec.ts`.
   requestOptionsBoth: {

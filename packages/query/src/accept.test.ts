@@ -588,6 +588,42 @@ describe('angular-query output for several media types (#4930)', () => {
     expect(implementation).not.toContain('$responseType');
   });
 
+  it('sends Accept next to the Content-Type of a useBigInt body', async () => {
+    const jsonPost = {
+      verb: 'post',
+      body: {
+        definition: 'Item',
+        implementation: 'item',
+        contentType: 'application/json',
+        isOptional: false,
+        imports: [],
+        schemas: [],
+        isBlob: false,
+      },
+      override: { useBigInt: true },
+    } as unknown as Parameters<typeof makeVerbOptions>[0];
+    const implementation = await generate(jsonPost);
+
+    expect(implementation).toContain(
+      "headers: new HttpHeaders({ 'Content-Type': 'application/json' }).set('Accept', $accept), responseType: $responseType, body: globalThis.JSON.stringify(item, ",
+    );
+    expect(implementation.match(/headers:/g)).toHaveLength(1);
+
+    // A later entry of the same name wins, so a declared Content-Type stays.
+    const withHeaders = await generate({
+      ...jsonPost,
+      headers: {
+        schema: { name: 'ReportHeaders', model: '', imports: [] },
+        deps: [],
+        isOptional: true,
+        paramNames: ['Content-Type'],
+      },
+    });
+    expect(withHeaders.replaceAll(/\s+/g, ' ')).toMatch(
+      /headers: new HttpHeaders\(\{ 'Content-Type': 'application\/json', \.\.\.Object\.fromEntries\(.*\) \}\)\.set\('Accept', \$accept\)/,
+    );
+  });
+
   it('takes only the media type when the query signal is off', async () => {
     const implementation = await generate({
       override: { query: { signal: false } },
