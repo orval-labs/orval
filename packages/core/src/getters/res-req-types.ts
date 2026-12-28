@@ -514,7 +514,9 @@ export function getResReqTypes(
               !effectivePropName ||
               !mediaType.schema
             ) {
+              // Only success responses use it.
               const isStringAlias =
+                key.startsWith('2') &&
                 isPlainTextContentType(contentType) &&
                 mediaSchema !== undefined &&
                 !isInlineSchema(mediaSchema) &&
