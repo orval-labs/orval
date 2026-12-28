@@ -76,6 +76,7 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
     getHttpFunctionQueryProps: (qp) => qp,
     getQueryType: (type) => type,
     getDateResponses: ({ response }) => [response],
+    omitsMutationRequestOptions: () => false,
 
     // --- Boolean defaults ---
     shouldDestructureNamedPathParams: () => true,

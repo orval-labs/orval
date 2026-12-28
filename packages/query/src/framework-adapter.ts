@@ -186,6 +186,16 @@ export interface FrameworkAdapter {
     context: ContextSpec,
   ): GetterResponse[];
 
+  /**
+   * Whether a mutation calls the request function without request options.
+   * Default: never. Angular: with neither a signal nor an `accept` option, since
+   * its request function then takes none.
+   */
+  omitsMutationRequestOptions(
+    verbOptions: GeneratorVerbOptions,
+    hasAccept: boolean,
+  ): boolean;
+
   // --- Return Types ---
   getQueryReturnType(context: QueryReturnTypeContext): string;
   getMutationReturnType(context: MutationReturnTypeContext): string;
@@ -424,6 +434,7 @@ type DefaultableFields =
   | 'getHttpFirstParam'
   | 'getMutationHttpPrefix'
   | 'getDateResponses'
+  | 'omitsMutationRequestOptions'
   | 'getRequestUnrefStatements'
   | 'getQueryOptionsUnrefStatements'
   | 'wrapHookMutatorCallback'

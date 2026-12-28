@@ -1228,9 +1228,13 @@ describe('generateQuery — streaming responses', () => {
 });
 
 describe('generateQuery — mutation request options without query.signal', () => {
-  const generate = (client: 'angular-query' | 'react-query') =>
+  const generate = (
+    client: 'angular-query' | 'react-query',
+    overrides: Parameters<typeof createTestGeneratorVerbOptions>[0] = {},
+  ) =>
     generateQuery(
       createTestGeneratorVerbOptions({
+        ...overrides,
         verb: 'post',
         override: {
           requestOptions: true,
@@ -1250,6 +1254,24 @@ describe('generateQuery — mutation request options without query.signal', () =
 
     expect(implementation).toMatch(/return\s+testOperation\(http,\s*\)/);
     expect(implementation).not.toContain('fetchOptions');
+  });
+
+  it('still passes `accept` to the angular-query request function', async () => {
+    const { response } = createTestGeneratorVerbOptions();
+    const success = ['application/json', 'text/plain'].map((contentType) =>
+      successType({
+        value: 'string',
+        contentType,
+        originalSchema: { type: 'string' },
+      }),
+    );
+
+    const { implementation } = await generate('angular-query', {
+      response: { ...response, types: { ...response.types, success } },
+    });
+
+    expect(implementation).toContain('accept: options?.accept');
+    expect(implementation).toContain('fetch: fetchOptions');
   });
 
   it('still passes them for react-query with the Angular HttpClient', async () => {

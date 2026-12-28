@@ -32,11 +32,7 @@ import {
 import type { FrameworkAdapter } from './framework-adapter';
 import { getQueryKeyVerbPrefix } from './query-generator';
 import { getQueryOptionsDefinition } from './query-options';
-import {
-  getHasSignal,
-  getOperationMetaLiteral,
-  shouldUseOptionsHook,
-} from './utils';
+import { getOperationMetaLiteral, shouldUseOptionsHook } from './utils';
 
 interface NormalizedTarget {
   query: string;
@@ -789,12 +785,10 @@ export const generateMutationHook = async ({
       ? `${query.shouldExportKeys ? 'export ' : ''}const ${mutationKeyFnName} = () => ['${camel(operationName)}'] as const;`
       : '';
 
-  // Without a signal or an `accept` option the Angular request function takes
-  // no request options.
-  const omitsOptions =
-    adapter.isAngularHttp &&
-    !accept &&
-    !getHasSignal({ overrideQuerySignal: query.signal });
+  const omitsOptions = adapter.omitsMutationRequestOptions(
+    verbOptions,
+    !!accept,
+  );
 
   const hooksOptionImplementation = getHooksOptionImplementation(
     isRequestOptions,
