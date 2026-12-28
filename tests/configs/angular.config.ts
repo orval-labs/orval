@@ -1183,4 +1183,23 @@ export default defineConfig({
       target: '../specifications/query-method.yaml',
     },
   },
+  // Path param types and defaults that contain `=` (#4917).
+  httpResourcePathEnumEquals: {
+    output: {
+      target:
+        '../generated/angular/http-resource-path-enum-equals/endpoints.ts',
+      schemas: '../generated/angular/http-resource-path-enum-equals/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-http-resource-path-enum-equals.yaml',
+    },
+  },
 });
