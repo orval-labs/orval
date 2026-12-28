@@ -7615,11 +7615,11 @@ describe('formatType function imports of an httpResource file', () => {
     ['resource query param', { queryParams }],
     ['resource path param', { params: [pathParam] }],
     ['resource form body', { body: formBody, override: formDataOverride }],
-    ['mutation query param', { verb: 'post', queryParams }],
-    ['mutation path param', { verb: 'post', params: [pathParam] }],
+    ['mutation query param', { verb: 'put', queryParams }],
+    ['mutation path param', { verb: 'put', params: [pathParam] }],
     [
       'mutation form body',
-      { verb: 'post', body: formBody, override: formDataOverride },
+      { verb: 'put', body: formBody, override: formDataOverride },
     ],
   ] satisfies [string, Partial<GeneratorVerbOptions>][])(
     'imports the encoder of a %s',
@@ -7640,7 +7640,7 @@ describe('formatType function imports of an httpResource file', () => {
     async (kind, skippedBy) => {
       expect(
         await getImports({
-          verb: kind === 'mutation' ? 'post' : 'get',
+          verb: kind === 'mutation' ? 'put' : 'get',
           queryParams,
           [skippedBy]: serializer,
         }),
@@ -7670,7 +7670,7 @@ describe('formatType function imports of an httpResource file', () => {
     [
       'mutation path param',
       {
-        verb: 'post',
+        verb: 'put',
         params: [
           {
             ...pathParam,
