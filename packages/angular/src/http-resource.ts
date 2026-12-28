@@ -1,5 +1,6 @@
 import {
   buildAngularParamsFilterExpression,
+  callFormatTypeFunction,
   getAngularHeadersExpression,
   type ClientBuilder,
   type ClientDependenciesBuilder,
@@ -32,6 +33,7 @@ import {
   getAngularObjectParamStrategies,
   getQueryParamsEncoding,
   getFileInfo,
+  getBaseUrlRuntimeImports,
   getDateHelperNames,
   getFormatTypeFunctionImports,
   getImportExtension,
@@ -56,7 +58,6 @@ import {
   jsDoc,
   jsStringLiteralEscape,
   mapTemplateExpressions,
-  parseTemplateLiteral,
   type NormalizedOutputOptions,
   type OpenApiInfoObject,
   OutputMode,
@@ -107,6 +108,7 @@ import {
   type ClientOverride,
   createRouteRegistry,
   getAcceptExpression,
+  getReservedNames,
   getDefaultSuccessType,
   getRelevantVerbOptionsForTag,
   getSchemaOutputTypeRef,
@@ -528,12 +530,12 @@ const supportsResourceContext = (output: NormalizedOutputOptions): boolean =>
   hasPackageVersionAtLeast(output.packageJson, '@angular/core', '22.0.0') ??
   false;
 
-// A name the generator declares in a resource helper must not shadow a name its
-// request function reads: an input, or a function or value the user's config
-// brings into the file.
-const getReservedNames = (
+/**
+ * The `formatType` encoders that the request code of an operation calls. A
+ * custom serializer, filter or form function takes the values as they are.
+ */
+const getCalledEncoders = (
   {
-    props,
     params,
     queryParams,
     body,
@@ -542,37 +544,42 @@ const getReservedNames = (
     formUrlEncoded,
     paramsSerializer,
     paramsFilter,
+    override,
   }: GeneratorVerbOptions,
-  route: string,
-): Set<string> => {
-  // Scanned one by one: in a joined text, a source that ends in a dot would
-  // make the next one look like a member name.
-  const expressions = [
-    ...parseTemplateLiteral(route).flatMap((part) =>
-      part.kind === 'expression' ? [part.source] : [],
-    ),
-    body.formData ?? '',
-    body.formUrlEncoded ?? '',
-    ...(queryParams?.formatTypeEncoding?.statements ?? []),
+  isMutation: boolean,
+  formatType: NormalizedOutputOptions['override']['formatType'],
+): string[] => {
+  // The mutator of an `HttpClient` method gets encoded values even so.
+  const encodesQuery =
+    !paramsFilter && (!paramsSerializer || (isMutation && !!mutator));
+  const isFormData = !override.formData.disabled && !!body.formData;
+  const isFormUrlEncoded = !isFormData && override.formUrlEncoded !== false;
+  const code = [
+    ...(encodesQuery
+      ? (queryParams?.formatTypeEncoding?.statements ?? [])
+      : []),
+    isFormData && !formData ? body.formData : '',
+    isFormUrlEncoded && !formUrlEncoded ? body.formUrlEncoded : '',
+  ].join('\n');
+
+  return [
     // An `encode` is a function name or an inline function.
-    ...params.map(({ formatTypeEncoding }) =>
+    ...params.flatMap(({ formatTypeEncoding }) =>
       formatTypeEncoding && 'encode' in formatTypeEncoding
-        ? formatTypeEncoding.encode
-        : '',
+        ? [formatTypeEncoding.encode]
+        : [],
     ),
+    // Only a call counts: a form field can have the name of an encoder.
+    ...Object.values(formatType ?? {}).flatMap((config) => {
+      if (!config?.encode) return [];
+      const call = callFormatTypeFunction(config.encode, '').slice(0, -1);
+      return new RegExp(
+        String.raw`(?<![\w$.]|\bnew )${escapeRegExp(call)}`,
+      ).test(code)
+        ? [config.encode]
+        : [];
+    }),
   ];
-  const functions = [
-    mutator,
-    formData,
-    formUrlEncoded,
-    paramsSerializer,
-    paramsFilter,
-  ];
-  return new Set([
-    ...props.map((prop) => prop.name),
-    ...functions.flatMap((used) => (used ? [used.name] : [])),
-    ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
-  ]);
 };
 
 const hasSeveralContentTypes = ({ response }: GeneratorVerbOptions): boolean =>
@@ -1339,6 +1346,11 @@ const getHttpResourceVerbImports = (
         name: getSchemaOutputTypeRef(imp.name),
         zodBaseName: imp.name,
       })),
+    // The deserializer names the JSON type that a response alias joins.
+    ...response.types.success
+      .flatMap(({ representations = [] }) => representations)
+      .flatMap(({ imports }) => imports)
+      .filter(({ name, alias }) => usedTypeNames.has(alias ?? name)),
     ...body.imports,
     ...props.flatMap((prop) =>
       prop.type === GetterPropType.NAMED_PATH_PARAMS
@@ -1726,6 +1738,7 @@ const buildHttpResourceFunction = (
   if (uniqueContentTypes.length > 1) {
     const defaultContentType = jsonContentType ?? defaultSuccess.contentType;
     const acceptTypeName = getAcceptHelperName(typeName);
+    const acceptName = getUniqueName('accept', reservedNames);
     const requiredProps = signalProps.filter(
       (_, index) =>
         props[index]?.required && props[index]?.default === undefined,
@@ -1796,7 +1809,7 @@ const buildHttpResourceFunction = (
         const overloadArgs = [
           requiredPart,
           // oxlint-disable-next-line typescript/no-unnecessary-condition
-          `accept: '${jsStringLiteralEscape(type.contentType ?? '')}'`,
+          `${acceptName}: '${jsStringLiteralEscape(type.contentType ?? '')}'`,
           optionalPart,
           `options?: ${getBranchOptionsType(type)}`,
         ]
@@ -1808,7 +1821,7 @@ const buildHttpResourceFunction = (
       .join('\n');
     const implementationArgsWithDefault = [
       requiredPart,
-      `accept: ${acceptTypeName} = '${jsStringLiteralEscape(
+      `${acceptName}: ${acceptTypeName} = '${jsStringLiteralEscape(
         defaultContentType,
       )}'`,
       optionalPart,
@@ -1882,7 +1895,10 @@ const buildHttpResourceFunction = (
       ? buildBranchReturn(fallbackType)
       : `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`;
 
-    const acceptExpression = getAcceptExpression(uniqueContentTypes);
+    const acceptExpression = getAcceptExpression(
+      uniqueContentTypes,
+      acceptName,
+    );
 
     // JSON media types that differ in type or `parse` each get a branch of
     // their own. It compares `accept` as declared, because a parameter value can
@@ -1898,7 +1914,7 @@ const buildHttpResourceFunction = (
     const sharesJsonBranch =
       new Set(jsonReturns.map(({ branchReturn }) => branchReturn)).size <= 1;
     const jsonBranches = sharesJsonBranch
-      ? `if (${buildAcceptJsonCondition(uniqueContentTypes)}) {
+      ? `if (${buildAcceptJsonCondition(uniqueContentTypes, acceptName)}) {
     ${jsonReturns.at(0)?.branchReturn ?? `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`}
   }`
       : jsonReturns
@@ -1906,7 +1922,7 @@ const buildHttpResourceFunction = (
             ({
               contentType,
               branchReturn,
-            }) => `if (accept === '${jsStringLiteralEscape(contentType)}') {
+            }) => `if (${acceptName} === '${jsStringLiteralEscape(contentType)}') {
     ${branchReturn}
   }`,
           )
@@ -1920,14 +1936,14 @@ export function ${resourceName}(
   ${baseUrlDeclaration}const ${buildRequestName} = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest | undefined => {
     ${factoryPrelude}
     const ${requestName} = ${request};
-    return ${headerHelperNames.setAccept}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), accept);
+    return ${headerHelperNames.setAccept}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), ${acceptName});
   };
 
   ${jsonBranches}
 
   ${
     textType
-      ? `if (${buildAcceptTextCondition(uniqueContentTypes)}) {
+      ? `if (${buildAcceptTextCondition(uniqueContentTypes, acceptName)}) {
     return httpResource.text<string>(${buildRequestName}, ${getBranchOptions(textType)});
   }
 
@@ -2530,6 +2546,15 @@ export const generateHttpResourceClient: ClientBuilder = (
     ),
     ...bodyValidationImports,
     ...mutationImports,
+    // The header calls these, so `generateOperations` doesn't see the calls.
+    ...getFormatTypeFunctionImports(
+      getCalledEncoders(
+        verbOptions,
+        isMutation,
+        options.context.output.override.formatType,
+      ).join('\n'),
+      options.context.output.override,
+    ),
     ...(baseUrlOption
       ? [
           {
@@ -2803,6 +2828,7 @@ const buildHttpResourceExtraFile = (
     ),
     // `useDatesTransform` calls these.
     ...getFormatTypeFunctionImports(implementation, output.override),
+    ...getBaseUrlRuntimeImports(output.baseUrl),
   ];
   // Type-only (no `values`): the helpers appear in parameter annotations
   // only. Extension handling mirrors the base-URL dependency below.

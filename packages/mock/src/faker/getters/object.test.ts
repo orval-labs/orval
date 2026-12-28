@@ -50,12 +50,13 @@ describe('getMockObject', () => {
   const getObjectMock = (
     item: Record<string, unknown> & { name: string },
     mockOptions?: MockOptions,
+    contextSpec = context,
   ) =>
     getObject({
       item: mockObjectItem(item),
       operationId: 'getPetById',
       tags: [],
-      context,
+      context: contextSpec,
       imports: [],
       existingReferencedProperties: [],
       splitMockImplementations: [],
@@ -88,6 +89,68 @@ describe('getMockObject', () => {
       );
     },
   );
+
+  it.each([
+    [
+      undefined,
+      '{id: faker.string.alpha(), rejected: undefined, negated: undefined, referenced: undefined}',
+    ],
+    [
+      { required: true },
+      '{id: faker.string.alpha(), rejected: undefined, negated: undefined, referenced: undefined}',
+    ],
+    [{ exactOptional: true }, '{id: faker.string.alpha()}'],
+  ])(
+    'mocks optional properties that accept no value as absent (%j)',
+    (mockOptions, expected) => {
+      const { value } = getObjectMock(
+        {
+          name: 'Filter',
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string' },
+            rejected: false,
+            negated: { not: {} },
+            referenced: { $ref: '#/components/schemas/Never' },
+          },
+        },
+        mockOptions,
+        createTestContextSpec({
+          spec: { components: { schemas: { Never: false } } },
+        }),
+      );
+
+      expect(value).toBe(expected);
+    },
+  );
+
+  it.each([
+    [undefined, 'faker.helpers.arrayElement([{card: undefined},])'],
+    [{ exactOptional: true }, 'faker.helpers.arrayElement([{},])'],
+  ])(
+    'keeps a oneOf variant whose only property accepts no value (%j)',
+    (mockOptions, expected) => {
+      const { value } = getObjectMock(
+        {
+          name: 'Payment',
+          oneOf: [{ type: 'object', properties: { card: false } }],
+        },
+        mockOptions,
+      );
+
+      expect(value).toBe(expected);
+    },
+  );
+
+  it('keeps the mock override of a property that accepts no value', () => {
+    const { value } = getObjectMock(
+      { name: 'Filter', type: 'object', properties: { rejected: false } },
+      { properties: { rejected: 'custom()' } },
+    );
+
+    expect(value).toBe('{rejected: custom()}');
+  });
 
   describe('dictionary bounds', () => {
     const dictionary = (bounds: Record<string, number>) =>

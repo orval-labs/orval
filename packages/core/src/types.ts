@@ -3330,6 +3330,11 @@ export type ResReqTypesValue = ScalarValue & {
     contentType: string;
     originalSchema?: OpenApiSchemaObject;
   }[];
+  /**
+   * The type of each media type that the alias of a referenced response joins.
+   * Set only with `useDatesTransform`, which converts the JSON ones.
+   */
+  representations?: ResReqTypesValue[];
 };
 
 export interface FinalizeMockImplementationOptions {

@@ -3,6 +3,7 @@ import {
   filterByContentType,
   type GeneratedDateDeserializer,
   generateResponseDateDeserializer,
+  getContentTypeExpression,
   getResponseStatusCondition,
   type GeneratorOptions,
   type GeneratorVerbOptions,
@@ -1025,6 +1026,18 @@ export const getEnvelopeDataTarget = (
   }
   return useReadonly ? '(res as { data: typeof res.data }).data' : 'res.data';
 };
+
+/**
+ * The second argument of `deserializer` for a mutator's response envelope
+ * `res`. A mutator may leave out the headers.
+ */
+export const getEnvelopeContentTypeArgument = (
+  { takesContentType }: GeneratedDateDeserializer,
+  { fetch }: GeneratorVerbOptions['override'],
+) =>
+  takesContentType
+    ? `, ${fetch.serializeResponseHeaders ? getContentTypeExpression('res.headers') : "res.headers?.get?.('content-type')"}`
+    : '';
 
 /**
  * Wraps `schemaRef` so it converts dates with `deserializer` before it

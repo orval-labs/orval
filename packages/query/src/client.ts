@@ -25,6 +25,7 @@ import {
   getAngularObjectParamStrategies,
   getAngularHeadersExpression,
   getArrayResponseSchema,
+  getContentTypeExpression,
   getDateHelperNames,
   getHttpClientOptions,
   getIsBodyVerb,
@@ -865,7 +866,8 @@ export const generateAxiosRequestFunction = (
       isSyntheticDefaultImportsAllowed ? '' : '.default'
     }.${verb}(${options})${
       dateDeserializer
-        ? `.then((res) => { res.data = ${dateDeserializer.name}(res.data); return res; })`
+        ? // An adapter can leave out the headers or spell them in any casing.
+          `.then((res) => { res.data = ${dateDeserializer.name}(res.data${dateDeserializer.takesContentType ? `, ${getContentTypeExpression('res.headers')}` : ''}); return res; })`
         : ''
     };
   }
