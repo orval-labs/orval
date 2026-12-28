@@ -135,7 +135,9 @@ JSON 会被解析，文本以字符串返回，二进制类型以 `Blob` 返回�
 
 当带有 `accept` 选项的 operation 声明了 `Accept` 请求头参数、未设置 `accept`，并且参数值是可选的媒体类型之一时，该值决定媒体类型。其他任何值，例如带权重的列表 `application/vnd.report+json;q=0.9, application/json;q=0.8`，都会在请求中被替换为默认媒体类型。
 
-`getReportQueryKey`、`getReportQueryData` 和 `setReportQueryData` 不接收请求头。当 `Accept` 请求头选择了非默认媒体类型时，请将该类型作为最后一个参数 `$accept` 传给它们。否则，它们读取和更新的是默认媒体类型的缓存条目。使用 `queryKey` mutator 时，`getReportQueryKey` 会接收请求头，并从中读取媒体类型。
+`getReportQueryKey`、`getReportQueryData` 和 `setReportQueryData` 不接收请求头。当 `Accept` 请求头选择了非默认媒体类型时，请将该类型作为最后一个参数 `$accept` 传给它们。否则，它们读取和更新的是默认媒体类型的缓存条目。
+
+使用 `queryKey` mutator 时则不同：三者都会接收请求头，并从中读取媒体类型。使用带有第二个参数的 `queryOptions` mutator 时，`getReportQueryData` 和 `setReportQueryData` 也是如此，但 `getReportQueryKey` 不是。`$accept` 参数优先于请求头。
 
 使用自定义 mutator 的 operation 不会生成此选项。设置 `requestOptions: false` 时，只有请求函数带有此选项。
 

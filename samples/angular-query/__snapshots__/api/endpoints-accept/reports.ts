@@ -1061,6 +1061,48 @@ export const invalidateGetDeclaredItem = async (
   return queryClient;
 };
 
+export const setGetDeclaredItemQueryData = (
+  queryClient: QueryClient,
+  headers: GetDeclaredItemHeaders | undefined,
+  updater:
+    | Awaited<ReturnType<typeof getDeclaredItem>>
+    | undefined
+    | ((
+        old: Awaited<ReturnType<typeof getDeclaredItem>> | undefined,
+      ) => Awaited<ReturnType<typeof getDeclaredItem>> | undefined),
+  $exactMatch: boolean = true,
+  $accept: GetDeclaredItemAccept | undefined = (
+    ['application/json', 'text/plain'] as const
+  ).find((type) => type === headers?.Accept?.toString()),
+) => {
+  queryClient.setQueriesData<Awaited<ReturnType<typeof getDeclaredItem>>>(
+    {
+      exact: $exactMatch,
+      queryKey: [
+        ...tenantQueryKey({ headers }, { url: `/declared-item` }),
+        ...($accept && $accept !== 'application/json'
+          ? [[{ $accept: $accept }]]
+          : []),
+      ] as const,
+    },
+    updater,
+  );
+};
+
+export const getGetDeclaredItemQueryData = (
+  queryClient: QueryClient,
+  headers?: GetDeclaredItemHeaders,
+  $accept: GetDeclaredItemAccept | undefined = (
+    ['application/json', 'text/plain'] as const
+  ).find((type) => type === headers?.Accept?.toString()),
+) =>
+  queryClient.getQueryData<Awaited<ReturnType<typeof getDeclaredItem>>>([
+    ...tenantQueryKey({ headers }, { url: `/declared-item` }),
+    ...($accept && $accept !== 'application/json'
+      ? [[{ $accept: $accept }]]
+      : []),
+  ] as const);
+
 export const getXml = (
   http: HttpClient,
   headers?: GetXmlHeaders,

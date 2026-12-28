@@ -336,17 +336,26 @@ const getAcceptHeaderName = (headers: GeneratorVerbOptions['headers']) =>
 
 /**
  * The media type that a caller asks for through a declared `Accept` header
- * parameter, or the default. A value that is not one of the media types counts
- * as none, since the request could not tell how to read its response.
+ * parameter. A value that is not one of the media types counts as none, since
+ * the request could not tell how to read its response.
  */
-export const getHeaderAcceptExpression = (
+export const getHeaderAcceptChoice = (
   accept: ResponseAccept,
   headers: GeneratorVerbOptions['headers'],
 ) => {
   const name = getAcceptHeaderName(headers);
   return name === undefined
     ? undefined
-    : `${getAcceptValuesExpression(accept)}.find((type) => type === headers?.${name}?.toString()) ?? ${quote(accept.defaultContentType)}`;
+    : `${getAcceptValuesExpression(accept)}.find((type) => type === headers?.${name}?.toString())`;
+};
+
+/** The choice of {@link getHeaderAcceptChoice}, or the default. */
+export const getHeaderAcceptExpression = (
+  accept: ResponseAccept,
+  headers: GeneratorVerbOptions['headers'],
+) => {
+  const choice = getHeaderAcceptChoice(accept, headers);
+  return choice && `${choice} ?? ${quote(accept.defaultContentType)}`;
 };
 
 /** The value of `$accept`: what the caller asks for, or the default. */

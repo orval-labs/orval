@@ -261,9 +261,6 @@ export default defineConfig({
                 path: 'src/api/mutator/tenant-query-key.ts',
                 name: 'tenantQueryKey',
               },
-              // These helpers do not take the headers that the mutator gets.
-              useSetQueryData: false,
-              useGetQueryData: false,
             },
           },
           getNotes: {

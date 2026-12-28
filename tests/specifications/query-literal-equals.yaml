@@ -1,0 +1,30 @@
+openapi: 3.1.0
+info:
+  title: Literal types containing =
+  version: 1.0.0
+paths:
+  /enum/{x}:
+    post:
+      operationId: readEnum
+      parameters:
+        - name: x
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: ['a=b']
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: string
+                const: 'a=b'
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: string

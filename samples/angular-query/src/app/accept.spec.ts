@@ -11,6 +11,7 @@ import {
   getCsvFile,
   getDeclared,
   getGetCsvFileQueryKey,
+  getGetDeclaredItemQueryData,
   getGetDeclaredItemQueryKey,
   getGetDeclaredQueryKey,
   getGetDeclaredQueryOptions,
@@ -30,6 +31,7 @@ import {
   invalidateReport,
   report,
   type ReportAccept2,
+  setGetDeclaredItemQueryData,
   setGetNotesQueryData,
   setReportQueryData,
   useGetDeclaredItemQueryOptions,
@@ -212,6 +214,27 @@ describe('options.accept', () => {
       );
     },
   );
+
+  it('reads and writes the entry that the declared header picks', () => {
+    const headers = { Accept: 'text/plain' };
+    const [json, text] = [{}, headers].map(
+      (value) => useGetDeclaredItemQueryOptions(http, value).queryKey,
+    );
+    const set = (...args: [object, boolean?, 'application/json'?]) => {
+      const [value, ...rest] = args;
+      queryClient.setQueryData(json, 'old');
+      queryClient.setQueryData(text, 'old');
+      setGetDeclaredItemQueryData(queryClient, value, 'new', ...rest);
+      return [{}, headers].map((value) =>
+        getGetDeclaredItemQueryData(queryClient, value),
+      );
+    };
+
+    expect(set(headers)).toEqual(['old', 'new']);
+    expect(set({})).toEqual(['new', 'old']);
+    expect(set(headers, true, 'application/json')).toEqual(['new', 'old']);
+    expect(set({}, false)).toEqual(['new', 'new']);
+  });
 
   it('requests the media type of the query key when the headers change', async () => {
     const headers: { Accept?: string } = {};

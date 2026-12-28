@@ -840,18 +840,24 @@ describe('angular-query output for several media types (#4930)', () => {
     const generateWithMutator = async (
       name: string,
       operationName = 'report',
+      {
+        parameters = 'options: { queryKey: unknown[] }',
+        ...overrides
+      }: Parameters<typeof makeVerbOptions>[0] & { parameters?: string } = {},
     ) => {
       const mutatorPath = path.join(workspace, `${name}.ts`);
       await writeFile(
         mutatorPath,
-        `export const ${name} = (options: { queryKey: unknown[] }) => options;`,
+        `export const ${name} = (${parameters}) => options;`,
       );
       return generate({
+        ...overrides,
         operationName,
         override: {
           query: {
             useInvalidate: true,
             useSetQueryData: true,
+            useGetQueryData: true,
             queryOptions: { path: mutatorPath, name, default: false },
           },
         },
@@ -882,6 +888,45 @@ describe('angular-query output for several media types (#4930)', () => {
       expect(implementation).toContain(
         '({ exact: $exactMatch, queryKey: appendTenant({ queryKey: getReportQueryKey($accept) }).queryKey }, updater);',
       );
+    });
+
+    it('reads the header in the helpers that take the headers', async () => {
+      const withHeaders = {
+        headers: {
+          schema: { name: 'ReportHeaders', model: '', imports: [] },
+          deps: [],
+          isOptional: true,
+          paramNames: ['Accept'],
+        },
+        props: [
+          {
+            name: 'headers',
+            definition: 'headers?: ReportHeaders',
+            implementation: 'headers?: ReportHeaders',
+            default: false,
+            required: false,
+            type: GetterPropType.HEADER,
+          },
+        ],
+      };
+      // Without a match this is `undefined`, so a prefix match covers all types.
+      const choice =
+        "$accept: ReportAccept | undefined = (['application/json', 'text/plain'] as const).find((type) => type === headers?.Accept?.toString())) =>";
+
+      const taking = await generateWithMutator('tenantByHeader', 'report', {
+        ...withHeaders,
+        parameters:
+          'options: { queryKey: unknown[] }, properties: { headers?: object }',
+      });
+      expect(taking.split(choice)).toHaveLength(3);
+      expect(taking).toContain('if (!$exactMatch && !$accept) {');
+
+      const ignoring = await generateWithMutator(
+        'tenantOnly',
+        'report',
+        withHeaders,
+      );
+      expect(ignoring).not.toContain(choice);
     });
 
     it('does not shadow an operation or a mutator', async () => {

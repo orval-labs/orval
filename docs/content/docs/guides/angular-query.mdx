@@ -141,8 +141,8 @@ entry. A `query.queryKey` in the options replaces the generated key, so it must
 name the media type itself.
 
 `setReportQueryData` writes to the default entry, or to the entry of the media
-type in its last argument. With `$exactMatch` set to `false`, a call without a
-media type also writes to the entries of the other media types. A call with a
+type in its last argument. With `$exactMatch` set to `false`, a call that names
+no media type also writes to the entries of the other media types. A call with a
 non-default media type but without parameters never matches entries that have
 parameters.
 
@@ -164,8 +164,12 @@ media type.
 `getReportQueryKey`, `getReportQueryData` and `setReportQueryData` do not receive
 the headers. When an `Accept` header picks a non-default media type, pass that
 type to them as the last argument, `$accept`. Without it, they read and update
-the entry of the default media type. With a `queryKey` mutator,
-`getReportQueryKey` does receive the headers and reads the media type from them.
+the entry of the default media type.
+
+A `queryKey` mutator changes this: all three then take the headers and read the
+media type from them. With a `queryOptions` mutator that has a second parameter,
+`getReportQueryData` and `setReportQueryData` do the same, but
+`getReportQueryKey` does not. A `$accept` argument wins over the headers.
 
 The option is not generated for operations with a custom mutator. With
 `requestOptions: false`, only the request function has it.

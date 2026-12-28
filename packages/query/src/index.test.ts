@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import type { GeneratorVerbOptions, ResReqTypesValue } from '@orval/core';
 import { GetterPropType, OutputClient, OutputHttpClient } from '@orval/core';
-import { describe, expect, it } from 'vite-plus/test';
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 
 import {
   createTestGeneratorOptions,
@@ -1221,4 +1225,136 @@ describe('generateQuery — streaming responses', () => {
 
     expect(implementation).not.toContain('useStreamEvents');
   });
+});
+
+// A `queryKey` mutator, and a `queryOptions` mutator with a second argument,
+// receive the headers, so the cache helpers have to declare them (#4976).
+describe('generateQuery — headers in the get/set query data helpers', () => {
+  let dir: string;
+  let mutators: string;
+
+  beforeAll(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'orval-cache-helper-headers-'));
+    mutators = path.join(dir, 'mutators.ts');
+    writeFileSync(
+      mutators,
+      `export const key = (props: unknown) => [props];
+export const oneArg = <T>(options: T) => options;
+export const twoArgs = <T>(options: T, props: unknown) => options;
+`,
+    );
+  });
+
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const generate = async (
+    client: 'react-query' | 'solid-query',
+    mutator: { queryKey?: string; queryOptions?: string },
+    { optionalHeaders = false } = {},
+  ) => {
+    const toMutator = (name: string) => ({
+      path: mutators,
+      name,
+      default: false,
+    });
+    const signature = `headers${optionalHeaders ? '?' : ''}: ListPetsHeaders`;
+    const headers = {
+      name: 'headers',
+      definition: signature,
+      implementation: signature,
+      default: undefined,
+      required: !optionalHeaders,
+      type: GetterPropType.HEADER,
+    } as const;
+    const options = createTestGeneratorOptions({
+      route: '/pets',
+      pathRoute: '/pets',
+      context: {
+        output: { client, httpClient: OutputHttpClient.FETCH },
+      },
+    });
+    options.output = path.join(dir, 'endpoints.ts');
+
+    const { implementation } = await generateQuery(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/pets',
+        pathRoute: '/pets',
+        operationName: 'listPets',
+        props: [headers],
+        override: {
+          query: {
+            useQuery: true,
+            useGetQueryData: true,
+            useSetQueryData: true,
+            ...(mutator.queryKey && {
+              queryKey: toMutator(mutator.queryKey),
+            }),
+            ...(mutator.queryOptions && {
+              queryOptions: toMutator(mutator.queryOptions),
+            }),
+          },
+        },
+      }),
+      options,
+      client,
+    );
+    return implementation;
+  };
+
+  it.each([{ queryKey: 'key' }, { queryOptions: 'twoArgs' }])(
+    'declares headers for %o',
+    async (mutator) => {
+      const react = await generate('react-query', mutator);
+      expect(react).toContain('return (headers: ListPetsHeaders,) =>');
+      expect(react).toContain('return (headers: ListPetsHeaders,updater: ');
+
+      const solid = await generate('solid-query', mutator);
+      expect(solid).toContain(
+        'getListPetsQueryData = (queryClient: QueryClient, headers: ListPetsHeaders,) =>',
+      );
+      expect(solid).toContain(
+        'setListPetsQueryData = (queryClient: QueryClient, headers: ListPetsHeaders,updater: ',
+      );
+    },
+  );
+
+  it('passes the declared headers to a queryKey mutator', async () => {
+    const react = await generate('react-query', { queryKey: 'key' });
+    expect(react).toContain('return (headers: ListPetsHeaders,) =>');
+    expect(react).toContain(
+      'queryClient.getQueryData<Awaited<ReturnType<typeof listPets>>>(key({ headers }));',
+    );
+  });
+
+  it('lets a setter caller pass undefined for optional headers', async () => {
+    const react = await generate(
+      'react-query',
+      { queryOptions: 'twoArgs' },
+      { optionalHeaders: true },
+    );
+    expect(react).toContain('return (headers?: ListPetsHeaders,) =>');
+    expect(react).toContain(
+      'return (headers: ListPetsHeaders | undefined,updater: ',
+    );
+  });
+
+  it.each([{}, { queryOptions: 'oneArg' }])(
+    'leaves headers out for %o',
+    async (mutator) => {
+      const react = await generate('react-query', mutator);
+      expect(react).toContain('return () =>');
+      expect(react).toContain('return (updater: ');
+
+      const solid = await generate('solid-query', mutator);
+      expect(solid).toContain(
+        'getListPetsQueryData = (queryClient: QueryClient, ) =>',
+      );
+      expect(solid).toContain(
+        'setListPetsQueryData = (queryClient: QueryClient, updater: ',
+      );
+    },
+  );
 });
