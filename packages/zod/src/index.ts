@@ -1274,6 +1274,26 @@ const collectDiscriminatorValues = (
   return readValues(resolved);
 };
 
+// Whether a union branch renders with a default, set on the member itself, on a
+// `$ref` target or beside a `$ref` on the way there. A default wraps the object,
+// and Zod v3 and Zod Mini cannot read the discriminator through the wrapper.
+const hasObjectLevelDefault = (
+  member: OpenApiSchemaObject | OpenApiReferenceObject,
+  context: ContextSpec,
+): boolean => {
+  const seen = new Set<string>();
+  let current: unknown = member;
+  while (isObject(current)) {
+    if (current.default !== undefined) return true;
+    const ref = current.$ref;
+    if (!isString(ref) || !isComponentSchemaRef(ref) || seen.has(ref)) break;
+    seen.add(ref);
+    current =
+      context.spec.components?.schemas?.[getRefInfo(ref, context).originalName];
+  }
+  return resolveUnionMemberSchema(member, context)?.default !== undefined;
+};
+
 // Can this union branch be rendered as a `ZodObject` carrying the discriminator
 // literal? If not, the whole union must stay a plain `zod.union`.
 const isDiscriminatableMember = (
@@ -1285,9 +1305,7 @@ const isDiscriminatableMember = (
   const resolved = resolveUnionMemberSchema(member, context);
   if (!resolved) return false;
 
-  // A default wraps the object, and Zod v3 and Zod Mini cannot read the
-  // discriminator through the wrapper.
-  if (resolved.default !== undefined) return false;
+  if (hasObjectLevelDefault(member, context)) return false;
 
   // A nested union can't be a discriminated-union option.
   if (resolved.oneOf || resolved.anyOf) return false;
@@ -3576,26 +3594,11 @@ const isPlainObjectPart = (part: ZodValidationSchemaDefinition): boolean =>
   part.functions.length > 0 &&
   isObjectFunction(part.functions[0][0], part.functions[0][1]);
 
-const isNullOnlyPart = (part: ZodValidationSchemaDefinition): boolean =>
-  part.functions[0]?.[0] === 'null';
-
-// Whether a part accepts `null`: through its own modifier, or because every
-// `allOf` member or a union member does.
 const isNullablePart = (part: ZodValidationSchemaDefinition): boolean => {
   if (hasFunction(part, ['nullable', 'nullish'])) return true;
   if (part.functions[0]?.[0] === 'allOf') {
     const inner = part.functions[0][1] as ZodValidationSchemaDefinition[];
     return inner.length > 0 && inner.every(isNullablePart);
-  }
-  if (part.functions.length > 0 && isUnionFunction(part.functions[0][0])) {
-    const members = part.functions[0][1] as ZodValidationSchemaDefinition[];
-    const nullable = members.filter(
-      (member) => isNullOnlyPart(member) || isNullablePart(member),
-    );
-    // An exclusive union rejects `null` when several members accept it.
-    return part.functions[0][0] === 'oneOf'
-      ? nullable.length === 1
-      : nullable.length > 0;
   }
   return false;
 };
@@ -3677,15 +3680,6 @@ const splitFunctionsAtNullable = (
     after: fns.slice(nullableIndex + 1),
   };
 };
-
-// Same split for a part that accepts `null`. Without a modifier the `null`
-// comes from the base schema, so every refinement already runs on it.
-const splitAtNullAcceptance = (
-  fns: ZodValidationSchemaDefinition['functions'],
-): ReturnType<typeof splitFunctionsAtNullable> =>
-  fns.some(([fn]) => fn === 'nullable' || fn === 'nullish')
-    ? splitFunctionsAtNullable(fns)
-    : { before: fns.slice(0, 1), after: fns.slice(1) };
 
 // Flatten an `allOf` of object definitions into one property set, or null
 // when a part isn't a plain object (the caller then falls back to an
@@ -3772,6 +3766,31 @@ const isFlattenableAllOf = (part: ZodValidationSchemaDefinition): boolean =>
         fn === 'refine' || fn === 'nullable' || ANNOTATION_FUNCTIONS.has(fn),
     );
 
+// The part with `.nullable()`, placed before the functions that follow it in a
+// generated definition.
+const withNullable = (
+  part: ZodValidationSchemaDefinition,
+): ZodValidationSchemaDefinition => {
+  if (isNullablePart(part)) return part;
+  const index = part.functions.findIndex(
+    ([fn]) =>
+      fn === 'default' || fn === 'prefault' || ANNOTATION_FUNCTIONS.has(fn),
+  );
+  const functions = [...part.functions];
+  functions.splice(index === -1 ? functions.length : index, 0, [
+    'nullable',
+    undefined,
+  ]);
+  const copy: ZodValidationSchemaDefinition = {
+    functions,
+    consts: part.consts,
+  };
+  if (explicitlyClosedDefinitions.has(part)) {
+    explicitlyClosedDefinitions.add(copy);
+  }
+  return copy;
+};
+
 const flattenAllOf = (
   parts: ZodValidationSchemaDefinition[],
 ): ZodValidationSchemaDefinition[] =>
@@ -3780,9 +3799,12 @@ const flattenAllOf = (
     const rawInner = part.functions[0][1] as ZodValidationSchemaDefinition[];
     const innerAcceptsNull =
       rawInner.length > 0 && rawInner.every(isNullablePart);
-    const inner = flattenAllOf(rawInner);
     const tail = part.functions.slice(1);
     const tailNullableIdx = tail.findIndex(([fn]) => fn === 'nullable');
+    // `(A & B) | null` accepts the same values as `(A | null) & (B | null)`.
+    const flatInner = flattenAllOf(rawInner);
+    const inner =
+      tailNullableIdx === -1 ? flatInner : flatInner.map(withNullable);
     const preRefines: ZodValidationSchemaDefinition['functions'] = [];
     const postRefines: ZodValidationSchemaDefinition['functions'] = [];
     for (let idx = 0; idx < tail.length; idx++) {
@@ -3947,13 +3969,15 @@ const distributeOverUnion = (
     [];
   const rest = allNullable
     ? rawRest.map((part) => {
-        const { after } = splitAtNullAcceptance(part.functions);
+        const { before, after } = splitFunctionsAtNullable(part.functions);
         const postRefines = after.filter(([fn]) => fn === 'refine');
         if (postRefines.length === 0) return part;
         liftedPostNullableRefines.push(...postRefines);
+        const nullableEntry = part.functions[before.length];
         const copy: ZodValidationSchemaDefinition = {
           functions: [
-            ...part.functions.slice(0, part.functions.length - after.length),
+            ...before,
+            nullableEntry,
             ...after.filter(([fn]) => fn !== 'refine'),
           ],
           consts: part.consts,
@@ -3967,15 +3991,10 @@ const distributeOverUnion = (
 
   const unionClosed = explicitlyClosedDefinitions.has(union);
   const [[separator, members], ...modifiers] = union.functions;
-  const { before, after: modAfterNull } = allNullable
-    ? splitAtNullAcceptance(union.functions)
-    : splitFunctionsAtNullable(union.functions);
-  const modBeforeNull = before.slice(1);
-  // The outer `.nullable()` replaces an explicit `null` alternative, which
-  // would only render as an object intersected with `null`.
-  const alternatives = (members as ZodValidationSchemaDefinition[])
-    .filter((member) => !allNullable || !isNullOnlyPart(member))
-    .map((member) => {
+  const { before: modBeforeNull, after: modAfterNull } =
+    splitFunctionsAtNullable(modifiers);
+  const alternatives = (members as ZodValidationSchemaDefinition[]).map(
+    (member) => {
       const altNullable =
         !allNullable && [...rest, member].every(isNullablePart);
       // The last declaration of a property wins the merge. That is the
@@ -4002,7 +4021,8 @@ const distributeOverUnion = (
           ? []
           : member.functions.filter(([fn]) => ANNOTATION_FUNCTIONS.has(fn)),
       };
-    });
+    },
+  );
   const discriminator = decodeDiscriminatorSeparator(separator);
   // Every option of a discriminated union has to stay a plain non-nullable
   // object without a default wrapper.

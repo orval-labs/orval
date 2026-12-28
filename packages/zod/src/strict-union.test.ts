@@ -1353,6 +1353,76 @@ describe.each(targets)('third review regression coverage (%s)', (target) => {
     },
   );
 
+  it('keeps the refinement of a null member', () => {
+    const { accepts } = build(
+      {
+        allOf: [
+          { ...obj('a'), type: ['object', 'null'] },
+          { anyOf: [{ type: 'null', format: 'tested' }, obj('c')] },
+        ],
+      },
+      {
+        target,
+        schemaExtension: [
+          {
+            type: 'null',
+            format: 'tested',
+            validatorsGenerator: () => ({
+              callable: () => false,
+              bindings: null,
+            }),
+          },
+        ] as unknown as SchemaExtension,
+      },
+    );
+    expect(accepts(null)).toBe(false);
+    expect(accepts({ a: '1', c: '3' })).toBe(true);
+  });
+
+  it.each([
+    ['const null', { const: null }],
+    ['an unconstrained schema', {}],
+  ] as [string, OpenApiSchemaObject][])(
+    'accepts null through %s in a union',
+    (_, alternative) => {
+      const { accepts } = build(
+        {
+          allOf: [
+            { type: ['object', 'null'], allOf: [obj('a'), obj('b')] },
+            { anyOf: [alternative, obj('c')] },
+          ],
+        },
+        { target },
+      );
+      expect(accepts(null)).toBe(true);
+      expect(accepts({ a: '1', b: '2', c: '3' })).toBe(true);
+      expect(accepts({ a: '1', c: '3' })).toBe(false);
+    },
+  );
+
+  // Zod 3 has no `xor`.
+  it.runIf(target !== 'zod 3').each([
+    ['const null', { const: null }],
+    ['type null', { type: 'null' }],
+  ] as [string, OpenApiSchemaObject][])(
+    'rejects null when two alternatives of an exclusive union accept it (%s)',
+    (_, alternative) => {
+      const nullable = (key: string): OpenApiNonBooleanSchemaObject => ({
+        ...obj(key),
+        type: ['object', 'null'],
+      });
+      const { code, accepts } = build(
+        {
+          allOf: [nullable('a'), { oneOf: [alternative, nullable('b')] }],
+        },
+        { target, zodOptions: { generateXor: true } },
+      );
+      expect(code).toContain('zod.xor');
+      expect(accepts(null)).toBe(false);
+      expect(accepts({ a: '1', b: '2' })).toBe(true);
+    },
+  );
+
   it('rejects null when another allOf member does not accept it', () => {
     const { accepts } = build(
       { allOf: [obj('a'), { anyOf: [{ type: 'null' }, obj('c')] }] },
@@ -1362,30 +1432,62 @@ describe.each(targets)('third review regression coverage (%s)', (target) => {
     expect(accepts({ a: '1', c: '3' })).toBe(true);
   });
 
-  it.each([false, true])(
-    'renders a plain union when a discriminated member has a default (reusable: %s)',
-    (reusable) => {
-      const member = (kind: string): OpenApiNonBooleanSchemaObject => ({
-        type: 'object',
-        required: ['kind'],
-        properties: { kind: { type: 'string', enum: [kind] } },
-      });
+  const member = (kind: string): OpenApiNonBooleanSchemaObject => ({
+    type: 'object',
+    required: ['kind'],
+    properties: { kind: { type: 'string', enum: [kind] } },
+  });
+  const value = { kind: 'a' };
+  const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+
+  it.each(
+    [
+      {
+        place: 'on the member',
+        first: { ...member('a'), default: value },
+        schemas: {},
+      },
+      {
+        place: 'on the $ref target',
+        first: ref('A'),
+        schemas: { A: { ...member('a'), default: value } },
+      },
+      {
+        place: 'beside the $ref',
+        first: { ...ref('A'), default: value },
+        schemas: { A: member('a') },
+      },
+      {
+        place: 'on an alias between',
+        first: ref('Alias'),
+        schemas: {
+          Alias: { ...ref('A'), default: value },
+          A: member('a'),
+        },
+      },
+    ].flatMap((item) => [
+      // Inlining an alias drops its default, so nothing wraps the object.
+      ...(item.place === 'on an alias between'
+        ? []
+        : [{ ...item, reusable: false }]),
+      { ...item, reusable: true },
+    ]),
+  )(
+    'renders a plain union when a discriminated member has a default $place (reusable: $reusable)',
+    ({ first, schemas, reusable }) => {
       const { code, accepts } = build(
         {
-          oneOf: [
-            { $ref: '#/components/schemas/A' },
-            { $ref: '#/components/schemas/B' },
-          ],
+          oneOf: [first, { $ref: '#/components/schemas/B' }],
           discriminator: { propertyName: 'kind' },
-        },
+        } as OpenApiSchemaObject,
         {
           target,
           reusable,
           strict: false,
           schemas: {
-            A: { ...member('a'), default: { kind: 'a' } },
+            ...schemas,
             B: member('b'),
-          },
+          } as Record<string, OpenApiSchemaObject>,
           zodOptions: { generateDiscriminatedUnion: true },
         },
       );
