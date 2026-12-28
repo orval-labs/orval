@@ -4359,7 +4359,7 @@ export const getOrderDetails = (orderId: string) => {
 `angular` 和 `angular-query` 客户端会在查询参数和 JSON 中发送 `bigint` 的每一位数字：
 
 - JSON 请求体以及用 `content: application/json` 声明的查询参数使用 [`JSON.rawJSON`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON)。不支持它的运行时会发送 `number`，超出 `Number.MAX_SAFE_INTEGER` 的值会丢失精度。
-- 生成的代码会自行序列化 JSON 请求体，因此拦截器和 `httpResource` 的请求 mutator 收到的是字符串。除非调用方、header 参数或 `requestOptions.headers` 设置了 `Content-Type`，否则使用规范中声明的值。
+- 生成的代码会自行序列化 JSON 请求体，因此拦截器和 `httpResource` 的请求 mutator 收到的是字符串。除非调用方、header 参数或 `requestOptions.headers` 设置了 `Content-Type`，否则使用规范中声明的值。调用方的 `options.headers` 会替换同名的生成 header，不区分大小写。如果 `httpResource` 的请求 mutator 或 `request` 选项替换了整组 header，就必须保留或重新设置 `Content-Type`，否则 Angular 会把字符串请求体标记为 `text/plain`。
 - `HttpClient` mutator 收到的是未序列化的请求体，需要自行序列化 `bigint`。
 - TanStack Query 无法对包含 `bigint` 的 query key 计算哈希。对于带有 `bigint` 参数的查询，请设置 `queryKeyHashFn`。
 

@@ -5824,7 +5824,7 @@ This changes the types; response values are not converted at runtime. Plain `JSO
 The `angular` and `angular-query` clients send every digit of a `bigint`, in query parameters and in JSON:
 
 - JSON bodies, and query parameters declared with `content: application/json`, use [`JSON.rawJSON`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON). A runtime without it gets a `number`, which loses precision beyond `Number.MAX_SAFE_INTEGER`.
-- The generated code serializes the JSON body itself, so interceptors and `httpResource` request mutators receive a string. It sets the `Content-Type` that the spec declares, unless the caller, a header parameter or `requestOptions.headers` sets one.
+- The generated code serializes the JSON body itself, so interceptors and `httpResource` request mutators receive a string. It sets the `Content-Type` that the spec declares, unless the caller, a header parameter or `requestOptions.headers` sets one. The caller's `options.headers` replace a generated header of the same name in any letter case. An `httpResource` request mutator or `request` option that replaces the whole header set must keep `Content-Type` or set it again, because Angular labels a string body `text/plain` without it.
 - An `HttpClient` mutator receives the body unserialized and has to serialize a `bigint` itself.
 - TanStack Query cannot hash a query key that contains a `bigint`. Set `queryKeyHashFn` for queries that take `bigint` parameters.
 
