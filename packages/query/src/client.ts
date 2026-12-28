@@ -271,7 +271,7 @@ export const generateAngularHttpRequestFunction = (
 
   if (getSuccessMediaTypes(response).includes('text/event-stream')) {
     logger.warn(
-      `${operationName}: \`lastValueFrom\` does not resolve until the server closes the \`text/event-stream\` response. Use \`httpClient: 'fetch'\` to read the events as they arrive.`,
+      `${operationName}: \`lastValueFrom\` does not resolve until the server closes the \`text/event-stream\` response. Use \`client: 'fetch'\` to read the events as they arrive.`,
     );
   }
 

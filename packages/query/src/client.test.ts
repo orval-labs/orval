@@ -2219,7 +2219,7 @@ describe('generateAngularHttpRequestFunction with text and blob responses (#4921
     generate([eventStream]);
 
     expect(warn).toHaveBeenCalledExactlyOnceWith(
-      "streamEvents: `lastValueFrom` does not resolve until the server closes the `text/event-stream` response. Use `httpClient: 'fetch'` to read the events as they arrive.",
+      "streamEvents: `lastValueFrom` does not resolve until the server closes the `text/event-stream` response. Use `client: 'fetch'` to read the events as they arrive.",
     );
     warn.mockRestore();
   });
