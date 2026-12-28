@@ -1249,6 +1249,7 @@ describe('generateQuery — mutation request options without query.signal', () =
     const { implementation } = await generate('angular-query');
 
     expect(implementation).toMatch(/return\s+testOperation\(http,\s*\)/);
+    expect(implementation).not.toContain('fetchOptions');
   });
 
   it('still passes them for react-query with the Angular HttpClient', async () => {

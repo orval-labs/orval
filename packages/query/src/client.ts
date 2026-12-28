@@ -1036,13 +1036,16 @@ export const getHooksOptionImplementation = (
   mutationKeyFnName: string,
   mutator?: GeneratorMutator,
   useRuntimeFetcher?: boolean,
+  omitsOptions = false,
 ) => {
   const fetcherOption =
     httpClient === OutputHttpClient.FETCH && useRuntimeFetcher
       ? ', fetcher: fetcherFn'
       : '';
   const { name } = getHttpClientOptions(httpClient);
-  const options = `, ${name}: ${name}Options${fetcherOption}`;
+  const options = omitsOptions
+    ? ''
+    : `, ${name}: ${name}Options${fetcherOption}`;
 
   return isRequestOptions
     ? `const mutationKey = ${mutationKeyFnName}();
@@ -1056,7 +1059,7 @@ const {mutation: mutationOptions${
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
       : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }${usesMutatorRequestOptions(httpClient, mutator) ? ', request: undefined' : ''}${mutator ? '' : `, ${name}: undefined`}};`
+      : {mutation: { mutationKey, }${usesMutatorRequestOptions(httpClient, mutator) ? ', request: undefined' : ''}${mutator || omitsOptions ? '' : `, ${name}: undefined`}};`
     : '';
 };
 
