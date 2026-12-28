@@ -506,30 +506,38 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   // A JSON body is encoded and a binary or string body is sent as it is. A
   // body of another media type with a named schema (which may be a string,
   // such as an XML payload, or an object) is encoded only when it isn't a string
-  const mediaType = body.contentType.split(';')[0].trim().toLowerCase();
+  const { nonBlobBody } = body;
+  const { contentType, definition } = nonBlobBody ?? body;
+  const isBlobBody = body.isBlob && !nonBlobBody;
+  const mediaType = contentType.split(';')[0].trim().toLowerCase();
   const bodyEncoding =
-    !body.isBlob && (!mediaType || mediaType.includes('json'))
+    !isBlobBody && (!mediaType || mediaType.includes('json'))
       ? 'json'
-      : body.isBlob || body.definition === 'string'
+      : isBlobBody || definition === 'string'
         ? 'raw'
         : 'stringOrJson';
   const defaultContentType = jsStringLiteralEscape(
-    bodyEncoding === 'json' ? 'application/json' : body.contentType,
+    bodyEncoding === 'json' ? 'application/json' : contentType,
   );
+  // In a body that is only sometimes binary, a `Blob` brings its own type
+  const blobCheck = nonBlobBody
+    ? `${body.implementation} instanceof Blob ? `
+    : '';
+  const defaultHeaders = `${blobCheck && `${blobCheck}{} : `}{ 'Content-Type': '${defaultContentType}' }`;
   const headersCode = isFormDataBody
     ? `headers: ${headers ? headersWithoutContentType : '{}'}`
     : isFormUrlEncodedBody
       ? `headers: { 'Content-Type': '${jsStringLiteralEscape(body.contentType)}'${headers ? `, ...${headersWithoutContentType}` : ''} }`
       : headers
-        ? `headers: Object.keys(requestHeaders).some((key) => key.toLowerCase() === 'content-type') ? requestHeaders : { 'Content-Type': '${defaultContentType}', ...requestHeaders }`
-        : `headers: { 'Content-Type': '${defaultContentType}' }`;
+        ? `headers: Object.keys(requestHeaders).some((key) => key.toLowerCase() === 'content-type') ? requestHeaders : { ${blobCheck ? `...(${defaultHeaders})` : `'Content-Type': '${defaultContentType}'`}, ...requestHeaders }`
+        : `headers: ${defaultHeaders}`;
 
   // Build body code
   const jsonBody = `JSON.stringify(${body.implementation}${getJsonReplacerArgument(useBigInt)})`;
   const bodyCode =
     isBodyVerb && body.implementation
       ? `,
-      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : bodyEncoding === 'raw' ? body.implementation : bodyEncoding === 'stringOrJson' ? `typeof ${body.implementation} === 'string' ? ${body.implementation} : ${jsonBody}` : jsonBody}`
+      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : bodyEncoding === 'raw' ? body.implementation : `${blobCheck && `${blobCheck}${body.implementation} : `}${bodyEncoding === 'stringOrJson' ? `typeof ${body.implementation} === 'string' ? ${body.implementation} : ${jsonBody}` : jsonBody}`}`
       : '';
 
   const functionName = isGetVerb ? 'query' : 'action';

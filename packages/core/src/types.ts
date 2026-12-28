@@ -3140,6 +3140,11 @@ export interface GetterBody {
   isOptional: boolean;
   isBlob: boolean;
   /**
+   * The rest of a body that is binary for only some of its media types, such
+   * as `Pet | Blob`. `contentType` is empty for a form and for several types.
+   */
+  nonBlobBody?: Pick<GetterBody, 'contentType' | 'definition'>;
+  /**
    * `namingConvention.properties` renames a key somewhere in the body schema,
    * so its Zod schema's parsed output no longer has the wire keys.
    */

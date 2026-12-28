@@ -18,6 +18,8 @@ import type {
 import {
   camel,
   isBinaryContentType,
+  isFormDataContentType,
+  isFormUrlEncodedContentType,
   isInlineSchema,
   isOctetStreamContentType,
   sanitize,
@@ -71,6 +73,14 @@ const getBodyName = (name: string) =>
     }),
   );
 
+const isBlobBodyType = (type: ResReqTypesValue) =>
+  (!!type.contentType && isBinaryContentType(type.contentType)) ||
+  (type.originalSchema !== undefined &&
+    !isBooleanJsonSchema(type.originalSchema) &&
+    (type.originalSchema.format === 'binary' ||
+      (isOctetStreamContentType(type.originalSchema.contentMediaType) &&
+        !type.originalSchema.contentEncoding)));
+
 function buildBody(
   filteredBodyTypes: ResReqTypesValue[],
   requestBody: OpenApiReferenceObject | OpenApiRequestBodyObject,
@@ -81,6 +91,7 @@ function buildBody(
   const schemas = filteredBodyTypes.flatMap(({ schemas }) => schemas);
 
   const definition = filteredBodyTypes.map(({ value }) => value).join(' | ');
+  const nonBlobTypes = filteredBodyTypes.filter((t) => !isBlobBodyType(t));
   const hasReadonlyProps = filteredBodyTypes.some((x) => x.hasReadonlyProps);
   const nonReadonlyDefinition =
     hasReadonlyProps &&
@@ -119,15 +130,19 @@ function buildBody(
   return {
     originalSchema: requestBody,
     definition: nonReadonlyDefinition,
-    isBlob: filteredBodyTypes.some(
-      (t) =>
-        (!!t.contentType && isBinaryContentType(t.contentType)) ||
-        (t.originalSchema !== undefined &&
-          !isBooleanJsonSchema(t.originalSchema) &&
-          (t.originalSchema.format === 'binary' ||
-            (isOctetStreamContentType(t.originalSchema.contentMediaType) &&
-              !t.originalSchema.contentEncoding))),
-    ),
+    isBlob: nonBlobTypes.length < filteredBodyTypes.length,
+    ...(nonBlobTypes.length > 0 &&
+      nonBlobTypes.length < filteredBodyTypes.length && {
+        nonBlobBody: {
+          definition: nonBlobTypes.map(({ value }) => value).join(' | '),
+          contentType:
+            nonBlobTypes.length === 1 &&
+            !isFormDataContentType(nonBlobTypes[0].contentType) &&
+            !isFormUrlEncodedContentType(nonBlobTypes[0].contentType)
+              ? nonBlobTypes[0].contentType
+              : '',
+        },
+      }),
     implementation,
     imports,
     schemas,

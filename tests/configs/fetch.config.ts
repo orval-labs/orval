@@ -325,6 +325,18 @@ export default defineConfig({
       target: '../specifications/bigint-json.yaml',
     },
   },
+  mixedJsonBinaryBody: {
+    output: {
+      target: '../generated/fetch/mixed-json-binary-body/endpoints.ts',
+      schemas: '../generated/fetch/mixed-json-binary-body/model',
+      client: 'fetch',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/mixed-json-binary-body.yaml',
+    },
+  },
   typedHeaderParametersShared: {
     output: {
       target: '../generated/fetch/typed-header-parameters-shared/endpoints.ts',

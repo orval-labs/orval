@@ -219,7 +219,10 @@ export const getFetchDependencies: ClientDependenciesBuilder = (
 // A JSON body is encoded, a text/plain or string body is sent as it is, and a
 // body of another media type with a named schema (which may be a string, such
 // as an XML payload, or an object) is encoded only when it isn't a string
-const getRequestBodyEncoding = ({ contentType, definition }: GetterBody) => {
+const getRequestBodyEncoding = ({
+  contentType,
+  definition,
+}: Pick<GetterBody, 'contentType' | 'definition'>) => {
   const mediaType = contentType.split(';')[0].trim().toLowerCase();
   if (!mediaType || mediaType.includes('json')) return 'json';
   if (mediaType === 'text/plain' || definition === 'string') return 'raw';
@@ -920,8 +923,15 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
           ]
         : []),
   ];
+  const { nonBlobBody } = body;
   const headerSources = [
     ...(defaultHeaders.length > 0 ? [`{ ${defaultHeaders.join(',')} }`] : []),
+    // A `Blob` brings its own type
+    ...(nonBlobBody?.contentType
+      ? [
+          `${body.implementation} instanceof Blob ? {} : { 'Content-Type': '${jsStringLiteralEscape(nonBlobBody.contentType)}' }`,
+        ]
+      : []),
     ...(overrideHeaders.length > 0 ? [`{ ${overrideHeaders.join(',')} }`] : []),
     ...(headers ? ['headers'] : []),
   ];
@@ -1056,13 +1066,19 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     isFormUrlEncoded,
   );
   const bodyEncoding =
-    isFormBody || body.isBlob ? 'raw' : getRequestBodyEncoding(body);
+    isFormBody || (body.isBlob && !nonBlobBody)
+      ? 'raw'
+      : getRequestBodyEncoding(nonBlobBody ?? body);
+  const blobCheck =
+    nonBlobBody && bodyEncoding !== 'raw'
+      ? `${requestBodyParams} instanceof Blob ? ${requestBodyParams} : `
+      : '';
   const fetchBodyOption =
     requestBodyParams && !isOptionalFormBody
       ? bodyEncoding === 'json'
-        ? `body: JSON.stringify(${requestBodyParams}${jsonReplacer})`
+        ? `body: ${blobCheck}JSON.stringify(${requestBodyParams}${jsonReplacer})`
         : bodyEncoding === 'stringOrJson'
-          ? `body: typeof ${requestBodyParams} === 'string' ? ${requestBodyParams} : JSON.stringify(${requestBodyParams}${jsonReplacer})`
+          ? `body: ${blobCheck}typeof ${requestBodyParams} === 'string' ? ${requestBodyParams} : JSON.stringify(${requestBodyParams}${jsonReplacer})`
           : `body: ${requestBodyParams}`
       : '';
   const schemaValueRef =

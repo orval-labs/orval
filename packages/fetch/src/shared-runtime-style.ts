@@ -782,6 +782,12 @@ export const generateSharedRequestFunction = (
     ...(body.implementation && body.contentType
       ? [`contentType: '${jsStringLiteralEscape(runtimeContentType)}'`]
       : []),
+    // Without a content type the runtime sends JSON. A `Blob` brings its own.
+    ...(body.nonBlobBody
+      ? [
+          `...(${body.implementation} instanceof Blob ? { encodeBody: (body: Blob) => body } : {${body.nonBlobBody.contentType ? ` contentType: '${jsStringLiteralEscape(body.nonBlobBody.contentType)}' ` : ''}})`,
+        ]
+      : []),
     ...(accept ? [`accept: '${jsStringLiteralEscape(accept)}'`] : []),
     ...(headers ? ['headers'] : []),
     ...(responseType ? [`responseType: '${responseType}'`] : []),
