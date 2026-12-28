@@ -348,7 +348,6 @@ const HTTP_RESOURCE_REQUEST_EXTENSION_TYPE_NAME =
 const RESOURCE_STATE_TYPE_NAME = 'ResourceState';
 const RESOLVED_RESOURCE_STATE_TYPE_NAME = 'ResolvedResourceState';
 const APPLY_REQUEST_EXTENSION_FUNCTION_NAME = 'applyOrvalRequestExtension';
-const SET_ACCEPT_HEADER_FUNCTION_NAME = 'setOrvalAcceptHeader';
 const TO_RESOURCE_STATE_FUNCTION_NAME = 'toResourceState';
 
 /**
@@ -517,6 +516,19 @@ const getReservedNames = (
     ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
   ]);
 };
+
+// One helper serves the whole file, so its name must be free in every operation.
+const getAcceptHeaderHelperName = (
+  verbOptions: readonly GeneratorVerbOptions[],
+): string =>
+  getUniqueName(
+    'setOrvalAcceptHeader',
+    new Set(
+      verbOptions.flatMap((verbOption) => [
+        ...getReservedNames(verbOption, verbOption.route),
+      ]),
+    ),
+  );
 
 const getInputType = (type: string, receivesContext: boolean): string =>
   receivesContext
@@ -1227,6 +1239,7 @@ const buildHttpResourceFunction = (
   verbOption: GeneratorVerbOptions,
   route: string,
   output: NormalizedOutputOptions,
+  acceptHeaderHelperName: string,
   dateHelpers: DateHelperNames = {},
 ): { implementation: string; resourceAlias: string } => {
   const { typeName, response, props, params, mutator } = verbOption;
@@ -1564,7 +1577,7 @@ export function ${resourceName}(
   ${baseUrlDeclaration}const ${buildRequestName} = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest | undefined => {
     ${factoryPrelude}
     const ${requestName} = ${request};
-    return ${SET_ACCEPT_HEADER_FUNCTION_NAME}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), accept);
+    return ${acceptHeaderHelperName}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), accept);
   };
 
   if (${buildAcceptJsonCondition(uniqueContentTypes)}) {
@@ -1697,8 +1710,8 @@ function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
 
 // Header names are case-insensitive but object keys are not, so the helper drops
 // an `accept` key from a mutator or the caller before it sets `Accept`.
-const setAcceptHeaderHelper = `
-function ${SET_ACCEPT_HEADER_FUNCTION_NAME}(
+const buildAcceptHeaderHelper = (name: string): string => `
+function ${name}(
   request: HttpResourceRequest,
   accept: string,
 ): HttpResourceRequest {
@@ -1719,6 +1732,7 @@ function ${SET_ACCEPT_HEADER_FUNCTION_NAME}(
 const buildHttpResourceOptionsUtilities = (
   omitParse: boolean,
   resources: string,
+  acceptHeaderHelperName: string,
 ): string => `
 export interface ${HTTP_RESOURCE_REQUEST_EXTENSION_TYPE_NAME} {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
@@ -1794,7 +1808,7 @@ export function ${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(
   }
   return options.request ? options.request(next) : next;
 }
-${resources.includes(`${SET_ACCEPT_HEADER_FUNCTION_NAME}(`) ? setAcceptHeaderHelper : ''}`;
+${resources.includes(`${acceptHeaderHelperName}(`) ? buildAcceptHeaderHelper(acceptHeaderHelperName) : ''}`;
 
 const getContentTypeReturnType = (
   contentType: string | undefined,
@@ -1945,6 +1959,7 @@ export const generateHttpResourceHeader = ({
   const hasBuiltInFilteredQueryParams = retrievals.some(
     (verbOption) => !!verbOption.queryParams && !verbOption.paramsFilter,
   );
+  const acceptHeaderHelperName = getAcceptHeaderHelperName(relevantVerbOptions);
   const builtResources = retrievals.map((verbOption) => {
     const fullRoute = routeRegistry.get(
       verbOption.operationName,
@@ -1954,6 +1969,7 @@ export const generateHttpResourceHeader = ({
       verbOption,
       fullRoute,
       output,
+      acceptHeaderHelperName,
       getDeclaredDateHelpers(verbOption, clientImplementation),
     );
   });
@@ -2029,7 +2045,7 @@ ${mutationImplementation}
 `
     : '';
 
-  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources)}${filterParamsHelper}${acceptHelpers ? `${acceptHelpers}\n\n` : ''}${resources}${classImplementation}${resourceTypes ? `\n${resourceTypes}\n` : ''}`;
+  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, acceptHeaderHelperName)}${filterParamsHelper}${acceptHelpers ? `${acceptHelpers}\n\n` : ''}${resources}${classImplementation}${resourceTypes ? `\n${resourceTypes}\n` : ''}`;
 };
 
 /**
@@ -2178,6 +2194,7 @@ const buildHttpResourceFile = (
     ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams })}\n`
     : '';
 
+  const acceptHeaderHelperName = getAcceptHeaderHelperName(retrievals);
   const builtResources = retrievals.map((verbOption) => {
     const fullRoute = getFullRoute(
       verbOption.route,
@@ -2188,7 +2205,13 @@ const buildHttpResourceFile = (
       parsesBody: false,
     });
     return {
-      ...buildHttpResourceFunction(verbOption, fullRoute, output, dateHelpers),
+      ...buildHttpResourceFunction(
+        verbOption,
+        fullRoute,
+        output,
+        acceptHeaderHelperName,
+        dateHelpers,
+      ),
       dateHelpers: dateHelpers.implementation,
     };
   });
@@ -2202,7 +2225,7 @@ const buildHttpResourceFile = (
   // The `Accept` helpers are not declared here: the service sibling already
   // exports them, and the resource file imports them (see
   // `buildAcceptHelperImports`).
-  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources)}${filterParamsHelper}${resources}${dateHelperImplementations}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`;
+  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, acceptHeaderHelperName)}${filterParamsHelper}${resources}${dateHelperImplementations}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`;
 };
 
 /**

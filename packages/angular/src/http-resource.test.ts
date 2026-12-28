@@ -2851,10 +2851,20 @@ describe('angular httpResource generator', () => {
     });
 
     describe('several response media types', () => {
+      const named = (name: string) =>
+        ({
+          name,
+          path: './custom.ts',
+          default: false,
+          hasSecondArg: false,
+          hasThirdArg: false,
+        }) as GeneratorMutator;
+
       const generate = (
         mutator: Partial<GeneratorMutator> | undefined,
         overrides: Partial<GeneratorVerbOptions> = {},
         route = '/api/pets/${petId}',
+        otherOperations: Record<string, GeneratorVerbOptions> = {},
       ) => {
         routeRegistry.set('getPetById', route);
         return asHeaderString(
@@ -2880,17 +2890,11 @@ describe('angular httpResource generator', () => {
                   contentTypes: ['application/json', 'text/plain'],
                 }),
                 ...(mutator && {
-                  mutator: {
-                    name: 'addTenant',
-                    path: './add-tenant.ts',
-                    default: false,
-                    hasSecondArg: false,
-                    hasThirdArg: false,
-                    ...mutator,
-                  } as GeneratorMutator,
+                  mutator: { ...named('addTenant'), ...mutator },
                 }),
                 ...overrides,
               }),
+              ...otherOperations,
             },
             clientImplementation: '',
           } as never),
@@ -2939,6 +2943,60 @@ describe('angular httpResource generator', () => {
           );
         },
       );
+
+      it.each<[string, Partial<GeneratorVerbOptions>]>([
+        ['mutator', { mutator: named('setOrvalAcceptHeader') }],
+        ['form data hook', { formData: named('setOrvalAcceptHeader') }],
+        [
+          'form url encoded hook',
+          { formUrlEncoded: named('setOrvalAcceptHeader') },
+        ],
+        ['params filter', { paramsFilter: named('setOrvalAcceptHeader') }],
+        [
+          'params serializer',
+          { paramsSerializer: named('setOrvalAcceptHeader') },
+        ],
+        [
+          'path param encoder',
+          {
+            params: [
+              {
+                ...createVerbOption().params[0],
+                formatTypeEncoding: { encode: 'setOrvalAcceptHeader' },
+              },
+            ],
+          },
+        ],
+      ])(
+        'renames the Accept helper when a %s has its name',
+        (_kind, overrides) => {
+          const header = generate(undefined, overrides);
+
+          expect(header).toContain('function setOrvalAcceptHeader2(');
+          expect(header).not.toContain('function setOrvalAcceptHeader(');
+          expect(header).toContain(
+            `return setOrvalAcceptHeader2(applyOrvalRequestExtension(${overrides.mutator ? 'setOrvalAcceptHeader(request)' : 'request'}, options), accept);`,
+          );
+        },
+      );
+
+      it('renames the Accept helper when another operation in the file uses its name', () => {
+        const base = generate(undefined);
+        expect(base).toContain('function setOrvalAcceptHeader(');
+
+        const header = generate(undefined, {}, undefined, {
+          createPet: createVerbOption({
+            operationId: 'createPet',
+            operationName: 'createPet',
+            typeName: 'createPet',
+            verb: Verbs.POST,
+            mutator: named('setOrvalAcceptHeader'),
+          }),
+        });
+
+        expect(header).toContain('function setOrvalAcceptHeader2(');
+        expect(header).not.toContain('function setOrvalAcceptHeader(');
+      });
 
       it('does not shadow an input named request', () => {
         const [param] = createVerbOption().params;
