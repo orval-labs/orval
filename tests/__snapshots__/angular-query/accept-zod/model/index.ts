@@ -7,6 +7,8 @@
 
 export * from './createReportBody.zod';
 export * from './csv.zod';
+export * from './csvFile.zod';
+export * from './csvReportResponse.zod';
 export * from './getDeclaredHeaders.zod';
 export * from './getExportHeaders.zod';
 export * from './getXmlHeaders.zod';

@@ -17,6 +17,7 @@ import {
   type NormalizedQueryOptions,
   type GetterResponse,
   getStandardSchemaLibrary,
+  getUniqueName,
   type InfiniteQueryParamLocation,
   isObject,
   hasStreamingSuccessResponse,
@@ -42,6 +43,7 @@ import { isEventStreamResponse, isSharedRuntimeStyle } from '@orval/fetch';
 
 import {
   getAcceptQueryKeyPart,
+  getAcceptValuesExpression,
   getHeaderAcceptExpression,
   type ResponseAccept,
 } from './accept';
@@ -628,8 +630,8 @@ const joinArguments = (...args: (string | undefined)[]) =>
  * The trailing parameter of the query key helpers. A parameter of the
  * operation can be named `accept`, but generated names have no `$`.
  */
-const getAcceptProp = (accept: ResponseAccept | undefined) =>
-  accept ? `$accept?: ${accept.typeName}` : '';
+const getAcceptProp = (accept: ResponseAccept | undefined, name = '$accept') =>
+  accept ? `${name}?: ${accept.typeName}` : '';
 
 /** Adds the media type to a key that a `queryKey` mutator returns. */
 const withAcceptKeyPart = (
@@ -1031,7 +1033,19 @@ const generateQueryImplementation = ({
   const optionAccept =
     accept && isRequestOptions ? 'options?.accept' : undefined;
   const acceptType = optionAccept && accept?.typeName;
-  const acceptExpression = headerAccept ? '$accept' : optionAccept;
+  // An `operationName` override or a mutator can have these names.
+  const reservedNames = new Set(
+    [operationName, queryOptionsMutator?.name, queryKeyMutator?.name].filter(
+      (reserved) => reserved !== undefined,
+    ),
+  );
+  const acceptName = getUniqueName('$accept', reservedNames);
+  // The query key and the request read one value, since the caller can change
+  // the options object before `queryFn` runs.
+  const selectedAccept = [optionAccept, headerAccept]
+    .filter(Boolean)
+    .join(' ?? ');
+  const acceptExpression = selectedAccept ? acceptName : undefined;
 
   // Check if API has a param named "signal" to avoid conflict with AbortSignal
   const hasSignalParam = props.some(
@@ -1313,7 +1327,7 @@ const generateQueryImplementation = ({
   const queryOptionsFn = `export const ${queryOptionsFnName} = <TData = ${TData}, TError = ${errorType}>(${httpFirstParam}${queryPropsBeforeRequiredOptions} ${queryArgumentsForOptions}) => {
 
 ${hookOptions}
-${headerAccept ? `\n  const $accept = ${[optionAccept, headerAccept].filter(Boolean).join(' ?? ')};\n` : ''}
+${acceptExpression ? `\n  const ${acceptExpression} = ${selectedAccept};\n` : ''}
   const queryKey =  ${
     queryKeyMutator
       ? `${withAcceptKeyPart(
@@ -1458,9 +1472,9 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
             queryKeyMutator.hasSecondArg ? `, { url: \`${route}\` }` : ''
           })`,
           keyAccept,
-          '$accept',
+          acceptName,
         )
-      : `${queryKeyFnName}(${joinArguments(queryKeyProperties, keyAccept && '$accept')})`;
+      : `${queryKeyFnName}(${joinArguments(queryKeyProperties, keyAccept && acceptName)})`;
 
   // queryOptions mutator may augment the queryKey (e.g. tenant prefix).
   // Route invalidate / set / get helpers through the mutator so the key
@@ -1503,6 +1517,16 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   const invalidateQueryKeyExpr = applyQueryOptionsMutator(
     buildBaseQueryKeyExpr(),
   );
+  // A mutator can append to the key, so then the key of each media type goes
+  // through it. One call invalidates all matches, so a query that several keys
+  // match is refetched once.
+  const queriesName = getUniqueName('$queries', reservedNames);
+  const invalidateStatements =
+    accept && queryOptionsMutator && !hasHookMutator
+      ? `const ${queriesName} = new Set(${getAcceptValuesExpression(accept)}.flatMap((${acceptName}) =>
+    queryClient.getQueryCache().findAll({ queryKey: ${applyQueryOptionsMutator(buildBaseQueryKeyExpr(accept))} })));
+  await queryClient.invalidateQueries({ predicate: (query) => ${queriesName}.has(query) }, options);`
+      : `await queryClient.invalidateQueries({ queryKey: ${invalidateQueryKeyExpr} }, options);`;
 
   const shouldGenerateSetQueryData =
     useSetQueryData && isPrimaryQueryType && !hasHookMutator;
@@ -1602,7 +1626,7 @@ ${
   shouldGenerateInvalidate
     ? `${invalidateDoc}export const ${invalidateFnName} = async (\n queryClient: QueryClient, ${queryProps} options?: InvalidateOptions\n  ): Promise<QueryClient> => {
 
-  await queryClient.invalidateQueries({ queryKey: ${invalidateQueryKeyExpr} }, options);
+  ${invalidateStatements}
 
   return queryClient;
 }\n`
@@ -1616,7 +1640,7 @@ ${
         fnName: setQueryDataFnName,
         propsSig: `${setQueryDataProps}updater: ${TData} | undefined | ((old: ${TData} | undefined) => ${TData} | undefined)`,
         body: `queryClient.setQueriesData<${TData}>({ exact: $exactMatch, queryKey: ${setQueryDataKeyExpr} }, updater);`,
-        acceptProp: getAcceptProp(accept),
+        acceptProp: getAcceptProp(accept, acceptName),
       })
     : ''
 }
@@ -1628,7 +1652,7 @@ ${
   return (${getQueryDataProps}) =>
     queryClient.getQueryData<${TData}>(${setQueryDataKeyExpr});
 }\n`
-      : `${doc}export const ${getQueryDataFnName} = (queryClient: QueryClient, ${getQueryDataProps}${getAcceptProp(accept)}) =>
+      : `${doc}export const ${getQueryDataFnName} = (queryClient: QueryClient, ${getQueryDataProps}${getAcceptProp(accept, acceptName)}) =>
   queryClient.getQueryData<${TData}>(${setQueryDataKeyExpr});\n`
     : ''
 }

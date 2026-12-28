@@ -98,13 +98,36 @@ export class PetDetailComponent {
 When an operation declares several success media types, such as JSON and
 `text/plain`, the request sends `Accept` with the first declared JSON type, which
 can be a vendor type such as `application/vnd.report+json`. Without JSON, it sends
-the first declared type. Set `options.accept` to ask for another one:
+the first declared type. For example, this operation sends
+`Accept: application/json`:
+
+```yaml
+paths:
+  /report:
+    get:
+      operationId: report
+      responses:
+        '200':
+          description: A report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+```
+
+Orval names the union of its media types `ReportAccept`. Set `options.accept` to
+ask for another one:
 
 ```ts
 format = signal<ReportAccept>('application/json');
 
 report = injectReport(() => ({ accept: this.format() }));
 ```
+
+When the operation has parameters, they come before the options.
 
 Each media type has its own cache entry, and `invalidateReport` covers all of
 them. JSON is parsed, text arrives as a string, and binary types arrive as a
@@ -113,11 +136,13 @@ them. JSON is parsed, text arrives as a string, and binary types arrive as a
 
 Next to JSON, `accept` offers only the media types that arrive as their schema
 says. An XML body with an object schema arrives as a string, so it is left out.
-When only one media type remains, the operation has no `accept` option and asks
-for that type.
+When only one media type remains, the operation has no `accept` option and
+always asks for that type, even when a declared `Accept` header parameter has
+another value.
 
-When the operation declares an `Accept` header parameter, its value picks the
-media type if `accept` is not set and the value is one of the offered types.
+When an operation with an `accept` option declares an `Accept` header parameter,
+its value picks the media type if `accept` is not set and the value is one of the
+offered types.
 
 The option is not generated for operations with a custom mutator. With
 `requestOptions: false`, only the request function has it.

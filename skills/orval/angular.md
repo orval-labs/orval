@@ -76,7 +76,7 @@ export class PetDetailComponent {
 }
 ```
 
-An operation with several success media types requests the first declared JSON type by default. Pass `accept` in the options to pick another one whose runtime value matches its schema type, for example `injectReport(() => ({ accept: 'text/plain' }))`. Each media type has its own cache entry. Operations with a custom mutator do not take `accept`, and neither do operations with only one such type, such as JSON plus XML with an object schema.
+An operation with several success media types requests the first declared JSON type by default. Pass `accept` in the options to pick another one whose runtime value matches its schema type, for example `injectReport(() => ({ accept: 'text/plain' }))` for an operation `report` without parameters. Parameters come before the options. Each media type has its own cache entry. Operations with a custom mutator do not take `accept`, and neither do operations with only one such type, such as JSON plus XML with an object schema.
 
 When `runtimeValidation: true` and `schemas.type: 'zod'`, responses pipe through Zod:
 

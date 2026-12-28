@@ -1,10 +1,14 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import type {
   GeneratorMutator,
   GeneratorVerbOptions,
   ResReqTypesValue,
 } from '@orval/core';
 import { GetterPropType, OutputClient, OutputHttpClient } from '@orval/core';
-import { describe, expect, it } from 'vite-plus/test';
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 
 import {
   createTestContextSpec,
@@ -173,6 +177,13 @@ describe('getResponseAccept', () => {
       },
       'blob',
     ],
+    [
+      {
+        contentType: 'text/csv',
+        originalSchema: { $ref: '#/components/schemas/File' },
+      },
+      'blob',
+    ],
     // The value that `HttpClient` returns for these contradicts the type.
     [
       { contentType: 'application/xml', originalSchema: { type: 'object' } },
@@ -217,7 +228,11 @@ describe('getResponseAccept', () => {
           },
           spec: {
             components: {
-              schemas: { Note: { type: 'string' }, Item: { type: 'object' } },
+              schemas: {
+                Note: { type: 'string' },
+                File: { type: 'string', format: 'binary' },
+                Item: { type: 'object' },
+              },
             },
           },
         }),
@@ -317,6 +332,7 @@ describe('angular-query output for several media types (#4930)', () => {
       createTestGeneratorOptions({
         route: '/report',
         pathRoute: '/report',
+        output: '/workspace/endpoints.ts',
         context: {
           output: {
             client: OutputClient.ANGULAR_QUERY,
@@ -340,9 +356,10 @@ describe('angular-query output for several media types (#4930)', () => {
       "http.request('GET', url, { headers: { Accept: $accept }, responseType: $responseType })",
     );
     expect(implementation).toContain(
-      'report(http, { signal, ...fetchOptions, accept: options?.accept })',
+      'report(http, { signal, ...fetchOptions, accept: $accept })',
     );
-    expect(implementation).toContain('getReportQueryKey(options?.accept)');
+    expect(implementation).toContain('const $accept = options?.accept;');
+    expect(implementation).toContain('getReportQueryKey($accept)');
     expect(implementation).toContain('): Promise<Item | string> =>');
   });
 
@@ -435,7 +452,7 @@ describe('angular-query output for several media types (#4930)', () => {
       expect(implementation).toContain('report(http, headers, { signal })');
     });
 
-    it('lets the header replace the only Accept there is', async () => {
+    it('keeps the only Accept there is, which decides how to read the body', async () => {
       const implementation = await generate({
         headers,
         props,
@@ -445,9 +462,7 @@ describe('angular-query output for several media types (#4930)', () => {
         }),
       });
 
-      expect(implementation).toContain(
-        "new HttpHeaders({ accept: 'application/json', ...",
-      );
+      expect(implementation).toContain(".set('Accept', 'application/json')");
       expect(implementation).not.toContain('$accept');
     });
   });
@@ -464,6 +479,60 @@ describe('angular-query output for several media types (#4930)', () => {
       "http.get<Item | string>(url, { headers: { Accept: 'application/json' } })",
     );
     expect(implementation).not.toMatch(/\$accept|ReportAccept|accept\?/);
+  });
+
+  describe('with a queryOptions mutator', () => {
+    let workspace: string;
+    beforeAll(async () => {
+      workspace = await mkdtemp(path.join(tmpdir(), 'orval-accept-'));
+    });
+    afterAll(() => rm(workspace, { recursive: true }));
+
+    const generateWithMutator = async (
+      name: string,
+      operationName = 'report',
+    ) => {
+      const mutatorPath = path.join(workspace, `${name}.ts`);
+      await writeFile(
+        mutatorPath,
+        `export const ${name} = (options: { queryKey: unknown[] }) => options;`,
+      );
+      return generate({
+        operationName,
+        override: {
+          query: {
+            useInvalidate: true,
+            useSetQueryData: true,
+            queryOptions: { path: mutatorPath, name, default: false },
+          },
+        },
+      });
+    };
+
+    it('invalidates the transformed key of every media type', async () => {
+      const implementation = await generateWithMutator('appendTenant');
+
+      expect(implementation).toContain(
+        "const $queries = new Set((['application/json', 'text/plain'] as const).flatMap(($accept) =>",
+      );
+      expect(implementation).toContain(
+        'findAll({ queryKey: appendTenant({ queryKey: getReportQueryKey($accept) }).queryKey })',
+      );
+      expect(implementation).toContain(
+        'invalidateQueries({ predicate: (query) => $queries.has(query) }, options)',
+      );
+    });
+
+    it('does not shadow an operation or a mutator', async () => {
+      const operation = await generateWithMutator('appendTenant', '$accept');
+      expect(operation).toContain('const $accept2 = options?.accept;');
+      expect(operation).toContain('...fetchOptions, accept: $accept2 }');
+      expect(operation).toContain('$accept2?: ReportAccept) => {');
+
+      const mutator = await generateWithMutator('$queries');
+      expect(mutator).toContain('const $queries2 = new Set(');
+      expect(mutator).toContain('$queries2.has(query)');
+    });
   });
 
   it('changes nothing for one media type', async () => {

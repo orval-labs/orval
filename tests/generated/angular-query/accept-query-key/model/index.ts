@@ -6,6 +6,9 @@
  */
 
 export * from './csv';
+export * from './csvFile';
+export * from './csvReportResponse';
+export * from './csvReportResponseOne';
 export * from './item';
 export * from './reportAccept';
 export * from './reportParams';

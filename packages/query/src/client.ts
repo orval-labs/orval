@@ -48,7 +48,7 @@ import {
   getAcceptExpression,
   getAcceptResponseType,
   getAcceptTypeDefinition,
-  getDefaultAcceptHeader,
+  getOnlyAccept,
   getResponseAccept,
   type ResponseAccept,
 } from './accept';
@@ -353,21 +353,19 @@ export const generateAngularHttpRequestFunction = (
         : 'params: httpParams',
     );
   }
-  const acceptHeader = accept
-    ? 'Accept: $accept'
-    : getDefaultAcceptHeader(verbOptions, context);
+  // A declared `Accept` header parameter cannot replace this value, because
+  // `responseType` reads the response as that media type.
+  const acceptValue = accept ? '$accept' : getOnlyAccept(verbOptions, context);
   if (headers) {
     const headersExpression = getAngularHeadersExpression(
       'headers ?? {}',
       headers.requiredNullableKeys,
     );
     httpOptions.push(
-      accept
-        ? `headers: new HttpHeaders(${headersExpression}).set('Accept', $accept)`
-        : `headers: new HttpHeaders(${acceptHeader ? `{ ${acceptHeader}, ...${headersExpression} }` : headersExpression})`,
+      `headers: new HttpHeaders(${headersExpression})${acceptValue ? `.set('Accept', ${acceptValue})` : ''}`,
     );
-  } else if (acceptHeader) {
-    httpOptions.push(`headers: { ${acceptHeader} }`);
+  } else if (acceptValue) {
+    httpOptions.push(`headers: { Accept: ${acceptValue} }`);
   }
 
   // Use only success response content types to determine responseType

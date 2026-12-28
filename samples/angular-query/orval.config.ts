@@ -222,6 +222,17 @@ export default defineConfig({
       clean: true,
       formatter: 'prettier',
       override: {
+        operations: {
+          getNotes: {
+            query: {
+              queryOptions: {
+                path: 'src/api/mutator/append-tenant.ts',
+                name: 'appendTenant',
+                useHooks: false,
+              },
+            },
+          },
+        },
         query: {
           useInvalidate: true,
           useGetQueryData: true,

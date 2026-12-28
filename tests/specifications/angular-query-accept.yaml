@@ -103,6 +103,13 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Report'
+  # The schema of the CSV file is binary, but only its `$ref` target says so.
+  /csv-file:
+    get:
+      operationId: getCsvFile
+      responses:
+        '200':
+          $ref: '#/components/responses/CsvReport'
   /vendor:
     get:
       operationId: getVendor
@@ -144,6 +151,18 @@ paths:
                   $ref: '#/components/schemas/Item'
 components:
   responses:
+    CsvReport:
+      description: A report as JSON or a CSV file
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              id:
+                type: string
+        text/csv:
+          schema:
+            $ref: '#/components/schemas/CsvFile'
     Report:
       description: A report as JSON or XML
       content:
@@ -156,6 +175,9 @@ components:
   schemas:
     Csv:
       type: string
+    CsvFile:
+      type: string
+      format: binary
     Item:
       type: object
       required: [id]

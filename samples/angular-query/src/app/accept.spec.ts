@@ -8,8 +8,10 @@ import { TestBed } from '@angular/core/testing';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query';
 
 import {
+  getCsvFile,
   getDeclared,
   getExport,
+  getGetNotesQueryOptions,
   getReportQueryData,
   getReportQueryKey,
   getReportQueryOptions,
@@ -17,6 +19,7 @@ import {
   injectCreateReport,
   injectGetDeclared,
   injectReport,
+  invalidateGetNotes,
   invalidateReport,
   report,
   type ReportAccept2,
@@ -137,6 +140,41 @@ describe('options.accept', () => {
     ).toEqual([true, true]);
   });
 
+  it('requests the media type of the query key when the options change', async () => {
+    const options: { accept?: ReportAccept2 } = {};
+    const query = getReportQueryOptions(http, undefined, options);
+    options.accept = 'text/plain';
+
+    const response = queryClient.fetchQuery(query);
+
+    const testRequest = await nextRequest('/report');
+    expect(testRequest.request.headers.get('Accept')).toBe('application/json');
+    testRequest.flush({ id: 'x' });
+    await response;
+    expect(queryClient.getQueryData(getReportQueryKey())).toEqual({ id: 'x' });
+  });
+
+  it('invalidates every media type when a mutator appends to the key', async () => {
+    const queryKeys = ([undefined, 'image/png'] as const).map(
+      (accept) => getGetNotesQueryOptions(http, { accept }).queryKey,
+    );
+    expect(queryKeys).toEqual([
+      ['/notes', 'tenant-a'],
+      ['/notes', 'image/png', 'tenant-a'],
+    ]);
+    for (const queryKey of queryKeys) queryClient.setQueryData(queryKey, 'old');
+    queryClient.setQueryData(['/other'], 'old');
+
+    await invalidateGetNotes(queryClient);
+
+    expect(
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .map(({ state }) => state.isInvalidated),
+    ).toEqual([true, true, false]);
+  });
+
   it('adds the media type after the params in the query key', () => {
     const { queryKey } = getReportQueryOptions(
       http,
@@ -225,8 +263,21 @@ describe('options.accept', () => {
     ).toEqual([['/declared'], ['/declared', 'text/plain']]);
   });
 
-  it('asks for JSON when the type of the other media type is an object', async () => {
-    const response = getXml(http);
+  it('reads a referenced binary schema as a Blob', async () => {
+    const csv = new Blob(['id']);
+    const response = getCsvFile(http, { accept: 'text/csv' });
+
+    const testRequest = httpMock.expectOne('/csv-file');
+    expect(testRequest.request.responseType).toBe('blob');
+    testRequest.flush(csv);
+    await expect(response).resolves.toBe(csv);
+  });
+
+  it.each([
+    undefined,
+    { Accept: 'application/xml' },
+  ])('asks for the only media type with the header parameters %j', async (headers) => {
+    const response = getXml(http, headers);
 
     const testRequest = httpMock.expectOne('/xml');
     expect(testRequest.request.headers.get('Accept')).toBe('application/json');

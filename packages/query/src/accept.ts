@@ -44,21 +44,25 @@ const isNdjsonContentType = (contentType: string) =>
 const isJsonContentType = (contentType: string) =>
   /json/i.test(contentType) && !isNdjsonContentType(contentType);
 
+const resolveSchema = (
+  schema: ResReqTypesValue['originalSchema'],
+  context: ContextSpec,
+) =>
+  !schema || isInlineSchema(schema)
+    ? schema
+    : resolveRef<OpenApiSchemaObject>(schema, context).schema;
+
 /** Whether orval types the schema as a string or as a union of strings. */
 const isStringSchema = (
   schema: ResReqTypesValue['originalSchema'],
   context: ContextSpec,
 ) => {
-  if (!schema) return false;
-  const resolved = isInlineSchema(schema)
-    ? schema
-    : resolveRef<OpenApiSchemaObject>(schema, context).schema;
-  if (typeof resolved !== 'object') return false;
-  const types = [resolved.type].flat().filter((type) => type !== 'null');
+  if (typeof schema !== 'object') return false;
+  const types = [schema.type].flat().filter((type) => type !== 'null');
   if (types.length !== 1 || types[0] !== 'string') return false;
   // `useDates` and `formatType` give some formats another type.
   const { value } = resolveObject({
-    schema: { type: 'string', format: resolved.format },
+    schema: { type: 'string', format: schema.format },
     context,
   });
   return value === 'string';
@@ -124,13 +128,14 @@ const getMediaTypes = (
   const mistyped = new Set<string>();
   for (const type of response.types.success) {
     // A `$ref` response lists its further media types on the first one.
-    for (const representation of [
+    for (const { contentType, originalSchema } of [
       type,
       ...(type.additionalRepresentations ?? []),
     ]) {
-      const { contentType, originalSchema } = representation;
       if (!contentType) continue;
-      const isString = isStringSchema(originalSchema, context);
+      const schema = resolveSchema(originalSchema, context);
+      const representation = { contentType, originalSchema: schema };
+      const isString = isStringSchema(schema, context);
       const responseType = getHttpResponseType(representation, isString);
       const known = responseTypes.get(contentType) ?? responseType;
       responseTypes.set(contentType, known);
@@ -185,6 +190,10 @@ export const getAcceptTypeDefinition = ({
 }: ResponseAccept) =>
   `export type ${typeName} = ${[...responseTypes.keys()].map(quote).join(' | ')};`;
 
+/** The media types that a caller can ask for, as a tuple. */
+export const getAcceptValuesExpression = ({ responseTypes }: ResponseAccept) =>
+  `([${[...responseTypes.keys()].map(quote).join(', ')}] as const)`;
+
 const getAcceptHeaderName = (headers: GeneratorVerbOptions['headers']) =>
   headers?.paramNames?.find((name) => name.toLowerCase() === 'accept');
 
@@ -194,13 +203,13 @@ const getAcceptHeaderName = (headers: GeneratorVerbOptions['headers']) =>
  * the request could not tell how to read its response.
  */
 export const getHeaderAcceptExpression = (
-  { responseTypes }: ResponseAccept,
+  accept: ResponseAccept,
   headers: GeneratorVerbOptions['headers'],
 ) => {
   const name = getAcceptHeaderName(headers);
   return name === undefined
     ? undefined
-    : `([${[...responseTypes.keys()].map(quote).join(', ')}] as const).find((type) => type === headers?.${name}?.toString())`;
+    : `${getAcceptValuesExpression(accept)}.find((type) => type === headers?.${name}?.toString())`;
 };
 
 /** The value of `$accept`: what the caller asks for, or the default. */
@@ -217,18 +226,17 @@ export const getAcceptExpression = (
     .join(' ?? ');
 
 /**
- * The `Accept` entry of an operation that declares several media types but
+ * The `Accept` value of an operation that declares several media types but
  * leaves the caller no choice.
  */
-export const getDefaultAcceptHeader = (
+export const getOnlyAccept = (
   verbOptions: GeneratorVerbOptions,
   context: ContextSpec,
 ) => {
   const mediaTypes = getMediaTypes(verbOptions, context);
-  if (mediaTypes?.responseTypes.size !== 1) return;
-  // A declared parameter replaces the entry only when it has the same spelling.
-  const name = getAcceptHeaderName(verbOptions.headers) ?? 'Accept';
-  return `${name}: ${quote(mediaTypes.defaultContentType)}`;
+  return mediaTypes?.responseTypes.size === 1
+    ? quote(mediaTypes.defaultContentType)
+    : undefined;
 };
 
 /**

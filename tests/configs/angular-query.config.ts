@@ -319,7 +319,19 @@ export default defineConfig({
       name: 'customClient',
     },
   }),
-  accept: accept('accept'),
+  accept: accept('accept', {
+    operations: {
+      getNotes: {
+        query: {
+          queryOptions: {
+            path: '../mutators/append-tenant.ts',
+            name: 'appendTenant',
+            useHooks: false,
+          },
+        },
+      },
+    },
+  }),
   acceptZod: accept(
     'accept-zod',
     {
