@@ -194,6 +194,10 @@ const resolveZodType = (schema: OpenApiSchemaObject): ResolvedZodType => {
       return { multiType: nonNullTypes };
     }
 
+    if (nonNullTypes.length === 0 && schemaTypeValue.includes('null')) {
+      return 'null';
+    }
+
     // Single type
     const type = nonNullTypes[0];
 
@@ -3290,9 +3294,11 @@ export const generateZodValidationSchemaDefinition = (
   }
 
   const isNever = functions.length === 1 && functions[0][0] === 'never';
-  if (!required && nullable && !isNever) {
+  // `zod.null()` accepts null already.
+  const isNull = functions[0]?.[0] === 'null';
+  if (!required && nullable && !isNever && !isNull) {
     functions.push(['nullish', undefined]);
-  } else if (nullable && !isNever) {
+  } else if (nullable && !isNever && !isNull) {
     functions.push(['nullable', undefined]);
   } else if (!required && !keepsDefault) {
     functions.push(['optional', undefined]);

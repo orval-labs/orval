@@ -11053,6 +11053,53 @@ describe('generateZodWithMultiTypeArray', () => {
   });
 
   it.each([
+    [{ type: ['null'] }, true, 'zod.null()'],
+    [{ type: ['null'] }, false, 'zod.null().optional()'],
+    [{ type: ['null'], default: null }, false, 'zod.null().default(idDefault)'],
+    [
+      { type: 'array', items: { type: ['null'] } },
+      true,
+      'zod.array(zod.null())',
+    ],
+    // Swashbuckle writes a nullable `$ref` this way.
+    [
+      { type: ['null'], oneOf: [{ type: 'string' }] },
+      true,
+      'zod.string().nullable()',
+    ],
+    [
+      { type: ['null'], oneOf: [{ type: 'string' }] },
+      false,
+      'zod.string().nullish()',
+    ],
+  ])(
+    "generates a schema for `type: ['null']`: %j, required %s",
+    (schema, required, expected) => {
+      const context = createTestContextSpec();
+      for (const isZodV4 of [true, false]) {
+        const result = generateZodValidationSchemaDefinition(
+          schema as OpenApiSchemaObject,
+          context,
+          'id',
+          false,
+          isZodV4,
+          { required },
+        );
+
+        expect(
+          parseZodValidationSchemaDefinition(
+            result,
+            context,
+            false,
+            false,
+            isZodV4,
+          ).zod,
+        ).toBe(expected);
+      }
+    },
+  );
+
+  it.each([
     [
       { type: ['string', 'integer'], default: 'abc' },
       'zod.union([zod.string(),zod.int()]).default(idDefault)',
