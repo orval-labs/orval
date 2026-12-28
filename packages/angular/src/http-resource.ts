@@ -994,21 +994,26 @@ const buildResourceRequest = (
     paramsFilter || paramsSerializer
       ? undefined
       : getQueryParamsEncoding(queryParams, `params?.(${contextName})`);
+  const hasFormData = isFormData && body.formData;
+  const hasFormUrlEncoded = isFormUrlEncoded && body.formUrlEncoded;
+
+  const form = generateFormDataAndUrlEncodedFunction({
+    formData,
+    formUrlEncoded,
+    body,
+    isFormData,
+    isFormUrlEncoded,
+  });
+  const formName = hasFormData ? 'formData' : 'formUrlEncoded';
   const bodyForm = [
     paramsEncoding,
-    generateFormDataAndUrlEncodedFunction({
-      formData,
-      formUrlEncoded,
-      body,
-      isFormData,
-      isFormUrlEncoded,
-    }),
+    // The form code reads a plain value, so a parameter with the name of the
+    // body signal gives it the value.
+    form &&
+      `const ${formName} = ((${body.implementation}) => {\n${form}\nreturn ${formName};\n})(${body.implementation}${body.isOptional ? '?.' : ''}())`,
   ]
     .filter(Boolean)
     .join('\n');
-
-  const hasFormData = isFormData && body.formData;
-  const hasFormUrlEncoded = isFormUrlEncoded && body.formUrlEncoded;
 
   const idleGuards = idleInputs.map(
     (input) =>
@@ -1668,8 +1673,7 @@ const buildHttpResourceFunction = (
     // Helpers with several media types send the request without the body.
     idleWithoutBody: uniqueContentTypes.length <= 1,
   });
-  // A form is built from the body input without calling it, so that input has
-  // no use for the context.
+  // A form body stays a `Signal`, which is read without the context.
   const receivesContext = (prop: GeneratorVerbOptions['props'][number]) =>
     supportsResourceContext(output) &&
     (prop.type !== GetterPropType.BODY || isDirectRequestBody(verbOption));
