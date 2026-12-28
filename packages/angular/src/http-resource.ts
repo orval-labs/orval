@@ -947,7 +947,10 @@ const buildResourceRequest = (
 
   const paramsAccess = queryParams ? `params?.(${contextName})` : undefined;
   const headersAccess = headers
-    ? getAngularHeadersExpression(`headers?.(${contextName}) ?? {}`)
+    ? getAngularHeadersExpression(
+        `headers?.(${contextName}) ?? {}`,
+        headers.requiredNullableKeys,
+      )
     : undefined;
   // Object-typed query param serialization (issue #3705), gated for
   // `override.angular.queryObjectSerialization`, `paramsFilter`, and

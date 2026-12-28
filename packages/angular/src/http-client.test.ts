@@ -3012,7 +3012,9 @@ describe('angular HttpClient generator', () => {
       );
 
       expect(impl).toContain("accept: GetPetFileAccept = 'application/json'");
-      expect(impl).toContain('headers: {...headers, Accept: accept}');
+      expect(impl).toMatch(
+        /headers: \{\.\.\.Object\.fromEntries\(.*\) as NonNullable<typeof headers>, Accept: accept\}/,
+      );
     });
 
     it('uses the shared query filter helper for mutator configs', () => {

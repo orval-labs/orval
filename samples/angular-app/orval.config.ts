@@ -287,6 +287,40 @@ export default defineConfig({
     },
     input: { target: './multi-content.yaml' },
   },
+  // `both` generates an `HttpClient` service and `httpResource` helpers. See
+  // `src/app/nullable-headers.spec.ts`.
+  nullableHeaders: {
+    output: {
+      ...baseOutput,
+      mode: 'single',
+      target: 'src/api/nullable-headers/items.ts',
+      schemas: 'src/api/nullable-headers/model',
+      headers: true,
+      override: {
+        useDates: true,
+        angular: {
+          retrievalClient: 'both',
+        },
+        operations: {
+          createItem: {
+            mutator: {
+              path: 'src/orval/mutator/forward-headers.ts',
+              name: 'forwardHeaders',
+            },
+          },
+          deleteItems: {
+            mutator: {
+              path: 'src/orval/mutator/forward-headers.ts',
+              name: 'forwardHeaders',
+            },
+          },
+        },
+      },
+    },
+    input: {
+      target: '../../tests/specifications/nullable-header-parameters.yaml',
+    },
+  },
   // Artifact groups: one run writes the client, schemas, MSW and
   // Faker groups to their own directories, each with its own barrel. The
   // `@artifact-groups/*` specifiers are mapped in `tsconfig.json`, standing in
