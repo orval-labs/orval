@@ -1617,6 +1617,44 @@ describe('normalizeOptions', () => {
     }
   });
 
+  it('preserves streamedQuery.refetchMode on output and operation overrides (#4960)', async () => {
+    const workspace = await createTempWorkspace();
+
+    try {
+      const normalized = await normalizeOptions(
+        {
+          input: {
+            target: {
+              openapi: '3.1.0',
+              info: { title: 'Test', version: '1.0.0' },
+              paths: {},
+            },
+          },
+          output: {
+            target: './generated.ts',
+            override: {
+              query: { streamedQuery: { refetchMode: 'append' } },
+              operations: {
+                listLogs: {
+                  query: { streamedQuery: { refetchMode: 'replace' } },
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      const { query, operations } = normalized.output.override;
+      expect(query.streamedQuery).toEqual({ refetchMode: 'append' });
+      expect(operations.listLogs?.query?.streamedQuery).toEqual({
+        refetchMode: 'replace',
+      });
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
   it('preserves the isQuery predicate on output and operation overrides (#4536)', async () => {
     const workspace = await createTempWorkspace();
     const isQuery = () => true;

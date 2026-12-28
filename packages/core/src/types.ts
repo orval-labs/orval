@@ -2032,6 +2032,18 @@ export interface NormalizedAngularRuntimeValidation extends NormalizedRuntimeVal
 
 export type InfiniteQueryParamLocation = 'query' | 'body';
 
+export interface StreamedQueryOptions {
+  /**
+   * What a refetch does with the entries already received. Left to TanStack
+   * Query's own default, `'reset'`, when unset.
+   *
+   * - `'reset'`: clear them and go back to `pending`
+   * - `'append'`: keep them and add the new ones
+   * - `'replace'`: keep them until the new stream ends, then swap
+   */
+  refetchMode?: 'append' | 'reset' | 'replace';
+}
+
 export interface QueryDocsOptions {
   /**
    * Add an `@route METHOD /path` line to the JSDoc of generated hooks.
@@ -2085,6 +2097,10 @@ export interface NormalizedQueryOptions {
    * Extra JSDoc emitted on generated query and mutation hooks.
    */
   docs?: QueryDocsOptions;
+  /**
+   * Options for the queries of NDJSON and SSE operations.
+   */
+  streamedQuery?: StreamedQueryOptions;
 
   options?: Record<string, unknown>;
   queryKey?: NormalizedMutator;
@@ -2132,6 +2148,10 @@ export interface QueryOptions {
    * Extra JSDoc emitted on generated query and mutation hooks.
    */
   docs?: QueryDocsOptions;
+  /**
+   * Options for the queries of NDJSON and SSE operations.
+   */
+  streamedQuery?: StreamedQueryOptions;
   /**
    * Classify operations as Queries or Mutations, overriding the default
    * `GET` → Query rule. Useful for read-only `POST` search endpoints.
