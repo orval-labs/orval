@@ -1318,8 +1318,11 @@ function getUnionMembers(
  * `date-transform.ts`. An invalid `Date` falls back to `String()` rather than
  * throwing from `toISOString()`. Objects are JSON-encoded and anything else
  * goes through `String()`.
+ *
+ * Generated path and body bindings strip `$`, so the helper can use it
+ * without reserving a public parameter name.
  */
-const FORM_VALUE_HELPER = 'toFormValue';
+const FORM_VALUE_HELPER = '$toFormValue';
 
 const FORM_VALUE_HELPER_DECLARATION = `const ${FORM_VALUE_HELPER} = (value: unknown, format?: 'date'): string =>
   value instanceof Date

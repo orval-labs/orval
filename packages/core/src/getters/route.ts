@@ -151,7 +151,6 @@ export const RESERVED_PARAM_NAMES: ReadonlySet<string> = new Set([
 const FORM_LOCAL_NAMES: ReadonlySet<string> = new Set([
   'formData',
   'formUrlEncoded',
-  'toFormValue',
 ]);
 
 /** Prefixes a name that the shared form code declares itself (#4855). */

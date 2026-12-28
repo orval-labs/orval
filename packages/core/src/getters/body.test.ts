@@ -1104,7 +1104,7 @@ describe('getBodiesByContentType', () => {
     expect(result[1].contentTypeSuffix).toMatch(/^[A-Za-z0-9_$]+$/);
   });
 
-  it('keeps a body named like the form value helper apart from it (#4999)', () => {
+  it('keeps the toFormValue body name when emitting the form value helper (#4999)', () => {
     const body = getBody({
       requestBody: {
         required: true,
@@ -1137,8 +1137,8 @@ describe('getBodiesByContentType', () => {
       }),
     });
 
-    expect(body.formUrlEncoded).toContain('const toFormValue =');
-    expect(body.implementation).toBe('_toFormValue');
-    expect(body.formUrlEncoded).toContain('_toFormValue.field');
+    expect(body.implementation).toBe('toFormValue');
+    expect(body.formUrlEncoded).toContain('const $toFormValue =');
+    expect(body.formUrlEncoded).toContain('$toFormValue(toFormValue.field)');
   });
 });

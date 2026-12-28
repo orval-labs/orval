@@ -861,7 +861,7 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
       expect(result.formData).toContain(
         'formData.append(`startsAt`, eventRequestBody.startsAt)',
       );
-      expect(result.formData).not.toContain('toFormValue');
+      expect(result.formData).not.toContain('$toFormValue');
     });
 
     it('does not declare the helper when no value needs it', () => {
@@ -874,7 +874,7 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
         useDatesContext,
       );
 
-      expect(result.formData).not.toContain('toFormValue');
+      expect(result.formData).not.toContain('$toFormValue');
     });
 
     it('stringifies the other types of a multi-type date field', () => {
@@ -3207,7 +3207,7 @@ describe('getResReqTypes (formatType form values)', () => {
     expect(result.formData).toContain(
       'eventRequestBody.reminders.forEach(value => formData.append(`reminders`, toIso(value)))',
     );
-    expect(result.formData).not.toContain('toFormValue');
+    expect(result.formData).not.toContain('$toFormValue');
     expect(result.formatTypeError).toBeUndefined();
   });
 
@@ -3242,7 +3242,7 @@ describe('getResReqTypes (formatType form values)', () => {
     expect(nullableResult.formData).toContain(
       "if(eventRequestBody !== undefined && eventRequestBody !== null) {\n formData.append('data', eventRequestBody)\n }",
     );
-    expect(nullableResult.formData).not.toContain('toFormValue');
+    expect(nullableResult.formData).not.toContain('$toFormValue');
     expect(nullableResult.formatTypeWarnings).toEqual([]);
 
     const [requiredResult] = getResReqTypes(
@@ -3253,7 +3253,7 @@ describe('getResReqTypes (formatType form values)', () => {
     expect(requiredResult.formData).toContain(
       "\nformData.append('data', eventRequestBody)\n",
     );
-    expect(requiredResult.formData).not.toContain('toFormValue');
+    expect(requiredResult.formData).not.toContain('$toFormValue');
   });
 
   it('sends a field without encode through String(), with a warning', () => {
