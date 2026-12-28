@@ -479,7 +479,19 @@ export function getResReqTypes(
                 };
               }
 
-              return;
+              // Preserve declared schema-less media types so response-type selection sees them (#4974).
+              return {
+                value: defaultType,
+                imports: [],
+                schemas: [],
+                type: defaultType,
+                isEnum: false,
+                dependencies: [],
+                key,
+                isRef: false,
+                hasReadonlyProps: false,
+                contentType,
+              };
             }
 
             if (
@@ -601,6 +613,7 @@ export function getResReqTypes(
           isRef: false,
           hasReadonlyProps: false,
           contentType: 'application/json',
+          hasContent: false,
         },
       ] as ResReqTypesValue[];
     });
@@ -630,6 +643,8 @@ export function getSuccessResponseType(
   response: GetterResponse,
 ): 'blob' | 'text' | undefined {
   const successContentTypes = response.types.success
+    .filter((t) => t.hasContent !== false)
+    .flatMap((t) => [t, ...(t.additionalRepresentations ?? [])])
     .map((t) => t.contentType)
     .filter(Boolean);
 

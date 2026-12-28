@@ -193,6 +193,7 @@ const getMediaTypes = (
 
   // A `$ref` response lists its further media types on the first one.
   const representations = response.types.success
+    .filter((type) => type.hasContent !== false)
     .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
     .filter(({ contentType }) => contentType);
   if (new Set(representations.map(({ contentType }) => contentType)).size <= 1)

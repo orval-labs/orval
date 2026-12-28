@@ -162,6 +162,86 @@ describe('getSuccessResponseType', () => {
       expect(getSuccessResponseType(responseWith(contentType))).toBe('text');
     },
   );
+
+  it('ignores contentless responses when choosing text responseType (#4974)', () => {
+    const response = {
+      isBlob: false,
+      types: {
+        success: [
+          { contentType: 'text/plain' },
+          { contentType: 'application/json', hasContent: false },
+        ],
+        errors: [],
+      },
+    } as unknown as GetterResponse;
+
+    expect(getSuccessResponseType(response)).toBe('text');
+  });
+
+  it('checks additionalRepresentations before choosing text responseType (#4974)', () => {
+    const response = {
+      isBlob: false,
+      types: {
+        success: [
+          {
+            contentType: 'text/plain',
+            additionalRepresentations: [{ contentType: 'application/json' }],
+          },
+          { contentType: 'application/json', hasContent: false },
+        ],
+        errors: [],
+      },
+    } as unknown as GetterResponse;
+
+    expect(getSuccessResponseType(response)).toBeUndefined();
+  });
+
+  it('preserves declared schema-less application/json media type via getResReqTypes (#4974)', () => {
+    const res = getResReqTypes(
+      [
+        [
+          '200',
+          {
+            description: 'ok',
+            content: {
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+        ],
+        [
+          '201',
+          {
+            description: 'json without schema',
+            content: {
+              'application/json': {},
+            },
+          },
+        ],
+        ['204', { description: 'empty' }],
+      ],
+      'testOp',
+      {
+        target: {},
+        workspace: '',
+        spec: {
+          openapi: '3.1.0',
+          info: { title: 't', version: '1' },
+          paths: {},
+        },
+        output: {
+          mode: 'single',
+          target: 'out.ts',
+          override: {},
+        },
+      } as unknown as Parameters<typeof getResReqTypes>[2],
+    );
+
+    const response = {
+      isBlob: false,
+      types: { success: res, errors: [] },
+    } as unknown as GetterResponse;
+    expect(getSuccessResponseType(response)).toBeUndefined();
+  });
 });
 
 describe('getDefaultContentType', () => {

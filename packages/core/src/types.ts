@@ -3321,6 +3321,8 @@ export type ResReqTypesValue = ScalarValue & {
   hasReadonlyProps?: boolean;
   key: string;
   contentType: string;
+  /** False when synthesized from a response with no declared media content (e.g. 204). */
+  hasContent?: boolean;
   originalSchema?: OpenApiSchemaObject;
   additionalRepresentations?: {
     contentType: string;

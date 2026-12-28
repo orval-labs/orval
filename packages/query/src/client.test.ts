@@ -2314,6 +2314,21 @@ describe('generateAngularHttpRequestFunction with text and blob responses (#4921
     expect(implementation).not.toContain('fromEvent(');
     expect(implementation).toContain('return lastValueFrom(request$);');
   });
+
+  it('emits responseType text and keeps void in return type for text/plain paired with a contentless 204 (#4974)', () => {
+    const implementation = generate([
+      { key: '200', contentType: 'text/plain', value: 'string' },
+      {
+        key: '204',
+        contentType: 'application/json',
+        value: 'void',
+        hasContent: false,
+      },
+    ]);
+
+    expect(implementation).toContain("responseType: 'text'");
+    expect(implementation).toContain('Promise<string | void>');
+  });
 });
 
 describe('angular-query native request without httpClient angular (#4967)', () => {

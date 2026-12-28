@@ -109,6 +109,7 @@ export const ANGULAR_HTTP_DEPENDENCIES = [
 
 const getSuccessMediaTypes = (response: GetterResponse) =>
   response.types.success
+    .filter((type) => type.hasContent !== false)
     // A `$ref` response lists its further media types on the first one.
     .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
     .map(({ contentType }) =>
@@ -282,6 +283,9 @@ export const generateAngularHttpRequestFunction = (
   const accept = getResponseAccept(verbOptions, context);
   // `HttpClient` returns a text or blob body unparsed, so it has no schema to
   // go through.
+  const hasContentlessSuccess = response.types.success.some(
+    (type) => type.hasContent === false,
+  );
   const rawResponseType = getRawResponseType(response, accept);
   const shouldValidateResponse =
     !rawResponseType &&
@@ -294,12 +298,14 @@ export const generateAngularHttpRequestFunction = (
   // type (HttpClient generic and Promise return) references the `XOutput`
   // alias — the bare schema name aliases `zod.input`, which diverges under
   // `coerce`, `useDates`, defaults and transforms (#3941).
-  const dataType =
-    rawResponseType ??
-    (shouldValidateResponse
+  const dataType = rawResponseType
+    ? hasContentlessSuccess && !rawResponseType.split(' | ').includes('void')
+      ? `${rawResponseType} | void`
+      : rawResponseType
+    : shouldValidateResponse
       ? (responseArraySchema?.outputTypeRef ??
         getSchemaOutputTypeRef(responseType))
-      : responseType);
+      : responseType;
 
   if (getSuccessMediaTypes(response).includes('text/event-stream')) {
     logger.warn(
