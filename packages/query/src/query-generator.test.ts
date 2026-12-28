@@ -721,6 +721,29 @@ describe('makeOptionalParam', () => {
     );
   });
 
+  it.each([
+    ["aB: 'a=b'[]", "aB?: 'a=b'[]"],
+    ["aB: \"it's=\" | 'x\\'='", "aB?: \"it's=\" | 'x\\'='"],
+  ])('widens %s, whose literal type contains `=` (#4973)', (impl, widened) => {
+    expect(makeOptionalParam(impl)).toBe(widened);
+  });
+
+  it('widens a template literal type that contains `=`', () => {
+    expect(makeOptionalParam('aB: `a=b`')).toBe('aB?: `a=b`');
+  });
+
+  it('leaves a function type with template literals unchanged', () => {
+    expect(makeOptionalParam("cb: (value: `a'b`) => `c'd`")).toBe(
+      "cb: (value: `a'b`) => `c'd`",
+    );
+  });
+
+  it('leaves a function type unchanged', () => {
+    expect(makeOptionalParam('string: () => string')).toBe(
+      'string: () => string',
+    );
+  });
+
   it('passes through generics with `<...>` payload', () => {
     expect(makeOptionalParam('params: MaybeRef<ListPetsParams>')).toBe(
       'params?: MaybeRef<ListPetsParams>',
@@ -757,6 +780,29 @@ describe('allowUndefinedParam', () => {
     expect(
       allowUndefinedParam('{ version = 1 }: ListPetsPathParameters = {}'),
     ).toBe('{ version = 1 }: ListPetsPathParameters = {}');
+  });
+
+  it.each([
+    ["aB: 'a=b'[]", "aB: 'a=b'[] | undefined"],
+    ["aB?: 'a=b'[]", "aB: 'a=b'[] | undefined"],
+  ])('widens %s, whose type contains `=` (#4973)', (impl, widened) => {
+    expect(allowUndefinedParam(impl)).toBe(widened);
+  });
+
+  it('widens a template literal type that contains `=`', () => {
+    expect(allowUndefinedParam('aB?: `a=b`')).toBe('aB: `a=b` | undefined');
+  });
+
+  it('leaves a function type with template literals unchanged', () => {
+    expect(allowUndefinedParam("cb: (value: `a'b`) => `c'd`")).toBe(
+      "cb: (value: `a'b`) => `c'd`",
+    );
+  });
+
+  it('leaves a function type unchanged, keeping its return type', () => {
+    expect(allowUndefinedParam('string: () => string')).toBe(
+      'string: () => string',
+    );
   });
 
   it('preserves generic payload', () => {

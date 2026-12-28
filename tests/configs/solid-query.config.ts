@@ -307,4 +307,24 @@ export default defineConfig({
       target: '../specifications/streamed-query.yaml',
     },
   },
+  // https://github.com/orval-labs/orval/issues/4973
+  'query-literal-equals': {
+    output: {
+      target: '../generated/solid-query/query-literal-equals/endpoints.ts',
+      schemas: '../generated/solid-query/query-literal-equals/model',
+      client: 'solid-query',
+      httpClient: 'fetch',
+      override: {
+        query: {
+          useQuery: true,
+          useSetQueryData: true,
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-literal-equals.yaml',
+    },
+  },
 });

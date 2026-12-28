@@ -532,23 +532,32 @@ export const wrapPropsBodyWithMutatorBodyType = ({
   );
 };
 
+// An `=` in a literal type such as `'a=b'` starts no default value. A signature
+// with `=>` anywhere counts as is, so a literal holding `=>` is not widened.
+const hasDefaultOrArrow = (impl: string) =>
+  impl.includes('=>') ||
+  impl
+    .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '')
+    .includes('=');
+
 /**
- * Widens a parameter signature to be optional. Skips params that already
- * carry a default value (`= ...`), since those are syntactically optional
- * and adding `?` on top would be a TypeScript error.
+ * Widens a parameter signature to be optional. A signature with an `=` outside
+ * string literals passes through unchanged: it has a default value (`= ...`),
+ * where adding `?` is a TypeScript error, or a function type (`=>`).
  */
 export const makeOptionalParam = (impl: string) => {
-  if (impl.includes('=')) return impl;
+  if (hasDefaultOrArrow(impl)) return impl;
   return impl.replace(/^(\w+):\s*/, '$1?: ');
 };
 
 /**
  * Widens a parameter type to also accept `undefined`. Already-optional
- * (`?:`) signatures are normalized to required-with-undefined, and params
- * with a default value pass through unchanged.
+ * (`?:`) signatures are normalized to required-with-undefined. A signature with
+ * an `=` outside string literals passes through unchanged: it has a default
+ * value, or a function type whose return type a `| undefined` would widen.
  */
 export const allowUndefinedParam = (impl: string) => {
-  if (impl.includes('=')) return impl;
+  if (hasDefaultOrArrow(impl)) return impl;
   const optional = /^(\w+)\?:\s*(.+)$/.exec(impl);
   if (optional) return `${optional[1]}: ${optional[2]} | undefined`;
   return impl.replace(/^(\w+):\s*(.+)$/, '$1: $2 | undefined');
