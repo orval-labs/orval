@@ -606,6 +606,140 @@ instead of reading `value()` unconditionally. That keeps loading and error
 states safe in templates and component logic.
 </Callout>
 
+### Keep previous results with resource snapshots
+
+To keep search results visible while the next request loads or if it fails,
+use `linkedSignal` to combine the current request snapshot with the last
+snapshot the helper returned. This extends Angular's example of
+[composing resources with snapshots](https://angular.dev/guide/signals/resource#composing-resources-with-snapshots).
+
+```ts title="keep-previous-value.ts"
+import {
+  linkedSignal,
+  type Resource,
+  resourceFromSnapshots,
+  type ResourceSnapshot,
+} from '@angular/core';
+
+export function keepPreviousValue<T>(source: Resource<T>): Resource<T> {
+  return resourceFromSnapshots(
+    linkedSignal<ResourceSnapshot<T>, ResourceSnapshot<T>>({
+      source: source.snapshot,
+      computation: (current, previous) => {
+        const last = previous?.value;
+        if (!last || last.status === 'error' || last.value === undefined) {
+          return current;
+        }
+
+        if (
+          current.status === 'loading' ||
+          (current.status === 'reloading' && current.value === undefined)
+        ) {
+          return { status: current.status, value: last.value };
+        }
+        if (current.status === 'error') {
+          return { status: 'resolved', value: last.value };
+        }
+        return current;
+      },
+    }),
+  );
+}
+```
+
+An Angular `error` snapshot cannot carry a `value`. If a previous value exists,
+the helper returns it in a `resolved` snapshot and leaves the error on the
+original request. Retrying a failed request produces a `reloading` snapshot
+that can lack a value. The helper fills in the previous results without
+changing that status.
+
+The `last.value === undefined` check keeps a failed first request in `error`, where
+`value()` throws. An `idle` snapshot passes through unchanged, so clearing the
+input clears the results as long as the consumer keeps reading the composed
+resource while idle (as the template below does via `pets.hasValue()`), since
+`linkedSignal` updates its cached previous value lazily on read.
+
+### Choose between `asReadonly()` and `toResourceState()`
+
+Both views share the same request. Choose one based on what the consumer needs.
+
+- For snapshot composition, use Angular's `ref.asReadonly()`. It returns a
+  `Resource<T>` with `snapshot` and no `reload()`.
+- For a child component that displays request state and offers a retry button,
+  use Orval's generated `toResourceState(ref)`. Its `ResourceState<T>` exposes
+  `reload()` without `snapshot`.
+
+```ts title="pets.page.ts"
+private readonly ref = listPetsResource('application/json');
+readonly pets = this.ref.asReadonly();
+readonly state = toResourceState(this.ref);
+```
+
+### Debounce a search input (Angular v22+)
+
+The `http-resource` page in `samples/angular-app` uses `debounced` to wait
+until the user stops typing for 300 ms before passing the search term to
+`searchPetsResource`. The sample API requires both query parameters, so pass
+`null` for the unused one. For empty or whitespace-only input, return `undefined`
+for the entire parameter object to put the resource back into `idle` and clear
+the list.
+
+```ts title="pets.page.ts"
+import { Component, computed, debounced, signal } from '@angular/core';
+
+import {
+  searchPetsResource,
+  toResourceState,
+} from '../api/http-resource/pets/pets.service';
+import { keepPreviousValue } from './keep-previous-value';
+
+@Component({
+  selector: 'app-pets',
+  templateUrl: './pets.page.html',
+})
+export class PetsPage {
+  protected readonly term = signal('');
+  private readonly delayed = debounced(this.term, 300);
+  private readonly params = computed(() => {
+    const text = this.delayed.value()?.trim();
+    return text
+      ? { requirednullableString: text, requirednullableStringTwo: null }
+      : undefined;
+  });
+  private readonly request = searchPetsResource(this.params);
+  protected readonly pets = keepPreviousValue(this.request.asReadonly());
+  protected readonly search = toResourceState(this.request);
+}
+```
+
+`search.error()` reads the same signal as `request.error()`. Render the list
+in its own `@if` block so loading and error messages can appear alongside
+previous results.
+
+```html title="pets.page.html"
+<label>
+  Search pets
+  <input type="search" (input)="term.set($event.target.value)" />
+</label>
+@if (search.isLoading()) {
+  <p>Searching…</p>
+}
+@if (search.error(); as error) {
+  <p role="alert">Search failed: {{ error.message }}</p>
+  <button type="button" [disabled]="search.isLoading()" (click)="search.reload()">
+    Retry
+  </button>
+}
+@if (pets.hasValue()) {
+  @for (pet of pets.value(); track pet.id) {
+    <p>{{ pet.name }}</p>
+  }
+}
+```
+
+Angular marks `resourceFromSnapshots` and `debounced` as experimental.
+Both are used only in the sample. Orval does not generate calls to them.
+
 ### Multiple content types
 
 When an operation can return multiple response content types, generated

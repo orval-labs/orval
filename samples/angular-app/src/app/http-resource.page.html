@@ -9,4 +9,32 @@
     [listResource]="listResource"
     [petResource]="petByIdResource"
   />
+
+  <app-demo-panel
+    title="searchPetsResource()"
+    description="Search after 300 ms of inactivity and keep the last results while the next request loads or fails."
+  >
+    <label>
+      Search pets
+      <input type="search" (input)="term.set($event.target.value)" />
+    </label>
+
+    @if (search.isLoading()) {
+      <p role="status">Searching…</p>
+    }
+    @if (search.error(); as error) {
+      <p class="error" role="alert">Search failed: {{ error.message }}</p>
+      <button
+        type="button"
+        class="btn"
+        [disabled]="search.isLoading()"
+        (click)="search.reload()"
+      >
+        Retry
+      </button>
+    }
+    @if (pets.hasValue()) {
+      <app-pet-list label="Search results" [pets]="pets.value()" />
+    }
+  </app-demo-panel>
 </app-demo-page-frame>
