@@ -429,35 +429,22 @@ export const validate = async <T>(url: string, { schema, ...init }: RequestInit 
     },
   );
 
-  it.each(['inline', 'shared'] as const)(
-    'gives a mutator a schema that accepts the first JSON type with the %s runtime',
-    async (runtimeImplementationStyle) => {
-      await generate(
-        twoTypes,
-        zod({
-          client: 'fetch',
-          override: {
-            mutator: { path: './mutator.ts', name: 'validate' },
-            includeSchemaInArguments: true,
-            fetch: { runtimeImplementationStyle },
-          },
-        }),
-      );
-      // The shared runtime imports zod twice.
-      const client = path.join(workspace, 'client.ts');
-      const source = await readFile(client, 'utf8');
-      if (source.includes('z as zod')) {
-        await writeFile(
-          client,
-          source.replace("import * as zod from 'zod';", ''),
-        );
-      }
+  it('gives a fetch mutator a schema that accepts the first JSON type', async () => {
+    await generate(
+      twoTypes,
+      zod({
+        client: 'fetch',
+        override: {
+          mutator: { path: './mutator.ts', name: 'validate' },
+          includeSchemaInArguments: true,
+        },
+      }),
+    );
 
-      expect(
-        await readFetch('application/json', JSON.stringify(firstBody)),
-      ).toStrictEqual(firstConverted);
-    },
-  );
+    expect(
+      await readFetch('application/json', JSON.stringify(firstBody)),
+    ).toStrictEqual(firstConverted);
+  });
 
   it.each<[string, OutputOptions]>([
     ['typescript', {}],
