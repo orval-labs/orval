@@ -142,7 +142,8 @@ const getSchemaKind = (
   visits.open.delete(schema);
 
   const kind = kinds.size > 1 ? 'other' : [...kinds][0];
-  leftOut.delete(schema);
+  // A schema that left itself out keeps that in `leftOut`: its result holds
+  // for this visit only, not inside another schema of the same cycle.
   visits.known.set(schema, { kind, leftOut });
   for (const other of leftOut) leftOutByParent.add(other);
   return kind;

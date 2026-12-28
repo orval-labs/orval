@@ -401,6 +401,42 @@ describe('getResponseAccept', () => {
       ).toBe('text');
     });
 
+    it.each([
+      ['after', ['application/json', 'text/plain']],
+      ['before', ['text/plain', 'application/json']],
+    ] as const)(
+      'offers a text type in a cycle when it comes %s the JSON type',
+      (_name, order) => {
+        const whole = { $ref: '#/components/schemas/Whole' };
+        const part = { $ref: '#/components/schemas/Part' };
+        const schemas = { 'application/json': whole, 'text/plain': part };
+
+        expect(
+          getResponseAccept(
+            makeVerbOptions({
+              response: success(
+                ...order.map((contentType) => ({
+                  contentType,
+                  originalSchema: schemas[contentType],
+                })),
+              ),
+            }),
+            createTestContextSpec({
+              output: { httpClient: OutputHttpClient.ANGULAR },
+              spec: {
+                components: {
+                  schemas: {
+                    Whole: { allOf: [{ type: 'string' }, part] },
+                    Part: { anyOf: [{ type: 'string' }, whole] },
+                  },
+                },
+              },
+            }),
+          )?.responseTypes.get('text/plain'),
+        ).toBe('text');
+      },
+    );
+
     it('does not read the schemas of an operation with one media type', () => {
       const { context, originalSchema, getReads } = shareParts(1);
       const type = { contentType: 'application/json', originalSchema };
