@@ -201,6 +201,31 @@ export const getArrayFormatParameters = (
       )
     : [];
 
+/**
+ * Raw delimiters for array query params that explicitly join their items.
+ * Angular's HttpParams encodes these values itself.
+ */
+export const getArrayQueryParamDelimiters = (
+  parameters: OpenApiParameterObject[],
+  context: ContextSpec,
+): [string, string][] => [
+  ...getDelimitedParameters(parameters, context).map(
+    (parameter): [string, string] => [
+      parameter.name,
+      parameter.style === 'pipeDelimited' ? '|' : ' ',
+    ],
+  ),
+  ...parameters.flatMap((parameter): [string, string][] =>
+    isSchemaParameter(parameter) &&
+    parameter.in === 'query' &&
+    (parameter.style ?? 'form') === 'form' &&
+    parameter.explode === false &&
+    isArrayLikeParam(parameter, context)
+      ? [[parameter.name, ',']]
+      : [],
+  ),
+];
+
 /** Query params with `style: deepObject`. */
 export const getDeepObjectParameters = (parameters: OpenApiParameterObject[]) =>
   parameters.filter(

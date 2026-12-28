@@ -1288,6 +1288,10 @@ If you need the raw object even without a serializer — for example a
 [issue #3705](https://github.com/orval-labs/orval/issues/3705) for the
 motivating bugs.
 
+### Array query parameters (style & explode)
+
+Angular services, `httpResource`, and `angular-query` join array query parameters with commas for `form` + `explode: false`, with `|` for `pipeDelimited`, and with spaces for `spaceDelimited`. This also applies to OpenAPI 3.2 `QUERY` operations. Other array parameters, including those with `explode: true`, keep repeating the key. Custom `paramsFilter` and `paramsSerializer` functions receive the arrays unchanged by this serialization.
+
 ### Object query parameters (style & explode)
 
 > Added in the fix for

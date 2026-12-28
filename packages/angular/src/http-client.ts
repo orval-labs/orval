@@ -26,7 +26,9 @@ import {
   type GeneratorVerbOptions,
   getAngularHeadersExpression,
   getAngularJsonParamsExpression,
+  getAngularArrayQueryParamDelimiters,
   getAngularObjectParamStrategies,
+  hasAngularArrayQueryParamDelimiters,
   getDefaultContentType,
   type GeneratedDateDeserializer,
   type GeneratedDateSerializer,
@@ -595,6 +597,7 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
       ? `private readonly baseUrl = inject(${getBaseUrlTokenName(output.override.angular.baseUrl.apiId)});`
       : undefined,
     hasObjectParams,
+    hasArrayDelimiters: relevantVerbs.some(hasAngularArrayQueryParamDelimiters),
     hasRequestOptionsQueryParams: relevantVerbs.some(
       (v) => !!v.queryParams && !v.mutator,
     ),
@@ -1002,6 +1005,11 @@ export const generateHttpClientImplementation = (
         ? (queryParams.nonPrimitiveKeys ?? [])
         : [],
       objectParamStrategies,
+      arrayDelimiters: getAngularArrayQueryParamDelimiters({
+        queryParams,
+        paramsSerializer,
+        paramsFilter,
+      }),
       paramsFilter,
       // Request-options path uses the shared `filterParams` helper emitted in
       // the file header; the non-request-options path inlines an IIFE.

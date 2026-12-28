@@ -19,7 +19,9 @@ import {
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
   getAngularJsonParamsExpression,
+  getAngularArrayQueryParamDelimiters,
   getAngularObjectParamStrategies,
+  hasAngularArrayQueryParamDelimiters,
   getAngularHeadersExpression,
   getArrayResponseSchema,
   getHttpClientOptions,
@@ -309,6 +311,11 @@ export const generateAngularHttpRequestFunction = (
             paramsSerializer,
             paramsFilter,
             queryObjectSerialization: override.angular.queryObjectSerialization,
+          }),
+          arrayDelimiters: getAngularArrayQueryParamDelimiters({
+            queryParams,
+            paramsSerializer,
+            paramsFilter,
           }),
           paramsFilter,
           useSharedHelper: true,
@@ -1099,7 +1106,12 @@ export const getQueryHeader: ClientHeaderBuilder = (params) => {
     );
 
     return usesFilterParams
-      ? getAngularFilteredParamsHelperBody({ hasObjectParams })
+      ? getAngularFilteredParamsHelperBody({
+          hasObjectParams,
+          hasArrayDelimiters: relevantVerbs.some(
+            hasAngularArrayQueryParamDelimiters,
+          ),
+        })
       : '';
   }
 

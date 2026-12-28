@@ -22,7 +22,10 @@ import {
 } from '../utils';
 import { getEnum, getEnumMembers, isEnumReferenceMissingNull } from './enum';
 import { getKey } from './keys';
-import { getJsonParameters } from './query-param-serialization';
+import {
+  getArrayQueryParamDelimiters,
+  getJsonParameters,
+} from './query-param-serialization';
 
 interface QueryParamsType {
   name: string;
@@ -448,6 +451,11 @@ export function getQueryParams({
     queryParams.map(({ parameter }) => parameter),
   ).map(({ name }) => name);
 
+  const arrayQueryParamDelimiters = getArrayQueryParamDelimiters(
+    queryParams.map(({ parameter }) => parameter),
+    context,
+  );
+
   const schema = {
     name,
     model: `export type ${name} = {\n${type}\n};\n`,
@@ -463,5 +471,8 @@ export function getQueryParams({
     ...(nonPrimitiveKeys.length > 0 ? { nonPrimitiveKeys } : {}),
     ...(objectQueryParams.length > 0 ? { objectQueryParams } : {}),
     ...(jsonKeys.length > 0 ? { jsonKeys } : {}),
+    ...(arrayQueryParamDelimiters.length > 0
+      ? { arrayQueryParamDelimiters }
+      : {}),
   };
 }

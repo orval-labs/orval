@@ -24,7 +24,9 @@ import {
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
   getAngularJsonParamsExpression,
+  getAngularArrayQueryParamDelimiters,
   getAngularObjectParamStrategies,
+  hasAngularArrayQueryParamDelimiters,
   getQueryParamsEncoding,
   getFileInfo,
   getDateHelperNames,
@@ -850,6 +852,11 @@ const buildResourceRequest = (
           ? (queryParams?.nonPrimitiveKeys ?? [])
           : [],
         objectParamStrategies,
+        arrayDelimiters: getAngularArrayQueryParamDelimiters({
+          queryParams,
+          paramsSerializer,
+          paramsFilter,
+        }),
         paramsFilter,
         useSharedHelper: true,
       })
@@ -2018,7 +2025,12 @@ export const generateHttpResourceHeader = ({
     hasGatedObjectQueryParamStrategies,
   );
   const filterParamsHelper = hasBuiltInFilteredQueryParams
-    ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams })}\n`
+    ? `\n${getAngularFilteredParamsHelperBody({
+        hasObjectParams,
+        hasArrayDelimiters: [...retrievals, ...mutations].some(
+          hasAngularArrayQueryParamDelimiters,
+        ),
+      })}\n`
     : '';
 
   const mutationImplementation = mutations
@@ -2052,6 +2064,7 @@ ${buildServiceClassOpen({
     ? `private readonly baseUrl = inject(${getBaseUrlTokenName(baseUrlOption.apiId)});`
     : undefined,
   hasObjectParams: mutations.some(hasGatedObjectQueryParamStrategies),
+  hasArrayDelimiters: mutations.some(hasAngularArrayQueryParamDelimiters),
   hasRequestOptionsQueryParams: mutations.some(
     (v) => !!v.queryParams && !v.mutator,
   ),
@@ -2209,7 +2222,12 @@ const buildHttpResourceFile = (
   );
   const hasObjectParams = retrievals.some(hasGatedObjectQueryParamStrategies);
   const filterParamsHelper = hasBuiltInFilteredQueryParams
-    ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams })}\n`
+    ? `\n${getAngularFilteredParamsHelperBody({
+        hasObjectParams,
+        hasArrayDelimiters: retrievals.some(
+          hasAngularArrayQueryParamDelimiters,
+        ),
+      })}\n`
     : '';
 
   const getRoute = (verbOption: GeneratorVerbOptions) =>

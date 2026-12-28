@@ -3,6 +3,7 @@ import { getSuccessResponseType } from '../getters/res-req-types';
 import {
   type GeneratorMutator,
   type GeneratorSchema,
+  type GeneratorVerbOptions,
   type GetterBody,
   type GetterQueryParam,
   type GetterResponse,
@@ -28,6 +29,7 @@ import {
  * {@link GetterQueryParam.objectQueryParams}. See issue #3705.
  */
 export type AngularObjectParamStrategy = 'flatten' | 'comma' | 'deepObject';
+type AngularArrayDelimiters = readonly (readonly [string, string])[];
 
 const getRequiredNullCondition = (requiredNullableKeys: string[]) =>
   requiredNullableKeys.length > 0
@@ -91,7 +93,9 @@ export const getAngularFilteredParamsExpression = (
   objectParamStrategies: Readonly<
     Record<string, AngularObjectParamStrategy>
   > = {},
+  arrayDelimiters: AngularArrayDelimiters = [],
 ): string => {
+  const hasArrayDelimiters = arrayDelimiters.length > 0;
   const hasPassthrough = nonPrimitiveKeys.length > 0;
   const hasObjectStrategies = Object.keys(objectParamStrategies).length > 0;
   const filteredParamValueType = hasPassthrough
@@ -222,8 +226,12 @@ export const getAngularFilteredParamsExpression = (
     ? `  const objectParamStrategies: Readonly<Record<string, 'flatten' | 'comma' | 'deepObject'>> = ${JSON.stringify(objectParamStrategies)};\n`
     : '';
 
+  const arrayDelimitersDecl = hasArrayDelimiters
+    ? `  const arrayDelimiters = new Map<string, string>(${JSON.stringify(arrayDelimiters)});\n`
+    : '';
+
   return `(() => {
-${passthroughDecl}${objectStrategiesDecl}  ${requiredNullableParamKeysBranch}
+${arrayDelimitersDecl}${passthroughDecl}${objectStrategiesDecl}  ${requiredNullableParamKeysBranch}
   const filteredParams: Record<string, ${filteredParamValueType}> = {};
   for (const [key, value] of Object.entries(${paramsExpression})) {
 ${passthroughBranch}${objectStrategyBranch}    if (Array.isArray(value)) {
@@ -243,7 +251,11 @@ ${passthroughBranch}${objectStrategyBranch}    if (Array.isArray(value)) {
             : item,
         ) as Array<string | number | boolean>;
       if (filtered.length) {
-        filteredParams[key] = filtered;
+        filteredParams[key] = ${
+          hasArrayDelimiters
+            ? `arrayDelimiters.has(key) ? filtered.join(arrayDelimiters.get(key)) : filtered`
+            : 'filtered'
+        };
       }
 ${preserveNullableBranch}${scalarBranch}  }
   return filteredParams;
@@ -271,7 +283,30 @@ ${preserveNullableBranch}${scalarBranch}  }
  */
 export const getAngularFilteredParamsHelperBody = ({
   hasObjectParams = false,
-}: { hasObjectParams?: boolean } = {}): string => {
+  hasArrayDelimiters = false,
+}: {
+  hasObjectParams?: boolean;
+  hasArrayDelimiters?: boolean;
+} = {}): string => {
+  const arrayDelimiterOverload = hasArrayDelimiters
+    ? `function filterParams(
+  params: object,
+  requiredNullableKeys: ReadonlySet<string> | undefined,
+  preserveRequiredNullables: false,
+  passthroughKeys: ReadonlySet<string> | undefined,
+  objectParamStrategies: Readonly<Record<string, 'flatten' | 'comma' | 'deepObject'>> | undefined,
+  arrayDelimiters: ReadonlyArray<readonly [string, string]>,
+): Record<string, AngularHttpParamValue>;
+`
+    : '';
+  const arrayDelimiterParam = hasArrayDelimiters
+    ? '  arrayDelimiters: ReadonlyArray<readonly [string, string]> = [],\n'
+    : '';
+  const filteredArrayValue = hasArrayDelimiters
+    ? `const delimiter = arrayDelimiters.find(([name]) => name === key)?.[1];
+        filteredParams[key] =
+          delimiter === undefined ? filtered : filtered.join(delimiter);`
+    : 'filteredParams[key] = filtered;';
   if (!hasObjectParams) {
     return `type AngularHttpParamValue = string | number | boolean | Array<string | number | boolean>;
 type AngularHttpParamValueWithNullable = AngularHttpParamValue | null;
@@ -294,12 +329,12 @@ function filterParams(
   preserveRequiredNullables: boolean | undefined,
   passthroughKeys: ReadonlySet<string>,
 ): Record<string, unknown>;
-function filterParams(
+${arrayDelimiterOverload}function filterParams(
   params: object,
   requiredNullableKeys: ReadonlySet<string> = new Set(),
   preserveRequiredNullables = false,
   passthroughKeys: ReadonlySet<string> = new Set(),
-): Record<string, unknown> {
+${hasArrayDelimiters ? '  _objectParamStrategies?: unknown,\n' : ''}${arrayDelimiterParam}): Record<string, unknown> {
   const filteredParams: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(params as Record<string, unknown>)) {
     if (passthroughKeys.has(key)) {
@@ -322,7 +357,7 @@ function filterParams(
           item instanceof Date ? item.toISOString() : item,
         ) as Array<string | number | boolean>;
       if (filtered.length) {
-        filteredParams[key] = filtered;
+        ${filteredArrayValue}
       }
     } else if (value === null && requiredNullableKeys.has(key)) {
       // With a paramsSerializer (preserveRequiredNullables) the literal null
@@ -376,13 +411,13 @@ function filterParams(
   passthroughKeys: ReadonlySet<string> | undefined,
   objectParamStrategies: Readonly<Record<string, AngularObjectParamStrategy>>,
 ): Record<string, AngularHttpParamValue>;
-function filterParams(
+${arrayDelimiterOverload}function filterParams(
   params: object,
   requiredNullableKeys: ReadonlySet<string> = new Set(),
   preserveRequiredNullables = false,
   passthroughKeys: ReadonlySet<string> = new Set(),
   objectParamStrategies: Readonly<Record<string, AngularObjectParamStrategy>> = {},
-): Record<string, unknown> {
+${arrayDelimiterParam}): Record<string, unknown> {
   const filteredParams: Record<string, unknown> = {};
   const filterPrimitiveArray = (
     value: unknown[],
@@ -468,7 +503,7 @@ function filterParams(
     if (Array.isArray(value)) {
       const filtered = filterPrimitiveArray(value);
       if (filtered.length) {
-        filteredParams[key] = filtered;
+        ${filteredArrayValue}
       }
     } else if (value === null && requiredNullableKeys.has(key)) {
       // With a paramsSerializer (preserveRequiredNullables) the literal null
@@ -504,9 +539,20 @@ export const getAngularFilteredParamsCallExpression = (
   objectParamStrategies: Readonly<
     Record<string, AngularObjectParamStrategy>
   > = {},
+  arrayDelimiters: AngularArrayDelimiters = [],
 ): string => {
   const baseArgs = `${paramsExpression}, new Set<string>(${JSON.stringify(requiredNullableParamKeys)})`;
   const hasObjectStrategies = Object.keys(objectParamStrategies).length > 0;
+  if (arrayDelimiters.length > 0) {
+    const passthrough =
+      nonPrimitiveKeys.length > 0
+        ? `new Set<string>(${JSON.stringify(nonPrimitiveKeys)})`
+        : 'undefined';
+    const objects = hasObjectStrategies
+      ? `${JSON.stringify(objectParamStrategies)} as const`
+      : 'undefined';
+    return `filterParams(${baseArgs}, ${preserveRequiredNullables}, ${passthrough}, ${objects}, ${JSON.stringify(arrayDelimiters)})`;
+  }
   if (hasObjectStrategies) {
     return `filterParams(${baseArgs}, ${preserveRequiredNullables}, new Set<string>(${JSON.stringify(nonPrimitiveKeys)}), ${JSON.stringify(objectParamStrategies)} as const)`;
   }
@@ -534,6 +580,7 @@ export const buildAngularParamsFilterExpression = ({
   objectParamStrategies = {},
   paramsFilter,
   useSharedHelper,
+  arrayDelimiters = [],
 }: {
   paramsExpression: string;
   requiredNullableParamKeys?: string[];
@@ -542,6 +589,7 @@ export const buildAngularParamsFilterExpression = ({
   objectParamStrategies?: Readonly<Record<string, AngularObjectParamStrategy>>;
   paramsFilter?: GeneratorMutator;
   useSharedHelper: boolean;
+  arrayDelimiters?: AngularArrayDelimiters;
 }): string => {
   if (paramsFilter) {
     return `${paramsFilter.name}(${paramsExpression})`;
@@ -553,6 +601,7 @@ export const buildAngularParamsFilterExpression = ({
       preserveRequiredNullables,
       nonPrimitiveKeys,
       objectParamStrategies,
+      arrayDelimiters,
     );
   }
   return getAngularFilteredParamsExpression(
@@ -561,6 +610,7 @@ export const buildAngularParamsFilterExpression = ({
     preserveRequiredNullables,
     nonPrimitiveKeys,
     objectParamStrategies,
+    arrayDelimiters,
   );
 };
 
@@ -599,6 +649,30 @@ export const getAngularObjectParamStrategies = ({
     queryParams.objectQueryParams.map(({ key, strategy }) => [key, strategy]),
   );
 };
+
+/**
+ * Delimiters for Angular array query params. Custom filters and serializers
+ * keep receiving the arrays as before.
+ */
+export const getAngularArrayQueryParamDelimiters = ({
+  queryParams,
+  paramsSerializer,
+  paramsFilter,
+}: {
+  queryParams?: GetterQueryParam;
+  paramsSerializer?: GeneratorMutator;
+  paramsFilter?: GeneratorMutator;
+}): AngularArrayDelimiters =>
+  paramsSerializer || paramsFilter
+    ? []
+    : (queryParams?.arrayQueryParamDelimiters ?? []);
+
+/** Whether a generated file's shared filter needs array delimiter support. */
+export const hasAngularArrayQueryParamDelimiters = (
+  verbOption: GeneratorVerbOptions,
+): boolean =>
+  !verbOption.mutator &&
+  getAngularArrayQueryParamDelimiters(verbOption).length > 0;
 
 /**
  * Wraps a query params expression so the objects and arrays of parameters
@@ -677,6 +751,7 @@ interface GenerateAxiosOptions {
   objectQueryParamStrategies?: Readonly<
     Record<string, AngularObjectParamStrategy>
   >;
+  arrayQueryParamDelimiters?: AngularArrayDelimiters;
   queryParams?: GeneratorSchema;
   headers?: GeneratorSchema;
   requiredNullableHeaderKeys?: string[];
@@ -753,6 +828,7 @@ export function generateAxiosOptions({
   requiredNullableQueryParamKeys,
   nonPrimitiveQueryParamKeys,
   objectQueryParamStrategies,
+  arrayQueryParamDelimiters,
   queryParams,
   headers,
   requiredNullableHeaderKeys,
@@ -841,6 +917,7 @@ export function generateAxiosOptions({
           preserveRequiredNullables: !!paramsSerializer,
           nonPrimitiveKeys: angularPassthroughQueryParamKeys,
           objectParamStrategies: angularObjectParamStrategies,
+          arrayDelimiters: arrayQueryParamDelimiters,
           paramsFilter,
           useSharedHelper: false,
         });
@@ -937,6 +1014,7 @@ export function generateAxiosOptions({
           requiredNullableParamKeys: requiredNullableQueryParamKeys,
           nonPrimitiveKeys: angularPassthroughQueryParamKeys,
           objectParamStrategies: angularObjectParamStrategies,
+          arrayDelimiters: arrayQueryParamDelimiters,
           paramsFilter,
           useSharedHelper: true,
         });
@@ -1080,6 +1158,13 @@ export function generateOptions({
     requiredNullableQueryParamKeys: queryParams?.requiredNullableKeys,
     nonPrimitiveQueryParamKeys: queryParams?.nonPrimitiveKeys,
     objectQueryParamStrategies,
+    arrayQueryParamDelimiters: isAngular
+      ? getAngularArrayQueryParamDelimiters({
+          queryParams,
+          paramsSerializer,
+          paramsFilter,
+        })
+      : undefined,
     queryParams: queryParams?.schema,
     headers: headers?.schema,
     requiredNullableHeaderKeys: headers?.requiredNullableKeys,

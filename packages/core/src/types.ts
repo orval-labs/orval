@@ -3194,6 +3194,8 @@ export interface GetterQueryParam {
     key: string;
     strategy: 'flatten' | 'comma' | 'deepObject';
   }[];
+  /** Raw delimiters for Angular array query parameters, keyed by parameter name. */
+  arrayQueryParamDelimiters?: [string, string][];
   /**
    * Names of query parameters declared with `content`. Used by Angular
    * generators to send their objects and arrays as JSON, when no
