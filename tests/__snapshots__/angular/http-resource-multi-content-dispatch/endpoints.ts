@@ -440,11 +440,18 @@ export function getItemNameResource(
     );
   };
 
-  if (accept.includes('json') || accept.includes('+json')) {
+  if (accept === 'application/json') {
     return httpResource<string>(buildRequest, {
       debugName: 'getItemName',
       ...copyOrvalResourceOptions(options),
     } as unknown as OrvalHttpResourceOptions<string, unknown>);
+  }
+
+  if (accept === 'application/vnd.api+json') {
+    return httpResource<Item>(buildRequest, {
+      debugName: 'getItemName',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<Item, unknown>);
   }
 
   return httpResource<string>(buildRequest, {

@@ -17,6 +17,7 @@ import {
   getStandardSchemaLibrary,
   resolveStandardSchema,
   getArrayResponseSchema,
+  getSchemaValueRef,
   generateBodyOptions,
   generateFormDataAndUrlEncodedFunction,
   generateMutatorConfig,
@@ -97,9 +98,6 @@ const hasSchemaImport = (
   typeName: string | undefined,
 ): boolean =>
   typeName != undefined && imports.some((imp) => imp.name === typeName);
-
-const getSchemaValueRef = (typeName: string): string =>
-  typeName === 'Error' ? 'ErrorSchema' : typeName;
 
 /**
  * How a single response type is validated, or `undefined` when it cannot be.
@@ -274,11 +272,19 @@ export const getRequestBodySchema = (
 };
 
 /**
+ * Whether generated code converts the dates of an operation. A Valibot or
+ * Effect schema converts the date strings itself and rejects a `Date`.
+ */
+export const convertsDates = (
+  { override }: Pick<GeneratorVerbOptions, 'override'>,
+  output: NormalizedOutputOptions,
+): boolean => !!override.useDatesTransform && !getStandardSchemaLibrary(output);
+
+/**
  * The `useDatesTransform` helpers of an operation, and their declarations:
  * `deserialize{Op}Response` for its JSON success body and
  * `serialize{Op}Request` for its JSON request body, each only when there is
- * something to convert. A Valibot or Effect schema converts the date strings
- * itself and rejects a `Date`. A body parsed under
+ * something to convert. A body parsed under
  * `runtimeValidation.requestBodies` is sent as the schema returns it, and one
  * typed through a mutator's `BodyType` need not have the schema's shape.
  */
@@ -287,9 +293,8 @@ export const getDateHelpers = (
   context: ContextSpec,
   { parsesBody }: { parsesBody: boolean },
 ): DateHelperNames & { implementation: string } => {
-  const { operationName, response, body, verb, props, mutator, override } =
-    verbOptions;
-  if (!override.useDatesTransform || getStandardSchemaLibrary(context.output)) {
+  const { operationName, response, body, verb, props, mutator } = verbOptions;
+  if (!convertsDates(verbOptions, context.output)) {
     return { implementation: '' };
   }
 
@@ -329,11 +334,23 @@ export const DEFER_IMPORT: GeneratorImport = {
 };
 
 /**
- * Promotes the parsed request-body schema to a value import. A schema named
- * `Error` keeps a type import and gets its value aliased to `ErrorSchema`, so
- * it does not shadow the global `Error` (the httpResource path does not go
- * through `generateVerbImports`, which does the same for responses).
+ * Promotes parsed schemas to value imports. A schema named `Error` keeps a
+ * type import and gets its value aliased to `errorAlias`, so it does not
+ * shadow the global `Error` (the httpResource path does not go through
+ * `generateVerbImports`, which does the same).
  */
+export const withValueImports = (
+  imports: readonly GeneratorImport[],
+  isParsed: (name: string) => boolean,
+  errorAlias = getSchemaValueRef('Error'),
+): GeneratorImport[] =>
+  imports.flatMap((imp) => {
+    if (!isParsed(imp.name)) return [imp];
+    if (imp.name !== 'Error') return [{ ...imp, values: true }];
+    return [imp, { ...imp, alias: errorAlias, values: true }];
+  });
+
+/** Promotes the parsed request-body schema with {@link withValueImports}. */
 export const withValueBodyImport = (
   verbOptions: GeneratorVerbOptions,
   importNames: readonly string[],
@@ -341,14 +358,9 @@ export const withValueBodyImport = (
   ...verbOptions,
   body: {
     ...verbOptions.body,
-    imports: verbOptions.body.imports.flatMap((imp) => {
-      if (!importNames.includes(imp.name)) return [imp];
-      if (imp.name !== 'Error') return [{ ...imp, values: true }];
-      return [
-        imp,
-        { ...imp, alias: getSchemaValueRef(imp.name), values: true },
-      ];
-    }),
+    imports: withValueImports(verbOptions.body.imports, (name) =>
+      importNames.includes(name),
+    ),
   },
 });
 

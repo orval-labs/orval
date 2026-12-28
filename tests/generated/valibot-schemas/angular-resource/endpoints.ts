@@ -30,7 +30,7 @@ import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
 
 import {
-  Error,
+  Error as ErrorSchema,
   GetHealth200,
   Pet,
   PetStatus,
@@ -416,7 +416,7 @@ export function getLastErrorResource(
     {
       debugName: 'getLastError',
       ...copyOrvalResourceOptions(options),
-      parse: (raw: unknown) => orvalParseStandardSchema(Error, raw),
+      parse: (raw: unknown) => orvalParseStandardSchema(ErrorSchema, raw),
     },
   );
 }

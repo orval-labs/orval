@@ -5634,7 +5634,8 @@ a union.
 
 Success responses with different JSON bodies are converted as a `oneOf` of them
 is, so a property they declare differently is skipped. An operation whose
-success responses have several media types is not converted.
+success responses have several media types is only converted by an Angular
+`httpResource` helper, which converts each JSON media type by its own schema.
 
 Current limitations: a request body with several media types, several JSON media
 types, or a blob body generates no serializer, since there is no single JSON

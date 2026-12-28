@@ -774,6 +774,113 @@ export default defineConfig({
       target: '../specifications/angular-multi-content-dispatch.yaml',
     },
   },
+  // JSON media types with different schemas, and a schema named `Error`.
+  httpResourceMultiContentParseZod: {
+    output: {
+      target:
+        '../generated/angular/http-resource-multi-content-parse-zod/endpoints.ts',
+      schemas: {
+        type: 'zod',
+        path: '../generated/angular/http-resource-multi-content-parse-zod/model',
+      },
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+          runtimeValidation: true,
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-parse.yaml',
+    },
+  },
+  // `useDatesTransform` converts the JSON branches, each with its own type.
+  httpResourceMultiContentDates: {
+    output: {
+      target:
+        '../generated/angular/http-resource-multi-content-dates/endpoints.ts',
+      schemas: '../generated/angular/http-resource-multi-content-dates/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: { retrievalClient: 'httpResource' },
+        useDates: true,
+        useDatesTransform: true,
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-parse.yaml',
+    },
+  },
+  httpResourceMultiContentDatesBoth: {
+    output: {
+      mode: 'tags-split',
+      target:
+        '../generated/angular/http-resource-multi-content-dates-both/endpoints.ts',
+      schemas:
+        '../generated/angular/http-resource-multi-content-dates-both/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: { retrievalClient: 'both' },
+        useDates: true,
+        useDatesTransform: true,
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-parse.yaml',
+    },
+  },
+  httpResourceMultiContentDatesZod: {
+    output: {
+      mode: 'split',
+      target:
+        '../generated/angular/http-resource-multi-content-dates-zod/endpoints.ts',
+      schemas: {
+        type: 'zod',
+        path: '../generated/angular/http-resource-multi-content-dates-zod/model',
+      },
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: { retrievalClient: 'httpResource', runtimeValidation: true },
+        useDates: true,
+        useDatesTransform: true,
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-parse.yaml',
+    },
+  },
+  // A schema named like the alias of `Error`, and media types whose parameters
+  // must not decide the branch.
+  httpResourceMultiContentNames: {
+    output: {
+      target:
+        '../generated/angular/http-resource-multi-content-names/endpoints.ts',
+      schemas: {
+        type: 'zod',
+        path: '../generated/angular/http-resource-multi-content-names/model',
+      },
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: { retrievalClient: 'httpResource', runtimeValidation: true },
+        useDates: true,
+        useDatesTransform: true,
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-names.yaml',
+    },
+  },
   issue3103: {
     output: {
       target: '../generated/angular/issue-3103/endpoints.ts',
