@@ -642,8 +642,9 @@ to switch content types at runtime.
 </Callout>
 
 These resources also stay idle and send no request while a required input holds
-`undefined`. If you leave out an optional request body, the resource sends the
-request without a body.
+`undefined`. An optional input that you pass also keeps the resource idle while
+it holds `undefined`. If you leave out an optional request body, the resource
+sends the request without a body.
 
 ### `both` mode
 
