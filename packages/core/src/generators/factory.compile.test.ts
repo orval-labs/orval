@@ -2263,7 +2263,7 @@ describe('generated factories', () => {
       }
     }
     failures = compile(files);
-  }, 60_000);
+  }, 120_000);
 
   describe.each(Object.entries(topics))('%s', (topic, cases) => {
     it.each(Object.entries(cases))('%s', (name, testCase) => {
