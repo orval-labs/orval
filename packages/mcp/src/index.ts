@@ -138,23 +138,32 @@ const isOptionalHeaders = (
   context: ContextSpec,
 ) => !!verbOption.headers?.isOptional && !context.output.optionsParamRequired;
 
-// Without any of these the tool takes no arguments and its callback receives
-// only `ctx`.
-const hasInput = ({
+// The keys of the per-tool `XInput` object schema, for the request parts that
+// the operation has.
+const getInputParts = ({
   params,
   queryParams,
   headers,
   body,
-}: GeneratorVerbOptions) =>
-  params.length > 0 || !!queryParams || !!headers || !!body.definition;
+}: GeneratorVerbOptions) => [
+  ...(params.length > 0 ? (['pathParams'] as const) : []),
+  ...(queryParams ? (['queryParams'] as const) : []),
+  ...(headers ? (['headerParams'] as const) : []),
+  ...(body.definition ? (['bodyParams'] as const) : []),
+];
 
-// Entries of the per-tool `XInput` object schema.
+// Without input the tool takes no arguments and its callback receives only
+// `ctx`.
+const hasInput = (verbOption: GeneratorVerbOptions) =>
+  getInputParts(verbOption).length > 0;
+
 const getInputShape = (
-  { params, queryParams, headers, body }: GeneratorVerbOptions,
+  verbOption: GeneratorVerbOptions,
   isHeadersOptional: boolean,
   requestSchemas: RequestSchemaNames,
   variant: NormalizedOutputOptions['override']['zod']['variant'],
 ) => {
+  const { body } = verbOption;
   const optional = (schema: string) =>
     variant === 'mini' ? `zod.optional(${schema})` : `${schema}.optional()`;
   // Without a Zod schema, such as for a binary body, any value is accepted.
@@ -162,23 +171,14 @@ const getInputShape = (
   const bodySchema =
     requestSchemas.body ??
     (body.definition === 'string' ? 'zod.string()' : 'zod.any()');
+  const schemas = {
+    pathParams: requestSchemas.params ?? 'zod.any()',
+    queryParams: requestSchemas.queryParams ?? 'zod.any()',
+    headerParams: isHeadersOptional ? optional(headerSchema) : headerSchema,
+    bodyParams: body.isOptional ? optional(bodySchema) : bodySchema,
+  };
 
-  return [
-    ...(params.length > 0
-      ? [`pathParams: ${requestSchemas.params ?? 'zod.any()'}`]
-      : []),
-    ...(queryParams
-      ? [`queryParams: ${requestSchemas.queryParams ?? 'zod.any()'}`]
-      : []),
-    ...(headers
-      ? [
-          `headerParams: ${isHeadersOptional ? optional(headerSchema) : headerSchema}`,
-        ]
-      : []),
-    ...(body.definition
-      ? [`bodyParams: ${body.isOptional ? optional(bodySchema) : bodySchema}`]
-      : []),
-  ];
+  return getInputParts(verbOption).map((part) => `${part}: ${schemas[part]}`);
 };
 
 const getMcpTargetInfo = (
