@@ -1223,27 +1223,33 @@ describe('generateQuery — streaming responses', () => {
   });
 });
 
-describe('generateQuery — react-query with the Angular HttpClient and no signal', () => {
-  it('still forwards the request options', async () => {
-    const { implementation } = await generateQuery(
+describe('generateQuery — mutation request options without query.signal', () => {
+  const generate = (client: 'angular-query' | 'react-query') =>
+    generateQuery(
       createTestGeneratorVerbOptions({
+        verb: 'post',
         override: {
           requestOptions: true,
-          query: { signal: false, useQuery: true },
+          query: { signal: false, useMutation: true },
         },
       }),
       createTestGeneratorOptions({
         context: {
-          output: {
-            client: OutputClient.REACT_QUERY,
-            httpClient: OutputHttpClient.ANGULAR,
-          },
+          output: { client, httpClient: OutputHttpClient.ANGULAR },
         },
       }),
-      'react-query',
+      client,
     );
 
-    expect(implementation).toContain('fetch: fetchOptions');
-    expect(implementation).toMatch(/testOperation\(fetchOptions\)/);
+  it('passes none to the angular-query request function', async () => {
+    const { implementation } = await generate('angular-query');
+
+    expect(implementation).toMatch(/return\s+testOperation\(http,\s*\)/);
+  });
+
+  it('still passes them for react-query with the Angular HttpClient', async () => {
+    const { implementation } = await generate('react-query');
+
+    expect(implementation).toMatch(/return\s+testOperation\(fetchOptions\)/);
   });
 });

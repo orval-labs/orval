@@ -249,6 +249,25 @@ describe('getQueryOptions', () => {
       });
       expect(result).toBe('{ signal, ...fetchOptions }');
     });
+
+    it('should omit options args for Angular client when hasSignal is false', () => {
+      expect(
+        getQueryOptions({
+          isRequestOptions: true,
+          mutator: undefined,
+          isExactOptionalPropertyTypes: false,
+          hasSignal: false,
+          httpClient: OutputHttpClient.ANGULAR,
+        }),
+      ).toBe('');
+      expect(
+        getHookOptions({
+          isRequestOptions: true,
+          httpClient: OutputHttpClient.ANGULAR,
+          hasSignal: false,
+        }),
+      ).toBe('const {query: queryOptions} = options ?? {};');
+    });
   });
 
   describe('with mutator', () => {
@@ -2234,6 +2253,29 @@ describe('generateAngularHttpRequestFunction with text and blob responses (#4921
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
+
+  it('omits options?.signal handling when query.signal is false (#4977)', () => {
+    const implementation = generateAngularHttpRequestFunction(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/items',
+        pathRoute: '/items',
+        operationName: 'readItems',
+        override: { query: { signal: false } },
+      }),
+      createTestGeneratorOptions({
+        route: '/items',
+        pathRoute: '/items',
+        context: {
+          output: { httpClient: OutputHttpClient.ANGULAR },
+        },
+      }),
+    );
+
+    expect(implementation).not.toContain('options?.signal');
+    expect(implementation).not.toContain('fromEvent(');
+    expect(implementation).toContain('return lastValueFrom(request$);');
+  });
 });
 
 describe('angular-query native request without httpClient angular (#4967)', () => {
@@ -2250,72 +2292,4 @@ describe('angular-query native request without httpClient angular (#4967)', () =
       ).toThrow("needs `httpClient: 'angular'`");
     },
   );
-});
-
-describe('angular-query without query.signal (#4977)', () => {
-  const generate = (signal: boolean) =>
-    generateAngularHttpRequestFunction(
-      createTestGeneratorVerbOptions({
-        override: { query: { signal, shouldExportHttpClient: true } },
-      }),
-      createTestGeneratorOptions({
-        route: '/pets',
-        context: { output: { httpClient: OutputHttpClient.ANGULAR } },
-      }),
-    );
-
-  const queryOptions = (hasSignal: boolean) =>
-    getQueryOptions({
-      isRequestOptions: true,
-      isExactOptionalPropertyTypes: false,
-      hasSignal,
-      httpClient: OutputHttpClient.ANGULAR,
-      dropsRequestOptions: !hasSignal,
-    });
-
-  it('neither takes nor reads request options', () => {
-    const implementation = generate(false);
-
-    expect(implementation).not.toContain('options');
-    expect(implementation).toContain('return lastValueFrom(request$);');
-    expect(queryOptions(false)).toBe('');
-  });
-
-  it('neither destructures nor passes fetch options', () => {
-    const { ANGULAR } = OutputHttpClient;
-
-    expect(
-      getHookOptions({
-        isRequestOptions: true,
-        httpClient: ANGULAR,
-        dropsRequestOptions: true,
-      }),
-    ).toBe('const {query: queryOptions} = options ?? {};');
-    expect(
-      getHooksOptionImplementation(
-        true,
-        ANGULAR,
-        'getCreatePetMutationKey',
-        undefined,
-        false,
-        true,
-      ),
-    ).not.toContain('fetch');
-    expect(
-      getMutationRequestArgs(true, ANGULAR, undefined, false, false, true),
-    ).toBe('');
-  });
-
-  it('keeps the abort branch and the arguments with the signal on', () => {
-    const implementation = generate(true);
-
-    expect(implementation).toContain(
-      'options?: { signal?: AbortSignal | null }',
-    );
-    expect(implementation).toContain(`    if (options?.signal) {
-      return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))));
-    }
-    return lastValueFrom(request$);`);
-    expect(queryOptions(true)).toBe('{ signal, ...fetchOptions }');
-  });
 });

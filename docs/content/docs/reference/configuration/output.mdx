@@ -5867,6 +5867,8 @@ getUser(user.id); // OK
 
 Configure or remove request options. Set to `false` to remove entirely.
 
+With the `angular` client, the object form also sets defaults for generated `httpResource` functions. They only use the keys that Angular's `HttpResourceRequest` has, see [Request headers and HttpContext](/docs/guides/angular#request-headers-and-httpcontext).
+
 When you use a [`mutator`](#mutator), the object form sets default values for the mutator's options argument. That's the second argument for most clients, such as `axios`, and the third argument for the `angular` client, whose second argument is the `HttpClient`. Callers can still pass their own options, which override these defaults:
 
 ```ts

@@ -784,19 +784,18 @@ export const generateMutationHook = async ({
       ? `${query.shouldExportKeys ? 'export ' : ''}const ${mutationKeyFnName} = () => ['${camel(operationName)}'] as const;`
       : '';
 
-  const dropsRequestOptions =
-    adapter.isAngularHttp &&
-    !mutator &&
-    !getHasSignal({ overrideQuerySignal: query.signal });
-
   const hooksOptionImplementation = getHooksOptionImplementation(
     isRequestOptions,
     httpClient,
     mutationKeyFnName,
     mutator,
     useRuntimeFetcher,
-    dropsRequestOptions,
   );
+
+  // Without a signal the Angular request function takes no request options.
+  const omitsOptions =
+    adapter.isAngularHttp &&
+    !getHasSignal({ overrideQuerySignal: query.signal });
 
   // For Angular, add http: HttpClient as FIRST param (required, before optional params)
   // This avoids TS1016 "required param cannot follow optional param"
@@ -822,7 +821,7 @@ ${hooksOptionImplementation}
 
           return  ${operationReferenceName}(${adapter.getMutationHttpPrefix(mutator)}${properties}${
             properties ? ',' : ''
-          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions, dropsRequestOptions)})
+          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions, omitsOptions)})
         }
 
 ${

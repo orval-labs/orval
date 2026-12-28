@@ -447,14 +447,14 @@ export const generateAngularHttpRequestFunction = (
     ${bodyForm}
     ${urlConstruction}
     const request$ = ${httpCall};
-    ${
-      hasSignal
-        ? `if (options?.signal) {
+${
+  hasSignal
+    ? `    if (options?.signal) {
       return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))));
     }
-    `
-        : ''
-    }return lastValueFrom(request$);
+`
+    : ''
+}    return lastValueFrom(request$);
   }
 ${dateHelpersImplementation}`;
 };
@@ -835,7 +835,6 @@ export const getQueryOptions = ({
   hasSignalParam = false,
   useRuntimeFetcher = false,
   fetcherInOptions = false,
-  dropsRequestOptions = false,
 }: {
   isRequestOptions: boolean;
   mutator?: GeneratorMutator;
@@ -846,8 +845,6 @@ export const getQueryOptions = ({
   useRuntimeFetcher?: boolean;
   /** The shared runtime takes the fetcher as `options.fetch`, not a third argument. */
   fetcherInOptions?: boolean;
-  /** The request function takes no request options, so none are passed. */
-  dropsRequestOptions?: boolean;
 }) => {
   // Use querySignal if API has a param named "signal" to avoid conflict
   const signalVar = hasSignalParam ? 'querySignal' : 'signal';
@@ -863,10 +860,10 @@ export const getQueryOptions = ({
       passesFetcher && fetcherInOptions ? FETCHER_OPTION : '';
 
     if (!hasSignal) {
-      // The Angular request function takes request options only for the
-      // signal. #4920 changes this once it always accepts them.
-      if (dropsRequestOptions) return '';
-
+      // Angular's generated HttpClient function only accepts an options object for AbortSignal.
+      if (httpClient === OutputHttpClient.ANGULAR) {
+        return '';
+      }
       return fetcherOption
         ? `{ ...${options}${fetcherOption} }`
         : `${options}${fetcherArg}`;
@@ -930,13 +927,13 @@ export const getHookOptions = ({
   httpClient,
   mutator,
   useRuntimeFetcher = false,
-  dropsRequestOptions = false,
+  hasSignal = true,
 }: {
   isRequestOptions: boolean;
   httpClient: OutputHttpClient;
   mutator?: GeneratorMutator;
   useRuntimeFetcher?: boolean;
-  dropsRequestOptions?: boolean;
+  hasSignal?: boolean;
 }) => {
   if (!isRequestOptions) {
     return '';
@@ -944,7 +941,7 @@ export const getHookOptions = ({
 
   let value = 'const {query: queryOptions';
 
-  if (!mutator && !dropsRequestOptions) {
+  if (!mutator && !(httpClient === OutputHttpClient.ANGULAR && !hasSignal)) {
     const { name } = getHttpClientOptions(httpClient);
     value += `, ${name}: ${name}Options`;
     if (httpClient === OutputHttpClient.FETCH && useRuntimeFetcher) {
@@ -1028,16 +1025,13 @@ export const getHooksOptionImplementation = (
   mutationKeyFnName: string,
   mutator?: GeneratorMutator,
   useRuntimeFetcher?: boolean,
-  dropsRequestOptions = false,
 ) => {
   const fetcherOption =
     httpClient === OutputHttpClient.FETCH && useRuntimeFetcher
       ? ', fetcher: fetcherFn'
       : '';
   const { name } = getHttpClientOptions(httpClient);
-  const options = dropsRequestOptions
-    ? ''
-    : `, ${name}: ${name}Options${fetcherOption}`;
+  const options = `, ${name}: ${name}Options${fetcherOption}`;
 
   return isRequestOptions
     ? `const mutationKey = ${mutationKeyFnName}();
@@ -1051,7 +1045,7 @@ const {mutation: mutationOptions${
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
       : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }${usesMutatorRequestOptions(httpClient, mutator) ? ', request: undefined' : ''}${mutator || dropsRequestOptions ? '' : `, ${name}: undefined`}};`
+      : {mutation: { mutationKey, }${usesMutatorRequestOptions(httpClient, mutator) ? ', request: undefined' : ''}${mutator ? '' : `, ${name}: undefined`}};`
     : '';
 };
 
@@ -1061,7 +1055,7 @@ export const getMutationRequestArgs = (
   mutator?: GeneratorMutator,
   useRuntimeFetcher?: boolean,
   fetcherInOptions = false,
-  dropsRequestOptions = false,
+  omitsOptions = false,
 ) => {
   const passesFetcher =
     httpClient === OutputHttpClient.FETCH && useRuntimeFetcher;
@@ -1082,7 +1076,7 @@ export const getMutationRequestArgs = (
       ? mutator.hasSecondArg
         ? 'requestOptions'
         : ''
-      : dropsRequestOptions
+      : omitsOptions
         ? ''
         : `${options}${fetcherArg}`
     : '';

@@ -237,10 +237,17 @@ export const createAngularAdapter = ({
         initialData,
       });
 
+      // For Angular inject* functions (not the *Options factories), allow options
+      // to be a getter for reactivity.
+      const withGetter = (optionsType: string) =>
+        forQueryOptions
+          ? optionsType
+          : `${optionsType} | (() => ${optionsType})`;
+
       if (!isRequestOptions) {
         return `${type ? 'queryOptions' : 'mutationOptions'}${
           initialData === 'defined' ? '' : '?'
-        }: ${definition}`;
+        }: ${withGetter(definition)}`;
       }
 
       const requestType = getQueryArgumentsRequestType(
@@ -255,15 +262,7 @@ export const createAngularAdapter = ({
         type ? 'query' : 'mutation'
       }${isQueryRequired ? '' : '?'}:${definition}, ${skipInvalidationProp}${requestType}}`;
 
-      // For Angular inject* functions (query hooks, not queryOptions or mutations),
-      // allow options to be a getter for reactivity.
-      // Inject style applies when type is defined (it's a query hook) and not forQueryOptions.
-      const forAngularInject = type !== undefined && !forQueryOptions;
-      if (forAngularInject) {
-        return `options${isQueryRequired ? '' : '?'}: ${optionsType} | (() => ${optionsType})\n`;
-      }
-
-      return `options${isQueryRequired ? '' : '?'}: ${optionsType}\n`;
+      return `options${isQueryRequired ? '' : '?'}: ${withGetter(optionsType)}\n`;
     },
 
     generateMutationImplementation({
@@ -288,17 +287,17 @@ export const createAngularAdapter = ({
       mutator,
       hasInvalidation,
     }: MutationHookBodyContext): string {
-      if (!mutator || mutator.hasSecondArg) {
-        return `      const http = inject(HttpClient);${hasInvalidation ? '\n      const queryClient = inject(QueryClient);' : ''}
-      const ${mutationOptionsVarName} = ${mutationOptionsFnName}(http${hasInvalidation ? ', queryClient' : ''}${isRequestOptions ? ', options' : ', mutationOptions'});
+      const injectsHttp = !mutator || mutator.hasSecondArg;
+      const optionsName = isRequestOptions ? 'options' : 'mutationOptions';
+      const getMutationOptions = (options: string) =>
+        `${mutationOptionsFnName}(${injectsHttp ? 'http, ' : ''}${hasInvalidation ? 'queryClient, ' : ''}${options})`;
 
-      return ${operationPrefix}Mutation(() => ${mutationOptionsVarName});`;
+      // A getter is resolved inside the callback so that signals update the
+      // options. An object is still evaluated only once.
+      return `${injectsHttp ? '      const http = inject(HttpClient);\n' : ''}${hasInvalidation ? '      const queryClient = inject(QueryClient);\n' : ''}      if (typeof ${optionsName} === 'function') {
+        return ${operationPrefix}Mutation(() => ${getMutationOptions(`${optionsName}()`)});
       }
-
-      const mutationImpl = `${mutationOptionsFnName}(${hasInvalidation ? `queryClient, ` : ''}${
-        isRequestOptions ? 'options' : 'mutationOptions'
-      })`;
-      return `      const ${mutationOptionsVarName} = ${mutationImpl};
+      const ${mutationOptionsVarName} = ${getMutationOptions(optionsName)};
 
       return ${operationPrefix}Mutation(() => ${mutationOptionsVarName});`;
     },

@@ -81,6 +81,7 @@ Parameters support Angular signals via getter functions:
 @Component({...})
 export class PetDetailComponent {
   petId = signal('1');
+  retries = signal(3);
 
   // Query re-executes when petId() changes
   pet = injectShowPetById(() => this.petId());
@@ -90,6 +91,9 @@ export class PetDetailComponent {
     () => this.petId(),
     () => ({ query: { enabled: this.isEnabled() } }),
   );
+
+  // Options getter: updated when retries() changes
+  createPet = injectCreatePets(() => ({ mutation: { retry: this.retries() } }));
 }
 ```
 
@@ -122,13 +126,15 @@ export const getCreatePetsMutationOptions = <TError = Error, TContext = unknown>
 
 // Injectable mutation function
 export const injectCreatePets = <TError = Error, TContext = unknown>(
-  options?: {
-    mutation?: CreateMutationOptions<...>;
-    fetch?: RequestInit;
-  },
+  options?:
+    | { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }
+    | (() => { mutation?: CreateMutationOptions<...>; fetch?: RequestInit }),
 ): CreateMutationResult<...> => {
   const http = inject(HttpClient);
   const queryClient = inject(QueryClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getCreatePetsMutationOptions(http, queryClient, options()));
+  }
   const mutationOptions = getCreatePetsMutationOptions(http, queryClient, options);
   return injectMutation(() => mutationOptions);
 };
