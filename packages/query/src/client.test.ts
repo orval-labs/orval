@@ -1600,18 +1600,6 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
         expect(implementation).not.toContain('JSON.stringify');
       },
     );
-
-    it('calls no paramsSerializer for another httpClient', () => {
-      const options = makeAngularOptions();
-      options.context.output.httpClient = OutputHttpClient.FETCH;
-
-      expect(
-        generateAngularHttpRequestFunction(
-          makeVerbOptions({ paramsSerializer, queryParams: rawValueParams }),
-          options,
-        ),
-      ).not.toContain('customSerializer');
-    });
   });
 
   it('filters an encoded copy of formatType query values for a mutator', () => {
@@ -2246,4 +2234,20 @@ describe('generateAngularHttpRequestFunction with text and blob responses (#4921
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
+});
+
+describe('angular-query native request without httpClient angular (#4967)', () => {
+  it.each([OutputHttpClient.FETCH, OutputHttpClient.AXIOS])(
+    'throws for %s',
+    (httpClient) => {
+      expect(() =>
+        generateAngularHttpRequestFunction(
+          createTestGeneratorVerbOptions(),
+          createTestGeneratorOptions({
+            context: { output: { httpClient } },
+          }),
+        ),
+      ).toThrow("needs `httpClient: 'angular'`");
+    },
+  );
 });
