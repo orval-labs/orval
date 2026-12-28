@@ -1,3 +1,5 @@
+import { runInNewContext } from 'node:vm';
+
 import type {
   ContextSpec,
   GeneratorMutator,
@@ -15,6 +17,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { createTestContextSpec } from '../../core/src/test-utils';
+import { toScript } from '../../core/src/test-utils/typescript';
 import {
   generateHttpResourceClient,
   generateHttpResourceExtraFiles,
@@ -1219,6 +1222,51 @@ describe('angular httpResource generator', () => {
         );
         expect(header).toContain('params: filterParams(encodedParams');
       });
+
+      it.each(['post', 'query'] as const)(
+        'serializes the JSON body of a %s request with useBigInt',
+        (verb) => {
+          const base = createVerbOption();
+          const output = createOutput();
+          output.override.useBigInt = true;
+          routeRegistry.set('searchPets', '/pets/search');
+
+          const header = generateHttpResourceHeader({
+            title: 'PetService',
+            isRequestOptions: true,
+            isMutator: false,
+            isGlobalMutator: false,
+            provideIn: 'root',
+            hasAwaitedType: false,
+            output,
+            verbOptions: {
+              searchPets: createVerbOption({
+                operationId: 'searchPets',
+                operationName: 'searchPets',
+                verb,
+                params: [],
+                props: [],
+                body: {
+                  ...base.body,
+                  definition: 'Pet',
+                  implementation: 'pet',
+                  contentType: 'application/json',
+                  isOptional: false,
+                },
+                override: { ...base.override, useBigInt: true },
+              }),
+            },
+            clientImplementation: '',
+          } as never);
+
+          expect(header).toContain(
+            'body: globalThis.JSON.stringify(pet(), (_key, v: unknown)',
+          );
+          expect(header).toContain(
+            "headers: { 'Content-Type': 'application/json' }",
+          );
+        },
+      );
 
       it('encodes `content` query values as JSON', () => {
         const verbOption = createVerbOption({
@@ -3220,7 +3268,7 @@ describe('angular httpResource generator', () => {
   // ─── Idle inputs (#4423) ──────────────────────────────────────────
 
   describe('static requestOptions (#4914)', () => {
-    const generate = (
+    const generateHeader = (
       requestOptions: Record<string, unknown> | boolean,
       overrides: Partial<GeneratorVerbOptions> = {},
       route = '/api/pets/${petId}',
@@ -3238,8 +3286,11 @@ describe('angular httpResource generator', () => {
             },
           }),
         ),
-      ).replaceAll(/\s+/g, ' ');
+      );
     };
+
+    const generate = (...args: Parameters<typeof generateHeader>) =>
+      generateHeader(...args).replaceAll(/\s+/g, ' ');
 
     const addTenant = {
       name: 'addTenant',
@@ -3416,6 +3467,101 @@ describe('angular httpResource generator', () => {
       expect(header.match(/mergeOrvalResourceHeaders\((?!\))/g)).toBeNull();
       expect(generateWithInput({ timeout: 5000 })).toContain(
         'function mergeOrvalResourceHeaders(',
+      );
+    });
+
+    describe('with a JSON body and useBigInt', () => {
+      const base = createVerbOption();
+      const generateWithBody = (
+        staticHeaders: Record<string, string>,
+        input = 'petId',
+      ) => {
+        const param = {
+          name: input,
+          definition: `${input}: string`,
+          implementation: `${input}: string`,
+          default: undefined,
+          required: true,
+        };
+        return generateHeader(
+          { headers: staticHeaders },
+          {
+            verb: Verbs.QUERY,
+            params: [{ ...param, imports: [] }],
+            props: [
+              { ...param, type: GetterPropType.PARAM },
+              {
+                name: 'pet',
+                definition: 'pet: Pet',
+                implementation: 'pet: Pet',
+                default: undefined,
+                required: true,
+                type: GetterPropType.BODY,
+              },
+            ],
+            body: {
+              ...base.body,
+              definition: 'Pet',
+              implementation: 'pet',
+              contentType: 'application/json',
+              isOptional: false,
+            },
+            override: { ...base.override, useBigInt: true },
+          },
+          `/api/pets/\${${input}}`,
+        );
+      };
+
+      /** The headers of the request that the generated resource builds. */
+      const sentHeaders = (header: string, options?: object) => {
+        const request = runInNewContext(
+          `${toScript(header.replaceAll('export ', ''))}; getPetByIdResource(() => '1', () => ({ id: 1n }), options)`,
+          {
+            options,
+            HttpHeaders: class {},
+            httpResource: (build: () => unknown) => build(),
+          },
+        ) as { headers: Record<string, string> };
+        return { ...request.headers };
+      };
+
+      it.each(['petId', 'mergeOrvalResourceHeaders'])(
+        'puts a static Content-Type over the default and the caller over both, with an input named %s',
+        (input) => {
+          const header = generateWithBody(
+            { 'content-type': 'application/x-static', 'X-Tenant': 'acme' },
+            input,
+          );
+
+          expect(sentHeaders(header)).toEqual({
+            'content-type': 'application/x-static',
+            'X-Tenant': 'acme',
+          });
+          expect(
+            sentHeaders(header, {
+              headers: { 'Content-Type': 'application/x-caller' },
+            }),
+          ).toEqual({
+            'Content-Type': 'application/x-caller',
+            'X-Tenant': 'acme',
+          });
+        },
+      );
+
+      it.each([
+        ['petId', 'mergeOrvalResourceHeaders'],
+        ['mergeOrvalResourceHeaders', 'mergeOrvalResourceHeaders2'],
+      ])(
+        'merges the default into other static headers, with an input named %s',
+        (input, helper) => {
+          const header = generateWithBody({ 'X-Tenant': 'acme' }, input);
+
+          expect(header).toContain(`headers: ${helper}({ 'X-Tenant': 'acme',`);
+          expect(sentHeaders(header)).toEqual({
+            'X-Tenant': 'acme',
+            'Content-Type': 'application/json',
+          });
+        },
       );
     });
 

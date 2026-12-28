@@ -1049,6 +1049,46 @@ export default defineConfig({
       target: '../specifications/json-query-params.yaml',
     },
   },
+  bigintRequests: {
+    output: {
+      target: '../generated/angular/bigint-requests/endpoints.ts',
+      schemas: '../generated/angular/bigint-requests/model',
+      client: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+        requestOptions: { headers: { 'X-Static': 'yes' } },
+        angular: { retrievalClient: 'both' },
+        operations: {
+          exportTypedItems: { angular: { observeMode: 'separate' } },
+        },
+      },
+    },
+    input: {
+      target: '../specifications/bigint-requests.yaml',
+    },
+  },
+  bigintRequestsWithoutOptions: {
+    output: {
+      target:
+        '../generated/angular/bigint-requests-without-options/endpoints.ts',
+      schemas: '../generated/angular/bigint-requests-without-options/model',
+      client: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+        requestOptions: false,
+        angular: { observeMode: 'body' },
+      },
+    },
+    input: {
+      target: '../specifications/bigint-requests.yaml',
+    },
+  },
   issue3712: {
     output: {
       target: '../generated/angular/issue-3712/endpoints.ts',
