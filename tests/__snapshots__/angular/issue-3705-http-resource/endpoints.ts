@@ -416,7 +416,7 @@ export type SearchCatalogCommaResourceResult = NonNullable<CatalogItem[]>;
 export type SearchCatalogDeepObjectResourceResult = NonNullable<CatalogItem[]>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */
