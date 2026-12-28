@@ -554,8 +554,16 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
       ? `${isJsonResponse} ? JSON.parse(responseBody) : responseBody`
       : 'responseBody'
     : 'JSON.parse(responseBody)';
+  // Unparsed text can't be asserted to a type other than `string` directly
+  // (TS2352), such as an event stream's item type. `JSON.parse` returns `any`.
+  const textCast =
+    hasTextContent &&
+    !hasJsonContent &&
+    !dataType.split(' | ').includes('string')
+      ? 'as unknown as'
+      : 'as';
   const readBody = `const responseBody = [204, 205, 304].includes(response.status) ? null : await response.text();
-    return (responseBody ? ${parsedBody} : undefined) as ${dataType};`;
+    return (responseBody ? ${parsedBody} : undefined) ${textCast} ${dataType};`;
   const isTextResponse = [
     ...(hasJsonContent ? [isJsonResponse] : []),
     ...(hasTextContent ? [`${responseContentType}.startsWith('text/')`] : []),
@@ -563,7 +571,7 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   // A binary response can also be declared next to a JSON or text one
   const returnCode = response.isBlob
     ? `if ([204, 205, 304].includes(response.status)) {
-      return undefined as ${dataType};
+      return undefined as unknown as ${dataType};
     }
     ${
       isTextResponse
