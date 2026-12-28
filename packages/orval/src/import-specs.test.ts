@@ -266,6 +266,63 @@ describe('normalizeSseItemSchemas', () => {
       event({ type: 'string' }),
       { type: 'string' },
     ],
+    [
+      'the JSON model an `allOf` member adds to `data`',
+      {
+        ...event({ type: 'string' }),
+        allOf: [
+          {
+            properties: {
+              data: {
+                contentMediaType: 'application/json',
+                contentSchema: pet,
+              },
+            },
+          },
+        ],
+      },
+      pet,
+      true,
+    ],
+    [
+      'every model that `allOf` members declare for `data`',
+      {
+        allOf: [pet, { type: 'object' }].map((contentSchema) =>
+          event({
+            type: 'string',
+            contentMediaType: 'application/json',
+            contentSchema,
+          }),
+        ),
+      },
+      { allOf: [pet, { type: 'object' }] },
+      true,
+    ],
+    [
+      'the `data` string of an event composed with `allOf`',
+      {
+        allOf: [
+          event({ type: 'string' }),
+          { properties: { data: { minLength: 1 } } },
+        ],
+      },
+      { type: 'string', minLength: 1 },
+    ],
+    [
+      'an object with other properties in `allOf` as is',
+      { ...event({ type: 'string' }), allOf: [{ properties: { turn: {} } }] },
+      { ...event({ type: 'string' }), allOf: [{ properties: { turn: {} } }] },
+    ],
+    [
+      'an object with a $ref in `allOf` as is',
+      { ...event({ type: 'string' }), allOf: [pet] },
+      { ...event({ type: 'string' }), allOf: [pet] },
+    ],
+    [
+      'a schema whose literal looks like an SSE response as is',
+      { const: { content: { 'text/event-stream': { itemSchema: pet } } } },
+      { const: { content: { 'text/event-stream': { itemSchema: pet } } } },
+    ],
     ['a payload $ref as is', pet, pet],
     [
       'an object with other properties as is',
@@ -313,6 +370,17 @@ describe('normalizeSseItemSchemas', () => {
       '200': refTo('/itemSchema'),
       '201': refTo('/itemSchema/properties/data/contentSchema'),
       '202': refTo('/schema'),
+      '203': refTo('/%69temSchema'),
+    };
+    // Literal data, not references.
+    const literal = { $ref: `${pointer}/itemSchema` };
+    const literals = {
+      example: literal,
+      schema: {
+        type: 'object',
+        default: literal,
+        properties: { a: { const: literal } },
+      },
     };
     const spec = {
       openapi: '3.2.0',
@@ -343,12 +411,25 @@ describe('normalizeSseItemSchemas', () => {
           },
         },
         '/other': { get: { operationId: 'other', responses } },
+        '/literals': {
+          get: {
+            operationId: 'literals',
+            responses: {
+              '200': {
+                description: '',
+                content: { 'application/json': literals },
+              },
+            },
+          },
+        },
       },
       components: { schemas: { sseItemSchema: { type: 'boolean' } } },
     };
     const target = structuredClone(spec);
+    const originalLiterals = structuredClone(literals);
 
     normalizeSseItemSchemas(spec);
+    expect(literals).toEqual(originalLiterals);
 
     const refs = Object.values(responses).map(
       ({ content }) => content['application/json'].schema.$ref,
@@ -357,6 +438,7 @@ describe('normalizeSseItemSchemas', () => {
       '#/components/schemas/SseItemSchema2',
       '#/components/schemas/SseItemSchema2/properties/data/contentSchema',
       '#/components/schemas/SseItemSchema3',
+      '#/components/schemas/SseItemSchema2',
     ]);
     expect(spec.components.schemas).toEqual({
       sseItemSchema: { type: 'boolean' },

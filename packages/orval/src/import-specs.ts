@@ -345,7 +345,7 @@ function keepReferencedSseSchemas(
       if (!isObject(node) && !Array.isArray(node)) return ref;
       const key = decodeRefToken(token);
       const child = (node as Record<string, unknown>)[key];
-      const field = tokens.at(index + 1);
+      const field = decodeRefToken(tokens.at(index + 1) ?? '');
       if (
         isObject(node) &&
         contents.get(node)?.has(key) &&
@@ -365,20 +365,24 @@ function keepReferencedSseSchemas(
   };
 
   // Resolve every `$ref` before changing any, since they are looked up by
-  // walking the document.
+  // walking the document. A `$ref` in literal data is not a reference.
   const retargeted = new Map<Record<string, unknown>, string>();
-  const walk = (node: unknown): void => {
+  const walk = (node: unknown, context: NodeContext): void => {
     if (Array.isArray(node)) {
-      for (const item of node) walk(item);
+      for (const item of node) walk(item, arrayMemberContext(context));
     } else if (isObject(node)) {
       if (isString(node.$ref) && node.$ref.startsWith('#/')) {
         const ref = retarget(node.$ref);
         if (ref !== node.$ref) retargeted.set(node, ref);
       }
-      for (const value of Object.values(node)) walk(value);
+      for (const [key, value] of Object.entries(node)) {
+        if (!holdsData(context.kind, key)) {
+          walk(value, childContext(context, key));
+        }
+      }
     }
   };
-  walk(spec);
+  walk(spec, { kind: 'oas' });
   if (retargeted.size === 0) return;
 
   for (const [node, ref] of retargeted) node.$ref = ref;
@@ -394,31 +398,58 @@ function keepReferencedSseSchemas(
  * schema that isn't such an event is taken as the payload itself.
  */
 function getSsePayload(itemSchema: unknown): Record<string, unknown> {
-  if (
-    !isObject(itemSchema) ||
-    !isObject(itemSchema.properties) ||
-    itemSchema.$ref !== undefined ||
-    (itemSchema.type !== undefined && itemSchema.type !== 'object')
-  ) {
-    return { schema: itemSchema };
-  }
+  const declared = collectSseEventData(itemSchema);
+  // Every declaration of `data` applies, so read their keywords together.
+  const data = Object.fromEntries(
+    (declared ?? []).flatMap((declaration) => Object.entries(declaration)),
+  );
+  if (!declared || data.type !== 'string') return { schema: itemSchema };
 
-  const { data } = itemSchema.properties;
-  if (
-    !isObject(data) ||
-    data.type !== 'string' ||
-    !Object.keys(itemSchema.properties).every((key) =>
-      SSE_EVENT_FIELDS.has(key),
-    )
-  ) {
-    return { schema: itemSchema };
-  }
-
-  return isString(data.contentMediaType) &&
-    isJsonValueContentType(data.contentMediaType) &&
-    data.contentSchema !== undefined
-    ? { schema: data.contentSchema, [SSE_JSON_MARKER]: true }
+  const isJson =
+    isString(data.contentMediaType) &&
+    isJsonValueContentType(data.contentMediaType);
+  const models = declared.flatMap(({ contentSchema }) =>
+    contentSchema === undefined ? [] : [contentSchema],
+  );
+  return isJson && models.length > 0
+    ? {
+        schema: models.length === 1 ? models[0] : { allOf: models },
+        [SSE_JSON_MARKER]: true,
+      }
     : { schema: data };
+}
+
+/**
+ * The declarations of `data` in an event object and its `allOf` members, or
+ * `undefined` when the schema isn't an inline object of only event fields.
+ */
+function collectSseEventData(
+  schema: unknown,
+): Record<string, unknown>[] | undefined {
+  if (
+    !isObject(schema) ||
+    schema.$ref !== undefined ||
+    (schema.type !== undefined && schema.type !== 'object')
+  ) {
+    return undefined;
+  }
+
+  const properties = isObject(schema.properties) ? schema.properties : {};
+  if (!Object.keys(properties).every((key) => SSE_EVENT_FIELDS.has(key))) {
+    return undefined;
+  }
+
+  const found: Record<string, unknown>[] = [];
+  if (properties.data !== undefined) {
+    if (!isObject(properties.data)) return undefined;
+    found.push(properties.data);
+  }
+  for (const member of Array.isArray(schema.allOf) ? schema.allOf : []) {
+    const inherited = collectSseEventData(member);
+    if (!inherited) return undefined;
+    found.push(...inherited);
+  }
+  return found;
 }
 
 // ─── Missing response description defaulting (#4271) ──────────────────────
@@ -861,6 +892,7 @@ const SUBSCHEMA_KEYWORDS = new Set([
   'allOf',
   'anyOf',
   'contains',
+  'contentSchema',
   'else',
   'if',
   'items',
@@ -1222,7 +1254,7 @@ function childContext(context: NodeContext, key: string): NodeContext {
     // own data fields never reach here — `holdsData` has already skipped them —
     // so all that is left of one is `server`.
     default: {
-      if (key === 'schema') {
+      if (key === 'schema' || key === 'itemSchema') {
         return { ...context, kind: 'schema', mapKeyword: undefined };
       }
       if (key === 'schemas') {
