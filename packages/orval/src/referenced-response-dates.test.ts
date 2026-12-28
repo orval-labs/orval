@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -23,7 +23,8 @@ import { normalizeOptions } from './utils/options';
 const at: OpenApiSchemaObject = { type: 'string', format: 'date-time' };
 const object = (
   properties: Record<string, OpenApiSchemaObject>,
-): OpenApiSchemaObject => ({ type: 'object', properties });
+  required: string[] = [],
+): OpenApiSchemaObject => ({ type: 'object', properties, required });
 
 // #4978: one alias, `MixedResponse`, joins the types of all the media types.
 const spec = (content: Record<string, OpenApiSchemaObject>) =>
@@ -50,17 +51,24 @@ const spec = (content: Record<string, OpenApiSchemaObject>) =>
     },
   }) as OpenApiDocument;
 
-const mixed = spec({
-  'application/json': object({
-    createdAt: at,
-    // An inline enum has a type of its own to import.
-    status: { type: 'string', enum: ['open', 'closed'] },
-  }),
-  'application/problem+json': object({ failedAt: at }),
+const file = {
+  'application/octet-stream': { type: 'string', format: 'binary' },
+} satisfies Record<string, OpenApiSchemaObject>;
+
+const readable = {
+  'application/json': object(
+    {
+      createdAt: at,
+      // An inline enum has a type of its own to import.
+      status: { type: 'string', enum: ['open', 'closed'] },
+    },
+    ['createdAt'],
+  ),
+  'application/problem+json': object({ failedAt: at }, ['failedAt']),
   'application/xml': object({ label: { type: 'string' } }),
   'text/plain': { type: 'string' },
-  'application/octet-stream': { type: 'string', format: 'binary' },
-});
+} satisfies Record<string, OpenApiSchemaObject>;
+const mixed = spec({ ...readable, ...file });
 
 const iso = '2026-11-25T12:00:00.000Z';
 const date = new Date(iso);
@@ -72,6 +80,14 @@ describe('useDatesTransform - referenced response with several media types', () 
     // Inside `tests`, where the generated imports resolve.
     workspace = await mkdtemp(
       path.resolve(import.meta.dirname, '../../../tests/.orval-dates-'),
+    );
+    await writeFile(
+      path.join(workspace, 'mutator.ts'),
+      `export const send = async <T>(url: string, init: RequestInit) => {
+  const res = await fetch(url, init);
+  return { status: res.status, headers: res.headers, data: await res.json() } as T;
+};
+`,
     );
   });
 
@@ -130,6 +146,9 @@ describe('useDatesTransform - referenced response with several media types', () 
     ],
     ['angular-query', { client: 'angular-query' }],
     ['angular HttpClient', { client: 'angular' }],
+    ['mcp', { client: 'mcp' }],
+    ['swr', { client: 'swr' }],
+    ['axios', { client: 'axios' }],
     [
       'angular httpResource',
       {
@@ -171,79 +190,168 @@ describe('useDatesTransform - referenced response with several media types', () 
     ).toEqual([]);
   });
 
-  const body = { createdAt: iso, failedAt: iso };
-  const asJson = { createdAt: date, failedAt: iso };
-  const asProblem = { createdAt: iso, failedAt: date };
-
   it.each([
-    { style: 'inline', problem: asProblem },
-    // The shared runtime does not pass the content type on.
-    { style: 'shared', problem: asJson },
-  ] as const)(
-    'converts only the JSON bodies of the $style fetch client',
-    async ({ style, problem }) => {
-      await generate(mixed, {
-        client: 'fetch',
-        override: { fetch: { runtimeImplementationStyle: style } },
-      });
-      const { readX } = await dynamicImport<{
-        readX: () => Promise<{ data: unknown }>;
-      }>('./client.ts', workspace, false);
-      const read = async (type: string, text: string) => {
-        const headers = { 'content-type': type };
-        vi.stubGlobal('fetch', () =>
-          Promise.resolve(new Response(text, { headers })),
-        );
-        return (await readX()).data;
-      };
+    ['angular-query', ['data as MixedResponse, $accept']],
+    [
+      'angular',
+      [
+        "event.body as MixedResponse, event.headers.get('content-type')",
+        "response.body as MixedResponse, response.headers.get('content-type')",
+      ],
+    ],
+  ] as const)('tells the media type in %s', async (client, calls) => {
+    await generate(mixed, { client });
+    const source = await readFile(path.join(workspace, 'client.ts'), 'utf8');
 
-      const json = JSON.stringify(body);
-      expect(await read('application/json; charset=utf-8', json)).toEqual(
-        asJson,
-      );
-      expect(await read('application/problem+json', json)).toEqual(problem);
-      expect(await read('application/octet-stream', iso)).toBeInstanceOf(Blob);
-    },
-  );
+    for (const call of calls) {
+      expect(source).toContain(`deserializeReadXResponse(${call})`);
+    }
+  });
 
-  const axiosReader = async (target: OpenApiDocument) => {
-    await generate(target, { client: 'react-query', httpClient: 'axios' });
+  const read = async (
+    options: Record<string, unknown>,
+    respond: () => unknown,
+  ): Promise<unknown> => {
+    vi.stubGlobal('fetch', () => Promise.resolve(respond()));
     const { readX } = await dynamicImport<{
-      readX: (options: {
-        adapter: (config: unknown) => Promise<unknown>;
-      }) => Promise<{ data: unknown }>;
+      readX: (options: object) => Promise<{ data: unknown }>;
     }>('./client.ts', workspace, false);
-    return async (type: string, data: string) => {
-      const response = await readX({
-        adapter: (config) =>
+    const response = await readX(options);
+    return response.data;
+  };
+
+  type Read = (type: string, data: unknown) => Promise<unknown>;
+  const readFetch: Read = (type, data) =>
+    read(
+      {},
+      () =>
+        new Response(data as string, {
+          headers: { 'content-type': type },
+        }),
+    );
+  // An adapter may return the headers with any casing.
+  const readAxios: Read = (type, data) =>
+    read(
+      {
+        adapter: (config: unknown) =>
           Promise.resolve({
             data,
             status: 200,
             statusText: 'OK',
-            headers: { 'content-type': type },
+            headers: { 'Content-Type': type },
             config,
           }),
+      },
+      () => undefined,
+    );
+
+  const readers: { name: string; output: OutputOptions; send: Read }[] = [
+    { name: 'the fetch client', output: { client: 'fetch' }, send: readFetch },
+    {
+      name: 'the shared fetch runtime',
+      output: {
+        client: 'fetch',
+        override: { fetch: { runtimeImplementationStyle: 'shared' } },
+      },
+      send: readFetch,
+    },
+    {
+      name: 'a fetch mutator that returns the headers',
+      output: {
+        client: 'fetch',
+        override: { mutator: { path: './mutator.ts', name: 'send' } },
+      },
+      send: readFetch,
+    },
+    {
+      name: 'the axios request',
+      output: { client: 'react-query', httpClient: 'axios' },
+      send: readAxios,
+    },
+  ];
+
+  it.each(readers)(
+    'converts a JSON body by its own media type in $name',
+    async ({ output, send }) => {
+      await generate(spec(readable), output);
+      const json = JSON.stringify({ createdAt: iso });
+      const problem = JSON.stringify({ failedAt: iso });
+
+      expect(await send('Application/JSON; charset=utf-8', json)).toStrictEqual(
+        { createdAt: date },
+      );
+      expect(await send('application/problem+json', problem)).toStrictEqual({
+        failedAt: date,
       });
-      return response.data;
-    };
-  };
+      // Not a declared media type.
+      expect(await send('application/vnd.x+json', json)).toStrictEqual({
+        createdAt: iso,
+      });
+    },
+  );
 
-  it('converts only the JSON bodies of the axios request', async () => {
-    const read = await axiosReader(mixed);
-    const json = JSON.stringify(body);
+  it.each(readers)(
+    'adds no property to a body of another shape in $name',
+    async ({ output, send }) => {
+      await generate(
+        spec({
+          'application/json': object({ createdAt: at }, ['createdAt']),
+          'text/plain': { type: 'string' },
+        }),
+        output,
+      );
 
-    expect(await read('application/json', json)).toEqual(asJson);
-    expect(await read('application/problem+json', json)).toEqual(asProblem);
-    expect(await read('text/plain', iso)).toBe(iso);
-    expect(await read('application/xml', '<x/>')).toBe('<x/>');
+      expect(await send('application/json', '{"a":1}')).toStrictEqual({ a: 1 });
+    },
+  );
+
+  it.each(readers)(
+    'converts media types that differ only by a parameter in $name',
+    async ({ output, send }) => {
+      await generate(
+        spec({
+          'application/json;profile=a': object({ createdAt: at }, [
+            'createdAt',
+          ]),
+          'application/json;profile=b': object({ failedAt: at }, ['failedAt']),
+        }),
+        output,
+      );
+
+      expect(
+        await send(
+          'application/json;profile=b',
+          JSON.stringify({ failedAt: iso }),
+        ),
+      ).toStrictEqual({ failedAt: date });
+    },
+  );
+
+  it('leaves the binary and text bodies of the axios request alone', async () => {
+    await generate(
+      spec({
+        'application/json': object({ createdAt: at }, ['createdAt']),
+        ...file,
+      }),
+      { client: 'react-query', httpClient: 'axios' },
+    );
+
+    for (const binary of [new ArrayBuffer(2), new Uint8Array(2)]) {
+      const keys = Reflect.ownKeys(binary);
+      expect(await readAxios('application/octet-stream', binary)).toBe(binary);
+      expect(Reflect.ownKeys(binary)).toEqual(keys);
+    }
   });
 
   it('tells a text body from a root date in the axios request', async () => {
-    const read = await axiosReader(
+    await generate(
       spec({ 'application/json': at, 'text/plain': { type: 'string' } }),
+      { client: 'react-query', httpClient: 'axios' },
     );
 
-    expect(await read('application/json', JSON.stringify(iso))).toEqual(date);
-    expect(await read('text/plain', 'hello')).toBe('hello');
+    expect(await readAxios('application/json', JSON.stringify(iso))).toEqual(
+      date,
+    );
+    expect(await readAxios('text/plain', 'hello')).toBe('hello');
   });
 });

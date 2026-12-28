@@ -92,7 +92,7 @@ export interface HttpClientGeneratorContext {
 
 /** The `useDatesTransform` helpers generated code calls, by name. */
 export interface DateHelperNames {
-  deserializer?: Pick<GeneratedDateDeserializer, 'name'>;
+  deserializer?: Pick<GeneratedDateDeserializer, 'name' | 'takesContentType'>;
   serializer?: Pick<GeneratedDateSerializer, 'name'>;
 }
 
@@ -1231,16 +1231,21 @@ export const generateHttpClientImplementation = (
   // which need not overlap the type the deserializer takes.
   const decode =
     deserializer &&
-    ((input: string) =>
-      shouldValidateResponse
-        ? `${deserializer.name}(${input} as unknown as ${dataType})`
-        : `${deserializer.name}(${input} as ${dataType}) as ${observableDataType}`);
+    ((input: string, response?: string) => {
+      const contentType =
+        deserializer.takesContentType && response
+          ? `, ${response}.headers.get('content-type')`
+          : '';
+      return shouldValidateResponse
+        ? `${deserializer.name}(${input} as unknown as ${dataType}${contentType})`
+        : `${deserializer.name}(${input} as ${dataType}${contentType}) as ${observableDataType}`;
+    });
   const datesPipe = decode ? `.pipe(map(data => ${decode('data')}))` : '';
   const responseDatesPipe = decode
-    ? `.pipe(map(response => response.clone({ body: ${decode('response.body')} })))`
+    ? `.pipe(map(response => response.clone({ body: ${decode('response.body', 'response')} })))`
     : '';
   const eventDatesPipe = decode
-    ? `.pipe(map(event => event instanceof AngularHttpResponse ? event.clone({ body: ${decode('event.body')} }) : event))`
+    ? `.pipe(map(event => event instanceof AngularHttpResponse ? event.clone({ body: ${decode('event.body', 'event')} }) : event))`
     : '';
   const singleImplementationReturnType = isRequestOptions
     ? `Observable<${observableDataType} | HttpEvent<${observableDataType}> | AngularHttpResponse<${observableDataType}>>`

@@ -58,7 +58,10 @@ import {
   isFetchBasedHttpClient,
   usesFetchRequestBuilder,
 } from './options';
-import { getSchemaLibrary } from './runtime-validation';
+import {
+  getSchemaLibrary,
+  getStandardSchemaLibrary,
+} from './runtime-validation';
 
 // Warnings repeat for every operation, so each output reports a message once.
 const warnedMessages = new WeakMap<object, Set<string>>();
@@ -210,7 +213,12 @@ async function buildVerbOption({
           : (output.client === 'fetch' ||
               isFetchBasedHttpClient(output.httpClient)) &&
             override.fetch.runtimeValidation.enabled),
-    resolveRepresentations: !!override.useDatesTransform,
+    // Only a date deserializer uses them. MCP and a Valibot or Effect schema
+    // output have none, and MCP imports all of `response.imports`.
+    resolveRepresentations:
+      !!override.useDatesTransform &&
+      output.client !== 'mcp' &&
+      !getStandardSchemaLibrary(output),
   });
 
   const parameters = getParameters({

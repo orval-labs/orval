@@ -476,7 +476,9 @@ export const generateAngularHttpRequestFunction = (
         const value = helper
           ? `${helper.name}(data${
               shouldValidateResponse ? ' as unknown' : ''
-            } as ${jsonType})`
+            } as ${jsonType}${
+              helper.takesContentType && acceptValue ? `, ${acceptValue}` : ''
+            })`
           : 'data';
         return isLast
           ? value
@@ -849,8 +851,8 @@ export const generateAxiosRequestFunction = (
       isSyntheticDefaultImportsAllowed ? '' : '.default'
     }.${verb}(${options})${
       dateDeserializer
-        ? // A mocked response can lack the headers.
-          `.then((res) => { res.data = ${dateDeserializer.name}(res.data${dateDeserializer.takesContentType ? ", res.headers?.['content-type']" : ''}); return res; })`
+        ? // An adapter can leave out the headers or spell them in any casing.
+          `.then((res) => { res.data = ${dateDeserializer.name}(res.data${dateDeserializer.takesContentType ? ", Object.entries(res.headers ?? {}).find(([name]) => name.toLowerCase() === 'content-type')?.[1]" : ''}); return res; })`
         : ''
     };
   }

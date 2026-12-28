@@ -5106,7 +5106,8 @@ describe('generateResponseDateDeserializer — referenced responses with several
   const at: OpenApiSchemaObject = { type: 'string', format: 'date-time' };
   const object = (
     properties: Record<string, OpenApiSchemaObject>,
-  ): OpenApiSchemaObject => ({ type: 'object', properties });
+    required: string[] = [],
+  ): OpenApiSchemaObject => ({ type: 'object', properties, required });
   const dated = object({ createdAt: at });
   const binary = {
     'application/octet-stream': { type: 'string', format: 'binary' },
@@ -5293,6 +5294,19 @@ describe('generateResponseDateDeserializer — referenced responses with several
       { children: [{ at: date }] },
       blob,
     ],
+    [
+      'binary, for a string or an object',
+      {
+        [JSON_TYPE]: {
+          type: ['string', 'object'],
+          properties: { createdAt: at },
+        } as OpenApiSchemaObject,
+        ...binary,
+      },
+      { createdAt: iso },
+      { createdAt: date },
+      iso,
+    ],
   ];
 
   it.each(cases)(
@@ -5315,16 +5329,91 @@ describe('generateResponseDateDeserializer — referenced responses with several
     const body = () => ({ createdAt: iso, failedAt: iso, shared: iso });
 
     expect(result?.takesContentType).toBe(true);
-    const first = { createdAt: date, failedAt: iso, shared: date };
-    expect(run?.(body(), `${JSON_TYPE}; charset=utf-8`)).toEqual(first);
+    expect(run?.(body(), `${JSON_TYPE}; charset=utf-8`)).toEqual({
+      createdAt: date,
+      failedAt: iso,
+      shared: date,
+    });
     expect(run?.(body(), 'Application/Problem+JSON')).toEqual({
       createdAt: iso,
       failedAt: date,
       shared: date,
     });
-    expect(run?.(body(), 'text/plain')).toEqual(body());
-    // Without one it takes the first JSON media type.
-    expect(run?.(body())).toEqual(first);
+    for (const other of ['text/plain', 'application/vnd.x+json']) {
+      expect(run?.(body(), other)).toEqual(body());
+    }
+  });
+
+  it('converts what the JSON types agree on without a content type', () => {
+    const { run } = build({
+      [JSON_TYPE]: object({ createdAt: at, shared: at, clash: at }),
+      [PROBLEM]: object({
+        failedAt: at,
+        shared: at,
+        clash: { type: 'string' },
+      }),
+    });
+
+    expect(run?.({ failedAt: iso, shared: iso, clash: iso })).toStrictEqual({
+      failedAt: date,
+      shared: date,
+      clash: iso,
+    });
+  });
+
+  it('keeps a root date beside a JSON object without a content type', () => {
+    const { run } = build({ [JSON_TYPE]: at, [PROBLEM]: dated });
+
+    expect(run?.(iso)).toEqual(date);
+    expect(run?.({ createdAt: iso })).toEqual({ createdAt: iso });
+  });
+
+  it('does not tell media types apart by a parameter', () => {
+    const { run } = build({
+      [`${JSON_TYPE};profile=a`]: object({ createdAt: at, clash: at }),
+      [`${JSON_TYPE};profile=b`]: object({
+        failedAt: at,
+        clash: { type: 'string' },
+      }),
+    });
+
+    expect(
+      run?.({ failedAt: iso, clash: iso }, `${JSON_TYPE};profile=b`),
+    ).toStrictEqual({ failedAt: date, clash: iso });
+  });
+
+  it('adds no required property that the body lacks', () => {
+    const required = object({ createdAt: at, nested: object({ at }, ['at']) }, [
+      'createdAt',
+      'nested',
+    ]);
+    const { run } = build({ [JSON_TYPE]: required, ...text });
+
+    expect(run?.({ nested: {} })).toStrictEqual({ nested: {} });
+  });
+
+  it('leaves every kind of binary body alone', () => {
+    const { run } = build({
+      [JSON_TYPE]: object({ createdAt: at }, ['createdAt']),
+      ...binary,
+    });
+
+    for (const body of [new ArrayBuffer(1), new Uint8Array(1), blob]) {
+      const keys = Reflect.ownKeys(body);
+      expect(run?.(body)).toBe(body);
+      expect(Reflect.ownKeys(body)).toEqual(keys);
+    }
+  });
+
+  it('does not convert an ndjson body', () => {
+    const ndjson = { 'application/x-ndjson': dated };
+    expect(build({ ...ndjson, ...text }).result).toBeUndefined();
+
+    const { run } = build({ ...ndjson, [JSON_TYPE]: dated });
+    expect(run?.({ createdAt: iso }, JSON_TYPE)).toEqual({ createdAt: date });
+    expect(run?.({ createdAt: iso }, 'application/x-ndjson')).toEqual({
+      createdAt: iso,
+    });
   });
 
   it('tells a text body from a root date by the content type', () => {
@@ -5354,18 +5443,25 @@ describe('generateResponseDateDeserializer — referenced responses with several
   });
 
   it('is typed against the JSON media type', () => {
+    const contents: Record<string, OpenApiSchemaObject>[] = [
+      ...cases.map(([, content]) => content),
+      twoJson,
+      { [JSON_TYPE]: at, ...text },
+      { [JSON_TYPE]: at, [PROBLEM]: dated },
+      { [JSON_TYPE]: dated, [PROBLEM]: { type: 'array', items: at } },
+      { [JSON_TYPE]: object({ name: { type: 'string' } }), [PROBLEM]: dated },
+      {
+        [JSON_TYPE]: object({
+          nested: object({ at, status: { type: 'string', enum: ['a'] } }),
+        }),
+        ...text,
+      },
+    ];
     const files = Object.fromEntries(
-      [
-        ...cases.map(([, content]) => content),
-        twoJson,
-        { [JSON_TYPE]: at, ...text },
-        {
-          [JSON_TYPE]: object({
-            nested: object({ at, status: { type: 'string', enum: ['a'] } }),
-          }),
-          ...text,
-        },
-      ].map((content, index) => [`case${index}.ts`, build(content).source]),
+      contents.map((content, index) => [
+        `case${index}.ts`,
+        build(content).source,
+      ]),
     );
 
     expect(
@@ -5381,11 +5477,7 @@ describe('generateResponseDateDeserializer — referenced responses with several
     ).toEqual([]);
   });
 
-  it('returns undefined when the first JSON media type has nothing to convert', () => {
-    const plain = object({ name: { type: 'string' } });
-    expect(
-      build({ [JSON_TYPE]: plain, [PROBLEM]: dated }).result,
-    ).toBeUndefined();
+  it('returns undefined when the response does not start with JSON', () => {
     expect(build({ ...text, [JSON_TYPE]: dated }).result).toBeUndefined();
   });
 

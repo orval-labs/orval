@@ -92,6 +92,7 @@ import {
   getSseNoContentMatch,
   getParseTimeContentTypes,
   getResponseContentTypes,
+  getEnvelopeContentTypeArgument,
   getEnvelopeDataTarget,
   getResponseDateDeserializer,
   getSuccessBodyCondition,
@@ -1609,7 +1610,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     const dataTarget = getEnvelopeDataTarget(response, override.useReadonly);
     return `${head}
     if (${successStatusCondition}) {
-      ${dataTarget} = ${dateDeserializer.name}(res.data as ${response.definition.success});
+      ${dataTarget} = ${dateDeserializer.name}(res.data as ${response.definition.success}${getEnvelopeContentTypeArgument(dateDeserializer, override)});
     }
     return res;
   })`;

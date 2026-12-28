@@ -1002,6 +1002,18 @@ export const getEnvelopeDataTarget = (
 };
 
 /**
+ * The second argument of `deserializer` for a mutator's response envelope
+ * `res`. A mutator may leave out the headers.
+ */
+export const getEnvelopeContentTypeArgument = (
+  { takesContentType }: GeneratedDateDeserializer,
+  { fetch }: GeneratorVerbOptions['override'],
+) =>
+  takesContentType
+    ? `, res.headers?.${fetch.serializeResponseHeaders ? "['content-type']" : "get?.('content-type')"}`
+    : '';
+
+/**
  * Wraps `schemaRef` so it converts dates with `deserializer` before it
  * validates. A value the deserializer can't walk, such as an error string,
  * passes through unchanged, so `safeParse` reports the mismatch instead of
