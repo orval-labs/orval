@@ -1,0 +1,87 @@
+openapi: '3.1.0'
+info:
+  version: 1.0.0
+  title: Angular Multi Content Format Type Test
+  description: Path params and bodies with a `formatType` encoder on operations with several response media types
+paths:
+  /reports/{day}:
+    get:
+      operationId: getReport
+      parameters:
+        - name: day
+          in: path
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: The report in multiple formats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+  /reports/{day}/search:
+    post:
+      operationId: searchReports
+      parameters:
+        - name: day
+          in: path
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: until
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Report'
+      responses:
+        '200':
+          description: The reports in multiple formats
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+  /reports/{day}/summary:
+    get:
+      operationId: getReportSummary
+      parameters:
+        - name: day
+          in: path
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: The report in one format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+components:
+  schemas:
+    Report:
+      type: object
+      required:
+        - createdAt
+      properties:
+        createdAt:
+          type: string
+          format: date-time

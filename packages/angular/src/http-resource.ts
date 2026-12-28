@@ -707,7 +707,6 @@ const applySignalRoute = (
   route: string,
   params: GeneratorVerbOptions['params'],
   useNamedParams: boolean,
-  namedParamsMayBeUndefined: boolean,
   contextName: string,
 ): string => {
   const paramsByName = new Map(params.map((param) => [param.name, param]));
@@ -721,13 +720,22 @@ const applySignalRoute = (
     const defaultValue = getDefaultValueFromImplementation(
       param.implementation,
     );
+    // The idle guard has ruled out `undefined`, but TypeScript does not carry
+    // that over to a second call. `String` takes any value.
+    const { formatTypeEncoding } = param;
+    const needsAssertion =
+      !!formatTypeEncoding &&
+      'encode' in formatTypeEncoding &&
+      formatTypeEncoding.encode !== 'String' &&
+      !formatTypeEncoding.nullable;
     if (useNamedParams) {
+      const access = needsAssertion ? '!.' : '?.';
       return defaultValue === undefined
-        ? `pathParams(${contextName})${namedParamsMayBeUndefined ? '?.' : '.'}${param.name}`
+        ? `pathParams(${contextName})${access}${param.name}`
         : `pathParams(${contextName})?.${param.name} ?? ${defaultValue}`;
     }
     return defaultValue === undefined
-      ? `${param.name}(${contextName})`
+      ? `${param.name}(${contextName})${needsAssertion ? '!' : ''}`
       : `${param.name}?.(${contextName}) ?? ${defaultValue}`;
   });
 };
@@ -792,7 +800,9 @@ const buildResourceRequest = (
       : `(${contextName})`;
   const bodyAccess = body.definition
     ? serializer
-      ? `${serializer.name}(${body.implementation}${bodyRead})`
+      ? // Past the idle guard, see `applySignalRoute`. The serializer of an
+        // optional body takes `undefined`.
+        `${serializer.name}(${body.implementation}${bodyRead}${body.isOptional ? '' : '!'})`
       : `${body.implementation}${bodyRead}`
     : undefined;
   const bodyValue = hasFormData
@@ -1355,7 +1365,6 @@ const buildHttpResourceFunction = (
     route,
     params,
     hasNamedParams,
-    idleInputs.some((input) => input.name === 'pathParams'),
     contextName,
   );
   // Opt-in URL-encoding of path parameters (`urlEncodeParameters`). Must run

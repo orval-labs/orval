@@ -3035,6 +3035,22 @@ describe('angular httpResource generator', () => {
         );
       });
 
+      it.each([
+        [{ encode: 'toIso' }, 'toIso(petId()!)'],
+        [{ encode: 'String' }, 'String(petId())'],
+        [
+          { encode: 'toIso', nullable: true },
+          '((value) => value == null ? value : toIso(value))(petId())',
+        ],
+      ])('passes a guarded path param to the encoder %j', (encoding, read) => {
+        const [param] = createVerbOption().params;
+        const header = generate(undefined, {
+          params: [{ ...param, formatTypeEncoding: encoding }],
+        });
+
+        expect(header).toContain(`const request = \`/api/pets/\${${read}}\`;`);
+      });
+
       it('emits no Accept helper when only a path has its name', () => {
         const header = generate(
           undefined,
@@ -4631,7 +4647,7 @@ describe('angular httpResource generator', () => {
               },
             ],
           },
-          read: '`/api/pets/${ctx(petId(ctx2))}`',
+          read: '`/api/pets/${ctx(petId(ctx2)!)}`',
         },
         {
           kind: 'query param encoder',
@@ -4679,7 +4695,7 @@ describe('angular httpResource generator', () => {
               },
             ],
           },
-          read: '`/api/pets/${ctx(petId(ctx2))}.`',
+          read: '`/api/pets/${ctx(petId(ctx2)!)}.`',
         },
       ])('does not shadow a $kind named ctx', ({ overrides, route, read }) => {
         const header = generateHeader(
@@ -6475,7 +6491,7 @@ describe('useDatesTransform', () => {
   it('serializes the body of a retrieval', async () => {
     const { header } = await generateFile([postVerb('searchPets', true)]);
 
-    expect(header).toContain('body: serializeSearchPetsRequest(petBody())');
+    expect(header).toContain('body: serializeSearchPetsRequest(petBody()!)');
   });
 
   it('calls a helper numbered past a parameter of the same name', async () => {

@@ -78,6 +78,36 @@ export default defineConfig({
       target: '../specifications/date-type.yaml',
     },
   },
+  // An idle input is typed `T | undefined`, which `encodeDayjs` rejects.
+  formatTypeMultiContent: {
+    output: {
+      target: '../generated/angular/format-type-multi-content/endpoints.ts',
+      schemas: '../generated/angular/format-type-multi-content/model',
+      client: 'angular',
+      override: {
+        angular: { retrievalClient: 'httpResource' },
+        useDatesTransform: true,
+        formatType: {
+          'date-time': {
+            type: 'Dayjs',
+            import: { name: 'Dayjs', importPath: 'dayjs' },
+            decode: 'dayjs',
+            decodeImport: { name: 'dayjs', importPath: 'dayjs', default: true },
+            encode: 'encodeDayjs',
+            encodeImport: {
+              name: 'encodeDayjs',
+              importPath: '../../../mutators/dayjs-encode',
+            },
+          },
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/angular-multi-content-format-type.yaml',
+    },
+  },
   // `date` converts to `Date`, the mapped `date-time` through `formatType`.
   datesTransform: {
     output: {

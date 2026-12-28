@@ -483,17 +483,17 @@ export const wrapRouteParameters = (
   mapTemplateExpressions(route, (name) => {
     // Angular's httpResource rewrites `${param}` to `${param()}`,
     // `${param?.() ?? default}`, `${pathParams().param}` or
-    // `${pathParams()?.param ?? default}` before this runs, with the resource
+    // `${pathParams()?.param ?? default}` before this runs, with a `!` after
+    // the call when an `encode` takes no `undefined`, and with the resource
     // context as the call's argument on Angular 22. That argument is `ctx`, or
     // `ctx2` and up when the name is taken, so no other call matches. Normalize
     // the expression to the bare param name so the skip set (keyed on the bare
     // name) still matches.
     const key = name
-      .replace(/^pathParams\((?:ctx\d*)?\)\?\./, '')
-      .replace(/^pathParams\((?:ctx\d*)?\)\./, '')
+      .replace(/^pathParams\((?:ctx\d*)?\)[?!]?\./, '')
       .replace(/\?\.\((?:ctx\d*)?\)\s*\?\?.*$/, '')
       .replace(/\s*\?\?.*$/, '')
-      .replace(/\((?:ctx\d*)?\)$/, '')
+      .replace(/\((?:ctx\d*)?\)!?$/, '')
       .replace(/[()?]/g, '')
       .trim();
     const encode = encodes.get(key);
