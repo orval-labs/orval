@@ -168,9 +168,20 @@ export default defineConfig({
         angular: {
           retrievalClient: 'httpResource',
         },
-        // The response-type mutator needs HttpClient as its second argument, so
-        // it can't be used with httpResource.
         ...mockOverride,
+        operations: {
+          ...mockOverride.operations,
+          showPetById: {
+            ...mockOverride.operations.showPetById,
+            // The response-type mutator needs HttpClient as its second
+            // argument, so it can't be used with httpResource. This one takes
+            // the request only.
+            mutator: {
+              path: 'src/orval/mutator/add-tenant.ts',
+              name: 'addTenant',
+            },
+          },
+        },
       },
     },
     input: versionedInput,
@@ -227,6 +238,40 @@ export default defineConfig({
       },
     },
     input: versionedInput,
+  },
+  // `both` generates an `HttpClient` service and `httpResource` helpers. See
+  // `src/app/nullable-headers.spec.ts`.
+  nullableHeaders: {
+    output: {
+      ...baseOutput,
+      mode: 'single',
+      target: 'src/api/nullable-headers/items.ts',
+      schemas: 'src/api/nullable-headers/model',
+      headers: true,
+      override: {
+        useDates: true,
+        angular: {
+          retrievalClient: 'both',
+        },
+        operations: {
+          createItem: {
+            mutator: {
+              path: 'src/orval/mutator/forward-headers.ts',
+              name: 'forwardHeaders',
+            },
+          },
+          deleteItems: {
+            mutator: {
+              path: 'src/orval/mutator/forward-headers.ts',
+              name: 'forwardHeaders',
+            },
+          },
+        },
+      },
+    },
+    input: {
+      target: '../../tests/specifications/nullable-header-parameters.yaml',
+    },
   },
   // Artifact groups: one run writes the client, schemas, MSW and
   // Faker groups to their own directories, each with its own barrel. The

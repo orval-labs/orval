@@ -6,9 +6,9 @@
  */
 import { HttpClient, HttpHeaders, httpResource } from '@angular/common/http';
 import type {
+  HttpClientCommonOptions,
   HttpContext,
   HttpEvent,
-  HttpParams,
   HttpResourceOptions,
   HttpResourceRef,
   HttpResourceRequest,
@@ -16,7 +16,11 @@ import type {
 } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type { Observable } from 'rxjs';
 
@@ -140,24 +144,24 @@ export function applyOrvalRequestExtension(
   return options.request ? options.request(next) : next;
 }
 export function getReminderResource(
-  reminderId: Signal<string | undefined>,
+  reminderId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<Reminder, unknown, true> & {
     defaultValue: NoInfer<Reminder>;
   },
 ): HttpResourceRef<Reminder>;
 export function getReminderResource(
-  reminderId: Signal<string | undefined>,
+  reminderId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Reminder, unknown, true>,
 ): HttpResourceRef<Reminder | undefined>;
 export function getReminderResource(
-  reminderId: Signal<string | undefined>,
+  reminderId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Reminder, unknown, true>,
 ): HttpResourceRef<Reminder | undefined> {
   return httpResource<Reminder>(
-    () =>
-      reminderId() === undefined
+    (ctx) =>
+      reminderId(ctx) === undefined
         ? undefined
-        : applyOrvalRequestExtension(`/reminders/${reminderId()}`, options),
+        : applyOrvalRequestExtension(`/reminders/${reminderId(ctx)}`, options),
     {
       debugName: 'getReminder',
       ...copyOrvalResourceOptions(options),
@@ -166,31 +170,10 @@ export function getReminderResource(
   );
 }
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly reportUploadProgress?: boolean;
-  readonly reportDownloadProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';

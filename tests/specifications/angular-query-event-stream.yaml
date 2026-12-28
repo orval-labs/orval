@@ -1,0 +1,42 @@
+openapi: 3.0.3
+info:
+  title: Event stream
+  version: 1.0.0
+paths:
+  /events:
+    get:
+      operationId: streamEvents
+      responses:
+        '200':
+          description: OK
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/Event'
+  # A stream gets no hooks. These text operations get a query and a mutation.
+  /events/latest:
+    get:
+      operationId: getLatestEvent
+      responses:
+        '200':
+          description: OK
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Event'
+    post:
+      operationId: saveLatestEvent
+      responses:
+        '200':
+          description: OK
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Event'
+components:
+  schemas:
+    Event:
+      type: object
+      properties:
+        id:
+          type: string

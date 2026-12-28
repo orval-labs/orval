@@ -6,7 +6,12 @@ import type {
   OpenApiSchemaObject,
   ResReqTypesValue,
 } from '@orval/core';
-import { GetterPropType, logger as coreLogger, Verbs } from '@orval/core';
+import {
+  generateDependencyImports,
+  GetterPropType,
+  logger as coreLogger,
+  Verbs,
+} from '@orval/core';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { ANGULAR_HTTP_CLIENT_DEPENDENCIES } from './constants';
@@ -25,6 +30,7 @@ import {
   createAngularOutput,
   createQueryParams,
 } from './test-helpers';
+import { HTTP_CLIENT_OPTIONS_TEMPLATE } from './types';
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -375,6 +381,86 @@ describe('angular HttpClient generator', () => {
       expect(header).toContain('readonly headers?: HttpHeaders');
       expect(header).toContain('readonly referrerPolicy?: ReferrerPolicy');
       expect(header).toContain('type HttpClientObserveOptions');
+    });
+
+    describe('HttpClientOptions per Angular version (#4898)', () => {
+      const alias =
+        "type HttpClientOptions = Omit<HttpClientCommonOptions, 'observe' | 'responseType'>;";
+
+      const generate = (
+        packageJson: NormalizedOutputOptions['packageJson'],
+        overrides: Parameters<typeof createHeaderParams>[0] = {},
+      ) => {
+        const output = createOutput({ packageJson });
+        const header = generateAngularHeader(
+          createHeaderParams({ output, ...overrides }),
+        );
+        const imports = generateDependencyImports(
+          header as string,
+          getAngularDependencies(false, false, packageJson) as Parameters<
+            typeof generateDependencyImports
+          >[1],
+          undefined,
+          false,
+          false,
+        );
+        return { header, imports };
+      };
+
+      it.each([
+        { dependencies: { '@angular/core': '^22.0.0' } },
+        {
+          dependencies: { '@angular/core': 'catalog:angular' },
+          resolvedVersions: { '@angular/core': '22.3.4' },
+        },
+      ])("uses Angular's type from version 22: %j", (packageJson) => {
+        const { header, imports } = generate(packageJson);
+
+        expect(header).toContain(alias);
+        expect(header).not.toContain('interface HttpClientOptions');
+        expect(header).toContain(
+          'type HttpClientBodyOptions = HttpClientOptions & {',
+        );
+        expect(imports).toMatch(
+          /import type \{\s*HttpClientCommonOptions\s*\} from '@angular\/common\/http';/,
+        );
+        expect(imports).not.toMatch(/\bHttp(Headers|Context|Params)\b/);
+      });
+
+      it.each([
+        undefined,
+        {},
+        { dependencies: { '@angular/core': 'catalog:angular' } },
+        { dependencies: { '@angular/core': '^21.2.0' } },
+        {
+          dependencies: { '@angular/core': '>=21.0.0' },
+          resolvedVersions: { '@angular/core': '21.2.28' },
+        },
+      ])(
+        'keeps the interface when Angular may be older than 22: %j',
+        (packageJson) => {
+          const { header, imports } = generate(packageJson);
+
+          expect(header).toContain(HTTP_CLIENT_OPTIONS_TEMPLATE);
+          expect(header).not.toContain('HttpClientCommonOptions');
+          expect(imports).toContain('HttpContext');
+          expect(imports).toContain('HttpParams');
+          expect(imports).not.toContain('HttpClientCommonOptions');
+        },
+      );
+
+      it.each([{ isRequestOptions: false }, { isGlobalMutator: true }])(
+        'does not import the type when no options type is emitted: %j',
+        (overrides) => {
+          const { header, imports } = generate(
+            { dependencies: { '@angular/core': '22.0.0' } },
+            overrides,
+          );
+
+          expect(header).not.toContain('HttpClientCommonOptions');
+          expect(imports).not.toContain('HttpClientCommonOptions');
+        },
+      );
     });
 
     it('omits event and response option types when observeOverloads is false (#4458)', () => {
@@ -2926,7 +3012,9 @@ describe('angular HttpClient generator', () => {
       );
 
       expect(impl).toContain("accept: GetPetFileAccept = 'application/json'");
-      expect(impl).toContain('headers: {...headers, Accept: accept}');
+      expect(impl).toMatch(
+        /headers: \{\.\.\.Object\.fromEntries\(.*\) as NonNullable<typeof headers>, Accept: accept\}/,
+      );
     });
 
     it('uses the shared query filter helper for mutator configs', () => {

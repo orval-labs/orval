@@ -11,16 +11,20 @@ import {
   httpResource,
 } from '@angular/common/http';
 import type {
+  HttpClientCommonOptions,
   HttpContext,
   HttpEvent,
-  HttpParams,
   HttpResourceOptions,
   HttpResourceRef,
   HttpResourceRequest,
 } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
@@ -315,25 +319,25 @@ function filterParams(
   return filteredParams;
 }
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options: OrvalHttpResourceOptions<PetOutput[], unknown, true> & {
     defaultValue: NoInfer<PetOutput[]>;
   },
 ): HttpResourceRef<PetOutput[]>;
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options?: OrvalHttpResourceOptions<PetOutput[], unknown, true>,
 ): HttpResourceRef<PetOutput[] | undefined>;
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options?: OrvalHttpResourceOptions<PetOutput[], unknown, true>,
 ): HttpResourceRef<PetOutput[] | undefined> {
   return httpResource<PetOutput[]>(
-    () => {
-      if (params() === undefined) return undefined;
+    (ctx) => {
+      if (params(ctx) === undefined) return undefined;
       const request = {
         url: `/pets`,
-        params: filterParams(params?.() ?? {}, new Set<string>([])),
+        params: filterParams(params?.(ctx) ?? {}, new Set<string>([])),
       };
       return applyOrvalRequestExtension(request, options);
     },
@@ -349,24 +353,24 @@ export function listPetsResource(
 }
 
 export function getPetStatusResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<PetStatusOutput, unknown, true> & {
     defaultValue: NoInfer<PetStatusOutput>;
   },
 ): HttpResourceRef<PetStatusOutput>;
 export function getPetStatusResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetStatusOutput, unknown, true>,
 ): HttpResourceRef<PetStatusOutput | undefined>;
 export function getPetStatusResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetStatusOutput, unknown, true>,
 ): HttpResourceRef<PetStatusOutput | undefined> {
   return httpResource<PetStatusOutput>(
-    () =>
-      petId() === undefined
+    (ctx) =>
+      petId(ctx) === undefined
         ? undefined
-        : applyOrvalRequestExtension(`/pets/${petId()}/status`, options),
+        : applyOrvalRequestExtension(`/pets/${petId(ctx)}/status`, options),
     {
       debugName: 'getPetStatus',
       ...copyOrvalResourceOptions(options),
@@ -438,31 +442,10 @@ export function getTreeResource(
   );
 }
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly reportUploadProgress?: boolean;
-  readonly reportDownloadProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';

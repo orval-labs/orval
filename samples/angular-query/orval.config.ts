@@ -1,6 +1,15 @@
 import { faker } from '@faker-js/faker';
 import { defineConfig } from 'orval';
 
+const paramsFilter = {
+  path: 'src/api/mutator/params-hooks.ts',
+  name: 'paramsFilter',
+};
+const paramsSerializer = {
+  path: 'src/api/mutator/params-hooks.ts',
+  name: 'paramsSerializer',
+};
+
 export default defineConfig({
   petstoreNoTransformer: {
     output: {
@@ -134,6 +143,73 @@ export default defineConfig({
     },
     input: {
       target: '../../tests/specifications/petstore.yaml',
+    },
+  },
+  // One operation per combination of query param hooks.
+  paramsHooks: {
+    output: {
+      target: 'src/api/endpoints-params-hooks/items.ts',
+      schemas: 'src/api/model-params-hooks',
+      client: 'angular-query',
+      httpClient: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+        formatType: {
+          'date-time': {
+            type: '{ iso: string }',
+            encode: '(value: { iso: string }) => value.iso',
+          },
+        },
+        operations: {
+          listItems: { paramsFilter },
+          listItemsSerialized: { paramsSerializer },
+          listItemsFilteredAndSerialized: { paramsFilter, paramsSerializer },
+          listItemsWithMutator: {
+            paramsFilter,
+            paramsSerializer,
+            mutator: {
+              path: 'src/api/mutator/custom-client-with-error.ts',
+              name: 'responseType',
+            },
+          },
+        },
+      },
+    },
+    input: {
+      target: './params-hooks.yaml',
+    },
+  },
+  nullableHeaders: {
+    output: {
+      target: 'src/api/endpoints-nullable-headers/items.ts',
+      schemas: 'src/api/model-nullable-headers',
+      client: 'angular-query',
+      httpClient: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useDates: true,
+        operations: {
+          createItem: {
+            mutator: {
+              path: 'src/api/mutator/forward-headers.ts',
+              name: 'forwardHeaders',
+            },
+          },
+          deleteItems: {
+            mutator: {
+              path: 'src/api/mutator/forward-headers.ts',
+              name: 'forwardHeaders',
+            },
+          },
+        },
+      },
+    },
+    input: {
+      target: '../../tests/specifications/nullable-header-parameters.yaml',
     },
   },
 });

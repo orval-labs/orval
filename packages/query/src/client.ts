@@ -1,4 +1,5 @@
 import {
+  buildAngularParamsFilterExpression,
   camel,
   type ClientHeaderBuilder,
   emitResponseValidation,
@@ -16,7 +17,6 @@ import {
   type GeneratorMutator,
   type GeneratorOptions,
   type GeneratorVerbOptions,
-  getAngularFilteredParamsCallExpression,
   getAngularFilteredParamsHelperBody,
   getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
@@ -45,6 +45,7 @@ import {
 import { generateFetchHeader } from '@orval/fetch';
 
 import type { FrameworkAdapter } from './framework-adapter';
+import { logger } from './logger';
 import { getHasSignal } from './utils';
 
 export const AXIOS_DEPENDENCIES = [
@@ -90,6 +91,32 @@ export const ANGULAR_HTTP_DEPENDENCIES = [
     dependency: 'rxjs/operators',
   },
 ] as const satisfies readonly GeneratorDependency[];
+
+const getSuccessMediaTypes = (response: GetterResponse) =>
+  response.types.success
+    // A `$ref` response lists its further media types on the first one.
+    .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
+    .map(({ contentType }) =>
+      contentType.split(';', 1)[0].trim().toLowerCase(),
+    );
+
+/**
+ * The type of a success body that `HttpClient` returns unparsed, or `undefined`
+ * when the body keeps its schema type. A response that also declares JSON keeps
+ * its union.
+ */
+export const getRawResponseType = (
+  response: GetterResponse,
+): 'string' | 'Blob' | undefined => {
+  const responseType = getSuccessResponseType(response);
+  if (
+    !responseType ||
+    getSuccessMediaTypes(response).some((type) => type.includes('json'))
+  ) {
+    return;
+  }
+  return responseType === 'text' ? 'string' : 'Blob';
+};
 
 export const generateAngularHttpRequestFunction = (
   {
@@ -159,10 +186,12 @@ export const generateAngularHttpRequestFunction = (
   // Handle mutator case
   if (mutator) {
     const isAngular = context.output.httpClient === OutputHttpClient.ANGULAR;
-    // The built-in Angular params filter would drop a mapped value.
-    const paramsEncoding = isAngular
-      ? getQueryParamsEncoding(queryParams, 'params')
-      : undefined;
+    // The built-in Angular params filter would drop a mapped value. A
+    // `paramsFilter` takes the values as they are.
+    const paramsEncoding =
+      isAngular && !paramsFilter
+        ? getQueryParamsEncoding(queryParams, 'params')
+        : undefined;
 
     const mutatorConfig = generateMutatorConfig({
       route,
@@ -177,6 +206,7 @@ export const generateAngularHttpRequestFunction = (
       hasSignalParam,
       isExactOptionalPropertyTypes,
       isAngular,
+      paramsFilter,
       paramsExpression: paramsEncoding ? 'encodedParams' : undefined,
     });
 
@@ -218,7 +248,11 @@ export const generateAngularHttpRequestFunction = (
     getSchemaValueRef,
     context.output,
   );
+  // `HttpClient` returns a text or blob body unparsed, so it has no schema to
+  // go through.
+  const rawResponseType = getRawResponseType(response);
   const shouldValidateResponse =
+    !rawResponseType &&
     override.query.runtimeValidation?.enabled &&
     isZodOutput &&
     !isPrimitiveResponseType(responseType) &&
@@ -228,38 +262,66 @@ export const generateAngularHttpRequestFunction = (
   // type (HttpClient generic and Promise return) references the `XOutput`
   // alias — the bare schema name aliases `zod.input`, which diverges under
   // `coerce`, `useDates`, defaults and transforms (#3941).
-  const dataType = shouldValidateResponse
-    ? (responseArraySchema?.outputTypeRef ??
-      getSchemaOutputTypeRef(responseType))
-    : responseType;
+  const dataType =
+    rawResponseType ??
+    (shouldValidateResponse
+      ? (responseArraySchema?.outputTypeRef ??
+        getSchemaOutputTypeRef(responseType))
+      : responseType);
+
+  if (getSuccessMediaTypes(response).includes('text/event-stream')) {
+    logger.warn(
+      `${operationName}: \`lastValueFrom\` does not resolve until the server closes the \`text/event-stream\` response. Use \`client: 'fetch'\` to read the events as they arrive.`,
+    );
+  }
 
   // Build URL with query params - use httpParams to avoid shadowing the 'params' variable
   const hasQueryParams = queryParams?.schema.name;
+  const httpParamsSerializer =
+    context.output.httpClient === OutputHttpClient.ANGULAR
+      ? paramsSerializer
+      : undefined;
+  const hasParamsHook = !!(paramsFilter ?? httpParamsSerializer);
   // The queryParams variable from function props is always named 'params'
-  const paramsEncoding = hasQueryParams
-    ? getQueryParamsEncoding(queryParams, 'params')
-    : undefined;
-  const filteredParamsExpression = getAngularFilteredParamsCallExpression(
-    // These request functions call no `paramsSerializer` or `paramsFilter`, so
-    // leaving the values to one would drop them.
-    getAngularJsonParamsExpression({
-      paramsExpression: paramsEncoding ? 'encodedParams' : 'params',
-      queryParams,
-      queryObjectSerialization: override.angular.queryObjectSerialization,
-      useBigInt: override.useBigInt,
-    }),
-    queryParams?.requiredNullableKeys,
-    false,
-    [],
-    getAngularObjectParamStrategies({
-      queryParams,
-      paramsSerializer,
-      paramsFilter,
-      queryObjectSerialization: override.angular.queryObjectSerialization,
-    }),
-  );
+  const paramsEncoding =
+    hasQueryParams && !hasParamsHook
+      ? getQueryParamsEncoding(queryParams, 'params')
+      : undefined;
+  // Either hook gets the values as they are. A `paramsFilter` gets all of
+  // them. A `paramsSerializer` gets what the filter returns or, without one,
+  // all but the missing values.
+  const filteredParamsExpression =
+    httpParamsSerializer && !paramsFilter
+      ? getPresentParamsExpression(queryParams?.requiredNullableKeys)
+      : buildAngularParamsFilterExpression({
+          paramsExpression: hasParamsHook
+            ? 'params ?? {}'
+            : getAngularJsonParamsExpression({
+                paramsExpression: paramsEncoding ? 'encodedParams' : 'params',
+                queryParams,
+                queryObjectSerialization:
+                  override.angular.queryObjectSerialization,
+                useBigInt: override.useBigInt,
+              }),
+          requiredNullableParamKeys: queryParams?.requiredNullableKeys,
+          objectParamStrategies: getAngularObjectParamStrategies({
+            queryParams,
+            paramsSerializer,
+            paramsFilter,
+            queryObjectSerialization: override.angular.queryObjectSerialization,
+          }),
+          paramsFilter,
+          useSharedHelper: true,
+        });
+  // As in the `angular` client, the hooks also run when the caller passes no
+  // params, and `HttpClient` gets what they return.
+  const httpParamsExpression = httpParamsSerializer
+    ? `${httpParamsSerializer.name}(${filteredParamsExpression})`
+    : paramsFilter
+      ? filteredParamsExpression
+      : `params ? new HttpParams({ fromObject: ${filteredParamsExpression} }) : undefined`;
   const urlConstruction = hasQueryParams
-    ? `${paramsEncoding ? `${paramsEncoding}\n    ` : ''}const httpParams = params ? new HttpParams({ fromObject: ${filteredParamsExpression} }) : undefined;
+    ? `${paramsEncoding ? `${paramsEncoding}\n    ` : ''}const httpParams = ${httpParamsExpression};
     const url = \`${route}\`;`
     : `const url = \`${route}\`;`;
 
@@ -274,7 +336,7 @@ export const generateAngularHttpRequestFunction = (
   }
   if (headers) {
     httpOptions.push(
-      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}')})`,
+      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)})`,
     );
   }
 
@@ -387,6 +449,18 @@ export const generateAngularHttpRequestFunction = (
     return lastValueFrom(request$);
   }
 ${dateHelpersImplementation}`;
+};
+
+/**
+ * The query params without `undefined` and `null` values. A required nullable
+ * param keeps its `null`.
+ */
+const getPresentParamsExpression = (requiredNullableKeys: string[] = []) => {
+  const keepsNull =
+    requiredNullableKeys.length > 0
+      ? ` || (value === null && ${JSON.stringify(requiredNullableKeys)}.includes(key))`
+      : '';
+  return `Object.fromEntries(Object.entries(params ?? {}).filter(([${keepsNull ? 'key' : ''}, value]) => value != null${keepsNull}))`;
 };
 
 /**
@@ -1000,7 +1074,14 @@ export const getQueryHeader: ClientHeaderBuilder = (params) => {
     const relevantVerbs = Object.values(params.verbOptions).filter(
       (verbOption) => isOperationInTagBucket(verbOption, params.tag),
     );
-    const hasQueryParams = relevantVerbs.some((v) => v.queryParams);
+    // A `paramsFilter` replaces the helper, and so does a `paramsSerializer`
+    // unless a mutator sends the request.
+    const usesFilterParams = relevantVerbs.some(
+      (v) =>
+        v.queryParams &&
+        !v.paramsFilter &&
+        (!v.paramsSerializer || !!v.mutator),
+    );
     // Object query params (deepObject, exploded form) need the helper's
     // object-serialization overload, as in the Angular client.
     const hasObjectParams = relevantVerbs.some(
@@ -1017,7 +1098,7 @@ export const getQueryHeader: ClientHeaderBuilder = (params) => {
         ).length > 0,
     );
 
-    return hasQueryParams
+    return usesFilterParams
       ? getAngularFilteredParamsHelperBody({ hasObjectParams })
       : '';
   }

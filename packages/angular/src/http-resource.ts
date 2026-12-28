@@ -38,6 +38,8 @@ import {
   getSchemasImportPath,
   getStandardSchemaHelper,
   getTagKey,
+  getReferencedIdentifiers,
+  getUniqueName,
   getTargetFileInfo,
   filterUsedMutators,
   hasPackageVersionAtLeast,
@@ -47,6 +49,7 @@ import {
   jsDoc,
   jsStringLiteralEscape,
   mapTemplateExpressions,
+  parseTemplateLiteral,
   type NormalizedOutputOptions,
   type OpenApiInfoObject,
   OutputMode,
@@ -455,13 +458,89 @@ const getTypeFromDefinition = (definition: string): string => {
 
 // The type may contain `=` itself, as in `'a=b' | 'c'`, so the default is what
 // follows the whole `name: type = ` prefix that the parameter getter writes.
+// The definition holds the same type, after `name?: `.
 const getRouteDefault = (
   param: GeneratorVerbOptions['params'][number],
 ): string | undefined => {
   if (param.default === undefined) return undefined;
-  const type = getTypeFromDefinition(param.definition);
-  return param.implementation.slice(`${param.name}: ${type} = `.length);
+  const prefix = `${param.definition.replace('?: ', ': ')} = `;
+  return param.implementation.slice(prefix.length);
 };
+
+// Angular 22 passes a context with `chain` to the request function. Older
+// versions do not export its type, so an unknown version counts as unsupported.
+const supportsResourceContext = (output: NormalizedOutputOptions): boolean =>
+  hasPackageVersionAtLeast(output.packageJson, '@angular/core', '22.0.0') ??
+  false;
+
+// A name the generator declares in a resource helper must not shadow a name its
+// request function reads: an input, or a function or value the user's config
+// brings into the file.
+const getReservedNames = (
+  {
+    props,
+    params,
+    queryParams,
+    body,
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  }: GeneratorVerbOptions,
+  route: string,
+): Set<string> => {
+  // Scanned one by one: in a joined text, a source that ends in a dot would
+  // make the next one look like a member name.
+  const expressions = [
+    ...parseTemplateLiteral(route).flatMap((part) =>
+      part.kind === 'expression' ? [part.source] : [],
+    ),
+    body.formData ?? '',
+    body.formUrlEncoded ?? '',
+    ...(queryParams?.formatTypeEncoding?.statements ?? []),
+    // An `encode` is a function name or an inline function.
+    ...params.map(({ formatTypeEncoding }) =>
+      formatTypeEncoding && 'encode' in formatTypeEncoding
+        ? formatTypeEncoding.encode
+        : '',
+    ),
+  ];
+  const functions = [
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  ];
+  return new Set([
+    ...props.map((prop) => prop.name),
+    ...functions.flatMap((used) => (used ? [used.name] : [])),
+    ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
+  ]);
+};
+
+const hasSeveralContentTypes = ({ response }: GeneratorVerbOptions): boolean =>
+  getUniqueContentTypes(response.types.success).length > 1;
+
+// One helper serves the whole file, so its name must be free in every operation.
+const getAcceptHeaderHelperName = (
+  verbOptions: readonly GeneratorVerbOptions[],
+  getRoute: (verbOption: GeneratorVerbOptions) => string,
+): string =>
+  getUniqueName(
+    'setOrvalAcceptHeader',
+    new Set(
+      verbOptions.flatMap((verbOption) => [
+        ...getReservedNames(verbOption, getRoute(verbOption)),
+      ]),
+    ),
+  );
+
+const getInputType = (type: string, receivesContext: boolean): string =>
+  receivesContext
+    ? `(ctx: ResourceParamsContext) => ${type}`
+    : `Signal<${type}>`;
 
 interface SignalProp {
   readonly definition: string;
@@ -473,14 +552,19 @@ const withSignal = (
   {
     hasDefault,
     acceptsUndefined,
-  }: { readonly hasDefault: boolean; readonly acceptsUndefined: boolean },
+    receivesContext,
+  }: {
+    readonly hasDefault: boolean;
+    readonly acceptsUndefined: boolean;
+    readonly receivesContext: boolean;
+  },
 ): SignalProp => {
   const type = getTypeFromDefinition(prop.definition);
   const nameMatch = /^([^:]+):/.exec(prop.definition);
   const namePart = nameMatch ? nameMatch[1] : prop.name;
   const hasOptionalMark = namePart.includes('?');
   const optional = prop.required && !hasDefault && !hasOptionalMark ? '' : '?';
-  const definition = `${prop.name}${optional}: Signal<${type}${acceptsUndefined ? ' | undefined' : ''}>`;
+  const definition = `${prop.name}${optional}: ${getInputType(`${type}${acceptsUndefined ? ' | undefined' : ''}`, receivesContext)}`;
 
   return {
     definition,
@@ -501,20 +585,17 @@ const isDirectRequestBody = ({
 interface IdleInput {
   readonly name: string;
   readonly optional: boolean;
-  readonly isBody: boolean;
+  readonly idleWhenOmitted: boolean;
 }
 
 // The inputs a request can't be built without. Each one accepts `undefined`,
 // and while one holds it the request factory returns `undefined`, so the
 // resource stays idle like an Angular `resource` whose params are `undefined`
-// (#4423). Only the lazily built single content-type factory can return
-// `undefined` (see `buildResourceRequest`); path params with a default and
-// form bodies keep their current behaviour.
+// (#4423). Path params with a default and form bodies never keep it idle.
 const getIdleInputs = (
   verbOption: GeneratorVerbOptions,
-  { supportsIdleGuard }: { readonly supportsIdleGuard: boolean },
+  { idleWithoutBody }: { readonly idleWithoutBody: boolean },
 ): IdleInput[] => {
-  if (!supportsIdleGuard) return [];
   const routeDefaults = new Set(
     verbOption.params
       .filter((param) => param.default !== undefined)
@@ -523,19 +604,33 @@ const getIdleInputs = (
   return verbOption.props.flatMap((prop): IdleInput[] => {
     switch (prop.type) {
       case GetterPropType.NAMED_PATH_PARAMS: {
-        return [{ name: 'pathParams', optional: false, isBody: false }];
+        return [
+          { name: 'pathParams', optional: false, idleWhenOmitted: false },
+        ];
       }
       case GetterPropType.PARAM: {
         return routeDefaults.has(prop.name)
           ? []
-          : [{ name: prop.name, optional: false, isBody: false }];
+          : [{ name: prop.name, optional: false, idleWhenOmitted: false }];
       }
       case GetterPropType.QUERY_PARAM: {
-        return [{ name: prop.name, optional: !prop.required, isBody: false }];
+        return [
+          {
+            name: prop.name,
+            optional: !prop.required,
+            idleWhenOmitted: false,
+          },
+        ];
       }
       case GetterPropType.BODY: {
         return isDirectRequestBody(verbOption)
-          ? [{ name: prop.name, optional: !prop.required, isBody: true }]
+          ? [
+              {
+                name: prop.name,
+                optional: !prop.required,
+                idleWhenOmitted: idleWithoutBody,
+              },
+            ]
           : [];
       }
       default: {
@@ -545,19 +640,23 @@ const getIdleInputs = (
   });
 };
 
-// An omitted optional body keeps the resource idle (#3700); an omitted optional
-// query-params signal still sends the request without them.
-const buildIdleCondition = ({ name, optional, isBody }: IdleInput): string => {
-  if (!optional) return `${name}() === undefined`;
-  return isBody
-    ? `${name}?.() === undefined`
-    : `${name} && ${name}() === undefined`;
+// An omitted optional input still sends the request without it, except for the
+// body of a helper with one response media type (#3700).
+const buildIdleCondition = (
+  { name, optional, idleWhenOmitted }: IdleInput,
+  contextName: string,
+): string => {
+  if (!optional) return `${name}(${contextName}) === undefined`;
+  return idleWhenOmitted
+    ? `${name}?.(${contextName}) === undefined`
+    : `${name} && ${name}(${contextName}) === undefined`;
 };
 
 const buildSignalProps = (
   props: GeneratorVerbOptions['props'],
   params: GeneratorVerbOptions['params'],
   idleInputs: readonly IdleInput[],
+  receivesContext: (prop: GeneratorVerbOptions['props'][number]) => boolean,
 ): GeneratorVerbOptions['props'] => {
   const paramDefaults = new Map(
     params.map((param) => [param.name, param.default !== undefined]),
@@ -567,7 +666,7 @@ const buildSignalProps = (
   return props.map((prop) => {
     switch (prop.type) {
       case GetterPropType.NAMED_PATH_PARAMS: {
-        const definition = `pathParams: Signal<${prop.schema.name}${acceptsUndefined.has('pathParams') ? ' | undefined' : ''}>`;
+        const definition = `pathParams: ${getInputType(`${prop.schema.name}${acceptsUndefined.has('pathParams') ? ' | undefined' : ''}`, receivesContext(prop))}`;
         return {
           ...prop,
           name: 'pathParams',
@@ -589,6 +688,7 @@ const buildSignalProps = (
         const signalProp = withSignal(prop, {
           hasDefault,
           acceptsUndefined: acceptsUndefined.has(prop.name),
+          receivesContext: receivesContext(prop),
         });
         return {
           ...prop,
@@ -607,7 +707,7 @@ const applySignalRoute = (
   route: string,
   params: GeneratorVerbOptions['params'],
   useNamedParams: boolean,
-  namedParamsMayBeUndefined: boolean,
+  contextName: string,
 ): string => {
   const paramsByName = new Map(params.map((param) => [param.name, param]));
   // Rewrite the route's interpolations only. A plain `replaceAll('${x}', ...)`
@@ -618,15 +718,23 @@ const applySignalRoute = (
     if (!param) return expression;
 
     const defaultValue = getRouteDefault(param);
+    // The idle guard has ruled out `undefined`, but TypeScript does not carry
+    // that over to a second call. `String` takes any value.
+    const { formatTypeEncoding } = param;
+    const needsAssertion =
+      !!formatTypeEncoding &&
+      'encode' in formatTypeEncoding &&
+      formatTypeEncoding.encode !== 'String' &&
+      !formatTypeEncoding.nullable;
     if (useNamedParams) {
+      const access = needsAssertion ? '!.' : '?.';
       return defaultValue === undefined
-        ? (namedParamsMayBeUndefined ? 'pathParams()?.' : 'pathParams().') +
-            param.name
-        : 'pathParams()?.' + param.name + ' ?? ' + defaultValue;
+        ? `pathParams(${contextName})${access}${param.name}`
+        : `pathParams(${contextName})?.${param.name} ?? ${defaultValue}`;
     }
     return defaultValue === undefined
-      ? param.name + '()'
-      : param.name + '?.() ?? ' + defaultValue;
+      ? `${param.name}(${contextName})${needsAssertion ? '!' : ''}`
+      : `${param.name}?.(${contextName}) ?? ${defaultValue}`;
   });
 };
 
@@ -652,6 +760,7 @@ const buildResourceRequest = (
   route: string,
   idleInputs: readonly IdleInput[],
   { serializer }: DateHelperNames,
+  contextName: string,
 ): ResourceRequest => {
   const isFormData = !override.formData.disabled;
   const isFormUrlEncoded = override.formUrlEncoded !== false;
@@ -660,7 +769,7 @@ const buildResourceRequest = (
   const paramsEncoding =
     paramsFilter || paramsSerializer
       ? undefined
-      : getQueryParamsEncoding(queryParams, 'params?.()');
+      : getQueryParamsEncoding(queryParams, `params?.(${contextName})`);
   const bodyForm = [
     paramsEncoding,
     generateFormDataAndUrlEncodedFunction({
@@ -677,21 +786,21 @@ const buildResourceRequest = (
   const hasFormData = isFormData && body.formData;
   const hasFormUrlEncoded = isFormUrlEncoded && body.formUrlEncoded;
 
-  // Idle guards (see `getIdleInputs`) are only emitted where the request is
-  // built lazily inside the factory (single response content-type). The
-  // multi-content path builds the request eagerly at the function-body level,
-  // where returning `undefined` would violate the function's `HttpResourceRef`
-  // return type — there an optional body keeps the optional-call (`?.()`) form,
-  // which is already runtime-safe.
   const idleGuards = idleInputs.map(
-    (input) => `if (${buildIdleCondition(input)}) return undefined;`,
+    (input) =>
+      `if (${buildIdleCondition(input, contextName)}) return undefined;`,
   );
-  const isBodyGuarded = idleInputs.some((input) => input.isBody);
+  const isBodyGuarded = idleInputs.some((input) => input.idleWhenOmitted);
 
-  const bodyRead = body.isOptional && !isBodyGuarded ? '?.()' : '()';
+  const bodyRead =
+    body.isOptional && !isBodyGuarded
+      ? `?.(${contextName})`
+      : `(${contextName})`;
   const bodyAccess = body.definition
     ? serializer
-      ? `${serializer.name}(${body.implementation}${bodyRead})`
+      ? // Past the idle guard, see `applySignalRoute`. The serializer of an
+        // optional body takes `undefined`.
+        `${serializer.name}(${body.implementation}${bodyRead}${body.isOptional ? '' : '!'})`
       : `${body.implementation}${bodyRead}`
     : undefined;
   const bodyValue = hasFormData
@@ -700,9 +809,12 @@ const buildResourceRequest = (
       ? 'formUrlEncoded'
       : bodyAccess;
 
-  const paramsAccess = queryParams ? 'params?.()' : undefined;
+  const paramsAccess = queryParams ? `params?.(${contextName})` : undefined;
   const headersAccess = headers
-    ? getAngularHeadersExpression('headers?.() ?? {}')
+    ? getAngularHeadersExpression(
+        `headers?.(${contextName}) ?? {}`,
+        headers.requiredNullableKeys,
+      )
     : undefined;
   // Object-typed query param serialization (issue #3705), gated for
   // `override.angular.queryObjectSerialization`, `paramsFilter`, and
@@ -742,7 +854,7 @@ const buildResourceRequest = (
     : undefined;
   const paramsValue = paramsAccess
     ? paramsSerializer
-      ? `params?.() ? ${paramsSerializer.name}(${filteredParamsValue}) : undefined`
+      ? `${paramsAccess} ? ${paramsSerializer.name}(${filteredParamsValue}) : undefined`
       : filteredParamsValue
     : undefined;
 
@@ -1051,12 +1163,13 @@ const normalizeOptionalParametersForRequiredTrailingArg = (
 ): string =>
   toObjectString(
     props.map(({ name, implementation }) => {
-      const optionalMarker = `${name}?:`;
-      return {
-        implementation: implementation.startsWith(optionalMarker)
-          ? `${name}:${implementation.slice(optionalMarker.length)} | undefined`
-          : implementation,
-      };
+      const optionalMarker = `${name}?: `;
+      if (!implementation.startsWith(optionalMarker)) return { implementation };
+      const type = implementation.slice(optionalMarker.length);
+      // A function type needs parentheses, or `| undefined` joins its return
+      // type.
+      const memberType = type.startsWith('(') ? `(${type})` : type;
+      return { implementation: `${name}: ${memberType} | undefined` };
     }),
     'implementation',
   );
@@ -1141,6 +1254,7 @@ const buildHttpResourceFunction = (
   verbOption: GeneratorVerbOptions,
   route: string,
   output: NormalizedOutputOptions,
+  acceptHeaderHelperName: string,
   dateHelpers: DateHelperNames = {},
 ): { implementation: string; resourceAlias: string } => {
   const { typeName, response, props, params, mutator } = verbOption;
@@ -1235,13 +1349,24 @@ const buildHttpResourceFunction = (
     (prop) => prop.type === GetterPropType.NAMED_PATH_PARAMS,
   );
   const idleInputs = getIdleInputs(verbOption, {
-    supportsIdleGuard: uniqueContentTypes.length <= 1,
+    // Helpers with several media types send the request without the body.
+    idleWithoutBody: uniqueContentTypes.length <= 1,
   });
+  // A form is built from the body input without calling it, so that input has
+  // no use for the context.
+  const receivesContext = (prop: GeneratorVerbOptions['props'][number]) =>
+    supportsResourceContext(output) &&
+    (prop.type !== GetterPropType.BODY || isDirectRequestBody(verbOption));
+  const reservedNames = getReservedNames(verbOption, route);
+  // Empty when no input takes the context, so `noUnusedParameters` holds.
+  const contextName = props.some((prop) => receivesContext(prop))
+    ? getUniqueName('ctx', reservedNames)
+    : '';
   const signalRoute = applySignalRoute(
     route,
     params,
     hasNamedParams,
-    idleInputs.some((input) => input.name === 'pathParams'),
+    contextName,
   );
   // Opt-in URL-encoding of path parameters (`urlEncodeParameters`). Must run
   // AFTER `applySignalRoute`: that step matches the literal `${param}` template
@@ -1264,7 +1389,12 @@ const buildHttpResourceFunction = (
     ? `const baseUrl = options?.injector ? options.injector.get(${getBaseUrlTokenName(baseUrlOption.apiId)}) : inject(${getBaseUrlTokenName(baseUrlOption.apiId)});\n  `
     : '';
 
-  const signalProps = buildSignalProps(props, params, idleInputs);
+  const signalProps = buildSignalProps(
+    props,
+    params,
+    idleInputs,
+    receivesContext,
+  );
   const args = toObjectString(signalProps, 'implementation');
 
   const { bodyForm, request, isUrlOnly, idleGuards } = buildResourceRequest(
@@ -1272,7 +1402,26 @@ const buildHttpResourceFunction = (
     encodedRoute,
     idleInputs,
     dateHelpers,
+    contextName,
   );
+
+  // Statements emitted at the top of the request factory, before the request
+  // object is assembled: the idle guards (when present) followed by any
+  // form-data/url-encoded body construction.
+  const factoryPrelude = [...idleGuards, bodyForm ? `${bodyForm};` : undefined]
+    .filter(Boolean)
+    .join('\n    ');
+
+  // HttpClient-style mutators expect (config, httpClient) — incompatible with
+  // standalone httpResource functions which have no HttpClient instance.
+  // Only apply mutators that accept a single argument (request config only).
+  if (mutator?.hasSecondArg) {
+    logger.warn(
+      `${verbOption.operationName}: httpResource skipped the two-argument mutator ${mutator.name}; httpResource has no HttpClient instance to pass to it.`,
+    );
+  }
+  const isResourceCompatibleMutator =
+    mutator !== undefined && !mutator.hasSecondArg;
 
   if (uniqueContentTypes.length > 1) {
     const defaultContentType = jsonContentType ?? defaultSuccess.contentType;
@@ -1413,22 +1562,25 @@ const buildHttpResourceFunction = (
       arrayBufferType ??
       blobType;
 
+    const buildRequestName = getUniqueName('buildRequest', reservedNames);
+    const requestName = getUniqueName('request', reservedNames);
+
     const buildFallbackReturn = (type: ResReqTypesValue): string => {
       const factory = getSuccessTypeFactory(response, type);
       const returnType =
         factory === 'httpResource'
           ? getBranchReturnType(type)
           : getHttpResourceRawType(factory);
-      return `return ${factory}<${returnType}>(buildRequest, ${getBranchOptions(type)});`;
+      return `return ${factory}<${returnType}>(${buildRequestName}, ${getBranchOptions(type)});`;
     };
 
     const fallbackReturn = fallbackType
       ? buildFallbackReturn(fallbackType)
-      : `return httpResource<${parsedDataType}>(buildRequest, ${getBranchOptions()});`;
+      : `return httpResource<${parsedDataType}>(${buildRequestName}, ${getBranchOptions()});`;
 
-    const normalizeRequest = isUrlOnly
-      ? `const normalizedRequest: HttpResourceRequest = { url: request };`
-      : `const normalizedRequest: HttpResourceRequest = request;`;
+    const baseRequest = isResourceCompatibleMutator
+      ? `${mutator.name}(${requestName})`
+      : requestName;
     const acceptExpression = getAcceptExpression(uniqueContentTypes);
 
     return {
@@ -1436,27 +1588,20 @@ const buildHttpResourceFunction = (
 export function ${resourceName}(
     ${implementationArgsWithDefault}
 ): HttpResourceRef<${unionReturnType} | undefined> {
-  ${baseUrlDeclaration}const buildRequest = (): HttpResourceRequest => {
-    ${bodyForm ? `${bodyForm};` : ''}
-    const request = ${request};
-    ${normalizeRequest}
-    const extendedRequest = applyOrvalRequestExtension(normalizedRequest, options);
-    return {
-      ...extendedRequest,
-      headers: extendedRequest.headers instanceof HttpHeaders
-        ? extendedRequest.headers.set('Accept', accept)
-        : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
+  ${baseUrlDeclaration}const ${buildRequestName} = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest | undefined => {
+    ${factoryPrelude}
+    const ${requestName} = ${request};
+    return ${acceptHeaderHelperName}(${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(${baseRequest}, options), accept);
   };
 
   if (${buildAcceptJsonCondition(uniqueContentTypes)}) {
-    return httpResource<${jsonType ? getBranchReturnType(jsonType) : parsedDataType}>(buildRequest, ${getBranchOptions(jsonType)});
+    return httpResource<${jsonType ? getBranchReturnType(jsonType) : parsedDataType}>(${buildRequestName}, ${getBranchOptions(jsonType)});
   }
 
   ${
     textType
       ? `if (${buildAcceptTextCondition(uniqueContentTypes)}) {
-    return httpResource.text<string>(buildRequest, ${getBranchOptions(textType)});
+    return httpResource.text<string>(${buildRequestName}, ${getBranchOptions(textType)});
   }
 
   `
@@ -1464,7 +1609,7 @@ export function ${resourceName}(
   }${
     blobType
       ? `if (${acceptExpression}.startsWith('image/') || ${acceptExpression}.includes('blob')) {
-    return httpResource.blob<Blob>(buildRequest, ${getBranchOptions(blobType)});
+    return httpResource.blob<Blob>(${buildRequestName}, ${getBranchOptions(blobType)});
   }
 
   `
@@ -1472,7 +1617,7 @@ export function ${resourceName}(
   }${
     arrayBufferType
       ? `if (${acceptExpression}.includes('octet-stream') || ${acceptExpression}.includes('pdf')) {
-    return httpResource.arrayBuffer<ArrayBuffer>(buildRequest, ${getBranchOptions(arrayBufferType)});
+    return httpResource.arrayBuffer<ArrayBuffer>(${buildRequestName}, ${getBranchOptions(arrayBufferType)});
   }
 
   `
@@ -1517,16 +1662,6 @@ export function ${resourceName}(
   const optionsExpression = buildOptionsExpression(resourceOptions.entries);
   const resourceCallOptions = optionsExpression ? `, ${optionsExpression}` : '';
 
-  // HttpClient-style mutators expect (config, httpClient) — incompatible with
-  // standalone httpResource functions which have no HttpClient instance.
-  // Only apply mutators that accept a single argument (request config only).
-  if (mutator?.hasSecondArg) {
-    logger.warn(
-      `${verbOption.operationName}: httpResource skipped the two-argument mutator ${mutator.name}; httpResource has no HttpClient instance to pass to it.`,
-    );
-  }
-  const isResourceCompatibleMutator =
-    mutator !== undefined && !mutator.hasSecondArg;
   const returnExpression = isResourceCompatibleMutator
     ? `${mutator.name}(request)`
     : 'request';
@@ -1535,29 +1670,22 @@ export function ${resourceName}(
     const extendedRequest = `applyOrvalRequestExtension(${request}, options)`;
     const urlOnlyFactory =
       idleInputs.length > 0
-        ? `(${idleInputs.map((input) => buildIdleCondition(input)).join(' || ')} ? undefined : ${extendedRequest})`
+        ? `(${idleInputs.map((input) => buildIdleCondition(input, contextName)).join(' || ')} ? undefined : ${extendedRequest})`
         : extendedRequest;
     return {
       implementation: `${functionSignatures};
 export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resourceValueType}> {
-  ${baseUrlDeclaration}return ${resourceFactory}<${parsedDataType}>(() => ${urlOnlyFactory}${resourceCallOptions});
+  ${baseUrlDeclaration}return ${resourceFactory}<${parsedDataType}>((${contextName}) => ${urlOnlyFactory}${resourceCallOptions});
 }
 `,
       resourceAlias,
     };
   }
 
-  // Statements emitted at the top of the request factory, before the request
-  // object is assembled: the idle guards (when present) followed by any
-  // form-data/url-encoded body construction.
-  const factoryPrelude = [...idleGuards, bodyForm ? `${bodyForm};` : undefined]
-    .filter(Boolean)
-    .join('\n    ');
-
   return {
     implementation: `${functionSignatures};
 export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resourceValueType}> {
-  ${baseUrlDeclaration}return ${resourceFactory}<${parsedDataType}>(() => {
+  ${baseUrlDeclaration}return ${resourceFactory}<${parsedDataType}>((${contextName}) => {
     ${factoryPrelude}
     const request = ${request};
     return applyOrvalRequestExtension(${returnExpression}, options);
@@ -1594,9 +1722,32 @@ function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
 }
 `;
 
+// Header names are case-insensitive but object keys are not, so the helper drops
+// an `accept` key from a mutator or the caller before it sets `Accept`.
+const buildAcceptHeaderHelper = (name: string): string => `
+function ${name}(
+  request: HttpResourceRequest,
+  accept: string,
+): HttpResourceRequest {
+  const { headers } = request;
+  if (headers instanceof HttpHeaders) {
+    return { ...request, headers: headers.set('Accept', accept) };
+  }
+  const otherHeaders = Object.entries(headers ?? {}).filter(
+    ([key]) => key.toLowerCase() !== 'accept',
+  );
+  return {
+    ...request,
+    headers: { ...Object.fromEntries(otherHeaders), Accept: accept },
+  };
+}
+`;
+
 const buildHttpResourceOptionsUtilities = (
   omitParse: boolean,
   resources: string,
+  retrievals: readonly GeneratorVerbOptions[],
+  acceptHeaderHelperName: string,
 ): string => `
 export interface ${HTTP_RESOURCE_REQUEST_EXTENSION_TYPE_NAME} {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
@@ -1672,7 +1823,7 @@ export function ${APPLY_REQUEST_EXTENSION_FUNCTION_NAME}(
   }
   return options.request ? options.request(next) : next;
 }
-`;
+${retrievals.some(hasSeveralContentTypes) ? buildAcceptHeaderHelper(acceptHeaderHelperName) : ''}`;
 
 const getContentTypeReturnType = (
   contentType: string | undefined,
@@ -1823,18 +1974,21 @@ export const generateHttpResourceHeader = ({
   const hasBuiltInFilteredQueryParams = retrievals.some(
     (verbOption) => !!verbOption.queryParams && !verbOption.paramsFilter,
   );
-  const builtResources = retrievals.map((verbOption) => {
-    const fullRoute = routeRegistry.get(
-      verbOption.operationName,
-      verbOption.route,
-    );
-    return buildHttpResourceFunction(
+  const getRoute = ({ operationName, route }: GeneratorVerbOptions) =>
+    routeRegistry.get(operationName, route);
+  const acceptHeaderHelperName = getAcceptHeaderHelperName(
+    relevantVerbOptions,
+    getRoute,
+  );
+  const builtResources = retrievals.map((verbOption) =>
+    buildHttpResourceFunction(
       verbOption,
-      fullRoute,
+      getRoute(verbOption),
       output,
+      acceptHeaderHelperName,
       getDeclaredDateHelpers(verbOption, clientImplementation),
-    );
-  });
+    ),
+  );
   const resources = builtResources.map((r) => r.implementation).join('\n');
   const resourceTypes = builtResources.map((r) => r.resourceAlias).join('\n');
 
@@ -1900,13 +2054,14 @@ ${buildServiceClassOpen({
     (v) => !!v.queryParams && !v.mutator,
   ),
   ...getHttpClientObserveOptions(mutations),
+  packageJson: output.packageJson,
 })}
 ${mutationImplementation}
 };
 `
     : '';
 
-  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources)}${filterParamsHelper}${acceptHelpers ? `${acceptHelpers}\n\n` : ''}${resources}${classImplementation}${resourceTypes ? `\n${resourceTypes}\n` : ''}`;
+  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, acceptHeaderHelperName)}${filterParamsHelper}${acceptHelpers ? `${acceptHelpers}\n\n` : ''}${resources}${classImplementation}${resourceTypes ? `\n${resourceTypes}\n` : ''}`;
 };
 
 /**
@@ -2055,17 +2210,28 @@ const buildHttpResourceFile = (
     ? `\n${getAngularFilteredParamsHelperBody({ hasObjectParams })}\n`
     : '';
 
-  const builtResources = retrievals.map((verbOption) => {
-    const fullRoute = getFullRoute(
+  const getRoute = (verbOption: GeneratorVerbOptions) =>
+    getFullRoute(
       verbOption.route,
       getOperationServers(verbOption, context),
       output.baseUrl,
     );
+  const acceptHeaderHelperName = getAcceptHeaderHelperName(
+    retrievals,
+    getRoute,
+  );
+  const builtResources = retrievals.map((verbOption) => {
     const dateHelpers = getDateHelpers(verbOption, context, {
       parsesBody: false,
     });
     return {
-      ...buildHttpResourceFunction(verbOption, fullRoute, output, dateHelpers),
+      ...buildHttpResourceFunction(
+        verbOption,
+        getRoute(verbOption),
+        output,
+        acceptHeaderHelperName,
+        dateHelpers,
+      ),
       dateHelpers: dateHelpers.implementation,
     };
   });
@@ -2079,7 +2245,7 @@ const buildHttpResourceFile = (
   // The `Accept` helpers are not declared here: the service sibling already
   // exports them, and the resource file imports them (see
   // `buildAcceptHelperImports`).
-  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources)}${filterParamsHelper}${resources}${dateHelperImplementations}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`;
+  return `${buildHttpResourceOptionsUtilities(isZodSchemaOutput(output), resources, retrievals, acceptHeaderHelperName)}${filterParamsHelper}${resources}${dateHelperImplementations}\n${resourceTypes ? `${resourceTypes}\n` : ''}${utilities}`;
 };
 
 /**
@@ -2099,10 +2265,7 @@ const buildAcceptHelperImports = (
   retrievals: readonly GeneratorVerbOptions[],
 ): GeneratorImport[] =>
   retrievals
-    .filter(
-      (verbOption) =>
-        getUniqueContentTypes(verbOption.response.types.success).length > 1,
-    )
+    .filter(hasSeveralContentTypes)
     .map((verbOption) => ({ name: getAcceptHelperName(verbOption.typeName) }));
 
 /**

@@ -6,9 +6,9 @@
  */
 import { HttpClient, HttpHeaders, httpResource } from '@angular/common/http';
 import type {
+  HttpClientCommonOptions,
   HttpContext,
   HttpEvent,
-  HttpParams,
   HttpResourceOptions,
   HttpResourceRef,
   HttpResourceRequest,
@@ -16,7 +16,11 @@ import type {
 } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type { Observable } from 'rxjs';
 
@@ -136,26 +140,28 @@ export function applyOrvalRequestExtension(
   return options.request ? options.request(next) : next;
 }
 export function searchPetsResource(
-  searchPetsBody: Signal<SearchPetsBody | undefined> | undefined,
+  searchPetsBody:
+    | ((ctx: ResourceParamsContext) => SearchPetsBody | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<Pets, unknown> & {
     defaultValue: NoInfer<Pets>;
   },
 ): HttpResourceRef<Pets>;
 export function searchPetsResource(
-  searchPetsBody?: Signal<SearchPetsBody | undefined>,
+  searchPetsBody?: (ctx: ResourceParamsContext) => SearchPetsBody | undefined,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined>;
 export function searchPetsResource(
-  searchPetsBody?: Signal<SearchPetsBody | undefined>,
+  searchPetsBody?: (ctx: ResourceParamsContext) => SearchPetsBody | undefined,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined> {
   return httpResource<Pets>(
-    () => {
-      if (searchPetsBody?.() === undefined) return undefined;
+    (ctx) => {
+      if (searchPetsBody?.(ctx) === undefined) return undefined;
       const request = {
         url: `/search`,
         method: 'POST',
-        body: searchPetsBody(),
+        body: searchPetsBody(ctx),
       };
       return applyOrvalRequestExtension(request, options);
     },
@@ -186,31 +192,10 @@ export function listPetsResource(
   );
 }
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly reportUploadProgress?: boolean;
-  readonly reportDownloadProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';

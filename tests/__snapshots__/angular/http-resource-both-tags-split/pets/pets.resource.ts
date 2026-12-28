@@ -14,7 +14,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 export interface OrvalHttpResourceRequestExtension {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
@@ -130,26 +134,28 @@ export function applyOrvalRequestExtension(
   return options.request ? options.request(next) : next;
 }
 export function searchPetsResource(
-  searchPetsBody: Signal<SearchPetsBody | undefined> | undefined,
+  searchPetsBody:
+    | ((ctx: ResourceParamsContext) => SearchPetsBody | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<Pets, unknown> & {
     defaultValue: NoInfer<Pets>;
   },
 ): HttpResourceRef<Pets>;
 export function searchPetsResource(
-  searchPetsBody?: Signal<SearchPetsBody | undefined>,
+  searchPetsBody?: (ctx: ResourceParamsContext) => SearchPetsBody | undefined,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined>;
 export function searchPetsResource(
-  searchPetsBody?: Signal<SearchPetsBody | undefined>,
+  searchPetsBody?: (ctx: ResourceParamsContext) => SearchPetsBody | undefined,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined> {
   return httpResource<Pets>(
-    () => {
-      if (searchPetsBody?.() === undefined) return undefined;
+    (ctx) => {
+      if (searchPetsBody?.(ctx) === undefined) return undefined;
       const request = {
         url: `/search`,
         method: 'POST',
-        body: searchPetsBody(),
+        body: searchPetsBody(ctx),
       };
       return applyOrvalRequestExtension(request, options);
     },

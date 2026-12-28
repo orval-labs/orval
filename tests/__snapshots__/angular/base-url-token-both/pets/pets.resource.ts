@@ -15,7 +15,11 @@ import type {
 } from '@angular/common/http';
 
 import { inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import { PETSTORE_API_BASE_URL } from '../endpoints.base-url';
 
@@ -212,28 +216,28 @@ function filterParams(
   return filteredParams;
 }
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options: OrvalHttpResourceOptions<Pets, unknown> & {
     defaultValue: NoInfer<Pets>;
   },
 ): HttpResourceRef<Pets>;
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined>;
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined> {
   const baseUrl = options?.injector
     ? options.injector.get(PETSTORE_API_BASE_URL)
     : inject(PETSTORE_API_BASE_URL);
   return httpResource<Pets>(
-    () => {
-      if (params() === undefined) return undefined;
+    (ctx) => {
+      if (params(ctx) === undefined) return undefined;
       const request = {
         url: `${baseUrl}/pets`,
-        params: filterParams(params?.() ?? {}, new Set<string>([])),
+        params: filterParams(params?.(ctx) ?? {}, new Set<string>([])),
       };
       return applyOrvalRequestExtension(request, options);
     },
@@ -245,27 +249,27 @@ export function listPetsResource(
 }
 
 export function showPetByIdResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<Pet, unknown> & {
     defaultValue: NoInfer<Pet>;
   },
 ): HttpResourceRef<Pet>;
 export function showPetByIdResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Pet, unknown>,
 ): HttpResourceRef<Pet | undefined>;
 export function showPetByIdResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Pet, unknown>,
 ): HttpResourceRef<Pet | undefined> {
   const baseUrl = options?.injector
     ? options.injector.get(PETSTORE_API_BASE_URL)
     : inject(PETSTORE_API_BASE_URL);
   return httpResource<Pet>(
-    () =>
-      petId() === undefined
+    (ctx) =>
+      petId(ctx) === undefined
         ? undefined
-        : applyOrvalRequestExtension(`${baseUrl}/pets/${petId()}`, options),
+        : applyOrvalRequestExtension(`${baseUrl}/pets/${petId(ctx)}`, options),
     {
       debugName: 'showPetById',
       ...copyOrvalResourceOptions(options),
@@ -274,28 +278,28 @@ export function showPetByIdResource(
 }
 
 export function showPetWithOwnerResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<PetWithTag, unknown> & {
     defaultValue: NoInfer<PetWithTag>;
   },
 ): HttpResourceRef<PetWithTag>;
 export function showPetWithOwnerResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetWithTag, unknown>,
 ): HttpResourceRef<PetWithTag | undefined>;
 export function showPetWithOwnerResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetWithTag, unknown>,
 ): HttpResourceRef<PetWithTag | undefined> {
   const baseUrl = options?.injector
     ? options.injector.get(PETSTORE_API_BASE_URL)
     : inject(PETSTORE_API_BASE_URL);
   return httpResource<PetWithTag>(
-    () =>
-      petId() === undefined
+    (ctx) =>
+      petId(ctx) === undefined
         ? undefined
         : applyOrvalRequestExtension(
-            `${baseUrl}/pets/${petId()}/owner`,
+            `${baseUrl}/pets/${petId(ctx)}/owner`,
             options,
           ),
     {

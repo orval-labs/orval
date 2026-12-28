@@ -67,6 +67,11 @@ Mutation-style operations such as create, update, delete, and most imperative
 If you need different behavior for a specific operation, use an operation-level
 Angular override.
 
+On Angular v22 and later, the `options` parameter of the generated service
+methods uses Angular's own `HttpClientCommonOptions` type. On earlier versions,
+or when Orval cannot detect the version, Orval writes the list of options into
+the generated file.
+
 Register the generated service via DI (standalone or module-based apps both
 work):
 
@@ -449,7 +454,7 @@ On Angular v22, `reportUploadProgress: true` requires
 `provideHttpClient(withXhr())`. The default `fetch` backend throws `NG02824`.
 `reportDownloadProgress` works with both backends.
 
-## httpResource Output
+## httpResource Output [#httpresource-output-angular-v20]
 
 Enable the `httpResource` retrieval mode with `override.angular.retrievalClient`:
 
@@ -500,6 +505,27 @@ resource stays idle and sends no request, as Angular's `resource()` does with
 const petId = signal<string | undefined>(undefined);
 const pet = showPetByIdResource(petId); // idle until petId is set
 ```
+
+### Chain resources (Angular v22+)
+
+When your project uses Angular v22 or later, each input is a function that
+receives Angular's resource context instead of a `Signal`. Use its `chain`
+function to load a resource with the value of another one:
+
+```ts title="pet.page.ts"
+readonly petId = signal('1');
+readonly pet = showPetByIdResource(this.petId, 'application/json');
+readonly image = downloadFileResource(({ chain }) => chain(this.pet)?.id);
+```
+
+`image` is loading while `pet` loads and has an error when `pet` fails. Signals
+still work as inputs. The input for a `multipart/form-data` or
+`application/x-www-form-urlencoded` body stays a `Signal`. See
+[Chaining resources](https://angular.dev/guide/signals/resource#chaining-resources)
+in the Angular docs.
+
+Orval reads the Angular version from your installed packages or `package.json`.
+If the version is older or unknown, inputs keep the `Signal` type shown above.
 
 ### Which operations become `httpResource` functions?
 
@@ -588,12 +614,12 @@ different `Accept` values.
 
 ```ts title="pets.service.ts"
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'application/json',
 ): HttpResourceRef<Pet | undefined>;
 
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'text/plain',
 ): HttpResourceRef<string | undefined>;
 ```
@@ -614,6 +640,11 @@ Because `accept` is read once at creation time, don't wrap it in a signal —
 call the resource function again with a different `accept` value if you need
 to switch content types at runtime.
 </Callout>
+
+These resources also stay idle and send no request while a required input holds
+`undefined`. An optional input that you pass also keeps the resource idle while
+it holds `undefined`. If you leave out an optional request body, the resource
+sends the request without a body.
 
 ### `both` mode
 
@@ -887,6 +918,12 @@ expect(req.request.context.get(BYPASS_GLOBAL_ERROR_HANDLER)).toBe(true);
 `HttpClient`-style mutators that require the generated `HttpClient` instance as
 an extra argument. If your mutator depends on that injected `HttpClient`
 parameter, prefer `httpClient` or `both` mode for that operation.
+
+Orval calls a mutator that takes one argument with the request, which is a URL
+string or an `HttpResourceRequest`. This also applies to operations with
+multiple response content types, where Orval sets the chosen `Accept` header
+after the mutator has run. Orval skips a two-argument mutator and logs a warning
+when it generates the code.
 
 ## httpResource + Zod schema types
 
@@ -1383,11 +1420,12 @@ export default defineConfig({
 // values for you — return exactly the shape Angular's HttpParams should see.
 export const filterPetstoreParams = (
   params: Record<string, unknown>,
-): Record<string, unknown> => {
-  const result: Record<string, unknown> = {};
+): Record<string, string> => {
+  const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined) continue;
-    result[key] = value;
+    if (value === undefined || value === null) continue;
+    result[key] =
+      typeof value === 'object' ? JSON.stringify(value) : String(value);
   }
   return result;
 };

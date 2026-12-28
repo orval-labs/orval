@@ -600,6 +600,7 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
     ),
     ...getHttpClientObserveOptions(relevantVerbs),
     acceptHelpers: `${acceptHelpers}\n\n`,
+    packageJson: output.packageJson,
   });
 };
 
@@ -1305,7 +1306,10 @@ export const generateHttpClientImplementation = (
       ? options.headers.set('Accept', accept)
       : { ...(options?.headers ?? {}), Accept: accept };`;
     const declaredHeaders = headers
-      ? getAngularHeadersExpression('headers ?? {}')
+      ? getAngularHeadersExpression(
+          'headers ?? {}',
+          headers.requiredNullableKeys,
+        )
       : undefined;
     const fixedAcceptHeaders = !isRequestOptions
       ? `const requestHeaders = { ${declaredHeaders ? `...${declaredHeaders}, ` : ''}Accept: accept };`

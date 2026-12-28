@@ -12,16 +12,20 @@ import {
   httpResource,
 } from '@angular/common/http';
 import type {
+  HttpClientCommonOptions,
   HttpContext,
   HttpEvent,
-  HttpParams,
   HttpResourceOptions,
   HttpResourceRef,
   HttpResourceRequest,
 } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
@@ -144,6 +148,23 @@ export function applyOrvalRequestExtension(
   }
   return options.request ? options.request(next) : next;
 }
+
+function setOrvalAcceptHeader(
+  request: HttpResourceRequest,
+  accept: string,
+): HttpResourceRequest {
+  const { headers } = request;
+  if (headers instanceof HttpHeaders) {
+    return { ...request, headers: headers.set('Accept', accept) };
+  }
+  const otherHeaders = Object.entries(headers ?? {}).filter(
+    ([key]) => key.toLowerCase() !== 'accept',
+  );
+  return {
+    ...request,
+    headers: { ...Object.fromEntries(otherHeaders), Accept: accept },
+  };
+}
 export type GetItemAccept = (typeof GetItemAccept)[keyof typeof GetItemAccept];
 
 export const GetItemAccept = {
@@ -163,32 +184,32 @@ export const GetNotesAccept = {
 } as const;
 
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<ItemOutput | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'TEXT/PLAIN',
   options?: OrvalHttpResourceOptions<string, string, true>,
 ): HttpResourceRef<string | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'APPLICATION/XML',
   options?: OrvalHttpResourceOptions<string, string, true>,
 ): HttpResourceRef<string | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'IMAGE/PNG',
   options?: OrvalHttpResourceOptions<Blob, Blob, true>,
 ): HttpResourceRef<Blob | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'Application/PDF',
   options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, true>,
 ): HttpResourceRef<ArrayBuffer | undefined>;
 export function getItemResource(
-  id: Signal<string>,
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ItemOutput, unknown, true>
@@ -196,20 +217,15 @@ export function getItemResource(
     | OrvalHttpResourceOptions<Blob, Blob, true>
     | OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer, true>,
 ): HttpResourceRef<ItemOutput | string | Blob | ArrayBuffer | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
-    const request = `/items/${id()}`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
+    const request = `/items/${id(ctx)}`;
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.toLowerCase().includes('json')) {
@@ -271,20 +287,12 @@ export function getNotesResource(
     | OrvalHttpResourceOptions<ItemOutput[], unknown, true>
     | OrvalHttpResourceOptions<string, string, true>,
 ): HttpResourceRef<ItemOutput[] | string | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
+  const buildRequest = (): HttpResourceRequest | undefined => {
     const request = `/notes`;
-    const normalizedRequest: HttpResourceRequest = { url: request };
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
@@ -329,31 +337,10 @@ export function getReadmeResource(
   );
 }
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly reportUploadProgress?: boolean;
-  readonly reportDownloadProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';

@@ -7,11 +7,12 @@ import type {
   ResReqTypesValue,
 } from '@orval/core';
 import {
+  getAngularHeadersExpression,
   GetterPropType,
   getOperationUrlHelperNames,
   OutputHttpClient,
 } from '@orval/core';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import {
   createTestGeneratorOptions,
@@ -31,6 +32,7 @@ import {
   getSignalDefinition,
 } from './client';
 import { createFrameworkAdapter } from './frameworks';
+import { logger } from './logger';
 
 describe('getQueryHeader', () => {
   it('emits filterParams helper for Angular when a non-tagged file has query params', () => {
@@ -160,6 +162,43 @@ describe('getQueryHeader', () => {
     } as never);
 
     expect(header).toContain('type AngularObjectParamStrategy');
+  });
+
+  const makeHookHeader = (listPetsHooks: object, searchPetsHooks: object) =>
+    getQueryHeader({
+      output: { httpClient: OutputHttpClient.ANGULAR },
+      clientImplementation: '',
+      verbOptions: {
+        listPets: {
+          tags: ['pets'],
+          queryParams: { schema: { name: 'ListPetsParams' } },
+          ...listPetsHooks,
+        },
+        searchPets: {
+          tags: ['pets'],
+          queryParams: { schema: { name: 'SearchPetsParams' } },
+          ...searchPetsHooks,
+        },
+      },
+    } as never);
+
+  it('does not emit filterParams when every operation with query params uses a paramsFilter', () => {
+    const paramsFilter = { name: 'customFilter' };
+
+    expect(makeHookHeader({ paramsFilter }, { paramsFilter })).toBe('');
+    expect(makeHookHeader({ paramsFilter }, {})).toContain(
+      'function filterParams',
+    );
+  });
+
+  it('emits filterParams for a paramsSerializer only with a mutator, which ignores it', () => {
+    const paramsSerializer = { name: 'customSerializer' };
+    const mutator = { name: 'customInstance' };
+
+    expect(makeHookHeader({ paramsSerializer }, { paramsSerializer })).toBe('');
+    expect(
+      makeHookHeader({ paramsSerializer }, { paramsSerializer, mutator }),
+    ).toContain('function filterParams');
   });
 });
 
@@ -1429,17 +1468,9 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
     expect(implementation).toContain('fromObject: filterParams(encodedParams');
   });
 
-  it.each([
-    ['', {}],
-    [' with a paramsFilter, which is not called', { paramsFilter: hook }],
-    [
-      ' with a paramsSerializer, which is not called',
-      { paramsSerializer: hook },
-    ],
-  ])('encodes `content` query values as JSON%s', (_, overrides) => {
+  it('encodes `content` query values as JSON', () => {
     const implementation = generateAngularHttpRequestFunction(
       makeVerbOptions({
-        ...overrides,
         queryParams: {
           schema: { name: 'ListPetsParams', model: '', imports: [] },
           deps: [],
@@ -1454,6 +1485,133 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
       'fromObject: filterParams(Object.fromEntries(Object.entries({ ...params })',
     );
     expect(implementation).toContain("['filter'].includes(key)");
+  });
+
+  describe('params hooks (#4919)', () => {
+    const paramsFilter = { ...hook, name: 'customFilter' };
+    const paramsSerializer = { ...hook, name: 'customSerializer' };
+    const mutator = { ...hook, name: 'customInstance' };
+
+    // `name` is a string param, `where` an object one.
+    const generate = (
+      overrides: Parameters<typeof createTestGeneratorVerbOptions>[0],
+    ) =>
+      generateAngularHttpRequestFunction(
+        makeVerbOptions({
+          queryParams: {
+            schema: { name: 'ListPetsParams', model: '', imports: [] },
+            deps: [],
+            isOptional: true,
+            nonPrimitiveKeys: ['where'],
+            objectQueryParams: [{ key: 'where', strategy: 'deepObject' }],
+          },
+          ...overrides,
+        }),
+        makeAngularOptions(),
+      );
+
+    it.each([
+      [
+        'paramsFilter',
+        { paramsFilter },
+        'const httpParams = customFilter(params ?? {});',
+      ],
+      [
+        'paramsSerializer',
+        { paramsSerializer },
+        'const httpParams = customSerializer(Object.fromEntries(Object.entries(params ?? {}).filter(([, value]) => value != null)));',
+      ],
+      [
+        'paramsFilter, then paramsSerializer',
+        { paramsFilter, paramsSerializer },
+        'const httpParams = customSerializer(customFilter(params ?? {}));',
+      ],
+    ])('calls %s with HttpClient', (_, overrides, expected) => {
+      const implementation = generate(overrides);
+
+      expect(implementation).toContain(expected);
+      expect(implementation).toContain('params: httpParams');
+      expect(implementation).not.toContain('new HttpParams(');
+      for (const { name } of Object.values(overrides)) {
+        expect(implementation.split(`${name}(`)).toHaveLength(2);
+      }
+    });
+
+    it.each([
+      ['paramsFilter', { paramsFilter }],
+      [
+        'paramsFilter without the paramsSerializer, which the mutator replaces',
+        { paramsFilter, paramsSerializer },
+      ],
+    ])('calls %s with a mutator', (_, overrides) => {
+      const implementation = generate({ ...overrides, mutator });
+
+      expect(implementation).toContain('params: customFilter(params ?? {})');
+      expect(implementation.split('customFilter(')).toHaveLength(2);
+      expect(implementation).not.toContain('filterParams(');
+      expect(implementation).not.toContain('customSerializer');
+    });
+
+    it('keeps the built-in filter for a mutator with only a paramsSerializer', () => {
+      const implementation = generate({ paramsSerializer, mutator });
+
+      expect(implementation).toContain('params: filterParams(params ?? {}');
+      expect(implementation).not.toContain('customSerializer');
+    });
+
+    const rawValueParams = {
+      schema: { name: 'ListPetsParams', model: '', imports: [] },
+      deps: [],
+      isOptional: true,
+      nonPrimitiveKeys: ['where'],
+      jsonKeys: ['where', 'json'],
+      requiredNullableKeys: ['page'],
+      formatTypeEncoding: {
+        statements: ['encodedParams.after = toIso(encodedParams.after);'],
+      },
+    };
+
+    it.each([
+      [
+        'paramsFilter',
+        { paramsFilter },
+        'const httpParams = customFilter(params ?? {});',
+      ],
+      [
+        'paramsSerializer, with the `null` of a required param',
+        { paramsSerializer },
+        'const httpParams = customSerializer(Object.fromEntries(Object.entries(params ?? {}).filter(([key, value]) => value != null || (value === null && ["page"].includes(key)))));',
+      ],
+      [
+        'paramsFilter with a mutator',
+        { paramsFilter, mutator },
+        'params: customFilter(params ?? {})',
+      ],
+    ])(
+      'passes mapped and `content` values as they are to %s',
+      (_, hooks, expected) => {
+        const implementation = generate({
+          ...hooks,
+          queryParams: rawValueParams,
+        });
+
+        expect(implementation).toContain(expected);
+        expect(implementation).not.toContain('encodedParams');
+        expect(implementation).not.toContain('JSON.stringify');
+      },
+    );
+
+    it('calls no paramsSerializer for another httpClient', () => {
+      const options = makeAngularOptions();
+      options.context.output.httpClient = OutputHttpClient.FETCH;
+
+      expect(
+        generateAngularHttpRequestFunction(
+          makeVerbOptions({ paramsSerializer, queryParams: rawValueParams }),
+          options,
+        ),
+      ).not.toContain('customSerializer');
+    });
   });
 
   it('filters an encoded copy of formatType query values for a mutator', () => {
@@ -1494,13 +1652,14 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
           schema: { name: 'ListPetsHeaders', model: '', imports: [] },
           deps: [],
           isOptional: false,
+          requiredNullableKeys: ['X-Reviewer'],
         },
       }),
       makeAngularOptions(),
     );
 
     expect(implementation).toContain(
-      'headers: new HttpHeaders(Object.fromEntries(Object.entries(headers ?? {}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, Array.isArray(value) ? value.map(String) : String(value)])))',
+      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}', ['X-Reviewer'])})`,
     );
   });
 
@@ -1948,5 +2107,143 @@ describe('ky http client', () => {
     expect(
       getQueryErrorType('ListPets', response, OutputHttpClient.KY, mutator),
     ).toBe('ErrorType<NotFound | Invalid>');
+  });
+});
+
+describe('generateAngularHttpRequestFunction with text and blob responses (#4921)', () => {
+  const generate = (
+    success: Partial<ResReqTypesValue>[],
+    {
+      isBlob = false,
+      mutator = undefined as GeneratorMutator | undefined,
+    } = {},
+  ) => {
+    const definition = [...new Set(success.map(({ value }) => value))].join(
+      ' | ',
+    );
+    return generateAngularHttpRequestFunction(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/events',
+        pathRoute: '/events',
+        operationName: 'streamEvents',
+        mutator,
+        response: {
+          definition: { success: definition, errors: 'unknown' },
+          imports: success.map(({ value }) => ({
+            name: value as string,
+            values: true,
+          })),
+          types: {
+            success: success as ResReqTypesValue[],
+            errors: [],
+          },
+          isBlob,
+        },
+        override: {
+          requestOptions: false,
+          query: {
+            runtimeValidation: { enabled: true, strategy: 'throw' },
+          },
+        },
+      }),
+      createTestGeneratorOptions({
+        route: '/events',
+        pathRoute: '/events',
+        context: {
+          output: {
+            schemas: { path: './model', type: 'zod', splitByTags: false },
+            httpClient: OutputHttpClient.ANGULAR,
+          },
+        },
+      }),
+    );
+  };
+
+  const eventStream = {
+    key: '200',
+    contentType: 'text/event-stream',
+    value: 'StreamEvents200',
+  };
+
+  it('types an event stream as the string HttpClient returns, without parsing it', () => {
+    const implementation = generate([eventStream]);
+
+    expect(implementation).toContain('): Promise<string> =>');
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'text' });",
+    );
+    expect(implementation).not.toContain('StreamEvents200');
+  });
+
+  it('types a blob response as Blob', () => {
+    const implementation = generate(
+      [
+        { key: '200', contentType: 'application/octet-stream', value: 'Blob' },
+        { key: '201', contentType: 'text/plain', value: 'Receipt' },
+      ],
+      { isBlob: true },
+    );
+
+    expect(implementation).toContain('): Promise<Blob> =>');
+    expect(implementation).not.toContain('Receipt');
+  });
+
+  it('keeps the declared union when a JSON type comes with the blob', () => {
+    const implementation = generate(
+      [
+        { key: '200', contentType: 'application/octet-stream', value: 'Blob' },
+        { key: '200', contentType: 'application/json', value: 'Problem' },
+      ],
+      { isBlob: true },
+    );
+
+    expect(implementation).toContain('): Promise<Blob | Problem> =>');
+  });
+
+  // A `$ref` response lists its further media types on the first one.
+  it('leaves a response component with a JSON media type as it is', () => {
+    const implementation = generate([
+      {
+        key: '200',
+        contentType: 'text/plain',
+        value: 'Report',
+        additionalRepresentations: [{ contentType: 'application/json' }],
+      },
+    ]);
+
+    expect(implementation).toContain('): Promise<ReportOutput> =>');
+  });
+
+  it('warns once that an open event stream does not resolve', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(vi.fn());
+
+    generate([eventStream]);
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "streamEvents: `lastValueFrom` does not resolve until the server closes the `text/event-stream` response. Use `client: 'fetch'` to read the events as they arrive.",
+    );
+    warn.mockRestore();
+  });
+
+  it('does not warn for other text responses or a mutator', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(vi.fn());
+
+    generate([{ key: '200', contentType: 'text/plain', value: 'string' }]);
+    generate([eventStream], {
+      mutator: {
+        name: 'customClient',
+        path: '/path/to/mutator.ts',
+        default: false,
+        hasErrorType: false,
+        errorTypeName: '',
+        hasSecondArg: false,
+        hasThirdArg: false,
+        isHook: false,
+      },
+    });
+
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

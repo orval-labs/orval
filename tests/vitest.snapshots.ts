@@ -16,6 +16,7 @@ export default defineConfig({
             'query-key-mutator.spec.ts',
             'serialize-response-headers.spec.ts',
             'ky-runtime.spec.ts',
+            'msw-query-handler-runtime.spec.ts',
             'mixed-content-responses-runtime.spec.ts',
             'axios-url-runtime.spec.ts',
             'angular-zod-array-validation.spec.ts',
