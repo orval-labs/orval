@@ -1103,4 +1103,42 @@ describe('getBodiesByContentType', () => {
     expect(result[1].contentTypeSuffix).toBe('ToString');
     expect(result[1].contentTypeSuffix).toMatch(/^[A-Za-z0-9_$]+$/);
   });
+
+  it('keeps a body named like the form value helper apart from it (#4999)', () => {
+    const body = getBody({
+      requestBody: {
+        required: true,
+        content: {
+          'application/x-www-form-urlencoded': {
+            schema: { $ref: '#/components/schemas/ToFormValue' },
+          },
+        },
+      },
+      operationName: 'send',
+      context: createTestContextSpec({
+        spec: {
+          components: {
+            schemas: {
+              ToFormValue: {
+                type: 'object',
+                properties: {
+                  field: {
+                    oneOf: [
+                      { type: 'string' },
+                      { type: 'array', items: { type: 'string' } },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+        override: { useDates: true },
+      }),
+    });
+
+    expect(body.formUrlEncoded).toContain('const toFormValue =');
+    expect(body.implementation).toBe('_toFormValue');
+    expect(body.formUrlEncoded).toContain('_toFormValue.field');
+  });
 });
