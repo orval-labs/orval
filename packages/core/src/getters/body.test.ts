@@ -520,6 +520,62 @@ describe('getBody', () => {
     });
   });
 
+  describe('nonBlobBody', () => {
+    const binary = { schema: { type: 'string', format: 'binary' } } as const;
+    const object = {
+      schema: { type: 'object', properties: { a: { type: 'string' } } },
+    } as const;
+    const text = { schema: { type: 'string' } } as const;
+    const getUploadBody = (content: OpenApiRequestBodyObject['content']) =>
+      getBody({
+        requestBody: { content, required: true },
+        operationName: 'upload',
+        context: createContext(),
+      });
+
+    it.each<[string, OpenApiRequestBodyObject['content'], object]>([
+      [
+        'JSON',
+        { 'application/json': object, 'image/png': binary },
+        { contentType: 'application/json', definition: 'UploadBodyOne' },
+      ],
+      [
+        'text',
+        { 'text/plain': text, 'application/octet-stream': binary },
+        { contentType: 'text/plain', definition: 'string' },
+      ],
+      [
+        'several media types',
+        {
+          'application/json': object,
+          'text/plain': text,
+          'image/png': binary,
+        },
+        { contentType: '', definition: 'UploadBodyOne | string' },
+      ],
+      [
+        'a form',
+        { 'multipart/form-data': object, 'image/png': binary },
+        { contentType: '', definition: 'UploadBodyOne' },
+      ],
+    ])(
+      'describes %s beside a binary media type',
+      (_name, content, expected) => {
+        const result = getUploadBody(content);
+
+        expect(result.isBlob).toBe(true);
+        expect(result.nonBlobBody).toEqual(expected);
+      },
+    );
+
+    it.each<[string, OpenApiRequestBodyObject['content']]>([
+      ['only binary', { 'image/png': binary, 'image/jpeg': binary }],
+      ['never binary', { 'application/json': object, 'text/plain': text }],
+    ])('is not set for a body that is %s', (_name, content) => {
+      expect(getUploadBody(content).nonBlobBody).toBeUndefined();
+    });
+  });
+
   describe('content type filter on media types sharing a schema', () => {
     const createPetContext = () => {
       const context = createContext();

@@ -1659,6 +1659,78 @@ describe('generateRequestFunction — non-JSON request bodies', () => {
   );
 });
 
+describe('request bodies that are binary for some media types (#5000)', () => {
+  const mixedBody = (contentType: string, definition: string) => ({
+    definition: `${definition} | Blob`,
+    implementation: 'uploadBody',
+    contentType: '',
+    isBlob: true,
+    nonBlobBody: { contentType, definition },
+    isOptional: false,
+  });
+
+  const send = async (
+    contentType: string,
+    definition: string,
+    body: unknown,
+  ) => {
+    const implementation = generateImplementation(
+      makeVerbOptions({
+        verb: Verbs.POST,
+        operationId: 'upload',
+        operationName: 'upload',
+        body: mixedBody(contentType, definition),
+        props: [
+          {
+            name: 'uploadBody',
+            definition: `uploadBody: ${definition} | Blob`,
+            implementation: `uploadBody: ${definition} | Blob`,
+            default: false,
+            required: true,
+            type: GetterPropType.BODY,
+          },
+        ],
+      }),
+      makeOptions(makeContext()),
+    );
+    const fetch = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.resolve(new Response('[]')),
+    );
+    const upload = runInNewContext(
+      `${toCommonJsScript(implementation)}; upload`,
+      { exports: {}, fetch, Headers, Blob },
+    ) as (body: unknown) => Promise<unknown>;
+    await upload(body);
+    const init = fetch.mock.calls[0]?.[1];
+    const request = new Request('https://example.test/upload', init);
+    return {
+      body: init.body,
+      contentType: request.headers.get('content-type'),
+    };
+  };
+
+  it('sends an object as JSON', async () => {
+    expect(await send('application/json', 'Config', { image: 'a' })).toEqual({
+      body: '{"image":"a"}',
+      contentType: 'application/json',
+    });
+  });
+
+  it('sends a Blob as it is with its own type', async () => {
+    const blob = new Blob(['file'], { type: 'image/png' });
+    const sent = await send('application/json', 'Config', blob);
+    expect(sent.body).toBe(blob);
+    expect(sent.contentType).toBe('image/png');
+  });
+
+  it('sends a text body unencoded', async () => {
+    expect(await send('text/plain', 'string', 'hello')).toEqual({
+      body: 'hello',
+      contentType: 'text/plain',
+    });
+  });
+});
+
 describe('generateRequestFunction — getHeaders helper (#4034)', () => {
   const verbOptionsWithHeaders = () =>
     makeVerbOptions({

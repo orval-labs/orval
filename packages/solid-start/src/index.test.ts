@@ -1270,6 +1270,30 @@ describe('generateSolidStart — form bodies', () => {
     },
   );
 
+  it('sends a body that is binary for some media types as a Blob or as JSON', async () => {
+    const body = {
+      contentType: '',
+      definition: 'CreatePetBodyOne | Blob',
+      isBlob: true,
+      nonBlobBody: {
+        contentType: 'application/json',
+        definition: 'CreatePetBodyOne',
+      },
+    };
+    const contentType =
+      "createPetBody instanceof Blob ? {} : { 'Content-Type': 'application/json' }";
+
+    const implementation = await generateCreatePet(body);
+
+    expect(implementation).toContain(
+      'body: createPetBody instanceof Blob ? createPetBody : JSON.stringify(createPetBody)',
+    );
+    expect(implementation).toContain(`headers: ${contentType}`);
+    expect(await generateCreatePet(body, { headers: headerParams })).toContain(
+      `{ ...(${contentType}), ...requestHeaders }`,
+    );
+  });
+
   it('defaults to the Content-Type of a raw body when header params are present', async () => {
     const implementation = await generateCreatePet(
       {
