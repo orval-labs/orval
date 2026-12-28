@@ -30,6 +30,7 @@ import {
   getAngularJsonBody,
   getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
+  getBaseUrlRuntimeImports,
   getQueryParamsEncoding,
   getFileInfo,
   getDateHelperNames,
@@ -2764,6 +2765,7 @@ const buildHttpResourceExtraFile = (
     ),
     // `useDatesTransform` calls these.
     ...getFormatTypeFunctionImports(implementation, output.override),
+    ...getBaseUrlRuntimeImports(output.baseUrl),
   ];
   // Type-only (no `values`): the helpers appear in parameter annotations
   // only. Extension handling mirrors the base-URL dependency below.

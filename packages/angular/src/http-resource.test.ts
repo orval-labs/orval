@@ -7510,3 +7510,49 @@ describe('useDatesTransform', () => {
     );
   });
 });
+
+describe('runtime baseUrl import of a both-mode resource file', () => {
+  it.each(
+    (['single', 'split', 'tags', 'tags-split'] as const).flatMap((mode) =>
+      ['.ts', '.gen.ts'].flatMap((fileExtension) => [
+        {
+          mode,
+          fileExtension,
+          importPath: '../helpers',
+          expected: mode === 'tags-split' ? '../../helpers' : '../helpers',
+        },
+        {
+          mode,
+          fileExtension,
+          importPath: '@acme/helpers',
+          expected: '@acme/helpers',
+        },
+      ]),
+    ),
+  )(
+    'imports $importPath in $mode mode with $fileExtension files',
+    async ({ mode, fileExtension, importPath, expected }) => {
+      const output = createAngularOutput(
+        {
+          mode,
+          fileExtension,
+          baseUrl: {
+            runtime: 'apiBase',
+            imports: [{ name: 'apiBase', importPath }],
+          },
+        },
+        angularOverride('both'),
+      );
+      const [file] = await generateHttpResourceExtraFiles(
+        { getPetById: createVerbOption({ tags: ['pets'] }) },
+        output,
+        createContextSpec(output),
+      );
+
+      expect(file.content).toContain('${apiBase}/pets/');
+      expect(file.content).toContain(
+        `import {\n  apiBase\n} from '${expected}';`,
+      );
+    },
+  );
+});

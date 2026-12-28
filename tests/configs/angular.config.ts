@@ -1170,6 +1170,28 @@ export default defineConfig({
       target: '../specifications/petstore.yaml',
     },
   },
+  // A runtime `baseUrl` whose import the `both`-mode resource file needs too.
+  baseUrlRuntimeBothTagsSplit: {
+    output: {
+      mode: 'tags-split',
+      target:
+        '../generated/angular/base-url-runtime-both-tags-split/endpoints.ts',
+      schemas: '../generated/angular/base-url-runtime-both-tags-split/model',
+      client: 'angular',
+      baseUrl: {
+        runtime: 'apiBase',
+        imports: [
+          { name: 'apiBase', importPath: '../../../mutators/api-base' },
+        ],
+      },
+      override: { angular: { retrievalClient: 'both' } },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/angular-dates-transform-tags.yaml',
+    },
+  },
   baseUrlToken: {
     output: {
       target: '../generated/angular/base-url-token/endpoints.ts',

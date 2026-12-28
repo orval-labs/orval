@@ -314,6 +314,28 @@ if (
   hasFailure = true;
 }
 
+// These fixtures guard the imports of the generated files: a missing one fails
+// any typecheck, an unused one only fails under `noUnusedLocals`.
+const noUnusedLocalsFolders = ['base-url-runtime-both-tags-split'];
+
+console.log(
+  `\nTypechecking ${noUnusedLocalsFolders.length} Angular clients with noUnusedLocals...\n`,
+);
+
+if (
+  !typecheck(
+    'no-unused-locals',
+    {
+      extends: './tsconfig.json',
+      compilerOptions: { noUnusedLocals: true },
+      include: noUnusedLocalsFolders.map((f) => `generated/angular/${f}`),
+    },
+    'angular (noUnusedLocals)',
+  )
+) {
+  hasFailure = true;
+}
+
 console.log('\n--- Summary ---\n');
 const labelWidth = Math.max(...results.map((r) => r.label.length));
 for (const r of results) {
