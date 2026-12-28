@@ -734,27 +734,50 @@ export const getAngularContentTypeMember = (
 };
 
 /**
- * The caller's headers as an `HttpHeaders`, with the `declaredHeaders` and then
- * the `Content-Type` that they lack. `HttpHeaders` ignores the case of a name.
- * In a plain object, a `Content-Type` in another case would be a second key,
- * and the caller's value could come before the one it has to replace.
+ * The caller's headers as an `HttpHeaders`, with the `declaredHeaders`, the
+ * `staticHeaders` and then the `Content-Type` that they lack. `HttpHeaders`
+ * ignores the case of a name. In a plain object, a `Content-Type` in another
+ * case would be a second key, and the caller's value could come before the one
+ * it has to replace.
  */
-export const getAngularJsonHttpHeadersExpression = (
-  jsonBody: Omit<AngularJsonBody, 'implementation'>,
-  {
+export const getAngularHttpHeadersExpression = ({
+  jsonBody,
+  declaredHeaders,
+  staticHeaders,
+  callerHeaders = 'options?.headers',
+  hasOptions = true,
+}: {
+  jsonBody?: Omit<AngularJsonBody, 'implementation'>;
+  declaredHeaders?: string;
+  /** The headers of `override.requestOptions`. The caller's replace them all. */
+  staticHeaders?: string;
+  /** The caller's headers when they are not an `HttpHeaders`. */
+  callerHeaders?: string;
+  /** Whether the method has an `options` parameter. */
+  hasOptions?: boolean;
+}): string => {
+  const defaults = [
     declaredHeaders,
-    callerHeaders = 'options?.headers',
-  }: {
-    declaredHeaders?: string;
-    /** The caller's headers when they are not an `HttpHeaders`. */
-    callerHeaders?: string;
-  } = {},
-): string => {
-  const contentType = `{ ${getAngularContentTypeMember(jsonBody)} }`;
-  const defaults = declaredHeaders
-    ? `[${declaredHeaders}, ${contentType}].flatMap((values) => Object.entries<string | string[]>(values))`
-    : `Object.entries<string>(${contentType})`;
-  return `${defaults}.reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(${callerHeaders}))`;
+    staticHeaders && `{ ...(options?.headers ? {} : ${staticHeaders}) }`,
+    jsonBody && `{ ${getAngularContentTypeMember(jsonBody)} }`,
+  ].filter((values) => values !== undefined);
+  const base = hasOptions
+    ? `options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(${callerHeaders})`
+    : 'new HttpHeaders()';
+  if (defaults.length === 0) return `(${base})`;
+
+  const valueType =
+    declaredHeaders || staticHeaders ? 'string | string[]' : 'string';
+  let entries = `Object.entries<${valueType}>(${defaults[0]})`;
+  if (defaults.length > 1) {
+    // In an array literal, TypeScript gives each object the keys of the others
+    // as `undefined`, which `Object.entries` rejects. `Array.of` checks each
+    // object by itself. A cast would let a static `null` or number through.
+    entries = staticHeaders
+      ? `Array.of<Record<string, ${valueType}>>(${defaults.join(', ')}).flatMap(Object.entries)`
+      : `[${defaults.join(', ')}].flatMap((values) => Object.entries<${valueType}>(values))`;
+  }
+  return `${entries}.reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), ${base})`;
 };
 
 interface GenerateFormDataAndUrlEncodedFunctionOptions {
@@ -785,6 +808,16 @@ export function generateBodyOptions(
   return undefined;
 }
 
+/**
+ * What an Angular method with several response media types sets per `accept`.
+ * Both go last, so neither the static options nor the caller's replace them.
+ */
+interface AngularDispatch {
+  responseType: 'json' | 'text' | 'blob';
+  /** The variable that holds all headers, also those of `headers`. */
+  headersRef: string;
+}
+
 interface GenerateAxiosOptions {
   bodyOptionKey?: 'body' | 'data';
   response: GetterResponse;
@@ -802,6 +835,7 @@ interface GenerateAxiosOptions {
   contentType?: string;
   /** The body, when the generated Angular code serializes it. */
   angularJsonBody?: AngularJsonBody;
+  angularDispatch?: AngularDispatch;
   requestOptions?: object | boolean;
   lockedRequestOptions?: Record<string, unknown>;
   hasSignal: boolean;
@@ -877,6 +911,7 @@ export function generateAxiosOptions({
   requiredNullableHeaderKeys,
   contentType,
   angularJsonBody,
+  angularDispatch,
   requestOptions,
   lockedRequestOptions,
   hasSignal,
@@ -907,9 +942,13 @@ export function generateAxiosOptions({
   const locked = generateLockedRequestOptions(lockedRequestOptions);
 
   const generatedKeys = new Set(
-    [bodyOptionKey, isAngular && angularObserve ? 'observe' : undefined].filter(
-      (key): key is string => key !== undefined,
-    ),
+    [
+      bodyOptionKey,
+      isAngular && angularObserve ? 'observe' : undefined,
+      ...(angularDispatch
+        ? ['headers', 'responseType', queryParams ? 'params' : undefined]
+        : []),
+    ].filter((key): key is string => key !== undefined),
   );
 
   const hasStaticOptions =
@@ -924,6 +963,7 @@ export function generateAxiosOptions({
     !headers &&
     !contentType &&
     !angularJsonBody &&
+    !angularDispatch &&
     !response.isBlob &&
     response.definition.success !== 'string' &&
     !isStringNextToBodyless(response)
@@ -991,8 +1031,9 @@ export function generateAxiosOptions({
   }
 
   if (
-    !isObject(requestOptions) ||
-    !Object.hasOwn(requestOptions, 'responseType')
+    !angularDispatch &&
+    (!isObject(requestOptions) ||
+      !Object.hasOwn(requestOptions, 'responseType'))
   ) {
     const successResponseType = getSuccessResponseType(response);
     if (successResponseType) {
@@ -1076,7 +1117,7 @@ export function generateAxiosOptions({
       const callerHeaders = isObject(staticHeaders)
         ? `options?.headers ?? ${stringify(staticHeaders)}`
         : undefined;
-      value += `\n        headers: ${getAngularJsonHttpHeadersExpression(angularJsonBody, { declaredHeaders, callerHeaders })},`;
+      value += `\n        headers: ${getAngularHttpHeadersExpression({ jsonBody: angularJsonBody, declaredHeaders, callerHeaders })},`;
     } else if (headers && isAngular) {
       const headersExpression = getAngularHeadersExpression(
         'headers ?? {}',
@@ -1127,6 +1168,10 @@ export function generateAxiosOptions({
     value += `\n ${locked}`;
   }
 
+  if (angularDispatch) {
+    value += `\n        responseType: '${angularDispatch.responseType}',\n        headers: ${angularDispatch.headersRef},`;
+  }
+
   return value;
 }
 
@@ -1139,6 +1184,7 @@ interface GenerateOptionsOptions {
   queryParams?: GetterQueryParam;
   /** See {@link getAngularJsonBody}. `body` already holds its expression. */
   angularJsonBody?: AngularJsonBody;
+  angularDispatch?: AngularDispatch;
   /**
    * Per-parameter object-serialization strategies (issue #3705), already
    * gated by the caller for `override.angular.queryObjectSerialization` and
@@ -1170,6 +1216,7 @@ export function generateOptions({
   headers,
   queryParams,
   angularJsonBody,
+  angularDispatch,
   objectQueryParamStrategies,
   response,
   verb,
@@ -1214,10 +1261,12 @@ export function generateOptions({
     requiredNullableQueryParamKeys: queryParams?.requiredNullableKeys,
     objectQueryParamStrategies,
     queryParams: queryParams?.schema,
-    headers: headers?.schema,
+    headers: angularDispatch ? undefined : headers?.schema,
     requiredNullableHeaderKeys: headers?.requiredNullableKeys,
     contentType,
-    angularJsonBody: bodyIdentifier ? angularJsonBody : undefined,
+    angularJsonBody:
+      bodyIdentifier && !angularDispatch ? angularJsonBody : undefined,
+    angularDispatch,
     requestOptions,
     lockedRequestOptions,
     isExactOptionalPropertyTypes,

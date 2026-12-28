@@ -243,32 +243,36 @@ export class AngularZodInlineArrayResponsesService {
     accept: ListMultiContentAccept = 'application/json',
     options?: HttpClientOptions,
   ): Observable<ItemOutput[] | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http
         .get<ItemOutput[]>(`/multi-content`, {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
           responseType: 'json',
-          headers,
+          headers: requestHeaders,
         })
         .pipe(map((data) => zod.array(Item).parse(data)));
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.get(`/multi-content`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http
       .get<ItemOutput[]>(`/multi-content`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       })
       .pipe(map((data) => zod.array(Item).parse(data)));
   }

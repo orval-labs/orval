@@ -1171,6 +1171,132 @@ export const injectExportItems = <TError = unknown, TContext = unknown>(
   return injectMutation(() => exportItemsMutationOptions);
 };
 
+export const importItems = (
+  http: HttpClient,
+  item: Item,
+  options?: { signal?: AbortSignal | null; accept?: ImportItemsAccept },
+): Promise<string[] | string> => {
+  const url = `/items/import`;
+  const $accept = options?.accept ?? 'application/json';
+  const $responseType = $accept === 'text/csv' ? 'text' : 'json';
+  const request$ = http.request('POST', url, {
+    headers: new HttpHeaders({ 'Content-Type': 'application/json' }).set(
+      'Accept',
+      $accept,
+    ),
+    responseType: $responseType,
+    body: globalThis.JSON.stringify(item, (_key, v: unknown) =>
+      typeof v === 'bigint'
+        ? ((
+            globalThis.JSON as { rawJSON?: (text: string) => unknown }
+          ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+        : v,
+    ),
+  });
+  if (options?.signal) {
+    return lastValueFrom(
+      request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))),
+    );
+  }
+  return lastValueFrom(request$);
+};
+
+export type ImportItemsAccept = 'application/json' | 'text/csv';
+
+export const getImportItemsMutationKey = () => ['importItems'] as const;
+
+export const getImportItemsMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof importItems>>,
+      TError,
+      ImportItemsMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+    accept?: ImportItemsAccept;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof importItems>>,
+  TError,
+  ImportItemsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getImportItemsMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof importItems>>,
+    ImportItemsMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return importItems(http, data, {
+      ...fetchOptions,
+      accept: options?.accept,
+    });
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ImportItemsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof importItems>>
+>;
+export type ImportItemsMutationBody = Item;
+export type ImportItemsMutationError = unknown;
+export type ImportItemsMutationVariables = { data: Item };
+
+export const injectImportItems = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof importItems>>,
+          TError,
+          ImportItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+        accept?: ImportItemsAccept;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof importItems>>,
+          TError,
+          ImportItemsMutationVariables,
+          TContext
+        >;
+        fetch?: RequestInit;
+        accept?: ImportItemsAccept;
+      }),
+): CreateMutationResult<
+  Awaited<ReturnType<typeof importItems>>,
+  TError,
+  ImportItemsMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getImportItemsMutationOptions(http, options()));
+  }
+  const importItemsMutationOptions = getImportItemsMutationOptions(
+    http,
+    options,
+  );
+
+  return injectMutation(() => importItemsMutationOptions);
+};
+
 export const searchTypedItems = (
   http: HttpClient,
   item: Item,

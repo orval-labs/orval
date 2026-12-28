@@ -152,29 +152,45 @@ export class AngularRequestOptionsService {
     accept: GetItemReportAccept = 'application/json',
     options?: HttpClientOptions,
   ): Observable<GetItemReport200One | string> {
-    const headers =
-      options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+    const requestHeaders = Object.entries<string | string[]>({
+      ...(options?.headers ? {} : { 'x-tenant': 'static', 'X-App': 'orval' }),
+    })
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        options?.headers instanceof HttpHeaders
+          ? options.headers
+          : new HttpHeaders(options?.headers),
+      )
+      .set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.get<GetItemReport200One>(`/items/${itemId}/report`, {
-        ...options,
+        withCredentials: true,
+        timeout: 60000,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       });
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.get(`/items/${itemId}/report`, {
-        ...options,
+        withCredentials: true,
+        timeout: 60000,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http.get<GetItemReport200One>(`/items/${itemId}/report`, {
-      ...options,
+      withCredentials: true,
+      timeout: 60000,
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
       responseType: 'json',
-      headers,
+      headers: requestHeaders,
     });
   }
 
