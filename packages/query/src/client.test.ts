@@ -11,7 +11,7 @@ import {
   getOperationUrlHelperNames,
   OutputHttpClient,
 } from '@orval/core';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import {
   createTestGeneratorOptions,
@@ -31,6 +31,7 @@ import {
   getSignalDefinition,
 } from './client';
 import { createFrameworkAdapter } from './frameworks';
+import { logger } from './logger';
 
 describe('getQueryHeader', () => {
   it('emits filterParams helper for Angular when a non-tagged file has query params', () => {
@@ -2104,5 +2105,143 @@ describe('ky http client', () => {
     expect(
       getQueryErrorType('ListPets', response, OutputHttpClient.KY, mutator),
     ).toBe('ErrorType<NotFound | Invalid>');
+  });
+});
+
+describe('generateAngularHttpRequestFunction with text and blob responses (#4921)', () => {
+  const generate = (
+    success: Partial<ResReqTypesValue>[],
+    {
+      isBlob = false,
+      mutator = undefined as GeneratorMutator | undefined,
+    } = {},
+  ) => {
+    const definition = [...new Set(success.map(({ value }) => value))].join(
+      ' | ',
+    );
+    return generateAngularHttpRequestFunction(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/events',
+        pathRoute: '/events',
+        operationName: 'streamEvents',
+        mutator,
+        response: {
+          definition: { success: definition, errors: 'unknown' },
+          imports: success.map(({ value }) => ({
+            name: value as string,
+            values: true,
+          })),
+          types: {
+            success: success as ResReqTypesValue[],
+            errors: [],
+          },
+          isBlob,
+        },
+        override: {
+          requestOptions: false,
+          query: {
+            runtimeValidation: { enabled: true, strategy: 'throw' },
+          },
+        },
+      }),
+      createTestGeneratorOptions({
+        route: '/events',
+        pathRoute: '/events',
+        context: {
+          output: {
+            schemas: { path: './model', type: 'zod', splitByTags: false },
+            httpClient: OutputHttpClient.ANGULAR,
+          },
+        },
+      }),
+    );
+  };
+
+  const eventStream = {
+    key: '200',
+    contentType: 'text/event-stream',
+    value: 'StreamEvents200',
+  };
+
+  it('types an event stream as the string HttpClient returns, without parsing it', () => {
+    const implementation = generate([eventStream]);
+
+    expect(implementation).toContain('): Promise<string> =>');
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'text' });",
+    );
+    expect(implementation).not.toContain('StreamEvents200');
+  });
+
+  it('types a blob response as Blob', () => {
+    const implementation = generate(
+      [
+        { key: '200', contentType: 'application/octet-stream', value: 'Blob' },
+        { key: '201', contentType: 'text/plain', value: 'Receipt' },
+      ],
+      { isBlob: true },
+    );
+
+    expect(implementation).toContain('): Promise<Blob> =>');
+    expect(implementation).not.toContain('Receipt');
+  });
+
+  it('keeps the declared union when a JSON type comes with the blob', () => {
+    const implementation = generate(
+      [
+        { key: '200', contentType: 'application/octet-stream', value: 'Blob' },
+        { key: '200', contentType: 'application/json', value: 'Problem' },
+      ],
+      { isBlob: true },
+    );
+
+    expect(implementation).toContain('): Promise<Blob | Problem> =>');
+  });
+
+  // A `$ref` response lists its further media types on the first one.
+  it('leaves a response component with a JSON media type as it is', () => {
+    const implementation = generate([
+      {
+        key: '200',
+        contentType: 'text/plain',
+        value: 'Report',
+        additionalRepresentations: [{ contentType: 'application/json' }],
+      },
+    ]);
+
+    expect(implementation).toContain('): Promise<ReportOutput> =>');
+  });
+
+  it('warns once that an open event stream does not resolve', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(vi.fn());
+
+    generate([eventStream]);
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "streamEvents: `lastValueFrom` does not resolve until the server closes the `text/event-stream` response. Use `client: 'fetch'` to read the events as they arrive.",
+    );
+    warn.mockRestore();
+  });
+
+  it('does not warn for other text responses or a mutator', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(vi.fn());
+
+    generate([{ key: '200', contentType: 'text/plain', value: 'string' }]);
+    generate([eventStream], {
+      mutator: {
+        name: 'customClient',
+        path: '/path/to/mutator.ts',
+        default: false,
+        hasErrorType: false,
+        errorTypeName: '',
+        hasSecondArg: false,
+        hasThirdArg: false,
+        isHook: false,
+      },
+    });
+
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

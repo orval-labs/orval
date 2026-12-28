@@ -253,6 +253,36 @@ describe('generateQuery — angular-query runtimeValidation of an inline array r
     );
   });
 
+  // #4921: `HttpClient` returns the raw body, so there is nothing to parse.
+  it.each(['Item[]', 'Item'])(
+    'keeps the imports of a %s text response type-only',
+    async (success) => {
+      const verbOptions = makeVerbOptions(true);
+      verbOptions.response.definition.success = success;
+      verbOptions.response.types.success = [
+        successType({
+          contentType: 'text/event-stream',
+          value: success,
+          imports: [{ name: 'Item' }],
+        }),
+      ];
+
+      const { implementation, imports } = await generateQuery(
+        verbOptions,
+        options,
+        'angular-query',
+      );
+
+      expect(implementation).toContain('): Promise<string> =>');
+      expect(imports).not.toContainEqual(
+        expect.objectContaining({ values: true }),
+      );
+      expect(imports).not.toContainEqual(
+        expect.objectContaining({ name: 'ItemOutput' }),
+      );
+    },
+  );
+
   it('leaves the response unvalidated when runtimeValidation is off', async () => {
     const { implementation, imports } = await generateQuery(
       makeVerbOptions(false),

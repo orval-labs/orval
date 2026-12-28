@@ -61,6 +61,28 @@ const paramsHooks = (name: string, override: OverrideOutput = {}) => ({
   },
 });
 
+// #4921: `HttpClient` returns an event stream as a string.
+const eventStream = (
+  name: string,
+  override: OverrideOutput = {},
+  schemaType?: 'zod',
+) => ({
+  output: {
+    target: `../generated/angular-query/${name}/endpoints.ts`,
+    schemas: schemaType
+      ? { type: schemaType, path: `../generated/angular-query/${name}/model` }
+      : `../generated/angular-query/${name}/model`,
+    client: 'angular-query' as const,
+    httpClient: 'angular' as const,
+    override,
+    clean: true,
+    formatter: 'prettier' as const,
+  },
+  input: {
+    target: '../specifications/angular-query-event-stream.yaml',
+  },
+});
+
 export default defineConfig({
   logLevel: 'error',
   basic: {
@@ -247,6 +269,12 @@ export default defineConfig({
       target: '../specifications/query-method.yaml',
     },
   },
+  eventStream: eventStream('event-stream'),
+  eventStreamZod: eventStream(
+    'event-stream-zod',
+    { query: { runtimeValidation: true } },
+    'zod',
+  ),
   paramsHooks: paramsHooks('params-hooks'),
   paramsHooksMutator: paramsHooks('params-hooks-mutator', {
     mutator: {

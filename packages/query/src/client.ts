@@ -45,6 +45,7 @@ import {
 import { generateFetchHeader } from '@orval/fetch';
 
 import type { FrameworkAdapter } from './framework-adapter';
+import { logger } from './logger';
 import { getHasSignal } from './utils';
 
 export const AXIOS_DEPENDENCIES = [
@@ -90,6 +91,32 @@ export const ANGULAR_HTTP_DEPENDENCIES = [
     dependency: 'rxjs/operators',
   },
 ] as const satisfies readonly GeneratorDependency[];
+
+const getSuccessMediaTypes = (response: GetterResponse) =>
+  response.types.success
+    // A `$ref` response lists its further media types on the first one.
+    .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
+    .map(({ contentType }) =>
+      contentType.split(';', 1)[0].trim().toLowerCase(),
+    );
+
+/**
+ * The type of a success body that `HttpClient` returns unparsed, or `undefined`
+ * when the body keeps its schema type. A response that also declares JSON keeps
+ * its union.
+ */
+export const getRawResponseType = (
+  response: GetterResponse,
+): 'string' | 'Blob' | undefined => {
+  const responseType = getSuccessResponseType(response);
+  if (
+    !responseType ||
+    getSuccessMediaTypes(response).some((type) => type.includes('json'))
+  ) {
+    return;
+  }
+  return responseType === 'text' ? 'string' : 'Blob';
+};
 
 export const generateAngularHttpRequestFunction = (
   {
@@ -221,7 +248,11 @@ export const generateAngularHttpRequestFunction = (
     getSchemaValueRef,
     context.output,
   );
+  // `HttpClient` returns a text or blob body unparsed, so it has no schema to
+  // go through.
+  const rawResponseType = getRawResponseType(response);
   const shouldValidateResponse =
+    !rawResponseType &&
     override.query.runtimeValidation?.enabled &&
     isZodOutput &&
     !isPrimitiveResponseType(responseType) &&
@@ -231,10 +262,18 @@ export const generateAngularHttpRequestFunction = (
   // type (HttpClient generic and Promise return) references the `XOutput`
   // alias — the bare schema name aliases `zod.input`, which diverges under
   // `coerce`, `useDates`, defaults and transforms (#3941).
-  const dataType = shouldValidateResponse
-    ? (responseArraySchema?.outputTypeRef ??
-      getSchemaOutputTypeRef(responseType))
-    : responseType;
+  const dataType =
+    rawResponseType ??
+    (shouldValidateResponse
+      ? (responseArraySchema?.outputTypeRef ??
+        getSchemaOutputTypeRef(responseType))
+      : responseType);
+
+  if (getSuccessMediaTypes(response).includes('text/event-stream')) {
+    logger.warn(
+      `${operationName}: \`lastValueFrom\` does not resolve until the server closes the \`text/event-stream\` response. Use \`client: 'fetch'\` to read the events as they arrive.`,
+    );
+  }
 
   // Build URL with query params - use httpParams to avoid shadowing the 'params' variable
   const hasQueryParams = queryParams?.schema.name;
