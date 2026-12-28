@@ -1309,4 +1309,82 @@ export default defineConfig({
       target: '../specifications/angular-http-resource-path-enum-equals.yaml',
     },
   },
+  // Static request options on the service and on the resources (#4914).
+  // `observe` and `reportUploadProgress` only exist on the service.
+  requestOptionsBoth: {
+    output: {
+      target: '../generated/angular/request-options-both/endpoints.ts',
+      schemas: '../generated/angular/request-options-both/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'both',
+        },
+        requestOptions: {
+          withCredentials: true,
+          timeout: 5000,
+          headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+          observe: 'response',
+          reportUploadProgress: false,
+        },
+        tags: {
+          reports: { requestOptions: { timeout: 60_000 } },
+        },
+        operations: {
+          getHealth: { requestOptions: false },
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-request-options.yaml',
+    },
+  },
+  requestOptionsHttpResource: {
+    output: {
+      target: '../generated/angular/request-options-http-resource/endpoints.ts',
+      schemas: '../generated/angular/request-options-http-resource/model',
+      client: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+        },
+        operations: {
+          getItemReport: {
+            mutator: {
+              path: '../mutators/custom-http-resource-request.ts',
+              name: 'addTenant',
+            },
+          },
+          listReports: {
+            mutator: {
+              path: '../mutators/custom-http-resource-request.ts',
+              name: 'addTenant',
+            },
+          },
+        },
+        requestOptions: {
+          headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+          reportProgress: true,
+          keepalive: true,
+          cache: 'no-store',
+          credentials: 'include',
+          priority: 'high',
+          mode: 'cors',
+          redirect: 'follow',
+          referrer: 'about:client',
+          referrerPolicy: 'no-referrer',
+          integrity: 'sha256-orval',
+          transferCache: { includeHeaders: ['etag'] },
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-request-options.yaml',
+    },
+  },
 });
