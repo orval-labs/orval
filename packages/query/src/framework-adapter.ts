@@ -344,9 +344,6 @@ export interface FrameworkAdapter {
   getQueryType(type: (typeof QueryType)[keyof typeof QueryType]): string;
 
   // --- HTTP Request Function ---
-  /** Whether {@link generateRequestFunction} has `@orval/fetch` build it. */
-  usesFetchRequestFunction(httpClient: OutputHttpClient): boolean;
-
   /** Generate the HTTP request function for this framework */
   generateRequestFunction(
     verbOptions: GeneratorVerbOptions,
@@ -406,7 +403,6 @@ type DefaultableFields =
   | 'getRequestUnrefStatements'
   | 'getQueryOptionsUnrefStatements'
   | 'wrapHookMutatorCallback'
-  | 'usesFetchRequestFunction'
   | 'generateRequestFunction'
   | 'getQueryInvocationSuffix'
   | 'transformProps'

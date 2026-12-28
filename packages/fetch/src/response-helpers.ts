@@ -963,8 +963,6 @@ export const getResponseDateDeserializer = (
         response,
         context,
         eventStream: isEventStream,
-        // A mutator may hand over any of the response's media types.
-        calledWithJsonOnly: !mutator,
       })
     : undefined;
 };

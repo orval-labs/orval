@@ -2467,28 +2467,6 @@ ${implementation}`,
     );
   });
 
-  it('converts a date property of a JSON body that also has a binary one', async () => {
-    const verbOptions = datedVerbOptions({
-      contentTypes: ['application/json', 'application/octet-stream'],
-    });
-    verbOptions.response.types.success[0].additionalRepresentations = [
-      {
-        contentType: 'application/octet-stream',
-        originalSchema: { type: 'string', format: 'binary' },
-      },
-    ];
-    const updateAppointment = runInNewContext(
-      `${toScript(generate(verbOptions))}\nupdateAppointment;`,
-      {
-        fetch: () => Promise.resolve(Response.json({ day: '2026-01-02' })),
-        Date,
-      },
-    ) as (appointment: { day: Date }) => Promise<{ data: unknown }>;
-
-    const { data } = await updateAppointment({ day: new Date(0) });
-    expect(data).toEqual({ day: new Date('2026-01-02') });
-  });
-
   it('converts a normal mutator response directly without the response wrapper', () => {
     const verbOptions = datedVerbOptions({
       fetch: { includeHttpResponseReturnType: false },

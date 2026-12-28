@@ -2,7 +2,7 @@ import vm from 'node:vm';
 
 import { describe, expect, it, vi } from 'vite-plus/test';
 
-import { getFormatTypeFunctionImports } from '../getters';
+import { getFormatTypeFunctionImports, getResponse } from '../getters';
 import { projectReadonlyRequests } from '../schema-graph/request-projection';
 import { createTestContextSpec } from '../test-utils';
 import { toScript, typeCheck } from '../test-utils/typescript';
@@ -11,10 +11,13 @@ import type {
   GetterBody,
   GetterResponse,
   OpenApiNonBooleanSchemaObject,
+  OpenApiReferenceObject,
+  OpenApiResponseObject,
   OpenApiSchemaObject,
 } from '../types';
 import { GetterPropType } from '../types';
 import { logger } from '../utils';
+import { generateComponentDefinition } from './component-definition';
 import {
   buildDateTransformStatements,
   buildRequestDateSerializeStatements,
@@ -4971,133 +4974,6 @@ describe('generateResponseDateDeserializer', () => {
     ).toBeUndefined();
   });
 
-  it.each([
-    [
-      'binary',
-      'application/octet-stream',
-      { type: 'string', format: 'binary' },
-    ],
-    ['text', 'text/plain', { type: 'string' }],
-    ['a second JSON schema', 'application/problem+json', { type: 'object' }],
-  ] as const)(
-    'returns undefined for a referenced response with %s besides JSON',
-    (_, contentType, originalSchema) => {
-      expect(
-        generateResponseDateDeserializer({
-          operationName: 'getPet',
-          response: makeResponse({
-            successTypes: [
-              {
-                originalSchema: datedSchema,
-                additionalRepresentations: [{ contentType, originalSchema }],
-              },
-            ],
-          }),
-          context: makeContext(),
-        }),
-      ).toBeUndefined();
-    },
-  );
-
-  it.each([
-    ['binary', 'application/octet-stream', new Blob(['x'])],
-    ['text', 'text/plain', undefined],
-  ])(
-    'converts a root date of a referenced response with %s besides JSON',
-    (_, contentType, other) => {
-      const result = generateResponseDateDeserializer({
-        operationName: 'getPet',
-        response: makeResponse({
-          successTypes: [
-            {
-              originalSchema: { type: 'string', format: 'date-time' },
-              additionalRepresentations: [
-                { contentType, originalSchema: { type: 'string' } },
-              ],
-            },
-          ],
-        }),
-        context: makeContext(),
-      });
-      if (!result) throw new Error('Expected a response deserializer');
-      const deserialize = vm.runInThisContext(
-        `(() => {\n'use strict';\n${toRunnableJs(result.implementation)}\nreturn ${result.name};\n})()`,
-      ) as (data: unknown) => unknown;
-
-      const iso = '2026-07-01T09:30:00.000Z';
-      expect(deserialize(iso)).toEqual(new Date(iso));
-      // A text body is a string too: only the client can tell it from JSON.
-      if (other) expect(deserialize(other)).toBe(other);
-    },
-  );
-
-  it.each<[string, OpenApiSchemaObject]>([
-    [
-      'a property beside a root date',
-      {
-        allOf: [{ type: 'string', format: 'date-time' }],
-        properties: { createdAt: { type: 'string', format: 'date-time' } },
-      },
-    ],
-    [
-      'an array of dates',
-      { type: 'array', items: { type: 'string', format: 'date-time' } },
-    ],
-  ])(
-    'returns undefined for a referenced mixed response with %s',
-    (_, originalSchema) => {
-      expect(
-        generateResponseDateDeserializer({
-          operationName: 'getPet',
-          response: makeResponse({
-            successTypes: [
-              {
-                originalSchema,
-                additionalRepresentations: [
-                  {
-                    contentType: 'application/octet-stream',
-                    originalSchema: { type: 'string', format: 'binary' },
-                  },
-                ],
-              },
-            ],
-          }),
-          context: makeContext(),
-        }),
-      ).toBeUndefined();
-    },
-  );
-
-  it('keeps a referenced mixed response for a client that passes only JSON', () => {
-    const result = generateResponseDateDeserializer({
-      operationName: 'getPet',
-      response: makeResponse({
-        successTypes: [
-          {
-            originalSchema: datedSchema,
-            additionalRepresentations: [
-              {
-                contentType: 'application/octet-stream',
-                originalSchema: { type: 'string', format: 'binary' },
-              },
-            ],
-          },
-        ],
-      }),
-      context: makeContext(),
-      calledWithJsonOnly: true,
-    });
-
-    expect(result?.implementation).toBe(
-      `const deserializeGetPetResponse = (data: Pet): Pet => {
-  if (data == null) return data;
-  data.createdAt = typeof data.createdAt === 'string' ? new Date(data.createdAt) : data.createdAt;
-  return data;
-};
-`,
-    );
-  });
-
   describe('with several success responses', () => {
     const at: OpenApiSchemaObject = { type: 'string', format: 'date-time' };
     const booking = {
@@ -5219,6 +5095,305 @@ describe('generateResponseDateDeserializer', () => {
         build([{ ...booking, contentType: 'application/x-ndjson' }, empty]),
       ).toBeUndefined();
     });
+  });
+});
+
+describe('generateResponseDateDeserializer — referenced responses with several media types', () => {
+  const JSON_TYPE = 'application/json';
+  const PROBLEM = 'application/problem+json';
+  const iso = '2026-07-01T09:30:00.000Z';
+  const date = new Date(iso);
+  const at: OpenApiSchemaObject = { type: 'string', format: 'date-time' };
+  const object = (
+    properties: Record<string, OpenApiSchemaObject>,
+  ): OpenApiSchemaObject => ({ type: 'object', properties });
+  const dated = object({ createdAt: at });
+  const binary = {
+    'application/octet-stream': { type: 'string', format: 'binary' },
+  } satisfies Record<string, OpenApiSchemaObject>;
+  const text = {
+    'text/plain': { type: 'string' },
+  } satisfies Record<string, OpenApiSchemaObject>;
+  const xml = {
+    'application/xml': object({ label: { type: 'string' } }),
+  };
+  const schemas = {
+    Instant: {
+      ...at,
+      allOf: [{ $ref: '#/components/schemas/Instant' }],
+    } as OpenApiSchemaObject,
+    Node: object({
+      at,
+      children: {
+        type: 'array',
+        items: { $ref: '#/components/schemas/Node' } as OpenApiSchemaObject,
+      },
+    }),
+  };
+
+  const build = (
+    content: Record<string, OpenApiSchemaObject>,
+    { alias = false }: { alias?: boolean } = {},
+  ) => {
+    const mixed = {
+      description: 'ok',
+      content: Object.fromEntries(
+        Object.entries(content).map(([type, schema]) => [type, { schema }]),
+      ),
+    };
+    const responses: Record<
+      string,
+      OpenApiResponseObject | OpenApiReferenceObject
+    > = {
+      Mixed: mixed,
+      ...(alias && { Alias: { $ref: '#/components/responses/Mixed' } }),
+    };
+    const context = createTestContextSpec({
+      spec: { components: { schemas, responses } },
+      override: {
+        useDates: true,
+        useDatesTransform: true,
+        formatType: {
+          token: { type: 'URL', decode: '(value) => new URL(value)' },
+        },
+        components: { responses: { suffix: 'Response' } },
+      },
+    });
+    const response = getResponse({
+      responses: {
+        '200': {
+          $ref: `#/components/responses/${alias ? 'Alias' : 'Mixed'}`,
+        } as never,
+      },
+      operationName: 'getMixed',
+      context,
+      resolveRepresentations: true,
+    });
+    const result = generateResponseDateDeserializer({
+      operationName: 'getMixed',
+      response,
+      context,
+    });
+    if (!result) return { response };
+    const models = [
+      ...generateSchemasDefinition(schemas, context, ''),
+      ...generateComponentDefinition(responses, context, 'Response'),
+    ];
+    return {
+      response,
+      result,
+      source: [
+        ...new Map(models.map(({ name, model }) => [name, model])).values(),
+        `export ${result.implementation}`,
+      ].join('\n'),
+      run: vm.runInThisContext(
+        `(() => {\n'use strict';\n${toScript(result.implementation)}\nreturn ${result.name};\n})()`,
+      ) as (body: unknown, contentType?: string) => unknown,
+    };
+  };
+
+  const blob = new Blob(['x']);
+  // Each case: the media types, a JSON body, its conversion, and a body of
+  // another media type that must come back as it is.
+  const cases: [
+    string,
+    Record<string, OpenApiSchemaObject>,
+    json: unknown,
+    converted: unknown,
+    other: unknown,
+  ][] = [
+    [
+      'binary',
+      { [JSON_TYPE]: dated, ...binary },
+      { createdAt: iso },
+      { createdAt: date },
+      blob,
+    ],
+    [
+      'text',
+      { [JSON_TYPE]: dated, ...text },
+      { createdAt: iso },
+      { createdAt: date },
+      iso,
+    ],
+    [
+      'an XML object',
+      { [JSON_TYPE]: dated, ...xml },
+      { createdAt: iso },
+      { createdAt: date },
+      '<x/>',
+    ],
+    [
+      'a JSON type with the same schema',
+      { [JSON_TYPE]: dated, [PROBLEM]: dated },
+      { createdAt: iso },
+      { createdAt: date },
+      null,
+    ],
+    [
+      'binary, for a root date',
+      { [JSON_TYPE]: at, ...binary },
+      iso,
+      date,
+      blob,
+    ],
+    [
+      'binary, for a root date that refers to itself',
+      {
+        [JSON_TYPE]: {
+          $ref: '#/components/schemas/Instant',
+        } as OpenApiSchemaObject,
+        ...binary,
+      },
+      iso,
+      date,
+      blob,
+    ],
+    [
+      'text, for an array of dates',
+      { [JSON_TYPE]: { type: 'array', items: at }, ...text },
+      [iso],
+      [date],
+      iso,
+    ],
+    [
+      'binary, for an array of dates or an object',
+      {
+        [JSON_TYPE]: {
+          anyOf: [
+            { type: 'array', items: at },
+            object({ label: { type: 'string' } }),
+          ],
+        },
+        ...binary,
+      },
+      [iso],
+      [date],
+      blob,
+    ],
+    [
+      'binary, for a `formatType.decode` property',
+      {
+        [JSON_TYPE]: object({ token: { type: 'string', format: 'token' } }),
+        ...binary,
+      },
+      { token: 'https://a.test/' },
+      { token: new URL('https://a.test/') },
+      blob,
+    ],
+    [
+      'binary, for a recursive schema',
+      {
+        [JSON_TYPE]: {
+          $ref: '#/components/schemas/Node',
+        } as OpenApiSchemaObject,
+        ...binary,
+      },
+      { children: [{ at: iso }] },
+      { children: [{ at: date }] },
+      blob,
+    ],
+  ];
+
+  it.each(cases)(
+    'converts only the JSON body beside %s',
+    (_, content, json, converted, other) => {
+      const { run } = build(content);
+      expect(run?.(json)).toEqual(converted);
+      expect(run?.(other)).toBe(other);
+    },
+  );
+
+  const twoJson = {
+    [JSON_TYPE]: object({ createdAt: at, shared: at }),
+    [PROBLEM]: object({ failedAt: at, shared: at }),
+    ...text,
+  };
+
+  it('converts each JSON body by its own schema when it knows the content type', () => {
+    const { result, run } = build(twoJson);
+    const body = () => ({ createdAt: iso, failedAt: iso, shared: iso });
+
+    expect(result?.takesContentType).toBe(true);
+    const first = { createdAt: date, failedAt: iso, shared: date };
+    expect(run?.(body(), `${JSON_TYPE}; charset=utf-8`)).toEqual(first);
+    expect(run?.(body(), 'Application/Problem+JSON')).toEqual({
+      createdAt: iso,
+      failedAt: date,
+      shared: date,
+    });
+    expect(run?.(body(), 'text/plain')).toEqual(body());
+    // Without one it takes the first JSON media type.
+    expect(run?.(body())).toEqual(first);
+  });
+
+  it('tells a text body from a root date by the content type', () => {
+    const { result, run } = build({ [JSON_TYPE]: at, ...text });
+
+    expect(result?.takesContentType).toBe(true);
+    expect(run?.(iso, JSON_TYPE)).toEqual(date);
+    expect(run?.(iso)).toEqual(date);
+    expect(run?.('hello', 'text/plain')).toBe('hello');
+  });
+
+  it('names the inline types of a response component as its alias does', () => {
+    const status: OpenApiSchemaObject = { type: 'string', enum: ['a', 'b'] };
+    const content = {
+      [JSON_TYPE]: object({ nested: object({ at, status }) }),
+      ...text,
+    };
+    const { response, source } = build(content);
+
+    const names = response.imports.map(({ name }) => name);
+    expect(names.length).toBeGreaterThan(1);
+    for (const name of names) expect(source).toMatch(`export type ${name} `);
+    // An alias of the response names them the same.
+    expect(build(content, { alias: true }).response.imports).toEqual(
+      response.imports,
+    );
+  });
+
+  it('is typed against the JSON media type', () => {
+    const files = Object.fromEntries(
+      [
+        ...cases.map(([, content]) => content),
+        twoJson,
+        { [JSON_TYPE]: at, ...text },
+        {
+          [JSON_TYPE]: object({
+            nested: object({ at, status: { type: 'string', enum: ['a'] } }),
+          }),
+          ...text,
+        },
+      ].map((content, index) => [`case${index}.ts`, build(content).source]),
+    );
+
+    expect(
+      typeCheck(files, {
+        compilerOptions: {
+          strict: true,
+          noUncheckedIndexedAccess: true,
+          noFallthroughCasesInSwitch: true,
+          lib: ['es2022', 'dom'],
+          types: [],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  it('returns undefined when the first JSON media type has nothing to convert', () => {
+    const plain = object({ name: { type: 'string' } });
+    expect(
+      build({ [JSON_TYPE]: plain, [PROBLEM]: dated }).result,
+    ).toBeUndefined();
+    expect(build({ ...text, [JSON_TYPE]: dated }).result).toBeUndefined();
+  });
+
+  it('returns undefined when the JSON media type holds a file', () => {
+    const file: OpenApiSchemaObject = { type: 'string', format: 'binary' };
+    for (const other of [text, xml, binary, { [PROBLEM]: dated }]) {
+      expect(build({ [JSON_TYPE]: file, ...other }).result).toBeUndefined();
+    }
   });
 });
 

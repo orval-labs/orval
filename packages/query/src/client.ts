@@ -759,7 +759,8 @@ export const generateAxiosRequestFunction = (
       isSyntheticDefaultImportsAllowed ? '' : '.default'
     }.${verb}(${options})${
       dateDeserializer
-        ? `.then((res) => { res.data = ${dateDeserializer.name}(res.data); return res; })`
+        ? // A mocked response can lack the headers.
+          `.then((res) => { res.data = ${dateDeserializer.name}(res.data${dateDeserializer.takesContentType ? ", res.headers?.['content-type']" : ''}); return res; })`
         : ''
     };
   }

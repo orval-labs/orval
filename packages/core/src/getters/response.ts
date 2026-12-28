@@ -19,7 +19,7 @@ import {
   isInlineSchema,
   isOctetStreamContentType,
 } from '../utils';
-import { getResReqTypes } from './res-req-types';
+import { getReferencedResponseTypes, getResReqTypes } from './res-req-types';
 
 interface GetResponseOptions {
   responses: OpenApiResponsesObject;
@@ -27,6 +27,8 @@ interface GetResponseOptions {
   context: ContextSpec;
   contentType?: OverrideOutputContentType;
   generatePrimitiveSchemas?: boolean;
+  /** Sets `representations` on the referenced success responses. */
+  resolveRepresentations?: boolean;
 }
 
 export const isBinaryResponseType = ({
@@ -78,6 +80,7 @@ export function getResponse({
   context,
   contentType,
   generatePrimitiveSchemas = false,
+  resolveRepresentations = false,
 }: GetResponseOptions): GetterResponse {
   const entries = Object.entries(responses) as [
     string,
@@ -93,7 +96,7 @@ export function getResponse({
     ) {
       return [];
     }
-    return getResReqTypes(
+    const types = getResReqTypes(
       [[status, noContent?.response ?? response]],
       operationName,
       context,
@@ -102,9 +105,21 @@ export function getResponse({
       generatePrimitiveSchemas,
       noContent ? undefined : contentType,
     );
+    const representations =
+      resolveRepresentations &&
+      status.startsWith('2') &&
+      !isInlineSchema(response)
+        ? getReferencedResponseTypes(response, context, contentType)
+        : undefined;
+    return representations
+      ? types.map((type) => ({ ...type, representations }))
+      : types;
   });
 
-  const imports = filteredTypes.flatMap(({ imports }) => imports);
+  const imports = filteredTypes.flatMap(({ imports, representations = [] }) => [
+    ...imports,
+    ...representations.flatMap((type) => type.imports),
+  ]);
   const schemas = filteredTypes.flatMap(({ schemas }) => schemas);
 
   const contentTypes = [

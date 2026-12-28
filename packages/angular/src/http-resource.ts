@@ -1318,6 +1318,11 @@ const getHttpResourceVerbImports = (
         name: getSchemaOutputTypeRef(imp.name),
         zodBaseName: imp.name,
       })),
+    // The deserializer names the JSON type that a response alias joins.
+    ...response.types.success
+      .flatMap(({ representations = [] }) => representations)
+      .flatMap(({ imports }) => imports)
+      .filter(({ name, alias }) => usedTypeNames.has(alias ?? name)),
     ...body.imports,
     ...props.flatMap((prop) =>
       prop.type === GetterPropType.NAMED_PATH_PARAMS

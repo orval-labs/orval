@@ -210,6 +210,7 @@ async function buildVerbOption({
           : (output.client === 'fetch' ||
               isFetchBasedHttpClient(output.httpClient)) &&
             override.fetch.runtimeValidation.enabled),
+    resolveRepresentations: !!override.useDatesTransform,
   });
 
   const parameters = getParameters({

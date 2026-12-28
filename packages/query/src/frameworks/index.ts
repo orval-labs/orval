@@ -119,18 +119,13 @@ const withDefaults = (adapter: FrameworkAdapterConfig): FrameworkAdapter => {
         : prop.name;
     },
 
-    usesFetchRequestFunction: (httpClient) =>
-      httpClient !== OutputHttpClient.AXIOS,
-
     generateRequestFunction(verbOptions, options) {
-      return composed.usesFetchRequestFunction(
-        options.context.output.httpClient,
-      )
-        ? generateFetchRequestFunction(verbOptions, options, {
+      return options.context.output.httpClient === OutputHttpClient.AXIOS
+        ? generateAxiosRequestFunction(verbOptions, options, composed)
+        : generateFetchRequestFunction(verbOptions, options, {
             signalOnlyOptions: verbOptions.override.query.signal,
             hoistHeadersHelper: true,
-          })
-        : generateAxiosRequestFunction(verbOptions, options, composed);
+          });
     },
 
     getInfiniteQueryHttpProps(

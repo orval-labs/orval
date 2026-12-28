@@ -25,7 +25,13 @@ import {
   type ResReqTypesValue,
 } from '../types';
 import { uniqueBy } from '../utils';
-import { camel, isInlineSchema, isSchemaNullable, sanitize } from '../utils';
+import {
+  camel,
+  getComponentBaseName,
+  isInlineSchema,
+  isSchemaNullable,
+  sanitize,
+} from '../utils';
 import { pascal, conventionName } from '../utils/case';
 import {
   type ContentTypeFilter,
@@ -49,6 +55,7 @@ import {
   getModelFormatType,
   getNamedValueContext,
   getUnnamedValueContext,
+  hasZodSchemaTypes,
   isPlainStringFormatType,
 } from './scalar';
 
@@ -604,6 +611,38 @@ export function getResReqTypes(
   return uniqueBy(
     filterByContentType(typesArray.flat(), contentTypeFilter),
     uniqueKey,
+  );
+}
+
+/**
+ * The type of each media type of a referenced response, as
+ * `generateComponentDefinition` joins them in the response's alias. Returns
+ * undefined when the alias covers a single media type or none.
+ */
+export function getReferencedResponseTypes(
+  response: OpenApiReferenceObject,
+  context: ContextSpec,
+  contentTypeFilter?: ContentTypeFilter,
+): ResReqTypesValue[] | undefined {
+  if (!isComponentRef(response.$ref)) return undefined;
+  const { schema, imports } = resolveResponseOrRequestRef(response, context);
+  if (Object.keys(schema.content ?? {}).length < 2) return undefined;
+  // Zod schema output has no type of its own for an inline schema of a
+  // component. Without a key, the types here spell it out.
+  const key = hasZodSchemaTypes(context)
+    ? ''
+    : context.output.override.components.responses.suffix;
+  return getResReqTypes(
+    [[key, schema]],
+    getComponentBaseName(
+      context.spec.components?.responses,
+      imports[0].schemaName ?? '',
+    ),
+    context,
+    'void',
+    ({ contentType }) => contentType,
+    false,
+    contentTypeFilter,
   );
 }
 
