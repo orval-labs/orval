@@ -34,6 +34,7 @@ import {
   getFormatTypeFunctionImports,
   getImportExtension,
   getFullRoute,
+  getRefInfo,
   getOperationServers,
   GetterPropType,
   getOperationTagKey,
@@ -211,6 +212,35 @@ const getHttpResourceOverride = (
 
 /** @internal Exported for testing only */
 export const routeRegistry = createRouteRegistry();
+
+/**
+ * The value alias of a parsed schema named `Error`, by operation name. Like
+ * `routeRegistry`, it carries what needs a `ContextSpec` to the header.
+ */
+const errorAliasRegistry = createRouteRegistry();
+
+const getErrorAlias = (operationName: string): string =>
+  errorAliasRegistry.get(operationName, getSchemaValueRef('Error'));
+
+/** Picks an alias that no component schema and no name of the operation has. */
+const registerErrorAlias = (
+  verbOption: GeneratorVerbOptions,
+  context: ContextSpec,
+  route: string,
+): void => {
+  const takenNames = getReservedNames(verbOption, route);
+  for (const key of Object.keys(context.spec.components?.schemas ?? {})) {
+    const pointer = key.replaceAll('~', '~0').replaceAll('/', '~1');
+    takenNames.add(
+      getRefInfo(`#/components/schemas/${encodeURIComponent(pointer)}`, context)
+        .name,
+    );
+  }
+  errorAliasRegistry.set(
+    verbOption.operationName,
+    getUniqueName(getSchemaValueRef('Error'), takenNames),
+  );
+};
 
 const getVerbOptionsRecord = (
   verbOptions: readonly GeneratorVerbOptions[],
@@ -1019,6 +1049,7 @@ const resolveParseSchema = (
   factory: HttpResourceFactoryName,
   output: NormalizedOutputOptions,
   responseTypeOverride?: string,
+  errorAlias = getSchemaValueRef('Error'),
 ): ResolvedParseSchema | undefined => {
   if (factory !== 'httpResource') return undefined;
 
@@ -1036,17 +1067,18 @@ const resolveParseSchema = (
   const hasMatchingImport = response.imports.some(
     (imp) => imp.name === responseType,
   );
+  const toValueRef = (name: string) => (name === 'Error' ? errorAlias : name);
   if (hasMatchingImport) {
     return {
       importNames: [responseType],
-      schemaRef: getSchemaValueRef(responseType),
+      schemaRef: toValueRef(responseType),
     };
   }
 
   const arraySchema = getArrayResponseSchema(
     response.imports,
     responseType,
-    getSchemaValueRef,
+    toValueRef,
     output,
   );
   return arraySchema
@@ -1188,8 +1220,11 @@ const getHttpResourceVerbImports = (
     ...(isZodOutput && needsZodNamespaceImport(response, output)
       ? [getSchemaNamespaceImport(output)]
       : []),
-    ...withValueImports(responseImports, (name) =>
-      parsedZodImportNames.has(name),
+    ...withValueImports(
+      responseImports,
+      (name) => parsedZodImportNames.has(name),
+      // A mutation is an `HttpClient` method, which uses the default alias.
+      isRetrieval ? getErrorAlias(verbOptions.operationName) : undefined,
     ).filter(
       (imp) => imp.values || !isRetrieval || usedTypeNames.has(imp.name),
     ),
@@ -1228,6 +1263,7 @@ const getParseExpression = (
     factory,
     output,
     responseTypeOverride,
+    getErrorAlias(operationName),
   );
   const validate = (
     schemaRef: string,
@@ -2298,6 +2334,7 @@ export const generateHttpResourceClient: ClientBuilder = (
   options,
 ) => {
   routeRegistry.set(verbOptions.operationName, options.route);
+  registerErrorAlias(verbOptions, options.context, options.route);
   const baseUrlOption = options.context.output.override.angular.baseUrl;
   // Mutation verbs render through the HttpClient generator (see
   // `generateHttpResourceHeader`), so they need its `HttpResponse` import;
@@ -2416,6 +2453,7 @@ const buildHttpResourceFile = (
   );
   const builtResources = retrievals.map((verbOption) => {
     const route = getRoute(verbOption);
+    registerErrorAlias(verbOption, context, route);
     const dateHelpers = getResourceDateHelpers(verbOption, context, route);
     return {
       ...buildHttpResourceFunction(

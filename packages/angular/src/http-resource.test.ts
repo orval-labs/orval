@@ -4101,6 +4101,86 @@ describe('angular httpResource generator', () => {
       });
     });
 
+    it.each(['httpResource', 'both'] as const)(
+      'aliases `Error` past a schema named `ErrorSchema` in %s output (#4927)',
+      async (retrievalClient) => {
+        const output = createOutput({
+          target: '/tmp/pets.ts',
+          schemas: {
+            type: 'zod',
+            path: '/tmp/schemas',
+          } as NormalizedOutputOptions['schemas'],
+        });
+        const base = createContextSpec(output);
+        const context: ContextSpec = {
+          ...base,
+          spec: {
+            ...base.spec,
+            components: {
+              schemas: {
+                Error: { type: 'object' },
+                ErrorSchema: { type: 'object' },
+              },
+            },
+          },
+        };
+        const verbOption = createVerbOption({
+          response: baseResponse({
+            imports: [{ name: 'Error' }, { name: 'ErrorSchema' }],
+            definition: { success: 'Error | ErrorSchema', errors: 'unknown' },
+            types: {
+              success: [
+                createSuccessType('Error', 'application/json'),
+                createSuccessType('ErrorSchema', 'application/schema+json'),
+              ],
+              errors: [],
+            },
+          }),
+        });
+
+        let code: string;
+        if (retrievalClient === 'both') {
+          const [file] = await generateHttpResourceExtraFiles(
+            { getPetById: verbOption },
+            output,
+            context,
+          );
+          code = file.content;
+          expect(code).toMatch(
+            /import \{[^}]*Error as ErrorSchema2,\s*ErrorSchema\s*\} from/,
+          );
+        } else {
+          const { imports } = await generateHttpResourceClient(
+            verbOption,
+            createGeneratorOptions({ context }),
+            'angular',
+            output,
+          );
+          expect(imports).toContainEqual({
+            name: 'Error',
+            alias: 'ErrorSchema2',
+            values: true,
+          });
+          expect(imports).toContainEqual({ name: 'ErrorSchema', values: true });
+          code = asHeaderString(
+            generateHttpResourceHeader(
+              createHeaderParams({
+                output,
+                verbOptions: { getPetById: verbOption },
+              }),
+            ),
+          );
+        }
+
+        expect(code).toMatch(
+          /accept === 'application\/json'\) \{[^}]*parse: ErrorSchema2\.parse/,
+        );
+        expect(code).toMatch(
+          /accept === 'application\/schema\+json'\) \{[^}]*parse: ErrorSchema\.parse/,
+        );
+      },
+    );
+
     describe('a parsed schema named `Error` (#4927)', () => {
       const generateErrorImports = async (
         success: ResReqTypesValue[],

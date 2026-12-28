@@ -858,6 +858,29 @@ export default defineConfig({
       target: '../specifications/angular-multi-content-parse.yaml',
     },
   },
+  // A schema named like the alias of `Error`, and media types whose parameters
+  // must not decide the branch.
+  httpResourceMultiContentNames: {
+    output: {
+      target:
+        '../generated/angular/http-resource-multi-content-names/endpoints.ts',
+      schemas: {
+        type: 'zod',
+        path: '../generated/angular/http-resource-multi-content-names/model',
+      },
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: { retrievalClient: 'httpResource', runtimeValidation: true },
+        useDates: true,
+        useDatesTransform: true,
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-names.yaml',
+    },
+  },
   issue3103: {
     output: {
       target: '../generated/angular/issue-3103/endpoints.ts',
