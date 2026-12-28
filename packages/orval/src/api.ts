@@ -458,12 +458,53 @@ export async function getApiBuilder({
     helperOptions.map((verbOption, index) => [verbOption, helperNames[index]]),
   );
 
+  // Collect every component, inline, and operation-derived schema name up front
+  // so runtime validation picks a collision-free value alias for `Error`.
+  const reservedSchemaNames = new Set<string>([
+    ...componentSchemas.map(({ name }) => name),
+    ...allOperationNames,
+  ]);
+  for (const { verbsOptions } of resolvedPathEntries) {
+    for (const {
+      queryParams,
+      headers,
+      body,
+      response,
+      props,
+    } of verbsOptions) {
+      for (const param of props) {
+        if (param.type === GetterPropType.NAMED_PATH_PARAMS) {
+          reservedSchemaNames.add(param.schema.name);
+        }
+      }
+      if (queryParams) {
+        reservedSchemaNames.add(queryParams.schema.name);
+        for (const dep of queryParams.deps) reservedSchemaNames.add(dep.name);
+      }
+      if (headers) {
+        reservedSchemaNames.add(headers.schema.name);
+        for (const dep of headers.deps) reservedSchemaNames.add(dep.name);
+      }
+      for (const schema of [...body.schemas, ...response.schemas]) {
+        reservedSchemaNames.add(schema.name);
+      }
+      for (const imp of [...body.imports, ...response.imports]) {
+        reservedSchemaNames.add(imp.name);
+      }
+    }
+  }
+  context.reservedSchemaNames = reservedSchemaNames;
+
   const api = await asyncReduce(
     resolvedPathEntries,
     async (acc, { pathRoute, verbsOptions }) => {
       const resolvedVerbOptions = verbsOptions.map((verbOption) => {
         const urlHelperName = helperNamesByOption.get(verbOption);
-        return urlHelperName ? { ...verbOption, urlHelperName } : verbOption;
+        return {
+          ...verbOption,
+          ...(urlHelperName ? { urlHelperName } : {}),
+          reservedSchemaNames,
+        };
       });
       const schemas: GeneratorSchema[] = [];
       for (const {

@@ -9813,3 +9813,174 @@ describe('generateSpec - warnings for unsupported OpenAPI features (#5008)', () 
     }
   });
 });
+
+describe('generateSpec - runtimeValidation Error/ErrorSchema alias collision (#4975)', () => {
+  const collidingSpec: OpenApiDocument = {
+    openapi: '3.0.3',
+    info: { title: 'Error Collision', version: '1.0.0' },
+    paths: {
+      '/x': {
+        get: {
+          operationId: 'readX',
+          responses: {
+            '200': {
+              description: 'ok',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Error' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/y': {
+        get: {
+          operationId: 'readY',
+          responses: {
+            '200': {
+              description: 'ok',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ErrorSchema' },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        Error: {
+          type: 'object',
+          properties: {
+            nested: { $ref: '#/components/schemas/ErrorSchema' },
+          },
+        },
+        ErrorSchema: {
+          type: 'object',
+          properties: { msg: { type: 'string' } },
+        },
+      },
+    },
+  };
+
+  it.each([
+    {
+      label: 'angular',
+      client: 'angular' as const,
+      override: { angular: { runtimeValidation: true } },
+    },
+    {
+      label: 'angular-query',
+      client: 'angular-query' as const,
+      override: { query: { runtimeValidation: true } },
+    },
+    {
+      label: 'fetch (inline)',
+      client: 'fetch' as const,
+      override: { fetch: { runtimeValidation: true } },
+    },
+    {
+      label: 'fetch (shared)',
+      client: 'fetch' as const,
+      override: {
+        fetch: {
+          runtimeValidation: true,
+          runtimeImplementationStyle: 'shared' as const,
+        },
+      },
+    },
+  ])(
+    'aliases Error as ErrorSchema2 for $label when ErrorSchema also exists',
+    async ({ client, override }) => {
+      const workspace = await createTempWorkspace();
+      try {
+        const options = await normalizeOptions(
+          {
+            input: { target: collidingSpec },
+            output: {
+              target: './api.ts',
+              client,
+              schemas: { type: 'zod', path: './model' },
+              override,
+            },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        const content = await fs.promises.readFile(
+          path.join(workspace, 'api.ts'),
+          'utf8',
+        );
+
+        expect(content).toContain('Error as ErrorSchema2');
+        expect(content).not.toContain('Error as ErrorSchema,');
+        expect(content).not.toContain('Error as ErrorSchema\n');
+        expect(content).toContain('ErrorSchema2.parse(');
+        expect(content).toContain('ErrorSchema.parse(');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('keeps Error as ErrorSchema when no colliding ErrorSchema exists', async () => {
+    const workspace = await createTempWorkspace();
+    const nonCollidingSpec: OpenApiDocument = {
+      openapi: '3.0.3',
+      info: { title: 'No Collision', version: '1.0.0' },
+      paths: {
+        '/x': {
+          get: {
+            operationId: 'readX',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Error' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          Error: {
+            type: 'object',
+            properties: { msg: { type: 'string' } },
+          },
+        },
+      },
+    };
+    try {
+      const options = await normalizeOptions(
+        {
+          input: { target: nonCollidingSpec },
+          output: {
+            target: './api.ts',
+            client: 'fetch',
+            schemas: { type: 'zod', path: './model' },
+            override: { fetch: { runtimeValidation: true } },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const content = await fs.promises.readFile(
+        path.join(workspace, 'api.ts'),
+        'utf8',
+      );
+
+      expect(content).toContain('Error as ErrorSchema');
+      expect(content).not.toContain('ErrorSchema2');
+      expect(content).toContain('ErrorSchema.parse(');
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+});

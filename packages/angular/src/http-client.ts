@@ -21,6 +21,7 @@ import {
   resolveStandardSchema,
   rewriteImportsForResponseValidation,
   getSchemaValueRef,
+  resolveErrorSchemaAlias,
   generateFormDataAndUrlEncodedFunction,
   generateMutatorConfig,
   generateMutatorRequestOptions,
@@ -208,6 +209,7 @@ export const getRequestBodySchema = (
     override,
   }: Pick<GeneratorVerbOptions, 'body' | 'mutator' | 'override'>,
   output: NormalizedOutputOptions,
+  errorAlias = getSchemaValueRef('Error'),
 ): { importNames: string[]; schemaRef: string } | undefined => {
   const { runtimeValidation } = override.angular;
   if (
@@ -234,7 +236,12 @@ export const getRequestBodySchema = (
   // no readonly markers, so that is structurally `Pet` and parses with it.
   const definition =
     NON_READONLY_PATTERN.exec(body.definition)?.[1] ?? body.definition;
-  const schema = resolveValidatableSchema(body.imports, definition, output);
+  const schema = resolveValidatableSchema(
+    body.imports,
+    definition,
+    output,
+    errorAlias,
+  );
   if (!schema) return undefined;
 
   return {
@@ -325,12 +332,15 @@ export const withValueImports = (
 export const withValueBodyImport = (
   verbOptions: GeneratorVerbOptions,
   importNames: readonly string[],
+  errorAlias = getSchemaValueRef('Error'),
 ): GeneratorVerbOptions => ({
   ...verbOptions,
   body: {
     ...verbOptions.body,
-    imports: withValueImports(verbOptions.body.imports, (name) =>
-      importNames.includes(name),
+    imports: withValueImports(
+      verbOptions.body.imports,
+      (name) => importNames.includes(name),
+      errorAlias,
     ),
   },
 });
@@ -761,11 +771,18 @@ export const generateHttpClientImplementation = (
     : body;
 
   const { record: recordTypeName } = getGlobalTypeNames(context);
+  const errorAlias = resolveErrorSchemaAlias(context);
+  const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
   const dataType = getSuccessDataType({ response, mutator }, context.output);
   const isZodOutput = isZodSchemaOutput(context.output);
   const schema =
     override.angular.runtimeValidation.enabled && isZodOutput
-      ? resolveValidatableSchema(response.imports, dataType, context.output)
+      ? resolveValidatableSchema(
+          response.imports,
+          dataType,
+          context.output,
+          toValueRef,
+        )
       : undefined;
   const shouldValidateResponse = !!schema;
   const parsedDataType = schema?.outputTypeRef ?? dataType;
@@ -975,6 +992,7 @@ export const generateHttpClientImplementation = (
   const validatedBody = getRequestBodySchema(
     { body, mutator, override },
     context.output,
+    errorAlias,
   );
   // Report a request-body warning once for the operation.
   if (
@@ -1642,6 +1660,7 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
     options.context.output,
     getUniqueContentTypes(verbOptions.response).length > 1,
   );
+  const errorAlias = resolveErrorSchemaAlias(options.context);
   const importedVerbOptions = {
     ...verbOptions,
     response: {
@@ -1650,14 +1669,20 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
         ? rewriteImportsForResponseValidation(
             responseImports,
             parsed.importNames,
+            { errorAlias },
           )
         : responseImports,
     },
   };
   const verbImports = generateVerbImports(
     validatedBody
-      ? withValueBodyImport(importedVerbOptions, validatedBody.importNames)
+      ? withValueBodyImport(
+          importedVerbOptions,
+          validatedBody.importNames,
+          errorAlias,
+        )
       : importedVerbOptions,
+    errorAlias,
   );
 
   const baseUrl = options.context.output.override.angular.baseUrl;

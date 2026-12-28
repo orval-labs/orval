@@ -2539,6 +2539,12 @@ export interface ContextSpec {
    * separate mock generator files.
    */
   activeMockOutputType?: OutputMockType;
+  /**
+   * Names of all schemas and operations in the current output, used to pick a
+   * collision-free value alias for a schema named `Error` during runtime
+   * validation.
+   */
+  reservedSchemaNames?: ReadonlySet<string>;
 }
 
 /**
@@ -2899,6 +2905,12 @@ export interface GeneratorVerbOptions {
   methodName?: string;
   /** Resolved Axios URL-helper name when the output client emits one. */
   urlHelperName?: string;
+  /**
+   * Output-wide reserved schema and operation names, used to pick a
+   * collision-free value alias for a schema named `Error` during runtime
+   * validation.
+   */
+  reservedSchemaNames?: ReadonlySet<string>;
   typeName: string;
   response: GetterResponse;
   body: GetterBody;

@@ -1,5 +1,7 @@
+import { getRefInfo } from '../getters/ref';
 import type {
   AngularRuntimeValidation,
+  ContextSpec,
   GeneratorImport,
   NormalizedAngularRuntimeValidation,
   NormalizedEffectOptions,
@@ -11,7 +13,12 @@ import type {
   RuntimeValidation,
   RuntimeValidationStrategy,
 } from '../types';
-import { escapeRegExp, pascal, resolveIsEffectV4 } from '../utils';
+import {
+  escapeRegExp,
+  getUniqueName,
+  pascal,
+  resolveIsEffectV4,
+} from '../utils';
 import {
   STANDARD_SCHEMA_PARSE_NAME,
   STANDARD_SCHEMA_SAFE_PARSE_NAME,
@@ -449,12 +456,48 @@ export const getErrorResponseSchemas = (
 };
 
 /**
+ * Resolves a collision-free value alias for a schema named `Error` so runtime
+ * validation does not shadow `globalThis.Error` or collide with a schema or
+ * local identifier named `ErrorSchema`.
+ */
+export const resolveErrorSchemaAlias = (
+  context?: {
+    spec?: ContextSpec['spec'];
+    output?: ContextSpec['output'];
+    reservedSchemaNames?: ReadonlySet<string>;
+  },
+  extraTakenNames?: Iterable<string>,
+): string => {
+  const takenNames = new Set<string>(extraTakenNames);
+  if (context?.reservedSchemaNames) {
+    for (const name of context.reservedSchemaNames) {
+      takenNames.add(name);
+    }
+  }
+  if (context?.spec && context.output) {
+    const refContext = context as ContextSpec;
+    for (const key of Object.keys(context.spec.components?.schemas ?? {})) {
+      const pointer = key.replaceAll('~', '~0').replaceAll('/', '~1');
+      takenNames.add(
+        getRefInfo(
+          `#/components/schemas/${encodeURIComponent(pointer)}`,
+          refContext,
+        ).name,
+      );
+    }
+  }
+  return getUniqueName('ErrorSchema', takenNames);
+};
+
+/**
  * Maps a response type name to the identifier its Zod schema value is bound to
  * at the call site. `Error` collides with the global constructor, so validated
- * call sites reference that schema as `ErrorSchema`.
+ * call sites reference that schema via `errorAlias` (default `'ErrorSchema'`).
  */
-export const getSchemaValueRef = (typeName: string): string =>
-  typeName === 'Error' ? 'ErrorSchema' : typeName;
+export const getSchemaValueRef = (
+  typeName: string,
+  errorAlias = 'ErrorSchema',
+): string => (typeName === 'Error' ? errorAlias : typeName);
 
 /**
  * Maps a schema type name to its Zod output-type alias (`${typeName}Output`),
