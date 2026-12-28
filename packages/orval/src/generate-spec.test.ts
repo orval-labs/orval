@@ -9331,4 +9331,89 @@ describe('generateSpec - warnings for unsupported OpenAPI features (#5008)', () 
       await rm(workspace, { recursive: true, force: true });
     }
   });
+
+  it('applies input.filters.schemas before warning about additionalOperations (#5008)', async () => {
+    const workspace = await createTempWorkspace();
+    const warn = vi.fn<(event: { message: string }) => void>();
+    const schemaFilteredSpec = {
+      openapi: '3.2.0',
+      info: { title: 'Schema Filter', version: '1.0.0' },
+      paths: {
+        '/documents': {
+          get: {
+            operationId: 'getKeep',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Keep' },
+                  },
+                },
+              },
+            },
+          },
+          additionalOperations: {
+            COPY: {
+              operationId: 'copyDrop',
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Drop' },
+                    },
+                  },
+                },
+              },
+            },
+            LOCK: {
+              operationId: 'lockKeep',
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Keep' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          Keep: { type: 'object', properties: { id: { type: 'string' } } },
+          Drop: { type: 'object', properties: { secret: { type: 'string' } } },
+        },
+      },
+    } as unknown as OpenApiDocument;
+
+    try {
+      const options = await normalizeOptions(
+        {
+          input: {
+            target: schemaFilteredSpec,
+            filters: { schemas: ['Keep'] },
+          },
+          output: { target: './api.ts', client: 'fetch' },
+        },
+        workspace,
+      );
+      await withReporter({ ...noopReporter, warn }, () =>
+        generateSpec(workspace, options),
+      );
+
+      const messages = warn.mock.calls.map(([event]) => event.message);
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain('LOCK');
+      expect(messages[0]).toContain('lockKeep');
+      expect(messages[0]).not.toContain('COPY');
+      expect(messages[0]).not.toContain('copyDrop');
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
 });

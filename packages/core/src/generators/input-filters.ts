@@ -251,22 +251,13 @@ export function filterPathsBySchemas(
 
           const httpMethods = new Set<string>(OPERATION_METHODS);
 
-          const keptVerbs: Record<string, unknown> = {};
-          const pathMetadata: Record<string, unknown> = {};
-          for (const [key, operation] of Object.entries(resolvedPathItem)) {
-            if (!httpMethods.has(key.toLowerCase())) {
-              // Path-item metadata (summary, description, parameters,
-              // servers, ...) is preserved as-is.
-              pathMetadata[key] = operation;
-              continue;
-            }
+          const isOperationKeptBySchema = (operation: unknown): boolean => {
             if (
               !operation ||
               typeof operation !== 'object' ||
               !isInlineSchema(operation)
             ) {
-              keptVerbs[key] = operation;
-              continue;
+              return true;
             }
             const referencedSchemas = schemasOfRefs([
               ...findRefs(operation),
@@ -274,10 +265,37 @@ export function filterPathsBySchemas(
             ])
               .filter((c) => c.type === 'schemas')
               .map((c) => c.name);
-            if (
+            return (
               referencedSchemas.length === 0 ||
               referencedSchemas.some(keepSchemaName)
+            );
+          };
+
+          const keptVerbs: Record<string, unknown> = {};
+          const pathMetadata: Record<string, unknown> = {};
+          for (const [key, operation] of Object.entries(resolvedPathItem)) {
+            if (
+              key === 'additionalOperations' &&
+              operation &&
+              typeof operation === 'object'
             ) {
+              const keptAdditional = Object.fromEntries(
+                Object.entries(operation as Record<string, unknown>).filter(
+                  ([, customOp]) => isOperationKeptBySchema(customOp),
+                ),
+              );
+              if (Object.keys(keptAdditional).length > 0) {
+                pathMetadata[key] = keptAdditional;
+              }
+              continue;
+            }
+            if (!httpMethods.has(key.toLowerCase())) {
+              // Path-item metadata (summary, description, parameters,
+              // servers, ...) is preserved as-is.
+              pathMetadata[key] = operation;
+              continue;
+            }
+            if (isOperationKeptBySchema(operation)) {
               keptVerbs[key] = operation;
             }
           }

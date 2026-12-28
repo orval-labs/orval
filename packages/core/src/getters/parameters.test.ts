@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { createTestContextSpec } from '../test-utils';
 import type { OpenApiParameterObject, OpenApiReferenceObject } from '../types';
-import { noopReporter, withReporter } from '../utils';
+import { noopReporter, resetWarnings, withReporter } from '../utils';
 import { getParameters } from './parameters';
 
 describe('getParameters', () => {
@@ -312,5 +312,29 @@ describe('getParameters', () => {
     expect(result.query).toHaveLength(1);
     expect(result.header).toHaveLength(1);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('re-emits warnings on a subsequent generation run after resetWarnings() (#5008)', () => {
+    const context = createTestContextSpec();
+    const warn = vi.fn<(event: { message: string }) => void>();
+    const params: OpenApiParameterObject[] = [
+      { name: 'session_id', in: 'cookie', schema: { type: 'string' } },
+    ];
+    const operationContext = {
+      route: '/documents',
+      verb: 'get',
+      operationId: 'listDocuments',
+    };
+
+    withReporter({ ...noopReporter, warn }, () => {
+      resetWarnings();
+      getParameters({ parameters: params, context, operationContext });
+      getParameters({ parameters: params, context, operationContext });
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      resetWarnings();
+      getParameters({ parameters: params, context, operationContext });
+      expect(warn).toHaveBeenCalledTimes(2);
+    });
   });
 });
