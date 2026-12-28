@@ -37,7 +37,7 @@ import { logger } from './logger';
 describe('getQueryHeader', () => {
   it('emits filterParams helper for Angular when a non-tagged file has query params', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       verbOptions: {
         listPets: {
@@ -56,7 +56,7 @@ describe('getQueryHeader', () => {
 
   it('does not emit filterParams helper for a tag file with no query params', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'health',
       verbOptions: {
@@ -76,7 +76,7 @@ describe('getQueryHeader', () => {
 
   it('emits filterParams helper for a tag file whose operations use query params', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'pets',
       verbOptions: {
@@ -96,7 +96,7 @@ describe('getQueryHeader', () => {
 
   it('matches tags using the same normalized pattern as the Angular generator', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'pet-status',
       verbOptions: {
@@ -112,7 +112,7 @@ describe('getQueryHeader', () => {
 
   it('does not emit filterParams when the current tag is not the first operation tag', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'pets',
       verbOptions: {
@@ -128,7 +128,7 @@ describe('getQueryHeader', () => {
 
   it('emits filterParams when the current tag matches the first operation tag among multi-tag operations', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'pets',
       verbOptions: {
@@ -147,7 +147,7 @@ describe('getQueryHeader', () => {
   });
   it('emits the object-serialization filterParams overload for object query params', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       verbOptions: {
         listPets: {
@@ -166,7 +166,7 @@ describe('getQueryHeader', () => {
 
   const makeHookHeader = (listPetsHooks: object, searchPetsHooks: object) =>
     getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       verbOptions: {
         listPets: {
@@ -248,6 +248,25 @@ describe('getQueryOptions', () => {
         httpClient: OutputHttpClient.FETCH,
       });
       expect(result).toBe('{ signal, ...fetchOptions }');
+    });
+
+    it('should omit options args for Angular client when hasSignal is false', () => {
+      expect(
+        getQueryOptions({
+          isRequestOptions: true,
+          mutator: undefined,
+          isExactOptionalPropertyTypes: false,
+          hasSignal: false,
+          httpClient: OutputHttpClient.ANGULAR,
+        }),
+      ).toBe('');
+      expect(
+        getHookOptions({
+          isRequestOptions: true,
+          httpClient: OutputHttpClient.ANGULAR,
+          hasSignal: false,
+        }),
+      ).toBe('const {query: queryOptions} = options ?? {};');
     });
   });
 
@@ -1468,6 +1487,35 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
     expect(implementation).toContain('fromObject: filterParams(encodedParams');
   });
 
+  it.each(['post', 'delete', 'query'] as const)(
+    'serializes the JSON body of a %s request with useBigInt',
+    (verb) => {
+      const generate = (useBigInt: boolean) =>
+        generateAngularHttpRequestFunction(
+          makeVerbOptions({
+            verb,
+            body: {
+              definition: 'Pet',
+              implementation: 'pet',
+              contentType: 'application/json',
+              isOptional: false,
+            },
+            override: { requestOptions: false, useBigInt },
+          }),
+          makeAngularOptions('./model'),
+        );
+
+      expect(generate(true)).toContain(
+        'globalThis.JSON.stringify(pet, (_key, v: unknown)',
+      );
+      expect(generate(true)).toContain(
+        "headers: new HttpHeaders({ 'Content-Type': 'application/json' })",
+      );
+      expect(generate(false)).not.toContain('JSON.stringify');
+      expect(generate(false)).not.toContain('Content-Type');
+    },
+  );
+
   it('encodes `content` query values as JSON', () => {
     const implementation = generateAngularHttpRequestFunction(
       makeVerbOptions({
@@ -2245,5 +2293,28 @@ describe('generateAngularHttpRequestFunction with text and blob responses (#4921
 
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('omits options?.signal handling when query.signal is false (#4977)', () => {
+    const implementation = generateAngularHttpRequestFunction(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/items',
+        pathRoute: '/items',
+        operationName: 'readItems',
+        override: { query: { signal: false } },
+      }),
+      createTestGeneratorOptions({
+        route: '/items',
+        pathRoute: '/items',
+        context: {
+          output: { httpClient: OutputHttpClient.ANGULAR },
+        },
+      }),
+    );
+
+    expect(implementation).not.toContain('options?.signal');
+    expect(implementation).not.toContain('fromEvent(');
+    expect(implementation).toContain('return lastValueFrom(request$);');
   });
 });

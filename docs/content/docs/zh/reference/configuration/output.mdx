@@ -4350,7 +4350,18 @@ export const getOrderDetails = (orderId: string) => {
 **类型：** `Boolean`
 **默认值：** `false`
 
-将 OpenAPI 的 `int64` 和 `uint64` 格式转换为 JavaScript `BigInt` 对象，而不是 `number`。
+在生成的 TypeScript 类型中，将 OpenAPI 的 `int64` 和 `uint64` 格式声明为 `bigint`，而不是 `number`。
+
+该选项只改变类型，运行时不会转换响应值。普通的 `JSON.parse` 会把这些字段解析为 `number`，超出 `Number.MAX_SAFE_INTEGER` 的值会丢失精度，因此要保留精确的 64 位值，需要使用支持 bigint 的 JSON 解析器。Zod schema（`schemas: { type: 'zod' }` 或 `zod` 客户端）仍用 `zod.int()` 校验这些字段，因此推断出的类型仍是 `number`。Valibot schema 同样如此，使用 `v.integer()`；`schemas: { type: 'valibot' }` 和 `{ type: 'effect' }` 不接受此选项。
+
+`JSON.stringify` 遇到 `bigint` 会抛出错误，因此 `fetch` 请求构建器和 `solid-start` 客户端会把 JSON 请求中的 `bigint` 值转换为 `number`。超出 `Number.MAX_SAFE_INTEGER` 的值会丢失精度。
+
+`angular` 和 `angular-query` 客户端会在查询参数和 JSON 中发送 `bigint` 的每一位数字：
+
+- JSON 请求体以及用 `content: application/json` 声明的查询参数使用 [`JSON.rawJSON`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON)。不支持它的运行时会发送 `number`，超出 `Number.MAX_SAFE_INTEGER` 的值会丢失精度。
+- 生成的代码会自行序列化 JSON 请求体，因此拦截器和 `httpResource` 的请求 mutator 收到的是字符串。除非调用方、header 参数或 `requestOptions.headers` 设置了 `Content-Type`，否则使用规范中声明的值。调用方的 `options.headers` 会替换同名的生成 header，不区分大小写。如果 `httpResource` 的请求 mutator 或 `request` 选项替换了整组 header，就必须保留或重新设置 `Content-Type`，否则 Angular 会把字符串请求体标记为 `text/plain`。
+- `HttpClient` mutator 收到的是未序列化的请求体，需要自行序列化 `bigint`。
+- TanStack Query 无法对包含 `bigint` 的 query key 计算哈希。对于带有 `bigint` 参数的查询，请设置 `queryKeyHashFn`。
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -4397,6 +4408,8 @@ getUser(user.id); // OK
 **类型：** `Object | Boolean`
 
 配置或移除 request options。设为 `false` 可完全移除。
+
+使用 `angular` client 时，对象形式也会为生成的 `httpResource` 函数设置默认值。这些函数只使用 Angular `HttpResourceRequest` 中存在的键，参见 [Request headers 和 HttpContext](/zh/docs/guides/angular#request-headers-和-httpcontext)。
 
 使用 [`mutator`](#mutator) 时，对象形式的 `requestOptions` 会作为 mutator options 参数的默认值（大多数 client（如 `axios`）为第二个参数；`angular` client 为第三个参数，因为其第二个参数是 `HttpClient`），并与调用方传入的 `options` 合并（调用方的值优先）：
 

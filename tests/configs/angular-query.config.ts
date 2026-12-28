@@ -256,6 +256,23 @@ export default defineConfig({
       target: '../specifications/json-query-params.yaml',
     },
   },
+  bigintRequests: {
+    output: {
+      target: '../generated/angular-query/bigint-requests/endpoints.ts',
+      schemas: '../generated/angular-query/bigint-requests/model',
+      client: 'angular-query',
+      httpClient: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+      },
+    },
+    input: {
+      target: '../specifications/bigint-requests.yaml',
+    },
+  },
   queryMethod: {
     output: {
       target: '../generated/angular-query/query-method/endpoints.ts',

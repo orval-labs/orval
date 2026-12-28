@@ -2877,6 +2877,13 @@ function normalizeQueryOptions(
     ...(isNullish(queryOptions.docs?.route)
       ? {}
       : { docs: { route: queryOptions.docs.route } }),
+    ...(isNullish(queryOptions.streamedQuery?.refetchMode)
+      ? {}
+      : {
+          streamedQuery: {
+            refetchMode: queryOptions.streamedQuery.refetchMode,
+          },
+        }),
     ...(isNullish(queryOptions.isQuery)
       ? {}
       : { isQuery: queryOptions.isQuery }),

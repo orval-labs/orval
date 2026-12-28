@@ -2050,6 +2050,25 @@ Unlike `enabled`, this also covers `refetch()`: no request is sent with an unres
 
 React Query v5 only. Suspense queries are unaffected — TanStack excludes `SkipToken` from their `queryFn`.
 
+### streamedQuery
+
+**Type:** `Object`
+
+Options for the [streamed queries](/docs/guides/stream-ndjson#tanstack-query) of NDJSON and SSE operations.
+
+#### refetchMode
+
+**Type:** `'reset' | 'append' | 'replace'`
+**Default:** `'reset'` (TanStack Query's default)
+
+What a refetch does with the entries already received:
+
+- `reset`: clears them, and the query is `pending` until the next entry. With `initialData` set, newer TanStack Query versions (5.108.0, for example) go back to that data instead, and the status stays `success`.
+- `append`: keeps them and adds the new ones. A stream that starts over produces duplicates.
+- `replace`: keeps them until the new stream ends, then swaps. Avoid it for an SSE stream that stays open, since `data` would never update.
+
+`append` and `replace` keep entries that were fetched with earlier credentials. The generated query key doesn't include request headers, so if the user or tenant can change, give each one its own query key or `QueryClient`, or clear the cache on the switch. Don't put raw credentials in a key.
+
 ### docs
 
 **Type:** `Object`
@@ -5819,7 +5838,14 @@ Type OpenAPI `int64` and `uint64` formats as `bigint` instead of `number` in gen
 
 This changes the types; response values are not converted at runtime. Plain `JSON.parse` returns these fields as `number` and loses precision beyond `Number.MAX_SAFE_INTEGER`, so preserving exact 64-bit values requires a bigint-aware JSON parser. Zod schemas (`schemas: { type: 'zod' }` or the `zod` client) keep validating these fields with `zod.int()`, so their inferred types stay `number`. Valibot schemas do the same, with `v.integer()`, and `schemas: { type: 'valibot' }` and `{ type: 'effect' }` reject this option.
 
-`JSON.stringify` throws on a `bigint`, so the `fetch` request builder and the `solid-start` client convert the `bigint` values of a JSON request to `number`. The Angular clients do the same inside the objects and arrays of query parameters declared with `content: application/json`. Values beyond `Number.MAX_SAFE_INTEGER` lose precision.
+`JSON.stringify` throws on a `bigint`, so the `fetch` request builder and the `solid-start` client convert the `bigint` values of a JSON request to `number`. Values beyond `Number.MAX_SAFE_INTEGER` lose precision.
+
+The `angular` and `angular-query` clients send every digit of a `bigint`, in query parameters and in JSON:
+
+- JSON bodies, and query parameters declared with `content: application/json`, use [`JSON.rawJSON`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON). A runtime without it gets a `number`, which loses precision beyond `Number.MAX_SAFE_INTEGER`.
+- The generated code serializes the JSON body itself, so interceptors and `httpResource` request mutators receive a string. It sets the `Content-Type` that the spec declares, unless the caller, a header parameter or `requestOptions.headers` sets one. The caller's `options.headers` replace a generated header of the same name in any letter case. An `httpResource` request mutator or `request` option that replaces the whole header set must keep `Content-Type` or set it again, because Angular labels a string body `text/plain` without it.
+- An `HttpClient` mutator receives the body unserialized and has to serialize a `bigint` itself.
+- TanStack Query cannot hash a query key that contains a `bigint`. Set `queryKeyHashFn` for queries that take `bigint` parameters.
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -5866,6 +5892,8 @@ getUser(user.id); // OK
 **Type:** `Object | Boolean`
 
 Configure or remove request options. Set to `false` to remove entirely.
+
+With the `angular` client, the object form also sets defaults for generated `httpResource` functions. They only use the keys that Angular's `HttpResourceRequest` has, see [Request headers and HttpContext](/docs/guides/angular#request-headers-and-httpcontext).
 
 When you use a [`mutator`](#mutator), the object form sets default values for the mutator's options argument. That's the second argument for most clients, such as `axios`, and the third argument for the `angular` client, whose second argument is the `HttpClient`. Callers can still pass their own options, which override these defaults:
 

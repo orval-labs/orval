@@ -1,0 +1,98 @@
+openapi: '3.0.3'
+info:
+  version: 1.0.0
+  title: Angular request options
+paths:
+  /items:
+    get:
+      operationId: listItems
+      tags:
+        - items
+      responses:
+        '200':
+          description: The names of the items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  # The parameter has the name of a variable in the generated request function.
+  /items/{request}:
+    get:
+      operationId: getItem
+      tags:
+        - items
+      parameters:
+        - name: request
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Tenant
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The name of the item
+          content:
+            application/json:
+              schema:
+                type: string
+  /items/{itemId}/report:
+    get:
+      operationId: getItemReport
+      tags:
+        - reports
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Tenant
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The report in two formats
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - total
+                properties:
+                  total:
+                    type: integer
+            text/plain:
+              schema:
+                type: string
+  /reports:
+    get:
+      operationId: listReports
+      tags:
+        - reports
+      responses:
+        '200':
+          description: The names of the reports
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  /health:
+    get:
+      operationId: getHealth
+      tags:
+        - health
+      responses:
+        '200':
+          description: The status of the API
+          content:
+            application/json:
+              schema:
+                type: string

@@ -18,6 +18,8 @@ import {
   type GeneratorOptions,
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
+  getAngularContentTypeMember,
+  getAngularJsonBody,
   getAngularJsonParamsExpression,
   getAngularObjectParamStrategies,
   getAngularHeadersExpression,
@@ -334,10 +336,22 @@ export const generateAngularHttpRequestFunction = (
         : 'params: httpParams',
     );
   }
-  if (headers) {
+  const jsonBody = getIsBodyVerb(verb)
+    ? getAngularJsonBody({
+        body,
+        implementation: serializedBody.implementation,
+        useBigInt: override.useBigInt,
+      })
+    : undefined;
+  const declaredHeaders = headers
+    ? getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)
+    : undefined;
+  if (jsonBody) {
     httpOptions.push(
-      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}', headers.requiredNullableKeys)})`,
+      `headers: new HttpHeaders({ ${getAngularContentTypeMember(jsonBody)}${declaredHeaders ? `, ...${declaredHeaders}` : ''} })`,
     );
+  } else if (declaredHeaders) {
+    httpOptions.push(`headers: new HttpHeaders(${declaredHeaders})`);
   }
 
   // Use only success response content types to determine responseType
@@ -363,10 +377,7 @@ export const generateAngularHttpRequestFunction = (
       : isFormUrlEncoded && body.formUrlEncoded
         ? 'formUrlEncoded'
         : body.definition
-          ? toObjectString([serializedBody], 'implementation').replace(
-              /,\s*$/,
-              '',
-            )
+          ? (jsonBody?.implementation ?? serializedBody.implementation)
           : '';
 
   switch (verb) {
@@ -443,10 +454,14 @@ export const generateAngularHttpRequestFunction = (
     ${bodyForm}
     ${urlConstruction}
     const request$ = ${httpCall};
-    if (options?.signal) {
+${
+  hasSignal
+    ? `    if (options?.signal) {
       return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, 'abort'))));
     }
-    return lastValueFrom(request$);
+`
+    : ''
+}    return lastValueFrom(request$);
   }
 ${dateHelpersImplementation}`;
 };
@@ -852,6 +867,10 @@ export const getQueryOptions = ({
       passesFetcher && fetcherInOptions ? FETCHER_OPTION : '';
 
     if (!hasSignal) {
+      // Angular's generated HttpClient function only accepts an options object for AbortSignal.
+      if (httpClient === OutputHttpClient.ANGULAR) {
+        return '';
+      }
       return fetcherOption
         ? `{ ...${options}${fetcherOption} }`
         : `${options}${fetcherArg}`;
@@ -915,11 +934,13 @@ export const getHookOptions = ({
   httpClient,
   mutator,
   useRuntimeFetcher = false,
+  hasSignal = true,
 }: {
   isRequestOptions: boolean;
   httpClient: OutputHttpClient;
   mutator?: GeneratorMutator;
   useRuntimeFetcher?: boolean;
+  hasSignal?: boolean;
 }) => {
   if (!isRequestOptions) {
     return '';
@@ -927,7 +948,7 @@ export const getHookOptions = ({
 
   let value = 'const {query: queryOptions';
 
-  if (!mutator) {
+  if (!mutator && !(httpClient === OutputHttpClient.ANGULAR && !hasSignal)) {
     const { name } = getHttpClientOptions(httpClient);
     value += `, ${name}: ${name}Options`;
     if (httpClient === OutputHttpClient.FETCH && useRuntimeFetcher) {
@@ -1099,7 +1120,10 @@ export const getQueryHeader: ClientHeaderBuilder = (params) => {
     );
 
     return usesFilterParams
-      ? getAngularFilteredParamsHelperBody({ hasObjectParams })
+      ? getAngularFilteredParamsHelperBody({
+          hasObjectParams,
+          useBigInt: params.output.override.useBigInt,
+        })
       : '';
   }
 

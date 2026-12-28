@@ -34,6 +34,7 @@ import {
   resolveRef,
   STREAMED_QUERY_HELPER_NAME,
   toObjectString,
+  type StreamedQueryOptions,
   Verbs,
   getMutationInvalidatesRules,
   type MutationInvalidatesConfig,
@@ -532,23 +533,29 @@ export const wrapPropsBodyWithMutatorBodyType = ({
   );
 };
 
+// Looks for an `=` outside literal types such as `'a=b'`: the `=` of a default
+// value, or the one in the `=>` of a function type.
+const hasEqualsOutsideLiterals = (impl: string) =>
+  impl
+    .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '')
+    .includes('=');
+
 /**
- * Widens a parameter signature to be optional. Skips params that already
- * carry a default value (`= ...`), since those are syntactically optional
- * and adding `?` on top would be a TypeScript error.
+ * Widens a parameter signature to be optional. A signature with a default value
+ * or a function type passes through unchanged.
  */
 export const makeOptionalParam = (impl: string) => {
-  if (impl.includes('=')) return impl;
+  if (hasEqualsOutsideLiterals(impl)) return impl;
   return impl.replace(/^(\w+):\s*/, '$1?: ');
 };
 
 /**
- * Widens a parameter type to also accept `undefined`. Already-optional
- * (`?:`) signatures are normalized to required-with-undefined, and params
- * with a default value pass through unchanged.
+ * Widens a parameter type to also accept `undefined`. Already-optional (`?:`)
+ * signatures are normalized to required-with-undefined. A default value or a
+ * function type passes through, so `| undefined` cannot widen a return type.
  */
 export const allowUndefinedParam = (impl: string) => {
-  if (impl.includes('=')) return impl;
+  if (hasEqualsOutsideLiterals(impl)) return impl;
   const optional = /^(\w+)\?:\s*(.+)$/.exec(impl);
   if (optional) return `${optional[1]}: ${optional[2]} | undefined`;
   return impl.replace(/^(\w+):\s*(.+)$/, '$1: $2 | undefined');
@@ -703,7 +710,7 @@ const buildKeyShapedProps = ({
   props: GetterProps;
   body: GetterBody;
   mutator: GeneratorMutator | undefined;
-  widenNonPath?: (impl: string) => string;
+  widenNonPath?: (impl: string, type: GetterPropType) => string;
   includeHeaders?: boolean;
 }) =>
   wrapPropsBodyWithMutatorBodyType({
@@ -716,7 +723,7 @@ const buildKeyShapedProps = ({
             prop.type === GetterPropType.PARAM ||
             prop.type === GetterPropType.NAMED_PATH_PARAMS
               ? prop.implementation
-              : widenNonPath(prop.implementation),
+              : widenNonPath(prop.implementation, prop.type),
         })),
       'implementation',
     ),
@@ -935,6 +942,7 @@ const generateQueryImplementation = ({
   useDateStructuralSharing,
   isStreamedQuery,
   isStreamedEventStream,
+  refetchMode,
   adapter,
 }: {
   queryOption: {
@@ -985,6 +993,7 @@ const generateQueryImplementation = ({
   isStreamedQuery: boolean;
   /** Whether the streamed query reads Server-Sent Events. */
   isStreamedEventStream: boolean;
+  refetchMode?: StreamedQueryOptions['refetchMode'];
   adapter: FrameworkAdapter;
 }) => {
   const {
@@ -1177,6 +1186,7 @@ const generateQueryImplementation = ({
     httpClient,
     mutator,
     useRuntimeFetcher,
+    hasSignal,
   });
 
   const queryFnArguments = getQueryFnArguments({
@@ -1258,9 +1268,9 @@ const generateQueryImplementation = ({
   // This avoids TS1016 "required param cannot follow optional param"
   const httpFirstParam = adapter.getHttpFirstParam(mutator);
 
-  const requestCall = `${operationName}(${httpFunctionProps}${
-    httpFunctionProps ? ', ' : ''
-  }${queryOptions})`;
+  const requestCall = `${operationName}(${[httpFunctionProps, queryOptions]
+    .filter(Boolean)
+    .join(', ')})`;
 
   // No generated parameter name contains `$`, but an `operationName` override can.
   const streamedQueryContext =
@@ -1305,7 +1315,9 @@ ${hookOptions}
       isStreamedQuery
         ? // In 5.86.0, a stream without entries resolves to `undefined`, which
           // TanStack Query rejects.
-          `async (${streamedQueryContext}) => (await experimental_streamedQuery({ streamFn: (${queryFnArguments}) => ${STREAMED_QUERY_HELPER_NAME}(${requestCall}) })(${streamedQueryContext})) ?? []`
+          `async (${streamedQueryContext}) => (await experimental_streamedQuery({ streamFn: (${queryFnArguments}) => ${STREAMED_QUERY_HELPER_NAME}(${requestCall})${
+            refetchMode ? `, refetchMode: '${refetchMode}'` : ''
+          } })(${streamedQueryContext})) ?? []`
         : `(${queryFnArguments}) => ${requestCall}`
     };
 
@@ -1460,6 +1472,13 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   // that any user-applied prefix (e.g. tenant) is honoured. Without this,
   // `setQueriesData` and `invalidateQueries` would target different keys.
   const setQueryDataKeyExpr = applyQueryOptionsMutator(buildBaseQueryKeyExpr());
+  // These mutators receive `{ ${queryProperties} }`, headers included, so the
+  // set and get helpers have to declare `headers`.
+  const includeHeaders =
+    !!queryKeyMutator ||
+    (!!queryOptionsMutator &&
+      !queryOptionsMutator.isHook &&
+      !!queryOptionsMutator.hasSecondArg);
   // `setQueriesData` can match by query-key prefix, so non-path props (query
   // params, body) are widened to `T | undefined` — passing `undefined`
   // together with `$exactMatch: false` updates every cached entry sharing the
@@ -1472,7 +1491,12 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
     props,
     body,
     mutator,
-    widenNonPath: allowUndefinedParam,
+    // Required headers stay required: a mutator can type them strictly.
+    widenNonPath: (impl, type) =>
+      type === GetterPropType.HEADER && !impl.startsWith('headers?')
+        ? impl
+        : allowUndefinedParam(impl),
+    includeHeaders,
   });
 
   const shouldGenerateGetQueryData =
@@ -1480,9 +1504,14 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
   const getQueryDataFnName = isReactQuery
     ? camel(`use-get-${name}-query-data`)
     : camel(`get-${name}-query-data`);
-  // `getQueryData` reads a single cache entry — keep every prop required and
-  // reuse `setQueryDataKeyExpr` so read and write target the same slot.
-  const getQueryDataProps = buildKeyShapedProps({ props, body, mutator });
+  // `getQueryData` reads a single cache entry. Each prop keeps its optionality,
+  // and `setQueryDataKeyExpr` is reused so read and write target the same slot.
+  const getQueryDataProps = buildKeyShapedProps({
+    props,
+    body,
+    mutator,
+    includeHeaders,
+  });
 
   // Generate query init (e.g. const queryOptions = fn(...) or const http = inject(HttpClient))
   const queryInit = adapter.generateQueryInit({
@@ -2088,6 +2117,7 @@ ${queryKeyFns}`;
         isStreamedQuery,
         isStreamedEventStream:
           isStreamedQuery && isEventStreamResponse(response, context, override),
+        refetchMode: query.streamedQuery?.refetchMode,
         adapter,
       });
     }
