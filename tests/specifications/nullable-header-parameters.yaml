@@ -36,6 +36,14 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Items'
+    # The samples send this one through the mutator too, without a body.
+    delete:
+      operationId: deleteItems
+      parameters:
+        - $ref: '#/components/parameters/Note'
+      responses:
+        '200':
+          $ref: '#/components/responses/Items'
   /reviews:
     get:
       operationId: listReviews

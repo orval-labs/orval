@@ -199,6 +199,12 @@ export default defineConfig({
               name: 'forwardHeaders',
             },
           },
+          deleteItems: {
+            mutator: {
+              path: 'src/api/mutator/forward-headers.ts',
+              name: 'forwardHeaders',
+            },
+          },
         },
       },
     },

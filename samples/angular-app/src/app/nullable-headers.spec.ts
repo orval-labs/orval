@@ -163,4 +163,15 @@ describe('nullable header parameters', () => {
     expect(readHeaders(testRequest.request)).toEqual({ 'X-Reviewer': ['null'] });
     testRequest.flush([]);
   });
+
+  it.each([
+    ['its default headers for an omitted argument', undefined, { 'X-Default': ['yes'] }],
+    ['no headers for an empty object', {}, {}],
+    ['no headers for a null header', { 'X-Note': null }, {}],
+  ])('the mutator sends %s', (_name, headers, sent) => {
+    service.deleteItems(headers).subscribe();
+    const testRequest = httpMock.expectOne('/items');
+    expect(readHeaders(testRequest.request)).toEqual(sent);
+    testRequest.flush([]);
+  });
 });

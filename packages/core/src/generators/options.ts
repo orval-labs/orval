@@ -58,9 +58,10 @@ export const getAngularHeadersExpression = (
  * empty, and a required nullable header keeps its `null`.
  */
 const getAngularMutatorHeadersExpression = (
+  headersExpression: string,
   requiredNullableKeys: string[] = [],
 ) =>
-  `Object.fromEntries(Object.entries(headers ?? {}).filter(([${requiredNullableKeys.length > 0 ? 'key' : ''}, value]) => value != null${getRequiredNullCondition(requiredNullableKeys)}).map(([key, value]) => [key, Array.isArray(value) ? value.filter((item) => item != null) : value])) as NonNullable<typeof headers>`;
+  `Object.fromEntries(Object.entries(${headersExpression}).filter(([${requiredNullableKeys.length > 0 ? 'key' : ''}, value]) => value != null${getRequiredNullCondition(requiredNullableKeys)}).map(([key, value]) => [key, Array.isArray(value) ? value.filter((item) => item != null) : value])) as NonNullable<typeof headers>`;
 
 /**
  * Filters query params for Angular's HttpClient.
@@ -1220,6 +1221,8 @@ interface GenerateMutatorConfigOptions {
   paramsExpression?: string;
 }
 
+const HEADERS_GUARD = 'headers && ';
+
 /**
  * The `headers` expression a mutator config carries (`Content-Type`, header
  * parameters and `Accept`), or an empty string when it has none.
@@ -1239,7 +1242,10 @@ export function getMutatorConfigHeaders({
     body.contentType && !(isAngular && isFormDataContentType(body.contentType));
   const headersExpression =
     headers && isAngular
-      ? getAngularMutatorHeadersExpression(headers.requiredNullableKeys)
+      ? getAngularMutatorHeadersExpression(
+          'headers ?? {}',
+          headers.requiredNullableKeys,
+        )
       : 'headers';
 
   if (accept) {
@@ -1253,6 +1259,10 @@ export function getMutatorConfigHeaders({
     return `{'Content-Type': '${jsStringLiteralEscape(
       body.contentType,
     )}', ${headers ? `...${headersExpression}` : ''}}`;
+  }
+  if (headers?.isOptional && isAngular) {
+    // The mutator can tell an omitted argument from an empty object.
+    return `${HEADERS_GUARD}${getAngularMutatorHeadersExpression('headers', headers.requiredNullableKeys)}`;
   }
   return headers ? headersExpression : '';
 }
@@ -1297,7 +1307,9 @@ export function generateMutatorConfig({
     ? ''
     : configHeaders === 'headers'
       ? ',\n      headers'
-      : `,\n      headers: ${configHeaders}`;
+      : isExactOptionalPropertyTypes && configHeaders.startsWith(HEADERS_GUARD)
+        ? `,\n      ...(${HEADERS_GUARD}{ headers: ${configHeaders.slice(HEADERS_GUARD.length)} })`
+        : `,\n      headers: ${configHeaders}`;
 
   // Use querySignal if API has a param named "signal" to avoid conflict
   const signalVar = hasSignalParam ? 'querySignal' : 'signal';

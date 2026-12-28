@@ -20,18 +20,18 @@ const toHttpHeaders = ({
   ...(tags && { 'X-Tags': tags.map(String) }),
 });
 
-/** Sends the headers through `HttpClient`. */
+/** Sends the headers through `HttpClient`, or a default without any. */
 export const forwardHeaders = <Result>(
   {
     url,
     method,
     data,
-    headers,
+    headers = { 'X-Default': 'yes' },
   }: {
     url: string;
     method: string;
     data?: unknown;
-    headers: ItemHeaders;
+    headers?: ItemHeaders;
   },
   http: HttpClient,
 ): Observable<Result> =>

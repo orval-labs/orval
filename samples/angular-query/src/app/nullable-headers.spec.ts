@@ -7,6 +7,7 @@ import { TestBed } from '@angular/core/testing';
 
 import {
   createItem,
+  deleteItems,
   listItems,
   listReviews,
 } from '../api/endpoints-nullable-headers/items';
@@ -122,5 +123,15 @@ describe('nullable header parameters', () => {
         '/reviews',
       ),
     ).toEqual({ 'X-Reviewer': ['null'] });
+  });
+
+  it.each([
+    ['its default headers for an omitted argument', undefined, { 'X-Default': ['yes'] }],
+    ['no headers for an empty object', {}, {}],
+    ['no headers for a null header', { 'X-Note': null }, {}],
+  ])('the mutator sends %s', async (_name, headers, sent) => {
+    expect(await readRequest(deleteItems(headers, http), '/items')).toEqual(
+      sent,
+    );
   });
 });

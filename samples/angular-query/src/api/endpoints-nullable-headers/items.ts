@@ -25,6 +25,7 @@ import { takeUntil } from 'rxjs/operators';
 import type {
   CreateItemBody,
   CreateItemHeaders,
+  DeleteItemsHeaders,
   ItemsResponse,
   ListItemsHeaders,
   ListReviewsHeaders,
@@ -247,6 +248,109 @@ export const injectCreateItem = <
   const createItemMutationOptions = getCreateItemMutationOptions(http, options);
 
   return injectMutation(() => createItemMutationOptions);
+};
+
+export const deleteItems = (
+  headers?: DeleteItemsHeaders,
+  options?: SecondParameter<typeof forwardHeaders>,
+  signal?: AbortSignal,
+) => {
+  return forwardHeaders<ItemsResponse>(
+    {
+      url: `/items`,
+      method: 'DELETE',
+      headers:
+        headers &&
+        (Object.fromEntries(
+          Object.entries(headers)
+            .filter(([, value]) => value != null)
+            .map(([key, value]) => [
+              key,
+              Array.isArray(value)
+                ? value.filter((item) => item != null)
+                : value,
+            ]),
+        ) as NonNullable<typeof headers>),
+      signal,
+    },
+    options,
+  );
+};
+
+export const getDeleteItemsMutationKey = () => ['deleteItems'] as const;
+
+export const getDeleteItemsMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof deleteItems>>,
+      TError,
+      DeleteItemsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof forwardHeaders>;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof deleteItems>>,
+  TError,
+  DeleteItemsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDeleteItemsMutationKey();
+  const { mutation: mutationOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteItems>>,
+    DeleteItemsMutationVariables
+  > = (props) => {
+    const { headers } = props ?? {};
+
+    return deleteItems(headers, http);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteItemsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteItems>>
+>;
+
+export type DeleteItemsMutationError = unknown;
+export type DeleteItemsMutationVariables = { headers?: DeleteItemsHeaders };
+
+export const injectDeleteItems = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof deleteItems>>,
+    TError,
+    DeleteItemsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof forwardHeaders>;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof deleteItems>>,
+  TError,
+  DeleteItemsMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const deleteItemsMutationOptions = getDeleteItemsMutationOptions(
+    http,
+    options,
+  );
+
+  return injectMutation(() => deleteItemsMutationOptions);
 };
 
 export const listReviews = (

@@ -7,6 +7,7 @@
 
 export * from './createItemBody';
 export * from './createItemHeaders';
+export * from './deleteItemsHeaders';
 export * from './itemsResponse';
 export * from './limitParameter';
 export * from './listItemsHeaders';

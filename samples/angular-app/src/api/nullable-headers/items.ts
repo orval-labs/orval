@@ -18,6 +18,7 @@ import type { Observable } from 'rxjs';
 import type {
   CreateItemBody,
   CreateItemHeaders,
+  DeleteItemsHeaders,
   ItemsResponse,
   ListItemsHeaders,
   ListReviewsHeaders,
@@ -151,6 +152,28 @@ export class NullableHeaderParametersService {
     );
   }
 
+  deleteItems<TData = ItemsResponse>(headers?: DeleteItemsHeaders) {
+    return forwardHeaders<TData>(
+      {
+        url: `/items`,
+        method: 'DELETE',
+        headers:
+          headers &&
+          (Object.fromEntries(
+            Object.entries(headers)
+              .filter(([, value]) => value != null)
+              .map(([key, value]) => [
+                key,
+                Array.isArray(value)
+                  ? value.filter((item) => item != null)
+                  : value,
+              ]),
+          ) as NonNullable<typeof headers>),
+      },
+      this.http,
+    );
+  }
+
   listReviews<TData = ItemsResponse>(
     headers: ListReviewsHeaders,
     options?: HttpClientBodyOptions,
@@ -233,4 +256,5 @@ export class NullableHeaderParametersService {
 
 export type ListItemsClientResult = NonNullable<ItemsResponse>;
 export type CreateItemClientResult = NonNullable<ItemsResponse>;
+export type DeleteItemsClientResult = NonNullable<ItemsResponse>;
 export type ListReviewsClientResult = NonNullable<ItemsResponse>;

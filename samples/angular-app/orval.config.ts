@@ -249,6 +249,12 @@ export default defineConfig({
               name: 'forwardHeaders',
             },
           },
+          deleteItems: {
+            mutator: {
+              path: 'src/orval/mutator/forward-headers.ts',
+              name: 'forwardHeaders',
+            },
+          },
         },
       },
     },
