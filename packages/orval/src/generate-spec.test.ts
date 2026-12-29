@@ -9441,6 +9441,142 @@ describe('generateSpec - formatType plain string opt-out under useDatesTransform
       }
     },
   );
+
+  it.each<{
+    label: string;
+    client: 'angular' | 'fetch';
+    retrievalClient?: 'httpClient' | 'httpResource';
+  }>([
+    {
+      label: 'angular (httpResource)',
+      client: 'angular',
+      retrievalClient: 'httpResource',
+    },
+    {
+      label: 'angular (httpClient)',
+      client: 'angular',
+      retrievalClient: 'httpClient',
+    },
+    { label: 'fetch', client: 'fetch' },
+  ])(
+    'applies formatType decoder and imports it for named path parameter defaults in $label (#5046)',
+    async ({ client, retrievalClient }) => {
+      const workspace = await createTempWorkspace();
+      try {
+        const options = await normalizeOptions(
+          {
+            input: {
+              target: {
+                openapi: '3.1.0',
+                info: { title: 'Named FormatType Defaults', version: '1.0.0' },
+                paths: {
+                  '/a/{price}': {
+                    get: {
+                      operationId: 'getA',
+                      parameters: [
+                        {
+                          name: 'price',
+                          in: 'path',
+                          required: true,
+                          schema: {
+                            type: 'string',
+                            format: 'money',
+                            default: '100',
+                          },
+                        },
+                      ],
+                      responses: {
+                        '200': {
+                          description: 'ok',
+                          content: {
+                            'application/json': {
+                              schema: { type: 'string' },
+                            },
+                          },
+                        },
+                      },
+                    },
+                    put: {
+                      operationId: 'putA',
+                      parameters: [
+                        {
+                          name: 'price',
+                          in: 'path',
+                          required: true,
+                          schema: {
+                            type: 'string',
+                            format: 'money',
+                            default: '100',
+                          },
+                        },
+                      ],
+                      responses: {
+                        '200': {
+                          description: 'ok',
+                          content: {
+                            'application/json': {
+                              schema: { type: 'string' },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            output: {
+              target: './endpoints.ts',
+              client,
+              override: {
+                useNamedParameters: true,
+                ...(retrievalClient
+                  ? { angular: { retrievalClient } }
+                  : undefined),
+                formatType: {
+                  money: {
+                    type: 'Money',
+                    import: { name: 'Money', importPath: './money' },
+                    decode: 'decodeMoney',
+                    decodeImport: {
+                      name: 'decodeMoney',
+                      importPath: './money',
+                    },
+                    encode: 'encodeMoney',
+                    encodeImport: {
+                      name: 'encodeMoney',
+                      importPath: './money',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          workspace,
+        );
+
+        await generateSpec(workspace, options);
+        const generated = await fs.promises.readFile(
+          path.join(workspace, 'endpoints.ts'),
+          'utf8',
+        );
+
+        expect(generated).toMatch(
+          /import\s*\{[^}]*\bdecodeMoney\b[^}]*\}\s*from\s*['"]\.\/money['"]/,
+        );
+        expect(generated).toContain(
+          "{ price = decodeMoney('100') }: PutAPathParameters = {}",
+        );
+        if (retrievalClient !== 'httpResource') {
+          expect(generated).toContain(
+            "{ price = decodeMoney('100') }: GetAPathParameters = {}",
+          );
+        }
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe('generateSpec - warnings for unsupported OpenAPI features (#5008)', () => {

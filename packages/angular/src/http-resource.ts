@@ -572,10 +572,7 @@ const getCalledFormatTypeFunctions = (
         ? [config.encode]
         : [];
     }),
-    // A named mutation declares the schema default itself, without the call.
-    ...(isMutation && override.useNamedParameters
-      ? []
-      : params.flatMap(({ defaultDecode }) => defaultDecode ?? [])),
+    ...params.flatMap(({ defaultDecode }) => defaultDecode ?? []),
   ];
 };
 
