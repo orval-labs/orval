@@ -25,3 +25,18 @@ paths:
             image/png: {}
         '204':
           description: No content
+  /texts:
+    get:
+      operationId: readTexts
+      responses:
+        '200':
+          description: OK
+          content:
+            text/plain:
+              schema:
+                type: string
+            text/csv:
+              schema:
+                type: string
+        '204':
+          description: No content

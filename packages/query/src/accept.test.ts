@@ -209,25 +209,142 @@ describe('getResponseAccept', () => {
       expect(accept?.defaultContentType).toBe('application/json');
     });
 
-    it('offers the further media types of a $ref response', () => {
-      const accept = getResponseAccept(
-        makeVerbOptions({
-          response: {
-            ...success(
-              {
-                ...image,
-                additionalRepresentations: [{ contentType: 'text/plain' }],
-              },
-              empty,
-            ),
-            isBlob: true,
-          },
-        }),
-        angularContext,
+    const csv = { value: 'string', contentType: 'text/csv' };
+    const pdf = { value: 'Blob', contentType: 'application/pdf' };
+    const several: [
+      name: string,
+      types: Partial<ResReqTypesValue>[],
+      responseTypes: Record<string, string>,
+      returnType: string,
+    ][] = [
+      [
+        'text',
+        [text, csv],
+        { 'text/plain': 'text', 'text/csv': 'text' },
+        'string | void',
+      ],
+      [
+        'a named string and text',
+        [{ ...csv, value: 'Name' }, text],
+        { 'text/csv': 'text', 'text/plain': 'text' },
+        'string | void',
+      ],
+      [
+        'text and an image',
+        [text, image],
+        { 'text/plain': 'text', 'image/png': 'blob' },
+        'string | Blob | void',
+      ],
+      [
+        'binary',
+        [image, pdf],
+        { 'image/png': 'blob', 'application/pdf': 'blob' },
+        'Blob | void',
+      ],
+      [
+        'the media types of a $ref response',
+        [{ ...image, additionalRepresentations: [text] }],
+        { 'image/png': 'blob', 'text/plain': 'text' },
+        'Blob | string | void',
+      ],
+      ...['json', 'ndjson'].map((profile): (typeof several)[number] => [
+        `text with the profile ${profile}`,
+        [{ ...text, contentType: `text/plain; profile=${profile}` }, csv],
+        { [`text/plain; profile=${profile}`]: 'text', 'text/csv': 'text' },
+        'string | void',
+      ]),
+      [
+        'ndjson with a parameter that mentions JSON',
+        [{ ...text, contentType: 'application/x-ndjson; profile=json' }, text],
+        { 'application/x-ndjson; profile=json': 'text', 'text/plain': 'text' },
+        'string | void',
+      ],
+    ];
+
+    describe.each(several)('with %s', (_name, types, responseTypes, type) => {
+      it.each(['201', '204', '205', '2XX'])(
+        'offers only the declared media types next to a %s',
+        (key) => {
+          const accept = getResponseAccept(
+            makeVerbOptions({
+              response: success(...types, { ...empty, key }),
+            }),
+            angularContext,
+          );
+
+          expect(Object.fromEntries(accept?.responseTypes ?? [])).toEqual(
+            responseTypes,
+          );
+          expect(accept?.defaultContentType).toBe(types[0].contentType);
+        },
       );
 
-      expect(accept?.responseTypes.has('image/png')).toBe(true);
+      it('returns what HttpClient returns, or void', async () => {
+        const nameImport = { name: 'Name' };
+        const response = success(
+          ...types.map((item) => ({ ...item, imports: [nameImport] })),
+          empty,
+        );
+        const { implementation, imports } = await generateQuery(
+          makeVerbOptions({
+            response: {
+              ...response,
+              imports: [nameImport],
+              definition: { success: 'Name | void', errors: 'unknown' },
+            },
+          }),
+          createTestGeneratorOptions({
+            route: '/report',
+            pathRoute: '/report',
+            context: {
+              output: {
+                client: OutputClient.ANGULAR_QUERY,
+                httpClient: OutputHttpClient.ANGULAR,
+              },
+            },
+          }),
+          OutputClient.ANGULAR_QUERY,
+        );
+
+        expect(implementation).toContain(`): Promise<${type}> =>`);
+        expect(implementation).not.toContain('application/json');
+        expect(imports).not.toContainEqual(expect.objectContaining(nameImport));
+      });
     });
+
+    it.each([
+      ['without a schema', success(text, csv, empty), true],
+      [
+        'of a vendor type',
+        success(
+          text,
+          csv,
+          { value: 'Item', contentType: 'application/vnd.item+json' },
+          empty,
+        ),
+        false,
+      ],
+      ...[
+        'application/json; profile=ndjson',
+        'application/vnd.ndjson-service+json',
+      ].map((contentType): [string, typeof jsonOrText, boolean] => [
+        `as ${contentType}`,
+        success(text, { value: 'Item', contentType }, empty),
+        false,
+      ]),
+    ])(
+      'still defaults to JSON %s next to text',
+      (_name, response, hasUntypedJson) => {
+        const accept = getResponseAccept(
+          makeVerbOptions({ response: { ...response, hasUntypedJson } }),
+          angularContext,
+        );
+
+        expect(accept?.responseTypes.get(accept.defaultContentType)).toBe(
+          'json',
+        );
+      },
+    );
   });
 
   it('leaves out another httpClient', () => {
@@ -278,6 +395,21 @@ describe('getResponseAccept', () => {
     [{ contentType: 'TEXT/CSV' }, 'text'],
     [{ contentType: 'application/xml' }, 'text'],
     [{ contentType: 'application/x-ndjson' }, 'text'],
+    [{ contentType: 'application/x-ndjson; profile=json' }, 'text'],
+    [{ contentType: 'Application/ND-JSON ; charset=utf-8' }, 'text'],
+    [{ contentType: 'application/vnd.item+ndjson' }, 'text'],
+    [{ contentType: 'application/vnd.acme_ndjson' }, 'text'],
+    [{ contentType: 'application/vnd.acme_nd-json' }, 'text'],
+    [{ contentType: 'application/vnd.acmendjson' }, 'text'],
+    [{ contentType: 'application/vnd.acme.ndjson.v1' }, 'text'],
+    [{ contentType: 'application/ndjson-seq' }, 'text'],
+    [{ contentType: 'application/x-ndjson+gzip' }, 'text'],
+    [{ contentType: 'text/plain; profile=ndjson' }, 'text'],
+    [{ contentType: 'text/plain; profile=json' }, 'text'],
+    // JSON whose name or parameter only mentions ndjson.
+    [{ contentType: 'application/json; profile=ndjson' }, 'json'],
+    [{ contentType: 'application/vnd.ndjson-service+json' }, 'json'],
+    [{ contentType: 'application/vnd.command-json' }, 'json'],
     [
       { contentType: 'application/yaml', originalSchema: { type: 'string' } },
       'text',
@@ -953,6 +1085,21 @@ describe('angular-query output for several media types (#4930)', () => {
       expect(implementation).toContain(
         "map((data) => $accept === 'application/json' ? deserializeReportResponse2(data as created) : deserializeReportResponse3(data as updated))",
       );
+    });
+
+    // Core takes the parameter for JSON, but the request reads the body as text.
+    it('leaves out a deserializer when a $ref response has no JSON', async () => {
+      const implementation = await generate({
+        response: success({
+          ...date('created'),
+          contentType: 'text/plain; profile=json',
+          additionalRepresentations: [{ contentType: 'text/csv' }],
+        }),
+        override: { useDates: true, useDatesTransform: true },
+      });
+
+      expect(implementation).toContain('Promise<string>');
+      expect(implementation).not.toContain('deserialize');
     });
 
     it('leaves out a deserializer when JSON has no dates', async () => {

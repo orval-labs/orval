@@ -7,9 +7,9 @@ import {
   getSchemaLibrary,
   getSchemaNamespaceImport,
   hasSchemaImport,
+  isBodylessResponse,
   isFetchBasedHttpClient,
   isPrimitiveResponseType,
-  isStringNextToBodyless,
   omitSuccessImports,
   mergeDeep,
   type NormalizedOutputOptions,
@@ -254,7 +254,7 @@ export const generateQuery: ClientBuilder = async (
   const omitsSchemaName =
     !!rawResponseType &&
     rawResponseType !== responseType &&
-    isStringNextToBodyless(verbOptions.response);
+    verbOptions.response.types.success.some(isBodylessResponse);
   const imports = generateVerbImports(
     omitsSchemaName
       ? {
