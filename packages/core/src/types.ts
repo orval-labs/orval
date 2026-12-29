@@ -2962,6 +2962,12 @@ export interface GeneratorMutatorParsingInfo {
    * re-export), so `numberOfParams` is the axios-style single-arg default.
    */
   isArityUnknown?: true;
+  /**
+   * A second argument is a type error: the TypeScript source declares one
+   * parameter that is not a rest parameter, and no overloads or type
+   * annotation that could allow more.
+   */
+  rejectsSecondArg?: true;
 }
 export interface GeneratorMutator {
   name: string;
@@ -2971,6 +2977,8 @@ export interface GeneratorMutator {
   errorTypeName: string;
   hasSecondArg: boolean;
   hasThirdArg: boolean;
+  /** See {@link GeneratorMutatorParsingInfo.rejectsSecondArg}. */
+  rejectsSecondArg?: true;
   /** Export that `name` renames in the file that imports it. */
   exportName?: string;
   isHook: boolean;

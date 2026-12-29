@@ -100,6 +100,7 @@ import {
   withValueImports,
   narrowsResponseEvents,
   getAcceptHelperName,
+  getServiceMutatorProblem,
   getSuccessDataType,
   getUniqueContentTypes,
   type HttpClientGeneratorContext,
@@ -2441,6 +2442,10 @@ export const generateHttpResourceClient: ClientBuilder = (
     verbOptions.operationName,
     getClientOverride(verbOptions),
   );
+  if (isMutation) {
+    const mutatorProblem = getServiceMutatorProblem(verbOptions);
+    if (mutatorProblem) logger.warn(mutatorProblem);
+  }
   const { httpResourceMutator } = verbOptions;
   // Mutations render in the header phase, but their ClientResult alias
   // travels on the operation from here — footers emit it from `operations`

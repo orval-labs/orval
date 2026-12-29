@@ -38,6 +38,11 @@ const spec = {
   },
 } as OpenApiDocument;
 
+const readOnlySpec = {
+  ...spec,
+  paths: { '/health': spec.paths?.['/health'] },
+} as OpenApiDocument;
+
 const mutators = `
 export const execute = (config, http) => http.request(config);
 export const transform = (request: unknown) => request;
@@ -51,6 +56,9 @@ const mutator = (name: string, file = 'mutators') => ({
   path: `./${file}.ts`,
   name,
 });
+
+const problem = (operationName: string) =>
+  `${operationName}: the mutator transform from './mutators' takes one argument`;
 
 describe('override.angular.httpResource.mutator', () => {
   let workspace: string;
@@ -71,6 +79,7 @@ describe('override.angular.httpResource.mutator', () => {
     retrievalClient: AngularOptions['retrievalClient'],
     override: OverrideOutput,
     output: Partial<OutputOptions> = {},
+    target = spec,
   ) => {
     await withReporter(
       { ...noopReporter, warn: ({ message }) => warnings.push(message) },
@@ -79,7 +88,7 @@ describe('override.angular.httpResource.mutator', () => {
           workspace,
           await normalizeOptions(
             {
-              input: { target: spec },
+              input: { target },
               output: {
                 target: './api.ts',
                 client: 'angular',
@@ -209,5 +218,51 @@ describe('override.angular.httpResource.mutator', () => {
     expect(warnings.join('\n')).toContain(
       'listPets: httpResource skipped the two-argument mutator execute;',
     );
+  });
+
+  describe('one-argument override.mutator', () => {
+    it.each(['httpClient', 'both'] as const)(
+      'is an error with %s',
+      async (retrievalClient) => {
+        const generated = generate(retrievalClient, {
+          mutator: mutator('transform'),
+        });
+
+        await expect(generated).rejects.toThrow(problem('listPets'));
+        await expect(generated).rejects.toThrow(
+          '`override.angular.httpResource.mutator`',
+        );
+      },
+    );
+
+    it.each(['variadic', 'optional', 'execute'])(
+      'does not include %s',
+      async (name) => {
+        const read = await generate('both', { mutator: mutator(name) });
+
+        expect(await read('api.ts')).toContain(`return ${name}<TData>(`);
+      },
+    );
+
+    it('still changes the requests of httpResource', async () => {
+      const read = await generate(
+        'httpResource',
+        { mutator: mutator('transform') },
+        {},
+        readOnlySpec,
+      );
+      const code = await read('api.ts');
+
+      expect(code).toContain(importOf('transform', './mutators'));
+      expect(code).toContain('(transform(request), options)');
+    });
+
+    it('is a warning for the mutations of httpResource', async () => {
+      await generate('httpResource', { mutator: mutator('transform') });
+
+      const output = warnings.join('\n');
+      expect(output).toContain(problem('createPet'));
+      expect(output).not.toContain(problem('listPets'));
+    });
   });
 });
