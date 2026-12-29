@@ -459,6 +459,49 @@ describe('schemas named like the built-ins (#5001)', () => {
     expect(await generateModels('Blob')).toBe(await generateModels('Kind'));
   });
 
+  it('qualifies Blob in the url-encoded body of a shared schema', async () => {
+    const value = {
+      anyOf: [binary, { type: 'string', format: 'date-time' }],
+    };
+    const form = (name: string) => ({
+      required: true,
+      content: { 'application/x-www-form-urlencoded': { schema: ref(name) } },
+    });
+    const spec = createSpec(
+      {
+        '/form': {
+          post: {
+            operationId: 'sendForm',
+            requestBody: form('Form'),
+            responses: ok(json('Blob')),
+          },
+        },
+        '/list': {
+          post: {
+            operationId: 'sendList',
+            requestBody: form('List'),
+            responses: ok(json('Blob')),
+          },
+        },
+      },
+      {
+        Blob: letters,
+        Form: {
+          type: 'object',
+          properties: { value, values: { type: 'array', items: value } },
+        },
+        List: { type: 'array', items: value },
+      },
+    );
+    const client = await generate('url-encoded', spec, {
+      client: 'fetch',
+      override: { useDates: true },
+    });
+
+    expect(client.match(/instanceof globalThis\.Blob/g)).toHaveLength(3);
+    expect(check('url-encoded/client.ts')).toEqual([]);
+  });
+
   it.each(['zod', 'valibot', 'effect'] as const)(
     'exports the %s schema of a response component named Blob',
     async (type) => {
