@@ -405,7 +405,8 @@ export const getAcceptHelperName = (typeName: string) =>
 
 /**
  * Whether a response type is the built-in `Blob`. A binary response component
- * named `Blob` is an alias of it, while a JSON schema of that name is not.
+ * named `Blob` is an alias of it, while a JSON schema of that name is not. Two
+ * statuses can give a union of both names.
  */
 const isBlobType = (
   value: string,
@@ -413,7 +414,10 @@ const isBlobType = (
     blobTypeName = 'Blob',
     isBlob,
   }: Pick<GeneratorVerbOptions['response'], 'blobTypeName' | 'isBlob'>,
-) => value === blobTypeName || (isBlob && value === 'Blob');
+) =>
+  value
+    .split(' | ')
+    .every((type) => type === blobTypeName || (isBlob && type === 'Blob'));
 
 /**
  * Collects the distinct successful response content types for a single

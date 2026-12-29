@@ -1185,7 +1185,9 @@ const getResourceValueTypes = (
     : getHttpResourceFactory(response, contentTypes[0], dataType);
   const schema = resolveParseSchema(response, factory, output, dataType);
   const parsed = arrayBuffer
-    ? dataType.replace(/(?:globalThis\.)?Blob/, 'ArrayBuffer')
+    ? dedupeUnionType(
+        dataType.replaceAll(/(?:globalThis\.)?Blob/g, 'ArrayBuffer'),
+      )
     : (schema?.outputTypeRef ?? dataType);
   if (contentTypes.length <= 1) {
     return {

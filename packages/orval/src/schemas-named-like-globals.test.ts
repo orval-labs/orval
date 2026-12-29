@@ -531,6 +531,58 @@ describe('schemas named like the built-ins (#5001)', () => {
       },
     );
 
+    it.each([
+      ['200', '201'],
+      ['201', '200'],
+    ])(
+      'reads the component as %s and an inline file as %s as one type',
+      async (component, inline) => {
+        const files = {
+          [component]: { $ref: '#/components/responses/Blob' },
+          [inline]: {
+            description: 'OK',
+            content: { 'application/octet-stream': { schema: binary } },
+          },
+        };
+        const spec = createSpec(
+          {
+            '/file': {
+              get: {
+                operationId: 'getFile',
+                responses: { ...files, 204: { description: 'No file' } },
+              },
+            },
+            '/copy': { get: { operationId: 'getCopy', responses: files } },
+          },
+          {},
+          { responses: { Blob: files[inline] } },
+        );
+        const generateAngular = (
+          retrievalClient: 'httpClient' | 'httpResource',
+        ) =>
+          generate(`files-${retrievalClient}-${component}`, spec, {
+            client: 'angular',
+            override: {
+              angular: { retrievalClient },
+              components: { responses: { suffix: '' } },
+            },
+          });
+
+        expect(await generateAngular('httpResource')).toContain(
+          'httpResource.arrayBuffer<ArrayBuffer | void>',
+        );
+        expect(await generateAngular('httpClient')).toContain(
+          'getCopy( options?',
+        );
+        expect(
+          check(
+            `files-httpResource-${component}/client.ts`,
+            `files-httpClient-${component}/client.ts`,
+          ),
+        ).toEqual([]);
+      },
+    );
+
     it('mocks the file when the component has no schema', async () => {
       await generateDownload(
         'download-mock',
