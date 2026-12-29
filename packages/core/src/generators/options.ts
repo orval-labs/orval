@@ -19,6 +19,7 @@ import {
 } from '../types';
 import {
   getIsBodyVerb,
+  hasStreamingSuccessResponse,
   isFormDataContentType,
   isFormUrlEncodedContentType,
   isJsonValueContentType,
@@ -972,7 +973,10 @@ export function generateAxiosOptions({
   const isStringResponse =
     response.definition.success === 'string' ||
     isStringNextToBodyless(response) ||
-    hasOnlyRawText(response);
+    // Axios returns a stream as text by default, and an instance may ask for
+    // `responseType: 'stream'`. Angular fails when it parses one as JSON.
+    (hasOnlyRawText(response) &&
+      (isAngular || !hasStreamingSuccessResponse(response)));
 
   if (
     !hasStaticOptions &&

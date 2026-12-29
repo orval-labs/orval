@@ -910,6 +910,15 @@ describe('generateAxiosFunctions with text responses (#4974)', () => {
     expect(implementation).toContain("responseType: 'text'");
   });
 
+  // An axios instance can ask for `responseType: 'stream'`.
+  it('sets no responseType for an event stream', async () => {
+    const { implementation } = await generate({
+      '200': { description: 'ok', content: { 'text/event-stream': {} } },
+    });
+
+    expect(implementation).not.toContain('responseType');
+  });
+
   // axios parses the text `42` into the declared number.
   it.each<[string, OpenApiResponsesObject]>([
     ['a string', { '200': text('string'), '201': text('integer') }],
