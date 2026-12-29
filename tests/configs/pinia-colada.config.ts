@@ -52,6 +52,19 @@ export default defineConfig({
       filters: { operationIds: ['showPetById'] },
     },
   },
+  mutationBodyAsData: {
+    output: {
+      target: '../generated/pinia-colada/mutation-body-as-data/endpoints.ts',
+      client: 'pinia-colada',
+      override: { query: { mutationBodyAsData: true } },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/petstore.yaml',
+      filters: { operationIds: ['createPets'] },
+    },
+  },
   // The page param is optional, so under `exactOptionalPropertyTypes` the merge
   // must not set it to `undefined`. typecheck-generated.mjs compiles this
   // output with the flag.

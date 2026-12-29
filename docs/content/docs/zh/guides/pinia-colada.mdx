@@ -180,6 +180,17 @@ createPet.mutate({ createPetBody: { name: 'Milo' } });
 await createPet.mutateAsync({ createPetBody: { name: 'Luna' } });
 ```
 
+### 以 `data` 传递 body
+
+默认情况下，body 以其类型命名，因此不同操作的 key 不同。设置 `override.query.mutationBodyAsData` 后，body 始终以 `data` 传递，与 TanStack Query client 一致：
+
+```ts
+updatePet.mutate({ id: '1', data: { name: 'Milo' } });
+updateOwner.mutate({ id: '1', data: { name: 'Ana' } });
+```
+
+如果操作带有 body，名为 `data` 的 path 参数会变为 `data_`。
+
 ## Request and query options
 
 Colada 选项放在 `options.query` 中，Fetch 或 Axios 请求选项放在 `options.request` 中：

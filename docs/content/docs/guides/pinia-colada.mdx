@@ -226,6 +226,19 @@ createPet.mutate({ createPetBody: { name: 'Milo' } });
 await createPet.mutateAsync({ createPetBody: { name: 'Luna' } });
 ```
 
+### Body as `data`
+
+By default the body is named after its type, so its key differs between
+operations. Set `override.query.mutationBodyAsData` to always take it as `data`,
+as the TanStack Query clients do:
+
+```ts
+updatePet.mutate({ id: '1', data: { name: 'Milo' } });
+updateOwner.mutate({ id: '1', data: { name: 'Ana' } });
+```
+
+In an operation with a body, a path parameter named `data` becomes `data_`.
+
 ## Request and query options
 
 Colada options are passed inside `options.query`, while Fetch or Axios request
