@@ -496,7 +496,20 @@ describe('hono handler whose request body loses its Zod schema', () => {
     expect(result).toContain("zValidator('json', Rename)");
   });
 
-  it('keeps an import that the user spreads', async () => {
+  it.each([
+    ['spreads', 'export const shape = { ...Shared.shape };'],
+    [
+      'reads in a switch that declares the same name',
+      `export function read() {
+  switch (Shared.parse({}).name) {
+    case 'x':
+      const Shared = 1;
+      return Shared;
+  }
+  return undefined;
+}`,
+    ],
+  ])('keeps an import that the user %s', async (_, code) => {
     const { result, errors } = await regenerate(
       (source) =>
         source
@@ -505,13 +518,12 @@ describe('hono handler whose request body loses its Zod schema', () => {
             () =>
               "import { RenameBody, RenameBody as Shared } from './endpoints.zod'",
           )
-          .replace("('json', UploadBody)", "('json', Shared)") +
-        '\nexport const shape = { ...Shared.shape };\n',
+          .replace("('json', UploadBody)", "('json', Shared)") + `\n${code}\n`,
       { withRename: true },
     );
 
     expect(errors).toEqual([]);
     expect(result).toContain('RenameBody as Shared');
-    expect(result).toContain('...Shared.shape');
+    expect(result).toContain(code);
   });
 });

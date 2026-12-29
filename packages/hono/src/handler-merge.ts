@@ -407,10 +407,11 @@ const scopeNames = (node: AnyNode): string[] | undefined => {
 };
 
 /**
- * Identifiers that refer to a module-level binding by name. Skips names that
- * only label something — `obj.name` members, the non-computed keys of
- * properties, methods, accessors and type members, and declared names — and
- * references a local declaration of the same name shadows.
+ * Identifiers that refer to a module-level binding by name, for the schema
+ * rename. Skips names that only label something — `obj.name` members, the
+ * non-computed keys of properties, methods, accessors and type members, and
+ * declared names — and references a local declaration of the same name
+ * shadows.
  */
 const renamableIdentifiers = (
   program: Program,
@@ -442,10 +443,6 @@ const renamableIdentifiers = (
       }
       case 'MemberExpression': {
         if (!node.computed) excluded.add(node.property as Node);
-        break;
-      }
-      case 'TSQualifiedName': {
-        excluded.add(node.right as Node);
         break;
       }
       case 'VariableDeclarator': {
@@ -482,6 +479,39 @@ const renamableIdentifiers = (
     if (declared?.length) scopes.pop();
   };
 
+  visit(program as AnyNode);
+  return identifiers;
+};
+
+/**
+ * Every identifier except `Ns.Name` members and property keys. Ignores scopes,
+ * so a local declaration counts as a use of an import with the same name: a
+ * stale import is reported by TypeScript, a deleted one breaks the user's code.
+ */
+const usedIdentifiers = (
+  program: Program,
+): { name: string; start: number }[] => {
+  const identifiers: { name: string; start: number }[] = [];
+  const visit = (node: AnyNode): void => {
+    if (node.type === 'Identifier') {
+      identifiers.push(node as AnyNode & IdentifierNode);
+    }
+    let label: unknown;
+    if (node.type === 'MemberExpression' && !node.computed) {
+      label = node.property;
+    } else if (node.type === 'TSQualifiedName') {
+      label = node.right;
+    } else if (
+      KEYED_MEMBER_TYPES.has(node.type) &&
+      !node.computed &&
+      !node.shorthand
+    ) {
+      label = node.key;
+    }
+    for (const child of childNodes(node)) {
+      if (child !== label) visit(child);
+    }
+  };
   visit(program as AnyNode);
   return identifiers;
 };
@@ -1027,24 +1057,15 @@ export const reconcileHandlerFile = async (
   // own names and the code of a removed validator / replaced wrapper are never
   // counted as a live usage.
   const isWithin = (
-    { start }: IdentifierNode,
+    { start }: { start: number },
     ranges: readonly (readonly [number, number])[],
   ): boolean => ranges.some(([from, to]) => start >= from && start < to);
   const importRanges = importDeclarations.map(
     ({ start, end }) => [start, end] as const,
   );
-  const references = renamableIdentifiers(
-    program,
-    new Set([
-      zValidatorName,
-      ...desired.imports.context.names,
-      ...(desired.imports.zod?.names ?? []),
-      ...appendedSchemas,
-      ...importDeclarations.flatMap((declaration) =>
-        importedNames(declaration),
-      ),
-    ]),
-  ).filter((identifier) => !isWithin(identifier, importRanges));
+  const references = usedIdentifiers(program).filter(
+    (identifier) => !isWithin(identifier, importRanges),
+  );
   const survivingNames = new Set(
     references
       .filter((identifier) => !isWithin(identifier, removedRanges))

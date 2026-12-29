@@ -326,6 +326,28 @@ export const createPetHandlers = factory.createHandlers(
     );
   });
 
+  // Scopes are ignored: TypeScript reports the import that stays.
+  it('keeps the import of a dropped schema when a local type has its name', async () => {
+    const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from './endpoints.validator';
+import { CreatePetBody } from './endpoints.zod';
+
+const factory = createFactory();
+
+export const createPetHandlers = factory.createHandlers(
+  zValidator('json', CreatePetBody),
+  async (c) => {
+    type CreatePetBody = string;
+    return c.json({});
+  },
+);
+`;
+
+    expect(await dropCreatePetBody(source)).toContain(
+      "import { CreatePetBody } from './endpoints.zod';",
+    );
+  });
+
   it('keeps the import of a dropped schema that other code still uses', async () => {
     const source = `import { createFactory } from 'hono/factory';
 import { zValidator } from './endpoints.validator';
