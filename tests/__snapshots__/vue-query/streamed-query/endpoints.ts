@@ -701,9 +701,14 @@ const createEventStream = (() => {
 const toNdJsonStream = <T>(
   response: Response,
   reviver?: (key: string, value: unknown) => unknown,
+  transformEntry?: (entry: T) => T,
 ): Response & AsyncIterable<T> =>
   globalThis.Object.assign(response, {
     async *[Symbol.asyncIterator](): AsyncGenerator<T, void, undefined> {
+      const parseLine = (line: string): T => {
+        const entry = JSON.parse(line, reviver) as T;
+        return transformEntry ? transformEntry(entry) : entry;
+      };
       if (!response.ok) {
         const text = await response.text();
         let info: unknown = text;
@@ -749,12 +754,12 @@ const toNdJsonStream = <T>(
           for (const end of lines) {
             const line = [...pending, end].join('');
             pending = [];
-            if (line.trim()) yield JSON.parse(line, reviver) as T;
+            if (line.trim()) yield parseLine(line);
           }
           if (rest) pending.push(rest);
         }
         const line = pending.join('');
-        if (line.trim()) yield JSON.parse(line, reviver) as T;
+        if (line.trim()) yield parseLine(line);
       } finally {
         // Not awaited: a cloned body settles its cancel only once the
         // sibling is cancelled too.
