@@ -1765,7 +1765,11 @@ describe('externalRefs', () => {
     };
     const workspace = await mkdtemp(path.join(os.tmpdir(), 'orval-http-ref-'));
     const specPath = path.join(workspace, 'spec.json');
-    const server = http.createServer((_req, res) => {
+    const server = http.createServer((req, res) => {
+      if (req.url !== '/Point.json') {
+        res.writeHead(404).end();
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(pointSchema));
     });
@@ -1826,7 +1830,10 @@ describe('externalRefs', () => {
         'application/json': { schema: { type: 'array', items: pointSchema } },
       });
     } finally {
-      await new Promise((resolve) => server.close(resolve));
+      await new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+      });
       await rm(workspace, { recursive: true, force: true });
     }
   });
