@@ -25,11 +25,12 @@ export interface DereferenceOptions {
   /**
    * A schema that takes the place of a `$ref`, or of a `$dynamicRef` that
    * closes a cycle. Without one the ref is inlined, or cut to `{}` when it
-   * closes a cycle.
+   * closes a cycle. `node` holds the keywords next to the ref.
    */
   replaceRef?: (
     ref: string,
     context: ContextSpec,
+    node: Record<string, unknown>,
   ) => OpenApiNonBooleanSchemaObject | undefined;
   /** Called when a `$ref` is cut because it is already being expanded. `parents` are the refs being expanded around it. */
   onCircularRef?: (ref: string, parents: readonly string[]) => void;

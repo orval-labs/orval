@@ -315,7 +315,7 @@ function begin(
       ? schema.$ref
       : undefined;
   if (ref) {
-    const replacement = options.replaceRef?.(ref, context);
+    const replacement = options.replaceRef?.(ref, context, schema);
     if (replacement) {
       return done(emptyFor(ref, run, wantsRefs, replacement));
     }
@@ -419,10 +419,14 @@ function beginDynamicRef(
     const replacement =
       plan.circularRef === undefined
         ? undefined
-        : options.replaceRef?.(plan.circularRef, {
-            ...context,
-            parents: [...(context.parents ?? []), plan.circularRef],
-          });
+        : options.replaceRef?.(
+            plan.circularRef,
+            {
+              ...context,
+              parents: [...(context.parents ?? []), plan.circularRef],
+            },
+            { ...schema },
+          );
     if (!replacement) {
       options.onUnresolvedDynamicRef?.(
         schema.$dynamicRef,

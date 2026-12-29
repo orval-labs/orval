@@ -486,8 +486,8 @@ describe('dereference', () => {
     });
 
     it.each([
-      ['$ref', ref('Node')],
-      ['$dynamicRef', { $dynamicRef: '#node' }],
+      ['$ref', { ...ref('Node'), minProperties: 1 }],
+      ['$dynamicRef', { $dynamicRef: '#node', minProperties: 1 }],
     ])('puts replaceRef in place of a cut %s', (_, next) => {
       const onCircularRef = vi.fn();
       const onUnresolvedDynamicRef = vi.fn();
@@ -501,14 +501,16 @@ describe('dereference', () => {
 
       const result = dereference(ref('Node'), context, {
         dynamicRefs: true,
-        replaceRef: (cut, { parents = [] }) =>
-          parents.includes(cut) ? { 'x-cut': cut } : undefined,
+        replaceRef: (cut, { parents = [] }, { minProperties }) =>
+          parents.includes(cut)
+            ? { 'x-cut': cut, 'x-min': minProperties }
+            : undefined,
         onCircularRef,
         onUnresolvedDynamicRef,
       });
 
       expect(JSON.stringify(result)).toContain(
-        '"next":{"x-cut":"#/components/schemas/Node"}',
+        '"next":{"x-cut":"#/components/schemas/Node","x-min":1}',
       );
       expect(onCircularRef).not.toHaveBeenCalled();
       expect(onUnresolvedDynamicRef).not.toHaveBeenCalled();

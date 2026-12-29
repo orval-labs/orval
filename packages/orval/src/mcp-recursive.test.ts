@@ -49,6 +49,10 @@ const spec = {
     // The names of these two would join to the same one.
     '/save': operation('save', ref('FooBodyBar')),
     '/save-foo': operation('saveBodyFoo', ref('Bar')),
+    '/child-required': operation('saveChildRequired', ref('ChildRequired')),
+    '/child-default': operation('saveChildDefault', ref('ChildDefault')),
+    '/child-label': operation('saveChildLabel', ref('ChildLabel')),
+    '/child-read-only': operation('saveChildReadOnly', ref('ChildReadOnly')),
     '/search': {
       get: {
         operationId: 'search',
@@ -127,6 +131,33 @@ const spec = {
       },
       FooBodyBar: { type: 'object', properties: { next: ref('FooBodyBar') } },
       Bar: { type: 'object', properties: { next: ref('Bar') } },
+      Link: {
+        type: 'object',
+        properties: { name: { type: 'string' }, next: ref('Link') },
+      },
+      ChildRequired: {
+        type: 'object',
+        properties: { child: { ...ref('Link'), required: ['name'] } },
+      },
+      ChildDefault: {
+        type: 'object',
+        properties: { child: { ...ref('Link'), default: { name: 'new' } } },
+      },
+      ChildLabel: {
+        type: 'object',
+        properties: {
+          child: {
+            ...ref('Link'),
+            properties: { label: { type: 'string' } },
+            required: ['label'],
+          },
+        },
+      },
+      ChildReadOnly: {
+        type: 'object',
+        required: ['child'],
+        properties: { child: { ...ref('Link'), readOnly: true } },
+      },
       Filter: {
         type: 'object',
         properties: { field: { type: 'string' }, not: ref('Filter') },
@@ -413,6 +444,50 @@ export const NodeSchema = models;
       const rejected = await call(name, invalid);
       expect(JSON.stringify(rejected)).toContain('Input validation error');
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    describe('keywords next to a circular ref', () => {
+      const sent = () => fetchMock.mock.calls[0]?.[1]?.body;
+
+      it.each([
+        ['required', 'saveChildRequired', { child: { name: 'a' } }],
+        ['properties', 'saveChildLabel', { child: { label: 'a' } }],
+      ])('checks `%s` in both directions', async (_, name, valid) => {
+        const invalid = { child: {} };
+
+        const accepted = await call(name, valid);
+        expect(sent()).toBe(JSON.stringify(valid));
+        expect(accepted.result?.structuredContent).toEqual(valid);
+
+        fetchMock.mockClear();
+        const rejected = await call(name, invalid);
+        expect(JSON.stringify(rejected)).toContain('Input validation error');
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        const reply = await call(name, valid, invalid);
+        expect(reply.result?.structuredContent).toBeUndefined();
+        expect(reply.result?.isError).toBe(true);
+      });
+
+      it('applies `default` in both directions', async () => {
+        const { result } = await call('saveChildDefault', {});
+
+        expect(sent()).toBe(JSON.stringify({ child: { name: 'new' } }));
+        expect(result?.structuredContent).toEqual({ child: { name: 'new' } });
+      });
+
+      it('applies `readOnly` to the request only', async () => {
+        const answer = { child: { name: 'a' } };
+
+        const { result } = await call('saveChildReadOnly', answer);
+        expect(sent()).toBe('{}');
+        expect(result?.structuredContent).toEqual(answer);
+
+        fetchMock.mockClear();
+        const reply = await call('saveChildReadOnly', {});
+        expect(sent()).toBe('{}');
+        expect(reply.result?.isError).toBe(true);
+      });
     });
 
     it('expects a nested readOnly property in the response only', async () => {

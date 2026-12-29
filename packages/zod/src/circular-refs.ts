@@ -8,22 +8,76 @@ import {
   isDataKey,
   isObject,
   nodesOnCycles,
+  tryResolveRefSchema,
   type OpenApiNonBooleanSchemaObject,
 } from '@orval/core';
 
 const CIRCULAR_REF = 'x-orval-circular-ref';
 
 /** An instance, so no document can hold one. */
-class CircularRef {
-  constructor(readonly ref: string) {}
+export class CircularRef {
+  constructor(
+    readonly ref: string,
+    /** The keywords next to the ref that change what it accepts. */
+    readonly siblings: Readonly<Record<string, unknown>>,
+  ) {}
+
+  get hasSiblings(): boolean {
+    return Object.keys(this.siblings).length > 0;
+  }
+
+  /** Two refs with the same key accept the same values. */
+  get key(): string {
+    return JSON.stringify([this.ref, this.siblings]);
+  }
 }
 
 /** The ref that `dereference` left in place, if `schema` is one. */
-export const getCircularRef = (schema: unknown): string | undefined => {
+export const getCircularRef = (schema: unknown): CircularRef | undefined => {
   if (!isObject(schema)) return undefined;
   const value = schema[CIRCULAR_REF];
-  return value instanceof CircularRef ? value.ref : undefined;
+  return value instanceof CircularRef ? value : undefined;
 };
+
+/**
+ * The component a circular ref points to, merged with the keywords next to the
+ * ref. A sibling replaces the keyword of the component, as `dereference` does,
+ * but its properties and requirements add to those of the component: the model
+ * is that of the component.
+ */
+export const resolveCircularRef = (
+  { ref, siblings }: CircularRef,
+  context: ContextSpec,
+): OpenApiNonBooleanSchemaObject | undefined => {
+  const target = tryResolveRefSchema(ref, context);
+  if (!isObject(target)) return undefined;
+  const merged: Record<string, unknown> = { ...target, ...siblings };
+  if (isObject(target.properties) && isObject(siblings.properties)) {
+    merged.properties = { ...target.properties, ...siblings.properties };
+  }
+  for (const key of ['required', 'allOf'] as const) {
+    const own: unknown = target[key];
+    const added = siblings[key];
+    if (Array.isArray(own) && Array.isArray(added)) {
+      merged[key] = [...new Set<unknown>(own.concat(added))];
+    }
+  }
+  return merged as OpenApiNonBooleanSchemaObject;
+};
+
+// Keywords next to a ref that do not change what the ref itself accepts.
+const ANNOTATIONS = new Set([
+  'default',
+  'deprecated',
+  'description',
+  'example',
+  'examples',
+  'externalDocs',
+  'readOnly',
+  'summary',
+  'title',
+  'writeOnly',
+]);
 
 const collectRefs = (value: unknown, refs: Set<string>): Set<string> => {
   if (Array.isArray(value)) {
@@ -75,6 +129,7 @@ const getCycleKeys = (context: ContextSpec): ReadonlySet<string> => {
 export const keepCircularRef: DereferenceOptions['replaceRef'] = (
   ref,
   context,
+  node,
 ) => {
   const key = getComponentKey(ref);
   const schema =
@@ -99,8 +154,27 @@ export const keepCircularRef: DereferenceOptions['replaceRef'] = (
   ) {
     return undefined;
   }
+
+  const siblings = Object.fromEntries(
+    Object.entries(node).filter(
+      ([name]) =>
+        !name.startsWith('$') &&
+        !name.startsWith('x-') &&
+        !ANNOTATIONS.has(name),
+    ),
+  );
+  // Whoever holds the ref reads these, also when the component has them.
+  const target = tryResolveRefSchema(ref, context);
+  const base = isObject(target) ? target : {};
+  const { default: defaultValue = base.default, readOnly = base.readOnly } =
+    node;
   return {
-    [CIRCULAR_REF]: new CircularRef(ref),
+    [CIRCULAR_REF]: new CircularRef(ref, siblings),
+    ...(defaultValue !== undefined && { default: defaultValue }),
+    ...(readOnly === true && { readOnly }),
+    ...(typeof node.description === 'string' && {
+      description: node.description,
+    }),
   } as OpenApiNonBooleanSchemaObject;
 };
 

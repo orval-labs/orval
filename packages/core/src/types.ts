@@ -2542,8 +2542,17 @@ export interface ContextSpec {
     isBody?: boolean;
     /** The members of a composition around the current schema are inlined. */
     isInlined?: boolean;
-    /** Renders a reference to a component that also requires these keys. */
-    render?: (ref: string, required: readonly string[]) => string;
+    /**
+     * Renders a reference to a component, together with the keywords next to
+     * the ref and the keys that an `allOf` around it requires.
+     */
+    render?: (
+      target: {
+        readonly ref: string;
+        readonly siblings: Readonly<Record<string, unknown>>;
+      },
+      required: readonly string[],
+    ) => string;
   };
   /**
    * Set by `@orval/mock` while generating per-operation mock output so

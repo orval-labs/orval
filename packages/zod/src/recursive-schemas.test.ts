@@ -108,7 +108,7 @@ const generate = (
 };
 
 interface Schema {
-  safeParse: (value: unknown) => { success: boolean };
+  safeParse: (value: unknown) => { success: boolean; data?: unknown };
 }
 
 describe.each([
@@ -116,8 +116,13 @@ describe.each([
   ['zod mini', mini, { version: 4, variant: 'mini' }],
   ['zod 3', zod3, { version: 3 }],
 ] as const)('recursive schemas, %s', (_, zod, options) => {
-  const load = async (name: string) => {
-    const { request, response } = await generate(name, options);
+  const load = async (name: string, named = true, components = schemas) => {
+    const { request, response } = await generate(
+      name,
+      options,
+      named,
+      components,
+    );
     const evaluate = vm.runInThisContext(
       `(zod) => {\n${toScript(`${request}\n${response}`)}\nreturn [SaveBody, SaveResponse];\n}`,
     ) as (zod: unknown) => [Schema, Schema];
@@ -165,6 +170,150 @@ describe.each([
     expect(response.safeParse({ ...value, id: '1' }).success).toBe(false);
     expect(response.safeParse({ id: '1', name: 'a' }).success).toBe(true);
   });
+
+  // Without model names a cycle is cut to an unknown value, but the first
+  // level is complete, so it tells what the keywords next to a ref have to do.
+  it.each<[string, object]>([
+    ['nothing', {}],
+    ['required', { required: ['name'] }],
+    ['default', { default: { name: 'new' } }],
+    [
+      'properties',
+      { properties: { label: { type: 'string' } }, required: ['label'] },
+    ],
+    ['readOnly', { readOnly: true }],
+    ['type', { type: ['object', 'null'] }],
+    ['additionalProperties', { additionalProperties: false }],
+    [
+      'an additionalProperties schema',
+      { additionalProperties: { type: 'number' } },
+    ],
+    ['patternProperties', { patternProperties: { '^x': { type: 'number' } } }],
+    ['propertyNames', { propertyNames: { pattern: '^n' } }],
+    ['minProperties', { minProperties: 1 }],
+    ['maxProperties', { maxProperties: 1 }],
+    ['dependentRequired', { dependentRequired: { name: ['next'] } }],
+    ['enum', { enum: [{ name: 'a' }] }],
+    ['const', { const: { name: 'a' } }],
+    ['not', { not: { required: ['name'] } }],
+    ['allOf', { allOf: [{ type: 'object', required: ['name'] }] }],
+    [
+      'oneOf',
+      {
+        oneOf: [
+          {
+            type: 'object',
+            required: ['name'],
+            properties: { name: { type: 'string' } },
+          },
+          {
+            type: 'object',
+            required: ['label'],
+            properties: { label: { type: 'string' } },
+          },
+        ],
+      },
+    ],
+    [
+      'anyOf',
+      {
+        anyOf: [
+          {
+            type: 'object',
+            required: ['name'],
+            properties: { name: { type: 'string' } },
+          },
+          { type: 'null' },
+        ],
+      },
+    ],
+  ])('applies %s next to a circular ref', async (_keyword, siblings) => {
+    const components = {
+      Parent: {
+        type: 'object',
+        required: ['child'],
+        properties: { child: { ...ref('Child'), ...siblings } },
+      },
+      Child: {
+        type: 'object',
+        properties: { name: { type: 'string' }, next: ref('Child') },
+      },
+    } as unknown as Record<string, OpenApiSchemaObject>;
+    const inputs = [
+      {},
+      ...[
+        null,
+        'a',
+        {},
+        { name: 'a' },
+        { name: 'b' },
+        { name: 1 },
+        { label: 'a' },
+        { label: 1 },
+        { x: 1 },
+        { x: 'a' },
+        { name: 'a', next: {} },
+      ].map((child) => ({ child })),
+    ];
+    const parse = async (named: boolean) =>
+      (await load('Parent', named, components)).map((schema) =>
+        inputs.map((input) => {
+          const { success, data } = schema.safeParse(input);
+          return { input, success, data };
+        }),
+      );
+
+    expect(await parse(true)).toEqual(await parse(false));
+  });
+
+  it('adds properties next to a circular ref to those of the component', async () => {
+    const components = {
+      Parent: {
+        type: 'object',
+        properties: {
+          child: {
+            ...ref('Child'),
+            properties: { label: { type: 'string' } },
+          },
+        },
+      },
+      Child: {
+        type: 'object',
+        properties: { name: { type: 'string' }, next: ref('Child') },
+      },
+    } as unknown as Record<string, OpenApiSchemaObject>;
+    const value = { child: { name: 'a', label: 'b' } };
+
+    for (const schema of await load('Parent', true, components)) {
+      expect(schema.safeParse(value).data).toEqual(value);
+      expect(schema.safeParse({ child: { name: 1 } }).success).toBe(false);
+    }
+  });
+
+  it('keeps `required` next to a circular ref to a union in an `allOf`', async () => {
+    const components = {
+      Parent: {
+        type: 'object',
+        properties: {
+          child: { allOf: [{ ...ref('Union'), required: ['name'] }] },
+        },
+      },
+      Union: {
+        oneOf: [
+          {
+            type: 'object',
+            properties: { name: { type: 'string' }, next: ref('Union') },
+          },
+          { type: 'string' },
+        ],
+      },
+    } as unknown as Record<string, OpenApiSchemaObject>;
+
+    for (const schema of await load('Parent', true, components)) {
+      expect(schema.safeParse({ child: { name: 'a' } }).success).toBe(true);
+      expect(schema.safeParse({ child: {} }).success).toBe(false);
+    }
+  });
 });
 
 it('types a request schema as its model', async () => {
@@ -184,14 +333,19 @@ it('cuts a cycle to an unknown value without model names', async () => {
   );
 });
 
-it('names each component of a dense graph once', async () => {
+it.each<[string, object]>([
+  ['once', {}],
+  ['once with the same keywords next to each ref', { required: ['A'] }],
+])('names each component of a dense graph %s', async (_, siblings) => {
   const keys = ['A', 'B', 'C', 'D', 'E', 'F'];
   const components = Object.fromEntries(
     keys.map((key) => [
       key,
       {
         type: 'object',
-        properties: Object.fromEntries(keys.map((to) => [to, ref(to)])),
+        properties: Object.fromEntries(
+          keys.map((to) => [to, { ...ref(to), ...siblings }]),
+        ),
       },
     ]),
   ) as Record<string, OpenApiSchemaObject>;
