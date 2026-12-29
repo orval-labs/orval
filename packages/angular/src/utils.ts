@@ -322,22 +322,23 @@ export const buildServiceClassOpen = ({
   /** Decides whether `HttpClientOptions` comes from Angular or is written out. */
   packageJson?: NormalizedOutputOptions['packageJson'];
   /** For the names of the built-ins, see `getGlobalTypeNames`. */
-  context: GlobalTypeContext;
+  context?: GlobalTypeContext;
 }): string => {
   const provideInValue = provideIn
     ? `{ providedIn: '${isBoolean(provideIn) ? 'root' : provideIn}' }`
     : '';
+  const qualify = (template: string) =>
+    context ? qualifyTemplate(template, context) : template;
   const filterParamsHelper = hasQueryParams
-    ? qualifyTemplate(
+    ? qualify(
         getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt }),
-        context,
       )
     : '';
 
   return `
 ${
   isRequestOptions && !isGlobalMutator
-    ? `${supportsCommonOptions(packageJson) ? HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE : qualifyTemplate(HTTP_CLIENT_OPTIONS_TEMPLATE, context)}
+    ? `${supportsCommonOptions(packageJson) ? HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE : qualify(HTTP_CLIENT_OPTIONS_TEMPLATE)}
 
 ${observeOptionsTemplate ?? (hasObserveOverloads ? HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE : HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE)}
 

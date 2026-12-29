@@ -6,6 +6,7 @@ import type { FormDataContext } from './object';
 import {
   findCustomFormatType,
   getFormatTypeFunctionImports,
+  getBinaryTypeNames,
   getGlobalTypeNames,
   getModelFormatType,
   getScalar,
@@ -687,6 +688,7 @@ describe('getGlobalTypeNames and qualifyTemplate', () => {
       promise: 'globalThis.Promise',
       record: 'globalThis.Record',
     });
+    expect(getBinaryTypeNames).toBe(getGlobalTypeNames);
     expect(qualifyTemplate(template, shadowed)).toBe(
       'const load = (): globalThis.Promise<globalThis.Record<string, MyRecord<T>>> => globalThis.Promise.all([]);',
     );

@@ -891,7 +891,7 @@ function getSchemaFormDataAndUrlEncoded({
   // Only the body's own value and its items can be unnamed, see
   // `getUnnamedValueContext`.
   const context = getNamedValueContext(bodyContext);
-  const { blob } = getGlobalTypeNames(context);
+  const { blob, file } = getGlobalTypeNames(context);
   const valueContext = isInlineSchema(schemaObject) ? bodyContext : context;
   const { schema, imports } = resolveSchemaRef(schemaObject, context);
   const bodyName = camel(
@@ -981,7 +981,7 @@ function getSchemaFormDataAndUrlEncoded({
           form += `    if (Array.isArray(value)) {\n`;
           form += `      value.forEach(v => {\n`;
           if (!isUrlEncoded) {
-            form += `        if ((typeof File !== 'undefined' && v instanceof File) || v instanceof ${blob}) {\n`;
+            form += `        if ((typeof ${file} !== 'undefined' && v instanceof ${file}) || v instanceof ${blob}) {\n`;
             form += `          ${variableName}.append(key, v);\n`;
             form += `        } else if (typeof Buffer !== 'undefined' && Buffer.isBuffer(v)) {\n`;
             form += `          ${variableName}.append(key, new ${blob}([Uint8Array.from(v)]));\n`;
@@ -993,7 +993,7 @@ function getSchemaFormDataAndUrlEncoded({
           }
           form += `      });\n`;
           if (!isUrlEncoded) {
-            form += `    } else if ((typeof File !== 'undefined' && value instanceof File) || value instanceof ${blob}) {\n`;
+            form += `    } else if ((typeof ${file} !== 'undefined' && value instanceof ${file}) || value instanceof ${blob}) {\n`;
             form += `      ${variableName}.append(key, value);\n`;
             form += `    } else if (typeof Buffer !== 'undefined' && Buffer.isBuffer(value)) {\n`;
             form += `      ${variableName}.append(key, new ${blob}([Uint8Array.from(value)]));\n`;
@@ -1014,13 +1014,13 @@ function getSchemaFormDataAndUrlEncoded({
           form += `      ${variableName}.append(key, String(value));\n`;
           form += `    }\n`;
         } else {
-          form += `    if ((typeof File !== 'undefined' && value instanceof File) || value instanceof ${blob}) {\n`;
+          form += `    if ((typeof ${file} !== 'undefined' && value instanceof ${file}) || value instanceof ${blob}) {\n`;
           form += `      ${variableName}.append(key, value);\n`;
           form += `    } else if (typeof Buffer !== 'undefined' && Buffer.isBuffer(value)) {\n`;
           form += `      ${variableName}.append(key, new ${blob}([Uint8Array.from(value)]));\n`;
           form += `    } else if (Array.isArray(value)) {\n`;
           form += `      value.forEach(v => {\n`;
-          form += `        if ((typeof File !== 'undefined' && v instanceof File) || v instanceof ${blob}) {\n`;
+          form += `        if ((typeof ${file} !== 'undefined' && v instanceof ${file}) || v instanceof ${blob}) {\n`;
           form += `          ${variableName}.append(key, v);\n`;
           form += `        } else if (typeof Buffer !== 'undefined' && Buffer.isBuffer(v)) {\n`;
           form += `          ${variableName}.append(key, new ${blob}([Uint8Array.from(v)]));\n`;

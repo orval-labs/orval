@@ -458,6 +458,9 @@ export function getGlobalTypeNames(
   return names;
 }
 
+/** @deprecated Use {@link getGlobalTypeNames}. */
+export const getBinaryTypeNames = getGlobalTypeNames;
+
 /**
  * Applies {@link getGlobalTypeNames} to a constant template of orval itself, such
  * as a runtime helper. Text from the spec or the config must not pass through

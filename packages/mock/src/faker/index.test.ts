@@ -428,6 +428,30 @@ describe('generateFakerForSchemas strict mock types (#3525)', () => {
     ).toContain(expected);
   });
 
+  it.each<[string, OpenApiSchemaObject]>([
+    ['enum', { type: 'string', enum: ['a', 'b'] }],
+    ['scalar', { type: 'string' }],
+    ['array', { type: 'array', items: { type: 'string' } }],
+  ])('keeps an alias of an %s schema as an alias', (_kind, target) => {
+    const result = generateFakerForSchemas(
+      [
+        {
+          name: 'Alias',
+          model: 'Alias',
+          imports: [],
+          schema: { $ref: '#/components/schemas/Target' },
+        },
+      ],
+      createTestContextSpec({
+        spec: { components: { schemas: { Target: target } } },
+        override: context.output.override,
+      }),
+      { type: OutputMockType.FAKER, schemas: true },
+    );
+
+    expect(result.strictMockSchemaKinds).toEqual({ Alias: 'alias' });
+  });
+
   it('does not emit null for nullable object schemas under strict nonNullable', () => {
     const result = generateFakerForSchemas(
       [

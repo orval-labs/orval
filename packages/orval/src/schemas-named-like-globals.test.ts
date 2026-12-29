@@ -87,6 +87,33 @@ const SPEC = createSpec(
         responses: ok(json('Blob')),
       },
     },
+    '/uploads': {
+      post: {
+        operationId: 'uploadAny',
+        tags: ['file'],
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                oneOf: [
+                  {
+                    type: 'object',
+                    properties: {
+                      cover: binary,
+                      pages: { type: 'array', items: binary },
+                    },
+                  },
+                  { type: 'object', properties: { totals: ref('Totals') } },
+                ],
+              },
+              encoding: { totals: { contentType: 'application/json' } },
+            },
+          },
+        },
+        responses: ok(json('Totals')),
+      },
+    },
     '/events': {
       get: {
         operationId: 'streamEvents',
@@ -99,6 +126,7 @@ const SPEC = createSpec(
     Promise: letters,
     Record: letters,
     Blob: letters,
+    File: letters,
     Totals: {
       type: 'object',
       required: ['id'],
@@ -159,7 +187,10 @@ const CLIENTS: [name: string, output: TestOutput, tags?: string[]][] = [
   ['hono', { client: 'hono' }, ['json']],
   [
     'fetch-zod',
-    { client: 'fetch', schemas: { type: 'zod', path: './fetch-zod/model' } },
+    {
+      client: 'fetch',
+      schemas: { type: 'zod', path: './fetch-zod/model', mode: 'single' },
+    },
   ],
 ];
 

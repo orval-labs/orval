@@ -178,11 +178,29 @@ describe('buildServiceClassOpen', () => {
       isGlobalMutator: true,
       provideIn: 'root',
       hasQueryParams: true,
-      context: createTestContextSpec(),
     });
 
     expect(result).toContain('function filterParams');
     expect(result).toContain('export class PetsService');
+  });
+
+  it('qualifies Record next to a schema of that name', () => {
+    const options = {
+      title: 'PetsService',
+      isRequestOptions: true,
+      isMutator: false,
+      isGlobalMutator: false,
+      provideIn: 'root',
+      hasQueryParams: true,
+    };
+    const context = createTestContextSpec({
+      spec: { components: { schemas: { Record: { type: 'object' } } } },
+    });
+
+    expect(buildServiceClassOpen({ ...options, context })).not.toMatch(
+      /(?<!\.)\bRecord</,
+    );
+    expect(buildServiceClassOpen(options)).not.toContain('globalThis.Record');
   });
 
   it('omits filterParams when no operation has query parameters', () => {
@@ -193,7 +211,6 @@ describe('buildServiceClassOpen', () => {
       isGlobalMutator: true,
       provideIn: 'root',
       hasQueryParams: false,
-      context: createTestContextSpec(),
     });
 
     expect(result).not.toContain('function filterParams');
