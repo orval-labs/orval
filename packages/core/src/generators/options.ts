@@ -1284,7 +1284,8 @@ export function generateOptions({
     : undefined;
 
   const sendsBodyAsOption = verb === Verbs.DELETE || verb === Verbs.QUERY;
-  // Axios has no `query()`, so a QUERY goes through `request()`.
+  // `axios.query()` exists from Axios 1.16 on. `request()` also works on older
+  // versions.
   const isAxiosRequestConfig = !isAngular && verb === Verbs.QUERY;
   const bodyOptionKey = isAngular ? 'body' : 'data';
   const axiosOptions = generateAxiosOptions({
