@@ -939,7 +939,8 @@ function getSchemaFormDataAndUrlEncoded({
     !!getSchemaProperties(schema);
   if (
     schemaType === 'object' ||
-    (schemaType === undefined && combinedSchemas)
+    (schemaType === undefined &&
+      (combinedSchemas || getSchemaProperties(schema)))
   ) {
     if (combinedSchemas) {
       const shouldCast = !!getSchemaOneOf(schema) || !!getSchemaAnyOf(schema);

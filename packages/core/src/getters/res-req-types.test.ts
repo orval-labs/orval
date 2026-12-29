@@ -4432,3 +4432,46 @@ describe('getResReqTypes (url-encoded mixed binary union guards, issue #4989)', 
     expect(run([new Blob(['x']), null, 7])).toEqual([['data', '7']]);
   });
 });
+
+describe('getResReqTypes (form body schema without a type, issue #5102)', () => {
+  it.each([
+    ['application/x-www-form-urlencoded', 'formUrlEncoded'],
+    ['multipart/form-data', 'formData'],
+  ] as const)(
+    'sends each property as its own field in %s',
+    (contentType, form) => {
+      const [result] = getResReqTypes(
+        [
+          [
+            'requestBody',
+            {
+              content: {
+                [contentType]: {
+                  schema: {
+                    properties: {
+                      topic: { type: 'string' },
+                      private: { type: 'boolean' },
+                    },
+                    required: ['topic'],
+                  },
+                },
+              },
+              required: true,
+            },
+          ],
+        ],
+        'Body',
+        extendContext(),
+      );
+      const build = runInNewContext(
+        toScript(`(bodyRequestBody) => {\n${result[form]}\nreturn ${form};\n}`),
+        { FormData, URLSearchParams },
+      ) as (body: unknown) => FormData | URLSearchParams;
+
+      expect([...build({ topic: 'news', private: true })]).toEqual([
+        ['topic', 'news'],
+        ['private', 'true'],
+      ]);
+    },
+  );
+});
