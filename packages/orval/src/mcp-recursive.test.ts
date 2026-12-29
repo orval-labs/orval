@@ -88,6 +88,8 @@ const spec = {
     '/child-read-only': operation('saveChildReadOnly', ref('ChildReadOnly')),
     '/localized': operation('saveLocalized', ref('LocalizedCategory')),
     '/dated': operation('saveDated', ref('DatedCategory')),
+    '/featuring': operation('saveFeaturing', ref('Featuring')),
+    '/tagged': operation('saveTagged', ref('Tagged')),
     '/category-link': operation('saveCategoryLink', ref('CategoryLink')),
     '/bound-folder': operation('saveBoundFolder', ref('bound-folder')),
     '/resource': operation('saveResource', ref('Resource')),
@@ -339,6 +341,56 @@ const spec = {
             required: ['date'],
             properties: { date: { type: 'string' } },
           },
+        ],
+      },
+      // A component that refers to the one that extends it.
+      Featuring: {
+        $dynamicAnchor: 'featuring',
+        type: 'object',
+        required: ['label'],
+        properties: {
+          label: { type: 'string' },
+          next: { $dynamicRef: '#featuring' },
+          featured: ref('Featured'),
+        },
+      },
+      Featured: {
+        $dynamicAnchor: 'featuring',
+        allOf: [
+          ref('Featuring'),
+          {
+            type: 'object',
+            required: ['badge'],
+            properties: { badge: { type: 'string' } },
+          },
+        ],
+      },
+      Tag: {
+        type: 'object',
+        required: ['key'],
+        properties: { key: { type: 'string' } },
+      },
+      ValueTag: {
+        type: 'object',
+        required: ['key', 'value'],
+        properties: { key: { type: 'string' }, value: { type: 'number' } },
+      },
+      BaseTagged: {
+        $defs: { tag: { $dynamicAnchor: 'tag', ...ref('Tag') } },
+        $dynamicAnchor: 'tagged',
+        type: 'object',
+        required: ['tag'],
+        properties: {
+          tag: { $dynamicRef: '#tag' },
+          next: { $dynamicRef: '#tagged' },
+        },
+      },
+      Tagged: {
+        $defs: { tag: { $dynamicAnchor: 'tag', ...ref('ValueTag') } },
+        $dynamicAnchor: 'tagged',
+        allOf: [
+          ref('BaseTagged'),
+          { type: 'object', properties: { extra: { type: 'boolean' } } },
         ],
       },
       CategoryLink: {
@@ -805,6 +857,37 @@ export const NodeSchema = models;
           children: [{ ...valid, children: [{ ...valid, children: [value] }] }],
         });
 
+        await call(name, nest(valid));
+        expect(sent()).toBe(JSON.stringify(nest(valid)));
+
+        fetchMock.mockClear();
+        const rejected = await call(name, nest(invalid));
+        expect(JSON.stringify(rejected)).toContain('Input validation error');
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [
+          'a component that extends the one around it',
+          'saveFeaturing',
+          (last: object) => ({
+            label: 'a',
+            featured: { label: 'b', next: last, badge: 'c' },
+          }),
+          { label: 'd', badge: 'e' },
+          { label: 'd' },
+        ],
+        [
+          'an anchor in the `$defs` of the extending component',
+          'saveTagged',
+          (last: object) => ({
+            tag: { key: 'a', value: 1 },
+            next: { tag: { key: 'b', value: 2 }, next: { tag: last } },
+          }),
+          { key: 'c', value: 3 },
+          { key: 'c' },
+        ],
+      ])('checks %s', async (_, name, nest, valid, invalid) => {
         await call(name, nest(valid));
         expect(sent()).toBe(JSON.stringify(nest(valid)));
 

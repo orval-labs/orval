@@ -3,6 +3,7 @@ import {
   type ContextSpec,
   type DependencyGraph,
   type DereferenceOptions,
+  extendsComponent,
   getComponentKey,
   getUnguardedCycleKeys,
   isDataKey,
@@ -150,9 +151,18 @@ export const keepCircularRef: DereferenceOptions['replaceRef'] = (
 
   const { parents = [], dynamicScope = {} } = context;
   const closesCycle = parents.includes(ref);
+  const anchor: unknown = schema.$dynamicAnchor;
+  const outer = typeof anchor === 'string' ? dynamicScope[anchor] : undefined;
   // What a `$dynamicRef` points at depends on the schemas around it, so under
-  // a dynamic scope only the ref that closes the cycle stays.
-  const isNested = parents.length > 0 && Object.keys(dynamicScope).length === 0;
+  // a dynamic scope only two refs stay: the one that closes the cycle, and one
+  // to a component that extends the one around it and so has its own anchor.
+  const isNested =
+    parents.length > 0 &&
+    (Object.keys(dynamicScope).length === 0 ||
+      (outer !== undefined &&
+        !outer.isParameter &&
+        !outer.inlineSchema &&
+        extendsComponent(key, outer.schemaName, context)));
   if (!closesCycle && !(isNested && getCycleKeys(context).has(key))) {
     return undefined;
   }

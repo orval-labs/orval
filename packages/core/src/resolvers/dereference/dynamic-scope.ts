@@ -25,8 +25,8 @@ function hasDynamicAnchors(schema: Record<string, unknown>): boolean {
   );
 }
 
-// Whether a component refers to another one through its `allOf`.
-function extendsComponent(
+/** Whether a component refers to another one through its `allOf`. */
+export function extendsComponent(
   name: string,
   baseName: string,
   context: ContextSpec,
@@ -81,7 +81,12 @@ export function buildScopedContext(
         !outer.inlineSchema &&
         extendsComponent(outer.schemaName, schemaName, childContext)
       ) {
-        dynamicScope[anchor] = outer;
+        // Its other anchors hold too, except for the ones that it leaves open.
+        for (const [name, entry] of Object.entries(
+          childContext.dynamicScope ?? {},
+        )) {
+          if (entry && !entry.isParameter) dynamicScope[name] = entry;
+        }
       }
     }
     return { ...childContext, dynamicScope };
