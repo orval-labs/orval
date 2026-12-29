@@ -359,12 +359,10 @@ const INT32_MAX = 2_147_483_647;
  * still found.
  *
  * @param schema Schema node to inspect, from anywhere in the document
- * @param isFilled Whether the default has a value that could widen
  * @param seen Nodes already visited, guarding against a self-referential schema
  */
 function needsInlineDefault(
   schema: unknown,
-  isFilled = true,
   seen = new Set<object>(),
 ): boolean {
   if (!schema || typeof schema !== 'object') {
@@ -374,9 +372,6 @@ function needsInlineDefault(
     return false;
   }
   seen.add(schema);
-
-  // Its component can hold any of these shapes.
-  if (getCircularRef(schema)) return isFilled;
 
   const node = schema as Record<string, unknown>;
 
@@ -392,7 +387,7 @@ function needsInlineDefault(
     if ('$ref' in (items as Record<string, unknown>)) {
       return true;
     }
-    if (needsInlineDefault(items, isFilled, seen)) {
+    if (needsInlineDefault(items, seen)) {
       return true;
     }
   }
@@ -400,7 +395,7 @@ function needsInlineDefault(
   const properties = node.properties;
   if (properties && typeof properties === 'object') {
     return Object.values(properties as Record<string, unknown>).some((child) =>
-      needsInlineDefault(child, isFilled, seen),
+      needsInlineDefault(child, seen),
     );
   }
 
@@ -2973,10 +2968,7 @@ export const generateZodValidationSchemaDefinition = (
       // hoisting it into a named const. A named const loses TypeScript's
       // contextual type information, widening tuple arrays to `T[]` and
       // enum-literal properties to their base type (#4023, #4024).
-      const isFilled = Object.keys(schema.default).length > 0;
-      if (
-        Object.values(properties).some((p) => needsInlineDefault(p, isFilled))
-      ) {
+      if (Object.values(properties).some((p) => needsInlineDefault(p))) {
         defaultVarName = defaultValue;
         defaultValue = undefined;
       }
@@ -7933,13 +7925,8 @@ const generateZodRoute = async (
         if (circular.getModelType) {
           recursiveModels.add(getRefInfo(target.ref, context).name);
         }
-        // The input type of Zod 3 is the output type by default, which does not
-        // fit a required property with a default.
-        const typeArguments = isZodV4
-          ? type
-          : `${type}, zod.ZodTypeDef, unknown`;
         lines.push(
-          `const ${constName}: zod.${getZodTypeName(zodVariant)}<${typeArguments}> = ${component.zod};`,
+          `const ${constName}: zod.${getZodTypeName(zodVariant)}<${type}> = ${component.zod};`,
         );
       }
       const body = [...lines, `return ${main.zod};`].join('\n');

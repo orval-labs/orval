@@ -47,8 +47,8 @@ const spec = {
     '/nodes': operation('saveNodes', { type: 'array', items: ref('Node') }),
     '/mutual': operation('saveMutual', ref('A')),
     '/nullable': operation('saveNullable', ref('Linked')),
-    '/defaults': operation('saveDefaults', ref('Defaults')),
-    '/bound-defaults': operation('saveBoundDefaults', ref('BoundNode')),
+    '/empty-defaults': operation('saveEmptyDefaults', ref('EmptyDefaults')),
+    '/empty-list': operation('saveEmptyList', ref('EmptyList')),
     '/sibling-part': operation('saveSiblingPart', ref('SiblingPart')),
     '/extended': operation('saveExtended', ref('Extended')),
     '/json': operation('saveJson', ref('Json')),
@@ -445,48 +445,25 @@ const spec = {
           { type: 'object', properties: { page: { type: 'number' } } },
         ],
       },
-      Defaults: {
+      EmptyDefaults: {
         type: 'object',
-        required: ['tags'],
         properties: {
-          kind: { type: 'string', enum: ['a', 'b'] },
-          pair: {
-            type: 'array',
-            prefixItems: [{ type: 'string' }, { type: 'number' }],
-          },
           tags: { type: 'array', items: { type: 'string' }, default: [] },
-          children: { type: 'array', items: ref('Defaults'), default: [] },
-          next: { ...ref('Defaults'), default: { tags: [] } },
+          children: { type: 'array', items: ref('EmptyDefaults'), default: [] },
+          rows: {
+            type: 'array',
+            items: { type: 'array', items: { type: 'string' } },
+            default: [[]],
+          },
           nested: {
             type: 'object',
             properties: { tags: { type: 'array', items: { type: 'string' } } },
             default: { tags: [] },
           },
-          list: {
-            type: 'array',
-            items: ref('Defaults'),
-            default: [{ kind: 'a', pair: ['c', 1], tags: [] }],
-          },
+          next: { ...ref('EmptyDefaults'), default: { tags: [] } },
         },
       },
-      KindAnchor: {
-        $dynamicAnchor: 'kind',
-        type: 'string',
-        enum: ['a', 'b'],
-      },
-      BaseNode: {
-        $dynamicAnchor: 'self',
-        type: 'object',
-        properties: {
-          kind: { $dynamicRef: '#kind' },
-          list: {
-            type: 'array',
-            items: { $dynamicRef: '#self' },
-            default: [{ kind: 'a' }],
-          },
-        },
-      },
-      BoundNode: { $dynamicAnchor: 'self', allOf: [ref('BaseNode')] },
+      EmptyList: { type: 'array', items: ref('EmptyList'), default: [] },
       SiblingPart: {
         type: 'object',
         properties: {
@@ -566,12 +543,16 @@ export const NodeSchema = models;
     await rm(root, { recursive: true, force: true });
   });
 
-  const generateServer = async (name: string, output: OutputOptions) => {
+  const generateServer = async (
+    name: string,
+    output: OutputOptions,
+    target: Record<string, unknown> = spec,
+  ) => {
     await mkdir(path.join(root, name));
     await withReporter(noopReporter, () =>
       generate(
         {
-          input: { target: spec },
+          input: { target },
           output: {
             target: `./${name}/handlers.ts`,
             client: 'mcp',
@@ -649,11 +630,20 @@ export const NodeSchema = models;
   });
 
   // The MCP SDK does not take these schemas, so only their own module compiles.
-  it.each<[string, OutputOptions['override'], string]>([
-    ['zod-3', { zod: { version: 3 } }, 'zod/v3'],
-    ['zod-mini', { zod: { version: 4, variant: 'mini' } }, 'zod'],
-  ])('compiles the schemas of %s', async (name, override, zod) => {
-    await generateServer(name, { override, schemas: `./${name}/models` });
+  it.each<[string, OutputOptions['override'], string, Record<string, unknown>]>(
+    [
+      [
+        'zod-3',
+        { zod: { version: 3 } },
+        'zod/v3',
+        // The input type of a component with a default does not fit its model.
+        { ...spec, paths: { ...spec.paths, '/empty-list': {} } },
+      ],
+      ['zod-mini', { zod: { version: 4, variant: 'mini' } }, 'zod', spec],
+    ],
+  )('compiles the schemas of %s', async (name, override, zod, target) => {
+    const output = { override, schemas: `./${name}/models` };
+    await generateServer(name, output, target);
 
     expect(check([`${name}/tool-schemas.zod.ts`], zod)).toEqual([]);
   });

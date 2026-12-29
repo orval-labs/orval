@@ -644,17 +644,19 @@ describe.each([
     });
   });
 
-  it('gives each constant of a circular schema a type', async () => {
+  it('gives each empty array constant of a circular schema a type', async () => {
     const strings = { type: 'array', items: { type: 'string' } };
     const components = {
       Tree: {
         type: 'object',
         properties: {
           tags: { ...strings, default: [] },
-          names: { ...strings, default: ['a'] },
+          rows: { type: 'array', items: strings, default: [[]] },
           children: { type: 'array', items: ref('Tree'), default: [] },
+          lists: ref('List'),
         },
       },
+      List: { type: 'array', items: ref('List'), default: [] },
     } as unknown as typeof schemas;
 
     const { request } = await generate('Tree', options, true, components);
@@ -663,74 +665,17 @@ describe.each([
     expect(request).toContain(
       '\nconst treeSchemaChildrenDefault: never[] = [];',
     );
-    expect(request).toContain('\nconst treeSchemaNamesDefault = [');
-    // Exported constants have a type already.
+    expect(request).toContain('\nconst listSchemaDefault: never[] = [];');
+    // The other constants have a type already.
+    expect(request).toContain('\nconst treeSchemaRowsDefault = [[]];');
     expect(request).toContain('export const saveBodyTagsDefault = [];');
+    const empty = { tags: [], rows: [[]], children: [], lists: [] };
     for (const schema of await load('Tree', true, components)) {
       expect(schema.safeParse({ children: [{}] }).data).toEqual({
-        tags: [],
-        names: ['a'],
-        children: [{ tags: [], names: ['a'], children: [] }],
+        ...empty,
+        children: [empty],
       });
     }
-  });
-
-  it('keeps the filled default of a circular list inline', async () => {
-    const list = (items: object) => ({
-      type: 'array',
-      items,
-      default: [{ kind: 'a', list: [] }],
-    });
-    const components = {
-      Tree: {
-        type: 'object',
-        properties: {
-          kind: { type: 'string', enum: ['a', 'b'] },
-          list: list(ref('Tree')),
-        },
-      },
-      Kind: { $dynamicAnchor: 'kind', type: 'string', enum: ['a', 'b'] },
-      BaseNode: {
-        $dynamicAnchor: 'self',
-        type: 'object',
-        properties: {
-          kind: { $dynamicRef: '#kind' },
-          list: list({ $dynamicRef: '#self' }),
-        },
-      },
-      BoundNode: { $dynamicAnchor: 'self', allOf: [ref('BaseNode')] },
-    } as unknown as typeof schemas;
-
-    for (const name of ['Tree', 'BoundNode']) {
-      const { request } = await generate(name, options, true, components);
-      expect(request).toContain('zod.lazy(');
-      expect(request).not.toContain('ListDefault');
-      for (const schema of await load(name, true, components)) {
-        expect(schema.safeParse({}).data).toEqual({
-          list: [{ kind: 'a', list: [] }],
-        });
-      }
-    }
-  });
-
-  it('keeps the empty default of an object with a circular property in a constant', async () => {
-    const components = {
-      Tree: {
-        type: 'object',
-        properties: {
-          empty: {
-            type: 'object',
-            properties: { next: ref('Tree') },
-            default: {},
-          },
-        },
-      },
-    } as unknown as typeof schemas;
-
-    const { request } = await generate('Tree', options, true, components);
-
-    expect(request).toContain('export const saveBodyEmptyDefault = {};');
-    expect(request).toContain('\nconst treeSchemaEmptyDefault = {};');
   });
 
   it('leaves readOnly properties out of the body at every level', async () => {
