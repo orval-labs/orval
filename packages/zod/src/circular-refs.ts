@@ -2,13 +2,15 @@ import {
   buildDynamicScope,
   type ContextSpec,
   type DependencyGraph,
+  dereference,
   type DereferenceOptions,
   extendsComponent,
   getComponentKey,
-  getUnguardedCycleKeys,
+  isCompositionKey,
   isDataKey,
   isObject,
   nodesOnCycles,
+  toComponentRef,
   tryResolveRefSchema,
   type OpenApiNonBooleanSchemaObject,
 } from '@orval/core';
@@ -113,26 +115,61 @@ const collectRefs = (value: unknown, refs: Set<string>): Set<string> => {
   return refs;
 };
 
-const cycles = new WeakMap<object, ReadonlySet<string>>();
+type CycleCache = WeakMap<object, ReadonlySet<string>>;
 
-const getCycleKeys = (context: ContextSpec): ReadonlySet<string> => {
-  const known = cycles.get(context.spec);
+const findCycleKeys = (
+  context: ContextSpec,
+  cache: CycleCache,
+  getTargets: (schema: unknown, key: string) => Set<string>,
+): ReadonlySet<string> => {
+  const known = cache.get(context.spec);
   if (known) return known;
   const schemas = context.spec.components?.schemas ?? {};
   const graph: DependencyGraph = new Map(
     Object.entries(schemas).map(([key, schema]) => [
       key,
       new Set(
-        [...collectRefs(schema, new Set())].filter((target) =>
+        [...getTargets(schema, key)].filter((target) =>
           Object.hasOwn(schemas, target),
         ),
       ),
     ]),
   );
   const keys = nodesOnCycles(graph);
-  cycles.set(context.spec, keys);
+  cache.set(context.spec, keys);
   return keys;
 };
+
+const cycles: CycleCache = new WeakMap();
+const getCycleKeys = (context: ContextSpec) =>
+  findCycleKeys(context, cycles, (schema) => collectRefs(schema, new Set()));
+
+const unguardedCycles: CycleCache = new WeakMap();
+
+/**
+ * The components that read themselves without a property or item in between,
+ * also through a `$dynamicRef`. `dereference` knows what that points at.
+ */
+const getUnguardedKeys = (context: ContextSpec) =>
+  findCycleKeys(context, unguardedCycles, (_, key) => {
+    const reads = new Set<string>();
+    dereference(
+      { $ref: toComponentRef(key) },
+      { ...context, parents: [], dynamicScope: undefined },
+      {
+        dynamicRefs: true,
+        keepExtendingAnchor: true,
+        isVerbatimKey: (name) => !isCompositionKey(name),
+        replaceRef: (ref, { parents = [] }) => {
+          const target = getComponentKey(ref);
+          // The first ref is the component itself.
+          if (target !== undefined && parents.length > 0) reads.add(target);
+          return undefined;
+        },
+      },
+    );
+    return reads;
+  });
 
 /**
  * Leaves a component that is part of a cycle in place, wherever another
@@ -169,7 +206,7 @@ export const keepCircularRef: DereferenceOptions['replaceRef'] = (
   // A schema that reads itself without a property or item in between would
   // never end. A model with type parameters has no name without arguments.
   if (
-    getUnguardedCycleKeys(context).has(key) ||
+    getUnguardedKeys(context).has(key) ||
     Object.values(buildDynamicScope(key, schema, context)).some(
       ({ isParameter }) => isParameter,
     )

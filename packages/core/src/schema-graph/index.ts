@@ -60,6 +60,7 @@ export {
 } from './refs';
 export {
   type CompositionKey,
+  isCompositionKey,
   isDataKey,
   requiresDeclaredProperty,
 } from './schema-keys';

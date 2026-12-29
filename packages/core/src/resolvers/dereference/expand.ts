@@ -175,7 +175,9 @@ function openFrame(
 
   for (const key of Object.keys(schema)) {
     const value = schema[key];
-    if (key === 'properties' && isObject(value)) {
+    if (isVerbatimKey(key, options)) {
+      setOwn(result, key, value, options);
+    } else if (key === 'properties' && isObject(value)) {
       const properties: Record<string, unknown> = {};
       for (const name of Object.keys(value)) {
         const property = value[name];
@@ -187,8 +189,6 @@ function openFrame(
         }
       }
       setOwn(result, key, properties, options);
-    } else if (isVerbatimKey(key, options)) {
-      setOwn(result, key, value, options);
     } else {
       planValue(value, result, key, jobs, options);
     }

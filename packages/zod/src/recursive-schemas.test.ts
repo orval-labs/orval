@@ -160,6 +160,113 @@ describe.each([
     }
   });
 
+  describe('a `$dynamicRef` that reads itself without a property', () => {
+    const node = { $dynamicRef: '#node' };
+    const text = { type: 'string' };
+    const named = {
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string' } },
+    };
+    const nodeWith = (schema: object, others = {}) =>
+      ({
+        Node: { $dynamicAnchor: 'node', ...schema },
+        ...others,
+      }) as unknown as typeof schemas;
+
+    it.each([
+      ['anyOf', nodeWith({ anyOf: [node, text] })],
+      ['oneOf', nodeWith({ oneOf: [node, text] })],
+      ['allOf', nodeWith({ allOf: [node, named] })],
+      ['a nested composition', nodeWith({ anyOf: [{ allOf: [node] }, text] })],
+      ['no composition', nodeWith(node)],
+      [
+        'a `$ref` to another component',
+        nodeWith({ anyOf: [ref('Other'), text] }, { Other: { anyOf: [node] } }),
+      ],
+      [
+        'a `$ref` back to the component',
+        nodeWith(
+          { anyOf: [{ $dynamicRef: '#other' }, text] },
+          { Other: { $dynamicAnchor: 'other', oneOf: [ref('Node')] } },
+        ),
+      ],
+      [
+        'a template',
+        nodeWith(
+          {
+            allOf: [
+              {
+                $defs: { item: { $dynamicAnchor: 'item', ...ref('Node') } },
+                ...ref('Template'),
+              },
+            ],
+          },
+          {
+            Template: {
+              $defs: { item: { $dynamicAnchor: 'item', not: {} } },
+              anyOf: [{ $dynamicRef: '#item' }, text],
+            },
+          },
+        ),
+      ],
+      [
+        'an item next to it',
+        nodeWith({ anyOf: [node, { type: 'array', items: node }] }),
+      ],
+    ])('is cut in %s', async (_, components) => {
+      const kept = await generate('Node', options, true, components);
+      const cut = await generate('Node', options, false, components);
+      expect(kept.request).toBe(cut.request);
+      expect(kept.response).toBe(cut.response);
+
+      for (const schema of await load('Node', true, components)) {
+        expect(schema.safeParse({ name: 'a' }).success).toBe(true);
+      }
+    });
+
+    it('is cut in a component that extends it', async () => {
+      const components = {
+        Base: { $dynamicAnchor: 'node', anyOf: [node, named] },
+        Node: { $dynamicAnchor: 'node', allOf: [ref('Base'), named] },
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('Node', true, components)) {
+        expect(schema.safeParse({ name: 'a' }).success).toBe(true);
+        expect(schema.safeParse({}).success).toBe(false);
+      }
+    });
+
+    it('stays with another binding of the same template', async () => {
+      const bind = (name: string) => ({
+        $defs: { item: { $dynamicAnchor: 'item', ...ref(name) } },
+        ...ref('Template'),
+      });
+      const components = {
+        Template: {
+          $defs: { item: { $dynamicAnchor: 'item', not: {} } },
+          anyOf: [{ $dynamicRef: '#item' }, { type: 'number' }],
+        },
+        Node: {
+          allOf: [bind('Leaf')],
+          properties: { next: ref('Node') },
+        },
+        // It reads `Node`, which does not read it.
+        Outer: { allOf: [bind('Node')] },
+        Leaf: named,
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('Node', true, components)) {
+        const nest = (next: unknown) => ({
+          name: 'a',
+          next: { name: 'b', next },
+        });
+        expect(schema.safeParse(nest({ name: 'c' })).success).toBe(true);
+        expect(schema.safeParse(nest({})).success).toBe(false);
+      }
+    });
+  });
+
   it('leaves readOnly properties out of the body at every level', async () => {
     const [body, response] = await load('Node');
     const value = {
