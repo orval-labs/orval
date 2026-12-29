@@ -510,6 +510,31 @@ const removeDirectionalProperties = (
       const kept = members.filter(
         (member: OpenApiSchemaObject) => !isEmptiedBy(member, flag),
       );
+      // A dropped member can still require properties that another member
+      // declares. `required` means the same next to `allOf`, so keep it here.
+      const carriedRequired =
+        kept.length > 0
+          ? members
+              .filter((member: OpenApiSchemaObject) =>
+                isEmptiedBy(member, flag),
+              )
+              .flatMap((member: OpenApiSchemaObject) =>
+                typeof member === 'boolean'
+                  ? []
+                  : (member.required ?? []).filter(
+                      (name: string) =>
+                        !Object.hasOwn(member.properties ?? {}, name),
+                    ),
+              )
+          : [];
+      if (carriedRequired.length > 0) {
+        result.required = [
+          ...new Set([
+            ...((result.required as string[] | undefined) ?? []),
+            ...carriedRequired,
+          ]),
+        ];
+      }
       result[key] =
         kept.length > 0
           ? kept.map((member: OpenApiSchemaObject) =>

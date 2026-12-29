@@ -166,6 +166,23 @@ describe('readOnly properties in request bodies', () => {
     expect(body.safeParse({ name: 'Rex' }).success).toBe(true);
   });
 
+  it('keeps the other requirements of an allOf member whose properties are all readOnly', async () => {
+    const { implementation } = await generate({
+      allOf: [
+        {
+          type: 'object',
+          required: ['name'],
+          properties: { id: { type: 'string', readOnly: true } },
+        },
+        { type: 'object', properties: { name: { type: 'string' } } },
+      ],
+    });
+    const [body] = validators(implementation);
+
+    expect(body.safeParse({}).success).toBe(false);
+    expect(body.safeParse({ name: 'Rex' }).success).toBe(true);
+  });
+
   it('keeps an anyOf branch whose properties are all readOnly closed', async () => {
     const { implementation } = await generate(
       {
@@ -283,6 +300,23 @@ describe('writeOnly properties in responses', () => {
       true,
     );
     expect(body.safeParse({ name: 'Ann', role: 'admin' }).success).toBe(false);
+  });
+
+  it('keeps the other requirements of an allOf member whose properties are all writeOnly', async () => {
+    const { implementation } = await generate({
+      allOf: [
+        {
+          type: 'object',
+          required: ['name'],
+          properties: { password: { type: 'string', writeOnly: true } },
+        },
+        { type: 'object', properties: { name: { type: 'string' } } },
+      ],
+    });
+    const [, response] = validators(implementation);
+
+    expect(response.safeParse({}).success).toBe(false);
+    expect(response.safeParse({ name: 'Ann' }).success).toBe(true);
   });
 
   it('omits writeOnly properties of nested objects and array items', async () => {
