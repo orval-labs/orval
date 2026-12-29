@@ -140,6 +140,8 @@ describe('generateVerbsOptions', () => {
     expect(getOp.queryParams?.schema.model).toContain('limit: number;');
     expect(getOp.queryParams?.schema.model).not.toContain('string');
     expect(getOp.headers?.paramNames).toEqual(['limit']);
+    expect(getOp.headers?.isOptional).toBe(true);
+    expect(getOp.headers?.schema.model).toContain('limit?: string;');
   });
 
   it('filters by include tag and ignores non-verb path-item keys', async () => {
