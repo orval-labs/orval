@@ -301,9 +301,16 @@ interface IdentifierNode {
   name: string;
   start: number;
   end: number;
-  /** The value of a shorthand property, whose name is also the key. */
-  shorthand: boolean;
+  /** Set when the name is also a property key or the public name of an export. */
+  shorthand?: 'property' | 'export';
 }
+
+/** The text that renames an identifier and keeps its key or public name. */
+const renameText = ({ name, shorthand }: IdentifierNode, next: string) => {
+  if (shorthand === 'property') return `${name}: ${next}`;
+  if (shorthand === 'export') return `${next} as ${name}`;
+  return next;
+};
 
 const FUNCTION_TYPES = new Set([
   'FunctionDeclaration',
@@ -407,18 +414,40 @@ const scopeNames = (node: AnyNode): string[] | undefined => {
 };
 
 /**
+ * The child nodes that only label something: `Ns.Name` members, the
+ * non-computed keys of properties, methods, accessors and type members, the
+ * public names of exports, and all names of a re-export.
+ */
+const labelsOf = (node: AnyNode): unknown[] => {
+  switch (node.type) {
+    case 'MemberExpression': {
+      return node.computed ? [] : [node.property];
+    }
+    case 'TSQualifiedName': {
+      return [node.right];
+    }
+    case 'ExportNamedDeclaration': {
+      return node.source ? (node.specifiers as unknown[]) : [];
+    }
+    case 'ExportSpecifier':
+    case 'ExportAllDeclaration': {
+      return [node.exported];
+    }
+  }
+  return KEYED_MEMBER_TYPES.has(node.type) && !node.computed ? [node.key] : [];
+};
+
+/**
  * Identifiers that refer to a module-level binding by name, for the schema
- * rename. Skips names that only label something — `obj.name` members, the
- * non-computed keys of properties, methods, accessors and type members, and
- * declared names — and references a local declaration of the same name
- * shadows.
+ * rename. Skips labels, declared names, and references a local declaration of
+ * the same name shadows.
  */
 const renamableIdentifiers = (
   program: Program,
   names: ReadonlySet<string>,
 ): IdentifierNode[] => {
   const excluded = new Set<Node>();
-  const shorthandValues = new Set<Node>();
+  const shorthands = new Map<Node, IdentifierNode['shorthand']>();
   const identifiers: IdentifierNode[] = [];
   const scopes: ReadonlySet<string>[] = [];
 
@@ -435,14 +464,18 @@ const renamableIdentifiers = (
             name,
             start,
             end,
-            shorthand: shorthandValues.has(node),
+            shorthand: shorthands.get(node),
           });
         }
         // A parameter's type annotation hangs off its identifier.
         break;
       }
-      case 'MemberExpression': {
-        if (!node.computed) excluded.add(node.property as Node);
+      case 'ExportSpecifier': {
+        // `export { X }` names the binding and the export with one token.
+        const local = node.local as Node;
+        if (local.start === (node.exported as Node).start) {
+          shorthands.set(local, 'export');
+        }
         break;
       }
       case 'VariableDeclarator': {
@@ -454,19 +487,14 @@ const renamableIdentifiers = (
         break;
       }
     }
-    if (KEYED_MEMBER_TYPES.has(node.type)) {
-      if (node.shorthand) {
-        // `{ X }` (or `{ X = d }` in a pattern) names the key and the value
-        // with one token; the key is renamed with the value, by expanding the
-        // shorthand.
-        excluded.add(node.key as Node);
-        const value = node.value as AnyNode;
-        shorthandValues.add(
-          value.type === 'AssignmentPattern' ? (value.left as Node) : value,
-        );
-      } else if (!node.computed) {
-        excluded.add(node.key as Node);
-      }
+    if (node.type === 'Property' && node.shorthand) {
+      // `{ X }` (or `{ X = d }` in a pattern) names the key and the value with
+      // one token.
+      const value = node.value as AnyNode;
+      shorthands.set(
+        value.type === 'AssignmentPattern' ? (value.left as Node) : value,
+        'property',
+      );
     }
     // Functions and function-like type signatures declare their parameters.
     if (Array.isArray(node.params)) {
@@ -475,7 +503,10 @@ const renamableIdentifiers = (
 
     const declared = scopeNames(node)?.filter((name) => names.has(name));
     if (declared?.length) scopes.push(new Set(declared));
-    for (const child of childNodes(node)) visit(child);
+    const labels = labelsOf(node);
+    for (const child of childNodes(node)) {
+      if (!labels.includes(child)) visit(child);
+    }
     if (declared?.length) scopes.pop();
   };
 
@@ -484,9 +515,9 @@ const renamableIdentifiers = (
 };
 
 /**
- * Every identifier except `Ns.Name` members and property keys. Ignores scopes,
- * so a local declaration counts as a use of an import with the same name: a
- * stale import is reported by TypeScript, a deleted one breaks the user's code.
+ * Every identifier except labels. Ignores scopes, so a local declaration
+ * counts as a use of an import with the same name: a stale import is reported
+ * by TypeScript, a deleted one breaks the user's code.
  */
 const usedIdentifiers = (
   program: Program,
@@ -496,20 +527,9 @@ const usedIdentifiers = (
     if (node.type === 'Identifier') {
       identifiers.push(node as AnyNode & IdentifierNode);
     }
-    let label: unknown;
-    if (node.type === 'MemberExpression' && !node.computed) {
-      label = node.property;
-    } else if (node.type === 'TSQualifiedName') {
-      label = node.right;
-    } else if (
-      KEYED_MEMBER_TYPES.has(node.type) &&
-      !node.computed &&
-      !node.shorthand
-    ) {
-      label = node.key;
-    }
+    const labels = labelsOf(node);
     for (const child of childNodes(node)) {
-      if (child !== label) visit(child);
+      if (!labels.includes(child)) visit(child);
     }
   };
   visit(program as AnyNode);
@@ -1263,7 +1283,7 @@ export const reconcileHandlerFile = async (
         sliceEdits.push({
           start: identifier.start - start,
           end: identifier.end - start,
-          text: identifier.shorthand ? `${identifier.name}: ${next}` : next,
+          text: renameText(identifier, next),
         });
       }
     }
@@ -1331,10 +1351,7 @@ export const reconcileHandlerFile = async (
         edits.push({
           start: identifier.start,
           end: identifier.end,
-          // Keep a shorthand property's key: `{ old }` → `{ old: New }`.
-          text: identifier.shorthand
-            ? `${identifier.name}: ${replacement}`
-            : replacement,
+          text: renameText(identifier, replacement),
         });
       }
     }

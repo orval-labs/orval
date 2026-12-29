@@ -326,6 +326,101 @@ export const createPetHandlers = factory.createHandlers(
     );
   });
 
+  it.each([
+    ["export { Pet as CreatePetBody } from './other';", false],
+    ["export { CreatePetBody } from './other';", false],
+    ["export * as CreatePetBody from './other';", false],
+    ['const pet = 1;\nexport { pet as CreatePetBody };', false],
+    ['export { CreatePetBody };', true],
+    ['export { CreatePetBody as PetBody };', true],
+  ])(
+    'with `%s`, keeps the import of a dropped schema: %s',
+    async (code, kept) => {
+      const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from './endpoints.validator';
+import { CreatePetBody } from './endpoints.zod';
+
+const factory = createFactory();
+${code}
+
+export const createPetHandlers = factory.createHandlers(
+  zValidator('json', CreatePetBody),
+  async (c) => c.json({}),
+);
+`;
+
+      const result = await dropCreatePetBody(source);
+
+      expect(result.includes("from './endpoints.zod'")).toBe(kept);
+      expect(result).toContain(code);
+    },
+  );
+
+  it.each([
+    ['type T = Other.createPetBody;', 'type T = Other.createPetBody;'],
+    [
+      'type T = typeof createPetBody.shape;',
+      'type T = typeof CreatePetBody.shape;',
+    ],
+    [
+      "export { createPetBody } from './other';",
+      "export { createPetBody } from './other';",
+    ],
+    [
+      "export { createPetBody as body, pet as createPetBody } from './other';",
+      "export { createPetBody as body, pet as createPetBody } from './other';",
+    ],
+    [
+      "export * as createPetBody from './other';",
+      "export * as createPetBody from './other';",
+    ],
+    ['export { createPetBody };', 'export { CreatePetBody as createPetBody };'],
+    ['export { createPetBody as body };', 'export { CreatePetBody as body };'],
+    [
+      'export { factory as createPetBody };',
+      'export { factory as createPetBody };',
+    ],
+  ])(
+    'renames only references to the schema in `%s`',
+    async (code, expected) => {
+      const source = `import { createFactory } from 'hono/factory';
+import type * as Other from './other';
+import { zValidator } from './endpoints.validator';
+import { createPetBody } from './endpoints.zod';
+
+const factory = createFactory();
+${code}
+
+export const createPetHandlers = factory.createHandlers(
+  zValidator('json', createPetBody),
+  async (c) => c.json({}),
+);
+`;
+
+      const result = await reconcileHandlerFile(source, {
+        imports: {
+          factory: factoryImport,
+          validator: { names: ['zValidator'], module: './endpoints.validator' },
+          context: {
+            names: ['CreatePetContext'],
+            module: './endpoints.context',
+          },
+          zod: { names: ['CreatePetBody'], module: './endpoints.zod' },
+        },
+        handlers: [
+          {
+            handlerName: 'createPetHandlers',
+            validators: [{ target: 'json', schema: 'CreatePetBody' }],
+            stub: '',
+          },
+        ],
+      });
+
+      expect(result).toContain("zValidator('json', CreatePetBody)");
+      expect(result).toContain(`createFactory();\n${expected}\n`);
+    },
+  );
+
   // Scopes are ignored: TypeScript reports the import that stays.
   it('keeps the import of a dropped schema when a local type has its name', async () => {
     const source = `import { createFactory } from 'hono/factory';
