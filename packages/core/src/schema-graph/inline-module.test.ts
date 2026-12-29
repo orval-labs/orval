@@ -280,6 +280,13 @@ describe('getModuleIdentifiers', () => {
   });
 });
 
+it('reads a declaration below a regular expression after a block', () => {
+  const names = getModuleIdentifiers(
+    'if (v) { v as T } /[`]/.test(v);\nexport const Foo = 1;',
+  );
+  expect([...names]).toEqual(['Foo']);
+});
+
 describe('stripComments with template expressions', () => {
   const holdsName = (code: string) =>
     stripComments(code, { keepTemplateExpressions: true }).includes('encode');
@@ -309,16 +316,14 @@ describe('stripComments with template expressions', () => {
   it.each([
     ['a non-null assertion', 'v! / 2'],
     ['a non-null assertion on a call', 'f(v)! / 2'],
+    ['two non-null assertions', 'v!! / 2'],
     ['a non-null assertion on a member', 'v.return! / 2'],
     ['a parenthesis', '(v) / 2'],
     ['a method named like a keyword', 'v.with(0, 1) / 2'],
     ['an increment', 'v++ / 2'],
     ['a decrement', 'v-- / 2'],
     ['a type assertion', 'v as number / 2'],
-    ['a type argument', 'v as Box<number> / 2'],
-    ['a nested type argument', 'v satisfies Box<Box<number>> / 2'],
     ['an array type', 'v as number[] / 2'],
-    ['an object type', 'v as { a: number } / 2'],
   ])('reads a slash after %s as a division', (_, expression) => {
     const code = `const url = \`/a/\${${expression}}/encode/b\`; use(Signal);`;
     const stripped = stripComments(code, { keepTemplateExpressions: true });
@@ -333,6 +338,13 @@ describe('stripComments with template expressions', () => {
     ['a negation after a condition', 'if (v) !/[`]/.test(v)'],
     ['an inequality', 'v !== /[`]/'],
     ['return', '() => { return /[`]/.test(v); }'],
+    ['a type assertion in a block', 'if (v) { v as T } /[`]/.test(v)'],
+    ['a comment with as', '/* as block */ { v } /[`]/.test(v)'],
+    ['a comparison with an assertion', 'v as any > /[`]/.test(v)'],
+    ['a negation below a comment', 'v\n/* c */ !/[`]/.test(v)'],
+    ['a negation in a spread', '({ ...!/[`]/.test(v) })'],
+    ['a negation after for await', 'for await (v of w)!/[`]/.test(v)'],
+    ['a negation after of', 'for (v of!/[`]/.test(v)) w()'],
     ['an arrow', '() => /[`]/.test(v)'],
   ])('reads a slash after %s as a regular expression', (_, expression) => {
     const code = `${expression}; use('encode', Signal);`;

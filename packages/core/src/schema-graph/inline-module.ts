@@ -80,6 +80,16 @@ const REGEX_AFTER_KEYWORD = new Set([
   'yield',
 ]);
 
+// Keywords whose parentheses a statement, and so a regex literal, can follow.
+const PAREN_KEYWORD = new Set([
+  'catch',
+  'for',
+  'if',
+  'switch',
+  'while',
+  'with',
+]);
+
 const IDENTIFIER_START = /[\p{L}_$]/u;
 const IDENTIFIER_PART = /[\p{L}\p{N}_$]/u;
 
@@ -114,7 +124,10 @@ const scanString = (content: string, start: number): number => {
 // The end of the regex literal starting at `start`, exclusive, flags
 // included. The first unescaped `]` closes a class, even an empty one
 // such as `[]`, `[^]` or `[\d]`.
-const scanRegex = (content: string, start: number): number => {
+const scanRegex = (
+  content: string,
+  start: number,
+): { stop: number; closed: boolean } => {
   let i = start + 1;
   let inClass = false;
   while (i < content.length && !LINE_TERMINATORS.has(content[i])) {
@@ -125,15 +138,11 @@ const scanRegex = (content: string, start: number): number => {
     else if (c === '/' && !inClass) break;
     i++;
   }
-  if (content[i] !== '/') return i;
+  if (content[i] !== '/') return { stop: i, closed: false };
   i++;
   while (i < content.length && /[a-z]/i.test(content[i])) i++;
-  return i;
+  return { stop: i, closed: true };
 };
-
-// A type assertion that ends in a type argument or an object type. A slash
-// after it divides (`value as Box<number> / 2`).
-const TYPE_ASSERTION_END = /\b(?:as|satisfies)\s[^;()]*[>}]\s*$/;
 
 type Frame = { kind: 'template' } | { kind: 'expression'; depth: number };
 
@@ -249,20 +258,10 @@ export const stripComments = (
       }
       out += blank(content.slice(i, stop));
       i = stop - 1;
-    } else if (
-      c === '/' &&
-      regexAllowed &&
-      !(
-        (prev === '>' || prev === '}') &&
-        TYPE_ASSERTION_END.test(
-          content.slice(content.lastIndexOf('\n', i) + 1, i),
-        )
-      )
-    ) {
-      const stop = scanRegex(content, i);
-      const segment = content.slice(i, stop);
-      if (!/.\/[a-z]*$/i.test(segment)) hasOpenLiteral = true;
-      emit(segment);
+    } else if (c === '/' && regexAllowed) {
+      const { stop, closed } = scanRegex(content, i);
+      if (!closed) hasOpenLiteral = true;
+      emit(content.slice(i, stop));
       i = stop - 1;
       regexAllowed = false;
       afterDot = false;
@@ -276,8 +275,10 @@ export const stripComments = (
       emit(word);
       i = stop - 1;
       regexAllowed = !afterDot && REGEX_AFTER_KEYWORD.has(word);
-      // A member can have the name of a keyword (`list.with(0, 1) / 2`).
-      prev = afterDot ? 'value' : word;
+      // A method can have the name of a statement (`list.with(0, 1) / 2`).
+      if (afterDot && PAREN_KEYWORD.has(word)) prev = 'value';
+      // `for await (...)` heads a statement as `for (...)` does.
+      else if (word !== 'await' || prev !== 'for') prev = word;
       afterDot = false;
     } else if (/[0-9]/.test(c)) {
       let stop = i + 1;
@@ -312,14 +313,7 @@ export const stripComments = (
       } else if (/\s/.test(c)) {
         // Whitespace changes nothing about what can follow.
       } else if (c === '(') {
-        parens.push(
-          prev === 'if' ||
-            prev === 'for' ||
-            prev === 'while' ||
-            prev === 'with' ||
-            prev === 'switch' ||
-            prev === 'catch',
-        );
+        parens.push(prev !== undefined && PAREN_KEYWORD.has(prev));
         regexAllowed = true;
         afterDot = false;
         prev = '(';
@@ -359,10 +353,11 @@ export const stripComments = (
         c === '!' &&
         next !== '=' &&
         !regexAllowed &&
-        !/[\n\r]\s*$/.test(content.slice(Math.max(0, i - 200), i))
+        prev !== 'of' &&
+        /[\p{L}\p{N}_$)\]!]/u.test(content[i - 1])
       ) {
-        // A non-null assertion ends a value on the same line. On a new line
-        // the `!` negates.
+        // A `!` right after a value asserts that it is not null. After the
+        // `of` of a loop it negates.
         afterDot = false;
         prev = 'value';
       } else {
