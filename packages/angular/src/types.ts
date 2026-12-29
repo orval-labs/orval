@@ -71,11 +71,4 @@ ${HTTP_CLIENT_OBSERVE_UNION_OPTIONS_TEMPLATE}`;
 /**
  * Code template for the `ThirdParameter` utility type used with custom mutators.
  */
-export const THIRD_PARAMETER_TEMPLATE = `// eslint-disable-next-line
-    type ThirdParameter<T extends (...args: never[]) => unknown> = T extends (
-  config: unknown,
-  httpClient: unknown,
-  args: infer P,
-) => unknown
-  ? P
-  : never;`;
+export const THIRD_PARAMETER_TEMPLATE = `type ThirdParameter<T extends (...args: never[]) => unknown> = globalThis.Parameters<T>[2];`;

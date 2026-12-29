@@ -18,15 +18,17 @@ export class QueryValuesAParamsSerializerReceivesService {
   private readonly http = inject(HttpClient);
 
   listThings(params: ListThingsParams): Observable<string> {
-    return this.http.get<string>(`/things`, {
-      params: customParamsSerializer(
-        Object.fromEntries(
-          Object.entries(params ?? {}).filter(
-            ([key, value]) =>
-              value != null || (value === null && ['cursor'].includes(key)),
-          ),
+    const filteredParams = customParamsSerializer(
+      Object.fromEntries(
+        Object.entries(params ?? {}).filter(
+          ([key, value]) =>
+            value != null || (value === null && ['cursor'].includes(key)),
         ),
       ),
+    );
+
+    return this.http.get<string>(`/things`, {
+      params: filteredParams,
     });
   }
 }

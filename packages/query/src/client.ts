@@ -5,6 +5,7 @@ import {
   emitResponseValidation,
   encodeRouteParameters,
   generateFormDataAndUrlEncodedFunction,
+  generateJsonScalarBody,
   generateMutatorConfig,
   generateMutatorRequestOptions,
   getMutatorConfigHeaders,
@@ -38,6 +39,8 @@ import {
   isBodylessResponse,
   isPrimitiveResponseType,
   isStringNextToBodyless,
+  getBaseMediaType,
+  isJsonOrNdjsonContentType,
   type GetterResponse,
   GetterPropType,
   getSchemaLibrary,
@@ -58,7 +61,6 @@ import {
   getAcceptExpression,
   getAcceptResponseType,
   getAcceptTypeDefinition,
-  getBaseMediaType,
   getJsonResponses,
   getOnlyAccept,
   getResponseAccept,
@@ -149,7 +151,9 @@ export const getRawResponseType = (
   const responseType = getSuccessResponseType(response);
   if (
     !responseType ||
-    getSuccessMediaTypes(response).some((type) => type.includes('json'))
+    getSuccessMediaTypes(response).some((type) =>
+      isJsonOrNdjsonContentType(type),
+    )
   ) {
     return;
   }
@@ -817,9 +821,15 @@ export const generateAxiosRequestFunction = (
     context.output.tsconfig,
   );
 
+  const jsonScalarBody = generateJsonScalarBody({
+    body,
+    source: bodyForRequest.implementation,
+    props,
+    verb,
+  });
   const options = generateOptions({
     route,
-    body: bodyForRequest,
+    body: jsonScalarBody.body,
     headers,
     queryParams,
     response,
@@ -866,7 +876,7 @@ export const generateAxiosRequestFunction = (
     response.definition.success || 'unknown'
   }>> => {
     ${unrefStatements}
-    ${bodyForm}
+    ${bodyForm}${jsonScalarBody.statements}
     return axios${
       isSyntheticDefaultImportsAllowed ? '' : '.default'
     }.${verb === Verbs.QUERY ? 'request' : verb}(${options})${

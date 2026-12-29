@@ -19,6 +19,7 @@ import {
   getStandardSchemaLibrary,
   getUniqueName,
   type InfiniteQueryParamLocation,
+  isFetchBasedHttpClient,
   isObject,
   hasStreamingSuccessResponse,
   jsDoc,
@@ -1818,7 +1819,12 @@ export const shouldUseDateStructuralSharing = ({
   !!override.useDatesTransform &&
   !getStandardSchemaLibrary(context.output) &&
   !(isObject(options) && Object.hasOwn(options, 'structuralSharing')) &&
-  !!generateResponseDateDeserializer({ operationName, response, context });
+  !!generateResponseDateDeserializer({
+    operationName,
+    response,
+    context,
+    parsesJsonParameters: isFetchBasedHttpClient(context.output.httpClient),
+  });
 
 export const generateQueryHook = async (
   verbOptions: GeneratorVerbOptions,

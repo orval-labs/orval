@@ -87,7 +87,10 @@ export default defineConfig({
       {
         // Objects of `content` params are sent as JSON before the `String(value)`
         // fallback, which the key check does not tell the type checker.
-        files: ['tests/generated/solid-start/json-query-params/**'],
+        files: [
+          'tests/generated/mcp/content-query-params-and-raw-bodies/**',
+          'tests/generated/solid-start/json-query-params/**',
+        ],
         rules: {
           'typescript/no-base-to-string': 'off',
         },

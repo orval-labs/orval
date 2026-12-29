@@ -19,6 +19,7 @@ import {
   getFullRoute,
   getOperationServers,
   getOrvalGeneratedTypes,
+  getTypedResponse,
   getParamsInPath,
   GetterPropType,
   isObject,
@@ -36,12 +37,18 @@ import {
   upath,
   type Verbs,
 } from '@orval/core';
-import { builder as fetchBuilder, generateFetchHeader } from '@orval/fetch';
+import {
+  builder as fetchBuilder,
+  canStreamSuccess,
+  generateFetchHeader,
+  getStreamFormat,
+} from '@orval/fetch';
 import {
   generateZodSections,
   getZodImportSource,
   hasResponseSchema,
   isObjectResponseSchema,
+  type RequestSchemaNames,
 } from '@orval/zod';
 
 import { generateSkillsFileContent } from './skills-generator';
@@ -137,25 +144,114 @@ const isOptionalHeaders = (
   context: ContextSpec,
 ) => !!verbOption.headers?.isOptional && !context.output.optionsParamRequired;
 
-// Entries of the per-tool `XInput` object schema; empty means the tool takes
-// no arguments and its callback receives only `ctx`.
-const getInputShape = (
+// The keys of the per-tool `XInput` object schema, for the request parts that
+// the operation has.
+const getInputParts = ({
+  params,
+  queryParams,
+  headers,
+  body,
+}: GeneratorVerbOptions) => [
+  ...(params.length > 0 ? (['pathParams'] as const) : []),
+  ...(queryParams ? (['queryParams'] as const) : []),
+  ...(headers ? (['headerParams'] as const) : []),
+  ...(body.definition ? (['bodyParams'] as const) : []),
+];
+
+// Without input the tool takes no arguments and its callback receives only
+// `ctx`.
+const hasInput = (verbOption: GeneratorVerbOptions) =>
+  getInputParts(verbOption).length > 0;
+
+// The schema describes a JSON body, which the collected items of a stream do not
+// match. The SDK rejects a success without the content that a tool declares, so a
+// tool whose success can be a stream declares none. A custom handler decides
+// itself what to return.
+const hasOutputSchema = (
+  verbOption: GeneratorVerbOptions,
+  context: ContextSpec,
+) =>
+  (!!context.output.override.mcp.handler ||
+    !canStreamSuccess(verbOption, context)) &&
+  hasResponseSchema(verbOption, context);
+
+/**
+ * How a handler calls the client and reads the response `res`: the text of a
+ * failed one, and the `data` of any other. A tool result cannot stream, so a
+ * stream is read to its end and its items are collected.
+ */
+const getResponseReader = (
   verbOption: GeneratorVerbOptions,
   context: ContextSpec,
 ) => {
-  const name = pascal(verbOption.typeName);
-  const pathParams = verbOption.params.length > 0 ? `${name}Params` : undefined;
-  const queryParams = verbOption.queryParams ? `${name}QueryParams` : undefined;
-  const headerParams = verbOption.headers
-    ? `${name}Header${isOptionalHeaders(verbOption, context) ? '.optional()' : ''}`
-    : undefined;
-  const bodyParams = verbOption.body.definition
-    ? `${name}Body${verbOption.body.isOptional ? '.optional()' : ''}`
-    : undefined;
+  const format = getStreamFormat(verbOption, context);
+  if (!format) {
+    return {
+      errorText: 'JSON.stringify(res.data ?? null)',
+      readData: '',
+      data: 'res.data',
+      requestOptions: 'options',
+    };
+  }
 
-  return Object.entries({ pathParams, queryParams, headerParams, bodyParams })
-    .filter(([, schema]) => schema !== undefined)
-    .map(([key, schema]) => `${key}: ${schema}`);
+  const collectItems = (stream: string) => `const items: unknown[] = [];
+    for await (const item of ${stream}) items.push(item);`;
+  const readStream =
+    format === 'sse'
+      ? `${collectItems('res.stream')}
+    // An aborted event stream ends without an error.
+    options.signal?.throwIfAborted();`
+      : verbOption.mutator
+        ? `const lines = (await res.stream.text()).split('\\n');
+    const items: unknown[] = lines.filter((line) => line.trim()).map((line) => JSON.parse(line));`
+        : // The type of a failed response is not iterable.
+          collectItems('res.stream as AsyncIterable<unknown>');
+
+  return {
+    // The client reads a failed event stream itself, and returns its `data`.
+    errorText:
+      format === 'sse'
+        ? "JSON.stringify('data' in res ? (res.data ?? null) : null)"
+        : "'data' in res ? JSON.stringify(res.data ?? null) : await res.stream.text()",
+    readData: `
+  let data: unknown;
+  if ('data' in res) {
+    data = res.data;
+  } else {
+    ${readStream}
+    data = items;
+  }
+`,
+    data: 'data',
+    // The client reconnects when the server closes an event stream, so without
+    // this the stream would have no end.
+    requestOptions:
+      format === 'sse' ? '{ ...options, reconnect: false }' : 'options',
+  };
+};
+
+const getInputShape = (
+  verbOption: GeneratorVerbOptions,
+  isHeadersOptional: boolean,
+  requestSchemas: RequestSchemaNames,
+  variant: NormalizedOutputOptions['override']['zod']['variant'],
+) => {
+  const { body } = verbOption;
+  const optional = (schema: string) =>
+    variant === 'mini' ? `zod.optional(${schema})` : `${schema}.optional()`;
+  // Without a Zod schema, such as for a binary body, any value is accepted.
+  const headerSchema = requestSchemas.headers ?? 'zod.any()';
+  const bodySchema =
+    requestSchemas.body ??
+    (body.definition === 'string' ? 'zod.string()' : 'zod.any()');
+  const schemas = {
+    pathParams: requestSchemas.params ?? 'zod.any()',
+    queryParams: requestSchemas.queryParams ?? 'zod.any()',
+    headerParams: isHeadersOptional ? optional(headerSchema) : headerSchema,
+    bodyParams: body.isOptional ? optional(bodySchema) : bodySchema,
+  };
+
+  return getInputParts(verbOption).map((part) => `${part}: ${schemas[part]}`);
 };
 
 const getMcpTargetInfo = (
@@ -363,6 +459,11 @@ ${handlerArgsTypes.join('\n')}
     handlerArgsTypes.length > 0 ? `args: ${handlerArgsName}, ` : '';
   const fetchArgs = fetchParams.length > 0 ? `${fetchParams.join(', ')}, ` : '';
 
+  const { errorText, readData, data, requestOptions } = getResponseReader(
+    verbOptions,
+    options.context,
+  );
+
   const customHandler = options.override.mcp.handler;
   const handlerImplementation = customHandler
     ? `
@@ -380,22 +481,22 @@ export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit
 };`
     : `
 export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, toStructuredContent: (data: unknown) => { success: true; data: Record<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
-  const res = await ${verbOptions.operationName}(${fetchArgs}options);
+  const res = await ${verbOptions.operationName}(${fetchArgs}${requestOptions});
 
   if (res.status >= 400) {
     return {
       content: [
         {
           type: 'text' as const,
-          text: JSON.stringify(res.data ?? null),
+          text: ${errorText},
         },
       ],
       isError: true,
     };
   }
-
-  const text = JSON.stringify(res.data ?? null);
-  const result = toStructuredContent(res.data);
+${readData}
+  const text = JSON.stringify(${data} ?? null);
+  const result = toStructuredContent(${data});
 
   return result.success
     ? { content: [{ type: 'text' as const, text }], structuredContent: result.data }
@@ -417,27 +518,29 @@ const generateToolSchemas = async (
   output: NormalizedOutputOptions,
   context: ContextSpec,
 ) => {
-  const { request, response, mutators, imports } = await generateZodSections(
-    verbOption,
-    {
+  const { request, response, requestSchemas, mutators, imports } =
+    await generateZodSections(verbOption, {
       route: verbOption.route,
       pathRoute: verbOption.pathRoute,
       override: output.override,
       context,
       output: output.target,
-    },
-  );
+    });
   const name = pascal(verbOption.typeName);
-  const shape = getInputShape(verbOption, context);
-  const inputSchema =
-    shape.length > 0
-      ? `export const ${name}Input = zod.object({\n  ${shape.join(',\n  ')},\n});`
-      : undefined;
+  const shape = getInputShape(
+    verbOption,
+    isOptionalHeaders(verbOption, context),
+    requestSchemas,
+    output.override.zod.variant,
+  );
+  const inputSchema = hasInput(verbOption)
+    ? `export const ${name}Input = zod.object({\n  ${shape.join(',\n  ')},\n});`
+    : undefined;
   // Non-object responses are exposed to MCP wrapped as `{ result }`; the
   // wrapping schema is emitted here so mcp-server.ts can use it for both
   // `outputSchema` and `structuredContent` validation.
   const outputSchema =
-    hasResponseSchema(verbOption, context) &&
+    hasOutputSchema(verbOption, context) &&
     !isObjectResponseSchema(verbOption, context)
       ? `export const ${name}Output = zod.object({ result: ${name}Response });`
       : undefined;
@@ -544,7 +647,7 @@ const generateServerImplementation = (
   const toolImplementations = Object.values(verbOptions)
     .map((verbOption) => {
       const pascalOperationName = pascal(verbOption.typeName);
-      const hasInputSchema = getInputShape(verbOption, context).length > 0;
+      const hasInputSchema = hasInput(verbOption);
       const inputSchemaImplementation = hasInputSchema
         ? `\n    inputSchema: ${pascalOperationName}Input,`
         : '';
@@ -552,7 +655,7 @@ const generateServerImplementation = (
       // `outputSchema` and `toStructuredContent` use the same schema so the
       // structured content always matches the declared schema. Parsing drops
       // fields that are not in the spec, which the SDK's JSON Schema rejects.
-      const outputSchema = hasResponseSchema(verbOption, context)
+      const outputSchema = hasOutputSchema(verbOption, context)
         ? isObjectResponseSchema(verbOption, context)
           ? `${pascalOperationName}Response`
           : `${pascalOperationName}Output`
@@ -751,9 +854,8 @@ export const generateServer = (
 
       const pascalOperationName = pascal(verbOption.typeName);
 
-      if (getInputShape(verbOption, context).length > 0)
-        imports.push(`  ${pascalOperationName}Input`);
-      if (hasResponseSchema(verbOption, context))
+      if (hasInput(verbOption)) imports.push(`  ${pascalOperationName}Input`);
+      if (hasOutputSchema(verbOption, context))
         imports.push(
           `  ${pascalOperationName}${isObjectResponseSchema(verbOption, context) ? 'Response' : 'Output'}`,
         );
@@ -980,6 +1082,9 @@ const generateHttpClientFiles = async (
     mutatorImports,
     ...(clientImplementation.includes('NonReadonly<')
       ? [getOrvalGeneratedTypes(output.override.useReadonlyArrays)]
+      : []),
+    ...(clientImplementation.includes('TypedResponse<')
+      ? [getTypedResponse()]
       : []),
     fetchHeader,
     typeof rawFetchHeader === 'string'

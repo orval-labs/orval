@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "dev": "wrangler dev src/petstore.ts --ip 0.0.0.0",
-    "deploy": "wrangler deploy --minify src/index.ts"
+    "deploy": "wrangler deploy --minify src/index.ts",
+    "test": "tsc --noEmit"
   },
   "dependencies": {
     "@hono/zod-validator": "catalog:hono",

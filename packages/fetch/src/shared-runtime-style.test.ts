@@ -995,20 +995,36 @@ describe('generateSharedRequestFunction', () => {
       );
     });
 
-    it('composes an inline array schema with the zod namespace', () => {
-      const { imports, implementation } = generateSharedClient(
-        validatedVerbOptions(validatedResponse('Pet[]', [{ name: 'Pet' }])),
-        makeSharedOptions([], { mutator: true, zodSchemaInArguments: true }),
-      );
+    it.each([
+      [OutputClient.SWR, true],
+      // These import zod through `getFetchDependencies` (#5079).
+      [OutputClient.FETCH, false],
+      [OutputClient.PINIA_COLADA, false],
+    ])(
+      'composes an inline array schema with zod for %s (namespace import: %s)',
+      (client, importsNamespace) => {
+        const { imports, implementation } = generateSharedClient(
+          validatedVerbOptions(validatedResponse('Pet[]', [{ name: 'Pet' }])),
+          makeSharedOptions([], {
+            client,
+            mutator: true,
+            zodSchemaInArguments: true,
+          }),
+        );
 
-      expect(implementation).toContain('schema: zod.array(Pet),');
-      expect(imports).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ name: 'Pet', values: true }),
-          expect.objectContaining({ name: 'zod', namespaceImport: true }),
-        ]),
-      );
-    });
+        expect(implementation).toContain('schema: zod.array(Pet),');
+        expect(imports).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ name: 'Pet', values: true }),
+          ]),
+        );
+        expect(
+          imports.some(
+            ({ name, namespaceImport }) => name === 'zod' && namespaceImport,
+          ),
+        ).toBe(importsNamespace);
+      },
+    );
 
     it('passes no schema without includeSchemaInArguments', () => {
       const { imports, implementation } = generateSharedClient(

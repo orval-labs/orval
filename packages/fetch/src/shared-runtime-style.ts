@@ -32,6 +32,7 @@ import {
   getSchemaValueRef,
   getSchemaLibrary,
   getSchemaNamespaceImport,
+  getStandardSchemaLibrary,
   resolveStandardSchema,
   GetterPropType,
   hasSchemaImport,
@@ -949,12 +950,19 @@ export const generateSharedClient = (
       (usesClientConfig(options.context.output, verbOptions.mutator) &&
         getResponseDateDeserializer(verbOptions, options.context) !==
           undefined));
+  // fetch, and pinia-colada on top of it, import zod through
+  // `getFetchDependencies`.
+  const { client } = options.context.output;
+  const importsZodAsDependency =
+    client === OutputClient.FETCH || client === OutputClient.PINIA_COLADA;
   return {
     implementation: generateSharedRequestFunction(verbOptions, options),
     imports: [
       ...generateVerbImports(importVerbOptions),
       ...getSharedRuntimeImports(verbOptions, options),
-      ...(composesZod
+      ...(composesZod &&
+      (!importsZodAsDependency ||
+        getStandardSchemaLibrary(options.context.output))
         ? [getSchemaNamespaceImport(options.context.output)]
         : []),
     ],
