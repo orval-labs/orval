@@ -2,6 +2,7 @@ import {
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
   getAngularObjectParamStrategies,
+  camel,
   getDefaultContentType,
   getReferencedIdentifiers,
   getUniqueName,
@@ -224,6 +225,10 @@ export const getSpecParameterNames = (
         const sanitized = sanitize(param.name);
         if (sanitized && sanitized !== param.name) {
           names.push(sanitized);
+        }
+        const camelName = camel(param.name);
+        if (camelName && camelName !== param.name) {
+          names.push(camelName);
         }
       }
     }

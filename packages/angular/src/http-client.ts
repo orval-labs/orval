@@ -740,7 +740,20 @@ export const generateHttpClientImplementation = (
     providedFileHelperNames ??
     getAngularFileHelperNames(context.output.override, [
       ...getSpecParameterNames(context.spec),
-      ...props.map((prop) => prop.name),
+      ...getReservedNames(
+        {
+          props,
+          params,
+          queryParams,
+          body,
+          mutator,
+          formData,
+          formUrlEncoded,
+          paramsSerializer,
+          paramsFilter,
+        },
+        _route,
+      ),
     ]);
   // Class-local spelling for Angular tag-scoped classes; see
   // GeneratorVerbOptions.methodName.
@@ -1020,7 +1033,9 @@ export const generateHttpClientImplementation = (
     requestHeadersName,
     acceptName,
     filteredParamsName,
-    ...(paramsSerializer ? [paramsSerializer.name] : []),
+    ...(paramsSerializer
+      ? [paramsSerializer.localAlias ?? paramsSerializer.name]
+      : []),
   ]);
   const baseParsedBodyName = `parsed${pascal(body.implementation)}`;
   let parsedBodyName = baseParsedBodyName;

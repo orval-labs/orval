@@ -882,6 +882,74 @@ describe('angular HttpClient generator', () => {
       expect(readYImpl).toContain('filterParams4(');
     });
 
+    it('matches helper name when another operation uses a kebab-case path param {filter-params} (#5105)', () => {
+      const output = createOutput();
+      const spec = {
+        openapi: '3.1.0',
+        info: { title: 'Test', version: '1.0.0' },
+        paths: {
+          '/b/{filter-params}': {
+            get: {
+              parameters: [
+                {
+                  name: 'filter-params',
+                  in: 'path' as const,
+                  required: true,
+                  schema: { type: 'string' as const },
+                },
+              ],
+            },
+          },
+        },
+      };
+      const readA = createVerbOption({
+        operationId: 'readA',
+        operationName: 'readA',
+        queryParams: createQueryParams({
+          schema: { name: 'ReadAParams', model: '', imports: [] },
+        }),
+      });
+      const readB = createVerbOption({
+        operationId: 'readB',
+        operationName: 'readB',
+        params: [
+          {
+            name: 'filterParams',
+            definition: 'filterParams: string',
+            implementation: 'filterParams: string',
+            default: undefined,
+            required: true,
+            imports: [],
+          },
+        ],
+        props: [
+          {
+            name: 'filterParams',
+            definition: 'filterParams: string',
+            implementation: 'filterParams: string',
+            default: undefined,
+            required: true,
+            type: GetterPropType.PARAM,
+          },
+        ],
+      });
+
+      const header = generateAngularHeader(
+        createHeaderParams({
+          output,
+          spec,
+          verbOptions: { readA, readB },
+        }),
+      );
+      const readAImpl = generateHttpClientImplementation(readA, {
+        route: '/a',
+        context: { spec, output },
+      });
+
+      expect(header).toContain('function filterParams2(');
+      expect(readAImpl).toContain('filterParams2(');
+    });
+
     it('includes both explicit default-tagged and untagged operations in the default bucket', () => {
       const untaggedVerb = createVerbOption({
         operationId: 'getUntaggedProduct',

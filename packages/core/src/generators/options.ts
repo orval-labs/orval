@@ -1204,7 +1204,7 @@ export function generateAxiosOptions({
   ) {
     const qsOptions = paramsSerializerOptions?.qs;
     value += paramsSerializer
-      ? `\n        paramsSerializer: ${paramsSerializer.name},`
+      ? `\n        paramsSerializer: ${paramsSerializer.localAlias ?? paramsSerializer.name},`
       : `\n        paramsSerializer: (params) => qs.stringify(params, ${JSON.stringify(
           qsOptions,
         )}),`;
