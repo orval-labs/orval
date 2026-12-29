@@ -42,6 +42,7 @@ import {
   isBinaryContentType,
   isFormDataContentType,
   isFormUrlEncodedContentType,
+  isJsonOrNdjsonContentType,
   isTextContentType,
 } from '../utils/content-type';
 import { getNumberWord, jsStringLiteralEscape } from '../utils/string';
@@ -110,7 +111,7 @@ interface GetResReqContentTypesOptions {
 export const SSE_JSON_MARKER = 'x-orval-sse-json';
 
 export const isEventStreamMediaType = (contentType: string) =>
-  contentType.split(';', 1)[0].trim().toLowerCase() === 'text/event-stream';
+  getMediaTypeKind(contentType) === 'event-stream';
 
 const getMediaTypeSchema = (
   mediaType: OpenApiMediaTypeObject,
@@ -212,10 +213,8 @@ function getResReqContentTypes({
 }
 
 /** Whether the media type is text whose body is not parsed as JSON. */
-const isPlainTextContentType = (contentType: string) => {
-  const kind = getMediaTypeKind(contentType);
-  return isTextContentType(contentType) && kind !== 'json' && kind !== 'ndjson';
-};
+const isPlainTextContentType = (contentType: string) =>
+  isTextContentType(contentType) && !isJsonOrNdjsonContentType(contentType);
 
 /** Whether the `$ref` points to a schema whose type is `string`. */
 function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
@@ -754,20 +753,9 @@ export function getSuccessResponseType(
     return 'text' as const;
   }
 
-  // A `$ref` response lists its further media types on the first one. JSON
-  // among them keeps the JSON default, but NDJSON does not: some clients see
-  // only the first type, and would parse its text as JSON.
-  const hasJsonResponse = response.types.success.some((type) => {
-    const kind = getMediaTypeKind(type.contentType);
-    return (
-      kind === 'json' ||
-      kind === 'ndjson' ||
-      (type.additionalRepresentations ?? []).some(
-        (representation) =>
-          getMediaTypeKind(representation.contentType) === 'json',
-      )
-    );
-  });
+  const hasJsonResponse = successContentTypes.some((contentType) =>
+    isJsonOrNdjsonContentType(contentType),
+  );
   const hasTextResponse = successContentTypes.some((contentType) =>
     isTextContentType(contentType),
   );

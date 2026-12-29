@@ -5090,6 +5090,11 @@ describe('generateResponseDateDeserializer', () => {
       expect(build([booking, { key: '201', ...other }])).toBeUndefined();
     });
 
+    it('reads a name that only looks like nd-json as JSON', () => {
+      const contentType = 'application/vnd.command-json';
+      expect(build([{ ...booking, contentType }, empty])).toBeDefined();
+    });
+
     it('returns undefined for ndjson next to an empty response', () => {
       expect(
         build([{ ...booking, contentType: 'application/x-ndjson' }, empty]),
@@ -5513,6 +5518,17 @@ describe('generateResponseDateDeserializer — referenced responses with several
     expect(run?.({ createdAt: iso }, 'application/x-ndjson')).toEqual({
       createdAt: iso,
     });
+  });
+
+  // The client reads the body as the first media type.
+  it('does not convert a body with text first, whatever its parameters say', () => {
+    for (const type of ['text/plain', 'text/plain; profile=json']) {
+      const content = {
+        [type]: { type: 'string' as const },
+        [JSON_TYPE]: dated,
+      };
+      expect(build(content).result).toBeUndefined();
+    }
   });
 
   it('tells a text body from a root date by the content type', () => {

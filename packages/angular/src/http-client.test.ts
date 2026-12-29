@@ -4793,6 +4793,16 @@ describe('responses without content (#4974)', () => {
       { 'text/plain; profile=json': {}, 'text/plain': string },
       'text',
     ],
+    [
+      'an image with a JSON profile',
+      { 'image/png; profile=json': image },
+      'blob',
+    ],
+    [
+      'another type with a JSON profile without a schema and text',
+      { 'application/foo; profile=json': {}, 'text/plain': string },
+      'text',
+    ],
   ])('generates no accept for %s and a 204', (_, content, responseType) => {
     const verb = readX({ '200': ok(content), '204': empty });
     const header = generateAngularHeader(

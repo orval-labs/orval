@@ -188,9 +188,9 @@ describe('getSuccessResponseType', () => {
     expect(getSuccessResponseType(response)).toBe('text');
   });
 
-  // A `$ref` response lists its further media types on the first one.
+  // The first media type of a `$ref` response decides how to read the body.
   it.each(['text/plain', 'text/plain; profile=json'])(
-    'keeps the JSON default for a $ref response with %s before JSON',
+    'requests text for a $ref response with %s before JSON',
     (textType) => {
       const schema = { type: 'string' } as const;
       const response = getResponse({
@@ -213,7 +213,7 @@ describe('getSuccessResponseType', () => {
         }),
       });
 
-      expect(getSuccessResponseType(response)).toBeUndefined();
+      expect(getSuccessResponseType(response)).toBe('text');
     },
   );
 

@@ -39,6 +39,7 @@ import {
   getMediaTypeKind,
   getUniqueName,
   isInlineSchema,
+  isJsonOrNdjsonContentType,
   logger,
   pascal,
   toObjectSchema,
@@ -3478,10 +3479,9 @@ const resolveJsonBodySchema = (
   // oxlint-disable-next-line typescript/no-unnecessary-condition
   if (!content) return undefined;
 
-  const jsonEntries = Object.entries(content).filter(([mediaType]) => {
-    const kind = getMediaTypeKind(mediaType);
-    return kind === 'json' || kind === 'ndjson';
-  });
+  const jsonEntries = Object.entries(content).filter(([mediaType]) =>
+    isJsonOrNdjsonContentType(mediaType),
+  );
   if (jsonEntries.length !== 1) return undefined;
 
   return jsonEntries[0][1].schema;
@@ -3573,8 +3573,7 @@ export const generateRequestDateSerializer = ({
   // walk cannot be typed against that union, so bail out symmetrically with
   // `generateResponseDateDeserializer`'s single-success-type guard below.
   // oxlint-disable-next-line typescript/no-unnecessary-condition
-  const bodyKind = getMediaTypeKind(body.contentType ?? '');
-  if (bodyKind !== 'json' && bodyKind !== 'ndjson') return undefined;
+  if (!isJsonOrNdjsonContentType(body.contentType ?? '')) return undefined;
 
   const bodyView = getReadonlyRequestBodyView(body.originalSchema, context);
   const requestContext = bodyView.context;
@@ -3917,14 +3916,13 @@ export const generateResponseDateDeserializer = ({
   const [successType] = successTypes;
   const { originalSchema, contentType } = successType;
   const isShared = !eventStream && success.length > 1;
-  const kind = getMediaTypeKind(contentType);
   if (
     !originalSchema ||
     (eventStream && successTypes.length > 1) ||
-    (!eventStream && kind !== 'json' && kind !== 'ndjson') ||
+    (!eventStream && !isJsonOrNdjsonContentType(contentType)) ||
     // The client reads each media type its own way, and ndjson as text.
     (isShared &&
-      (kind === 'ndjson' ||
+      (getMediaTypeKind(contentType) === 'ndjson' ||
         successTypes.some(
           (type) =>
             type.contentType !== contentType ||

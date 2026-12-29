@@ -39,7 +39,7 @@ import {
   isPrimitiveResponseType,
   isStringNextToBodyless,
   getBaseMediaType,
-  getMediaTypeKind,
+  isJsonOrNdjsonContentType,
   type GetterResponse,
   GetterPropType,
   getSchemaLibrary,
@@ -150,10 +150,9 @@ export const getRawResponseType = (
   const responseType = getSuccessResponseType(response);
   if (
     !responseType ||
-    getSuccessMediaTypes(response).some((type) => {
-      const kind = getMediaTypeKind(type);
-      return kind === 'json' || kind === 'ndjson';
-    })
+    getSuccessMediaTypes(response).some((type) =>
+      isJsonOrNdjsonContentType(type),
+    )
   ) {
     return;
   }

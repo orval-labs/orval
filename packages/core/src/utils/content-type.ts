@@ -95,6 +95,12 @@ export function getMediaTypeKind(contentType: string): MediaTypeKind {
   return 'other';
 }
 
+/** Whether the media type is JSON, as one value or one value per line. */
+export function isJsonOrNdjsonContentType(contentType: string): boolean {
+  const kind = getMediaTypeKind(contentType);
+  return kind === 'json' || kind === 'ndjson';
+}
+
 /**
  * Whether a response media type is a stream that cannot back a Query/SWR hook:
  * Server-Sent Events or newline-delimited JSON.
