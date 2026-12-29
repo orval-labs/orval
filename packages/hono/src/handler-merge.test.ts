@@ -635,6 +635,43 @@ export declare const zValidator: (target: string, schema: object) => MiddlewareH
     },
   );
 
+  it.each([
+    'import type { RenameBody } from "./endpoints.zod"',
+    'import { type RenameBody } from "./endpoints.zod"',
+  ])('leaves a second import that only types use: %s', async (typeImport) => {
+    const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from './endpoints.validator';
+import { UploadBody } from './endpoints.zod';
+${typeImport}
+
+export type Rename = typeof RenameBody;
+const factory = createFactory();
+
+export const uploadHandlers = factory.createHandlers(
+  zValidator('json', UploadBody),
+  async (c) => c.json({}),
+);
+`;
+
+    const result = await reconcileHandlerFile(source, {
+      imports: {
+        factory: factoryImport,
+        validator: { names: ['zValidator'], module: './endpoints.validator' },
+        context: { names: ['UploadContext'], module: './endpoints.context' },
+        zod: { names: ['UploadBody', 'RenameBody'], module: './endpoints.zod' },
+      },
+      handlers: [
+        {
+          handlerName: 'uploadHandlers',
+          validators: [{ target: 'json', schema: 'UploadBody' }],
+          stub: '',
+        },
+      ],
+    });
+
+    expect(result).toBe(source);
+  });
+
   // Scopes are ignored: TypeScript reports the import that stays.
   it('keeps the import of a dropped schema when a local type has its name', async () => {
     const source = `import { createFactory } from 'hono/factory';

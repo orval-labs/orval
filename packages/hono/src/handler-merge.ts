@@ -1244,6 +1244,7 @@ export const reconcileHandlerFile = async (
       isOrvalZodName,
       undefined,
       schemaRenames,
+      declaration.importKind === 'type',
     );
     for (const name of existing) {
       otherZodNames.add(schemaRenames.get(name) ?? name);
