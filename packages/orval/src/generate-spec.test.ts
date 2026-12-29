@@ -4239,6 +4239,74 @@ describe('generateSpec - zod schemas with a custom fileExtension', () => {
 });
 
 describe('generateSpec - zod schemas for shared responses and request bodies (#4316)', () => {
+  it.each([
+    { generateReusableSchemas: false, schema: undefined },
+    { generateReusableSchemas: true, schema: undefined },
+    { generateReusableSchemas: true, schema: {} },
+  ])(
+    'exports untyped components and uses the MSW body default (%o)',
+    async ({ generateReusableSchemas, schema }) => {
+      const workspace = await createTempWorkspace();
+      try {
+        const options = await normalizeOptions(
+          {
+            input: {
+              target: {
+                ...PETSTORE_SPEC,
+                paths: {
+                  '/pets': {
+                    post: {
+                      requestBody: { $ref: '#/components/requestBodies/Data' },
+                      responses: {
+                        '204': { $ref: '#/components/responses/Empty' },
+                      },
+                    },
+                  },
+                },
+                components: {
+                  requestBodies: {
+                    Data: { content: { 'application/json': { schema } } },
+                  },
+                  responses: { Empty: { description: 'No content' } },
+                },
+              },
+            },
+            output: {
+              client: 'fetch',
+              target: './api.ts',
+              schemas: { type: 'zod', path: './model' },
+              mock: true,
+              override: { zod: { generateReusableSchemas } },
+            },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        for (const [file, name] of [
+          ['emptyResponse', 'EmptyResponse'],
+          ['dataBody', 'DataBody'],
+        ]) {
+          const schema = await fs.promises.readFile(
+            path.join(workspace, `model/${file}.zod.ts`),
+            'utf8',
+          );
+          expect(schema).toContain(`export const ${name} = zod.unknown()`);
+          expect(schema).toContain(
+            `export type ${name}Output = zod.output<typeof ${name}>`,
+          );
+        }
+        const mock = await fs.promises.readFile(
+          path.join(workspace, 'api.msw.ts'),
+          'utf8',
+        );
+        expect(mock).toContain("http.post('*/pets'");
+        expect(mock).not.toContain('DataBody');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('writes a zod schema for every shared component the client imports', async () => {
     const workspace = await createTempWorkspace();
     try {
@@ -4384,11 +4452,12 @@ describe('generateSpec - zod schemas for false content schemas (#4323)', () => {
   } as unknown as OpenApiDocument;
 
   it.each([
-    { mode: 'split' as const, schemasPath: './model' },
-    { mode: 'single' as const, schemasPath: './model.zod.ts' },
+    { mode: 'split' as const, schemasPath: './model', reusable: false },
+    { mode: 'single' as const, schemasPath: './model.zod.ts', reusable: false },
+    { mode: 'single' as const, schemasPath: './model.zod.ts', reusable: true },
   ])(
-    'writes zod.never() schemas in $mode mode',
-    async ({ mode, schemasPath }) => {
+    'writes zod.never() schemas in $mode mode (reusable: $reusable)',
+    async ({ mode, schemasPath, reusable }) => {
       const workspace = await createTempWorkspace();
       try {
         const options = await normalizeOptions(
@@ -4398,6 +4467,7 @@ describe('generateSpec - zod schemas for false content schemas (#4323)', () => {
               target: './endpoints.ts',
               client: 'fetch',
               schemas: { path: schemasPath, type: 'zod', mode },
+              override: { zod: { generateReusableSchemas: reusable } },
             },
           },
           workspace,

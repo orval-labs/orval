@@ -1,4 +1,4 @@
-import { getResReqTypes } from '../getters';
+import { getResReqTypes, hasZodSchemaTypes } from '../getters';
 import type {
   ContextSpec,
   GeneratorSchema,
@@ -33,17 +33,18 @@ export function generateComponentDefinition(
 
     const imports = allResponseTypes.flatMap(({ imports }) => imports);
     const schemas = allResponseTypes.flatMap(({ schemas }) => schemas);
-    // Zod schema output skips schemas without an OpenAPI definition, so give
-    // the component one built from its content types.
     const contentSchemas = allResponseTypes.flatMap(({ originalSchema }) =>
       originalSchema === undefined ? [] : [originalSchema],
     );
-    // `false` adds nothing to a union, so it stays only when no other content type has a schema.
     const unionMembers = contentSchemas.filter((member) => member !== false);
+    // `false` adds nothing to a union but is a real schema on its own.
+    // Only a missing schema needs an unconstrained Zod export for the client.
     const schema =
       unionMembers.length > 1
         ? { anyOf: unionMembers }
-        : (unionMembers[0] ?? contentSchemas[0]);
+        : (unionMembers.at(0) ??
+          contentSchemas.at(0) ??
+          (hasZodSchemaTypes(context) ? true : undefined));
 
     const type = allResponseTypes.map(({ value }) => value).join(' | ');
 

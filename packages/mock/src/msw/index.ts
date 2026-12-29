@@ -10,11 +10,14 @@ import {
   type GeneratorOptions,
   type GeneratorVerbOptions,
   type GlobalMockOptions,
+  isEmptySchemaObject,
   isFunction,
+  isInlineSchema,
   isMswMock,
   isObject,
   jsStringLiteralEscape,
   type OpenApiReferenceObject,
+  type OpenApiRequestBodyObject,
   type OpenApiSchemaObject,
   parseRoutePath,
   pascal,
@@ -586,7 +589,22 @@ function generateDefinition(
       })`;
   }
 
-  const typeArguments = getMSWTypeArguments(pathRoute, body.definition);
+  // An untyped component exports `unknown`, which does not satisfy MSW's
+  // DefaultBodyType constraint. Let MSW supply its default in that case.
+  const untypedBody =
+    body.definition &&
+    !isInlineSchema(body.originalSchema) &&
+    Object.values(
+      resolveRef<OpenApiRequestBodyObject>(body.originalSchema, context).schema
+        .content,
+    ).every(
+      ({ schema }) =>
+        schema === undefined || schema === true || isEmptySchemaObject(schema),
+    );
+  const typeArguments = getMSWTypeArguments(
+    pathRoute,
+    untypedBody ? '' : body.definition,
+  );
   const infoType = `Parameters<HttpResponseResolver${typeArguments}>[0]`;
   // The `HttpHandler` constructor takes no type arguments, so only the
   // annotation on `info` types those resolvers.
