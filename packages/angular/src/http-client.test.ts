@@ -4780,7 +4780,9 @@ describe('text responses without parameters (#5099)', () => {
         { oneOf: [ref('Status'), { type: 'null' }] },
       ],
       ['a wrapped $ref', 'text/plain', { allOf: [ref('Status')] }],
+      ['an HTML string', 'text/html', { type: 'string' }],
       ['an XML object', 'application/xml', { type: 'object' }],
+      ['a vendor XML object', 'application/atom+xml', { type: 'object' }],
     ])('requests text for %s', (_name, mediaType, schema) => {
       expect(generate({ [mediaType]: { schema } }, isRef)).toContain(
         "responseType: 'text'",
@@ -4793,6 +4795,7 @@ describe('text responses without parameters (#5099)', () => {
       ['a named integer', 'text/plain', ref('Count')],
       ['an integer in CSV', 'text/csv', { type: 'integer' }],
       ['an object', 'text/plain', { type: 'object', properties: {} }],
+      ['an object in HTML', 'text/html', { type: 'object', properties: {} }],
       [
         'a string or an integer',
         'text/plain',

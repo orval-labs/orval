@@ -270,8 +270,11 @@ function isStringSchemaOrRef(
   return variants.length > 0 && variants.every((it) => isString(it));
 }
 
-/** Text media types that are never JSON, whatever their schema says. */
-const NON_JSON_TEXT_REGEX = /xml|^text\/(?:html|event-stream)$/;
+/**
+ * XML and event streams, which are never JSON. HTML isn't one of them, because
+ * some servers send JSON with their default `text/html`.
+ */
+const NON_JSON_TEXT_REGEX = /[/+]xml(?:$|-)|^text\/event-stream$/;
 
 /** See {@link ResReqTypesValue.isRawText}. */
 const isRawTextBody = (
