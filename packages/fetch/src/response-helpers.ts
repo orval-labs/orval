@@ -613,6 +613,24 @@ export const isIterableStream = (
       getSuccessEntries(verbOptions.response),
     ));
 
+/**
+ * How the `stream` of an operation's response type is read, or `undefined` when
+ * the type has none. `ndjson` includes the unread `Response` of a failed
+ * request, and of a custom mutator, whose lines are not iterable.
+ */
+export const getStreamFormat = (
+  verbOptions: Pick<GeneratorVerbOptions, 'response' | 'mutator' | 'override'>,
+  context?: ContextSpec,
+): 'sse' | 'ndjson' | undefined => {
+  if (isStreamingEventStream(verbOptions, context)) return 'sse';
+  const { success, errors } = verbOptions.response.types;
+  return splitNdJsonEntries([...success, ...errors]).some((entry) =>
+    isNdJsonStreamEntry(verbOptions, entry),
+  )
+    ? 'ndjson'
+    : undefined;
+};
+
 export const isContentTypeJson = (contentType: string) =>
   contentType.toLowerCase().includes('json') &&
   !isContentTypeNdJson(contentType);

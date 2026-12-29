@@ -141,7 +141,11 @@ const FETCH_JSON_OPTIONS_CANDIDATE = new RegExp(
   'g',
 );
 
-export { isEventStreamResponse, isIterableStream } from './response-helpers';
+export {
+  getStreamFormat,
+  isEventStreamResponse,
+  isIterableStream,
+} from './response-helpers';
 export {
   generateFetchExtraFiles,
   generateSharedClient,

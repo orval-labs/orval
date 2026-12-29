@@ -19,6 +19,7 @@ import {
   getFullRoute,
   getOperationServers,
   getOrvalGeneratedTypes,
+  getTypedResponse,
   getParamsInPath,
   GetterPropType,
   isObject,
@@ -36,7 +37,11 @@ import {
   upath,
   type Verbs,
 } from '@orval/core';
-import { builder as fetchBuilder, generateFetchHeader } from '@orval/fetch';
+import {
+  builder as fetchBuilder,
+  generateFetchHeader,
+  getStreamFormat,
+} from '@orval/fetch';
 import {
   generateZodSections,
   getZodImportSource,
@@ -156,6 +161,73 @@ const getInputParts = ({
 // `ctx`.
 const hasInput = (verbOption: GeneratorVerbOptions) =>
   getInputParts(verbOption).length > 0;
+
+// The schema describes a JSON body, which the collected items of a stream do not
+// match. The SDK rejects a result without the content that a tool declares, so a
+// tool that can return a stream declares none. A custom handler decides itself
+// what to return.
+const hasOutputSchema = (
+  verbOption: GeneratorVerbOptions,
+  context: ContextSpec,
+) =>
+  (!!context.output.override.mcp.handler ||
+    !getStreamFormat(verbOption, context)) &&
+  hasResponseSchema(verbOption, context);
+
+/**
+ * How a handler calls the client and reads the response `res`: the text of a
+ * failed one, and the `data` of any other. A tool result cannot stream, so a
+ * stream is read to its end and its items are collected.
+ */
+const getResponseReader = (
+  verbOption: GeneratorVerbOptions,
+  context: ContextSpec,
+) => {
+  const format = getStreamFormat(verbOption, context);
+  if (!format) {
+    return {
+      errorText: 'JSON.stringify(res.data ?? null)',
+      readData: '',
+      data: 'res.data',
+      requestOptions: 'options',
+    };
+  }
+
+  const collectItems = (stream: string) => `const items: unknown[] = [];
+    for await (const item of ${stream}) items.push(item);`;
+  const readStream =
+    format === 'sse'
+      ? `${collectItems('res.stream')}
+    // An aborted event stream ends without an error.
+    options.signal?.throwIfAborted();`
+      : verbOption.mutator
+        ? `const lines = (await res.stream.text()).split('\\n');
+    const items: unknown[] = lines.filter((line) => line.trim()).map((line) => JSON.parse(line));`
+        : // The type of a failed response is not iterable.
+          collectItems('res.stream as AsyncIterable<unknown>');
+
+  return {
+    // The client reads a failed event stream itself, and returns its `data`.
+    errorText:
+      format === 'sse'
+        ? "JSON.stringify('data' in res ? (res.data ?? null) : null)"
+        : "'data' in res ? JSON.stringify(res.data ?? null) : await res.stream.text()",
+    readData: `
+  let data: unknown;
+  if ('data' in res) {
+    data = res.data;
+  } else {
+    ${readStream}
+    data = items;
+  }
+`,
+    data: 'data',
+    // The client reconnects when the server closes an event stream, so without
+    // this the stream would have no end.
+    requestOptions:
+      format === 'sse' ? '{ ...options, reconnect: false }' : 'options',
+  };
+};
 
 const getInputShape = (
   verbOption: GeneratorVerbOptions,
@@ -386,6 +458,11 @@ ${handlerArgsTypes.join('\n')}
     handlerArgsTypes.length > 0 ? `args: ${handlerArgsName}, ` : '';
   const fetchArgs = fetchParams.length > 0 ? `${fetchParams.join(', ')}, ` : '';
 
+  const { errorText, readData, data, requestOptions } = getResponseReader(
+    verbOptions,
+    options.context,
+  );
+
   const customHandler = options.override.mcp.handler;
   const handlerImplementation = customHandler
     ? `
@@ -403,22 +480,22 @@ export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit
 };`
     : `
 export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, toStructuredContent: (data: unknown) => { success: true; data: Record<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
-  const res = await ${verbOptions.operationName}(${fetchArgs}options);
+  const res = await ${verbOptions.operationName}(${fetchArgs}${requestOptions});
 
   if (res.status >= 400) {
     return {
       content: [
         {
           type: 'text' as const,
-          text: JSON.stringify(res.data ?? null),
+          text: ${errorText},
         },
       ],
       isError: true,
     };
   }
-
-  const text = JSON.stringify(res.data ?? null);
-  const result = toStructuredContent(res.data);
+${readData}
+  const text = JSON.stringify(${data} ?? null);
+  const result = toStructuredContent(${data});
 
   return result.success
     ? { content: [{ type: 'text' as const, text }], structuredContent: result.data }
@@ -462,7 +539,7 @@ const generateToolSchemas = async (
   // wrapping schema is emitted here so mcp-server.ts can use it for both
   // `outputSchema` and `structuredContent` validation.
   const outputSchema =
-    hasResponseSchema(verbOption, context) &&
+    hasOutputSchema(verbOption, context) &&
     !isObjectResponseSchema(verbOption, context)
       ? `export const ${name}Output = zod.object({ result: ${name}Response });`
       : undefined;
@@ -577,7 +654,7 @@ const generateServerImplementation = (
       // `outputSchema` and `toStructuredContent` use the same schema so the
       // structured content always matches the declared schema. Parsing drops
       // fields that are not in the spec, which the SDK's JSON Schema rejects.
-      const outputSchema = hasResponseSchema(verbOption, context)
+      const outputSchema = hasOutputSchema(verbOption, context)
         ? isObjectResponseSchema(verbOption, context)
           ? `${pascalOperationName}Response`
           : `${pascalOperationName}Output`
@@ -777,7 +854,7 @@ export const generateServer = (
       const pascalOperationName = pascal(verbOption.typeName);
 
       if (hasInput(verbOption)) imports.push(`  ${pascalOperationName}Input`);
-      if (hasResponseSchema(verbOption, context))
+      if (hasOutputSchema(verbOption, context))
         imports.push(
           `  ${pascalOperationName}${isObjectResponseSchema(verbOption, context) ? 'Response' : 'Output'}`,
         );
@@ -1004,6 +1081,9 @@ const generateHttpClientFiles = async (
     mutatorImports,
     ...(clientImplementation.includes('NonReadonly<')
       ? [getOrvalGeneratedTypes(output.override.useReadonlyArrays)]
+      : []),
+    ...(clientImplementation.includes('TypedResponse<')
+      ? [getTypedResponse()]
       : []),
     fetchHeader,
     typeof rawFetchHeader === 'string'
