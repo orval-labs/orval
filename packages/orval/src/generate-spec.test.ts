@@ -4256,6 +4256,7 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
                 paths: {
                   '/pets': {
                     post: {
+                      operationId: 'createPet',
                       requestBody: { $ref: '#/components/requestBodies/Data' },
                       responses: {
                         '204': { $ref: '#/components/responses/Empty' },
@@ -4274,9 +4275,13 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
             output: {
               client: 'fetch',
               target: './api.ts',
+              mode: 'tags-operations-split',
               schemas: { type: 'zod', path: './model' },
               mock: true,
-              override: { zod: { generateReusableSchemas } },
+              override: {
+                fetch: { runtimeValidation: true },
+                zod: { generateReusableSchemas },
+              },
             },
           },
           workspace,
@@ -4295,8 +4300,16 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
             `export type ${name}Output = zod.output<typeof ${name}>`,
           );
         }
+        const operation = await fs.promises.readFile(
+          path.join(workspace, 'default/create-pet.ts'),
+          'utf8',
+        );
+        expect(operation).toContain('EmptyResponse.parse(');
+        expect(operation).toMatch(
+          /import \{\s*EmptyResponse\s*\} from '\.\.\/model'/,
+        );
         const mock = await fs.promises.readFile(
-          path.join(workspace, 'api.msw.ts'),
+          path.join(workspace, 'default/create-pet.msw.ts'),
           'utf8',
         );
         expect(mock).toContain("http.post('*/pets'");
