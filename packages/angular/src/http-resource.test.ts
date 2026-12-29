@@ -6012,19 +6012,27 @@ describe('angular httpResource generator', () => {
       );
     });
 
-    it('emits Zod output unions in multi-content ResourceResult aliases', () => {
+    it('uses only declared media types for multi-content Zod results and the fallback', () => {
       const verbOption = createVerbOption({
         response: baseResponse({
-          definition: { success: 'string | Pet', errors: 'Error' },
-          imports: [{ name: 'Pet' }],
+          definition: {
+            success: 'string | Pet | EmptyResponse',
+            errors: 'Error',
+          },
+          imports: [{ name: 'Pet' }, { name: 'EmptyResponse' }],
           types: {
             success: [
               createSuccessType('string', 'text/plain'),
               createSuccessType('Pet', 'application/json'),
+              {
+                ...createSuccessType('EmptyResponse', ''),
+                key: '204',
+                isRef: true,
+              },
             ],
             errors: [],
           },
-          contentTypes: ['text/plain', 'application/json'],
+          contentTypes: ['text/plain', 'application/json', ''],
         }),
       });
       routeRegistry.set('getPetById', '/api/pets/${petId}');
@@ -6051,6 +6059,7 @@ describe('angular httpResource generator', () => {
       expect(header).toContain(
         'export type GetPetByIdResourceResult = NonNullable<string | PetOutput>',
       );
+      expect(header).not.toContain('EmptyResponse');
     });
   });
 

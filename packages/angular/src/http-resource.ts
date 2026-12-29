@@ -1183,7 +1183,6 @@ const getResourceValueTypes = (
 ) => {
   const response = withDefaultSuccess(originalResponse);
   const dataType = getSuccessDataType({ response }, output);
-  const successTypes = response.types.success;
   const contentTypes = getUniqueContentTypes(response);
   const arrayBuffer = isArrayBufferNextTo204(response);
   const factory = arrayBuffer
@@ -1202,10 +1201,13 @@ const getResourceValueTypes = (
     };
   }
 
+  // A referenced response without content has no Accept overload and cannot
+  // serve as the fallback for a declared media type.
+  const branches = response.types.success.filter((type) => type.contentType);
   const responseSchemaImports = getHttpResourceResponseImports(response);
   const overall = [
     ...new Set(
-      successTypes.map((type) =>
+      branches.map((type) =>
         getHttpResourceGeneratedResponseType(
           type.value,
           type.contentType,
@@ -1215,7 +1217,7 @@ const getResourceValueTypes = (
       ),
     ),
   ].join(' | ');
-  const schemas = successTypes.flatMap(
+  const schemas = branches.flatMap(
     (type) =>
       resolveParseSchema(
         response,
@@ -1224,7 +1226,7 @@ const getResourceValueTypes = (
         type.value,
       ) ?? [],
   );
-  return { parsed, overall: overall || parsed, factory, schemas };
+  return { parsed, overall, factory, schemas, branches };
 };
 
 const getHttpResourceVerbImports = (
@@ -1559,8 +1561,8 @@ const buildHttpResourceFunction = (
     parsed: parsedDataType,
     overall: overallReturnType,
     factory: resourceFactory,
+    branches,
   } = getResourceValueTypes(response, output);
-  const successTypes = response.types.success;
   const uniqueContentTypes = getUniqueContentTypes(response);
   const resourceAlias = `export type ${pascal(
     typeName,
@@ -1649,9 +1651,9 @@ const buildHttpResourceFunction = (
     ? `${mutator.name}(${requestName})`
     : requestName;
 
-  if (uniqueContentTypes.length > 1) {
+  if (branches) {
     const { contentType: defaultContentType } = getDefaultSuccessType(
-      successTypes,
+      branches,
       dataType,
     );
     const acceptTypeName = getAcceptHelperName(typeName);
@@ -1677,13 +1679,6 @@ const buildHttpResourceFunction = (
         responseSchemaImports,
         output,
       );
-    const unionReturnType = [
-      ...new Set(
-        successTypes
-          .filter((type) => type.contentType)
-          .map((type) => getBranchReturnType(type)),
-      ),
-    ].join(' | ');
     const getBranchDeserializer = (type: ResReqTypesValue) =>
       getSuccessTypeFactory(response, type) === 'httpResource'
         ? dateHelpers.jsonDeserializers?.get(type.contentType)
@@ -1703,13 +1698,7 @@ const buildHttpResourceFunction = (
     // Per-branch options types (one per distinct content-type branch).
     // Deduped so text-like content types (text/plain, application/xml) that
     // share the same factory don't produce duplicate union members.
-    const branchOptionsTypes = [
-      ...new Set(
-        successTypes
-          .filter((type) => type.contentType)
-          .map((type) => getBranchOptionsType(type)),
-      ),
-    ];
+    const branchOptionsTypes = [...new Set(branches.map(getBranchOptionsType))];
     // The implementation signature accepts the union of branch option types.
     // This keeps each overload's narrow `options` assignable to the
     // implementation signature (required for TS overload compatibility) while
@@ -1719,8 +1708,7 @@ const buildHttpResourceFunction = (
     // types so `defaultValue` / `parse` type-check against the actual content
     // type — e.g. passing a `string` default to the `application/json`
     // overload is now a type error.
-    const branchOverloads = successTypes
-      .filter((type) => type.contentType)
+    const branchOverloads = branches
       .map((type) => {
         const returnType = getBranchReturnType(type);
         const overloadArgs = [
@@ -1750,7 +1738,7 @@ const buildHttpResourceFunction = (
     const getBranchOptions = (type?: ResReqTypesValue) => {
       if (!type) {
         const optionsType = buildBranchOptionsType(
-          unionReturnType,
+          overallReturnType,
           'unknown',
           isZodOutput,
           isZodOutput,
@@ -1773,9 +1761,7 @@ const buildHttpResourceFunction = (
     };
 
     const findBranchType = (factory: HttpResourceFactoryName) =>
-      successTypes.find(
-        (type) => getDispatchFactory(type.contentType) === factory,
-      );
+      branches.find((type) => getDispatchFactory(type.contentType) === factory);
     const jsonType = findBranchType('httpResource');
     const textType = findBranchType('httpResource.text');
     const arrayBufferType = findBranchType('httpResource.arrayBuffer');
@@ -1788,10 +1774,10 @@ const buildHttpResourceFunction = (
     // `defaultContentType`, then the remaining branches in the same priority
     // order as the runtime dispatch above.
     const fallbackType =
-      successTypes.find(
+      branches.find(
         (type) => getDispatchFactory(type.contentType) === undefined,
       ) ??
-      successTypes.find((type) => type.contentType === defaultContentType) ??
+      branches.find((type) => type.contentType === defaultContentType) ??
       jsonType ??
       textType ??
       arrayBufferType ??
@@ -1821,7 +1807,7 @@ const buildHttpResourceFunction = (
     // their own. It compares `accept` as declared, because a parameter value can
     // be case-sensitive. The first type wins when statuses share a media type.
     const jsonReturns = uniqueContentTypes.flatMap((contentType) => {
-      const type = successTypes.find(
+      const type = branches.find(
         (successType) => successType.contentType === contentType,
       );
       return type && isJsonContentType(contentType)
@@ -1849,7 +1835,7 @@ const buildHttpResourceFunction = (
       implementation: `${branchOverloads}
 export function ${resourceName}(
     ${implementationArgsWithDefault}
-): HttpResourceRef<${unionReturnType} | undefined> {
+): HttpResourceRef<${overallReturnType} | undefined> {
   ${baseUrlDeclaration}const ${buildRequestName} = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest | undefined => {
     ${factoryPrelude}
     const ${requestName} = ${request};
