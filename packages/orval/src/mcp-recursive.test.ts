@@ -47,6 +47,7 @@ const spec = {
     '/nodes': operation('saveNodes', { type: 'array', items: ref('Node') }),
     '/mutual': operation('saveMutual', ref('A')),
     '/nullable': operation('saveNullable', ref('Linked')),
+    '/sibling-part': operation('saveSiblingPart', ref('SiblingPart')),
     '/extended': operation('saveExtended', ref('Extended')),
     '/json': operation('saveJson', ref('Json')),
     '/folder': operation('saveFolder', ref('Folder')),
@@ -441,6 +442,26 @@ const spec = {
           { $defs: folderTypes, ...ref('FolderTemplate') },
           { type: 'object', properties: { page: { type: 'number' } } },
         ],
+      },
+      SiblingPart: {
+        type: 'object',
+        properties: {
+          label: { type: 'string' },
+          next: {
+            ...ref('SiblingPart'),
+            allOf: [ref('Parts/properties/meta')],
+          },
+        },
+      },
+      Parts: {
+        type: 'object',
+        properties: {
+          meta: {
+            type: 'object',
+            required: ['tag'],
+            properties: { tag: { type: 'string' } },
+          },
+        },
       },
       Filter: {
         type: 'object',

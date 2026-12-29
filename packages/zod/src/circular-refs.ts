@@ -8,7 +8,6 @@ import {
   extendsComponent,
   getComponentKey,
   getDynamicAnchorName,
-  getLocalRefTarget,
   isCompositionKey,
   isDataKey,
   isObject,
@@ -164,24 +163,6 @@ const cycles: CycleCache = new WeakMap();
 const getCycleKeys = (context: ContextSpec) =>
   findCycleKeys(context, cycles, collectRefs);
 
-/**
- * The component a ref points at. A ref to a part of a component can lead to
- * another component, if that part is a ref itself.
- */
-const getTarget = (
-  ref: string,
-  context: ContextSpec,
-  seen = new Set<string>(),
-): string | undefined => {
-  const key = getComponentKey(ref);
-  if (key !== undefined || seen.has(ref)) return key;
-  seen.add(ref);
-  const part = getLocalRefTarget(ref, context);
-  return isObject(part) && typeof part.$ref === 'string'
-    ? getTarget(part.$ref, context, seen)
-    : undefined;
-};
-
 const usedAnchors = new WeakMap<object, ReadonlySet<string>>();
 
 /**
@@ -228,16 +209,20 @@ const MAX_SCOPED_READS = 250;
 
 /**
  * The components a schema reads without a property or item in between, also
- * through a `$dynamicRef`. `dereference` knows what that points at. A ref to a
- * part of a component counts as a read under its own name as well. Gives up
- * with `undefined` after `MAX_SCOPED_READS`, and at a node with both keywords:
- * `dereference` reports both as the same node, which hides the second one.
+ * through a `$dynamicRef`. `dereference` knows what that points at.
+ *
+ * Gives up with `undefined` after `MAX_SCOPED_READS`, when it comes to `end`,
+ * and at a node with both keywords: `dereference` reports both as the same
+ * node, which hides the second one.
  */
 const getReads = (
   start: OpenApiSchemaObject,
   startScope: ContextSpec['dynamicScope'],
   context: ContextSpec,
+  end?: object,
 ): Set<string> | undefined => {
+  // Merging copies a node, so this compares what is in it.
+  const endKey = end && JSON.stringify(end);
   const reads = new Set<string>();
   const seen = new Map<object, Set<string>>();
   const todo = [{ node: start, scope: startScope }];
@@ -256,10 +241,9 @@ const getReads = (
         replaceRef: (ref, { parents = [], dynamicScope = {} }, next) => {
           if ('$ref' in next && '$dynamicRef' in next) scopedReads = Infinity;
           if (next === node && parents.length === 0) return undefined;
-          const target = getTarget(ref, context);
+          if (endKey && JSON.stringify(next) === endKey) scopedReads = Infinity;
+          const target = getComponentKey(ref);
           if (target !== undefined) reads.add(target);
-          const isComponent = getComponentKey(ref) !== undefined;
-          if (!isComponent) reads.add(ref);
           const isLone = '$ref' in next && Object.keys(next).length === 1;
           const scopes = seen.get(next) ?? new Set();
           seen.set(next, scopes);
@@ -268,7 +252,7 @@ const getReads = (
           for (const nextScope of [usedScope, {}]) {
             const scopeKey = JSON.stringify(nextScope);
             // The search of the target itself starts at a lone ref.
-            const isStart = isComponent && isLone && scopeKey === '{}';
+            const isStart = target !== undefined && isLone && scopeKey === '{}';
             if (isStart || scopes.has(scopeKey)) continue;
             scopes.add(scopeKey);
             if (scopeKey !== '{}') scopedReads++;
@@ -279,7 +263,7 @@ const getReads = (
       },
     );
   }
-  return reads;
+  return scopedReads > MAX_SCOPED_READS ? undefined : reads;
 };
 
 const unguardedCycles: CycleCache = new WeakMap();
@@ -300,9 +284,9 @@ const getUnguardedKeys = (context: ContextSpec) =>
 
 /**
  * Whether a ref would read itself without end. The compositions next to it can
- * do that too, in the scope of the component that they are merged with. Through
- * a part of a component they can lead back to this ref, which is no component,
- * so any read that is none counts.
+ * do that too, in the scope of the component that they are merged with. They
+ * read an unguarded component, or lead back to the ref through a part of a
+ * component.
  */
 const readsItself = (
   key: string,
@@ -316,14 +300,8 @@ const readsItself = (
     Object.entries(node).filter(([name]) => isCompositionKey(name)),
   );
   const scope = buildDynamicScope(key, { ...schema, ...node }, context);
-  const reads = getReads(members, scope, context);
-  const schemas = context.spec.components?.schemas ?? {};
-  return (
-    !reads ||
-    [...reads].some(
-      (read) => unguarded.has(read) || !Object.hasOwn(schemas, read),
-    )
-  );
+  const reads = getReads(members, scope, context, node);
+  return !reads || [...reads].some((read) => unguarded.has(read));
 };
 
 /**

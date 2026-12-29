@@ -481,6 +481,79 @@ describe.each([
     });
   });
 
+  describe('a circular ref next to a ref to a part of a component', () => {
+    const tagged = (others = {}) => ({
+      type: 'object',
+      required: ['tag'],
+      properties: { tag: { type: 'string' }, ...others },
+    });
+    const nodeNextTo = (members: object, parts: object) =>
+      ({
+        Node: {
+          type: 'object',
+          properties: {
+            label: { type: 'string' },
+            next: { ...ref('Node'), ...members },
+            own: tagged(),
+          },
+        },
+        Parts: { type: 'object', ...parts },
+      }) as unknown as typeof schemas;
+    const meta = { properties: { meta: tagged() } };
+    const toMeta = ref('Parts/properties/meta');
+
+    it.each([
+      ['in `allOf`', nodeNextTo({ allOf: [toMeta] }, meta)],
+      ['in `anyOf`', nodeNextTo({ anyOf: [toMeta] }, meta)],
+      ['in `oneOf`', nodeNextTo({ oneOf: [toMeta] }, meta)],
+      [
+        'of the component itself',
+        nodeNextTo({ allOf: [ref('Node/properties/own')] }, {}),
+      ],
+      [
+        'that has a property with the component',
+        nodeNextTo(
+          { allOf: [toMeta] },
+          { properties: { meta: tagged({ owner: ref('Node') }) } },
+        ),
+      ],
+      [
+        'that is a ref to another part',
+        nodeNextTo(
+          { allOf: [ref('Parts/$defs/Alias')] },
+          { ...meta, $defs: { Alias: toMeta } },
+        ),
+      ],
+    ])('stays with a part %s', async (_, components) => {
+      for (const schema of await load('Node', true, components)) {
+        const nest = (label: unknown) => ({
+          next: { tag: 'a', next: { tag: 'b', next: { tag: 'c', label } } },
+        });
+        expect(schema.safeParse(nest('d')).success).toBe(true);
+        expect(schema.safeParse(nest(1)).success).toBe(false);
+      }
+    });
+
+    // A part with the same ref in it as `Node/properties/next`.
+    const members = { anyOf: [ref('Parts/$defs/Back')] };
+    const back = { anyOf: [{ ...ref('Node'), ...members }, tagged()] };
+
+    it.each([
+      ['directly', { Back: back }],
+      [
+        'through another part',
+        { Back: { anyOf: [ref('Parts/$defs/Next'), tagged()] }, Next: back },
+      ],
+    ])('is cut when the part leads back to it %s', async (_, $defs) => {
+      const components = nodeNextTo(members, { $defs });
+
+      for (const schema of await load('Node', true, components)) {
+        const value = { next: { next: { label: 'a' } } };
+        expect(schema.safeParse(value).success).toBe(true);
+      }
+    });
+  });
+
   // A ref that stays is rendered without the scope around it.
   describe('a ref to a component that reads the scope around it', () => {
     const leaves = {
