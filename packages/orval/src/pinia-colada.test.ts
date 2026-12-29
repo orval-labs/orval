@@ -555,6 +555,7 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
         contentType?: string,
       ) => ({
         operationId,
+        tags: ['pets'],
         parameters: [
           {
             name: pathParam,
@@ -671,6 +672,23 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
       });
       expect(variables.UpdatePet).toEqual(['id', 'data?']);
       expect(variables.UploadPet).toEqual(['id', 'petUpdate?']);
+    });
+
+    it('keeps the tag setting when an operation sets another query option', async () => {
+      const { variables } = await generate({
+        query: { mutationBodyAsData: true },
+        tags: { pets: { query: { mutationBodyAsData: false } } },
+        operations: { updatePet: { query: { useMutation: true } } },
+      });
+      expect(variables.UpdatePet).toEqual(['id', 'petUpdate?']);
+    });
+
+    it('leaves named path parameters unchanged', async () => {
+      const { variables } = await generate({
+        useNamedParameters: true,
+        query: { mutationBodyAsData: true },
+      });
+      expect(variables.UpdateBlob).toEqual(['pathParams', 'data?']);
     });
   });
 

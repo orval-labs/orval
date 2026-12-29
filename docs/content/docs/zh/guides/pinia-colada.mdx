@@ -189,7 +189,7 @@ updatePet.mutate({ id: '1', data: { name: 'Milo' } });
 updateOwner.mutate({ id: '1', data: { name: 'Ana' } });
 ```
 
-如果操作带有 body，名为 `data` 的 path 参数会变为 `data_`。
+如果操作带有 body，名为 `data` 的 path 参数会变为 `data_`。启用 `useNamedParameters` 时，它仍为 `pathParams.data`。
 
 ## Request and query options
 

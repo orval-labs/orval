@@ -3040,9 +3040,6 @@ function normalizeQueryOptions(
     ...(isNullish(queryOptions.shouldSplitQueryKey)
       ? {}
       : { shouldSplitQueryKey: queryOptions.shouldSplitQueryKey }),
-    ...(isNullish(globalOptions.mutationBodyAsData)
-      ? {}
-      : { mutationBodyAsData: globalOptions.mutationBodyAsData }),
     ...(isNullish(queryOptions.mutationBodyAsData)
       ? {}
       : { mutationBodyAsData: queryOptions.mutationBodyAsData }),
