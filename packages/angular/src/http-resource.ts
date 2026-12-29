@@ -287,35 +287,13 @@ const getHeader = (
 
 const mergeDependencies = (
   deps: GeneratorDependency[],
-): GeneratorDependency[] => {
-  const merged = new Map<
-    string,
-    { exports: GeneratorImport[]; dependency: string }
-  >();
-
-  for (const dep of deps) {
-    const existing = merged.get(dep.dependency);
-    if (!existing) {
-      merged.set(dep.dependency, {
-        exports: [...dep.exports],
-        dependency: dep.dependency,
-      });
-      continue;
-    }
-
-    for (const exp of dep.exports) {
-      if (
-        !existing.exports.some(
-          (current) => current.name === exp.name && current.alias === exp.alias,
-        )
-      ) {
-        existing.exports.push(exp);
-      }
-    }
-  }
-
-  return [...merged.values()];
-};
+): GeneratorDependency[] =>
+  [...Map.groupBy(deps, (dep) => dep.dependency)].map(
+    ([dependency, group]) => ({
+      dependency,
+      exports: dedupeSchemaImports(group.flatMap((dep) => dep.exports)),
+    }),
+  );
 
 const cloneDependencies = (
   deps: readonly GeneratorDependency[],
@@ -889,7 +867,9 @@ const applySignalRoute = (
   useNamedParams: boolean,
   contextName: string,
 ): string => {
-  const paramsByName = new Map(params.map((param) => [param.name, param]));
+  const paramsByName = new Map(
+    params.map((param) => [param.localName ?? param.name, param]),
+  );
   // Rewrite the route's interpolations only. A plain `replaceAll('${x}', ...)`
   // would also hit escaped static text such as `\${x}` coming from a spec path
   // like `/foo${x}` (#3703).
@@ -920,7 +900,7 @@ const applySignalRoute = (
 
 // The keys of Angular's `HttpResourceRequest` that `override.requestOptions` can
 // set. The generated request sets `url`, `method`, `body` and `params` itself.
-// The other keys, such as `observe`, only exist on `HttpClient` methods.
+// `context` requires an HttpContext instance supplied at the call site.
 const STATIC_RESOURCE_REQUEST_KEYS: ReadonlySet<string> = new Set([
   'withCredentials',
   'timeout',
@@ -935,7 +915,6 @@ const STATIC_RESOURCE_REQUEST_KEYS: ReadonlySet<string> = new Set([
   'referrerPolicy',
   'integrity',
   'transferCache',
-  'context',
   'headers',
 ]);
 
@@ -2454,9 +2433,6 @@ ${buildServiceClassOpen({
     : undefined,
   hasObjectParams: mutations.some(hasGatedObjectQueryParamStrategies),
   useBigInt: output.override.useBigInt,
-  hasRequestOptionsQueryParams: mutations.some(
-    (v) => !!v.queryParams && !v.mutator,
-  ),
   ...getHttpClientObserveOptions(mutations),
   packageJson: output.packageJson,
 })}

@@ -533,7 +533,7 @@ describe('generateAxiosOptions', () => {
     });
   });
 
-  describe('Angular params filtering', () => {
+  describe('request params', () => {
     const minimalResponse = {
       imports: [],
       definition: { success: 'Pet', errors: 'unknown' },
@@ -543,6 +543,42 @@ describe('generateAxiosOptions', () => {
       schemas: [],
       originalSchema: {},
     };
+
+    it.each([false, true])(
+      'keeps caller replacement when no query is declared (Angular: %s)',
+      (isAngular) => {
+        const result = generateAxiosOptions({
+          response: minimalResponse,
+          isExactOptionalPropertyTypes: false,
+          requestOptions: { params: { lang: 'en' } },
+          hasSignal: false,
+          isAngular,
+        });
+        const code = toScript(`({${result}}).params`);
+        expect(runInNewContext(code, { options: {} })).toEqual({ lang: 'en' });
+        const params = { page: 2 };
+        expect(runInNewContext(code, { options: { params } })).toBe(params);
+      },
+    );
+
+    it('puts static Axios params below declared and caller params', () => {
+      const result = generateAxiosOptions({
+        response: minimalResponse,
+        isExactOptionalPropertyTypes: false,
+        queryParams: minimalSchema,
+        requestOptions: { params: { lang: 'en', page: 1, q: 'default' } },
+        hasSignal: false,
+        isAngular: false,
+      });
+
+      expect(result.match(/params:/g)).toHaveLength(1);
+      expect(
+        runInNewContext(`({${result}}).params`, {
+          params: { page: 2, q: 'declared' },
+          options: { params: { q: 'caller' } },
+        }),
+      ).toEqual({ lang: 'en', page: 2, q: 'caller' });
+    });
 
     it('should filter null/undefined params (including array entries) for Angular', () => {
       const result = generateAxiosOptions({

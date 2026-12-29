@@ -213,161 +213,26 @@ export const ExportTypedItemsAccept = {
 export class BigIntRequestsService {
   private readonly http = inject(HttpClient);
   listItems<TData = string[]>(params?: ListItemsParams): Observable<TData> {
-    const filteredParams = (() => {
-      const objectParamStrategies: Readonly<
-        Record<string, 'flatten' | 'comma' | 'deepObject'>
-      > = { filter: 'deepObject', range: 'comma' };
-
-      const filteredParams: Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      > = {};
-      for (const [key, value] of Object.entries(
-        Object.fromEntries(
-          Object.entries({ ...(params ?? {}) }).map(([key, value]) => [
-            key,
-            typeof value === 'object' && ['json'].includes(key)
-              ? globalThis.JSON.stringify(value, (_key, v: unknown) =>
-                  typeof v === 'bigint'
-                    ? ((
-                        globalThis.JSON as {
-                          rawJSON?: (text: string) => unknown;
-                        }
-                      ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
-                    : v,
-                )
-              : value,
-          ]),
-        ),
-      )) {
-        if (
-          value != null &&
-          typeof value === 'object' &&
-          !Array.isArray(value) &&
-          Object.prototype.hasOwnProperty.call(objectParamStrategies, key)
-        ) {
-          const objectStrategy = objectParamStrategies[key];
-          const entries = Object.entries(value as Record<string, unknown>);
-          if (objectStrategy === 'comma') {
-            const commaParts: string[] = [];
-            for (const [prop, propValue] of entries) {
-              if (Array.isArray(propValue)) {
-                const filteredItems = propValue.filter(
-                  (item) =>
-                    item != null &&
-                    (typeof item === 'bigint' ||
-                      typeof item === 'string' ||
-                      typeof item === 'number' ||
-                      typeof item === 'boolean'),
-                ) as Array<string | number | boolean>;
-                if (filteredItems.length) {
-                  commaParts.push(prop, ...filteredItems.map(String));
-                }
-              } else if (
-                propValue != null &&
-                (typeof propValue === 'bigint' ||
-                  typeof propValue === 'string' ||
-                  typeof propValue === 'number' ||
-                  typeof propValue === 'boolean')
-              ) {
-                commaParts.push(prop, String(propValue));
-              } else if (
-                propValue instanceof Date &&
-                !Number.isNaN(propValue.getTime())
-              ) {
-                commaParts.push(prop, propValue.toISOString());
-              }
-            }
-            if (commaParts.length) {
-              filteredParams[key] = commaParts.join(',');
-            }
-          } else {
-            for (const [prop, propValue] of entries) {
-              const targetKey =
-                objectStrategy === 'deepObject' ? key + '[' + prop + ']' : prop;
-              if (Array.isArray(propValue)) {
-                const filteredProp = propValue
-                  .filter(
-                    (item) =>
-                      item != null &&
-                      (typeof item === 'bigint' ||
-                        typeof item === 'string' ||
-                        typeof item === 'number' ||
-                        typeof item === 'boolean'),
-                  )
-                  .map((item) =>
-                    typeof item === 'bigint'
-                      ? (item as unknown as bigint).toString()
-                      : item,
-                  ) as Array<string | number | boolean>;
-                if (filteredProp.length) {
-                  filteredParams[targetKey] = filteredProp;
-                }
-              } else if (
-                propValue != null &&
-                (typeof propValue === 'bigint' ||
-                  typeof propValue === 'string' ||
-                  typeof propValue === 'number' ||
-                  typeof propValue === 'boolean')
-              ) {
-                filteredParams[targetKey] =
-                  typeof propValue === 'bigint'
-                    ? (propValue as unknown as bigint).toString()
-                    : propValue;
-              } else if (
-                propValue instanceof Date &&
-                !Number.isNaN(propValue.getTime())
-              ) {
-                filteredParams[targetKey] = propValue.toISOString();
-              }
-            }
-          }
-          continue;
-        }
-        if (Array.isArray(value)) {
-          const filtered = value
-            .filter(
-              (item) =>
-                item != null &&
-                (typeof item === 'bigint' ||
-                  typeof item === 'string' ||
-                  typeof item === 'number' ||
-                  typeof item === 'boolean' ||
-                  ((item as unknown) instanceof Date &&
-                    !Number.isNaN((item as unknown as Date).getTime()))),
-            )
-            .map((item) =>
-              (item as unknown) instanceof Date
-                ? (item as unknown as Date).toISOString()
-                : typeof item === 'bigint'
-                  ? (item as unknown as bigint).toString()
-                  : item,
-            ) as Array<string | number | boolean>;
-          if (filtered.length) {
-            filteredParams[key] = filtered;
-          }
-        } else if (
-          (value as unknown) instanceof Date &&
-          !Number.isNaN((value as unknown as Date).getTime())
-        ) {
-          // useDates produces Date query params; serialize to ISO so they reach
-          // the wire instead of being dropped by the primitive check below.
-          filteredParams[key] = (value as unknown as Date).toISOString();
-        } else if (
-          value != null &&
-          (typeof value === 'bigint' ||
-            typeof value === 'string' ||
-            typeof value === 'number' ||
-            typeof value === 'boolean')
-        ) {
-          filteredParams[key] =
-            typeof value === 'bigint'
-              ? (value as unknown as bigint).toString()
-              : value;
-        }
-      }
-      return filteredParams;
-    })();
+    const filteredParams = filterParams(
+      Object.fromEntries(
+        Object.entries({ ...(params ?? {}) }).map(([key, value]) => [
+          key,
+          typeof value === 'object' && ['json'].includes(key)
+            ? globalThis.JSON.stringify(value, (_key, v: unknown) =>
+                typeof v === 'bigint'
+                  ? ((
+                      globalThis.JSON as { rawJSON?: (text: string) => unknown }
+                    ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+                  : v,
+              )
+            : value,
+        ]),
+      ),
+      new Set<string>([]),
+      false,
+      new Set<string>([]),
+      { filter: 'deepObject', range: 'comma' } as const,
+    );
 
     return this.http.get<TData>(`/items`, {
       params: filteredParams,
@@ -817,56 +682,7 @@ export class BigIntRequestsService {
   listItemsSerialized<TData = string[]>(
     params?: ListItemsSerializedParams,
   ): Observable<TData> {
-    const filteredParams = (() => {
-      const filteredParams: Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      > = {};
-      for (const [key, value] of Object.entries(params ?? {})) {
-        if (Array.isArray(value)) {
-          const filtered = value
-            .filter(
-              (item) =>
-                item != null &&
-                (typeof item === 'bigint' ||
-                  typeof item === 'string' ||
-                  typeof item === 'number' ||
-                  typeof item === 'boolean' ||
-                  ((item as unknown) instanceof Date &&
-                    !Number.isNaN((item as unknown as Date).getTime()))),
-            )
-            .map((item) =>
-              (item as unknown) instanceof Date
-                ? (item as unknown as Date).toISOString()
-                : typeof item === 'bigint'
-                  ? (item as unknown as bigint).toString()
-                  : item,
-            ) as Array<string | number | boolean>;
-          if (filtered.length) {
-            filteredParams[key] = filtered;
-          }
-        } else if (
-          (value as unknown) instanceof Date &&
-          !Number.isNaN((value as unknown as Date).getTime())
-        ) {
-          // useDates produces Date query params; serialize to ISO so they reach
-          // the wire instead of being dropped by the primitive check below.
-          filteredParams[key] = (value as unknown as Date).toISOString();
-        } else if (
-          value != null &&
-          (typeof value === 'bigint' ||
-            typeof value === 'string' ||
-            typeof value === 'number' ||
-            typeof value === 'boolean')
-        ) {
-          filteredParams[key] =
-            typeof value === 'bigint'
-              ? (value as unknown as bigint).toString()
-              : value;
-        }
-      }
-      return filteredParams;
-    })();
+    const filteredParams = filterParams(params ?? {}, new Set<string>([]));
 
     return this.http.get<TData>(`/items/serialized`, {
       params: filteredParams,
@@ -877,56 +693,7 @@ export class BigIntRequestsService {
     item: Item,
     params?: CreateItemWithMutatorParams,
   ): Observable<TData> {
-    const filteredParams = (() => {
-      const filteredParams: Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      > = {};
-      for (const [key, value] of Object.entries(params ?? {})) {
-        if (Array.isArray(value)) {
-          const filtered = value
-            .filter(
-              (item) =>
-                item != null &&
-                (typeof item === 'bigint' ||
-                  typeof item === 'string' ||
-                  typeof item === 'number' ||
-                  typeof item === 'boolean' ||
-                  ((item as unknown) instanceof Date &&
-                    !Number.isNaN((item as unknown as Date).getTime()))),
-            )
-            .map((item) =>
-              (item as unknown) instanceof Date
-                ? (item as unknown as Date).toISOString()
-                : typeof item === 'bigint'
-                  ? (item as unknown as bigint).toString()
-                  : item,
-            ) as Array<string | number | boolean>;
-          if (filtered.length) {
-            filteredParams[key] = filtered;
-          }
-        } else if (
-          (value as unknown) instanceof Date &&
-          !Number.isNaN((value as unknown as Date).getTime())
-        ) {
-          // useDates produces Date query params; serialize to ISO so they reach
-          // the wire instead of being dropped by the primitive check below.
-          filteredParams[key] = (value as unknown as Date).toISOString();
-        } else if (
-          value != null &&
-          (typeof value === 'bigint' ||
-            typeof value === 'string' ||
-            typeof value === 'number' ||
-            typeof value === 'boolean')
-        ) {
-          filteredParams[key] =
-            typeof value === 'bigint'
-              ? (value as unknown as bigint).toString()
-              : value;
-        }
-      }
-      return filteredParams;
-    })();
+    const filteredParams = filterParams(params ?? {}, new Set<string>([]));
 
     return this.http.post<TData>(
       `/items/mutator`,

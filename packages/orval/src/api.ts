@@ -162,7 +162,6 @@ export async function getApiBuilder({
   const resolvePathEntries = async () => {
     const pathEntries: Array<{
       pathRoute: string;
-      route: string;
       resolvedVerbs: OpenApiPathItemObject;
       verbsOptions: GeneratorVerbsOptions;
     }> = [];
@@ -216,7 +215,7 @@ export async function getApiBuilder({
         verbsOptions = verbsOptions.filter((verb) => !verb.deprecated);
       }
 
-      pathEntries.push({ pathRoute, route, resolvedVerbs, verbsOptions });
+      pathEntries.push({ pathRoute, resolvedVerbs, verbsOptions });
     }
 
     return pathEntries;
@@ -461,7 +460,7 @@ export async function getApiBuilder({
 
   const api = await asyncReduce(
     resolvedPathEntries,
-    async (acc, { pathRoute, route, verbsOptions }) => {
+    async (acc, { pathRoute, verbsOptions }) => {
       const resolvedVerbOptions = verbsOptions.map((verbOption) => {
         const urlHelperName = helperNamesByOption.get(verbOption);
         return urlHelperName ? { ...verbOption, urlHelperName } : verbOption;
@@ -507,7 +506,7 @@ export async function getApiBuilder({
           [verbOption],
           {
             route: getFullRoute(
-              route,
+              verbOption.route,
               getOperationServers(verbOption, context),
               output.baseUrl,
             ),
