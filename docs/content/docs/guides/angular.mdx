@@ -893,6 +893,7 @@ override: {
   operations: {
     showPetById: {
       angular: {
+        retrievalClient: 'httpResource',
         httpResource: {
           debugName: 'showPetByIdResource',
         },
@@ -1136,6 +1137,9 @@ one-argument mutator as `override.angular.httpResource.mutator`.
 An operation or tag that sets the mutator replaces the mutator of the higher
 level. When two mutators in one generated file have the same name, Orval renames
 the import of the `httpResource` one, for example `addTenant as addTenant2`.
+
+An `angular` override of an operation resets `runtimeValidation` to its default
+for the service method, so repeat it next to the mutator if you set it globally.
 
 For operations with several response content types, Orval sets the chosen
 `Accept` header after the mutator has run.

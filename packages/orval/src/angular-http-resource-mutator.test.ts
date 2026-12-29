@@ -255,20 +255,33 @@ describe('override.angular.httpResource.mutator', () => {
   });
 
   it.each(['both', 'httpResource'] as const)(
-    'keeps the resource of an operation override with %s',
+    'keeps the resource of an operation that only sets the mutator with %s',
     async (retrievalClient) => {
       const read = await generate(retrievalClient, {
         operations: {
-          listPets: { angular: { httpResource: { defaultValue: 'none' } } },
+          listPets: {
+            angular: { httpResource: { mutator: mutator('transform') } },
+          },
         },
       });
       const code = await read(resourceFile(retrievalClient));
 
       expect(code).toMatch(
-        /function listPetsResource[^]*defaultValue: "none"[^]*function findPets/,
+        /function listPetsResource[^]*\(transform\(request\)[^]*function findPets/,
       );
     },
   );
+
+  it('keeps the service method of an operation with another override', async () => {
+    const read = await generate('httpResource', {
+      operations: { listPets: { angular: { observeMode: 'body' } } },
+    });
+    const code = await read('api.ts');
+
+    expect(code).toMatch(/^ listPets\(/m);
+    expect(code).not.toContain('listPetsResource');
+    expect(code).toContain('function findPetsResource');
+  });
 
   it('replaces the whole mutator of a higher level', async () => {
     await writeFile(

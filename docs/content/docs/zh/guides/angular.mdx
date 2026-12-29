@@ -738,6 +738,7 @@ override: {
   operations: {
     showPetById: {
       angular: {
+        retrievalClient: 'httpResource',
         httpResource: {
           debugName: 'showPetByIdResource',
         },
@@ -919,6 +920,8 @@ export const addTenant = (
 在 `httpClient` 和 `both` 模式下，只接受一个参数的 `override.mutator` 会报错，因为 service 会传入两个参数。在 `httpResource` 模式下，mutation 仍使用 service，因此需要接受两个参数的 `override.mutator`。请将只接受一个参数的 mutator 设置为 `override.angular.httpResource.mutator`。
 
 在 operation 或 tag 上设置的 mutator 会替换上一级的 mutator。如果同一个生成文件中有两个同名 mutator，Orval 会重命名 `httpResource` mutator 的导入，例如 `addTenant as addTenant2`。
+
+operation 的 `angular` 覆盖会将 service 方法的 `runtimeValidation` 重置为默认值，因此如果你在全局设置了它，请在 mutator 旁边重复设置。
 
 对于具有多种响应内容类型的 operation，Orval 会在 mutator 运行之后再设置所选的 `Accept` header。
 

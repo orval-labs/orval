@@ -2248,8 +2248,9 @@ export interface AngularOptions {
 export interface NormalizedAngularOptions {
   provideIn: 'root' | 'any' | boolean;
   /**
-   * Always set at the output level. An operation without it keeps the default
-   * for its HTTP method.
+   * Always set at the output level. A tag or operation override that sets
+   * `httpResource.mutator` can omit it, which keeps the default for the HTTP
+   * method.
    */
   client?: 'httpClient' | 'httpResource' | 'both';
   runtimeValidation: NormalizedAngularRuntimeValidation;

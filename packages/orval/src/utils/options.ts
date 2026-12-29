@@ -2532,7 +2532,14 @@ function normalizeOperationsAndTags(
           );
         }
 
-        const client = angular?.retrievalClient ?? angular?.client;
+        // The default opts an operation out of `httpResource`. A resource
+        // mutator needs the resource function, so it leaves the client unset.
+        // Other overrides keep the default: without it, their operations would
+        // lose the service method that callers use.
+        const client =
+          angular?.retrievalClient ??
+          angular?.client ??
+          (angular?.httpResource?.mutator ? undefined : 'httpClient');
 
         return [
           key,
@@ -2561,8 +2568,6 @@ function normalizeOperationsAndTags(
                     // so a tag block that omits it keeps the global setting.
                     provideIn:
                       angular.provideIn ?? global.angularProvideIn ?? 'root',
-                    // Leave unset when omitted, or the operation counts as
-                    // opted out of `httpResource`.
                     ...(client === undefined ? {} : { client }),
                     runtimeValidation: normalizeAngularRuntimeValidation(
                       angular.runtimeValidation,
