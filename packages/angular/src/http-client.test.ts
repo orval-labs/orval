@@ -10,6 +10,7 @@ import type {
 } from '@orval/core';
 import {
   generateDependencyImports,
+  type GeneratorImport,
   getResponse,
   GetterPropType,
   logger as coreLogger,
@@ -302,14 +303,16 @@ describe('angular HttpClient generator', () => {
       expect(observable?.values).toBeUndefined();
     });
 
-    it('leaves HttpHeaders and HttpResponse to the per-operation imports', () => {
-      // Whether they are values or types depends on the operation body
-      // (`instanceof` narrowing), so `generateAngular` decides per operation.
-      const names = getAngularDependencies(false, false).flatMap((d) =>
-        d.exports.map((e) => e.name),
+    it('lists HttpHeaders and HttpResponse as types', () => {
+      // An operation that needs one as a value adds the value import.
+      const exports = getAngularDependencies(false, false).flatMap(
+        (d): readonly GeneratorImport[] => d.exports,
       );
-      expect(names).not.toContain('HttpHeaders');
-      expect(names).not.toContain('HttpResponse');
+      expect(exports).toContainEqual({ name: 'HttpHeaders' });
+      expect(exports).toContainEqual({
+        name: 'HttpResponse',
+        alias: 'AngularHttpResponse',
+      });
     });
   });
 
@@ -3435,7 +3438,7 @@ describe('angular HttpClient generator', () => {
   // ── @angular/common/http value-vs-type imports (#3932) ───────────────
 
   describe('generateAngular http import flags', () => {
-    it('imports HttpHeaders and HttpResponse as types when the body never narrows on them', async () => {
+    it('adds no HttpHeaders or HttpResponse import when the body never narrows on them', async () => {
       const { imports } = await generateAngular(
         createVerbOption(),
         createGeneratorOptions(),
@@ -3443,15 +3446,9 @@ describe('angular HttpClient generator', () => {
         createOutput(),
       );
 
-      const headers = imports.find((i) => i.name === 'HttpHeaders');
-      const response = imports.find((i) => i.name === 'HttpResponse');
-      expect(headers).toMatchObject({ importPath: '@angular/common/http' });
-      expect(headers?.values).toBeFalsy();
-      expect(response).toMatchObject({
-        alias: 'AngularHttpResponse',
-        importPath: '@angular/common/http',
-      });
-      expect(response?.values).toBeFalsy();
+      const names = imports.map(({ name }) => name);
+      expect(names).not.toContain('HttpHeaders');
+      expect(names).not.toContain('HttpResponse');
     });
 
     it('imports HttpHeaders as a value when Accept dispatch narrows with instanceof', async () => {

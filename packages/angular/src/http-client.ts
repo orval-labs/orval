@@ -1,4 +1,5 @@
 import {
+  blankStringsAndComments,
   buildAngularParamsFilterExpression,
   type ClientBuilder,
   type ClientDependenciesBuilder,
@@ -64,10 +65,10 @@ import {
 import { ANGULAR_HTTP_CLIENT_DEPENDENCIES } from './constants';
 import { logger } from './logger';
 import { HTTP_CLIENT_BODY_OPTIONS_TEMPLATE } from './types';
+import { dropUnusedExports } from './unused-exports';
 import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
-  dropUnusedExports,
   getReservedNames,
   buildServiceClassOpen,
   getRelevantVerbOptionsForTag,
@@ -1642,21 +1643,24 @@ export const getAngularHttpResponseImport = (
   );
 
 /**
- * The `@angular/common/http` bindings whose value-or-type status depends on
- * the operation: `HttpHeaders` (the rendered body narrows on it, or builds one
- * for multi-content `Accept` dispatch) and `HttpResponse` (see
- * `narrowsResponseEvents`).
+ * The `@angular/common/http` bindings that the operation uses as a value:
+ * `HttpHeaders` (the rendered body narrows on it, or builds one for
+ * multi-content `Accept` dispatch) and `HttpResponse` (see
+ * `narrowsResponseEvents`). `ANGULAR_HTTP_CLIENT_DEPENDENCIES` has the types.
  */
 export const getAngularHttpImports = (
   implementation: string,
   narrowsEvents: boolean,
-): GeneratorImport[] => [
-  angularHttpImport(
-    { name: 'HttpHeaders' },
-    /\b(?:instanceof|new) HttpHeaders\b/.test(implementation),
-  ),
-  getAngularHttpResponseImport(narrowsEvents),
-];
+): GeneratorImport[] =>
+  [
+    angularHttpImport(
+      { name: 'HttpHeaders' },
+      /\b(?:instanceof|new) HttpHeaders\b/.test(
+        blankStringsAndComments(implementation),
+      ),
+    ),
+    getAngularHttpResponseImport(narrowsEvents),
+  ].filter(({ values }) => values);
 
 /**
  * Orval client builder entry point for Angular `HttpClient` output.

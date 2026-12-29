@@ -103,12 +103,12 @@ import {
   getClientResultAliases,
 } from './http-client';
 import { logger } from './logger';
+import { dropUnusedExports } from './unused-exports';
 import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
   buildServiceClassOpen,
   type ClientOverride,
-  dropUnusedExports,
   createRouteRegistry,
   getAcceptExpression,
   getReservedNames,
@@ -2515,9 +2515,9 @@ export const generateHttpResourceClient: ClientBuilder = (
   registerErrorAlias(verbOptions, options.context, options.route);
   const baseUrlOption = options.context.output.override.angular.baseUrl;
   // Mutation verbs render through the HttpClient generator (see
-  // `generateHttpResourceHeader`), so they need its `HttpResponse` import;
-  // whether as a value or a type depends on the method body. `HttpHeaders`
-  // is already a value import in `ANGULAR_HTTP_RESOURCE_DEPENDENCIES`.
+  // `generateHttpResourceHeader`), so one that narrows events needs
+  // `HttpResponse` as a value. `HttpHeaders` is already a value import in
+  // `ANGULAR_HTTP_RESOURCE_DEPENDENCIES`.
   const isMutation = isMutationVerb(
     verbOptions.verb,
     verbOptions.operationName,
@@ -2539,17 +2539,11 @@ export const generateHttpResourceClient: ClientBuilder = (
         parsesBody: !!validatedBody,
       })
     : getResourceDateHelpers(verbOptions, options.context, options.route);
-  const mutationImports = isMutation
-    ? [
-        getAngularHttpResponseImport(
-          narrowsResponseEvents(
-            verbOptions,
-            options.context.output,
-            dateHelpers,
-          ),
-        ),
-      ]
-    : [];
+  const mutationImports =
+    isMutation &&
+    narrowsResponseEvents(verbOptions, options.context.output, dateHelpers)
+      ? [getAngularHttpResponseImport(true)]
+      : [];
   const bodyValidationImports = validatedBody
     ? [
         DEFER_IMPORT,

@@ -206,6 +206,40 @@ export class MoneyBox {
     );
   });
 
+  describe('HttpHeaders and HttpResponse only in a URL or a comment', () => {
+    const summary = 'Makes new HttpHeaders and an AngularHttpResponse';
+    const target = spec({
+      '/HttpHeaders/AngularHttpResponse': {
+        get: operation('getThing', 'things', { summary }),
+        put: operation('updateThing', 'things', { summary }),
+      },
+    });
+
+    it.each(
+      (['httpClient', 'httpResource', 'both'] as const).flatMap(
+        (retrievalClient) =>
+          [true, false].map((requestOptions) => ({
+            retrievalClient,
+            requestOptions,
+          })),
+      ),
+    )(
+      '$retrievalClient with requestOptions $requestOptions',
+      async ({ retrievalClient, requestOptions }) => {
+        const files = await generate(target, {
+          client: 'angular',
+          mode: 'split',
+          override: {
+            requestOptions: requestOptions ? undefined : false,
+            angular: { retrievalClient },
+          },
+        });
+
+        expect(check(files)).toEqual([]);
+      },
+    );
+  });
+
   describe('a formatType class that Angular `both` mode uses as a type and a value', () => {
     const money = { type: 'string', format: 'decimal' } as const;
     const target = spec({

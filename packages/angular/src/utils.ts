@@ -1,6 +1,4 @@
 import {
-  blankStringsAndComments,
-  type GeneratorDependency,
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
   getAngularObjectParamStrategies,
@@ -132,24 +130,6 @@ export const getReservedNames = (
     ...functions.flatMap((used) => (used ? [used.name] : [])),
     ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
   ]);
-};
-
-/**
- * The dependencies without the exports that `implementation` does not use. The
- * writers also drop unused imports, but count a name in a URL or a comment.
- */
-export const dropUnusedExports = (
-  dependencies: readonly GeneratorDependency[],
-  implementation: string | undefined,
-): GeneratorDependency[] => {
-  if (!implementation) return [...dependencies];
-  const used = getReferencedIdentifiers(
-    blankStringsAndComments(implementation),
-  );
-  return dependencies.map((dependency) => ({
-    ...dependency,
-    exports: dependency.exports.filter(({ name }) => used.has(name)),
-  }));
 };
 
 /**
