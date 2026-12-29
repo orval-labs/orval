@@ -390,14 +390,22 @@ function countParams(params: ParamPattern[]): number {
 function withUnknownSignature(
   info: GeneratorMutatorParsingInfo | undefined,
 ): GeneratorMutatorParsingInfo | undefined {
-  return info && { ...info, rejectsSecondArg: undefined };
+  if (!info) return undefined;
+  const { rejectsSecondArg: _, ...rest } = info;
+  return rest;
 }
 
 function inspectFunctionDeclaration(
   ast: Program,
   fn: FunctionNode,
-): GeneratorMutatorParsingInfo {
+): GeneratorMutatorParsingInfo | undefined {
   const info = inspectFunctionLike(fn);
+  // The overloads of a default export can have another name than `fn`, or none.
+  const isDefault = ast.body.some(
+    (statement) =>
+      statement.type === 'ExportDefaultDeclaration' &&
+      statement.declaration === fn,
+  );
   const isOverloaded = ast.body.some((statement) => {
     const declaration =
       statement.type === 'ExportNamedDeclaration' ||
@@ -406,11 +414,12 @@ function inspectFunctionDeclaration(
         : statement;
     return (
       declaration?.type === 'TSDeclareFunction' &&
-      declaration.id?.name === fn.id?.name
+      (declaration.id?.name === fn.id?.name ||
+        (isDefault && statement.type === 'ExportDefaultDeclaration'))
     );
   });
   // Callers see the overloads, not the parameters of the implementation.
-  return isOverloaded ? { ...info, rejectsSecondArg: undefined } : info;
+  return isOverloaded ? withUnknownSignature(info) : info;
 }
 
 function inspectFunctionLike(

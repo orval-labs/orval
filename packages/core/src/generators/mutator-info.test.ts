@@ -460,6 +460,11 @@ describe('getMutatorInfo', () => {
         'default',
       ],
       [
+        'overloads of a default export with a named implementation',
+        'export default function (a: string): void;\nexport default function (a: string, b: string): void;\nexport default function impl(a: string) {}',
+        'default',
+      ],
+      [
         'a type annotation',
         'type F = (a: string, b: string) => string;\nexport const f: F = (a) => a;',
       ],
@@ -481,7 +486,7 @@ describe('getMutatorInfo', () => {
         const info = await getMutatorInfo(file, { root: dir, namedExport });
 
         expect(info).toBeDefined();
-        expect(info?.rejectsSecondArg).toBeUndefined();
+        expect(info).not.toHaveProperty('rejectsSecondArg');
       },
     );
 
