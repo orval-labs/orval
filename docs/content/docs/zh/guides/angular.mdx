@@ -897,9 +897,28 @@ override: {
 }
 ```
 
+```ts title="add-tenant.ts"
+import { HttpParams, type HttpResourceRequest } from '@angular/common/http';
+
+export const addTenant = (
+  request: string | HttpResourceRequest,
+): HttpResourceRequest => {
+  const { params, ...rest }: HttpResourceRequest =
+    typeof request === 'string' ? { url: request } : request;
+  const httpParams =
+    params instanceof HttpParams
+      ? params
+      : new HttpParams({ fromObject: params });
+
+  return { ...rest, params: httpParams.set('tenant', '1') };
+};
+```
+
 设置了 `override.angular.httpResource.mutator` 时，`httpResource` 函数使用它，否则使用 `override.mutator`。对于接受两个参数的 mutator，Orval 会在这里跳过它并输出警告，即使第二个参数是可选的。
 
-在 `httpClient` 和 `both` 模式下，只接受一个参数的 `override.mutator` 会报错，因为 service 会传入两个参数。在 `httpResource` 模式下，Orval 会为每个调用它的 mutation 输出警告，并且生成的 service 无法通过编译。
+在 `httpClient` 和 `both` 模式下，只接受一个参数的 `override.mutator` 会报错，因为 service 会传入两个参数。在 `httpResource` 模式下，mutation 仍使用 service，因此需要接受两个参数的 `override.mutator`。请将只接受一个参数的 mutator 设置为 `override.angular.httpResource.mutator`。
+
+在 operation 或 tag 上设置的 mutator 会替换上一级的 mutator。如果同一个生成文件中有两个同名 mutator，Orval 会重命名 `httpResource` mutator 的导入，例如 `addTenant as addTenant2`。
 
 对于具有多种响应内容类型的 operation，Orval 会在 mutator 运行之后再设置所选的 `Accept` header。
 

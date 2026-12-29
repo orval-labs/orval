@@ -1108,14 +1108,20 @@ override: {
 ```
 
 ```ts title="add-tenant.ts"
-import type { HttpResourceRequest } from '@angular/common/http';
+import { HttpParams, type HttpResourceRequest } from '@angular/common/http';
 
 export const addTenant = (
   request: string | HttpResourceRequest,
-): HttpResourceRequest => ({
-  ...(typeof request === 'string' ? { url: request } : request),
-  params: { tenant: '1' },
-});
+): HttpResourceRequest => {
+  const { params, ...rest }: HttpResourceRequest =
+    typeof request === 'string' ? { url: request } : request;
+  const httpParams =
+    params instanceof HttpParams
+      ? params
+      : new HttpParams({ fromObject: params });
+
+  return { ...rest, params: httpParams.set('tenant', '1') };
+};
 ```
 
 `httpResource` functions use `override.angular.httpResource.mutator` when it is
@@ -1123,9 +1129,13 @@ set, and `override.mutator` otherwise. Orval skips a two-argument mutator there
 and logs a warning, also when the second parameter is optional.
 
 A one-argument `override.mutator` is an error with `httpClient` and `both`,
-because the service passes two arguments. With `httpResource`, Orval logs a
-warning for each mutation that would call it, and the generated service does not
-compile.
+because the service passes two arguments. With `httpResource`, mutations still
+use the service, so they need a two-argument `override.mutator`. Set the
+one-argument mutator as `override.angular.httpResource.mutator`.
+
+An operation or tag that sets the mutator replaces the mutator of the higher
+level. When two mutators in one generated file have the same name, Orval renames
+the import of the `httpResource` one, for example `addTenant as addTenant2`.
 
 For operations with several response content types, Orval sets the chosen
 `Accept` header after the mutator has run.
