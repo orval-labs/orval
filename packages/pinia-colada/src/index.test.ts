@@ -15,7 +15,7 @@ import {
   createTestGeneratorVerbOptions,
 } from '../../core/src/test-utils';
 import { toScript } from '../../core/src/test-utils/typescript';
-import { builder, getInfiniteQueryParam } from './index';
+import { builder } from './index';
 
 const petId = {
   name: 'petId',
@@ -93,9 +93,11 @@ const generate = (
 interface ColadaOptions {
   key: unknown[];
   query: (context: { signal: AbortSignal; pageParam?: string }) => unknown;
-  mutation: (variables: Record<string, unknown>) => unknown;
+  mutation: (variables: Record<string, unknown>, context: object) => unknown;
   [option: string]: unknown;
 }
+
+const response = { data: { id: 1 } };
 
 const ref = <T>(value: T) => ({ value });
 
@@ -106,7 +108,7 @@ const run = async (
   httpClient?: OutputHttpClient,
 ) => {
   const { implementation } = await generate(operation, httpClient);
-  const request = vi.fn();
+  const request = vi.fn().mockResolvedValue(response);
   const passThrough = (options: unknown) => options;
   const generated = runInNewContext(`${toScript(implementation)};${name}`, {
     axios: { get: request, delete: request },
@@ -124,8 +126,8 @@ it('passes the signal of Colada and the request options to the request', async (
   const { generated, request } = await run(getPet, 'getGetPetQueryOptions');
 
   const { key, query } = generated(1, { request: { timeout: 5 } });
-  query({ signal });
 
+  expect(await query({ signal })).toBe(response);
   expect(key).toEqual(['get', '/pets/${petId}', 1]);
   expect(request).toHaveBeenCalledWith('/pets/1', { timeout: 5, signal });
 });
@@ -149,8 +151,8 @@ it('gives useQuery a getter that reads the current arguments', async () => {
   id.value = 2;
   options.value = { query: { enabled: false } };
   const { key, enabled, query } = getOptions();
-  query({ signal });
 
+  expect(await query({ signal })).toBe(response);
   expect(key.at(-1)).toBe(2);
   expect(enabled).toBe(false);
   expect(request).toHaveBeenCalledWith('/pets/2', { signal });
@@ -164,8 +166,8 @@ it('sends the mutation variables and keeps the mutation callbacks', async () => 
     mutation: { onSuccess },
     request: { timeout: 5 },
   });
-  options.mutation({ petId: 1 });
 
+  expect(await options.mutation({ petId: 1 }, {})).toBe(response);
   expect(options.onSuccess).toBe(onSuccess);
   expect(request).toHaveBeenCalledWith('/pets/1', { timeout: 5 });
 });
@@ -202,25 +204,32 @@ it('sends the page param of an infinite query over the query params', async () =
     { query: { initialPageParam: undefined, getNextPageParam: () => null } },
   );
 
-  query({ signal, pageParam: 'next' });
+  expect(await query({ signal, pageParam: 'next' })).toBe(response);
   expect(request).toHaveBeenLastCalledWith('/pets', {
     signal,
     params: { limit: 10, cursor: 'next' },
   });
 
-  query({ signal, pageParam: undefined });
+  await query({ signal, pageParam: undefined });
   expect(request).toHaveBeenLastCalledWith('/pets', {
     signal,
     params: { limit: 10, cursor: 'start' },
   });
 });
 
-it('has no infinite query param when the page param is in the body', () => {
-  const verb = createTestGeneratorVerbOptions(listPets);
-  expect(getInfiniteQueryParam(verb)).toBe('cursor');
+it('generates no infinite query when the page param is in the body', async () => {
+  const { implementation } = await generate({
+    ...listPets,
+    override: {
+      query: {
+        ...listPets.override?.query,
+        useInfiniteQueryParamLocation: 'body',
+      },
+    },
+  });
 
-  verb.override.query.useInfiniteQueryParamLocation = 'body';
-  expect(getInfiniteQueryParam(verb)).toBeUndefined();
+  expect(implementation).toContain('useListPets');
+  expect(implementation).not.toContain('Infinite');
 });
 
 it('rejects the Angular HTTP client', async () => {
