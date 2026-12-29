@@ -135,6 +135,7 @@ export async function generateMutator({
       ? (mutatorInfo.returnNumberOfParams ?? 0) > 1
       : numberOfParams > 1,
     hasThirdArg: numberOfParams > 2,
+    ...(mutatorInfo.rejectsSecondArg ? { rejectsSecondArg: true } : {}),
     isHook,
     useHooks: mutator.useHooks,
     inferred: mutator.inferred,

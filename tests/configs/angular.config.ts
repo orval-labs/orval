@@ -676,6 +676,62 @@ export default defineConfig({
       target: '../specifications/angular-multi-content-query-params.yaml',
     },
   },
+  // The service and the `httpResource` functions each have a mutator (#4970).
+  httpResourceMutatorBoth: {
+    output: {
+      target: '../generated/angular/http-resource-mutator-both/endpoints.ts',
+      schemas: '../generated/angular/http-resource-mutator-both/model',
+      client: 'angular',
+      mode: 'tags-split',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'both',
+          httpResource: {
+            mutator: {
+              path: '../mutators/custom-http-resource-request.ts',
+              name: 'addTenant',
+            },
+          },
+        },
+        mutator: '../mutators/custom-client-angular.ts',
+      },
+    },
+    input: {
+      target: '../specifications/angular-http-resource-both.yaml',
+    },
+  },
+  // One file imports two mutators with the same name (#4970).
+  httpResourceMutatorSameName: {
+    output: {
+      target:
+        '../generated/angular/http-resource-mutator-same-name/endpoints.ts',
+      schemas: '../generated/angular/http-resource-mutator-same-name/model',
+      client: 'angular',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: {
+          retrievalClient: 'httpResource',
+          httpResource: {
+            mutator: {
+              path: '../mutators/custom-http-resource-request.ts',
+              name: 'addTenant',
+            },
+          },
+        },
+        mutator: {
+          path: '../mutators/custom-client-angular.ts',
+          name: 'addTenant',
+          default: true,
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-http-resource-both.yaml',
+    },
+  },
   uppercaseMediaTypes: {
     output: {
       target: '../generated/angular/uppercase-media-types/endpoints.ts',

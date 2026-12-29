@@ -2629,6 +2629,14 @@ export default defineConfig({
 
 原样传给 `HttpResourceOptions.equal` 的表达式。
 
+#### mutator
+
+**类型：** `String | Object`
+
+可用的值与 [`override.mutator`](#mutator) 相同。该函数只接收 request 这一个参数，并返回由 Angular 发送的 request。
+
+`httpResource` 函数使用此选项而不是 `override.mutator`，`HttpClient` service 仍使用 `override.mutator`。可以全局、按 tag 或按 operation 设置；在 `retrievalClient: 'httpClient'` 下不起作用。参见 [Mutator 兼容性](/zh/docs/guides/angular#mutator-兼容性)。
+
 ### baseUrl
 
 **类型：** `Object`

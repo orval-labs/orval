@@ -562,6 +562,25 @@ export async function generateVerbOptions({
     overrideOperation ?? {},
   ) as NormalizedOverrideOutput;
 
+  // `mergeDeep` mixes the fields of two mutators, so take the last one whole.
+  const httpResourceMutator = [
+    output.override,
+    ...tagInvalidates,
+    overrideOperation,
+  ]
+    .map((level) => level?.angular?.httpResource?.mutator)
+    .filter((mutator) => mutator !== undefined)
+    .at(-1);
+  if (httpResourceMutator) {
+    override.angular = {
+      ...override.angular,
+      httpResource: {
+        ...override.angular.httpResource,
+        mutator: httpResourceMutator,
+      },
+    };
+  }
+
   // ky throws on an error response, so a request only returns the success types.
   if (output.httpClient === 'ky') {
     override.fetch = { ...override.fetch, forceSuccessResponse: true };

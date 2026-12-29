@@ -13,6 +13,7 @@ import type {
   FetchOptions,
   FormatTypeMap,
   McpOptions,
+  Mutator,
   NormalizedSchemaOptions,
   OpenApiDocument,
   OperationManifestOptions,
@@ -1221,6 +1222,58 @@ describe('normalizeOptions', () => {
       );
 
       expect(normalized.output.override.angular.client).toBe('httpResource');
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves the httpResource mutator from the workspace at every level', async () => {
+    const workspace = await createTempWorkspace();
+    const angular = (mutator: Mutator) => ({
+      angular: { httpResource: { debugName: 'pet', mutator } },
+    });
+
+    try {
+      const { output } = await normalizeOptions(
+        {
+          input: {
+            target: {
+              openapi: '3.1.0',
+              info: { title: 'Test', version: '1.0.0' },
+              paths: {},
+            },
+          },
+          output: {
+            target: './generated.ts',
+            override: {
+              ...angular('./global.ts'),
+              tags: { pets: angular({ path: './tag.ts', name: 'tag' }) },
+              operations: {
+                getPet: angular({ path: './operation.ts', extension: '.js' }),
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      const { override } = output;
+      expect(override.angular.httpResource).toEqual({
+        debugName: 'pet',
+        mutator: { path: path.join(workspace, 'global.ts'), default: true },
+      });
+      expect(override.tags.pets?.angular?.httpResource?.mutator).toMatchObject({
+        path: path.join(workspace, 'tag.ts'),
+        name: 'tag',
+        default: false,
+      });
+      expect(
+        override.operations.getPet?.angular?.httpResource?.mutator,
+      ).toMatchObject({
+        path: path.join(workspace, 'operation.ts'),
+        default: true,
+        extension: '.js',
+      });
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }

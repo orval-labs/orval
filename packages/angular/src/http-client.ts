@@ -1652,6 +1652,13 @@ export const getAngularHttpImports = (
  * @returns The generated implementation fragment and imports for one operation.
  */
 export const generateAngular: ClientBuilder = (verbOptions, options) => {
+  const { mutator, operationName } = verbOptions;
+  if (mutator?.rejectsSecondArg) {
+    throw new Error(
+      `${operationName}: the mutator ${mutator.name} from '${mutator.path}' takes one argument, but the HttpClient service calls it with the request config and HttpClient. To change httpResource requests, set it as \`override.angular.httpResource.mutator\`. To send the requests of the service, add an HttpClient parameter to it.`,
+    );
+  }
+
   const validatedBody = getRequestBodySchema(
     verbOptions,
     options.context.output,

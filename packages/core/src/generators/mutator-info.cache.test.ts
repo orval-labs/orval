@@ -76,7 +76,10 @@ describe('getMutatorInfo caching (#4222)', () => {
 
     expect(
       await getMutatorInfo(file, { root: dir, namedExport: 'one' }),
-    ).toEqual({ numberOfParams: 1 });
+    ).toEqual({
+      numberOfParams: 1,
+      rejectsSecondArg: true,
+    });
     expect(
       await getMutatorInfo(file, { root: dir, namedExport: 'two' }),
     ).toEqual({ numberOfParams: 2 });
@@ -92,6 +95,7 @@ describe('getMutatorInfo caching (#4222)', () => {
 
     expect(await getMutatorInfo(file, { root: dir })).toEqual({
       numberOfParams: 1,
+      rejectsSecondArg: true,
     });
 
     fs.writeFileSync(
@@ -134,6 +138,7 @@ describe('getMutatorInfo caching (#4222)', () => {
 
     expect(await getMutatorInfo(file, { root: dir })).toEqual({
       numberOfParams: 1,
+      rejectsSecondArg: true,
     });
     expect(parseSync).toHaveBeenCalledTimes(2);
     expect(build).not.toHaveBeenCalled();

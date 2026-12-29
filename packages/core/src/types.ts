@@ -2247,9 +2247,14 @@ export interface AngularOptions {
 
 export interface NormalizedAngularOptions {
   provideIn: 'root' | 'any' | boolean;
-  client: 'httpClient' | 'httpResource' | 'both';
+  /**
+   * Always set at the output level. A tag or operation override that sets
+   * `httpResource.mutator` can omit it, which keeps the default for the HTTP
+   * method.
+   */
+  client?: 'httpClient' | 'httpResource' | 'both';
   runtimeValidation: NormalizedAngularRuntimeValidation;
-  httpResource?: AngularHttpResourceOptions;
+  httpResource?: NormalizedAngularHttpResourceOptions;
   baseUrl?: AngularBaseUrlOptions;
   queryObjectSerialization: 'spec' | 'legacy';
   /**
@@ -2283,6 +2288,19 @@ export interface AngularHttpResourceOptions {
    * Example: `(a, b) => a.id === b.id`.
    */
   equal?: string;
+  /**
+   * Changes the request of the generated `httpResource` functions. Takes the
+   * request as its only argument. Replaces `override.mutator` for these
+   * functions, while `HttpClient` service methods keep `override.mutator`.
+   */
+  mutator?: Mutator;
+}
+
+export interface NormalizedAngularHttpResourceOptions extends Omit<
+  AngularHttpResourceOptions,
+  'mutator'
+> {
+  mutator?: NormalizedMutator;
 }
 
 export interface SwrOptions {
@@ -2950,6 +2968,11 @@ export interface GeneratorVerbOptions {
   params: GetterParams;
   props: GetterProps;
   mutator?: GeneratorMutator;
+  /**
+   * Resolved `override.angular.httpResource.mutator`, set by the Angular client
+   * for `retrievalClient: 'both'`.
+   */
+  httpResourceMutator?: GeneratorMutator;
   formData?: GeneratorMutator;
   formUrlEncoded?: GeneratorMutator;
   paramsSerializer?: GeneratorMutator;
@@ -2988,6 +3011,12 @@ export interface GeneratorMutatorParsingInfo {
    * re-export), so `numberOfParams` is the axios-style single-arg default.
    */
   isArityUnknown?: true;
+  /**
+   * A second argument is a type error: the TypeScript source declares one
+   * parameter that is not a rest parameter, and no overloads or type
+   * annotation that could allow more.
+   */
+  rejectsSecondArg?: true;
 }
 export interface GeneratorMutator {
   name: string;
@@ -2997,6 +3026,10 @@ export interface GeneratorMutator {
   errorTypeName: string;
   hasSecondArg: boolean;
   hasThirdArg: boolean;
+  /** See {@link GeneratorMutatorParsingInfo.rejectsSecondArg}. */
+  rejectsSecondArg?: true;
+  /** Export that `name` renames in the file that imports it. */
+  exportName?: string;
   isHook: boolean;
   bodyTypeName?: string;
   useHooks?: boolean;
@@ -3128,8 +3161,16 @@ export type ClientMockBuilder = (
   generatorOptions: GeneratorOptions,
 ) => ClientMockGeneratorBuilder;
 
+/** Completes the operations of an output, in place, before they are rendered. */
+export type ClientVerbOptionsResolver = (
+  verbOptions: readonly GeneratorVerbOptions[],
+  output: NormalizedOutputOptions,
+  context: ContextSpec,
+) => Promise<void>;
+
 export interface ClientGeneratorsBuilder {
   client: ClientBuilder;
+  resolveVerbOptions?: ClientVerbOptionsResolver;
   header?: ClientHeaderBuilder;
   dependencies?: ClientDependenciesBuilder;
   footer?: ClientFooterBuilder;

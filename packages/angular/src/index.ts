@@ -15,6 +15,7 @@ import {
   generateHttpResourceHeaderResult,
   getAngularHttpResourceDependencies,
 } from './http-resource';
+import { resolveHttpResourceMutators } from './http-resource-mutator';
 
 export * from './base-url';
 export * from './constants';
@@ -34,6 +35,7 @@ const httpClientBuilder: ClientGeneratorsBuilder = {
 
 const httpResourceBuilder: ClientGeneratorsBuilder = {
   client: generateHttpResourceClient,
+  resolveVerbOptions: resolveHttpResourceMutators,
   header: generateHttpResourceHeaderResult,
   dependencies: getAngularHttpResourceDependencies,
   footer: generateHttpResourceFooter,
@@ -43,6 +45,7 @@ const httpResourceBuilder: ClientGeneratorsBuilder = {
 
 const bothClientBuilder: ClientGeneratorsBuilder = {
   ...httpClientBuilder,
+  resolveVerbOptions: resolveHttpResourceMutators,
   extraFiles: async (
     verbOptions,
     output,

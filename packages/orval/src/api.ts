@@ -50,6 +50,7 @@ import {
   generateClientTitle,
   generateExtraFiles,
   generateOperations,
+  getGeneratorClient,
 } from './client';
 import {
   addUniqueRenames,
@@ -447,6 +448,18 @@ export async function getApiBuilder({
     ...entry,
     verbsOptions: [...entry.verbsOptions].map(withResolvedInvalidates),
   }));
+
+  if (output.target) {
+    const { resolveVerbOptions } = await getGeneratorClient(
+      output.client,
+      output,
+    );
+    await resolveVerbOptions?.(
+      resolvedPathEntries.flatMap(({ verbsOptions }) => verbsOptions),
+      output,
+      context,
+    );
+  }
 
   const helperOptions = resolvedPathEntries.flatMap(({ verbsOptions }) =>
     verbsOptions.filter(({ mutator }) => !mutator),

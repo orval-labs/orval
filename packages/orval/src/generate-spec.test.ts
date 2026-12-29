@@ -1969,7 +1969,7 @@ describe('generateSpec - per-operation mutators', () => {
       try {
         await outputFile(
           path.join(workspace, 'transport.ts'),
-          'export const petTransport = (config: { url: string }) => Promise.resolve(config.url);',
+          'export const petTransport = (config: { url: string }, _http?: unknown) => Promise.resolve(config.url);',
         );
         const options = await normalizeOptions(
           {

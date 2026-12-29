@@ -182,7 +182,8 @@ const isAngularOperationOverride = (
   (!('httpResource' in value) ||
     isAngularHttpResourceOptions(value.httpResource));
 
-const getClientOverride = (
+/** @internal */
+export const getClientOverride = (
   verbOption: GeneratorVerbOptions,
 ): ClientOverride | undefined => {
   const angular =
@@ -1645,7 +1646,7 @@ const buildHttpResourceFunction = (
   // Only apply mutators that accept a single argument (request config only).
   if (mutator?.hasSecondArg) {
     logger.warn(
-      `${verbOption.operationName}: httpResource skipped the two-argument mutator ${mutator.name}; httpResource has no HttpClient instance to pass to it.`,
+      `${verbOption.operationName}: httpResource skipped the two-argument mutator ${mutator.exportName ?? mutator.name}; httpResource has no HttpClient instance to pass to it.`,
     );
   }
   const isResourceCompatibleMutator =
@@ -2942,13 +2943,22 @@ const buildHttpResourceExtraFile = (
  * @returns One or more extra file descriptors representing generated resource files.
  */
 export const generateHttpResourceExtraFiles: ClientExtraFilesBuilder = (
-  verbOptions,
+  serviceVerbOptions,
   output,
   context,
   schemaTagMap,
   schemaOutputPlan,
 ) => {
   const header = getHeader(output.override.header, context.spec.info);
+  const verbOptions = Object.fromEntries(
+    Object.entries(serviceVerbOptions).map(([operationId, verbOption]) => [
+      operationId,
+      {
+        ...verbOption,
+        mutator: verbOption.httpResourceMutator ?? verbOption.mutator,
+      },
+    ]),
+  );
 
   if (!hasRetrievalOperations(verbOptions)) {
     return Promise.resolve([]);

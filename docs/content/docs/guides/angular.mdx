@@ -863,6 +863,7 @@ Advanced options:
 
 - `injector` — raw expression passed to `HttpResourceOptions.injector`
 - `equal` — raw expression passed to `HttpResourceOptions.equal`
+- `mutator` — function that changes the request, see [Mutator compatibility](#mutator-compatibility)
 
 For more advanced cases, you can also pass raw expressions for Angular's
 resource options:
@@ -1073,16 +1074,83 @@ expect(req.request.context.get(BYPASS_GLOBAL_ERROR_HANDLER)).toBe(true);
 
 ### Mutator compatibility
 
-`httpResource` output supports request-compatible mutators, but it cannot use
-`HttpClient`-style mutators that require the generated `HttpClient` instance as
-an extra argument. If your mutator depends on that injected `HttpClient`
-parameter, prefer `httpClient` or `both` mode for that operation.
+The service and the `httpResource` functions call a mutator in different ways:
 
-Orval calls a mutator that takes one argument with the request, which is a URL
-string or an `HttpResourceRequest`. This also applies to operations with
-multiple response content types, where Orval sets the chosen `Accept` header
-after the mutator has run. Orval skips a two-argument mutator and logs a warning
-when it generates the code.
+- An `HttpClient` service method calls `mutator(config, http)`. The mutator
+  sends the request and returns an `Observable`.
+- An `httpResource` function calls `mutator(request)`. The mutator returns the
+  changed request, and Angular sends it. The request is a URL string or an
+  `HttpResourceRequest`.
+
+| `retrievalClient` | `override.mutator` | `override.angular.httpResource.mutator` |
+|---|---|---|
+| `httpClient` | `(config, http)` for all operations | Ignored |
+| `httpResource` | `(request)` for `httpResource` functions, or `(config, http)` for mutations | `(request)` for `httpResource` functions |
+| `both` | `(config, http)` for the service | `(request)` for `httpResource` functions |
+
+Set both options to use a mutator for each:
+
+```ts title="orval.config.ts"
+override: {
+  mutator: {
+    path: './src/api/mutator/http-client.ts',
+    name: 'httpClientMutator',
+  },
+  angular: {
+    retrievalClient: 'both',
+    httpResource: {
+      mutator: {
+        path: './src/api/mutator/add-tenant.ts',
+        name: 'addTenant',
+      },
+    },
+  },
+}
+```
+
+```ts title="add-tenant.ts"
+import { HttpParams, type HttpResourceRequest } from '@angular/common/http';
+
+export const addTenant = (
+  request: string | HttpResourceRequest,
+): HttpResourceRequest => {
+  const { params, ...rest }: HttpResourceRequest =
+    typeof request === 'string' ? { url: request } : request;
+  const httpParams =
+    params instanceof HttpParams
+      ? params
+      : new HttpParams(params ? { fromObject: params } : undefined);
+
+  return { ...rest, params: httpParams.set('tenant', '1') };
+};
+```
+
+`httpResource` functions use `override.angular.httpResource.mutator` when it is
+set, and `override.mutator` otherwise. Orval skips a two-argument mutator there
+and logs a warning, also when the second parameter is optional.
+
+A one-argument `override.mutator` is an error with `httpClient` and `both`,
+because the service passes two arguments. With `httpResource`, mutations still
+use the service, so they need a two-argument `override.mutator`. Set the
+one-argument mutator as `override.angular.httpResource.mutator`.
+
+An operation or tag that sets the mutator replaces the mutator of the higher
+level. When two mutators in one generated file have the same name, Orval renames
+the import of the `httpResource` one, for example `addTenant as addTenant2`.
+
+An `angular` override of an operation resets `runtimeValidation` to its default
+for the service method. It also resets `queryObjectSerialization` to `'spec'`,
+for the service method and the resource function. If you set either one globally,
+repeat it next to the mutator.
+
+For operations with several response content types, Orval sets the chosen
+`Accept` header after the mutator has run.
+
+You do not need a mutator for auth headers, a base URL or logging. A functional
+`HttpInterceptorFn`, registered with
+`provideHttpClient(withInterceptors([...]))`, handles the requests of both the
+service and the `httpResource` functions. See
+[Setting the Backend URL](#setting-the-backend-url) for an example.
 
 ## httpResource + Zod schema types
 

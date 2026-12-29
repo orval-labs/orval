@@ -129,7 +129,7 @@ export function generateMutatorImports({
     const path = `${oneMore && isRelativeImport ? '../' : ''}${mutator.path}`;
     const importDefault = mutator.default
       ? mutator.name
-      : `{ ${mutator.name} }`;
+      : `{ ${mutator.exportName ? `${mutator.exportName} as ` : ''}${mutator.name} }`;
 
     imports += `import ${importDefault} from '${path}';`;
     imports += '\n';

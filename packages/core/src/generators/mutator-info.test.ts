@@ -37,7 +37,10 @@ describe('getMutatorInfo', () => {
       const result = await getMutatorInfo(
         path.join(basePath, 'default-anonymous-function-1-args.ts'),
       );
-      expect(result).toEqual({ numberOfParams: 1 });
+      expect(result).toEqual({
+        numberOfParams: 1,
+        rejectsSecondArg: true,
+      });
     });
 
     it('should work for anonymous function with 2 args', async () => {
@@ -65,7 +68,10 @@ describe('getMutatorInfo', () => {
       const result = await getMutatorInfo(
         path.join(basePath, 'default-anonymous-lambda-1-args.ts'),
       );
-      expect(result).toEqual({ numberOfParams: 1 });
+      expect(result).toEqual({
+        numberOfParams: 1,
+        rejectsSecondArg: true,
+      });
     });
 
     it('should work for anonymous lambda with 2 args', async () => {
@@ -129,7 +135,10 @@ describe('getMutatorInfo', () => {
           namedExport: fn1Param.name,
         },
       );
-      expect(result).toEqual({ numberOfParams: 1 });
+      expect(result).toEqual({
+        numberOfParams: 1,
+        rejectsSecondArg: true,
+      });
     });
 
     it('should work for function with 2 args', async () => {
@@ -169,7 +178,10 @@ describe('getMutatorInfo', () => {
           namedExport: lambda1Param.name,
         },
       );
-      expect(result).toEqual({ numberOfParams: 1 });
+      expect(result).toEqual({
+        numberOfParams: 1,
+        rejectsSecondArg: true,
+      });
     });
 
     it('should work for lambda with 2 args', async () => {
@@ -276,7 +288,10 @@ describe('getMutatorInfo', () => {
         ),
         { namedExport: 'customInstance' },
       );
-      expect(result).toEqual({ numberOfParams: 1 });
+      expect(result).toEqual({
+        numberOfParams: 1,
+        rejectsSecondArg: true,
+      });
     });
   });
 
@@ -412,6 +427,75 @@ describe('getMutatorInfo', () => {
       expect(
         await getMutatorInfo(file, { root: dir, namedExport: 'hookMutator' }),
       ).toEqual({ numberOfParams: 0, returnNumberOfParams: 2 });
+    });
+
+    it.each([
+      ['a function', 'export function f(a: string) { return a; }'],
+      ['an optional parameter', 'export const f = (a?: string) => a;'],
+      ['a `this` parameter', 'export function f(this: void, a: string) {}'],
+      ['an alias', 'const g = (a: string) => a;\nexport { g as f };'],
+      ['another function', 'const g = (a: string) => a;\nexport const f = g;'],
+    ])('knows that %s rejects a second argument', async (_, source) => {
+      const file = writeFixture('one-argument.ts', source);
+
+      expect(
+        await getMutatorInfo(file, { root: dir, namedExport: 'f' }),
+      ).toEqual({ numberOfParams: 1, rejectsSecondArg: true });
+    });
+
+    it.each([
+      ['rest parameters', 'export const f = (...args: unknown[]) => args;'],
+      [
+        'an optional parameter',
+        'export const f = (a: string, b?: string) => a;',
+      ],
+      ['a default value', "export const f = (a: string, b = '') => a;"],
+      [
+        'overloads',
+        'export function f(a: string): void;\nexport function f(a: string, b: string): void;\nexport function f(a: string) {}',
+      ],
+      [
+        'overloads of a default export',
+        'export default function (a: string): void;\nexport default function (a: string, b: string): void;\nexport default function (a: string) {}',
+        'default',
+      ],
+      [
+        'overloads of a default export with a named implementation',
+        'export default function (a: string): void;\nexport default function (a: string, b: string): void;\nexport default function impl(a: string) {}',
+        'default',
+      ],
+      [
+        'a type annotation',
+        'type F = (a: string, b: string) => string;\nexport const f: F = (a) => a;',
+      ],
+      [
+        'an annotated alias',
+        'type F = (a: string, b: string) => string;\nconst g: F = (a) => a;\nexport const f = g;',
+      ],
+      [
+        'a type assertion',
+        'type F = (a: string, b: string) => string;\nexport const f = ((a) => a) as F;',
+      ],
+      ['a factory', 'export const f = create((a: string) => a);'],
+      ['a re-export', "export { f } from './other';"],
+    ])(
+      'does not claim that a mutator with %s rejects a second argument',
+      async (_, source, namedExport = 'f') => {
+        const file = writeFixture('more-arguments.ts', source);
+
+        const info = await getMutatorInfo(file, { root: dir, namedExport });
+
+        expect(info).toBeDefined();
+        expect(info).not.toHaveProperty('rejectsSecondArg');
+      },
+    );
+
+    it('does not claim that a JavaScript mutator rejects a second argument', async () => {
+      const file = writeFixture('mutator.js', 'export const f = (a) => a;');
+
+      expect(
+        await getMutatorInfo(file, { root: dir, namedExport: 'f' }),
+      ).toEqual({ numberOfParams: 1 });
     });
 
     it('parses TSX mutators containing JSX', async () => {
