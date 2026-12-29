@@ -909,7 +909,7 @@ export const addTenant = (
   const httpParams =
     params instanceof HttpParams
       ? params
-      : new HttpParams({ fromObject: params });
+      : new HttpParams(params ? { fromObject: params } : undefined);
 
   return { ...rest, params: httpParams.set('tenant', '1') };
 };
@@ -921,7 +921,7 @@ export const addTenant = (
 
 在 operation 或 tag 上设置的 mutator 会替换上一级的 mutator。如果同一个生成文件中有两个同名 mutator，Orval 会重命名 `httpResource` mutator 的导入，例如 `addTenant as addTenant2`。
 
-operation 的 `angular` 覆盖会将 service 方法的 `runtimeValidation` 重置为默认值，因此如果你在全局设置了它，请在 mutator 旁边重复设置。
+operation 的 `angular` 覆盖会将 service 方法的 `runtimeValidation` 重置为默认值，还会将 service 方法和 resource 函数的 `queryObjectSerialization` 重置为 `'spec'`。如果你在全局设置了其中任何一个，请在 mutator 旁边重复设置。
 
 对于具有多种响应内容类型的 operation，Orval 会在 mutator 运行之后再设置所选的 `Accept` header。
 

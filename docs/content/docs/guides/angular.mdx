@@ -1119,7 +1119,7 @@ export const addTenant = (
   const httpParams =
     params instanceof HttpParams
       ? params
-      : new HttpParams({ fromObject: params });
+      : new HttpParams(params ? { fromObject: params } : undefined);
 
   return { ...rest, params: httpParams.set('tenant', '1') };
 };
@@ -1139,7 +1139,9 @@ level. When two mutators in one generated file have the same name, Orval renames
 the import of the `httpResource` one, for example `addTenant as addTenant2`.
 
 An `angular` override of an operation resets `runtimeValidation` to its default
-for the service method, so repeat it next to the mutator if you set it globally.
+for the service method. It also resets `queryObjectSerialization` to `'spec'`,
+for the service method and the resource function. If you set either one globally,
+repeat it next to the mutator.
 
 For operations with several response content types, Orval sets the chosen
 `Accept` header after the mutator has run.
