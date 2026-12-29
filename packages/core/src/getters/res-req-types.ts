@@ -931,6 +931,15 @@ function getSchemaFormDataAndUrlEncoded({
 
   const combinedSchemas = getSchemaCombined(schema);
   const schemaType = getSchemaType(schema);
+  // A plain `allOf` with own `properties`: inline members are merged into the
+  // parent's TS type, so they are serialized together with the own properties.
+  // Only `$ref` members are serialized one by one.
+  const splitAllOf =
+    !isBooleanJsonSchema(schema) &&
+    !getSchemaOneOf(schema) &&
+    !getSchemaAnyOf(schema) &&
+    !!schema.allOf &&
+    !!getSchemaProperties(schema);
   if (
     schemaType === 'object' ||
     (schemaType === undefined && combinedSchemas)
@@ -1063,6 +1072,7 @@ function getSchemaFormDataAndUrlEncoded({
         form += `});\n`;
       } else {
         const combinedSchemasFormData = combinedSchemas
+          .filter((subSchema) => !splitAllOf || !isInlineSchema(subSchema))
           .map((subSchema) => {
             const { schema: combinedSchema } = resolveSchemaRef(
               subSchema,
@@ -1087,7 +1097,13 @@ function getSchemaFormDataAndUrlEncoded({
 
     if (getSchemaProperties(schema)) {
       const formDataValues = resolveSchemaPropertiesToFormData({
-        schema,
+        schema:
+          splitAllOf && !isBooleanJsonSchema(schema)
+            ? {
+                ...schema,
+                allOf: schema.allOf?.filter((member) => isInlineSchema(member)),
+              }
+            : schema,
         variableName,
         propName,
         context,
