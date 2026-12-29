@@ -3944,7 +3944,7 @@ describe('generateZodValidationSchemaDefinition`', () => {
 
       expect(result).toEqual({
         functions: [
-          ['enumObject', enumObject],
+          ['numberEnumObject', enumObject],
           ['optional', undefined],
         ],
         consts: [],
@@ -4004,7 +4004,7 @@ describe('generateZodValidationSchemaDefinition`', () => {
 
       expect(result).toEqual({
         functions: [
-          ['enumObject', enumObject],
+          ['numberEnumObject', enumObject],
           ['optional', undefined],
         ],
         consts: [],

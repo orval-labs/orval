@@ -301,9 +301,16 @@ interface IdentifierNode {
   name: string;
   start: number;
   end: number;
-  /** The value of a shorthand property, whose name is also the key. */
-  shorthand: boolean;
+  /** Set when the name is also a property key or the public name of an export. */
+  shorthand?: 'property' | 'export';
 }
+
+/** The text that renames an identifier and keeps its key or public name. */
+const renameText = ({ name, shorthand }: IdentifierNode, next: string) => {
+  if (shorthand === 'property') return `${name}: ${next}`;
+  if (shorthand === 'export') return `${next} as ${name}`;
+  return next;
+};
 
 const FUNCTION_TYPES = new Set([
   'FunctionDeclaration',
@@ -407,18 +414,40 @@ const scopeNames = (node: AnyNode): string[] | undefined => {
 };
 
 /**
+ * The child nodes that only label something: `Ns.Name` members, the
+ * non-computed keys of properties, methods, accessors and type members, the
+ * public names of exports, and all names of a re-export.
+ */
+const labelsOf = (node: AnyNode): unknown[] => {
+  switch (node.type) {
+    case 'MemberExpression': {
+      return node.computed ? [] : [node.property];
+    }
+    case 'TSQualifiedName': {
+      return [node.right];
+    }
+    case 'ExportNamedDeclaration': {
+      return node.source ? (node.specifiers as unknown[]) : [];
+    }
+    case 'ExportSpecifier':
+    case 'ExportAllDeclaration': {
+      return [node.exported];
+    }
+  }
+  return KEYED_MEMBER_TYPES.has(node.type) && !node.computed ? [node.key] : [];
+};
+
+/**
  * Identifiers that refer to a module-level binding by name, for the schema
- * rename. Skips names that only label something — `obj.name` members, the
- * non-computed keys of properties, methods, accessors and type members, and
- * declared names — and references a local declaration of the same name
- * shadows.
+ * rename. Skips labels, declared names, and references a local declaration of
+ * the same name shadows.
  */
 const renamableIdentifiers = (
   program: Program,
   names: ReadonlySet<string>,
 ): IdentifierNode[] => {
   const excluded = new Set<Node>();
-  const shorthandValues = new Set<Node>();
+  const shorthands = new Map<Node, IdentifierNode['shorthand']>();
   const identifiers: IdentifierNode[] = [];
   const scopes: ReadonlySet<string>[] = [];
 
@@ -435,14 +464,18 @@ const renamableIdentifiers = (
             name,
             start,
             end,
-            shorthand: shorthandValues.has(node),
+            shorthand: shorthands.get(node),
           });
         }
         // A parameter's type annotation hangs off its identifier.
         break;
       }
-      case 'MemberExpression': {
-        if (!node.computed) excluded.add(node.property as Node);
+      case 'ExportSpecifier': {
+        // `export { X }` names the binding and the export with one token.
+        const local = node.local as Node;
+        if (local.start === (node.exported as Node).start) {
+          shorthands.set(local, 'export');
+        }
         break;
       }
       case 'VariableDeclarator': {
@@ -454,19 +487,14 @@ const renamableIdentifiers = (
         break;
       }
     }
-    if (KEYED_MEMBER_TYPES.has(node.type)) {
-      if (node.shorthand) {
-        // `{ X }` (or `{ X = d }` in a pattern) names the key and the value
-        // with one token; the key is renamed with the value, by expanding the
-        // shorthand.
-        excluded.add(node.key as Node);
-        const value = node.value as AnyNode;
-        shorthandValues.add(
-          value.type === 'AssignmentPattern' ? (value.left as Node) : value,
-        );
-      } else if (!node.computed) {
-        excluded.add(node.key as Node);
-      }
+    if (node.type === 'Property' && node.shorthand) {
+      // `{ X }` (or `{ X = d }` in a pattern) names the key and the value with
+      // one token.
+      const value = node.value as AnyNode;
+      shorthands.set(
+        value.type === 'AssignmentPattern' ? (value.left as Node) : value,
+        'property',
+      );
     }
     // Functions and function-like type signatures declare their parameters.
     if (Array.isArray(node.params)) {
@@ -475,10 +503,35 @@ const renamableIdentifiers = (
 
     const declared = scopeNames(node)?.filter((name) => names.has(name));
     if (declared?.length) scopes.push(new Set(declared));
-    for (const child of childNodes(node)) visit(child);
+    const labels = labelsOf(node);
+    for (const child of childNodes(node)) {
+      if (!labels.includes(child)) visit(child);
+    }
     if (declared?.length) scopes.pop();
   };
 
+  visit(program as AnyNode);
+  return identifiers;
+};
+
+/**
+ * Every identifier except labels. Ignores scopes, so a local declaration
+ * counts as a use of an import with the same name: a stale import is reported
+ * by TypeScript, a deleted one breaks the user's code.
+ */
+const usedIdentifiers = (
+  program: Program,
+): { name: string; start: number }[] => {
+  const identifiers: { name: string; start: number }[] = [];
+  const visit = (node: AnyNode): void => {
+    if (node.type === 'Identifier') {
+      identifiers.push(node as AnyNode & IdentifierNode);
+    }
+    const labels = labelsOf(node);
+    for (const child of childNodes(node)) {
+      if (!labels.includes(child)) visit(child);
+    }
+  };
   visit(program as AnyNode);
   return identifiers;
 };
@@ -715,11 +768,6 @@ const isPlainNamedImport = (
 const setEquals = (a: string[], b: string[]): boolean =>
   a.length === b.length && a.every((value) => b.includes(value));
 
-// Escape regex metacharacters so an identifier can be interpolated literally.
-// JS identifiers may contain `$`, which would otherwise act as an anchor.
-const escapeRegExp = (value: string): string =>
-  value.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-
 /**
  * The local binding name an imported symbol is bound to, honouring aliases —
  * e.g. `import { zValidator as zv }` → `'zv'`. Returns undefined when the symbol
@@ -814,6 +862,9 @@ export const reconcileHandlerFile = async (
     edits.push({ start: declaration.start, end, text: '' });
   };
 
+  // Schemas to take out of the imports that bind them now.
+  const staleZodNames = new Set<string>();
+
   // Whether `name` is already bound as a bare identifier by some import (a named
   // import's local name, or a default import). Namespace imports do NOT bind
   // their members bare. Used to avoid duplicate imports when augmenting.
@@ -822,7 +873,8 @@ export const reconcileHandlerFile = async (
       declaration.specifiers.some(
         (specifier) =>
           specifier.type !== 'ImportNamespaceSpecifier' &&
-          specifier.local.name === name,
+          specifier.local.name === name &&
+          !staleZodNames.has(name),
       ),
     );
 
@@ -883,6 +935,7 @@ export const reconcileHandlerFile = async (
 
     if (
       setEquals(importedNames(existing), names) &&
+      !names.some((name) => staleZodNames.has(name)) &&
       moduleText(existing) === module &&
       (existing.importKind === 'type') === Boolean(typeOnly)
     ) {
@@ -1023,30 +1076,32 @@ export const reconcileHandlerFile = async (
   }
 
   // --- imports ---
-  // Comments are already blanked in `code`. Blank import declarations and
-  // removed validator / replaced-wrapper spans too, so an import's own text or
-  // a deleted validator is never counted as a live usage.
-  let survivingBodySource = code;
-  for (const { start, end } of importDeclarations) {
-    survivingBodySource =
-      survivingBodySource.slice(0, start) +
-      ' '.repeat(end - start) +
-      survivingBodySource.slice(end);
-  }
-  for (const [start, end] of removedRanges) {
-    survivingBodySource =
-      survivingBodySource.slice(0, start) +
-      ' '.repeat(end - start) +
-      survivingBodySource.slice(end);
-  }
-
   // A name needs a bare import when it is referenced unqualified in the body
   // (not as `Ns.Name`), is a schema a reconciled validator now references
-  // (inserted or renamed), or is used by an appended handler stub.
-  const referencedBare = (name: string): boolean =>
-    new RegExp(String.raw`(?<!\.)\b${escapeRegExp(name)}\b`).test(
-      survivingBodySource,
-    );
+  // (inserted or renamed), or is used by an appended handler stub. An import's
+  // own names and the code of a removed validator / replaced wrapper are never
+  // counted as a live usage.
+  const isWithin = (
+    { start }: { start: number },
+    ranges: readonly (readonly [number, number])[],
+  ): boolean => ranges.some(([from, to]) => start >= from && start < to);
+  const importRanges = importDeclarations.map(
+    ({ start, end }) => [start, end] as const,
+  );
+  const references = usedIdentifiers(program).filter(
+    (identifier) => !isWithin(identifier, importRanges),
+  );
+  const survivingNames = new Set(
+    references
+      .filter((identifier) => !isWithin(identifier, removedRanges))
+      .map(({ name }) => name),
+  );
+  const removedNames = new Set(
+    references
+      .filter((identifier) => isWithin(identifier, removedRanges))
+      .map(({ name }) => name),
+  );
+  const referencedBare = (name: string): boolean => survivingNames.has(name);
   const inAppendedStub = (name: string): boolean =>
     toAppend.some((handler) => handler.stub.includes(name));
   const needsBareContext = (name: string): boolean =>
@@ -1148,17 +1203,101 @@ export const reconcileHandlerFile = async (
       : [];
   const preservedZodSet = new Set(preservedZodNames);
   const zodNames = [...activeZodNames, ...preservedZodNames];
+  const zodImports = importDeclarations.filter(
+    (declaration) => zodModule !== '' && moduleText(declaration) === zodModule,
+  );
+  for (const declaration of zodImports) {
+    for (const specifier of namedSpecifiers(declaration)) {
+      const { name } = specifier.local;
+      const isTypeOnly =
+        declaration.importKind === 'type' || specifier.importKind === 'type';
+      // The zod file may no longer export a schema that only a removed
+      // validator used.
+      const isDropped =
+        !activeZodLower.has(name.toLowerCase()) &&
+        !skippedSchemaLower.has(name.toLowerCase()) &&
+        !referencedBare(name) &&
+        removedNames.has(name);
+      // A new validator needs a value import, which also serves `typeof X`.
+      if (isDropped || (isTypeOnly && requiredSchemas.has(name))) {
+        staleZodNames.add(name);
+      }
+    }
+  }
+  const isOrvalZodName = (name: string): boolean =>
+    activeZodLower.has(name.toLowerCase()) ||
+    preservedZodSet.has(name) ||
+    staleZodNames.has(name);
+  // Any further import from the zod module keeps the names it has, so the first
+  // one only gets the names that no other import binds.
+  const otherZodNames = new Set<string>();
+  for (const declaration of zodImports) {
+    if (declaration === existingZodImport) continue;
+    const existing = importedNames(declaration).filter(
+      (name) => !staleZodNames.has(name),
+    );
+    const existingLower = new Set(existing.map((name) => name.toLowerCase()));
+    const names = activeZodNames.filter((name) =>
+      existingLower.has(name.toLowerCase()),
+    );
+    reconcileImport(
+      declaration,
+      names,
+      zodModule,
+      isOrvalZodName,
+      undefined,
+      schemaRenames,
+      // A new validator needs a value import.
+      declaration.importKind === 'type' &&
+        !names.some((name) => requiredSchemas.has(name)),
+    );
+    for (const name of existing) {
+      otherZodNames.add(schemaRenames.get(name) ?? name);
+    }
+  }
   reconcileImport(
     existingZodImport,
-    zodNames,
+    zodNames.filter((name) => !otherZodNames.has(name)),
     zodModule,
-    (name) =>
-      activeZodLower.has(name.toLowerCase()) || preservedZodSet.has(name),
+    isOrvalZodName,
     needsBareZod,
     schemaRenames,
     undefined,
     activeZodNames,
   );
+  // An import that also holds the user's own names or aliases, or a default
+  // import, is not rewritten above, so only its stale names are taken out.
+  for (const declaration of zodImports) {
+    const specifiers = namedSpecifiers(declaration);
+    const kept = specifiers.filter(
+      ({ local }) => !staleZodNames.has(local.name),
+    );
+    if (
+      kept.length === specifiers.length ||
+      edits.some(({ start }) => start === declaration.start)
+    ) {
+      continue;
+    }
+    const end = specifiers[specifiers.length - 1].end;
+    if (kept.length === 0) {
+      const [first] = declaration.specifiers;
+      if (first.type === 'ImportSpecifier') removeImportEdit(declaration);
+      // `import x, { Stale } from`: keep the default import.
+      else {
+        edits.push({
+          start: first.end,
+          end: code.indexOf('}', end) + 1,
+          text: '',
+        });
+      }
+      continue;
+    }
+    edits.push({
+      start: specifiers[0].start,
+      end,
+      text: kept.map(({ start, end }) => source.slice(start, end)).join(', '),
+    });
+  }
 
   const renamable =
     schemaRenames.size > 0
@@ -1182,7 +1321,7 @@ export const reconcileHandlerFile = async (
         sliceEdits.push({
           start: identifier.start - start,
           end: identifier.end - start,
-          text: identifier.shorthand ? `${identifier.name}: ${next}` : next,
+          text: renameText(identifier, next),
         });
       }
     }
@@ -1250,10 +1389,7 @@ export const reconcileHandlerFile = async (
         edits.push({
           start: identifier.start,
           end: identifier.end,
-          // Keep a shorthand property's key: `{ old }` → `{ old: New }`.
-          text: identifier.shorthand
-            ? `${identifier.name}: ${replacement}`
-            : replacement,
+          text: renameText(identifier, replacement),
         });
       }
     }

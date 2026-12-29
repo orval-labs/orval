@@ -1,5 +1,8 @@
+import path from 'node:path';
+
 import { describe, expect, it } from 'vite-plus/test';
 
+import { typeCheck } from '../../core/src/test-utils/typescript';
 import {
   type DesiredHandler,
   type DesiredImports,
@@ -8,6 +11,17 @@ import {
 } from './handler-merge';
 
 const factoryImport = { names: ['createFactory'], module: 'hono/factory' };
+
+// Regenerates `createPet` once its body has no Zod schema anymore.
+const dropCreatePetBody = (source: string) =>
+  reconcileHandlerFile(source, {
+    imports: {
+      factory: factoryImport,
+      context: { names: ['CreatePetContext'], module: './endpoints.context' },
+      zod: { names: [], module: './endpoints.zod' },
+    },
+    handlers: [{ handlerName: 'createPetHandlers', validators: [], stub: '' }],
+  });
 
 describe('reconcileHandlerFile', () => {
   it.each([
@@ -259,6 +273,7 @@ export const createPetHandlers = factory.createHandlers(
       imports: {
         factory: factoryImport,
         context: { names: ['CreatePetContext'], module: './endpoints.context' },
+        zod: { names: [], module: './endpoints.zod' },
       },
       handlers: [
         { handlerName: 'createPetHandlers', validators: [], stub: '' },
@@ -267,8 +282,443 @@ export const createPetHandlers = factory.createHandlers(
 
     expect(result).not.toContain("zValidator('json'");
     expect(result).toContain('async (c: CreatePetContext)');
-    // the now-unused zValidator import is removed
+    // the now-unused imports are removed
     expect(result).not.toContain('import { zValidator }');
+    expect(result).not.toContain('CreatePetBody');
+  });
+
+  it.each([
+    ['a string', "'CreatePetBody'"],
+    ['a property name', '{ CreatePetBody: 1 }'],
+    ['a member of a namespace', 'null as unknown as Schemas.CreatePetBody'],
+  ])('ignores the name of a dropped schema in %s', async (_, value) => {
+    const source = `import { createFactory } from 'hono/factory';
+import type * as Schemas from './schemas';
+import { zValidator } from './endpoints.validator';
+import { CreatePetBody } from './endpoints.zod';
+
+const factory = createFactory();
+
+export const createPetHandlers = factory.createHandlers(
+  zValidator('json', CreatePetBody),
+  async (c) => c.json(${value}),
+);
+`;
+
+    expect(await dropCreatePetBody(source)).not.toContain('./endpoints.zod');
+  });
+
+  it.each([
+    ['defaults, { CreatePetBody }', 'defaults'],
+    ['defaults, { CreatePetBody, Shared }', 'defaults, { Shared }'],
+  ])('drops a schema from `import %s`', async (specifiers, expected) => {
+    const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from './endpoints.validator';
+import ${specifiers} from './endpoints.zod';
+
+const factory = createFactory();
+
+export const createPetHandlers = factory.createHandlers(
+  zValidator('json', CreatePetBody),
+  async (c) => c.json(defaults),
+);
+`;
+
+    expect(await dropCreatePetBody(source)).toContain(
+      `import ${expected} from './endpoints.zod';`,
+    );
+  });
+
+  it.each([
+    ["export { Pet as CreatePetBody } from './other';", false],
+    ["export { CreatePetBody } from './other';", false],
+    ["export * as CreatePetBody from './other';", false],
+    ['const pet = 1;\nexport { pet as CreatePetBody };', false],
+    ['export { CreatePetBody };', true],
+    ['export { CreatePetBody as PetBody };', true],
+  ])(
+    'with `%s`, keeps the import of a dropped schema: %s',
+    async (code, kept) => {
+      const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from './endpoints.validator';
+import { CreatePetBody } from './endpoints.zod';
+
+const factory = createFactory();
+${code}
+
+export const createPetHandlers = factory.createHandlers(
+  zValidator('json', CreatePetBody),
+  async (c) => c.json({}),
+);
+`;
+
+      const result = await dropCreatePetBody(source);
+
+      expect(result.includes("from './endpoints.zod'")).toBe(kept);
+      expect(result).toContain(code);
+    },
+  );
+
+  it.each([
+    ['type T = Other.createPetBody;', 'type T = Other.createPetBody;'],
+    [
+      'type T = typeof createPetBody.shape;',
+      'type T = typeof CreatePetBody.shape;',
+    ],
+    [
+      "export { createPetBody } from './other';",
+      "export { createPetBody } from './other';",
+    ],
+    [
+      "export { createPetBody as body, pet as createPetBody } from './other';",
+      "export { createPetBody as body, pet as createPetBody } from './other';",
+    ],
+    [
+      "export * as createPetBody from './other';",
+      "export * as createPetBody from './other';",
+    ],
+    ['export { createPetBody };', 'export { CreatePetBody as createPetBody };'],
+    ['export { createPetBody as body };', 'export { CreatePetBody as body };'],
+    [
+      'export { factory as createPetBody };',
+      'export { factory as createPetBody };',
+    ],
+  ])(
+    'renames only references to the schema in `%s`',
+    async (code, expected) => {
+      const source = `import { createFactory } from 'hono/factory';
+import type * as Other from './other';
+import { zValidator } from './endpoints.validator';
+import { createPetBody } from './endpoints.zod';
+
+const factory = createFactory();
+${code}
+
+export const createPetHandlers = factory.createHandlers(
+  zValidator('json', createPetBody),
+  async (c) => c.json({}),
+);
+`;
+
+      const result = await reconcileHandlerFile(source, {
+        imports: {
+          factory: factoryImport,
+          validator: { names: ['zValidator'], module: './endpoints.validator' },
+          context: {
+            names: ['CreatePetContext'],
+            module: './endpoints.context',
+          },
+          zod: { names: ['CreatePetBody'], module: './endpoints.zod' },
+        },
+        handlers: [
+          {
+            handlerName: 'createPetHandlers',
+            validators: [{ target: 'json', schema: 'CreatePetBody' }],
+            stub: '',
+          },
+        ],
+      });
+
+      expect(result).toContain("zValidator('json', CreatePetBody)");
+      expect(result).toContain(`createFactory();\n${expected}\n`);
+    },
+  );
+
+  it.each([
+    {
+      name: 'removes the one with only a dropped schema',
+      imports: ['{ UploadBody }', '{ RenameBody }'],
+      validators: ['UploadBody', 'RenameBody'],
+      expected: ['{ RenameBody }'],
+    },
+    {
+      name: 'removes a dropped schema from the second one',
+      imports: ['{ RenameBody }', '{ UploadBody }'],
+      validators: ['UploadBody', 'RenameBody'],
+      expected: ['{ RenameBody }'],
+    },
+    {
+      name: 'adds a missing schema to the first one',
+      imports: ['{ UploadBody }', '{ RenameBody }'],
+      validators: ['UploadBody', 'RenameBody'],
+      active: ['RenameBody', 'RenameQueryParams'],
+      expected: ['{ RenameQueryParams }', '{ RenameBody }'],
+    },
+    {
+      name: 'renames a schema in the second one',
+      imports: ['{ UploadBody }', '{ renameBody }'],
+      validators: ['UploadBody', 'renameBody'],
+      expected: ['{ RenameBody }'],
+    },
+    {
+      name: 'leaves the names of the user in the second one',
+      imports: ['{ UploadBody }', '{ RenameBody, Mine as Own }'],
+      validators: ['UploadBody', 'RenameBody'],
+      expected: ['{ RenameBody, Mine as Own }'],
+    },
+    {
+      name: 'leaves imports that are all needed',
+      imports: ['{ UploadBody }', '{ RenameBody }'],
+      validators: ['UploadBody', 'RenameBody'],
+      active: ['UploadBody', 'RenameBody'],
+      expected: ['{ UploadBody }', '{ RenameBody }'],
+    },
+  ])(
+    'with two imports from the zod module, $name',
+    async ({ imports, validators, active = ['RenameBody'], expected }) => {
+      const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from './endpoints.validator';
+${imports.map((names) => `import ${names} from './endpoints.zod';`).join('\n')}
+
+const factory = createFactory();
+
+export const uploadHandlers = factory.createHandlers(
+  zValidator('json', ${validators[0]}),
+  async (c) => c.json({}),
+);
+export const renameHandlers = factory.createHandlers(
+  zValidator('json', ${validators[1]}),
+  async (c) => c.json({}),
+);
+`;
+      const validatorsOf = (operation: string): DesiredHandler['validators'] =>
+        active
+          .filter((schema) => schema.startsWith(operation))
+          .map((schema) => ({
+            target: schema.endsWith('Body') ? 'json' : 'query',
+            schema,
+          }));
+      const desired = {
+        imports: {
+          factory: factoryImport,
+          validator: { names: ['zValidator'], module: './endpoints.validator' },
+          context: { names: ['UploadContext'], module: './endpoints.context' },
+          zod: { names: active, module: './endpoints.zod' },
+        },
+        handlers: ['Upload', 'Rename'].map((operation) => ({
+          handlerName: `${operation.toLowerCase()}Handlers`,
+          validators: validatorsOf(operation),
+          stub: '',
+        })),
+      };
+
+      const result = await reconcileHandlerFile(source, desired);
+
+      expect(
+        [...result.matchAll(/import (.*) from '\.\/endpoints\.zod'/g)].map(
+          ([, names]) => names,
+        ),
+      ).toEqual(expected);
+      expect(result).toContain("zValidator('json', RenameBody)");
+      expect(await reconcileHandlerFile(result, desired)).toBe(result);
+    },
+  );
+
+  it.each([
+    {
+      imports: ['{ UploadBody, RenameBody }', '{ type RenameQueryParams }'],
+      expected: ['{ UploadBody, RenameBody, RenameQueryParams }'],
+    },
+    {
+      imports: [
+        '{ UploadBody, RenameBody }',
+        'type { RenameQueryParams, Mine }',
+      ],
+      expected: [
+        '{ UploadBody, RenameBody, RenameQueryParams }',
+        'type { Mine }',
+      ],
+    },
+    {
+      imports: [
+        'type { RenameQueryParams, Mine }',
+        '{ UploadBody, RenameBody }',
+      ],
+      expected: [
+        'type { Mine }',
+        '{ UploadBody, RenameBody }',
+        '{ RenameQueryParams }',
+      ],
+    },
+    {
+      imports: ['{ UploadBody, RenameBody, type RenameQueryParams }'],
+      expected: ['{ UploadBody, RenameBody, RenameQueryParams }'],
+    },
+    {
+      imports: ['{ UploadBody, RenameBody }', 'type { RenameQueryParams }'],
+      expected: ['{ UploadBody, RenameBody, RenameQueryParams }'],
+    },
+    {
+      imports: ['{ UploadBody, RenameBody }', 'type { renameQueryParams }'],
+      expected: ['{ UploadBody, RenameBody }', '{ RenameQueryParams }'],
+    },
+  ])(
+    'imports the schema of a new validator as a value: $imports',
+    async ({ imports, expected }) => {
+      const mine = imports.join().includes('Mine') ? 'Mine' : 'string';
+      const [query] = /renameQueryParams/i.exec(imports.join()) ?? [];
+      const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from './endpoints.validator';
+${imports.map((names) => `import ${names} from './endpoints.zod';`).join('\n')}
+
+export type Query = typeof ${query};
+export type Other = ${mine};
+const factory = createFactory();
+
+export const uploadHandlers = factory.createHandlers(
+  zValidator('json', UploadBody),
+  async (c) => c.json({}),
+);
+export const renameHandlers = factory.createHandlers(
+  zValidator('json', RenameBody),
+  async (c) => c.json({}),
+);
+`;
+      const desired: Parameters<typeof reconcileHandlerFile>[1] = {
+        imports: {
+          factory: factoryImport,
+          validator: { names: ['zValidator'], module: './endpoints.validator' },
+          context: { names: ['UploadContext'], module: './endpoints.context' },
+          zod: {
+            names: ['UploadBody', 'RenameBody', 'RenameQueryParams'],
+            module: './endpoints.zod',
+          },
+        },
+        handlers: [
+          {
+            handlerName: 'uploadHandlers',
+            validators: [{ target: 'json', schema: 'UploadBody' }],
+            stub: '',
+          },
+          {
+            handlerName: 'renameHandlers',
+            validators: [
+              { target: 'query', schema: 'RenameQueryParams' },
+              { target: 'json', schema: 'RenameBody' },
+            ],
+            stub: '',
+          },
+        ],
+      };
+
+      const result = await reconcileHandlerFile(source, desired);
+
+      expect(
+        typeCheck(
+          {
+            'handlers.ts': result,
+            'endpoints.zod.ts': `
+export const UploadBody = {};
+export const RenameBody = {};
+export const RenameQueryParams = {};
+export type Mine = string;
+`,
+            'endpoints.validator.ts': `
+import type { MiddlewareHandler } from 'hono';
+export declare const zValidator: (target: string, schema: object) => MiddlewareHandler;
+`,
+          },
+          {
+            tempParent: path.resolve(import.meta.dirname, '..'),
+            compilerOptions: {
+              strict: true,
+              skipLibCheck: true,
+              types: [],
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              target: 'ES2022',
+            },
+          },
+        ),
+      ).toEqual([]);
+      expect(
+        [...result.matchAll(/import ([^;]*) from '\.\/endpoints\.zod'/g)].map(
+          ([, names]) => names.replaceAll(/\s+/g, ' ').replace(', }', ' }'),
+        ),
+      ).toEqual(expected);
+      expect(await reconcileHandlerFile(result, desired)).toBe(result);
+    },
+  );
+
+  it.each([
+    'import type { RenameBody } from "./endpoints.zod"',
+    'import { type RenameBody } from "./endpoints.zod"',
+  ])('leaves a second import that only types use: %s', async (typeImport) => {
+    const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from './endpoints.validator';
+import { UploadBody } from './endpoints.zod';
+${typeImport}
+
+export type Rename = typeof RenameBody;
+const factory = createFactory();
+
+export const uploadHandlers = factory.createHandlers(
+  zValidator('json', UploadBody),
+  async (c) => c.json({}),
+);
+`;
+
+    const result = await reconcileHandlerFile(source, {
+      imports: {
+        factory: factoryImport,
+        validator: { names: ['zValidator'], module: './endpoints.validator' },
+        context: { names: ['UploadContext'], module: './endpoints.context' },
+        zod: { names: ['UploadBody', 'RenameBody'], module: './endpoints.zod' },
+      },
+      handlers: [
+        {
+          handlerName: 'uploadHandlers',
+          validators: [{ target: 'json', schema: 'UploadBody' }],
+          stub: '',
+        },
+      ],
+    });
+
+    expect(result).toBe(source);
+  });
+
+  // Scopes are ignored: TypeScript reports the import that stays.
+  it('keeps the import of a dropped schema when a local type has its name', async () => {
+    const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from './endpoints.validator';
+import { CreatePetBody } from './endpoints.zod';
+
+const factory = createFactory();
+
+export const createPetHandlers = factory.createHandlers(
+  zValidator('json', CreatePetBody),
+  async (c) => {
+    type CreatePetBody = string;
+    return c.json({});
+  },
+);
+`;
+
+    expect(await dropCreatePetBody(source)).toContain(
+      "import { CreatePetBody } from './endpoints.zod';",
+    );
+  });
+
+  it('keeps the import of a dropped schema that other code still uses', async () => {
+    const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from './endpoints.validator';
+import { CreatePetBody } from './endpoints.zod';
+
+const factory = createFactory();
+const parse = (value: unknown) => CreatePetBody.parse(value);
+
+export const createPetHandlers = factory.createHandlers(
+  zValidator('json', CreatePetBody),
+  async (c) => c.json(parse({})),
+);
+`;
+
+    const result = await dropCreatePetBody(source);
+
+    expect(result).not.toContain("zValidator('json'");
+    expect(result).toContain(
+      "import { CreatePetBody } from './endpoints.zod';",
+    );
   });
 
   it('appends a stub for an operation missing from the file', async () => {

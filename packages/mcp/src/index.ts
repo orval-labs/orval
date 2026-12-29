@@ -43,6 +43,7 @@ import {
   getZodImportSource,
   hasResponseSchema,
   isObjectResponseSchema,
+  type RequestSchemaNames,
 } from '@orval/zod';
 
 import { generateSkillsFileContent } from './skills-generator';
@@ -138,25 +139,47 @@ const isOptionalHeaders = (
   context: ContextSpec,
 ) => !!verbOption.headers?.isOptional && !context.output.optionsParamRequired;
 
-// Entries of the per-tool `XInput` object schema; empty means the tool takes
-// no arguments and its callback receives only `ctx`.
+// The keys of the per-tool `XInput` object schema, for the request parts that
+// the operation has.
+const getInputParts = ({
+  params,
+  queryParams,
+  headers,
+  body,
+}: GeneratorVerbOptions) => [
+  ...(params.length > 0 ? (['pathParams'] as const) : []),
+  ...(queryParams ? (['queryParams'] as const) : []),
+  ...(headers ? (['headerParams'] as const) : []),
+  ...(body.definition ? (['bodyParams'] as const) : []),
+];
+
+// Without input the tool takes no arguments and its callback receives only
+// `ctx`.
+const hasInput = (verbOption: GeneratorVerbOptions) =>
+  getInputParts(verbOption).length > 0;
+
 const getInputShape = (
   verbOption: GeneratorVerbOptions,
-  context: ContextSpec,
+  isHeadersOptional: boolean,
+  requestSchemas: RequestSchemaNames,
+  variant: NormalizedOutputOptions['override']['zod']['variant'],
 ) => {
-  const name = pascal(verbOption.typeName);
-  const pathParams = verbOption.params.length > 0 ? `${name}Params` : undefined;
-  const queryParams = verbOption.queryParams ? `${name}QueryParams` : undefined;
-  const headerParams = verbOption.headers
-    ? `${name}Header${isOptionalHeaders(verbOption, context) ? '.optional()' : ''}`
-    : undefined;
-  const bodyParams = verbOption.body.definition
-    ? `${name}Body${verbOption.body.isOptional ? '.optional()' : ''}`
-    : undefined;
+  const { body } = verbOption;
+  const optional = (schema: string) =>
+    variant === 'mini' ? `zod.optional(${schema})` : `${schema}.optional()`;
+  // Without a Zod schema, such as for a binary body, any value is accepted.
+  const headerSchema = requestSchemas.headers ?? 'zod.any()';
+  const bodySchema =
+    requestSchemas.body ??
+    (body.definition === 'string' ? 'zod.string()' : 'zod.any()');
+  const schemas = {
+    pathParams: requestSchemas.params ?? 'zod.any()',
+    queryParams: requestSchemas.queryParams ?? 'zod.any()',
+    headerParams: isHeadersOptional ? optional(headerSchema) : headerSchema,
+    bodyParams: body.isOptional ? optional(bodySchema) : bodySchema,
+  };
 
-  return Object.entries({ pathParams, queryParams, headerParams, bodyParams })
-    .filter(([, schema]) => schema !== undefined)
-    .map(([key, schema]) => `${key}: ${schema}`);
+  return getInputParts(verbOption).map((part) => `${part}: ${schemas[part]}`);
 };
 
 const getMcpTargetInfo = (
@@ -419,22 +442,24 @@ const generateToolSchemas = async (
   output: NormalizedOutputOptions,
   context: ContextSpec,
 ) => {
-  const { request, response, mutators, imports } = await generateZodSections(
-    verbOption,
-    {
+  const { request, response, requestSchemas, mutators, imports } =
+    await generateZodSections(verbOption, {
       route: verbOption.route,
       pathRoute: verbOption.pathRoute,
       override: output.override,
       context,
       output: output.target,
-    },
-  );
+    });
   const name = pascal(verbOption.typeName);
-  const shape = getInputShape(verbOption, context);
-  const inputSchema =
-    shape.length > 0
-      ? `export const ${name}Input = zod.object({\n  ${shape.join(',\n  ')},\n});`
-      : undefined;
+  const shape = getInputShape(
+    verbOption,
+    isOptionalHeaders(verbOption, context),
+    requestSchemas,
+    output.override.zod.variant,
+  );
+  const inputSchema = hasInput(verbOption)
+    ? `export const ${name}Input = zod.object({\n  ${shape.join(',\n  ')},\n});`
+    : undefined;
   // Non-object responses are exposed to MCP wrapped as `{ result }`; the
   // wrapping schema is emitted here so mcp-server.ts can use it for both
   // `outputSchema` and `structuredContent` validation.
@@ -546,7 +571,7 @@ const generateServerImplementation = (
   const toolImplementations = Object.values(verbOptions)
     .map((verbOption) => {
       const pascalOperationName = pascal(verbOption.typeName);
-      const hasInputSchema = getInputShape(verbOption, context).length > 0;
+      const hasInputSchema = hasInput(verbOption);
       const inputSchemaImplementation = hasInputSchema
         ? `\n    inputSchema: ${pascalOperationName}Input,`
         : '';
@@ -754,8 +779,7 @@ export const generateServer = (
 
       const pascalOperationName = pascal(verbOption.typeName);
 
-      if (getInputShape(verbOption, context).length > 0)
-        imports.push(`  ${pascalOperationName}Input`);
+      if (hasInput(verbOption)) imports.push(`  ${pascalOperationName}Input`);
       if (hasResponseSchema(verbOption, context))
         imports.push(
           `  ${pascalOperationName}${isObjectResponseSchema(verbOption, context) ? 'Response' : 'Output'}`,

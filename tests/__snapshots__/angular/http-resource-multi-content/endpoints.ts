@@ -387,7 +387,7 @@ export type ListItemsResourceResult = NonNullable<Items | string>;
 export type ConfirmReservationClientResult = NonNullable<Item | string>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

@@ -739,6 +739,77 @@ describe('formatType', () => {
   });
 });
 
+describe('request parts without a Zod schema', () => {
+  const generateUpload = async (
+    contentType: string,
+    definition: string,
+    isOptional: boolean,
+    variant: 'classic' | 'mini',
+  ) => {
+    const uploadContext = createTestContextSpec({
+      spec: {
+        paths: {
+          '/files': {
+            put: {
+              requestBody: {
+                required: !isOptional,
+                content: { [contentType]: { schema: { type: 'string' } } },
+              },
+              responses: { '204': { description: 'ok' } },
+            },
+          },
+        },
+      },
+      output: {
+        target: '/project/src/handlers.ts',
+        override: { zod: { variant } },
+      },
+    });
+    const upload = createTestGeneratorVerbOptions({
+      verb: 'put',
+      operationName: 'upload',
+      typeName: 'upload',
+      override: generateAllZodSchemas,
+      route: '/files',
+      pathRoute: '/files',
+      body: { definition, implementation: 'uploadBody', isOptional },
+    });
+    const files = await generateExtraFiles(
+      { upload },
+      uploadContext.output,
+      uploadContext,
+    );
+    return files.find((file) => file.path.endsWith('tool-schemas.zod.ts'))
+      ?.content;
+  };
+
+  it.each<[string, string, boolean, 'classic' | 'mini', string]>([
+    ['application/octet-stream', 'Blob', false, 'classic', 'zod.any()'],
+    ['image/png', 'Blob', true, 'classic', 'zod.any().optional()'],
+    ['image/png', 'Blob', true, 'mini', 'zod.optional(zod.any())'],
+    ['text/plain', 'string', false, 'classic', 'zod.string()'],
+    ['text/plain', 'string', true, 'mini', 'zod.optional(zod.string())'],
+    ['application/xml', 'Report', false, 'classic', 'zod.any()'],
+    ['application/json', 'Report', true, 'classic', 'UploadBody.optional()'],
+    ['application/json', 'Report', true, 'mini', 'zod.optional(UploadBody)'],
+  ])(
+    'describes a %s body (%s, optional: %s, zod %s) as %s',
+    async (contentType, definition, isOptional, variant, expected) => {
+      const schemas = await generateUpload(
+        contentType,
+        definition,
+        isOptional,
+        variant,
+      );
+
+      expect(schemas).toContain(`bodyParams: ${expected},`);
+      expect(schemas?.includes('export const UploadBody')).toBe(
+        expected.includes('UploadBody'),
+      );
+    },
+  );
+});
+
 const skillsRoots: string[] = [];
 
 /** Writes `files` (keyed by `/`-separated paths) into a fresh skills folder. */

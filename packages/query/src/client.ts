@@ -36,6 +36,7 @@ import {
   getSuccessResponseType,
   getUniqueName,
   hasSchemaImport,
+  isBodylessResponse,
   isPrimitiveResponseType,
   isStringNextToBodyless,
   type GetterResponse,
@@ -59,6 +60,7 @@ import {
   getAcceptExpression,
   getAcceptResponseType,
   getAcceptTypeDefinition,
+  getBaseMediaType,
   getJsonResponses,
   getOnlyAccept,
   getResponseAccept,
@@ -116,15 +118,14 @@ const getSuccessMediaTypes = (response: GetterResponse) =>
   response.types.success
     // A `$ref` response lists its further media types on the first one.
     .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
-    .map(({ contentType }) =>
-      contentType.split(';', 1)[0].trim().toLowerCase(),
-    );
+    .map(({ contentType }) => getBaseMediaType(contentType));
 
 /**
  * The type of a success body that `HttpClient` returns unparsed, or `undefined`
  * when the body keeps its schema type. A response that also declares JSON keeps
- * its union. A string next to a response without a body keeps its name, except
- * with `useBrandedTypes`, where the type is `string | void`.
+ * its union. A string that is the only media type next to a response without a
+ * body keeps its name, except with `useBrandedTypes`, where the type is
+ * `string | void`.
  */
 export const getRawResponseType = (
   response: GetterResponse,
@@ -134,11 +135,13 @@ export const getRawResponseType = (
   const { blobTypeName = 'Blob' } = response;
   if (accept) {
     const responseTypes = new Set(accept.responseTypes.values());
-    return responseTypes.has('json')
-      ? undefined
-      : [...responseTypes]
-          .map((type) => (type === 'text' ? 'string' : blobTypeName))
-          .join(' | ');
+    if (responseTypes.has('json')) return;
+    return [
+      ...[...responseTypes].map((type) =>
+        type === 'text' ? 'string' : blobTypeName,
+      ),
+      ...(response.types.success.some(isBodylessResponse) ? ['void'] : []),
+    ].join(' | ');
   }
   if (isStringNextToBodyless(response)) {
     // `formatType` can type a binary body as a string.

@@ -44,7 +44,7 @@ export type OrvalHttpResourceOptions<
 
 function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
   if (!options) return options;
-  const copy: Record<string, unknown> = {};
+  const copy: globalThis.Record<string, unknown> = {};
   // Copy own enumerable data properties without invoking getters, so a caller's
   // headers or context getter is not read before Angular creates the resource.
   for (const key of Object.keys(options)) {
@@ -91,11 +91,13 @@ function mergeOrvalResourceHeaders(
           );
     const extraRecord =
       extra instanceof HttpHeaders
-        ? extra.keys().reduce<Record<string, string[]>>((record, key) => {
-            const values = extra.getAll(key);
-            if (values) record[key] = values;
-            return record;
-          }, {})
+        ? extra
+            .keys()
+            .reduce<globalThis.Record<string, string[]>>((record, key) => {
+              const values = extra.getAll(key);
+              if (values) record[key] = values;
+              return record;
+            }, {})
         : extra;
     for (const [key, value] of Object.entries(extraRecord)) {
       merged = merged.set(key, toHeaderValue(value));
@@ -165,28 +167,28 @@ function filterParams(
   requiredNullableKeys?: ReadonlySet<string>,
   preserveRequiredNullables?: false,
   passthroughKeys?: undefined,
-): Record<string, AngularHttpParamValue>;
+): globalThis.Record<string, AngularHttpParamValue>;
 function filterParams(
   params: object,
   requiredNullableKeys: ReadonlySet<string> | undefined,
   preserveRequiredNullables: true,
   passthroughKeys?: undefined,
-): Record<string, AngularHttpParamValueWithNullable>;
+): globalThis.Record<string, AngularHttpParamValueWithNullable>;
 function filterParams(
   params: object,
   requiredNullableKeys: ReadonlySet<string> | undefined,
   preserveRequiredNullables: boolean | undefined,
   passthroughKeys: ReadonlySet<string>,
-): Record<string, unknown>;
+): globalThis.Record<string, unknown>;
 function filterParams(
   params: object,
   requiredNullableKeys: ReadonlySet<string> = new Set(),
   preserveRequiredNullables = false,
   passthroughKeys: ReadonlySet<string> = new Set(),
-): Record<string, unknown> {
-  const filteredParams: Record<string, unknown> = {};
+): globalThis.Record<string, unknown> {
+  const filteredParams: globalThis.Record<string, unknown> = {};
   for (const [key, value] of Object.entries(
-    params as Record<string, unknown>,
+    params as globalThis.Record<string, unknown>,
   )) {
     if (passthroughKeys.has(key)) {
       if (value !== undefined) {
@@ -340,7 +342,7 @@ export type GetBlobResourceResult = NonNullable<Blob | ArrayBuffer>;
 export type DownloadFileResourceResult = NonNullable<globalThis.Blob>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

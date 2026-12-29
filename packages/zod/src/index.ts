@@ -12,6 +12,7 @@ import {
   type ContextSpec,
   type DereferenceOptions,
   findCustomFormatType,
+  findMediaType,
   generateMutator,
   type GeneratorDependency,
   type GeneratorImport,
@@ -52,6 +53,7 @@ import {
   type OpenApiRequestBodyObject,
   type OpenApiResponseObject,
   type OpenApiSchemaObject,
+  OutputClient,
   pascal,
   toObjectSchema,
   resolveDynamicRef,
@@ -296,6 +298,11 @@ function formatDefaultValue(value: unknown): string {
 export interface ZodValidationSchemaDefinition {
   functions: [string, unknown][];
   consts: string[];
+  /**
+   * Decodes the JSON text of a query parameter before validating it, or only
+   * when the text itself is not valid.
+   */
+  decodeJson?: 'always' | 'fallback';
 }
 
 const minAndMaxTypes = new Set(['number', 'integer', 'string', 'array']);
@@ -3498,7 +3505,10 @@ export const generateZodValidationSchemaDefinition = (
         enumNamingConvention: context.output.override.namingConvention.enum,
         enumGenerationType: EnumGeneration.CONST,
       });
-      functions.push(['enumObject', `{\n${enumContent}}`]);
+      functions.push([
+        isString(enumValues[0]) ? 'enumObject' : 'numberEnumObject',
+        `{\n${enumContent}}`,
+      ]);
     } else if (enumValues.every((value) => isString(value))) {
       functions.push([
         'enum',
@@ -3892,6 +3902,93 @@ const mayBeObject = ({ functions }: ZodValidationSchemaDefinition): boolean => {
     return (args as ZodValidationSchemaDefinition[]).some(mayBeObject);
   }
   return isObjectFunction(fn, args);
+};
+
+const NON_STRING_FUNCTIONS = new Set([
+  'numberEnumObject',
+  'object',
+  'strictObject',
+  'looseObject',
+  'additionalProperties',
+  'array',
+  'tuple',
+  'number',
+  'int',
+  'boolean',
+  'null',
+  'never',
+]);
+
+interface AcceptedValues {
+  /** Some string is valid. */
+  string: boolean;
+  /** Every string is valid. */
+  everyString: boolean;
+  /** Some value that is not a string is valid. */
+  other: boolean;
+}
+
+// The kinds of values a schema accepts. An unknown function, such as a string
+// format, counts as one that accepts some strings.
+const acceptedValues = ({
+  functions,
+}: ZodValidationSchemaDefinition): AcceptedValues => {
+  if (functions.length === 0) {
+    return { string: true, everyString: true, other: true };
+  }
+  const [[fn, args], ...rest] = functions;
+  let accepted: AcceptedValues;
+  if (fn === 'allOf' || isUnionFunction(fn)) {
+    const members = (args as ZodValidationSchemaDefinition[]).map(
+      acceptedValues,
+    );
+    const accepts = (kind: keyof AcceptedValues) =>
+      fn === 'allOf'
+        ? members.every((member) => member[kind])
+        : members.some((member) => member[kind]);
+    accepted = {
+      string: accepts('string'),
+      everyString: accepts('everyString'),
+      other: accepts('other'),
+    };
+  } else {
+    const isAny = fn === 'unknown' || fn === 'any';
+    const isOther =
+      NON_STRING_FUNCTIONS.has(fn) || (fn === 'literal' && !isString(args));
+    accepted = {
+      string: !isOther,
+      everyString: isAny || fn === 'string',
+      // A date reaches a coerced schema as plain text or, as most clients send
+      // a `Date`, as a JSON string.
+      other: isAny || isOther || fn === 'date',
+    };
+  }
+  return {
+    string: accepted.string,
+    everyString:
+      accepted.everyString &&
+      rest.every(
+        ([name]) =>
+          PRESENCE_FUNCTIONS.has(name) ||
+          ANNOTATION_FUNCTIONS.has(name) ||
+          name === 'default' ||
+          name === 'prefault',
+      ),
+    other:
+      accepted.other ||
+      rest.some(([name]) => name === 'nullable' || name === 'nullish'),
+  };
+};
+
+// How hono reads a query parameter declared with `content` from the raw query
+// string. The clients send a string without quotes and any other value as
+// JSON, so a text that is a valid string is never decoded.
+const getJsonDecoding = (
+  definition: ZodValidationSchemaDefinition,
+): ZodValidationSchemaDefinition['decodeJson'] => {
+  const { string, everyString, other } = acceptedValues(definition);
+  if (!string) return 'always';
+  return other && !everyString ? 'fallback' : undefined;
 };
 
 const isFlattenableAllOf = (part: ZodValidationSchemaDefinition): boolean =>
@@ -5232,10 +5329,25 @@ ${Object.entries(objectArgs)
     const coerceArrays =
       Array.isArray(coerceTypes) &&
       coerceTypes.includes('array' as ZodCoerceType);
+    let expr = rendered.expr;
     if (coerceArrays && schema.functions.some(([fn]) => fn === 'array')) {
-      return `  ${JSON.stringify(key)}: ${zodMiniCall('pipe', `${zodMiniCall('transform', '(value) => value === undefined || Array.isArray(value) ? value : [value]')}, ${rendered.expr}`)}`;
+      expr = zodMiniCall(
+        'pipe',
+        `${zodMiniCall('transform', '(value) => value === undefined || Array.isArray(value) ? value : [value]')}, ${expr}`,
+      );
     }
-    return `  ${JSON.stringify(key)}: ${rendered.expr}`;
+    if (schema.decodeJson) {
+      // A bare transform makes the key required.
+      const decoded = zodMiniCall(
+        'pipe',
+        `${zodMiniCall('optional', zodMiniCall('transform', DECODE_JSON))}, ${expr}`,
+      );
+      expr =
+        schema.decodeJson === 'fallback'
+          ? zodMiniCall('union', `[${expr}, ${decoded}]`)
+          : decoded;
+    }
+    return `  ${JSON.stringify(key)}: ${expr}`;
   })
   .join(',\n')}
 }`,
@@ -5397,7 +5509,7 @@ ${Object.entries(objectArgs)
         continue;
       }
 
-      if (fn === 'enumObject') {
+      if (fn === 'enumObject' || fn === 'numberEnumObject') {
         // Mini's `_enum` has no `const` type parameter, so an object literal
         // would widen to `Record<string, string | number>` and the generated
         // schema would lose its member literal types. Classic v3 already
@@ -5893,7 +6005,7 @@ ${Object.entries(mergedProperties)
       return `__REF_${refArgs.name}__`;
     }
 
-    if (fn === 'enumObject') {
+    if (fn === 'enumObject' || fn === 'numberEnumObject') {
       const enumObjectImplementation = args as string;
       return isZodV4
         ? `.enum(${enumObjectImplementation})`
@@ -6060,7 +6172,7 @@ ${Object.entries(objectArgs)
   .map(([key, schema]) => {
     const value = parsePropertyChain(schema.functions, [...fieldPath, key]);
     appendConsts(schema.consts);
-    const fieldZod = `${value.startsWith('.') ? 'zod' : ''}${value}`;
+    let fieldZod = `${value.startsWith('.') ? 'zod' : ''}${value}`;
     // Opt-in via `coerce.<location>: ['array', ...]`: a server framework (e.g.
     // Hono) delivers a single repeated-key value as a scalar, not a 1-element
     // array, so `?t=a` would fail z.array(...). Wrap so both `?t=a` and
@@ -6071,7 +6183,14 @@ ${Object.entries(objectArgs)
       Array.isArray(coerceTypes) &&
       coerceTypes.includes('array' as ZodCoerceType);
     if (coerceArrays && schema.functions.some(([fn]) => fn === 'array')) {
-      return `  ${JSON.stringify(key)}: zod.preprocess((value) => value === undefined || Array.isArray(value) ? value : [value], ${fieldZod})`;
+      fieldZod = `zod.preprocess((value) => value === undefined || Array.isArray(value) ? value : [value], ${fieldZod})`;
+    }
+    if (schema.decodeJson) {
+      const decoded = `zod.preprocess(${DECODE_JSON}, ${fieldZod})`;
+      fieldZod =
+        schema.decodeJson === 'fallback'
+          ? `zod.union([${fieldZod}, ${decoded}])`
+          : decoded;
     }
     return `  ${JSON.stringify(key)}: ${fieldZod}`;
   })
@@ -6275,6 +6394,15 @@ const strictDereferenceOptions: DereferenceOptions = {
   },
 };
 
+// The hono and mcp clients write no component constants to refer to, so their
+// schemas are always inlined.
+const writesComponents = ({ output }: ContextSpec): boolean =>
+  output.client !== OutputClient.HONO && output.client !== OutputClient.MCP;
+
+const usesReusableSchemas = (context: ContextSpec): boolean =>
+  context.output.override.zod.generateReusableSchemas &&
+  writesComponents(context);
+
 // Without reusable schemas a cycle is cut wherever it is inlined, which
 // turning them on avoids, so the error says so.
 const inlineDereferenceOptions: DereferenceOptions = {
@@ -6357,9 +6485,9 @@ export const dereference = (
   return coreDereference(
     schema,
     context,
-    context.output.override.zod.generateReusableSchemas
-      ? strictDereferenceOptions
-      : inlineDereferenceOptions,
+    writesComponents(context) && !usesReusableSchemas(context)
+      ? inlineDereferenceOptions
+      : strictDereferenceOptions,
   );
 };
 
@@ -6895,6 +7023,16 @@ const getDeclaredComponentSchemaRef = (
     : undefined;
 };
 
+// The generated clients send every value but a string as JSON.
+const DECODE_JSON = `(value) => {
+    if (typeof value !== 'string') return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }`;
+
 export const parseParameters = ({
   data,
   context,
@@ -6962,8 +7100,16 @@ export const parseParameters = ({
     const { schema: parameter }: { schema: OpenApiParameterObject } =
       resolveRef(val, context);
 
+    // A query parameter can declare its schema under `content` instead.
+    const ownSchema =
+      'schema' in parameter
+        ? parameter.schema
+        : parameter.in === 'query'
+          ? findMediaType(parameter.content, 'application/json')?.schema
+          : undefined;
+
     // oxlint-disable-next-line typescript/no-unnecessary-condition
-    if (!('schema' in parameter) || !parameter.in || !parameter.name) {
+    if (ownSchema === undefined || !parameter.in || !parameter.name) {
       return acc;
     }
 
@@ -6973,7 +7119,7 @@ export const parseParameters = ({
     const declaredSchema =
       (useReusableSchemas
         ? getDeclaredComponentSchemaRef(val, context)
-        : undefined) ?? parameter.schema;
+        : undefined) ?? ownSchema;
 
     const parameterSchema =
       typeof declaredSchema === 'boolean'
@@ -7048,6 +7194,12 @@ export const parseParameters = ({
     }
 
     if (parameter.in === 'query' && mapGenerate.query) {
+      if (
+        !('schema' in parameter) &&
+        context.output.client === OutputClient.HONO
+      ) {
+        definition.decodeJson = getJsonDecoding(definition);
+      }
       return {
         ...acc,
         queryParams: { ...acc.queryParams, [parameter.name]: definition },
@@ -7116,6 +7268,14 @@ export const parseParameters = ({
   };
 };
 
+/**
+ * The export names of an operation's request schemas. A part without a schema,
+ * such as a binary body, has no name.
+ */
+export type RequestSchemaNames = Partial<
+  Record<'params' | 'queryParams' | 'headers' | 'body', string>
+>;
+
 const generateZodRoute = async (
   {
     operationId,
@@ -7133,8 +7293,7 @@ const generateZodRoute = async (
   );
   const hasZodXor = supportsZodXor(context.output.packageJson);
   assertZodTarget({ variant: zodVariant, isZodV4 });
-  const useReusableSchemas =
-    context.output.override.zod.generateReusableSchemas;
+  const useReusableSchemas = usesReusableSchemas(context);
   const schemaExtension =
     override.zod.schemaExtension ?? context.output.override.zod.schemaExtension;
   const spec: OpenApiPathItemObject | undefined =
@@ -7385,6 +7544,8 @@ const generateZodRoute = async (
   ) {
     return {
       implementation: '',
+      requestSchemas: {} as RequestSchemaNames,
+      decodedQueryParams: [],
       mutators: [],
       usedRefs: new Set<string>(),
     };
@@ -7456,7 +7617,22 @@ const generateZodRoute = async (
     parsedBody.isArray,
   );
 
+  const requestSchemas: RequestSchemaNames = {
+    ...(inputParams.zod && { params: paramsName }),
+    ...(inputQueryParams.zod && { queryParams: queryParamsName }),
+    ...(inputHeaders.zod && { headers: headerName }),
+    ...(inputBody.zod && { body: bodyName }),
+  };
+
+  const queryDefinitions = (parsedParameters.queryParams.functions[0]?.[1] ??
+    {}) as Record<string, ZodValidationSchemaDefinition>;
+
   return {
+    requestSchemas,
+    /** The query parameters that arrive as JSON text. */
+    decodedQueryParams: Object.keys(queryDefinitions).filter(
+      (name) => queryDefinitions[name].decodeJson,
+    ),
     request: [
       ...(inputParams.consts ? [inputParams.consts] : []),
       ...(inputParams.zod ? [renderExport(paramsName, inputParams.zod)] : []),
@@ -7575,6 +7751,8 @@ export const generateZodSections = async (
   const {
     request,
     response,
+    requestSchemas,
+    decodedQueryParams,
     mutators,
     refinementImports = [],
   } = await generateZodRoute(verbOptions, options);
@@ -7586,6 +7764,8 @@ export const generateZodSections = async (
   return {
     request,
     response,
+    requestSchemas,
+    decodedQueryParams,
     mutators,
     imports: [...imports, ...refinementImports],
   };

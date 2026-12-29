@@ -2260,9 +2260,11 @@ const buildBranchOptionsType = (
 ) =>
   `${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<${valueType}, ${rawType}${omitParse ? ', true' : omitsParseByDefault ? ', false' : ''}>`;
 
+// Without the name `httpResource`: the filter for unused imports counts names
+// in comments, so a file with only mutations would import it.
 const buildResourceStateUtilities = (): string => `
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses \`globalThis.Error\` to avoid collision with API model types named \`Error\`.
  */

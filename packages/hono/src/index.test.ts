@@ -1260,6 +1260,11 @@ describe('getContext and context file generation', () => {
           '/sync': {
             post: {
               operationId: 'syncCustomer',
+              requestBody: {
+                content: {
+                  'application/json': { schema: { type: 'object' } },
+                },
+              },
               responses: { '200': { description: 'ok' } },
             },
           },
@@ -1280,6 +1285,8 @@ describe('getContext and context file generation', () => {
     const files = await generateExtraFiles(
       {
         syncCustomer: createTestGeneratorVerbOptions({
+          verb: 'post',
+          override: { zod: { generate: { body: true } } },
           operationName: 'syncCustomer',
           typeName: 'syncCustomer',
           route: '/sync',
@@ -1348,4 +1355,69 @@ describe('getContext and context file generation', () => {
     expect(contextFile).toContain('SyncCustomerHeaders');
     expect(contextFile).toContain("from './endpoints.schemas'");
   });
+});
+
+describe('request parts without a Zod schema', () => {
+  it.each([
+    'application/octet-stream',
+    'image/png',
+    'text/plain',
+    'application/xml',
+  ])(
+    'registers no validator and types no value for a %s body',
+    async (contentType) => {
+      const operation: OpenApiOperationObject = {
+        operationId: 'upload',
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: { [contentType]: { schema: { type: 'string' } } },
+        },
+        responses: { 204: { description: 'Success' } },
+      };
+      const context = createTestContextSpec({
+        spec: { paths: { '/files/{id}': { put: operation } } },
+        output: {
+          target: '/project/src/endpoints.ts',
+          client: OutputClient.HONO,
+        },
+        override: {
+          hono: { validator: true },
+          zod: { generate: { param: true, body: true } },
+        },
+      });
+      const [upload] = await generateVerbOptions({
+        verb: 'put',
+        route: '/files/${id}',
+        pathRoute: '/files/{id}',
+        operation,
+        context,
+        output: context.output,
+      });
+      const files = await generateExtraFiles(
+        { upload },
+        context.output,
+        context,
+      );
+      const handlers = files.find((file) =>
+        file.path.endsWith('.handlers.ts'),
+      )?.content;
+
+      expect(handlers).toContain("zValidator('param', UploadParams)");
+      expect(handlers).not.toContain('UploadBody');
+
+      const contexts = files.find((file) =>
+        file.path.endsWith('.context.ts'),
+      )?.content;
+      expect(contexts).toContain('param: {');
+      expect(contexts).not.toContain('json');
+    },
+  );
 });

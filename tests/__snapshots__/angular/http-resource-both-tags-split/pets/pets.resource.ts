@@ -190,7 +190,7 @@ export type SearchPetsResourceResult = NonNullable<Pets>;
 export type ListPetsResourceResult = NonNullable<Pets>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */
