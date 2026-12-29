@@ -1,0 +1,155 @@
+openapi: 3.1.0
+info:
+  title: Content query parameters and raw bodies
+  version: 1.0.0
+paths:
+  /files/{fileId}:
+    put:
+      operationId: uploadFile
+      parameters:
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: Stored
+  /avatar:
+    put:
+      operationId: uploadAvatar
+      requestBody:
+        content:
+          image/png: {}
+      responses:
+        '204':
+          description: Stored
+  /notes:
+    post:
+      operationId: createNote
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema:
+              type: string
+      responses:
+        '204':
+          description: Created
+  /reports:
+    post:
+      operationId: createReport
+      requestBody:
+        required: true
+        content:
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/Item'
+      responses:
+        '204':
+          description: Created
+  /search:
+    get:
+      operationId: search
+      parameters:
+        - name: filter
+          in: query
+          required: true
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchQueryParams'
+        - name: ids
+          in: query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: integer
+        - name: term
+          in: query
+          content:
+            application/json:
+              schema:
+                type: string
+        - name: label
+          in: query
+          content:
+            application/json:
+              schema:
+                type: [string, 'null']
+        - name: page
+          in: query
+          content:
+            application/json:
+              schema:
+                type: integer
+        - name: scope
+          in: query
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Item'
+                  - type: integer
+        - name: choice
+          in: query
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - const: auto
+                  - type: integer
+        - name: text
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+  /items:
+    post:
+      operationId: createItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Item'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+components:
+  schemas:
+    # Also the export name of the query schema of `search`.
+    SearchQueryParams:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [open, closed]
+        limit:
+          type: integer
+    Item:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string

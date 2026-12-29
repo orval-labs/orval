@@ -192,6 +192,17 @@ export default defineConfig({
       },
     },
   },
+  contentQueryParamsAndRawBodies: {
+    input: '../specifications/content-query-params-and-raw-bodies.yaml',
+    output: {
+      target:
+        '../generated/hono/content-query-params-and-raw-bodies/endpoints.ts',
+      mode: 'single',
+      client: 'hono',
+      clean: true,
+      formatter: 'prettier',
+    },
+  },
   queryMethod: {
     output: {
       target: '../generated/hono/query-method/endpoints.ts',
