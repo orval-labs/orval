@@ -1759,6 +1759,23 @@ const buildHttpResourceFunction = (
         return `export function ${resourceName}(${overloadArgs}): HttpResourceRef<${returnType} | undefined>;`;
       })
       .join('\n');
+    // The implementation defaults `accept`, so the default branch also
+    // gets an overload that omits it, with that branch's options type. A
+    // union overload would let a literal call fall through to it with
+    // another branch's options.
+    const defaultBranch =
+      branches.find((type) => type.contentType === defaultContentType) ??
+      branches[0];
+    const defaultOverloadArgs = [
+      requiredPart,
+      `${acceptName}?: '${jsStringLiteralEscape(defaultContentType)}'`,
+      optionalPart,
+      `options?: ${getBranchOptionsType(defaultBranch)}`,
+    ]
+      .filter(Boolean)
+      .join(',\n    ');
+    const branchOverloadsWithDefault = `${branchOverloads}
+export function ${resourceName}(${defaultOverloadArgs}): HttpResourceRef<${getBranchReturnType(defaultBranch)} | undefined>;`;
     const implementationArgsWithDefault = [
       requiredPart,
       `${acceptName}: ${acceptTypeName} = '${jsStringLiteralEscape(
@@ -1867,7 +1884,7 @@ const buildHttpResourceFunction = (
           .join('\n\n  ');
 
     return {
-      implementation: `${branchOverloads}
+      implementation: `${branchOverloadsWithDefault}
 export function ${resourceName}(
     ${implementationArgsWithDefault}
 ): HttpResourceRef<${overallReturnType} | undefined> {

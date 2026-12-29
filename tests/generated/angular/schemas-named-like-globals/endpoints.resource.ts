@@ -281,6 +281,11 @@ export function getBlobResource(
 ): HttpResourceRef<ArrayBuffer | undefined>;
 export function getBlobResource(
   sha: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Blob, unknown>,
+): HttpResourceRef<Blob | undefined>;
+export function getBlobResource(
+  sha: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetBlobAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Blob, unknown>

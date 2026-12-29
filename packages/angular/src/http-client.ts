@@ -1423,7 +1423,7 @@ export const generateHttpClientImplementation = (
       const decodeBody = (input: string, response?: string) =>
         `${deserializer.name}(${input} as ${shouldValidateResponse ? 'unknown as ' : ''}${dataType}${
           deserializer.takesContentType
-            ? `, ${response ? `${response}.headers.get('content-type')` : acceptName}`
+            ? `, ${response ? `(${response}.headers.get('content-type')?.trim() || ${acceptName})` : acceptName}`
             : ''
         })${jsonSchemaRef ? '' : ` as ${parsedJsonReturnType}`}`;
       return observe === 'events'

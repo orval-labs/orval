@@ -84,11 +84,15 @@ export const getSuccessTypes = (
         originalSchema,
         additionalRepresentations: undefined,
         representations: undefined,
-        value: isTextContentType(contentType)
-          ? 'string'
-          : contentType && !isJsonContentType(contentType)
-            ? (response.blobTypeName ?? 'Blob')
-            : type.value,
+        // `text/json` is read as JSON, so it keeps the alias type.
+        value:
+          contentType && isJsonContentType(contentType)
+            ? type.value
+            : isTextContentType(contentType)
+              ? 'string'
+              : contentType
+                ? (response.blobTypeName ?? 'Blob')
+                : type.value,
       };
     });
   });

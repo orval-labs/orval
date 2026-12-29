@@ -263,6 +263,11 @@ export function getReportResource(
 ): HttpResourceRef<string | undefined>;
 export function getReportResource(
   day: (ctx: ResourceParamsContext) => Dayjs | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Report, unknown, true>,
+): HttpResourceRef<Report | undefined>;
+export function getReportResource(
+  day: (ctx: ResourceParamsContext) => Dayjs | undefined,
   accept: GetReportAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Report, unknown, true>
@@ -315,6 +320,13 @@ export function searchReportsResource(
   accept: 'text/plain',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
+export function searchReportsResource(
+  day: (ctx: ResourceParamsContext) => Dayjs | undefined,
+  report: (ctx: ResourceParamsContext) => Report | undefined,
+  params: (ctx: ResourceParamsContext) => SearchReportsParams | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Report[], unknown, true>,
+): HttpResourceRef<Report[] | undefined>;
 export function searchReportsResource(
   day: (ctx: ResourceParamsContext) => Dayjs | undefined,
   report: (ctx: ResourceParamsContext) => Report | undefined,

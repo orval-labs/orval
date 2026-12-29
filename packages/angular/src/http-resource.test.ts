@@ -2613,6 +2613,8 @@ describe('angular httpResource generator', () => {
       expect(header).toContain('export type ReadRefAccept');
       expect(header).toContain("accept: 'application/json'");
       expect(header).toContain("accept: 'text/plain'");
+      // The shortest call omits `accept`, as in the HttpClient service.
+      expect(header).toContain("accept?: 'application/json'");
       expect(header).toContain('httpResource<ReportResponseOne>');
       expect(header).toContain('httpResource.text<string>');
       expect(header).toContain('Accept: accept');

@@ -3965,8 +3965,11 @@ export const generateResponseDateDeserializer = ({
     (!originalSchema && !byRepresentation) ||
     (eventStream && successTypes.length > 1) ||
     (!eventStream && !isParsed(contentType) && !byRepresentation) ||
-    // The client reads each media type its own way, and ndjson as text.
+    // The client reads each media type its own way, and ndjson as text. A
+    // bodyless sibling (a 204) leaves the one referenced response to
+    // convert by representation, as without it.
     (isShared &&
+      !(byRepresentation && successTypes.length === 1) &&
       (getMediaTypeKind(contentType) === 'ndjson' ||
         successTypes.some(
           (type) =>

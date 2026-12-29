@@ -1976,6 +1976,53 @@ describe('angular HttpClient generator', () => {
       expect(impl).toContain("responseType: 'text'");
     });
 
+    // Without resolved representations (Valibot/Effect output) a
+    // referenced `text/json` branch keeps the alias type: it is read as
+    // JSON, not as the string its `text/` prefix suggests.
+    it('types a referenced text/json branch with the alias', () => {
+      const context = createContextSpec(createOutput());
+      context.spec.components = {
+        responses: {
+          Report: {
+            description: 'ok',
+            content: {
+              'text/json': {
+                schema: {
+                  type: 'object',
+                  properties: { name: { type: 'string' } },
+                },
+              },
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+        },
+      };
+      const verbOption = createVerbOption({
+        operationId: 'readRef',
+        operationName: 'readRef',
+        typeName: 'readRef',
+        params: [],
+        props: [],
+        response: getResponse({
+          responses: { '200': { $ref: '#/components/responses/Report' } },
+          operationName: 'readRef',
+          context,
+        }),
+      });
+
+      const impl = generateHttpClientImplementation(
+        verbOption,
+        createGeneratorOptions(),
+      );
+
+      expect(impl).toContain(
+        "readRef(accept: 'text/json', options?: HttpClientOptions): Observable<ReportResponse>;",
+      );
+      expect(impl).toContain(
+        "readRef(accept: 'text/plain', options?: HttpClientOptions): Observable<string>;",
+      );
+    });
+
     // Media type names are case-insensitive (RFC 9110 §8.3.1). A spec that
     // declares `application/JSON` has to get a method that is typed and
     // requested as JSON, not as a Blob (#4365).
@@ -4827,6 +4874,97 @@ describe('useDatesTransform', () => {
     expect(implementation).toContain(
       'deserializeReadRefResponse(data as ReportResponse, accept)',
     );
+  });
+
+  // Without a Content-Type header the requested representation decides
+  // which JSON conversion runs, in response and event observation alike.
+  it('falls back to accept without a Content-Type header', async () => {
+    const output = datesOutput({
+      angular: { ...angularOverride('httpClient'), observeMode: 'separate' },
+    });
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Tag' },
+            },
+            'application/vnd.full+json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+            'text/plain': { schema: { type: 'string' } },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { implementation } = await generate(verb, output);
+
+    expect(implementation).toContain(
+      "(response.headers.get('content-type')?.trim() || accept)",
+    );
+    expect(implementation).toContain(
+      "(event.headers.get('content-type')?.trim() || accept)",
+    );
+  });
+
+  // A bodyless 204 beside the referenced response does not stop its JSON
+  // branch converting dates.
+  it('converts a referenced response beside a bodyless 204', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+            'text/plain': { schema: { type: 'string' } },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: {
+          '200': { $ref: '#/components/responses/Report' },
+          '204': { description: 'empty' },
+        },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { implementation } = await generate(verb, output);
+
+    expect(implementation).toContain('deserializeReadRefResponse');
   });
 
   // No JSON branch means nothing to parse, and no value import (#5053).

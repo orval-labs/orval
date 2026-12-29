@@ -174,6 +174,12 @@ export function getItemEventsResource(
 export function getItemEventsResource(
   itemId: (ctx: ResourceParamsContext) => string | undefined,
   headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<ItemEvents, unknown>,
+): HttpResourceRef<ItemEvents | undefined>;
+export function getItemEventsResource(
+  itemId: (ctx: ResourceParamsContext) => string | undefined,
+  headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
   accept: GetItemEventsAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ItemEvents, unknown>

@@ -176,6 +176,11 @@ export function getItemResource(
 ): HttpResourceRef<string | undefined>;
 export function getItemResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/JSON',
+  options?: OrvalHttpResourceOptions<Item, unknown>,
+): HttpResourceRef<Item | undefined>;
+export function getItemResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemAccept = 'application/JSON',
   options?:
     | OrvalHttpResourceOptions<Item, unknown>

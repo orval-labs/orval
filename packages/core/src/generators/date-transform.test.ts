@@ -5143,10 +5143,12 @@ describe('generateResponseDateDeserializer — referenced responses with several
       alias = false,
       parsesJsonParameters,
       parsesJsonBranch,
+      bodyless = false,
     }: {
       alias?: boolean;
       parsesJsonParameters?: boolean;
       parsesJsonBranch?: boolean;
+      bodyless?: boolean;
     } = {},
   ) => {
     const mixed = {
@@ -5179,6 +5181,7 @@ describe('generateResponseDateDeserializer — referenced responses with several
         '200': {
           $ref: `#/components/responses/${alias ? 'Alias' : 'Mixed'}`,
         } as never,
+        ...(bodyless && { '204': { description: 'empty' } }),
       },
       operationName: 'getMixed',
       context,
@@ -5647,6 +5650,18 @@ describe('generateResponseDateDeserializer — referenced responses with several
     );
 
     expect(run?.({ createdAt: iso })).toEqual({ createdAt: date });
+  });
+
+  // A bodyless 204 beside it does not stop the conversion.
+  it('converts the JSON branch beside a bodyless 204', () => {
+    const { run } = build(
+      { [JSON_TYPE]: dated, ...text },
+      { parsesJsonBranch: true, bodyless: true },
+    );
+
+    expect(run?.({ createdAt: iso })).toEqual({ createdAt: date });
+    expect(run?.(iso, 'text/plain')).toBe(iso);
+    expect(run?.(null)).toBeNull();
   });
 
   it('returns undefined without a JSON media type', () => {
