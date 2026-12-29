@@ -51,6 +51,22 @@ const spec = {
     '/save-foo': operation('saveBodyFoo', ref('Bar')),
     '/child-required': operation('saveChildRequired', ref('ChildRequired')),
     '/child-default': operation('saveChildDefault', ref('ChildDefault')),
+    '/child-label-default': operation(
+      'saveChildLabelDefault',
+      ref('ChildLabelDefault'),
+    ),
+    '/child-optional-label': operation(
+      'saveChildOptionalLabel',
+      ref('ChildOptionalLabel'),
+    ),
+    '/child-union-label': operation(
+      'saveChildUnionLabel',
+      ref('ChildUnionLabel'),
+    ),
+    '/child-required-default': operation(
+      'saveChildRequiredDefault',
+      ref('ChildRequiredDefault'),
+    ),
     '/child-label': operation('saveChildLabel', ref('ChildLabel')),
     '/child-read-only': operation('saveChildReadOnly', ref('ChildReadOnly')),
     '/search': {
@@ -150,6 +166,57 @@ const spec = {
             ...ref('Link'),
             properties: { label: { type: 'string' } },
             required: ['label'],
+          },
+        },
+      },
+      ChildLabelDefault: {
+        type: 'object',
+        properties: {
+          child: {
+            ...ref('Link'),
+            properties: {
+              name: { type: 'string' },
+              label: { type: 'string' },
+            },
+            required: ['label'],
+            default: { label: 'new' },
+          },
+        },
+      },
+      ChildOptionalLabel: {
+        type: 'object',
+        properties: {
+          child: {
+            ...ref('Link'),
+            type: ['object', 'null'],
+            properties: { label: { type: 'string' } },
+            default: { label: 'new' },
+          },
+        },
+      },
+      LinkOrText: {
+        oneOf: [
+          { type: 'object', properties: { next: ref('LinkOrText') } },
+          { type: 'string' },
+        ],
+      },
+      ChildUnionLabel: {
+        type: 'object',
+        properties: {
+          child: {
+            ...ref('LinkOrText'),
+            properties: { label: { type: 'string' } },
+            default: { label: 'new' },
+          },
+        },
+      },
+      ChildRequiredDefault: {
+        type: 'object',
+        properties: {
+          child: {
+            ...ref('Link'),
+            required: ['name'],
+            default: { name: 'new' },
           },
         },
       },
@@ -469,11 +536,20 @@ export const NodeSchema = models;
         expect(reply.result?.isError).toBe(true);
       });
 
-      it('applies `default` in both directions', async () => {
-        const { result } = await call('saveChildDefault', {});
+      it.each([
+        ['alone', 'saveChildDefault', { name: 'new' }],
+        ['with `required`', 'saveChildRequiredDefault', { name: 'new' }],
+        ['of an added property', 'saveChildLabelDefault', { label: 'new' }],
+        [
+          'of an added property that is optional',
+          'saveChildOptionalLabel',
+          { label: 'new' },
+        ],
+      ])('applies `default` %s in both directions', async (_, name, child) => {
+        const { result } = await call(name, {});
 
-        expect(sent()).toBe(JSON.stringify({ child: { name: 'new' } }));
-        expect(result?.structuredContent).toEqual({ child: { name: 'new' } });
+        expect(sent()).toBe(JSON.stringify({ child }));
+        expect(result?.structuredContent).toEqual({ child });
       });
 
       it('applies `readOnly` to the request only', async () => {

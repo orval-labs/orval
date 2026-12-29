@@ -2550,6 +2550,8 @@ export interface ContextSpec {
       target: {
         readonly ref: string;
         readonly siblings: Readonly<Record<string, unknown>>;
+        readonly hasSiblings: boolean;
+        readonly key: string;
       },
       required: readonly string[],
     ) => string;

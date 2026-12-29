@@ -85,7 +85,7 @@ import jsesc from 'jsesc';
 
 import { getRefinementImports } from './callable-serializer';
 import {
-  CircularRef,
+  type CircularRef,
   getCircularRef,
   isCircularRefKey,
   keepCircularRef,
@@ -722,9 +722,10 @@ const getRequiredByMember = (
 };
 
 /**
- * Inlines the circular refs that are members of an `allOf` or of a
- * discriminated union, which need the properties of their members. It stops
- * after one level, so that a composition that contains itself ends.
+ * Inlines the circular refs that are members of an `allOf`, or of a union with
+ * a discriminator, `properties` or `required` next to it. Those need the
+ * properties of their members. It stops after one level, so that a composition
+ * that contains itself ends.
  */
 const inlineCircularMembers = (
   schema: OpenApiNonBooleanSchemaObject,
@@ -7481,6 +7482,9 @@ export type RequestSchemaNames = Partial<
 /** Names the model of a component in the generated code of a request. */
 type GetModelType = (name: string, isBody: boolean) => string;
 
+// Keywords next to a ref that can add properties to those of the component.
+const PROPERTY_KEYWORDS = ['properties', 'allOf', 'oneOf', 'anyOf'];
+
 const getCircularModelType = (
   { ref, siblings }: CircularRef,
   required: readonly string[],
@@ -7495,12 +7499,17 @@ const getCircularModelType = (
     Array.isArray(siblings.type) && siblings.type.includes('null')
       ? ' | null'
       : '';
-  if (required.length === 0) return `${model}${orNull}`;
+  // A default may set only added properties. TypeScript rejects a value that
+  // shares no property with a model of optional ones.
+  const type = PROPERTY_KEYWORDS.some((keyword) => keyword in siblings)
+    ? `(${model} | (${model} & Record<string, unknown>))`
+    : model;
+  if (required.length === 0) return `${type}${orNull}`;
   const convention = getPropertyNamingConvention(context.output);
   const keys = required.map((key) =>
     JSON.stringify(convention ? conventionName(key, convention) : key),
   );
-  return `${model} & Required<Pick<${model}, (${keys.join(' | ')}) & keyof (${model})>>${orNull}`;
+  return `${type} & Required<Pick<${model}, (${keys.join(' | ')}) & keyof (${model})>>${orNull}`;
 };
 
 const generateZodRoute = async (
@@ -7666,13 +7675,12 @@ const generateZodRoute = async (
         ...partContext,
         circularRefs: {
           ...partContext.circularRefs,
-          render: ({ ref, siblings }, required) => {
-            const target = new CircularRef(ref, siblings);
+          render: (target, required) => {
             const key = JSON.stringify([target.key, required]);
             let component = components.get(key);
             if (!component) {
               const name = [
-                getRefInfo(ref, context).name,
+                getRefInfo(target.ref, context).name,
                 ...(target.hasSiblings ? ['variant'] : []),
                 ...required,
               ]
