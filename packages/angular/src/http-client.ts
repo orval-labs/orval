@@ -679,17 +679,6 @@ export const generateAngularFooter: ClientFooterBuilder = ({ operations }) => {
   return footer;
 };
 
-/** Why the service method of an operation can't call its mutator, if so. */
-export const getServiceMutatorProblem = ({
-  operationName,
-  mutator,
-}: Pick<GeneratorVerbOptions, 'operationName' | 'mutator'>):
-  | string
-  | undefined =>
-  mutator?.rejectsSecondArg
-    ? `${operationName}: the mutator ${mutator.name} from '${mutator.path}' takes one argument, but the HttpClient service calls it with the request config and HttpClient. To change httpResource requests, set it as \`override.angular.httpResource.mutator\`. To send the requests of the service, add an HttpClient parameter to it.`
-    : undefined;
-
 /**
  * Generates the Angular `HttpClient` method implementation for a single
  * OpenAPI operation.
@@ -1636,8 +1625,12 @@ export const getAngularHttpImports = (
  * @returns The generated implementation fragment and imports for one operation.
  */
 export const generateAngular: ClientBuilder = (verbOptions, options) => {
-  const mutatorProblem = getServiceMutatorProblem(verbOptions);
-  if (mutatorProblem) throw new Error(mutatorProblem);
+  const { mutator, operationName } = verbOptions;
+  if (mutator?.rejectsSecondArg) {
+    throw new Error(
+      `${operationName}: the mutator ${mutator.name} from '${mutator.path}' takes one argument, but the HttpClient service calls it with the request config and HttpClient. To change httpResource requests, set it as \`override.angular.httpResource.mutator\`. To send the requests of the service, add an HttpClient parameter to it.`,
+    );
+  }
 
   const validatedBody = getRequestBodySchema(
     verbOptions,

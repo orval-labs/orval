@@ -2926,7 +2926,10 @@ export interface GeneratorVerbOptions {
   params: GetterParams;
   props: GetterProps;
   mutator?: GeneratorMutator;
-  /** Resolved `override.angular.httpResource.mutator`. */
+  /**
+   * Resolved `override.angular.httpResource.mutator`, set by the Angular client
+   * for `retrievalClient: 'both'`.
+   */
   httpResourceMutator?: GeneratorMutator;
   formData?: GeneratorMutator;
   formUrlEncoded?: GeneratorMutator;
@@ -3116,8 +3119,16 @@ export type ClientMockBuilder = (
   generatorOptions: GeneratorOptions,
 ) => ClientMockGeneratorBuilder;
 
+/** Completes the operations of an output, in place, before they are rendered. */
+export type ClientVerbOptionsResolver = (
+  verbOptions: readonly GeneratorVerbOptions[],
+  output: NormalizedOutputOptions,
+  context: ContextSpec,
+) => Promise<void>;
+
 export interface ClientGeneratorsBuilder {
   client: ClientBuilder;
+  resolveVerbOptions?: ClientVerbOptionsResolver;
   header?: ClientHeaderBuilder;
   dependencies?: ClientDependenciesBuilder;
   footer?: ClientFooterBuilder;

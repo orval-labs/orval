@@ -21,8 +21,8 @@ import type {
 
 import type { CreatePetsBody, Pet, Pets, SearchPetsBody } from './model';
 
+import { addTenant as addTenant2 } from '../../../mutators/custom-http-resource-request';
 import addTenant from '../../../mutators/custom-client-angular';
-import { addTenant as addTenantForResource } from '../../../mutators/custom-http-resource-request';
 export interface OrvalHttpResourceRequestExtension {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
   headers?:
@@ -160,7 +160,7 @@ export function searchPetsResource(
         method: 'POST',
         body: searchPetsBody(ctx),
       };
-      return applyOrvalRequestExtension(addTenantForResource(request), options);
+      return applyOrvalRequestExtension(addTenant2(request), options);
     },
     {
       debugName: 'searchPets',
@@ -183,7 +183,7 @@ export function listPetsResource(
   return httpResource<Pets>(
     () => {
       const request = `/pets`;
-      return applyOrvalRequestExtension(addTenantForResource(request), options);
+      return applyOrvalRequestExtension(addTenant2(request), options);
     },
     {
       debugName: 'listPets',
@@ -206,7 +206,7 @@ export function healthCheckResource(
   return httpResource.text<string>(
     () => {
       const request = `/health`;
-      return applyOrvalRequestExtension(addTenantForResource(request), options);
+      return applyOrvalRequestExtension(addTenant2(request), options);
     },
     {
       debugName: 'healthCheck',

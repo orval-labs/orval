@@ -341,14 +341,6 @@ async function buildVerbOption({
     contractNumberOfParams: usesFetchRequestBuilder(output) ? 2 : undefined,
   });
 
-  const httpResourceMutator = await generateMutator({
-    output: output.target,
-    name: typeName,
-    mutator: override.angular.httpResource?.mutator,
-    workspace: context.workspace,
-    tsconfig: context.output.tsconfig,
-  });
-
   if (override.lockedRequestOptions && mutator && !mutator.hasSecondArg) {
     warnOncePerOutput(
       output,
@@ -438,7 +430,6 @@ async function buildVerbOption({
     params,
     props,
     mutator,
-    httpResourceMutator,
     formData,
     formUrlEncoded,
     paramsSerializer,
@@ -570,6 +561,25 @@ export async function generateVerbOptions({
     mergeDeep(output.override, overrideTag),
     overrideOperation ?? {},
   ) as NormalizedOverrideOutput;
+
+  // `mergeDeep` mixes the fields of two mutators, so take the last one whole.
+  const httpResourceMutator = [
+    output.override,
+    ...tagInvalidates,
+    overrideOperation,
+  ]
+    .map((level) => level?.angular?.httpResource?.mutator)
+    .filter((mutator) => mutator !== undefined)
+    .at(-1);
+  if (httpResourceMutator) {
+    override.angular = {
+      ...override.angular,
+      httpResource: {
+        ...override.angular.httpResource,
+        mutator: httpResourceMutator,
+      },
+    };
+  }
 
   // ky throws on an error response, so a request only returns the success types.
   if (output.httpClient === 'ky') {

@@ -30,7 +30,6 @@ import {
   generateVerbImports,
   type GeneratorDependency,
   type GeneratorImport,
-  type GeneratorMutator,
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
   getAngularContentTypeMember,
@@ -100,7 +99,6 @@ import {
   withValueImports,
   narrowsResponseEvents,
   getAcceptHelperName,
-  getServiceMutatorProblem,
   getSuccessDataType,
   getUniqueContentTypes,
   type HttpClientGeneratorContext,
@@ -184,7 +182,8 @@ const isAngularOperationOverride = (
   (!('httpResource' in value) ||
     isAngularHttpResourceOptions(value.httpResource));
 
-const getClientOverride = (
+/** @internal */
+export const getClientOverride = (
   verbOption: GeneratorVerbOptions,
 ): ClientOverride | undefined => {
   const angular =
@@ -227,24 +226,6 @@ const getHttpResourceOverride = (
     ...operationOverride,
   };
 };
-
-/** The operation with the mutator that its `httpResource` function calls. */
-const withHttpResourceMutator = (
-  verbOption: GeneratorVerbOptions,
-): GeneratorVerbOptions => ({
-  ...verbOption,
-  mutator: verbOption.httpResourceMutator ?? verbOption.mutator,
-});
-
-/**
- * Renames the import of an `httpResource` mutator. A file that also declares the
- * mutation service can import a mutator with the same name for it.
- */
-const renameForResource = (mutator: GeneratorMutator): GeneratorMutator => ({
-  ...mutator,
-  name: `${mutator.name}ForResource`,
-  exportName: mutator.name,
-});
 
 /** @internal Exported for testing only */
 export const routeRegistry = createRouteRegistry();
@@ -2266,22 +2247,13 @@ export const generateHttpResourceHeader = ({
   // schema imports in the generated output.
   const relevantVerbOptions = getRelevantVerbOptionsForTag(verbOptions, tag);
 
-  const retrievals = relevantVerbOptions
-    .filter((verbOption) =>
-      isRetrievalVerb(
-        verbOption.verb,
-        verbOption.operationName,
-        getClientOverride(verbOption),
-      ),
-    )
-    .map((verbOption) =>
-      withHttpResourceMutator({
-        ...verbOption,
-        httpResourceMutator:
-          verbOption.httpResourceMutator &&
-          renameForResource(verbOption.httpResourceMutator),
-      }),
-    );
+  const retrievals = relevantVerbOptions.filter((verbOption) =>
+    isRetrievalVerb(
+      verbOption.verb,
+      verbOption.operationName,
+      getClientOverride(verbOption),
+    ),
+  );
   // Emit the shared `filterParams` helper only when at least one retrieval
   // with query params has neither a `paramsFilter` nor a `paramsSerializer`,
   // otherwise the helper would be dead code.
@@ -2442,11 +2414,6 @@ export const generateHttpResourceClient: ClientBuilder = (
     verbOptions.operationName,
     getClientOverride(verbOptions),
   );
-  if (isMutation) {
-    const mutatorProblem = getServiceMutatorProblem(verbOptions);
-    if (mutatorProblem) logger.warn(mutatorProblem);
-  }
-  const { httpResourceMutator } = verbOptions;
   // Mutations render in the header phase, but their ClientResult alias
   // travels on the operation from here — footers emit it from `operations`
   // regardless of builder order.
@@ -2524,9 +2491,6 @@ export const generateHttpResourceClient: ClientBuilder = (
     implementation: dateHelpers.implementation || '\n',
     docComment: '',
     imports,
-    ...(!isMutation && httpResourceMutator && !httpResourceMutator.hasSecondArg
-      ? { mutators: [renameForResource(httpResourceMutator)] }
-      : {}),
     returnType,
   };
 };
@@ -2954,7 +2918,10 @@ export const generateHttpResourceExtraFiles: ClientExtraFilesBuilder = (
   const verbOptions = Object.fromEntries(
     Object.entries(serviceVerbOptions).map(([operationId, verbOption]) => [
       operationId,
-      withHttpResourceMutator(verbOption),
+      {
+        ...verbOption,
+        mutator: verbOption.httpResourceMutator ?? verbOption.mutator,
+      },
     ]),
   );
 

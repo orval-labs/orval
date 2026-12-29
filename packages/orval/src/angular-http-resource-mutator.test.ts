@@ -33,7 +33,9 @@ const spec = {
     '/pets': {
       get: operation('listPets', 'pets'),
       post: operation('createPet', 'pets'),
+      put: operation('updatePet', 'pets'),
     },
+    '/pets/search': { get: operation('findPets', 'pets') },
     '/health': { get: operation('checkHealth', 'health') },
   },
 } as OpenApiDocument;
@@ -56,6 +58,9 @@ const mutator = (name: string, file = 'mutators') => ({
   path: `./${file}.ts`,
   name,
 });
+
+const resourceFile = (retrievalClient: 'both' | 'httpResource') =>
+  retrievalClient === 'both' ? 'api.resource.ts' : 'api.ts';
 
 const problem = (operationName: string) =>
   `${operationName}: the mutator transform from './mutators' takes one argument`;
@@ -117,7 +122,7 @@ describe('override.angular.httpResource.mutator', () => {
     ['tags-split', 'pets/pets.service.ts', 'pets/pets.resource.ts', '.././'],
   ] as const)(
     'gives the service and the resources their own mutator in %s mode',
-    async (mode, serviceFile, resourceFile, base) => {
+    async (mode, serviceFile, file, base) => {
       const read = await generate(
         'both',
         {
@@ -127,7 +132,7 @@ describe('override.angular.httpResource.mutator', () => {
         { mode },
       );
       const service = await read(serviceFile);
-      const resource = await read(resourceFile);
+      const resource = await read(file);
 
       expect(service).toContain(importOf('execute', `${base}mutators`));
       expect(service).toContain('return execute<TData>(');
@@ -153,25 +158,137 @@ describe('override.angular.httpResource.mutator', () => {
     const code = await (await generate('httpResource', override))('api.ts');
     expect(code).toContain(importOf('variadic', './mutators'));
     expect(code).toContain('return variadic<TData>(');
-    expect(code).toContain(
-      importOf('variadic as variadicForResource', './others'),
-    );
-    expect(code).toContain('(variadicForResource(request), options)');
+    expect(code).toContain(importOf('variadic as variadic2', './others'));
+    expect(code).toContain('(variadic2(request), options)');
   });
 
-  it('imports a default export', async () => {
-    const override = {
-      angular: { httpResource: { mutator: './mutators.ts' } },
-    };
+  it.each(['both', 'httpResource'] as const)(
+    'imports a default export with %s',
+    async (retrievalClient) => {
+      const read = await generate(retrievalClient, {
+        angular: { httpResource: { mutator: './mutators.ts' } },
+      });
 
-    const both = await generate('both', override);
-    expect(await both('api.resource.ts')).toContain(
-      "import listPetsMutator from './mutators';",
+      expect(await read(resourceFile(retrievalClient))).toContain(
+        "import listPetsMutator from './mutators';",
+      );
+    },
+  );
+
+  it.each([
+    ['both', 'single', 'api.resource.ts', './'],
+    ['both', 'tags-split', 'pets/pets.resource.ts', '.././'],
+    ['httpResource', 'single', 'api.ts', './'],
+    ['httpResource', 'tags-split', 'pets/pets.service.ts', '.././'],
+  ] as const)(
+    'calls the mutator of each operation when names clash with %s in %s mode',
+    async (retrievalClient, mode, file, base) => {
+      const read = await generate(
+        retrievalClient,
+        {
+          angular: { httpResource: { mutator: mutator('transform') } },
+          operations: {
+            findPets: {
+              angular: {
+                httpResource: { mutator: mutator('transform', 'others') },
+              },
+            },
+          },
+        },
+        { mode },
+      );
+      const code = await read(file);
+
+      expect(code).toContain(importOf('transform', `${base}mutators`));
+      expect(code).toContain(
+        importOf('transform as transform2', `${base}others`),
+      );
+      expect(code).toMatch(
+        /function listPetsResource[^]*\(transform\(request\)[^]*function findPetsResource[^]*\(transform2\(request\)/,
+      );
+    },
+  );
+
+  it('shares the import with a service that calls the same function', async () => {
+    const read = await generate('httpResource', {
+      mutator: mutator('variadic'),
+      operations: {
+        listPets: {
+          angular: { httpResource: { mutator: mutator('variadic') } },
+        },
+      },
+    });
+    const code = await read('api.ts');
+
+    expect(code.match(/import .*variadic.*/g)).toEqual([
+      importOf('variadic', './mutators'),
+    ]);
+  });
+
+  it('does not share an import that two service mutators claim', async () => {
+    const read = await generate('httpResource', {
+      operations: {
+        createPet: { mutator: mutator('variadic') },
+        updatePet: { mutator: mutator('variadic', 'others') },
+        listPets: {
+          angular: {
+            httpResource: { mutator: mutator('variadic', 'others') },
+          },
+        },
+      },
+    });
+    const code = await read('api.ts');
+
+    expect(code).toContain(importOf('variadic as variadic2', './others'));
+    expect(code).toContain('(variadic2(request), options)');
+  });
+
+  it('avoids the name of a params serializer', async () => {
+    const read = await generate('both', {
+      paramsSerializer: mutator('transform'),
+      angular: { httpResource: { mutator: mutator('transform', 'others') } },
+    });
+
+    expect(await read('api.resource.ts')).toContain(
+      '(transform2(request), options)',
     );
-    const code = await (await generate('httpResource', override))('api.ts');
-    expect(code).toContain(
-      "import listPetsMutatorForResource from './mutators';",
+  });
+
+  it.each(['both', 'httpResource'] as const)(
+    'keeps the resource of an operation override with %s',
+    async (retrievalClient) => {
+      const read = await generate(retrievalClient, {
+        operations: {
+          listPets: { angular: { httpResource: { defaultValue: 'none' } } },
+        },
+      });
+      const code = await read(resourceFile(retrievalClient));
+
+      expect(code).toMatch(
+        /function listPetsResource[^]*defaultValue: "none"[^]*function findPets/,
+      );
+    },
+  );
+
+  it('replaces the whole mutator of a higher level', async () => {
+    await writeFile(
+      path.join(workspace, 'tsconfig.json'),
+      JSON.stringify({ compilerOptions: { paths: { '@app/*': ['./*'] } } }),
     );
+    const read = await generate('both', {
+      angular: {
+        httpResource: {
+          mutator: { path: '@app/mutators', name: 'transform' },
+        },
+      },
+      tags: {
+        pets: { angular: { httpResource: { mutator: './others.ts' } } },
+      },
+    });
+    const resource = await read('api.resource.ts');
+
+    expect(resource).toContain(importOf('transform', '@app/mutators'));
+    expect(resource).toContain("import listPetsMutator from './others';");
   });
 
   it('merges the global, tag and operation levels', async () => {
@@ -184,7 +301,6 @@ describe('override.angular.httpResource.mutator', () => {
       operations: {
         checkHealth: {
           angular: {
-            retrievalClient: 'both',
             httpResource: { mutator: mutator('transformHealth') },
           },
         },
@@ -198,12 +314,27 @@ describe('override.angular.httpResource.mutator', () => {
     expect(resource).not.toMatch(/variadic|optional/);
   });
 
-  it('is ignored without httpResource functions', async () => {
-    const read = await generate('httpClient', {
-      angular: { httpResource: { mutator: mutator('transform') } },
-    });
+  it.each([
+    ['Angular services', { client: 'angular' }],
+    ['axios', { client: 'axios' }],
+    ['fetch', { client: 'fetch' }],
+    ['angular-query', { client: 'angular-query', httpClient: 'angular' }],
+  ] as const)('does not read the mutator for %s', async (_, output) => {
+    const missing = { angular: { httpResource: { mutator: './missing.ts' } } };
 
-    expect(await read('api.ts')).not.toContain('transform');
+    await generate(
+      output.client === 'angular' ? 'httpClient' : 'both',
+      { ...missing, operations: { listPets: missing } },
+      output,
+    );
+  });
+
+  it('does not read the mutator of a mutation', async () => {
+    await generate('both', {
+      operations: {
+        createPet: { angular: { httpResource: { mutator: './missing.ts' } } },
+      },
+    });
   });
 
   it('skips a two-argument mutator and does not fall back', async () => {
@@ -257,12 +388,10 @@ describe('override.angular.httpResource.mutator', () => {
       expect(code).toContain('(transform(request), options)');
     });
 
-    it('is a warning for the mutations of httpResource', async () => {
+    it('does not warn with httpResource', async () => {
       await generate('httpResource', { mutator: mutator('transform') });
 
-      const output = warnings.join('\n');
-      expect(output).toContain(problem('createPet'));
-      expect(output).not.toContain(problem('listPets'));
+      expect(warnings).toEqual([]);
     });
   });
 });
