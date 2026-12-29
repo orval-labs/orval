@@ -4931,6 +4931,16 @@ describe('text responses without parameters (#5099)', () => {
         'text/plain',
         { type: 'string', format: 'count' },
       ],
+      [
+        'a nullable string that is always null',
+        'text/plain',
+        { type: ['string', 'null'], const: null },
+      ],
+      [
+        'a nullable enum that holds only null',
+        'text/plain',
+        { type: ['string', 'null'], enum: [null] },
+      ],
     ])('still parses %s', (_name, mediaType, schema) => {
       expect(generate({ [mediaType]: { schema } }, { isRef })).not.toContain(
         'responseType',

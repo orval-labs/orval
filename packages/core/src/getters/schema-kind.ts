@@ -56,6 +56,15 @@ export const getSchemaKind = (
 
   if (schema.type !== undefined) {
     if (!isStringLikeSchema(schema)) return 'other';
+    // A nullable string that allows `null` alone is typed as `null`.
+    if (
+      schema.const === null ||
+      (Array.isArray(schema.enum) &&
+        schema.enum.length > 0 &&
+        schema.enum.every((value) => value === null))
+    ) {
+      return 'other';
+    }
     // `useDates` and `formatType` give some formats another type.
     const { value } = resolveObject({
       schema: { type: 'string', format: schema.format },
