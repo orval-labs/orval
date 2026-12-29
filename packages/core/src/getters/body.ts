@@ -208,7 +208,9 @@ function buildBody(
       (context.output.override.useReadonlyArrays
         ? definition.replace(/^readonly /, '')
         : definition
-      ).toLowerCase(),
+      )
+        .replace(/^globalThis\./, '')
+        .toLowerCase(),
     ) || filteredBodyTypes.length > 1
       ? camel(operationName) +
         context.output.override.components.requestBodies.suffix

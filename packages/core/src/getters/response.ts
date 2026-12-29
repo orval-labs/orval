@@ -22,6 +22,7 @@ import {
   isXmlContentType,
 } from '../utils';
 import { getReferencedResponseTypes, getResReqTypes } from './res-req-types';
+import { getGlobalTypeNames } from './scalar';
 import { getSchemaKind } from './schema-kind';
 
 interface GetResponseOptions {
@@ -192,9 +193,10 @@ export function getResponse({
     }
   }
 
+  const blobTypeName = getGlobalTypeNames(context).blob;
   const success = dedupeUnionType(
     groupedByStatus.success
-      .map(({ value, formData }) => (formData ? 'Blob' : value))
+      .map(({ value, formData }) => (formData ? blobTypeName : value))
       .join(' | '),
   );
   const errors = dedupeUnionType(
@@ -210,6 +212,7 @@ export function getResponse({
       errors: errors || (defaultType ?? 'unknown'),
     },
     isBlob: groupedByStatus.success.some(isBinaryResponseType),
+    ...(blobTypeName !== 'Blob' && { blobTypeName }),
     types: groupedByStatus,
     contentTypes,
     ...(hasUntypedJson && { hasUntypedJson }),

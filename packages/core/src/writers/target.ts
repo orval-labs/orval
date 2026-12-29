@@ -137,6 +137,7 @@ export async function generateTarget(
         hasAwaitedType,
         titles,
         output: options,
+        spec: builder.spec,
         verbOptions: builder.verbOptions,
         clientImplementation: target.implementation,
       });

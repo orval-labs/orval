@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { getArray } from '../getters/array';
 import { createTestContextSpec } from '../test-utils/context';
 import type { OpenApiDocument, OpenApiSchemaObject } from '../types';
+import { resolveObject } from './object';
 
 function createContext(spec?: OpenApiDocument) {
   return createTestContextSpec({
@@ -139,5 +140,68 @@ describe('createTypeAliasIfNeeded const emission', () => {
     );
 
     expect(model).toContain(`export const StrConst = 'plain' as const;`);
+  });
+});
+
+describe('resolveObject cache', () => {
+  const contextWith = (names: string[], suffix = '') => {
+    const context = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: Object.fromEntries(
+            names.map((name) => [name, { type: 'object' as const }]),
+          ),
+        },
+      },
+    });
+    context.output.override.components.schemas.suffix = suffix;
+    return context;
+  };
+
+  it.each<[string, OpenApiSchemaObject]>([
+    [
+      'Record',
+      {
+        type: 'object',
+        propertyNames: { type: 'string', enum: ['a', 'b'] },
+        additionalProperties: { type: 'string' },
+      },
+    ],
+    [
+      'Blob',
+      {
+        type: 'object',
+        properties: { file: { type: 'string', format: 'binary' } },
+      },
+    ],
+  ])(
+    'follows the components when they hide or free the built-in %s',
+    (name, schema) => {
+      const resolve = (context: ReturnType<typeof contextWith>) => {
+        const { schemas, value } = resolveObject({
+          schema,
+          propName: `Cached${name}`,
+          context,
+        });
+        return schemas.at(0)?.model ?? value;
+      };
+      const bare = new RegExp(String.raw`(?<!globalThis\.)\b${name}\b[<;]`);
+      const qualified = new RegExp(String.raw`globalThis\.${name}\b`);
+
+      expect(resolve(contextWith([]))).toMatch(bare);
+      expect(resolve(contextWith([name]))).toMatch(qualified);
+      expect(resolve(contextWith([name], 'Dto'))).toMatch(bare);
+    },
+  );
+
+  it('reuses a result while the names of the built-ins stay the same', () => {
+    const schema: OpenApiSchemaObject = {
+      type: 'object',
+      properties: { reused: { type: 'string' } },
+    };
+    const resolve = (context: ReturnType<typeof contextWith>) =>
+      resolveObject({ schema, propName: 'Reused', context });
+
+    expect(resolve(contextWith(['Pet']))).toBe(resolve(contextWith(['Tag'])));
   });
 });

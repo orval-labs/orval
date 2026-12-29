@@ -15,6 +15,7 @@ import {
   type GeneratorVerbOptions,
   getFileInfo,
   getContentMapperSchemasImportPath,
+  getGlobalTypeNames,
   getImportExtension,
   getFullRoute,
   getOperationServers,
@@ -34,6 +35,7 @@ import {
   getKey,
   getPropertyAccessor,
   pascal,
+  qualifyTemplate,
   upath,
   type Verbs,
 } from '@orval/core';
@@ -459,6 +461,7 @@ ${handlerArgsTypes.join('\n')}
     handlerArgsTypes.length > 0 ? `args: ${handlerArgsName}, ` : '';
   const fetchArgs = fetchParams.length > 0 ? `${fetchParams.join(', ')}, ` : '';
 
+  const { record } = getGlobalTypeNames(options.context);
   const { errorText, readData, data, requestOptions } = getResponseReader(
     verbOptions,
     options.context,
@@ -467,7 +470,7 @@ ${handlerArgsTypes.join('\n')}
   const customHandler = options.override.mcp.handler;
   const handlerImplementation = customHandler
     ? `
-export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, ctx: ServerContext, toStructuredContent: (data: unknown) => { success: true; data: Record<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
+export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, ctx: ServerContext, toStructuredContent: (data: unknown) => { success: true; data: ${record}<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
   const fetcher = (overrides?: RequestInit) => ${verbOptions.operationName}(${fetchArgs}{
     ...options,
     ...overrides,
@@ -480,7 +483,7 @@ export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit
   return ${customHandler.name ?? 'customHandler'}(fetcher, ctx, toStructuredContent);
 };`
     : `
-export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, toStructuredContent: (data: unknown) => { success: true; data: Record<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
+export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit, toStructuredContent: (data: unknown) => { success: true; data: ${record}<string, unknown> | undefined } | { success: false; error: { message: string } }) => {
   const res = await ${verbOptions.operationName}(${fetchArgs}${requestOptions});
 
   if (res.status >= 400) {
@@ -735,8 +738,9 @@ tools.${verbOption.operationName} = server.registerTool(
 
   // `serveStdio` calls the factory without arguments. The type is not
   // `McpServerOptions`: the SDK exports that name only from 2.3.0.
+  const { record } = getGlobalTypeNames(context);
   const createMcpServerImplementation = `
-export const createMcpServer = (options?: RequestInit, serverOptions?: ConstructorParameters<typeof McpServer>[1]): { server: McpServer; tools: Record<string, RegisteredTool> } => {
+export const createMcpServer = (options?: RequestInit, serverOptions?: ConstructorParameters<typeof McpServer>[1]): { server: McpServer; tools: ${record}<string, RegisteredTool> } => {
   const server = new McpServer(
     {
       name: '${serverName}',
@@ -746,7 +750,7 @@ export const createMcpServer = (options?: RequestInit, serverOptions?: Construct
       ${serverOptions.join(',\n      ')},
     },
   );
-  const tools: Record<string, RegisteredTool> = {};
+  const tools: ${record}<string, RegisteredTool> = {};
 ${toolImplementations}
 
   return { server, tools };
@@ -1062,6 +1066,7 @@ const generateHttpClientFiles = async (
     provideIn: false,
     hasAwaitedType: false,
     output,
+    spec: context.spec,
     verbOptions,
     clientImplementation,
   });
@@ -1081,10 +1086,15 @@ const generateHttpClientFiles = async (
     importImplementation,
     mutatorImports,
     ...(clientImplementation.includes('NonReadonly<')
-      ? [getOrvalGeneratedTypes(output.override.useReadonlyArrays)]
+      ? [
+          getOrvalGeneratedTypes(
+            output.override.useReadonlyArrays,
+            getGlobalTypeNames(context).blob,
+          ),
+        ]
       : []),
     ...(clientImplementation.includes('TypedResponse<')
-      ? [getTypedResponse()]
+      ? [qualifyTemplate(getTypedResponse(), context)]
       : []),
     fetchHeader,
     typeof rawFetchHeader === 'string'

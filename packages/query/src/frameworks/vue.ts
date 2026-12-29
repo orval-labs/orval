@@ -284,6 +284,7 @@ export const createVueAdapter = ({
     isRequestOptions,
     generateInvalidateCalls,
     uniqueInvalidates,
+    promiseTypeName,
   }: MutationOnSuccessContext): string {
     // The `unref` calls below resolve user-supplied mutation options (a ref,
     // never a getter), so `unref` is correct here and on Vue < 3.3 — unlike the
@@ -296,20 +297,20 @@ export const createVueAdapter = ({
     if (hasQueryV5WithMutationContextOnSuccess) {
       if (isRequestOptions) {
         return `  const onSuccess = (data: Awaited<ReturnType<typeof ${operationName}>>, variables: ${variablesType}, onMutateResult: TContext${hasQueryV5WithOptionalOnMutateResult ? ' | undefined' : ''}, context: MutationFunctionContext) => {
-${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, onMutateResult, context)`, true)}
+${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, onMutateResult, context)`, true, promiseTypeName)}
   };`;
       }
       return `  const onSuccess = (data: Awaited<ReturnType<typeof ${operationName}>>, variables: ${variablesType}, onMutateResult: TContext${hasQueryV5WithOptionalOnMutateResult ? ' | undefined' : ''}, context: MutationFunctionContext) => {
-${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, onMutateResult, context)`, false)}
+${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, onMutateResult, context)`, false, promiseTypeName)}
   };`;
     }
     if (isRequestOptions) {
       return `  const onSuccess = (data: Awaited<ReturnType<typeof ${operationName}>>, variables: ${variablesType}, context: TContext${hasQueryV5WithRequiredContextOnSuccess ? '' : ' | undefined'}) => {
-${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, context)`, true)}
+${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, context)`, true, promiseTypeName)}
   };`;
     }
     return `  const onSuccess = (data: Awaited<ReturnType<typeof ${operationName}>>, variables: ${variablesType}, context: TContext${hasQueryV5WithRequiredContextOnSuccess ? '' : ' | undefined'}) => {
-${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, context)`, false)}
+${getMutationOnSuccessBody(invalidateCalls, `unref(unref(typeof mutationOptions === 'function' ? mutationOptions() : mutationOptions)?.onSuccess)?.(data, variables, context)`, false, promiseTypeName)}
   };`;
   },
 
