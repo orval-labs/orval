@@ -3142,6 +3142,12 @@ export interface GetterBody {
   isOptional: boolean;
   isBlob: boolean;
   /**
+   * Set for a JSON body that may be a string, number, boolean or `null`.
+   * `sometimes` means that the schema also admits an object or an array.
+   * See `generateJsonScalarBody`.
+   */
+  jsonScalar?: 'always' | 'sometimes';
+  /**
    * `namingConvention.properties` renames a key somewhere in the body schema,
    * so its Zod schema's parsed output no longer has the wire keys.
    */

@@ -128,6 +128,12 @@ process.on('SIGTERM', () => shutdown.abort());
 `AbortSignal.any` requires Node.js 20.3 or later at runtime.
 </Callout>
 
+## Streaming Responses
+
+A tool result cannot stream. When every success response of an operation is `text/event-stream`, or when a successful response is `application/x-ndjson`, the generated handler reads the stream to its end. It returns one JSON array with the lines, or with the data of each event without its name and id. Such a tool declares no `outputSchema`.
+
+The handler keeps the whole stream in memory. It reads a stream that the server never closes until the MCP client cancels the tool call, and then returns nothing. For a large or endless stream, use a [custom handler](#custom-handler) that reads `res.stream` and stops when it has enough.
+
 ## Custom Handler
 
 By default, each generated handler returns the response body as text, marks HTTP status codes of 400 and above as errors, and returns the body as `structuredContent` while the tool declares a matching `outputSchema`. The body is first validated with the operation's response schema, which drops fields that are not in the spec, so `structuredContent` always satisfies the declared schema. When the body does not match the schema, the handler returns the raw body together with the validation error as an `isError` result, so the agent still sees what the API returned. MCP requires both to be objects, so a plain JSON object is passed as is and any other body (array, primitive, union) is wrapped as `{ result: body }`. Empty responses get neither, and so do responses that cannot be expressed as JSON Schema: those containing `allOf` (or `oneOf` with sibling properties) anywhere, whose JSON Schema becomes an `allOf` of closed objects that no value satisfies, and those containing `Date` (with `useDates`) or binary bodies, which have no JSON Schema representation. To take over response shaping and error mapping, or to use the tool call context for logging, authorization, or elicitation, provide a custom handler via `override.mcp.handler`.
