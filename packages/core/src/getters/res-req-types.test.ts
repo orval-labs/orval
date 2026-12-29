@@ -1107,6 +1107,124 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
         "uploadFilesRequestBody.files.forEach(value => { if (typeof value === 'string') { formUrlEncoded.append(`files`, value); } });",
       );
     });
+
+    it('preserves formatType encoder on direct binary and text-encoded url-encoded fields (#4989)', () => {
+      const directBinaryCtx = extendContext({
+        override: {
+          formatType: {
+            binary: {
+              type: 'Uint8Array',
+              encode: 'encodeBinary',
+            },
+            'date-time': {
+              type: 'string',
+              encode: 'toIso',
+            },
+          },
+        },
+        spec: {
+          ...context.spec,
+          components: {
+            schemas: {
+              Photo: {
+                type: 'object',
+                properties: {
+                  file: { type: 'string', format: 'binary' },
+                  when: { type: 'string', format: 'date-time' },
+                },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: { $ref: '#/components/schemas/Photo' },
+                encoding: {
+                  when: { contentType: 'text/plain' },
+                },
+              },
+            },
+            required: true,
+          },
+        ],
+      ];
+
+      const result = getResReqTypes(reqBody, 'UploadPhoto', directBinaryCtx)[0];
+
+      expect(result.formUrlEncoded).toContain(
+        'formUrlEncoded.append(`file`, encodeBinary(photo.file));',
+      );
+      expect(result.formUrlEncoded).toContain(
+        'formUrlEncoded.append(`when`, toIso(photo.when));',
+      );
+      expect(result.formUrlEncoded).not.toContain('new Blob(');
+      expect(result.formUrlEncoded).not.toContain(
+        "typeof photo.file === 'string'",
+      );
+    });
+
+    it('guards mixed binary unions and allOf binary refs in referenced schemas (#4989)', () => {
+      const unionCtx = extendContext({
+        spec: {
+          ...context.spec,
+          components: {
+            schemas: {
+              Binary: { type: 'string', format: 'binary' },
+              Photo: {
+                type: 'object',
+                properties: {
+                  mixed: {
+                    anyOf: [
+                      { type: 'string', format: 'binary' },
+                      { type: 'string' },
+                    ],
+                  },
+                  allOfFile: {
+                    allOf: [{ $ref: '#/components/schemas/Binary' }],
+                  },
+                  arrayItemsAllOf: {
+                    type: 'array',
+                    items: {
+                      allOf: [{ $ref: '#/components/schemas/Binary' }],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: { $ref: '#/components/schemas/Photo' },
+              },
+            },
+            required: true,
+          },
+        ],
+      ];
+
+      const result = getResReqTypes(reqBody, 'UploadPhoto', unionCtx)[0];
+
+      expect(result.formUrlEncoded).toContain(
+        "if (typeof photo.mixed === 'string') {\n formUrlEncoded.append(`mixed`, photo.mixed);\n }",
+      );
+      expect(result.formUrlEncoded).toContain(
+        "if (typeof photo.allOfFile === 'string') {\n formUrlEncoded.append(`allOfFile`, photo.allOfFile);\n }",
+      );
+      expect(result.formUrlEncoded).toContain(
+        "photo.arrayItemsAllOf.forEach(value => { if (typeof value === 'string') { formUrlEncoded.append(`arrayItemsAllOf`, value); } });",
+      );
+    });
   });
 
   describe('date fields with useDates', () => {

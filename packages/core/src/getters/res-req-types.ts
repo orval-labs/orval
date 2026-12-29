@@ -1881,14 +1881,18 @@ function resolveSchemaPropertiesToFormData({
 }${appendDeepObject} else {
   ${append('', toValue(nonOptionalValueKey, unionMembers))}
 }\n`;
+    } else if (isUrlEncoded && encode) {
+      formDataValue = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${callFormatTypeFunction(encode, nonOptionalValueKey)});\n`;
     } else if (
       isUrlEncoded &&
-      !encode &&
       (fileType ||
         property.format === 'binary' ||
         (fromComponentSchema &&
-          (getFormDataFieldFileType(valueSchema, partContentType) ||
-            isBinaryScalarSchema(valueSchema))))
+          getUnionMembers(valueSchema, context).some(
+            (member) =>
+              !!getFormDataFieldFileType(member, partContentType) ||
+              isBinaryScalarSchema(member),
+          )))
     ) {
       // url-encoded: inline binary fields are typed as string, while shared
       // component schemas keep Blob (#4183). Guard with typeof so Blob values
@@ -1956,7 +1960,7 @@ function resolveSchemaPropertiesToFormData({
                 ancestors: nestedAncestors,
                 formatTypeIssues,
                 fromComponentSchema:
-                  fromComponentSchema || !isInlineSchema(value),
+                  fromComponentSchema || isUrlEncoded || !isInlineSchema(value),
               })
             : `${variableName}.append(\`${keyPrefix}${escapedKey}\`, JSON.stringify(${nonOptionalValueKey}));\n`;
       }
@@ -2030,8 +2034,11 @@ function resolveSchemaPropertiesToFormData({
           } else if (
             isUrlEncoded &&
             (fromComponentSchema || !isInlineSchema(value)) &&
-            (getFormDataFieldFileType(itemSchema, undefined) ||
-              isBinaryScalarSchema(itemSchema))
+            getUnionMembers(itemSchema, context).some(
+              (member) =>
+                !!getFormDataFieldFileType(member, undefined) ||
+                isBinaryScalarSchema(member),
+            )
           ) {
             stringOnlyItems = true;
           } else if (
