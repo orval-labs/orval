@@ -49,24 +49,7 @@ export default defineConfig({
     },
     input: {
       target: '../specifications/petstore.yaml',
-    },
-  },
-  hookMutator: {
-    output: {
-      target: '../generated/pinia-colada/hook-mutator/endpoints.ts',
-      client: 'pinia-colada',
-      override: {
-        mutator: {
-          path: '../mutators/use-custom-fetch.ts',
-          name: 'useCustomFetch',
-        },
-        query: { useInfinite: true, useInfiniteQueryParam: 'limit' },
-      },
-      clean: true,
-      formatter: 'prettier',
-    },
-    input: {
-      target: '../specifications/petstore.yaml',
+      filters: { operationIds: ['showPetById'] },
     },
   },
   // The page param is optional, so under `exactOptionalPropertyTypes` the merge
