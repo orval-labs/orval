@@ -1,6 +1,7 @@
 import { getJsonReplacerArgument } from '../getters/query-param-serialization';
 import {
   getSuccessResponseType,
+  hasOnlyRawText,
   isStringNextToBodyless,
 } from '../getters/res-req-types';
 import {
@@ -970,7 +971,8 @@ export function generateAxiosOptions({
     !angularDispatch &&
     !response.isBlob &&
     response.definition.success !== 'string' &&
-    !isStringNextToBodyless(response)
+    !isStringNextToBodyless(response) &&
+    !hasOnlyRawText(response)
   ) {
     if (isRequestOptions) {
       return isAngular

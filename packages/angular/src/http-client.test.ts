@@ -5,6 +5,7 @@ import type {
   NormalizedOutputOptions,
   OpenApiResponseObject,
   OpenApiResponsesObject,
+  OpenApiReferenceObject,
   OpenApiSchemaObject,
   ResReqTypesValue,
 } from '@orval/core';
@@ -4720,6 +4721,95 @@ describe('useDatesTransform', () => {
     expect(implementation).toContain('petBody: BodyType<Pet>');
     expect(implementation).toContain('data: petBody');
     expect(returnType?.()).not.toContain('serializeCreatePetRequest');
+  });
+});
+
+describe('text responses without parameters (#5099)', () => {
+  type Schema = OpenApiSchemaObject | OpenApiReferenceObject;
+  const generate = (
+    content: NonNullable<OpenApiResponseObject['content']>,
+    isRef: boolean,
+  ) => {
+    const context = createContextSpec(createOutput());
+    const response = { description: 'ok', content };
+    context.spec.components = {
+      schemas: {
+        Name: { type: 'string' },
+        Status: { type: 'string', enum: ['open', 'closed'] },
+        Count: { type: 'integer' },
+      },
+      responses: { Report: response },
+    };
+    return generateHttpClientImplementation(
+      createVerbOption({
+        operationName: 'readX',
+        typeName: 'readX',
+        response: getResponse({
+          responses: {
+            '200': isRef ? { $ref: '#/components/responses/Report' } : response,
+          },
+          operationName: 'readX',
+          context,
+        }),
+      }),
+      createGeneratorOptions(),
+    );
+  };
+  const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+  const places = [
+    ['inline', false],
+    ['as a $ref', true],
+  ] as const;
+
+  describe.each(places)('%s', (_, isRef) => {
+    it.each<[string, string, Schema]>([
+      ['a string', 'text/plain', { type: 'string' }],
+      ['a named string', 'text/plain', ref('Name')],
+      ['a named enum', 'text/plain', ref('Status')],
+      ['an inline enum', 'text/plain', { type: 'string', enum: ['a', 'b'] }],
+      ['an enum without a type', 'text/plain', { enum: ['a', null] }],
+      ['a constant', 'text/plain', { const: 'a' }],
+      ['a nullable string', 'text/plain', { type: ['string', 'null'] }],
+      [
+        'a nullable union',
+        'text/plain',
+        { oneOf: [ref('Status'), { type: 'null' }] },
+      ],
+      ['a wrapped $ref', 'text/plain', { allOf: [ref('Status')] }],
+      ['an XML object', 'application/xml', { type: 'object' }],
+    ])('requests text for %s', (_name, mediaType, schema) => {
+      expect(generate({ [mediaType]: { schema } }, isRef)).toContain(
+        "responseType: 'text'",
+      );
+    });
+
+    // `HttpClient` gives these their type by parsing the text as JSON.
+    it.each<[string, Schema]>([
+      ['an integer', { type: 'integer' }],
+      ['a named integer', ref('Count')],
+      ['an object', { type: 'object', properties: {} }],
+      ['a string or an integer', { oneOf: [ref('Name'), ref('Count')] }],
+    ])('still parses %s', (_name, schema) => {
+      expect(generate({ 'text/plain': { schema } }, isRef)).not.toContain(
+        'responseType',
+      );
+    });
+  });
+
+  it('still parses a $ref response that can also be JSON', () => {
+    const content = {
+      'text/plain': { schema: { type: 'string' } },
+      'application/json': { schema: { type: 'object' } },
+    } as const;
+    expect(generate(content, true)).not.toContain('responseType');
+  });
+
+  it('requests text for a $ref response that can also be ndjson', () => {
+    const content = {
+      'text/plain': { schema: { type: 'string' } },
+      'application/x-ndjson': {},
+    } as const;
+    expect(generate(content, true)).toContain("responseType: 'text'");
   });
 });
 

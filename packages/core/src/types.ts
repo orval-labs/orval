@@ -3324,6 +3324,12 @@ export type ResReqTypesValue = ScalarValue & {
   isRef?: boolean;
   /** The schema is a `$ref` to a component typed `string`. */
   isStringAlias?: boolean;
+  /**
+   * The body is text that a client must not parse as JSON: a string, or a media
+   * type such as XML. Plain text with another schema, such as an integer, gets
+   * its declared type from the parse.
+   */
+  isRawText?: boolean;
   hasReadonlyProps?: boolean;
   key: string;
   contentType: string;

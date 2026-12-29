@@ -897,6 +897,19 @@ describe('generateAxiosFunctions with text responses (#4974)', () => {
     expect(implementation).toContain('AxiosResponse<string | void>');
   });
 
+  it('reads an enum as text when the operation has no parameters', async () => {
+    const { implementation } = await generate({
+      '200': {
+        description: 'ok',
+        content: {
+          'text/plain': { schema: { type: 'string', enum: ['1', '2'] } },
+        },
+      },
+    });
+
+    expect(implementation).toContain("responseType: 'text'");
+  });
+
   // axios parses the text `42` into the declared number.
   it.each<[string, OpenApiResponsesObject]>([
     ['a string', { '200': text('string'), '201': text('integer') }],
