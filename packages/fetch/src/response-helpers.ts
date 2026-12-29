@@ -3,13 +3,18 @@ import {
   filterByContentType,
   type GeneratedDateDeserializer,
   generateResponseDateDeserializer,
+  getArrayResponseSchema,
   getContentTypeExpression,
   getResponseStatusCondition,
   type GeneratorOptions,
   type GeneratorVerbOptions,
   type GetterResponse,
   getSchemaLibrary,
+  getSchemaOutputTypeRef,
+  getSchemaValueRef,
   getStandardSchemaLibrary,
+  getUnionSchema,
+  hasSchemaImport,
   isBinaryResponseType,
   type OpenApiOperationObject,
   type OpenApiReferenceObject,
@@ -651,6 +656,125 @@ export const getStreamFormat = (
     : undefined;
 };
 
+/** The schema each event of a stream is validated with. */
+export interface StreamEventValidation {
+  /** Declared type of one event, e.g. `Progress`. */
+  eventType: string;
+  /** Expression to validate with, e.g. `Progress` or `zod.union([A, B])`. */
+  schemaRef: string;
+  /** Type of a validated event, e.g. `ProgressOutput`. */
+  outputTypeRef: string;
+  /** Schemas the expression refers to, which become value imports. */
+  schemaImportNames: readonly string[];
+  /** Whether the expression calls the schema library's own namespace. */
+  composesZod: boolean;
+}
+
+/**
+ * How `runtimeValidation.streamEvents` validates an operation's SSE events or
+ * ndjson lines, or `undefined` when they are yielded as parsed. One gate for
+ * the parse, the types and the imports, so they never disagree. The generated
+ * client reads an SSE stream itself, whichever issues the request, so a custom
+ * mutator's events are validated too. A stream of several success statuses is
+ * left alone, as it is for date conversion.
+ */
+export const getStreamEventValidation = (
+  {
+    response,
+    mutator,
+    override,
+  }: Pick<GeneratorVerbOptions, 'response' | 'mutator' | 'override'>,
+  context: ContextSpec,
+): StreamEventValidation | undefined => {
+  const { enabled, streamEvents } = override.fetch.runtimeValidation;
+  if (!enabled || !streamEvents || !getSchemaLibrary(context.output)) {
+    return undefined;
+  }
+  const isEventStream = isStreamingEventStream(
+    { response, mutator, override },
+    context,
+  );
+  if (
+    !isEventStream &&
+    (mutator !== undefined || getNdJsonMode(response) !== 'stream')
+  ) {
+    return undefined;
+  }
+
+  const isStreamed = isEventStream
+    ? isContentTypeEventStream
+    : isContentTypeNdJson;
+  const streamed = response.types.success.filter(({ contentType }) =>
+    isStreamed(contentType),
+  );
+  if (streamed.length !== 1) return undefined;
+
+  const eventType = streamed[0].value;
+  // The type of a `formatType` has an `importPath`, and no generated schema.
+  const imports = response.imports.filter(({ importPath }) => !importPath);
+  if (hasSchemaImport(imports, eventType)) {
+    return {
+      eventType,
+      schemaRef: getSchemaValueRef(eventType),
+      outputTypeRef: getSchemaOutputTypeRef(eventType),
+      schemaImportNames: [eventType],
+      composesZod: false,
+    };
+  }
+  const arraySchema = getArrayResponseSchema(
+    imports,
+    eventType,
+    getSchemaValueRef,
+    context.output,
+  );
+  if (arraySchema) {
+    return {
+      eventType,
+      schemaRef: arraySchema.schemaRef,
+      outputTypeRef: arraySchema.outputTypeRef,
+      schemaImportNames: arraySchema.elementNames,
+      composesZod: true,
+    };
+  }
+  // Streams often declare one schema per kind of event.
+  const unionSchema = getUnionSchema(
+    imports,
+    eventType,
+    getSchemaValueRef,
+    context.output,
+  );
+  return (
+    unionSchema && {
+      eventType,
+      schemaRef: unionSchema.schemaRef,
+      outputTypeRef: unionSchema.outputTypeRef,
+      schemaImportNames: unionSchema.memberNames,
+      composesZod: true,
+    }
+  );
+};
+
+/** Types the streamed events of `response` as what their validation returns. */
+export const withValidatedEventType = (
+  response: GeneratorVerbOptions['response'],
+  validation: StreamEventValidation | undefined,
+): GeneratorVerbOptions['response'] => {
+  if (!validation) return response;
+  const toOutput = (entry: ResReqTypesValue): ResReqTypesValue =>
+    entry.value === validation.eventType &&
+    (isContentTypeEventStream(entry.contentType) ||
+      isContentTypeNdJson(entry.contentType))
+      ? { ...entry, value: validation.outputTypeRef }
+      : entry;
+  return {
+    ...response,
+    types: {
+      success: response.types.success.map((entry) => toOutput(entry)),
+      errors: response.types.errors,
+    },
+  };
+};
+
 export const isContentTypeJson = (contentType: string) =>
   contentType.toLowerCase().includes('json') &&
   !isContentTypeNdJson(contentType);
@@ -1011,9 +1135,17 @@ export const getResponseDateDeserializer = (
 ) => {
   // ndjson skips date deserialization: its media type contains `json`, but
   // the body is a stream of values. An SSE stream converts each event instead
-  // of the whole body.
+  // of the whole body, and so does an ndjson one whose lines are validated,
+  // since the schema expects a `Date`.
   const isEventStream = isEventStreamResponse(response, context, override);
-  const isNdJson = !isEventStream && getNdJsonMode(response) !== undefined;
+  const isValidatedNdJson =
+    !isEventStream &&
+    getStreamEventValidation({ response, mutator, override }, context) !==
+      undefined;
+  const isNdJson =
+    !isEventStream &&
+    !isValidatedNdJson &&
+    getNdJsonMode(response) !== undefined;
   // An inferred mutator's return type is unknown to orval — it may not even be
   // a promise — so its response cannot be converted. Skipping the deserializer
   // entirely (rather than generating it and simply never wiring it up) keeps
@@ -1026,7 +1158,7 @@ export const getResponseDateDeserializer = (
         operationName,
         response,
         context,
-        eventStream: isEventStream,
+        eventStream: isEventStream || isValidatedNdJson,
         parsesJsonParameters: true,
       })
     : undefined;

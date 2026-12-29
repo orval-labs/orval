@@ -98,7 +98,7 @@ for await (const entry of response.stream) {
 - An error status declared with another media type, such as `application/json`, returns its parsed body as `data` instead of a `stream`. Iterating any other error response throws an `Error` with `status` and `info` (the parsed body). With `httpClient: 'ky'`, every error status rejects the call instead.
 - A line that isn't valid JSON, a dropped connection or an aborted `signal` rejects the iteration, so an incomplete stream never looks like a complete one.
 - Leaving the loop early cancels the request body.
-- Lines are parsed with your [`jsonReviver`](/docs/reference/configuration/output#jsonreviver), if any. They aren't validated against a schema.
+- Lines are parsed with your [`jsonReviver`](/docs/reference/configuration/output#jsonreviver), if any. They are only validated against a schema with [`runtimeValidation.streamEvents`](/docs/reference/configuration/output#streamevents).
 
 The body can be read only once: either iterate `stream`, or read `stream.body` yourself.
 

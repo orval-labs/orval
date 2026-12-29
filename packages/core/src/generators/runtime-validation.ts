@@ -317,6 +317,9 @@ export const normalizeRuntimeValidation = (
     ...(value.errorResponses === undefined
       ? {}
       : { errorResponses: value.errorResponses }),
+    ...(value.streamEvents === undefined
+      ? {}
+      : { streamEvents: value.streamEvents }),
   };
 };
 
@@ -650,21 +653,29 @@ export const composesArraySchema = (
     String.raw`(?<![\w$.])${escapeRegExp(ARRAY_CONSTRUCTORS[library])}\(`,
   ).test(code);
 
-// An Effect array is a plain schema: it needs the Standard Schema wrapper of
-// the installed major, and is mutable to match the declared `Item[]`.
-const composeEffectArray = (
-  item: string,
-  output?: SchemaOutput,
-): string | undefined => {
-  if (!output || getSchemaLibrary(output) !== 'effect') return undefined;
+// A composed Effect schema is a plain one: it needs the Standard Schema wrapper
+// of the installed major.
+const wrapEffectSchema = (schema: string, output: SchemaOutput): string => {
   const wrap = resolveIsEffectV4(
     output.override?.effect.version,
     output.packageJson,
   )
     ? 'toStandardSchemaV1'
     : 'standardSchemaV1';
-  return `${EFFECT_NAMESPACE}.${wrap}(${EFFECT_NAMESPACE}.mutable(${ARRAY_CONSTRUCTORS.effect}(${item})))`;
+  return `${EFFECT_NAMESPACE}.${wrap}(${schema})`;
 };
+
+// An Effect array is mutable to match the declared `Item[]`.
+const composeEffectArray = (
+  item: string,
+  output?: SchemaOutput,
+): string | undefined =>
+  output && getSchemaLibrary(output) === 'effect'
+    ? wrapEffectSchema(
+        `${EFFECT_NAMESPACE}.mutable(${ARRAY_CONSTRUCTORS.effect}(${item}))`,
+        output,
+      )
+    : undefined;
 
 /** A definition that is exactly one `[]` level over a bare identifier. */
 const ARRAY_DEFINITION_PATTERN = /^([A-Za-z_$][\w$]*)\[]$/;
@@ -672,6 +683,20 @@ const ARRAY_DEFINITION_PATTERN = /^([A-Za-z_$][\w$]*)\[]$/;
 /** One `[]` level over a parenthesized union of bare identifiers (`(Cat | Dog)[]`). */
 const UNION_ARRAY_DEFINITION_PATTERN =
   /^\(([A-Za-z_$][\w$]*(?: \| [A-Za-z_$][\w$]*)+)\)\[]$/;
+
+/** A union of bare identifiers (`Cat | Dog`). */
+const UNION_DEFINITION_PATTERN = /^[A-Za-z_$][\w$]*(?: \| [A-Za-z_$][\w$]*)+$/;
+
+/** Whether each name has a generated schema, which a primitive has not. */
+const areSchemaNames = (
+  names: readonly string[],
+  imports: readonly { name: string }[],
+): boolean =>
+  names.every(
+    (name) =>
+      !isPrimitiveResponseType(name) &&
+      imports.some((imp) => imp.name === name),
+  );
 
 /** The element names of an array definition, or `undefined` when it has none. */
 const getArrayElementNames = (definition: string): string[] | undefined => {
@@ -705,14 +730,7 @@ export const getArrayResponseSchema = (
   const elementNames = getArrayElementNames(definition);
   // Every element needs a generated schema: a primitive member (`Item | string`)
   // has none, so the whole array keeps its current unvalidated output.
-  if (
-    elementNames === undefined ||
-    elementNames.some(
-      (name) =>
-        isPrimitiveResponseType(name) ||
-        !imports.some((imp) => imp.name === name),
-    )
-  ) {
+  if (elementNames === undefined || !areSchemaNames(elementNames, imports)) {
     return undefined;
   }
 
@@ -730,6 +748,48 @@ export const getArrayResponseSchema = (
       outputTypes.length === 1
         ? `${outputTypes[0]}[]`
         : `(${outputTypes.join(' | ')})[]`,
+  };
+};
+
+/** A `oneOf`/`anyOf` of named schemas, with the parse expression to emit. */
+export interface UnionSchema {
+  /** Member schema names, e.g. `['Cat', 'Dog']`, to promote to value imports. */
+  memberNames: string[];
+  /** Expression to call `.parse` on, e.g. `zod.union([Cat, Dog])`. */
+  schemaRef: string;
+  /** Declared type of the parsed value, e.g. `CatOutput | DogOutput`. */
+  outputTypeRef: string;
+}
+
+/**
+ * Resolves a union of named schemas (`Cat | Dog`) as {@link UnionSchema}, or
+ * `undefined` when the definition is anything else. As in an array, a member
+ * without a generated schema (`Cat | null`) leaves the union unvalidated.
+ *
+ * The parameters are those of {@link getArrayResponseSchema}.
+ */
+export const getUnionSchema = (
+  imports: readonly { name: string }[],
+  definition: string,
+  toValueRef: (typeName: string) => string,
+  output: SchemaOutput,
+): UnionSchema | undefined => {
+  if (!UNION_DEFINITION_PATTERN.test(definition)) return undefined;
+  const memberNames = definition.split(' | ');
+  const library = getSchemaLibrary(output);
+  if (!library || !areSchemaNames(memberNames, imports)) return undefined;
+
+  const union = composeUnion(
+    memberNames.map((name) => toValueRef(name)),
+    library,
+    output,
+  );
+  return {
+    memberNames,
+    schemaRef: library === 'effect' ? wrapEffectSchema(union, output) : union,
+    outputTypeRef: memberNames
+      .map((name) => getSchemaOutputTypeRef(name))
+      .join(' | '),
   };
 };
 

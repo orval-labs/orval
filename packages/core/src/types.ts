@@ -1987,6 +1987,11 @@ export type RuntimeValidation =
        * their status code. A status without a schema is returned as parsed.
        */
       errorResponses?: boolean;
+      /**
+       * Also validate each event of a `text/event-stream` response and each line
+       * of an ndjson one before it is yielded. An invalid one ends the stream.
+       */
+      streamEvents?: boolean;
     };
 
 /**
@@ -2000,6 +2005,8 @@ export interface NormalizedRuntimeValidation {
   standardSchema?: boolean;
   /** Set only when configured, so default normalized values are unchanged. */
   errorResponses?: boolean;
+  /** Set only when configured, so default normalized values are unchanged. */
+  streamEvents?: boolean;
 }
 
 /**

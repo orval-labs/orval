@@ -936,6 +936,11 @@ function validateRuntimeValidation(output: NormalizedOutputOptions): void {
       `\`override.${key}.runtimeValidation.errorResponses\` is only supported by the fetch client. Error bodies are returned unvalidated.`,
     );
   }
+  if (override[key].runtimeValidation.streamEvents && key !== 'fetch') {
+    logger.warn(
+      `\`override.${key}.runtimeValidation.streamEvents\` is only supported by the fetch client. Streamed events are yielded unvalidated.`,
+    );
+  }
   if (getSchemaLibrary(output)) return;
 
   logger.warn(

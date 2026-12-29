@@ -4019,12 +4019,12 @@ touches only the schema-declared `format: date`/`date-time` fields.
 
 ### runtimeValidation
 
-**Type:** `boolean | { strategy?: 'throw' | 'both'; standardSchema?: boolean; errorResponses?: boolean }`
+**Type:** `boolean | { strategy?: 'throw' | 'both'; standardSchema?: boolean; errorResponses?: boolean; streamEvents?: boolean }`
 **Default:** `false`
 
 Enable runtime validation for fetch client responses, through Zod by default. Requires `schemas: { type: 'zod' }`, `{ type: 'valibot' }` or `{ type: 'effect' }`. Valibot and Effect schemas always validate through [`standardSchema`](#standardschema): failures throw a `StandardSchemaError` with an `issues` array instead of a `ZodError`, and the Zod calls, errors and `zod.output` types below do not apply to them. When enabled, 2xx JSON responses are validated against the success schema according to the configured strategy (`Schema.parse()` for the default `throw`) before being returned. A non-2xx body is returned as parsed, without validation, so a declared error response such as a `404` with a `Problem` body resolves as its typed branch. [`errorResponses`](#errorresponses) validates those bodies too.
 
-This covers every client whose request function is the fetch one: `client: 'fetch'`, and `react-query`, `vue-query`, `svelte-query`, `solid-query`, `swr` and `pinia-colada` under `httpClient: 'fetch'`. Skipped for `void`/`unknown` responses, non-JSON responses and ndjson streams. Inline scalar JSON responses are validated through a generated schema.
+This covers every client whose request function is the fetch one: `client: 'fetch'`, and `react-query`, `vue-query`, `svelte-query`, `solid-query`, `swr` and `pinia-colada` under `httpClient: 'fetch'`. Skipped for `void`/`unknown` responses, non-JSON responses and streams; [`streamEvents`](#streamevents) validates what a stream yields. Inline scalar JSON responses are validated through a generated schema.
 
 The boolean form is preserved for backward compatibility: `true` ≡ `{ strategy: 'throw' }`. With `{ strategy: 'both' }` an invalid response is first logged through `console.error('[orval] <operation> response validation failed', error)` with the raw `ZodError`, then re-thrown (rejecting the returned promise) — giving production visibility into contract drift while still failing fast.
 
@@ -4045,6 +4045,23 @@ It applies to operations whose success response has a named schema, even when th
 override: {
   fetch: {
     runtimeValidation: { errorResponses: true },
+  },
+}
+```
+
+#### streamEvents
+
+**Type:** `boolean`
+**Default:** `false`
+
+Also validates each [SSE](/docs/guides/stream-sse) event and [NDJSON](/docs/guides/stream-ndjson) line before it is yielded, and types it with the schema's output alias. An invalid one ends the stream with the validation error, without a reconnect.
+
+Only events typed as a named schema, or as an array or union of named schemas, are validated. A stream declared only as `default`, or under several success statuses or media types, is yielded as parsed. So is NDJSON from a custom mutator or from an operation that can also return JSON.
+
+```ts
+override: {
+  fetch: {
+    runtimeValidation: { streamEvents: true },
   },
 }
 ```
@@ -4318,7 +4335,7 @@ configured.
 |--------|------------|--------|-------|
 | `angular` | `override.angular.runtimeValidation` | ✅ | Validates JSON body responses via `Schema.parse()`, including `observe: 'events'/'response'`; types them as the schema's `zod.output` alias; skips `void`/`unknown` and custom mutator paths. [`requestBodies`](#requestbodies) also parses JSON request bodies before sending |
 | `angular-query` | `override.query.runtimeValidation` | ✅ | Validates eligible responses via `Schema.parse()` in RxJS pipeline; types them as the schema's `zod.output` alias; skips `void`/`unknown` and custom mutator paths |
-| `fetch` | `override.fetch.runtimeValidation` | ✅ | Validates JSON responses via `Schema.parse()`; types them as the schema's `zod.output` alias; skips `void`/`unknown`, ndjson and custom mutator paths |
+| `fetch` | `override.fetch.runtimeValidation` | ✅ | Validates JSON responses via `Schema.parse()`; types them as the schema's `zod.output` alias; skips `void`/`unknown`, streams (unless [`streamEvents`](#streamevents) is on) and custom mutator paths other than SSE streams |
 | any client with custom mutator | varies | ⚠️ | Runtime validation may be bypassed depending on mutator path and signature (see [#2858](https://github.com/orval-labs/orval/issues/2858)). For the `fetch` client, [`override.includeSchemaInArguments`](#includeschemainarguments) passes the schema to the mutator so it can validate the response itself |
 
 Runtime validation is **disabled by default** (`false`). When enabled, all three supporting clients accept the object form `{ strategy: 'throw' | 'both' }`, and `true` is shorthand for `{ strategy: 'throw' }`. The `throw` strategy parses and throws; `both` additionally `console.error`s the raw `ZodError` before re-throwing, for production observability without giving up fail-fast behaviour.
@@ -5715,7 +5732,8 @@ mutator resolves with is converted. An inferred custom mutator gets no response
 conversion at all — its return type is unknown to orval and may not even be a
 promise, so there's nothing to chain the conversion onto; its request body is
 still serialized. ndjson and blob responses are not converted either: a stream
-is handed to the caller unparsed, and a blob has no parsed fields to walk.
+is handed to the caller unparsed, and a blob has no parsed fields to walk. With
+[`streamEvents`](#streamevents), ndjson lines are converted before validation.
 
 ### formatType
 
