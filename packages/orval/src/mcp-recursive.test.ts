@@ -33,6 +33,12 @@ const operation = (operationId: string, schema: object) => ({
   },
 });
 
+// Binds the type parameters of `FolderTemplate`.
+const folderTypes = {
+  folderType: { $dynamicAnchor: 'folderType', ...ref('bound-folder') },
+  resourceType: { $dynamicAnchor: 'resourceType', ...ref('Resource') },
+};
+
 const spec = {
   openapi: '3.1.0',
   info: { title: 'Recursive', version: '1.0.0' },
@@ -80,6 +86,12 @@ const spec = {
     ),
     '/child-label': operation('saveChildLabel', ref('ChildLabel')),
     '/child-read-only': operation('saveChildReadOnly', ref('ChildReadOnly')),
+    '/localized': operation('saveLocalized', ref('LocalizedCategory')),
+    '/dated': operation('saveDated', ref('DatedCategory')),
+    '/category-link': operation('saveCategoryLink', ref('CategoryLink')),
+    '/bound-folder': operation('saveBoundFolder', ref('bound-folder')),
+    '/resource': operation('saveResource', ref('Resource')),
+    '/folder-page': operation('saveFolderPage', ref('FolderPage')),
     '/search': {
       get: {
         operationId: 'search',
@@ -297,6 +309,86 @@ const spec = {
         type: 'object',
         required: ['child'],
         properties: { child: { ...ref('Link'), readOnly: true } },
+      },
+      BaseCategory: {
+        $dynamicAnchor: 'category',
+        type: 'object',
+        required: ['label', 'children'],
+        properties: {
+          label: { type: 'string' },
+          children: { type: 'array', items: { $dynamicRef: '#category' } },
+        },
+      },
+      LocalizedCategory: {
+        $dynamicAnchor: 'category',
+        allOf: [
+          ref('BaseCategory'),
+          {
+            type: 'object',
+            required: ['locale'],
+            properties: { locale: { type: 'string' } },
+          },
+        ],
+      },
+      DatedCategory: {
+        $dynamicAnchor: 'category',
+        allOf: [
+          ref('LocalizedCategory'),
+          {
+            type: 'object',
+            required: ['date'],
+            properties: { date: { type: 'string' } },
+          },
+        ],
+      },
+      CategoryLink: {
+        $dynamicAnchor: 'link',
+        type: 'object',
+        properties: {
+          label: { type: 'string' },
+          next: { $dynamicRef: '#link', required: ['label'] },
+        },
+      },
+      Document: {
+        type: 'object',
+        required: ['title'],
+        properties: { title: { type: 'string' } },
+      },
+      FolderTemplate: {
+        $defs: {
+          folderType: { $dynamicAnchor: 'folderType', not: {} },
+          resourceType: { $dynamicAnchor: 'resourceType', not: {} },
+        },
+        type: 'object',
+        required: ['name', 'children'],
+        properties: {
+          name: { type: 'string' },
+          children: {
+            type: 'array',
+            items: { oneOf: [ref('Document'), { $dynamicRef: '#folderType' }] },
+          },
+          shortcuts: { type: 'array', items: { $dynamicRef: '#resourceType' } },
+        },
+      },
+      'bound-folder': {
+        allOf: [
+          { $defs: folderTypes, ...ref('FolderTemplate') },
+          {
+            type: 'object',
+            required: ['access'],
+            properties: { access: { type: 'string', enum: ['a', 'b'] } },
+          },
+        ],
+      },
+      Resource: {
+        type: 'object',
+        oneOf: [ref('Document'), ref('bound-folder')],
+      },
+      FolderPage: {
+        allOf: [
+          { $defs: folderTypes, ...ref('FolderTemplate') },
+          { type: 'object', properties: { page: { type: 'number' } } },
+        ],
       },
       Filter: {
         type: 'object',
@@ -541,6 +633,7 @@ export const NodeSchema = models;
       );
       return send('tools/call', { name, arguments: { bodyParams: body } });
     };
+    const sent = () => fetchMock.mock.calls[0]?.[1]?.body;
 
     it('lists the recursion in the JSON Schemas', async () => {
       const { result } = await request('tools/list', {});
@@ -611,8 +704,6 @@ export const NodeSchema = models;
     });
 
     describe('keywords next to a circular ref', () => {
-      const sent = () => fetchMock.mock.calls[0]?.[1]?.body;
-
       it.each([
         ['required', 'saveChildRequired', { child: { name: 'a' } }],
         ['properties', 'saveChildLabel', { child: { label: 'a' } }],
@@ -692,6 +783,64 @@ export const NodeSchema = models;
         const reply = await call('saveChildReadOnly', {});
         expect(sent()).toBe('{}');
         expect(reply.result?.isError).toBe(true);
+      });
+    });
+
+    describe('$dynamicRef', () => {
+      const base = { label: 'c', children: [] };
+      const localized = { ...base, locale: 'nl' };
+      const dated = { ...localized, date: 'today' };
+      const folder = { name: 'f', children: [], access: 'a' };
+      const { access: _access, ...page } = folder;
+
+      it.each([
+        ['saveLocalized', localized, localized, base],
+        ['saveDated', dated, dated, localized],
+        ['saveBoundFolder', folder, folder, page],
+        ['saveResource', folder, folder, page],
+        ['saveFolderPage', page, folder, page],
+      ])('checks each level of %s', async (name, root, valid, invalid) => {
+        const nest = (value: object) => ({
+          ...root,
+          children: [{ ...valid, children: [{ ...valid, children: [value] }] }],
+        });
+
+        await call(name, nest(valid));
+        expect(sent()).toBe(JSON.stringify(nest(valid)));
+
+        fetchMock.mockClear();
+        const rejected = await call(name, nest(invalid));
+        expect(JSON.stringify(rejected)).toContain('Input validation error');
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it('checks the keywords next to one', async () => {
+        const nest = (value: object) => ({
+          next: { label: 'a', next: { label: 'b', next: value } },
+        });
+
+        await call('saveCategoryLink', nest({ label: 'c' }));
+        expect(fetchMock).toHaveBeenCalledOnce();
+
+        fetchMock.mockClear();
+        await call('saveCategoryLink', nest({}));
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it('checks the second type parameter', async () => {
+        const send = (shortcut: object) =>
+          call(
+            'saveBoundFolder',
+            { ...folder, shortcuts: [{ ...folder, shortcuts: [shortcut] }] },
+            folder,
+          );
+
+        await send({ title: 'd' });
+        expect(fetchMock).toHaveBeenCalledOnce();
+
+        fetchMock.mockClear();
+        await send(page);
+        expect(fetchMock).not.toHaveBeenCalled();
       });
     });
 

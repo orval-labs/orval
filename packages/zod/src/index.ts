@@ -676,7 +676,8 @@ const dereferenceCircular = (
     : undefined;
   const schema = merged
     ? dereference(
-        merged,
+        // The scope below has the anchors, as those of the component.
+        { ...merged, $dynamicAnchor: undefined, $defs: undefined },
         {
           ...context,
           parents: [ref],
@@ -6703,6 +6704,7 @@ const inlineDereferenceOptions: DereferenceOptions = {
 
 const withCircularRefs = (options: DereferenceOptions): DereferenceOptions => ({
   ...options,
+  keepExtendingAnchor: true,
   replaceRef: keepCircularRef,
   isVerbatimKey: (key) =>
     isCircularRefKey(key) || (options.isVerbatimKey?.(key) ?? false),

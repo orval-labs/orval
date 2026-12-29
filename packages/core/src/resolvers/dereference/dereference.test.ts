@@ -562,6 +562,44 @@ describe('dereference', () => {
         });
       });
 
+      it.each<[string, boolean]>([
+        ['the closest component', false],
+        ['the component that extends the others', true],
+      ])('takes the anchor of %s', (_, keepExtendingAnchor) => {
+        const node = (name: string, base?: string) => ({
+          $dynamicAnchor: 'node',
+          title: name,
+          properties: { next: { $dynamicRef: '#node' } },
+          ...(base && { allOf: [ref(base)] }),
+        });
+        const context = createContext({
+          Base: node('Base'),
+          Middle: node('Middle', 'Base'),
+          Top: node('Top', 'Middle'),
+          // It has the same anchor, but does not extend the others.
+          Holder: {
+            $dynamicAnchor: 'node',
+            properties: { base: ref('Base') },
+          },
+        });
+        const options: DereferenceOptions = {
+          dynamicRefs: true,
+          keepExtendingAnchor,
+          replaceRef: (target, { parents = [] }) =>
+            parents.includes(target) ? { title: target } : undefined,
+        };
+        const expand = (name: string) =>
+          JSON.stringify(dereference(ref(name), context, options));
+        const next = (name: string) =>
+          `"next":{"title":"#/components/schemas/${name}"}`;
+
+        const top = expand('Top');
+        expect(top).toContain(next('Top'));
+        expect(top.includes(next('Middle'))).toBe(!keepExtendingAnchor);
+        expect(top.includes(next('Base'))).toBe(!keepExtendingAnchor);
+        expect(expand('Holder')).toContain(next('Base'));
+      });
+
       it('does not reuse expansions that depend on the dynamic scope', () => {
         const context = createContext(schemas);
         const options: DereferenceOptions = { dynamicRefs: true };

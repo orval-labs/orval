@@ -8,6 +8,12 @@ import type { ContextSpec, OpenApiNonBooleanSchemaObject } from '../../types';
 export interface DereferenceOptions {
   /** Resolve `$dynamicRef` through the dynamic scope. */
   dynamicRefs?: boolean;
+  /**
+   * Keep the `$dynamicAnchor` of a component inside the components that it
+   * extends through `allOf`, as the generated models do. Otherwise the anchor
+   * of the closest component wins.
+   */
+  keepExtendingAnchor?: boolean;
   /** Keep boolean values under `properties` instead of turning them into object schemas. */
   keepBooleanProperties?: boolean;
   /** Keep siblings of a `$ref` whose target is a boolean schema. */
@@ -23,9 +29,9 @@ export interface DereferenceOptions {
   /** Keys whose values are copied without being dereferenced. */
   isVerbatimKey?: (key: string) => boolean;
   /**
-   * A schema that takes the place of a `$ref`, or of a `$dynamicRef` that
-   * closes a cycle. Without one the ref is inlined, or cut to `{}` when it
-   * closes a cycle. `node` holds the keywords next to the ref.
+   * A schema that takes the place of a `$ref`, or of a `$dynamicRef` to a
+   * component. Without one the ref is inlined, or cut to `{}` when it closes a
+   * cycle. `node` holds the keywords next to the ref.
    */
   replaceRef?: (
     ref: string,

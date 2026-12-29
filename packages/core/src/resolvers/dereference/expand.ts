@@ -378,6 +378,7 @@ function begin(
     childContext,
     ref,
     resolved as OpenApiNonBooleanSchemaObject,
+    options,
   );
   if (isDynamicReference(resolved)) {
     return beginDynamicRef(
@@ -413,25 +414,27 @@ function beginDynamicRef(
   ownRef: string | undefined,
   wantsRefs: boolean,
 ): Started {
-  const plan = planDynamicRef(schema, context);
+  const plan = planDynamicRef(schema, context, options);
+  const { componentRef } = plan;
+  const parents = context.parents ?? [];
+  const replacement =
+    componentRef === undefined
+      ? undefined
+      : options.replaceRef?.(
+          componentRef,
+          {
+            ...context,
+            parents:
+              plan.kind === 'empty' ? [...parents, componentRef] : parents,
+            // The scope only picks the component, it does not change it.
+            dynamicScope: undefined,
+          },
+          { ...schema },
+        );
   // Dynamic resolution depends on the scope, so it is never reused.
-  if (plan.kind === 'empty') {
-    const replacement =
-      plan.circularRef === undefined
-        ? undefined
-        : options.replaceRef?.(
-            plan.circularRef,
-            {
-              ...context,
-              parents: [...(context.parents ?? []), plan.circularRef],
-            },
-            { ...schema },
-          );
+  if (replacement || plan.kind === 'empty') {
     if (!replacement) {
-      options.onUnresolvedDynamicRef?.(
-        schema.$dynamicRef,
-        context.parents ?? [],
-      );
+      options.onUnresolvedDynamicRef?.(schema.$dynamicRef, parents);
     }
     return done({
       value: replacement ?? {},
