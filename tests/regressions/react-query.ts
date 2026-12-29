@@ -16,7 +16,7 @@ export const useInfiniteQueryTest = () => {
     0,
     {
       query: {
-        getNextPageParam: (lastPage) => lastPage[0].id.toString(),
+        getNextPageParam: (lastPage) => lastPage[0]?.id.toString(),
       },
     },
   );

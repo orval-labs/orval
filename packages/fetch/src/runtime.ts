@@ -1,4 +1,7 @@
-import { HTTP_STATUS_CODE_SHARED_TYPES } from '@orval/core';
+import {
+  getJsonReplacerArgument,
+  HTTP_STATUS_CODE_SHARED_TYPES,
+} from '@orval/core';
 
 import { NDJSON_CONTENT_TYPE_REGEX } from './response-helpers';
 
@@ -775,7 +778,9 @@ const statusCodeTypes = HTTP_STATUS_CODE_SHARED_TYPES.filter(
 // `execute`, a thrown error body is decoded by `errorResponseType` when set
 // (a download's error body is text, decoded by the declared error media
 // types), and otherwise like a success body. An empty error body skips
-// `validateResponse`: there is nothing to validate.
+// `validateResponse`: there is nothing to validate. `stringifyJson` converts
+// bigints even without `useBigInt`: outputs with different settings can share
+// one `runtimeOutputPath`, so the runtime must not depend on them.
 export const RUNTIME_TEMPLATE = `${statusCodeTypes}
 
 export type HttpMethod =
@@ -829,7 +834,11 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
   isBlobError?: (res: Response) => boolean;
   encodeBody?: (body: never) => NonNullable<RequestInit['body']>;
   reviver?: (key: string, value: unknown) => unknown;
-  deserializeResponseDates?: (data: unknown, status: number) => unknown;
+  deserializeResponseDates?: (
+    data: unknown,
+    status: number,
+    contentType?: string | null,
+  ) => unknown;
   validateResponse?: (data: unknown, status: number) => unknown;
   throwOnError?: boolean;
   returnData?: boolean;
@@ -935,7 +944,11 @@ export interface QueryMeta {
   deepObject?: string[];
   flattenObject?: string[];
   commaObject?: string[];
+  json?: string[];
 }
+
+const stringifyJson = (value: unknown) =>
+  JSON.stringify(value${getJsonReplacerArgument(true)});
 
 const stringifyValue = (value: unknown) =>
   value instanceof Date
@@ -947,7 +960,7 @@ const stringifyValue = (value: unknown) =>
           typeof value === 'boolean' ||
           typeof value === 'bigint'
         ? String(value)
-        : JSON.stringify(value);
+        : stringifyJson(value);
 
 export const serializeQuery = (
   params: Record<string, unknown> | undefined,
@@ -957,6 +970,10 @@ export const serializeQuery = (
   const encodedEntries: string[] = [];
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    if (typeof value === 'object' && meta.json?.includes(key)) {
+      normalizedParams.append(key, stringifyJson(value));
+      return;
+    }
     if (Array.isArray(value)) {
       const delimiter = meta.pipeDelimited?.includes(key)
         ? '%7C'
@@ -1040,7 +1057,7 @@ const encodeRequestBody = (args: ExecuteArgs): RequestInit['body'] => {
   if (args.body === undefined) return undefined;
   if (args.encodeBody) return args.encodeBody(args.body as never);
   if (!args.contentType || args.contentType.toLowerCase().includes('json')) {
-    return JSON.stringify(args.body);
+    return stringifyJson(args.body);
   }
   return args.body as NonNullable<RequestInit['body']>;
 };
@@ -1068,7 +1085,7 @@ const decodeResponseBody = async (
   const parseJson = (body: string) => {
     const data: unknown = parse(body, reviver);
     return deserializeResponseDates
-      ? deserializeResponseDates(data, res.status)
+      ? deserializeResponseDates(data, res.status, res.headers?.get?.('content-type'))
       : data;
   };
 

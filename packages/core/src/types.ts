@@ -129,6 +129,8 @@ export interface NormalizedContentMapperOptions {
   schemas: boolean;
   /** The client is served by the content mapper instead of being written. */
   client: boolean;
+  /** The mocks are served by the content mapper instead of being written. */
+  mock: boolean;
   /** Absolute path of the spec file that the content mapper serves. */
   specPath: string;
   /** Absolute directory that the content mapper's output is written to. */
@@ -312,6 +314,7 @@ export interface NormalizedOperationOptions {
     properties?: MockProperties;
   };
   contentType?: OverrideOutputContentType;
+  splitByContentType?: boolean;
   query?: NormalizedQueryOptions;
   angular?: NormalizedAngularOptions;
   swr?: SwrOptions;
@@ -606,11 +609,19 @@ export interface ContentMapperOptions {
   /**
    * Write no client file either. The client is imported from the input spec,
    * which serves it with the models as one module: the content mapper serves
-   * it to TypeScript, and the `orval/vite` plugin to the bundle. Requires
-   * `schemas` and the `fetch` client. Mocks are still written, beside
-   * `output.target`.
+   * it to TypeScript, the `orval/vite` plugin to the bundle, and the
+   * `orval/bun` plugin to Bun. Requires `schemas`. Supports every client
+   * except `angular`, `angular-query` and `hono`.
+   * Mocks are still written, beside `output.target`, unless `mock` is set.
    */
   client?: boolean;
+  /**
+   * Write no mock file either. The mocks that `output.mock` configures are
+   * imported from the input spec, in the same module as the client. Requires
+   * `client` and `output.mock`. The packages they use, such as `msw` and
+   * `@faker-js/faker`, are resolved from the location of the spec.
+   */
+  mock?: boolean;
   /**
    * Directory to write what the content mapper serves for the spec, so the
    * types TypeScript sees can be checked. Each run writes one file per output
@@ -696,6 +707,7 @@ export type OutputClient = (typeof OutputClient)[keyof typeof OutputClient];
 export const OutputHttpClient = {
   AXIOS: 'axios',
   FETCH: 'fetch',
+  KY: 'ky',
   ANGULAR: 'angular',
 } as const;
 
@@ -1881,7 +1893,17 @@ export interface NormalizedMcpHandlerOptions {
 }
 
 export interface McpOptions {
+  /**
+   * Custom server function that `server.ts` calls instead of `serveStdio`.
+   * Cannot be combined with `generateServer: false`.
+   */
   server?: McpServerOptions;
+  /**
+   * Whether to generate `server.ts`, the file that starts the server. Set it
+   * to `false` to start the server from your own file, with the
+   * `createMcpServer` that `mcp-server.ts` exports. Default `true`.
+   */
+  generateServer?: boolean;
   handler?: McpHandlerOptions;
   /**
    * Cache hints the generated server attaches to list and read results on
@@ -1896,7 +1918,7 @@ export interface McpOptions {
   cacheHints?: McpSdkServerOptions['cacheHints'];
   /**
    * Serves a folder of Agent Skills through the MCP Skills extension
-   * (SEP-2640). Requires `@modelcontextprotocol/server` 2.4.0 or later.
+   * (SEP-2640). Requires `@modelcontextprotocol/server` 2.6.0 or later.
    */
   skills?: McpSkillsOptions;
 }
@@ -1918,6 +1940,13 @@ export interface NormalizedMcpSkillsOptions {
 
 export interface NormalizedMcpOptions {
   server?: NormalizedMcpServerOptions;
+  generateServer: boolean;
+  /**
+   * Set by the content mapper, not by the user: everything goes into the target
+   * instead of files that import each other. The caller adds the definition of
+   * the server, from `generateMcpServerDefinition`.
+   */
+  singleModule?: boolean;
   handler?: NormalizedMcpHandlerOptions;
   cacheHints?: McpSdkServerOptions['cacheHints'];
   skills?: NormalizedMcpSkillsOptions;
@@ -2004,6 +2033,23 @@ export interface NormalizedAngularRuntimeValidation extends NormalizedRuntimeVal
 
 export type InfiniteQueryParamLocation = 'query' | 'body';
 
+export interface StreamedQueryOptions {
+  /**
+   * What a refetch does with the entries already received. Left to TanStack
+   * Query's own default, `'reset'`, when unset.
+   *
+   * - `'reset'`: clear them and go back to `pending`, or to `initialData` when
+   *   set (depends on the TanStack Query version)
+   * - `'append'`: keep them and add the new ones
+   * - `'replace'`: keep them until the new stream ends, then swap
+   *
+   * `'append'` and `'replace'` keep entries fetched with earlier credentials.
+   * The generated query key has no request headers, so use a separate key or
+   * `QueryClient` per user or tenant.
+   */
+  refetchMode?: 'append' | 'reset' | 'replace';
+}
+
 export interface QueryDocsOptions {
   /**
    * Add an `@route METHOD /path` line to the JSDoc of generated hooks.
@@ -2057,6 +2103,10 @@ export interface NormalizedQueryOptions {
    * Extra JSDoc emitted on generated query and mutation hooks.
    */
   docs?: QueryDocsOptions;
+  /**
+   * Options for the queries of NDJSON and SSE operations.
+   */
+  streamedQuery?: StreamedQueryOptions;
 
   options?: Record<string, unknown>;
   queryKey?: NormalizedMutator;
@@ -2104,6 +2154,10 @@ export interface QueryOptions {
    * Extra JSDoc emitted on generated query and mutation hooks.
    */
   docs?: QueryDocsOptions;
+  /**
+   * Options for the queries of NDJSON and SSE operations.
+   */
+  streamedQuery?: StreamedQueryOptions;
   /**
    * Classify operations as Queries or Mutations, overriding the default
    * `GET` → Query rule. Useful for read-only `POST` search endpoints.
@@ -2214,7 +2268,9 @@ export interface AngularHttpResourceOptions {
    */
   defaultValue?: unknown;
   /**
-   * Debug name shown in Angular DevTools.
+   * Debug name shown in Angular DevTools. Requires Angular 21.1 or later.
+   *
+   * @default the operation name
    */
   debugName?: string;
   /**
@@ -2362,6 +2418,8 @@ export interface OperationOptions {
     data?: MockData;
     properties?: MockProperties;
   };
+  contentType?: OverrideOutputContentType;
+  splitByContentType?: boolean;
   query?: QueryOptions;
   angular?: AngularOptions;
   swr?: SwrOptions;
@@ -3051,6 +3109,8 @@ export interface GetterResponse {
     errors: ResReqTypesValue[];
   };
   contentTypes: string[];
+  /** A success response declares JSON without a schema, which `types` omits. */
+  hasUntypedJson?: boolean;
   schemas: GeneratorSchema[];
 
   originalSchema?: OpenApiResponsesObject;
@@ -3064,6 +3124,13 @@ export interface GetterBody {
   schemas: GeneratorSchema[];
   formData?: string;
   formUrlEncoded?: string;
+  /**
+   * Generates `formData` and `formUrlEncoded` for another name of the body
+   * parameter. Rename a body through `renameBody`, which calls it.
+   */
+  renderForm?: (
+    bodyName: string,
+  ) => Pick<GetterBody, 'formData' | 'formUrlEncoded'>;
   /**
    * The error for a `formatType` value that `formData` / `formUrlEncoded`
    * can't encode, and the warnings for the ones they send through `String()`
@@ -3114,6 +3181,8 @@ export interface GetterParam {
     | { encode: string; nullable?: boolean }
     | { warning: string }
     | { error: string };
+  /** The `formatType` `decode` that `implementation` calls for the default. */
+  defaultDecode?: string;
   imports: GeneratorImport[];
 }
 
@@ -3134,9 +3203,9 @@ export interface GetterQueryParam {
   /**
    * Names of query parameters whose declared schema is non-primitive
    * (object, array of objects, or untyped). Used by Angular generators to
-   * preserve these values through the default `filterParams` helper instead
-   * of silently dropping them — the user's `paramsSerializer`, `mutator`, or
-   * `paramsFilter` is then responsible for handling them. See issue #3326.
+   * preserve these values through the default `filterParams` helper in a
+   * `mutator` call instead of silently dropping them — the user's `mutator` is
+   * then responsible for handling them. See issue #3326.
    */
   nonPrimitiveKeys?: string[];
   /**
@@ -3157,6 +3226,12 @@ export interface GetterQueryParam {
     key: string;
     strategy: 'flatten' | 'comma' | 'deepObject';
   }[];
+  /**
+   * Names of query parameters declared with `content`. Used by Angular
+   * generators to send their objects and arrays as JSON, when no
+   * `paramsSerializer`/`paramsFilter` is configured.
+   */
+  jsonKeys?: string[];
 }
 
 export type GetterPropType =
@@ -3243,9 +3318,12 @@ export type ResolverValue = ScalarValue & {
 export type ResReqTypesValue = ScalarValue & {
   formData?: string;
   formUrlEncoded?: string;
+  renderForm?: GetterBody['renderForm'];
   formatTypeError?: string;
   formatTypeWarnings?: string[];
   isRef?: boolean;
+  /** The schema is a `$ref` to a component typed `string`. */
+  isStringAlias?: boolean;
   hasReadonlyProps?: boolean;
   key: string;
   contentType: string;
@@ -3254,6 +3332,11 @@ export type ResReqTypesValue = ScalarValue & {
     contentType: string;
     originalSchema?: OpenApiSchemaObject;
   }[];
+  /**
+   * The type of each media type that the alias of a referenced response joins.
+   * Set only with `useDatesTransform`, which converts the JSON ones.
+   */
+  representations?: ResReqTypesValue[];
 };
 
 export interface FinalizeMockImplementationOptions {
@@ -3455,7 +3538,10 @@ export type OpenApiSchemasObject = Record<string, OpenApiSchemaObject>;
 export type OpenApiReferenceObject = ReferenceObject;
 export type OpenApiComponentsObject = ComponentsObject;
 export type OpenApiPathsObject = PathsObject;
-export type OpenApiPathItemObject = PathItemObject;
+/** Adds the `query` operation of OpenAPI 3.2, which the 3.1 types lack. */
+export type OpenApiPathItemObject = PathItemObject & {
+  query?: OperationObject;
+};
 export type OpenApiResponsesObject = ResponsesObject;
 export type OpenApiResponseObject = ResponseObject;
 export type OpenApiParameterObject = ParameterObject;

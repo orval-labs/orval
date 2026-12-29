@@ -73,7 +73,17 @@
             "development": {
               "optimization": false,
               "extractLicenses": false,
-              "sourceMap": true
+              "sourceMap": true,
+              "assets": [
+                {
+                  "glob": "**/*",
+                  "input": "public"
+                },
+                {
+                  "glob": "mockServiceWorker.js",
+                  "input": "node_modules/msw/lib"
+                }
+              ]
             }
           },
           "defaultConfiguration": "production"
@@ -98,8 +108,7 @@
           "options": {
             "tsConfig": "tsconfig.spec.json",
             "runner": "vitest",
-            "buildTarget": "::development",
-            "setupFiles": ["vitest.setup.ts"]
+            "buildTarget": "::development"
           }
         }
       }

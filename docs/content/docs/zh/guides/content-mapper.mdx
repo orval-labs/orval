@@ -12,9 +12,8 @@ import { listPets, type Pet } from './petstore.openapi.yaml';
 类型和函数由 Orval 在 TypeScript 读取 OpenAPI spec 时生成，因此无需生成和提交文件。编辑 OpenAPI spec 后，即使尚未保存，类型也会更新。
 
 <video
-  src="https://github.com/user-attachments/assets/9890976b-9320-4a86-8cca-26f9f42a6c4a"
+  src="https://github.com/user-attachments/assets/793074ab-580d-4988-8898-5adcae3db379"
   controls
-  muted
   playsInline
 />
 
@@ -69,10 +68,11 @@ import { listPets, type Pet } from './petstore.openapi.yaml';
 
 [`output.contentMapper`](/docs/reference/configuration/output#contentmapper) 的各项设置下，从 OpenAPI spec 导入的内容和生成的文件如下。
 
-| 设置                          | 从 OpenAPI spec 导入的内容 | 生成的文件      |
-| ----------------------------- | -------------------------- | --------------- |
-| `schemas: true`               | 类型                       | 客户端          |
-| `schemas: true, client: true` | 类型和 fetch 客户端的函数  | 无（mock 除外） |
+| 设置                                      | 从 OpenAPI spec 导入的内容       | 生成的文件                  |
+| ----------------------------------------- | -------------------------------- | --------------------------- |
+| `schemas: true`                           | 类型                             | 客户端                      |
+| `schemas: true, client: true`             | 类型和客户端的函数               | 仅 mock（设置了 `mock` 时） |
+| `schemas: true, client: true, mock: true` | 类型、客户端的函数和 mock        | 无                          |
 
 ### 类型（`schemas`）
 
@@ -100,7 +100,7 @@ import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 
 ### 客户端（`client`）
 
-再设置 `client: true` 后，客户端的函数也可以从 OpenAPI spec 导入，并且不会生成客户端文件。目前只支持 fetch 客户端。mock 仍会作为文件生成在 `target` 旁边。
+再设置 `client: true` 后，客户端的函数也可以从 OpenAPI spec 导入，并且不会生成客户端文件。支持除 `angular`、`angular-query` 和 `hono` 以外的所有客户端。mock 会作为文件生成在 `target` 旁边。如果也要导入 mock，请使用 [`mock`](#mockmock)。
 
 ```diff title="orval.config.ts"
  import { defineConfig } from 'orval';
@@ -143,6 +143,106 @@ import { listPets, type Pet } from '../petstore.openapi.yaml';
 | `project`    | 当多个 project 以该 OpenAPI spec 作为 `input` 时要使用的 project 名称。                   |
 | `extensions` | 要映射的 OpenAPI spec 扩展名。默认为 `.openapi.yaml` 和 `.openapi.yml`。                  |
 
+#### 在 Bun 中使用
+
+直接使用 Bun 运行、测试或构建时，请使用 `orval/bun` 插件。支持 Bun 1.2.22 或更高版本。如果在 Bun 上使用 Vite，只需上述的 `orval/vite` 插件即可。
+
+##### 开发与测试
+
+在预加载文件中注册插件。
+
+```ts
+// orval-preload.ts
+import { plugin } from 'bun';
+import orval from 'orval/bun';
+
+plugin(orval());
+```
+
+然后将该文件设置为 `preload`。第一个 `preload` 在运行文件时（例如 `bun src/index.ts`）使用，`[test]` 中的 `preload` 由 `bun test` 使用。
+
+```toml
+# bunfig.toml
+preload = ["./orval-preload.ts"]
+
+[test]
+preload = ["./orval-preload.ts"]
+```
+
+修改 OpenAPI spec 或其引用的文件时，`bun --watch` 和 `bun --hot` 不会重新加载。请重启 Bun 以应用更改。
+
+##### 生产环境
+
+在生产环境中，推荐运行用 `Bun.build` 构建的文件，而不是直接运行源代码。原因有两个：
+
+1. 启动更快
+
+   直接运行源代码时，每次启动都会从 OpenAPI spec 生成代码。构建后的文件已包含生成的代码，因此启动时无需再生成。
+
+2. 生产环境所需的内容更少
+
+   直接运行源代码需要 Orval 包、Orval 配置文件和 OpenAPI spec。运行构建后的文件则都不需要。
+
+使用 `Bun.build` 函数进行构建，并将插件添加到 `plugins` 中：
+
+```ts
+// build.ts
+import orval from 'orval/bun';
+
+await Bun.build({
+  entrypoints: ['./src/index.ts'],
+  outdir: './dist',
+  target: 'bun',
+  plugins: [orval()],
+});
+```
+
+构建后会输出 `dist/index.js`。
+
+```bash
+bun build.ts
+```
+
+只将 `dist` 部署到生产环境，并运行 `dist/index.js`。
+
+```bash
+bun dist/index.js
+```
+
+请不要将 `bunfig.toml` 部署到生产环境。否则 Bun 会运行 `preload` 中指定的文件，从而需要 Orval 包。
+
+### mock（`mock`）
+
+再设置 `mock: true` 后，通过 [`output.mock`](/docs/reference/configuration/output#mock) 配置的 mock 也可以从 OpenAPI spec 导入，并且不会生成 mock 文件。
+
+```diff title="orval.config.ts"
+ import { defineConfig } from 'orval';
+
+ export default defineConfig({
+   petstore: {
+     input: './petstore.openapi.yaml',
+     output: {
+       client: 'fetch',
+       baseUrl: 'https://api.example.com',
++      mock: true,
+-      contentMapper: { schemas: true, client: true },
++      contentMapper: { schemas: true, client: true, mock: true },
+     },
+   },
+ });
+```
+
+```ts title="src/index.test.ts"
+import { setupServer } from 'msw/node';
+
+import { getListPetsMockHandler, listPets } from '../petstore.openapi.yaml';
+
+const server = setupServer(getListPetsMockHandler());
+```
+
+- 请安装 `msw` 和 `@faker-js/faker`，并确保可以从 OpenAPI spec 所在的位置解析到它们。
+- 生产构建会移除未使用的 mock。测试和开发服务器不会移除，因此即使文件没有使用 mock，只要从 OpenAPI spec 导入客户端，就会加载 `msw` 和 `@faker-js/faker`。
+
 ## 查看生成的代码
 
 content mapper 返回的代码不会保存为文件。可以通过以下方式查看：
@@ -150,9 +250,19 @@ content mapper 返回的代码不会保存为文件。可以通过以下方式�
 - 使用 `orval --print-content-mapper ./petstore.openapi.yaml` 输出到标准输出。
 - 使用 [`output.contentMapper.debugOutputPath`](/docs/reference/configuration/output#debugoutputpath) 写入文件。
 
+## 与编码代理一起使用
+
+content mapper 的输出不会保存为文件，因此需要告诉编码代理如何查看。如果设置了 `schemas: true` 和 `client: true`，请将以下内容添加到 `AGENTS.md`：
+
+```md title="AGENTS.md"
+- API 的类型和函数直接从 `*.openapi.yaml` 导入，没有生成的文件。
+- 使用 `orval --print-content-mapper <spec> | grep '^ *export '` 查找名称。不要输出全部内容，详细信息用 `grep -A8 <名称>` 查看。
+- 修改后运行 `tsc --noEmit --runExternalCode`。
+```
+
 ## 转到定义
 
-对类型名或属性名执行“转到定义”时，会跳转到 OpenAPI spec 中 `components.schemas` 下对应的键。对客户端函数，或 `ListPetsParams` 这类由 operation 生成的类型，会跳转到该 operation 的 `operationId`。如果没有 `operationId`，则跳转到 HTTP 方法的键。
+对类型名或属性名执行“转到定义”时，会跳转到 OpenAPI spec 中 `components.schemas` 下对应的键。对客户端函数，或 `ListPetsParams` 这类由 operation 生成的类型，会跳转到该 operation 的 `operationId`。如果没有 `operationId`，则跳转到 HTTP 方法的键。对 mock 函数，会跳转到其来源 operation 的 `operationId`。对 `getPetMock` 这类 schema 的 mock，会跳转到 `components.schemas` 下的键。
 
 “查找所有引用”也使用同样的映射。重命名不受支持，因为重命名键会破坏指向它的 `$ref`。
 

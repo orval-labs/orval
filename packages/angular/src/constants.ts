@@ -7,6 +7,7 @@ export const ANGULAR_HTTP_CLIENT_DEPENDENCIES = [
     // types is decided per operation in `generateAngular`.
     exports: [
       { name: 'HttpClient', values: true },
+      { name: 'HttpClientCommonOptions' },
       { name: 'HttpParams' },
       { name: 'HttpContext' },
       { name: 'HttpEvent' },
@@ -44,6 +45,7 @@ export const ANGULAR_HTTP_RESOURCE_DEPENDENCIES = [
     exports: [
       { name: 'Signal' },
       { name: 'ResourceStatus' },
+      { name: 'ResourceParamsContext' },
       { name: 'inject', values: true },
     ],
     dependency: '@angular/core',

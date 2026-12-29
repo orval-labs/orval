@@ -2,10 +2,17 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { mergeDeep, noopReporter, withReporter } from '@orval/core';
+import {
+  mergeDeep,
+  noopReporter,
+  OutputClient,
+  withReporter,
+} from '@orval/core';
 import type {
   OperationValibotOptions,
+  FetchOptions,
   FormatTypeMap,
+  McpOptions,
   NormalizedSchemaOptions,
   OpenApiDocument,
   OperationManifestOptions,
@@ -505,6 +512,7 @@ describe('normalizeOptions', () => {
       );
 
       expect(normalized.output.override.mcp).toEqual({
+        generateServer: true,
         handler: {
           path: path.join(workspace, 'custom-handler.ts'),
           name: 'customHandler',
@@ -514,6 +522,56 @@ describe('normalizeOptions', () => {
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }
+  });
+
+  describe('override.mcp.generateServer', () => {
+    const normalizeMcp = async (mcp?: McpOptions) => {
+      const workspace = await createTempWorkspace();
+
+      try {
+        const validSpecPath = path.join(workspace, 'petstore.yaml');
+        await writeFile(
+          validSpecPath,
+          'openapi: 3.1.0\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}\n',
+        );
+        const normalized = await normalizeOptions(
+          {
+            input: { target: validSpecPath },
+            output: {
+              target: './src/handlers.ts',
+              client: 'mcp',
+              override: { mcp },
+            },
+          },
+          workspace,
+        );
+
+        return normalized.output.override.mcp;
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    };
+
+    it('defaults to true', async () => {
+      expect(await normalizeMcp()).toEqual({ generateServer: true });
+    });
+
+    it('keeps false', async () => {
+      expect(await normalizeMcp({ generateServer: false })).toEqual({
+        generateServer: false,
+      });
+    });
+
+    it('rejects false together with a custom server', async () => {
+      await expect(
+        normalizeMcp({
+          generateServer: false,
+          server: { path: './custom-server.ts', name: 'customServer' },
+        }),
+      ).rejects.toThrow(
+        'override.mcp.server cannot be combined with override.mcp.generateServer: false',
+      );
+    });
   });
 
   it('keeps ESM-only package mutator specifiers as imports', async () => {
@@ -1554,6 +1612,44 @@ describe('normalizeOptions', () => {
       expect(
         normalized.output.override.operations.listPets?.query?.docs,
       ).toBeUndefined();
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves streamedQuery.refetchMode on output and operation overrides (#4960)', async () => {
+    const workspace = await createTempWorkspace();
+
+    try {
+      const normalized = await normalizeOptions(
+        {
+          input: {
+            target: {
+              openapi: '3.1.0',
+              info: { title: 'Test', version: '1.0.0' },
+              paths: {},
+            },
+          },
+          output: {
+            target: './generated.ts',
+            override: {
+              query: { streamedQuery: { refetchMode: 'append' } },
+              operations: {
+                listLogs: {
+                  query: { streamedQuery: { refetchMode: 'replace' } },
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+
+      const { query, operations } = normalized.output.override;
+      expect(query.streamedQuery).toEqual({ refetchMode: 'append' });
+      expect(operations.listLogs?.query?.streamedQuery).toEqual({
+        refetchMode: 'replace',
+      });
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }
@@ -5218,6 +5314,113 @@ describe('normalizeOptions', () => {
     },
   );
 
+  describe('httpClient: ky', () => {
+    const normalizeKy = async (output: OutputOptions) => {
+      const workspace = await createTempWorkspace();
+      try {
+        return await normalizeOptions(
+          {
+            input: {
+              target: {
+                openapi: '3.1.0',
+                info: { title: 'Test', version: '1.0.0' },
+                paths: {},
+              },
+            },
+            output: { target: './generated.ts', httpClient: 'ky', ...output },
+          },
+          workspace,
+        );
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    };
+
+    it.each([
+      'axios',
+      'axios-functions',
+      'angular',
+      'angular-query',
+      'solid-start',
+      'mcp',
+      'hono',
+      'zod',
+      'effect',
+      'valibot',
+    ] as const)('rejects the %s client', async (client) => {
+      await expect(normalizeKy({ client })).rejects.toThrow(
+        `\`httpClient: 'ky'\` is not supported by \`client: '${client}'\``,
+      );
+    });
+
+    it('rejects the default client, naming the ones to use, but not a custom one', async () => {
+      await expect(normalizeKy({})).rejects.toThrow(
+        /`client: 'axios-functions'`.*fetch, react-query, vue-query, svelte-query, solid-query, swr, pinia-colada/,
+      );
+      await expect(
+        normalizeKy({ client: () => ({ client: () => ({}) }) as never }),
+      ).resolves.toBeDefined();
+    });
+
+    it.each([
+      ['runtimeImplementationStyle', { runtimeImplementationStyle: 'shared' }],
+      ['httpClientInjection', { httpClientInjection: 'factory' }],
+      ['useRuntimeFetcher', { useRuntimeFetcher: true }],
+    ] as const)('rejects override.fetch.%s', async (name, fetch) => {
+      await expect(
+        normalizeKy({ client: 'fetch', override: { fetch } }),
+      ).rejects.toThrow(
+        new RegExp(
+          `override\\.fetch\\.${name}.* is not supported with \`httpClient: 'ky'\``,
+        ),
+      );
+    });
+
+    it.each([
+      [
+        'an operation',
+        (fetch: FetchOptions) => ({ operations: { a: { fetch } } }),
+      ],
+      ['a tag', (fetch: FetchOptions) => ({ tags: { a: { fetch } } })],
+    ])(
+      'rejects useRuntimeFetcher of %s, not the options only read globally',
+      async (_, override) => {
+        await expect(
+          normalizeKy({
+            client: 'fetch',
+            override: override({ useRuntimeFetcher: true }),
+          }),
+        ).rejects.toThrow(/override\.fetch\.useRuntimeFetcher/);
+        await expect(
+          normalizeKy({
+            client: 'fetch',
+            override: override({ runtimeImplementationStyle: 'shared' }),
+          }),
+        ).resolves.toBeDefined();
+      },
+    );
+
+    it('warns that optionsParamRequired cannot apply, naming the options of ky', async () => {
+      logWarningSpy.mockClear();
+      await normalizeKy({ client: 'fetch', optionsParamRequired: true });
+
+      expect(logWarningSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/httpClient: 'ky'.*type `KyRequestOptions`/),
+      );
+    });
+
+    it('validates responses with the fetch setting', async () => {
+      logWarningSpy.mockClear();
+      await normalizeKy({
+        client: 'react-query',
+        schemas: { type: 'zod', path: './model' },
+        override: { fetch: { runtimeValidation: true } },
+      });
+
+      expect(logWarningSpy).not.toHaveBeenCalled();
+    });
+  });
+
   describe('runtimeValidation settings', () => {
     const zod = { path: './model', type: 'zod' } as const;
     const valibot = { path: './model', type: 'valibot' } as const;
@@ -5822,6 +6025,7 @@ describe('output.contentMapper', () => {
     expect(output.contentMapper).toEqual({
       schemas: true,
       client: false,
+      mock: false,
       specPath,
     });
     expect(output.override.enumGenerationType).toBe('union');
@@ -5842,6 +6046,7 @@ describe('output.contentMapper', () => {
     expect(output.contentMapper).toEqual({
       schemas: true,
       client: false,
+      mock: false,
       specPath,
       debugOutputPath: path.join(workspace, '.orval'),
     });
@@ -5931,6 +6136,7 @@ describe('output.contentMapper', () => {
       expect(output.contentMapper).toEqual({
         schemas: true,
         client: true,
+        mock: false,
         specPath,
       });
     });
@@ -5955,9 +6161,63 @@ describe('output.contentMapper', () => {
       await expect(normalizeClient(output)).resolves.toBeDefined();
     });
 
-    it('rejects another client', async () => {
-      await expect(normalizeClient({ client: 'axios' })).rejects.toThrow(
-        '`output.contentMapper.client` supports only the `fetch` client, not `axios`',
+    // Lists every client, so that adding one asks whether the spec can serve it.
+    const isServed: Record<OutputClient, boolean> = {
+      angular: false,
+      'angular-query': false,
+      axios: true,
+      'axios-functions': true,
+      effect: true,
+      fetch: true,
+      hono: false,
+      mcp: true,
+      'pinia-colada': true,
+      'react-query': true,
+      'solid-query': true,
+      'solid-start': true,
+      'svelte-query': true,
+      swr: true,
+      valibot: true,
+      'vue-query': true,
+      zod: true,
+    };
+    const clients = Object.values(OutputClient);
+
+    it.each(clients.filter((client) => isServed[client]))(
+      'serves the %s client',
+      async (client) => {
+        const { output } = await normalizeClient({ client });
+
+        expect(output.client).toBe(client);
+        expect(output.contentMapper?.client).toBe(true);
+      },
+    );
+
+    it.each(clients.filter((client) => !isServed[client]))(
+      'rejects the %s client',
+      async (client) => {
+        await expect(normalizeClient({ client })).rejects.toThrow(
+          `\`output.contentMapper.client\` does not support the \`${client}\` client.`,
+        );
+      },
+    );
+
+    it('rejects a custom MCP server, which no file would call', async () => {
+      await expect(
+        normalizeClient({
+          client: 'mcp',
+          override: { mcp: { server: { path: './server.ts', name: 'start' } } },
+        }),
+      ).rejects.toThrow(
+        '`override.mcp.server` cannot be combined with `output.contentMapper.client`',
+      );
+    });
+
+    it('rejects a custom client function', async () => {
+      await expect(
+        normalizeClient({ client: (clients) => clients.fetch }),
+      ).rejects.toThrow(
+        '`output.contentMapper.client` does not support a custom client function.',
       );
     });
 
@@ -5965,6 +6225,104 @@ describe('output.contentMapper', () => {
       await expect(normalizeClient({ mock: true })).rejects.toThrow(
         '`output.mock` with `output.contentMapper.client` requires `output.target`',
       );
+    });
+
+    describe('mock', () => {
+      const normalizeMock = (output: OutputOptions = {}) =>
+        normalizeClient({
+          contentMapper: { schemas: true, client: true, mock: true },
+          mock: true,
+          ...output,
+        });
+
+      it('serves the mocks without an output target', async () => {
+        const { output } = await normalizeMock();
+
+        expect(output.target).toBeUndefined();
+        expect(output.contentMapper?.mock).toBe(true);
+      });
+
+      it('requires the client', async () => {
+        await expect(
+          normalizeMock({
+            target: './api.ts',
+            contentMapper: { schemas: true, mock: true },
+          }),
+        ).rejects.toThrow(
+          '`output.contentMapper.mock` requires `output.contentMapper.client`',
+        );
+      });
+
+      it.each<[string, OutputOptions['mock']]>([
+        ['no mocks', undefined],
+        ['mocks turned off', false],
+        ['no generator', { generators: [] }],
+      ])('rejects %s', async (_name, mock) => {
+        await expect(normalizeMock({ mock })).rejects.toThrow(
+          '`output.contentMapper.mock` requires `output.mock`',
+        );
+      });
+
+      it.each<[string, OutputOptions['mock']]>([
+        ['mock.path', { path: './mocks', generators: [{ type: 'msw' }] }],
+        ['mock.path', { generators: [{ type: 'msw', path: './mocks' }] }],
+        [
+          'mock.indexMockFiles',
+          { indexMockFiles: true, generators: [{ type: 'msw' }] },
+        ],
+        [
+          'mock.fixtures',
+          {
+            fixtures: true,
+            indexMockFiles: true,
+            generators: [{ type: 'faker' }],
+          },
+        ],
+        [
+          'schemasPath',
+          {
+            generators: [
+              { type: 'faker', schemas: true, schemasPath: './mocks' },
+            ],
+          },
+        ],
+        [
+          'schemasImportPath',
+          {
+            generators: [
+              {
+                type: 'faker',
+                schemas: true,
+                schemasImportPath: '@acme/mocks',
+              },
+            ],
+          },
+        ],
+        [
+          'importPath',
+          {
+            indexMockFiles: true,
+            generators: [{ type: 'faker', importPath: '@acme/mocks' }],
+          },
+        ],
+      ])('rejects `%s`, which places files', async (name, mock) => {
+        const error = await normalizeMock({ mock }).catch(
+          (error_: unknown) => error_,
+        );
+
+        expect(String(error)).toContain(
+          '`output.contentMapper.mock` cannot be combined with',
+        );
+        expect(String(error)).toContain(`\`${name}\``);
+      });
+
+      it('accepts `mock.inline`', async () => {
+        await expect(
+          normalizeMock({
+            mock: { inline: true, generators: [{ type: 'msw' }] },
+          }),
+        ).resolves.toBeDefined();
+      });
     });
   });
 

@@ -5,9 +5,10 @@ import {
   type GetterProps,
   GetterPropType,
   type InfiniteQueryParamLocation,
+  isFetchBasedHttpClient,
   isObject,
   OutputClient,
-  OutputHttpClient,
+  type OutputHttpClient,
   pascal,
 } from '@orval/core';
 
@@ -128,7 +129,7 @@ export const createVueAdapter = ({
     httpClient: OutputHttpClient,
   ): string {
     // Vue with fetch: resolve each prop (toValue on v5 to support getters)
-    if (httpClient === OutputHttpClient.FETCH && queryProperties) {
+    if (isFetchBasedHttpClient(httpClient) && queryProperties) {
       const { resolve } = getVueReactivity(hasQueryV5);
       return queryProperties
         .split(',')
@@ -160,7 +161,7 @@ export const createVueAdapter = ({
 
         // Fetch-style request functions accept plain values, but axios-style
         // accept MaybeRef(OrGetter)<T> so they unwrap the values internally.
-        return httpClient === OutputHttpClient.FETCH
+        return isFetchBasedHttpClient(httpClient)
           ? `${resolve}(${param.name})`
           : param.name;
       })

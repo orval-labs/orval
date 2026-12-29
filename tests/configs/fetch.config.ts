@@ -292,6 +292,39 @@ export default defineConfig({
       target: '../specifications/typed-header-parameters.yaml',
     },
   },
+  bigIntJson: {
+    output: {
+      target: '../generated/fetch/bigint-json/endpoints.ts',
+      schemas: '../generated/fetch/bigint-json/model',
+      client: 'fetch',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+      },
+    },
+    input: {
+      target: '../specifications/bigint-json.yaml',
+    },
+  },
+  bigIntJsonShared: {
+    output: {
+      target: '../generated/fetch/bigint-json-shared/endpoints.ts',
+      schemas: '../generated/fetch/bigint-json-shared/model',
+      client: 'fetch',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useBigInt: true,
+        fetch: {
+          runtimeImplementationStyle: 'shared',
+        },
+      },
+    },
+    input: {
+      target: '../specifications/bigint-json.yaml',
+    },
+  },
   typedHeaderParametersShared: {
     output: {
       target: '../generated/fetch/typed-header-parameters-shared/endpoints.ts',
@@ -1796,6 +1829,34 @@ export default defineConfig({
     },
     input: {
       target: '../specifications/readonly.yaml',
+    },
+  },
+  // https://github.com/orval-labs/orval/issues/4855
+  'issue-4855-reserved-param-names': {
+    output: {
+      target: '../generated/fetch/issue-4855-reserved-param-names/endpoints.ts',
+      schemas: '../generated/fetch/issue-4855-reserved-param-names/model',
+      client: 'fetch',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/issue-4855-reserved-param-names.yaml',
+    },
+  },
+  // https://github.com/orval-labs/orval/issues/4855
+  'issue-4855-reserved-param-names-named': {
+    output: {
+      target:
+        '../generated/fetch/issue-4855-reserved-param-names-named/endpoints.ts',
+      schemas: '../generated/fetch/issue-4855-reserved-param-names-named/model',
+      client: 'fetch',
+      clean: true,
+      formatter: 'prettier',
+      override: { useNamedParameters: true },
+    },
+    input: {
+      target: '../specifications/issue-4855-reserved-param-names.yaml',
     },
   },
 });

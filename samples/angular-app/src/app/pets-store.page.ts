@@ -11,22 +11,31 @@ import type { Pet, Pets } from '../api/http-client/model';
 import { PetsService } from '../api/http-client/pets/pets.service';
 import { DemoPageFrameComponent } from './demo-page-frame.component';
 import { toLoadState } from './load-state';
+import {
+  ActionResultComponent,
+  type ActionResult,
+} from './ui/action-result.component';
 import { BadgeComponent } from './ui/badge.component';
 import { DemoPanelComponent } from './ui/demo-panel.component';
-import { PetCardComponent } from './ui/pet-card.component';
+import { PetListComponent } from './ui/pet-list.component';
 
 @Component({
   selector: 'app-pets-store-page',
   imports: [
     AsyncPipe,
     JsonPipe,
+    ActionResultComponent,
     BadgeComponent,
     DemoPageFrameComponent,
     DemoPanelComponent,
-    PetCardComponent,
+    PetListComponent,
   ],
   templateUrl: './pets-store.page.html',
-  styleUrls: ['./pets-store.page.css'],
+  styleUrls: [
+    './demo-page.styles.css',
+    './ui/button.css',
+    './pets-store.page.css',
+  ],
 })
 export class PetsStorePage {
   private readonly petService = inject(PetsService);
@@ -34,20 +43,15 @@ export class PetsStorePage {
   private readonly petId = '1';
   private readonly refreshPets$ = new BehaviorSubject(0);
 
-  protected readonly title = signal('HttpClient overview');
   protected readonly highlights = [
-    'The default generated Angular HttpClient service shown once, without splitting the story across two overlapping pages',
-    'A merged view of list fetching, content-type overloads, and createPets() mutation behavior',
-    'The baseline reference point before moving on to custom params, httpResource, and Zod-backed variants',
+    'One generated method per operation, returning an Observable',
+    'showPetById() has an overload for each response content type',
   ] as const;
 
   protected readonly draftName = signal('Buddy');
   protected readonly draftTag = signal('demo');
   protected readonly createLoading = signal(false);
-  protected readonly createResult = signal<{
-    success: boolean;
-    message: string;
-  } | null>(null);
+  protected readonly createResult = signal<ActionResult | null>(null);
 
   protected readonly petsState$ = this.refreshPets$.pipe(
     switchMap(() =>
@@ -59,20 +63,29 @@ export class PetsStorePage {
     shareReplay({ bufferSize: 1, refCount: true }),
   );
 
-  protected readonly petTextState$ = toLoadState<string>(
-    this.petService.showPetById(this.petId, 'text/plain', this.version),
-    '',
-  ).pipe(shareReplay({ bufferSize: 1, refCount: true }));
-
-  protected readonly petXmlState$ = toLoadState<string>(
-    this.petService.showPetById(this.petId, 'application/xml', this.version),
-    '',
-  ).pipe(shareReplay({ bufferSize: 1, refCount: true }));
-
-  protected readonly petJsonState$ = toLoadState<Pet | string | undefined>(
-    this.petService.showPetById(this.petId, 'application/json', this.version),
-    undefined,
-  ).pipe(shareReplay({ bufferSize: 1, refCount: true }));
+  protected readonly petOverloads = [
+    {
+      accept: 'text/plain',
+      state$: toLoadState<string>(
+        this.petService.showPetById(this.petId, 'text/plain', this.version),
+        '',
+      ).pipe(shareReplay({ bufferSize: 1, refCount: true })),
+    },
+    {
+      accept: 'application/xml',
+      state$: toLoadState<string>(
+        this.petService.showPetById(this.petId, 'application/xml', this.version),
+        '',
+      ).pipe(shareReplay({ bufferSize: 1, refCount: true })),
+    },
+    {
+      accept: 'application/json',
+      state$: toLoadState<Pet | string | undefined>(
+        this.petService.showPetById(this.petId, 'application/json', this.version),
+        undefined,
+      ).pipe(shareReplay({ bufferSize: 1, refCount: true })),
+    },
+  ];
 
   protected readonly canSubmitCreate = computed(
     () =>
@@ -109,7 +122,7 @@ export class PetsStorePage {
         this.createLoading.set(false);
         this.createResult.set({
           success: true,
-          message: `Created ${name} successfully. The list was refreshed from the generated service.`,
+          message: `Created ${name} successfully.`,
         });
         this.refreshPets$.next(this.refreshPets$.value + 1);
       },

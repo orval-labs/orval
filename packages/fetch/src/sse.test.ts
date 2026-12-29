@@ -736,6 +736,40 @@ void run;`;
     );
   });
 
+  it('decodes a string payload as JSON when the event declares it', () => {
+    const entry = sseSuccessType({
+      imports: [],
+      isRef: false,
+      type: 'string',
+      value: 'string',
+    });
+    const modeOf = (marker: Record<string, unknown>) =>
+      getSseDataParseMode(
+        makeVerbOptions({
+          response: {
+            definition: { success: 'string', errors: '' },
+            contentTypes: ['text/event-stream'],
+            imports: [],
+            types: { success: [entry], errors: [] },
+            originalSchema: {
+              [entry.key]: {
+                description: '',
+                content: {
+                  [entry.contentType]: {
+                    schema: { type: 'string' },
+                    ...marker,
+                  },
+                },
+              },
+            },
+          },
+        }).response,
+      );
+
+    expect(modeOf({ 'x-orval-sse-json': true })).toBe('json');
+    expect(modeOf({})).toBe('text');
+  });
+
   it('keeps raw text decoding for a oneOf with a $ref string enum alternative', () => {
     const response = makeVerbOptions({
       response: {
@@ -871,7 +905,7 @@ describe('SSE code generation and type-checking (#4610)', () => {
 
     const moduleSource = assembleInlineModule(verbOptions, context);
     expect(moduleSource).toContain('const createEventStream =');
-    expect(moduleSource).not.toContain('/* orval:fetch-sse */');
+    expect(moduleSource).not.toContain('orval:fetch-sse');
 
     const consumer = `import { getGameState } from './endpoints';
 async function run(signal: AbortSignal) {

@@ -27,20 +27,38 @@ const factory = createFactory();
 export const listPetsHandlers = factory.createHandlers(
   zValidator('query', ListPetsQueryParams),
   zValidator('response', ListPetsResponse),
-  async (c: ListPetsContext) => {},
+  async (c: ListPetsContext) => {
+    const pets = [
+      { id: 1, name: 'doggie', tag: 'dog' },
+      { id: 2, name: 'kitty', tag: 'cat' },
+    ];
+    const { limit } = c.req.valid('query');
+
+    return c.json(limit ? pets.slice(0, Number(limit)) : pets);
+  },
 );
 export const createPetsHandlers = factory.createHandlers(
   zValidator('json', CreatePetsBody),
   zValidator('response', CreatePetsResponse),
-  async (c: CreatePetsContext) => {},
+  async (c: CreatePetsContext) => {
+    const [pet] = c.req.valid('json');
+
+    return c.json({ ...pet, id: 3 });
+  },
 );
 export const updatePetsHandlers = factory.createHandlers(
   zValidator('json', UpdatePetsBody),
   zValidator('response', UpdatePetsResponse),
-  async (c: UpdatePetsContext) => {},
+  async (c: UpdatePetsContext) => {
+    return c.json(c.req.valid('json'));
+  },
 );
 export const showPetByIdHandlers = factory.createHandlers(
   zValidator('param', ShowPetByIdParams),
   zValidator('response', ShowPetByIdResponse),
-  async (c: ShowPetByIdContext) => {},
+  async (c: ShowPetByIdContext) => {
+    const { petId } = c.req.valid('param');
+
+    return c.json({ id: Number(petId), name: 'doggie', tag: 'dog' });
+  },
 );

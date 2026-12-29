@@ -66,3 +66,93 @@ components:
       properties:
         a:
           $ref: '#/components/schemas/DeepCircularA'
+    ConversationEvent:
+      type: object
+      required: [id, createdAt]
+      properties:
+        id:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    MediaImagesEvent:
+      allOf:
+        - $ref: '#/components/schemas/ConversationEvent'
+        - type: object
+          required: [organizationId, purpose, priority, targets]
+          properties:
+            organizationId:
+              type: string
+            purpose:
+              type: string
+              enum: [VIEW, REFERENCES]
+            priority:
+              type: integer
+              enum: [1, 2]
+            targets:
+              type: array
+              items:
+                $ref: '#/components/schemas/User'
+    MediaTarget:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+    MediaTargetOrString:
+      oneOf:
+        - $ref: '#/components/schemas/MediaTarget'
+        - type: string
+    ExtendsMediaTargetOrString:
+      allOf:
+        - $ref: '#/components/schemas/MediaTargetOrString'
+        - type: object
+          required: [label]
+          properties:
+            label:
+              type: string
+    ConstrainedStatus:
+      allOf:
+        - type: string
+        - enum: [A, B]
+    ObjectAndString:
+      allOf:
+        - $ref: '#/components/schemas/MediaTarget'
+        - type: string
+    MergedObjectKey:
+      allOf:
+        - type: object
+          required: [meta]
+          properties:
+            meta:
+              type: object
+              required: [a]
+              properties:
+                a:
+                  type: string
+        - type: object
+          required: [meta]
+          properties:
+            meta:
+              type: object
+              required: [b]
+              properties:
+                b:
+                  type: string
+    PetBase:
+      type: object
+      required: [id, kind]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [cat, dog]
+    Dog:
+      allOf:
+        - $ref: '#/components/schemas/PetBase'
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum: [dog]

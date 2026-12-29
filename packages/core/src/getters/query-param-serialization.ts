@@ -5,6 +5,7 @@ import type {
   GetterQueryParam,
   OpenApiParameterObject,
   OpenApiParameterWithSchemaObject,
+  OpenApiPathItemObject,
   OpenApiReferenceObject,
   OpenApiSchemaObject,
 } from '../types';
@@ -53,9 +54,9 @@ export function getOperationParameters(
   { pathRoute, verb }: Pick<GeneratorVerbOptions, 'pathRoute' | 'verb'>,
   context: ContextSpec,
 ): OpenApiParameterObject[] {
-  const spec = context.spec.paths?.[pathRoute];
-  // `query` is an orval verb, not an OpenAPI path-item method.
-  const operation = spec && verb !== 'query' ? spec[verb] : undefined;
+  const spec: OpenApiPathItemObject | undefined =
+    context.spec.paths?.[pathRoute];
+  const operation = spec?.[verb];
   // Same dedup rule as `getParameters`.
   const declared = [
     ...(spec?.parameters ?? []),
@@ -210,6 +211,13 @@ export const getDeepObjectParameters = (parameters: OpenApiParameterObject[]) =>
       parameterObject.style === 'deepObject',
   );
 
+/** Query params declared with `content`, whose objects and arrays are sent as JSON. */
+export const getJsonParameters = (parameters: OpenApiParameterObject[]) =>
+  parameters.filter(
+    (parameterObject) =>
+      parameterObject.in === 'query' && !isSchemaParameter(parameterObject),
+  );
+
 /**
  * Whether every query param falls into one of the serialized groups, so the
  * generated URL helpers drop values that none of them handle.
@@ -300,6 +308,29 @@ export const getFormObjectParameters = (
 };
 
 /**
+ * The replacer argument of a generated `JSON.stringify` call, `''` without
+ * `useBigInt`. `JSON.stringify` throws on a `bigint`, so it is sent as a JSON
+ * number, which rounds values beyond `Number.MAX_SAFE_INTEGER`. A schema named
+ * `Number` or `JSON` can shadow the global in a generated file, hence
+ * `globalThis`.
+ *
+ * `keepDigits` sends every digit through `JSON.rawJSON`, and rounds only in a
+ * runtime that lacks it. TypeScript's `JSON` type does not declare it either.
+ */
+export const getJsonReplacerArgument = (
+  useBigInt: boolean | undefined,
+  { keepDigits = false }: { keepDigits?: boolean } = {},
+) => {
+  if (!useBigInt) return '';
+  const rounded = 'globalThis.Number(v)';
+  return `, (_key, v: unknown) => typeof v === 'bigint' ? ${
+    keepDigits
+      ? `(globalThis.JSON as { rawJSON?: (text: string) => unknown }).rawJSON?.(v.toString()) ?? ${rounded}`
+      : rounded
+  } : v`;
+};
+
+/**
  * The generated `forEach` branch that serializes the {@link getFormObjectParameters}
  * params, read from a `formObjectParameters` map of key to strategy. Shared by the
  * fetch and solid-start URL builders, and mirrored by the fetch shared runtime's
@@ -308,15 +339,15 @@ export const getFormObjectParameters = (
  * Undefined properties are skipped, and an object with none left adds no key.
  * Array properties repeat the property key (`flatten`) or append their items
  * (`comma`), `Date` values use `toISOString()`, `null` is `'null'`, and nested
- * objects are JSON-encoded.
+ * objects are JSON-encoded, see {@link getJsonReplacerArgument}.
  */
-export const getFormObjectQueryImplementation = () =>
+export const getFormObjectQueryImplementation = (useBigInt?: boolean) =>
   `if (typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date) && formObjectParameters.has(key)) {
       const commaParts: string[] = [];
       Object.entries(value).forEach(([subKey, subValue]) => {
         const items = (Array.isArray(subValue) ? subValue : [subValue])
           .filter((v) => v !== undefined)
-          .map((v: unknown) => v === null ? 'null' : v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v));
+          .map((v: unknown) => v === null ? 'null' : v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v${getJsonReplacerArgument(useBigInt)}) : String(v));
         if (formObjectParameters.get(key) === 'flatten') {
           items.forEach((item) => normalizedParams.append(subKey, item));
         } else if (items.length > 0) {

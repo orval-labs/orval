@@ -268,6 +268,16 @@ export { server };
 
 如果同时为 `msw` 和 `faker` 生成器配置了 `indexMockFiles: true`，你还会得到一个与 `index.msw.ts` 并列的 `index.faker.ts`。
 
+## MSW 2 与 3
+
+生成的 handler 同时支持 MSW 2 和 MSW 3。升级到 MSW 3 时，请阅读[迁移指南](https://mswjs.io/docs/migrations/2.x-to-3.x)，并检查你自己的配置：
+
+- **未处理的请求。** `onUnhandledRequest` 已更名为 `onUnhandledFrame`。
+- **Worker 脚本。** MSW 3 不再在安装时更新 `mockServiceWorker.js`。升级后请运行 `npx msw init <public-dir>`，或使用 [`msw/vite`](https://mswjs.io/docs/integrations/vite) 插件提供该脚本。
+- **路径大小写。** 路径区分大小写。`/Pets/1` 不再匹配 `/pets/:petId` 的 handler。
+- **同一路径段中的两个参数。** 第一个参数现在取最短匹配。对于 `/files/{name}.{ext}`，请求 `/files/file.tar.gz` 时，`info.params` 中为 `ext: 'tar.gz'`；MSW 2 中为 `ext: 'gz'`。
+- **现在可用的路径。** MSW 3 可以匹配 `/items({id})`、`/Items('{id}')` 和 `/a+b/{id}`。MSW 2 无法匹配前两个，对第三个会抛出错误。
+
 ## MSW 最佳实践
 
 生成的代码遵循 [MSW best practices](https://mswjs.io/docs/best-practices)：

@@ -15,7 +15,11 @@ import type {
 } from '@angular/common/http';
 
 import { inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import { PETSTORE_API_BASE_URL } from '../endpoints.base-url';
 
@@ -38,6 +42,36 @@ export type OrvalHttpResourceOptions<
   ? Omit<HttpResourceOptions<TValue, TRaw>, 'parse'>
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
+
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
 
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
@@ -182,84 +216,96 @@ function filterParams(
   return filteredParams;
 }
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options: OrvalHttpResourceOptions<Pets, unknown> & {
     defaultValue: NoInfer<Pets>;
   },
 ): HttpResourceRef<Pets>;
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined>;
 export function listPetsResource(
-  params: Signal<ListPetsParams | undefined>,
+  params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined> {
   const baseUrl = options?.injector
     ? options.injector.get(PETSTORE_API_BASE_URL)
     : inject(PETSTORE_API_BASE_URL);
-  return httpResource<Pets>(() => {
-    if (params() === undefined) return undefined;
-    const request = {
-      url: `${baseUrl}/pets`,
-      params: filterParams(params?.() ?? {}, new Set<string>([])),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<Pets>(
+    (ctx) => {
+      if (params(ctx) === undefined) return undefined;
+      const request = {
+        url: `${baseUrl}/pets`,
+        params: filterParams(params?.(ctx) ?? {}, new Set<string>([])),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'listPets',
+      ...copyOrvalResourceOptions(options),
+    },
+  );
 }
 
 export function showPetByIdResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<Pet, unknown> & {
     defaultValue: NoInfer<Pet>;
   },
 ): HttpResourceRef<Pet>;
 export function showPetByIdResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Pet, unknown>,
 ): HttpResourceRef<Pet | undefined>;
 export function showPetByIdResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Pet, unknown>,
 ): HttpResourceRef<Pet | undefined> {
   const baseUrl = options?.injector
     ? options.injector.get(PETSTORE_API_BASE_URL)
     : inject(PETSTORE_API_BASE_URL);
   return httpResource<Pet>(
-    () =>
-      petId() === undefined
+    (ctx) =>
+      petId(ctx) === undefined
         ? undefined
-        : applyOrvalRequestExtension(`${baseUrl}/pets/${petId()}`, options),
-    options,
+        : applyOrvalRequestExtension(`${baseUrl}/pets/${petId(ctx)}`, options),
+    {
+      debugName: 'showPetById',
+      ...copyOrvalResourceOptions(options),
+    },
   );
 }
 
 export function showPetWithOwnerResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<PetWithTag, unknown> & {
     defaultValue: NoInfer<PetWithTag>;
   },
 ): HttpResourceRef<PetWithTag>;
 export function showPetWithOwnerResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetWithTag, unknown>,
 ): HttpResourceRef<PetWithTag | undefined>;
 export function showPetWithOwnerResource(
-  petId: Signal<string | undefined>,
+  petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetWithTag, unknown>,
 ): HttpResourceRef<PetWithTag | undefined> {
   const baseUrl = options?.injector
     ? options.injector.get(PETSTORE_API_BASE_URL)
     : inject(PETSTORE_API_BASE_URL);
   return httpResource<PetWithTag>(
-    () =>
-      petId() === undefined
+    (ctx) =>
+      petId(ctx) === undefined
         ? undefined
         : applyOrvalRequestExtension(
-            `${baseUrl}/pets/${petId()}/owner`,
+            `${baseUrl}/pets/${petId(ctx)}/owner`,
             options,
           ),
-    options,
+    {
+      debugName: 'showPetWithOwner',
+      ...copyOrvalResourceOptions(options),
+    },
   );
 }
 
@@ -268,7 +314,7 @@ export type ShowPetByIdResourceResult = NonNullable<Pet>;
 export type ShowPetWithOwnerResourceResult = NonNullable<PetWithTag>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

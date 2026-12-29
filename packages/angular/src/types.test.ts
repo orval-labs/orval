@@ -48,6 +48,8 @@ describe('Angular API conformance', () => {
       'context',
       'params',
       'reportProgress',
+      'reportUploadProgress',
+      'reportDownloadProgress',
       'withCredentials',
       'credentials',
       'keepalive',

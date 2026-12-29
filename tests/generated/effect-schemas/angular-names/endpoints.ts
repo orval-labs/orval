@@ -10,12 +10,7 @@ import {
   HttpClient,
   HttpResponse as AngularHttpResponse,
 } from '@angular/common/http';
-import type {
-  HttpContext,
-  HttpEvent,
-  HttpHeaders,
-  HttpParams,
-} from '@angular/common/http';
+import type { HttpClientCommonOptions, HttpEvent } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
 
@@ -105,29 +100,10 @@ function orvalParseStandardSchema<O>(
   return result.data;
 }
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';

@@ -128,11 +128,11 @@ Fetch output already has its own URL helper and is unchanged by this feature.
 
 ## httpClient
 
-**Type:** `'fetch' | 'axios' | 'angular'`
+**Type:** `'fetch' | 'axios' | 'ky' | 'angular'`
 **Default:** `'fetch'`
 
-HTTP transport used by compatible generated clients. Use `fetch` or `axios` for
-query clients, and `angular` for `angular` and `angular-query` output.
+HTTP transport used by compatible generated clients. Use `fetch`, `axios` or
+`ky` for query clients, and `angular` for `angular` and `angular-query` output.
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -143,6 +143,70 @@ export default defineConfig({
     },
   },
 });
+```
+
+### ky
+
+`httpClient: 'ky'` sends requests with [ky](https://github.com/sindresorhus/ky)
+2, which you install in your project. It works with the clients `fetch`,
+`react-query`, `vue-query`, `svelte-query`, `solid-query`, `swr` and
+`pinia-colada`.
+
+ky throws on an error response, so the generated functions return only the
+success types. The error of a hook is an `HTTPError` with the parsed body in
+`data`, or a timeout or network error without a `response`. Check
+`isHTTPError(error)` from ky before you read either.
+
+By default, ky retries `GET`, `PUT`, `DELETE` and `HEAD` requests twice after a
+network error or a status such as 503, and times out after 10 seconds. TanStack
+Query and SWR retry as well, so set `retry: 0` to leave retries to them:
+
+```ts
+useListPets(params, { ky: { retry: 0, timeout: 30_000 } });
+```
+
+Pinia Colada takes these options as `request` instead of `ky`.
+
+Differences from `fetch`:
+
+- `useRuntimeFetcher`, `httpClientInjection: 'factory'` and
+  `runtimeImplementationStyle: 'shared'` are rejected.
+- `runtimeValidation.errorResponses` has no effect, and `jsonReviver` does not
+  apply to error bodies.
+- As with `fetch`, passing `undefined` for a generated header such as
+  `Content-Type` keeps the generated value. ky itself would remove it.
+- An operation that only returns `text/event-stream` needs its own mutator that
+  calls ky with `throwHttpErrors: false` and returns the raw `Response`, as in
+  [Custom Mutator](/docs/guides/stream-sse#custom-mutator).
+
+To use your own ky instance, call it from a [mutator](#mutator).
+This one reads JSON and text responses. Read binary and NDJSON responses
+yourself, and return only `data` with
+`override.fetch.includeHttpResponseReturnType: false`:
+
+```ts title="custom-ky.ts"
+import ky, { type HTTPError, type KyError, type Options } from 'ky';
+
+const api = ky.create({ prefix: 'https://api.example.com' });
+
+export const customKy = async <T>(
+  url: string,
+  options?: Options,
+): Promise<T> => {
+  const res = await api(url, options);
+  const type = res.headers.get('content-type')?.toLowerCase() ?? '';
+  const isEmpty = [204, 205].includes(res.status);
+  const body = await res.text();
+  // Only a text response has a value when its body is empty.
+  const text = body || (!isEmpty && type.startsWith('text/') ? '' : undefined);
+  const data: unknown =
+    text && type.includes('json') ? JSON.parse(text) : text;
+
+  return { data, status: res.status, headers: res.headers } as T;
+};
+
+export type ErrorType<Error> = KyError &
+  Partial<Pick<HTTPError<Error>, 'data' | 'request' | 'response'>>;
 ```
 
 ## schemas
@@ -751,7 +815,7 @@ Adjust `importPath` so it resolves from the generated client file to your module
 
 **Type:** `Boolean`
 
-Read the base URL from the OpenAPI `servers` field instead of a fixed string. When `true`, Orval resolves it from the spec’s `servers` entry (optionally with `variables` and `index` below).
+Read the base URL from the OpenAPI `servers` field instead of a fixed string. When `true`, Orval resolves it from the spec’s `servers` entry (optionally with `variables` and `index` below). `servers` on an operation override those on its path item, which override those at the root of the spec.
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -1166,7 +1230,7 @@ The manifest isn't re-exported from the workspace `index.ts`.
 
 ## contentMapper
 
-**Type:** `{ schemas?: Boolean; client?: Boolean; debugOutputPath?: String }`
+**Type:** `{ schemas?: Boolean; client?: Boolean; mock?: Boolean; debugOutputPath?: String }`
 **Default:** `undefined`
 
 Delivers outputs through Orval's TypeScript 7.1 content mapper instead of writing them as files. To set up the content mapper, see the [TypeScript Content Mapper](/docs/guides/content-mapper) guide.
@@ -1195,7 +1259,7 @@ import type { Pet, ListPetsParams } from '../../petstore.openapi.yaml';
 The spec has no runtime values, so:
 
 - `override.enumGenerationType` defaults to `'union'`. `'const'` and `'enum'` are rejected.
-- `schemas`, `operationSchemas`, `factoryMethods` and the `zod`, `valibot` and `effect` clients are rejected.
+- `schemas`, `operationSchemas` and `factoryMethods` are rejected. The `zod`, `valibot` and `effect` clients are rejected without `client: true`.
 - The input must be one local spec file, not a URL, an inline document or a list of fallbacks.
 - `clean` is rejected when the spec is in the target's directory, as it would remove the spec.
 
@@ -1224,9 +1288,18 @@ With `client: true` along with `schemas: true`, you can import the client's func
 import { listPets, type Pet } from '../petstore.openapi.yaml';
 ```
 
-- Only the `fetch` client is supported.
+- All clients except `angular`, `angular-query` and `hono` are supported.
 - The generated imports, such as a mutator's, are relative to the spec's location. Paths in the config, such as `override.mutator.path`, are resolved as usual.
-- With `mock`, only the mocks are generated as files, next to `target`.
+- With `mock`, only the mocks are generated as files, next to `target`. With `contentMapper.mock`, they aren't.
+
+### mock
+
+With `mock: true` along with `schemas: true` and `client: true`, you can import the mocks configured by `output.mock` from the spec too, and no mock file is generated. For the setup, see the [guide](/docs/guides/content-mapper).
+
+- `output.mock` is required.
+- The settings that place files can't be combined with it: `mock.path` (including the `path` of each generator), `mock.indexMockFiles`, `mock.fixtures`, and faker's `importPath`, `schemasPath` and `schemasImportPath`. `mock.inline` is ignored.
+- When both msw and faker are configured, the response mocks are generated with msw's settings, such as `locale`.
+- With faker's `schemas: true`, a schema mock that has the same name as another function is an error. For example, the mocks of the schema `ListPetsResponse` and the operation `listPets` are both named `getListPetsResponseMock`.
 
 ### debugOutputPath
 
@@ -1976,6 +2049,25 @@ Hold a query whose params are not resolved yet with [`skipToken`](https://tansta
 Unlike `enabled`, this also covers `refetch()`: no request is sent with an unresolved param, and the query rejects with `Missing queryFn` instead (TanStack also logs a console error in development). It leaves `enabled` free for the caller too — the caller's `...queryOptions` is spread last, so their own `enabled` would otherwise replace the generated param check.
 
 React Query v5 only. Suspense queries are unaffected — TanStack excludes `SkipToken` from their `queryFn`.
+
+### streamedQuery
+
+**Type:** `Object`
+
+Options for the [streamed queries](/docs/guides/stream-ndjson#tanstack-query) of NDJSON and SSE operations.
+
+#### refetchMode
+
+**Type:** `'reset' | 'append' | 'replace'`
+**Default:** `'reset'` (TanStack Query's default)
+
+What a refetch does with the entries already received. A hook's [`streamedQuery` option](/docs/guides/stream-ndjson#reducing-the-entries) overrides it.
+
+- `reset`: clears them, and the query is `pending` until the next entry. With `initialData` set, newer TanStack Query versions (5.108.0, for example) go back to that data instead, and the status stays `success`.
+- `append`: keeps them and adds the new ones. A stream that starts over produces duplicates.
+- `replace`: keeps them until the new stream ends, then swaps. Avoid it for an SSE stream that stays open, since `data` would never update.
+
+`append` and `replace` keep entries that were fetched with earlier credentials. The generated query key doesn't include request headers, so if the user or tenant can change, give each one its own query key or `QueryClient`, or clear the cache on the switch. Don't put raw credentials in a key.
 
 ### docs
 
@@ -3139,6 +3231,8 @@ for the full explanation and a worked example.
   `explode: true` (the OpenAPI default) spreads the object's properties as
   top-level query params, `form` + `explode: false` joins them into a single
   comma-separated value, and `deepObject` emits bracketed `name[prop]` keys.
+  Objects and arrays of parameters declared with `content: application/json`
+  are sent as JSON.
 - `legacy`: restore the pre-#3705 behavior of silently dropping object-typed
   query params from the generated request.
 
@@ -3194,12 +3288,13 @@ export default defineConfig({
 
 With separate methods, mock libraries can infer the body method's return type
 from its single signature. Use the other methods for progress events or
-response metadata.
+response metadata. Before Angular v22, use `reportProgress` instead of
+`reportDownloadProgress`.
 
 ```ts
 vi.spyOn(petService, 'showPetById').mockReturnValue(of(pet));
 
-petService.showPetByIdEvent('123', { reportProgress: true });
+petService.showPetByIdEvent('123', { reportDownloadProgress: true });
 petService.showPetByIdResponse('123').subscribe((response) => {
   console.log(response.status, response.headers.get('ETag'));
 });
@@ -3289,7 +3384,11 @@ generated overloads return `HttpResourceRef<T>` instead of
 
 **Type:** `String`
 
-Name shown in Angular DevTools.
+Name shown in Angular DevTools. Requires Angular v21.1 or later.
+
+Orval uses the operation name (`showPetById`) when you do not set this option. A
+`debugName` passed in the resource function's `options` argument replaces that
+default. Orval omits the default when it cannot determine the Angular version.
 
 #### injector
 
@@ -3570,11 +3669,18 @@ export const customServer = (
 };
 ```
 
+### generateServer
+
+**Type:** `Boolean`
+**Default:** `true`
+
+Whether to generate `server.ts`, which starts the server. With `false`, use the `createMcpServer` of `mcp-server.ts` from your own file. Cannot be combined with `server`.
+
 ### handler
 
 **Type:** `Object`
 
-Custom handler function that replaces the default response shaping and error mapping of every generated handler. When set, each handler binds the tool arguments to a `fetcher` and calls your function with it, the tool call context, and a `toStructuredContent` function built in `server.ts` for that operation. It validates the body with the response schema and returns the `safeParse` result: on success `data` is the body as is for a plain object (fields not in the spec dropped), `{ result: body }` for any other response, or `undefined` when the tool declares no `outputSchema`; on failure `error.message` describes the mismatch. The return value is used as the tool result as is.
+Custom handler function that replaces the default response shaping and error mapping of every generated handler. When set, each handler binds the tool arguments to a `fetcher` and calls your function with it, the tool call context, and a `toStructuredContent` function built in `mcp-server.ts` for that operation. It validates the body with the response schema and returns the `safeParse` result: on success `data` is the body as is for a plain object (fields not in the spec dropped), `{ result: body }` for any other response, or `undefined` when the tool declares no `outputSchema`; on failure `error.message` describes the mismatch. The return value is used as the tool result as is.
 
 ```ts title="custom-handler.ts"
 import type {
@@ -3647,7 +3753,7 @@ export default defineConfig({
 **Type:** `Object`
 **Default:** none
 
-Serves a folder of Agent Skills through the MCP Skills extension. orval embeds every file of the folder into a generated `skills.ts` next to `server.ts`, and the server loads the catalog with `strict: true` before serving. Requires `@modelcontextprotocol/server` 2.4.0 or later. See the [MCP guide](/docs/guides/mcp#skills-over-mcp) for the folder layout and how skills are checked.
+Serves a folder of Agent Skills through the MCP Skills extension. orval embeds every file of the folder into a generated `skills.ts` next to `mcp-server.ts`, and the server loads the catalog with `strict: true` before serving. Requires `@modelcontextprotocol/server` 2.6.0 or later. See the [MCP guide](/docs/guides/mcp#skills-over-mcp) for the folder layout and how skills are checked.
 
 - `path` (required): the folder of skills, relative to the config file. Each skill is a folder holding a `SKILL.md`; skills can be nested.
 - `prefix`: an organisational prefix: `'petstore'` serves `skill://petstore/<skill>/…`. Default: none.
@@ -5225,10 +5331,12 @@ export default defineConfig({
 });
 ```
 
+The `HttpClient` services of the `angular` client, and `angular-query` with `httpClient: 'angular'`, ignore `paramsSerializer` when a [`mutator`](#mutator) is set. The mutator gets the filtered query params.
+
 For Axios and Angular the function receives the params object and can return any value Axios/Angular accepts. For the fetch client it must return a `string` (the raw query string without the leading `?`):
 
 ```ts title="custom-params-serializer-fn.ts"
-// Axios / Angular
+// Axios
 export const customParamsSerializerFn = (
   params: Record<string, any>,
 ): string => {
@@ -5237,7 +5345,19 @@ export const customParamsSerializerFn = (
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join('&');
 };
+```
 
+```ts title="custom-params-serializer-fn.ts"
+// Angular: returns what the `params` option of `HttpClient` accepts
+import { HttpParams } from '@angular/common/http';
+
+export const customParamsSerializerFn = (
+  params: Record<string, unknown>,
+): HttpParams =>
+  new HttpParams({ fromObject: { query: JSON.stringify(params) } });
+```
+
+```ts title="custom-params-serializer-fn.ts"
 // fetch client — must return a string
 export const customParamsSerializer = (
   params: Record<string, unknown> | undefined,
@@ -5318,12 +5438,12 @@ export default defineConfig({
 ```ts title="custom-params-filter-fn.ts"
 export const customParamsFilterFn = (
   params: Record<string, unknown>,
-): Record<string, unknown> => {
-  const result: Record<string, unknown> = {};
+): Record<string, string> => {
+  const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined) {
-      result[key] = value;
-    }
+    if (value === undefined || value === null) continue;
+    result[key] =
+      typeof value === 'object' ? JSON.stringify(value) : String(value);
   }
   return result;
 };
@@ -5485,8 +5605,8 @@ previous day at positive UTC offsets.
 A `oneOf`/`anyOf` with an explicit OpenAPI
 [`discriminator`](https://spec.openapis.org/oas/v3.1.0#discriminator-object)
 `mapping` is converted by emitting a `switch` on the discriminator property
-with one `case` per mapping key. Any other union whose variants are all
-object-shaped — each one declaring its own `properties` — is converted
+with one `case` per mapping key. Any other union whose variants, `null` aside,
+are all object-shaped — each one declaring its own `properties` — is converted
 structurally instead: each property a variant declares is guarded by its
 presence on the value (`'key' in value`), which is also what lets TypeScript
 narrow the union. A variant that declares no `properties` of its own — one
@@ -5500,20 +5620,26 @@ variants treat differently is converted in a `switch` on the union's tag: the
 first property that every variant requires and limits, by `enum` or `const`, to
 strings no other variant allows. A tag that is `readOnly` or converted itself
 does not count. The property is skipped, while the rest of the union still
-converts, in a union that has no tag, has a variant that can be `null`, or is
-combined with `allOf`. It is skipped as well when the schema also declares it
-beside the variants, and in a body with a recursive schema the generated code
-cannot name a type for. Because the response direction converts every date
-format identically, a `date`-versus-`date-time` disagreement between variants
-only affects the request direction. A property one variant marks `readOnly`
-while another does not counts as such a disagreement too, even though
+converts, in a union that has no tag or is combined with `allOf`. It is skipped
+as well when the schema also declares it beside the variants, and in a body with
+a recursive schema the generated code cannot name a type for. Because the
+response direction converts every date format identically, a
+`date`-versus-`date-time` disagreement between variants only affects the request
+direction. A property one variant marks `readOnly` while another does not counts
+as such a disagreement too, even though
 both spell the same `Date`. A date property named after an `Object.prototype`
 member (`constructor`, `toString`, `valueOf`, and so on) is skipped inside a
 structurally-walked union as well, since `'key' in value` is true for every
 object and would convert the field on payloads of a variant that never
-declared it. A union that mixes object variants with array or scalar ones is
-skipped entirely. `additionalProperties` maps are converted with a loop over
-`Object.keys`, unless the schema also declares `properties` — directly, via
+declared it. A union of one array and object variants is told apart with
+`Array.isArray`, so both sides are converted. That union is skipped when the
+array is a tuple or readonly (`readOnly` or `useReadonlyArrays`), when its items
+or an object variant are `readOnly`, or when the union is combined with `allOf`.
+In a body with a recursive schema the generated code cannot name a type for,
+that union is skipped as well, and so is one with a `null` variant. Any other
+union that mixes object variants with array or scalar ones is skipped entirely.
+`additionalProperties` maps are converted with a loop
+over `Object.keys`, unless the schema also declares `properties` — directly, via
 `allOf`, or a sibling `oneOf`/`anyOf` — or declares a `propertyNames` that
 narrows the keys to an enumerable set (`enum` or `const`, inline or via
 `$ref`), in which case those take precedence and it is never walked as a map.
@@ -5527,7 +5653,8 @@ a union.
 
 Success responses with different JSON bodies are converted as a `oneOf` of them
 is, so a property they declare differently is skipped. An operation whose
-success responses have several media types is not converted.
+success responses have several media types is only converted by an Angular
+`httpResource` helper, which converts each JSON media type by its own schema.
 
 Current limitations: a request body with several media types, several JSON media
 types, or a blob body generates no serializer, since there is no single JSON
@@ -5709,7 +5836,16 @@ export default defineConfig({
 
 Type OpenAPI `int64` and `uint64` formats as `bigint` instead of `number` in generated TypeScript types.
 
-This changes types only; Orval does not convert values at runtime. Plain `JSON.parse` returns these fields as `number` and loses precision beyond `Number.MAX_SAFE_INTEGER`, so preserving exact 64-bit values requires a bigint-aware JSON parser. Zod schemas (`schemas: { type: 'zod' }` or the `zod` client) keep validating these fields with `zod.int()`, so their inferred types stay `number`. Valibot schemas do the same, with `v.integer()`, and `schemas: { type: 'valibot' }` and `{ type: 'effect' }` reject this option.
+This changes the types; response values are not converted at runtime. Plain `JSON.parse` returns these fields as `number` and loses precision beyond `Number.MAX_SAFE_INTEGER`, so preserving exact 64-bit values requires a bigint-aware JSON parser. Zod schemas (`schemas: { type: 'zod' }` or the `zod` client) keep validating these fields with `zod.int()`, so their inferred types stay `number`. Valibot schemas do the same, with `v.integer()`, and `schemas: { type: 'valibot' }` and `{ type: 'effect' }` reject this option.
+
+`JSON.stringify` throws on a `bigint`, so the `fetch` request builder and the `solid-start` client convert the `bigint` values of a JSON request to `number`. Values beyond `Number.MAX_SAFE_INTEGER` lose precision.
+
+The `angular` and `angular-query` clients send every digit of a `bigint`, in query parameters and in JSON:
+
+- JSON bodies, and query parameters declared with `content: application/json`, use [`JSON.rawJSON`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON). A runtime without it gets a `number`, which loses precision beyond `Number.MAX_SAFE_INTEGER`.
+- The generated code serializes the JSON body itself, so interceptors and `httpResource` request mutators receive a string. It sets the `Content-Type` that the spec declares, unless the caller, a header parameter or `requestOptions.headers` sets one. The caller's `options.headers` replace a generated header of the same name in any letter case. An `httpResource` request mutator or `request` option that replaces the whole header set must keep `Content-Type` or set it again, because Angular labels a string body `text/plain` without it.
+- An `HttpClient` mutator receives the body unserialized and has to serialize a `bigint` itself.
+- TanStack Query cannot hash a query key that contains a `bigint`. Set `queryKeyHashFn` for queries that take `bigint` parameters.
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -5756,6 +5892,8 @@ getUser(user.id); // OK
 **Type:** `Object | Boolean`
 
 Configure or remove request options. Set to `false` to remove entirely.
+
+With the `angular` client, the object form also sets defaults for generated `httpResource` functions. They only use the keys that Angular's `HttpResourceRequest` has, see [Request headers and HttpContext](/docs/guides/angular#request-headers-and-httpcontext).
 
 When you use a [`mutator`](#mutator), the object form sets default values for the mutator's options argument. That's the second argument for most clients, such as `axios`, and the third argument for the `angular` client, whose second argument is the `HttpClient`. Callers can still pass their own options, which override these defaults:
 

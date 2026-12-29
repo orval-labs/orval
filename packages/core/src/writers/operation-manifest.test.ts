@@ -45,6 +45,7 @@ const verbOptions = (
     tags: ['Pet Store'],
     operationId: 'showPet',
     operationName: 'showPet',
+    originalOperation: {},
     params: [
       {
         name: 'petId',

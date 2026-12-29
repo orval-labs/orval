@@ -67,7 +67,7 @@ describe('ZodValidationDemo', () => {
     expect(compiled.querySelector('h1')?.textContent).toContain(
       'Zod runtime validation',
     );
-    expect(compiled.querySelectorAll('.panel').length).toBe(4);
+    expect(compiled.querySelectorAll('app-demo-panel').length).toBe(4);
 
     flushPendingGetRequests();
   });
@@ -109,7 +109,7 @@ describe('ZodValidationDemo', () => {
 
     const compiled = fixture.nativeElement as HTMLElement;
     const petCards = compiled.querySelectorAll(
-      '.panel:first-child app-pet-card',
+      'app-demo-panel:first-child app-pet-card',
     );
     expect(petCards.length).toBe(2);
     expect(petCards[0].textContent).toContain('Rex');
@@ -129,7 +129,7 @@ describe('ZodValidationDemo', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    const alertText = fixture.nativeElement.querySelector('.result-error')
+    const alertText = fixture.nativeElement.querySelector('.error')
       ?.textContent;
     expect(alertText).toContain('ZodError (1 issues)');
     expect(alertText).toContain('0.requiredNullableString');

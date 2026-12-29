@@ -18,7 +18,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 export interface OrvalHttpResourceRequestExtension {
   /** Extra headers merged over generated headers. Pass a function to read signals reactively. */
@@ -39,6 +43,36 @@ export type OrvalHttpResourceOptions<
   ? Omit<HttpResourceOptions<TValue, TRaw>, 'parse'>
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
+
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
 
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
@@ -183,23 +217,25 @@ function filterParams(
   return filteredParams;
 }
 export function listEventsResource(
-  params: Signal<ListEventsParams | undefined> | undefined,
+  params:
+    | ((ctx: ResourceParamsContext) => ListEventsParams | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<Event[], unknown, true> & {
     defaultValue: NoInfer<Event[]>;
   },
 ): HttpResourceRef<Event[]>;
 export function listEventsResource(
-  params?: Signal<ListEventsParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => ListEventsParams | undefined,
   options?: OrvalHttpResourceOptions<Event[], unknown, true>,
 ): HttpResourceRef<Event[] | undefined>;
 export function listEventsResource(
-  params?: Signal<ListEventsParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => ListEventsParams | undefined,
   options?: OrvalHttpResourceOptions<Event[], unknown, true>,
 ): HttpResourceRef<Event[] | undefined> {
   return httpResource<Event[]>(
-    () => {
-      if (params && params() === undefined) return undefined;
-      const encodedParams = { ...params?.() };
+    (ctx) => {
+      if (params && params(ctx) === undefined) return undefined;
+      const encodedParams = { ...params?.(ctx) };
       if (encodedParams.after != null) {
         encodedParams.after =
           typeof encodedParams.after === 'string'
@@ -215,33 +251,35 @@ export function listEventsResource(
       return applyOrvalRequestExtension(request, options);
     },
     {
-      ...(options ?? {}),
+      debugName: 'listEvents',
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) => deserializeListEventsResponse(raw as Event[]),
     },
   );
 }
 
 export function getReminderResource(
-  reminderId: Signal<string | undefined>,
+  reminderId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<Reminder, unknown, true> & {
     defaultValue: NoInfer<Reminder>;
   },
 ): HttpResourceRef<Reminder>;
 export function getReminderResource(
-  reminderId: Signal<string | undefined>,
+  reminderId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Reminder, unknown, true>,
 ): HttpResourceRef<Reminder | undefined>;
 export function getReminderResource(
-  reminderId: Signal<string | undefined>,
+  reminderId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<Reminder, unknown, true>,
 ): HttpResourceRef<Reminder | undefined> {
   return httpResource<Reminder>(
-    () =>
-      reminderId() === undefined
+    (ctx) =>
+      reminderId(ctx) === undefined
         ? undefined
-        : applyOrvalRequestExtension(`/reminders/${reminderId()}`, options),
+        : applyOrvalRequestExtension(`/reminders/${reminderId(ctx)}`, options),
     {
-      ...(options ?? {}),
+      debugName: 'getReminder',
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) => deserializeGetReminderResponse(raw as Reminder),
     },
   );
@@ -288,7 +326,7 @@ export type ListEventsResourceResult = NonNullable<Event[]>;
 export type GetReminderResourceResult = NonNullable<Reminder>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

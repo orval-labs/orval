@@ -5,6 +5,7 @@ import type {
   GeneratorOptions,
   GeneratorVerbOptions,
   OpenApiParameterObject,
+  OpenApiPathItemObject,
   OpenApiReferenceObject,
   OpenApiSchemaObject,
 } from '@orval/core';
@@ -21,6 +22,7 @@ import {
   createTestGeneratorOptions,
   createTestGeneratorVerbOptions,
 } from '../../core/src/test-utils';
+import { toScript } from '../../core/src/test-utils/typescript';
 import { generateSolidStart, generateSolidStartHeader } from './index';
 
 type SolidStartGeneratorOptions = Parameters<typeof generateSolidStart>[1];
@@ -35,6 +37,7 @@ type TestParameter = {
   // Record keeps widened fixture objects assignable. OpenApiSchemaObject
   // adds JSON Schema booleans, which Record<string, unknown> rejects.
   schema?: OpenApiSchemaObject | Record<string, unknown>;
+  content?: Record<string, unknown>;
 };
 
 function makeContext(
@@ -204,6 +207,35 @@ describe('generateSolidStart — query string serialization', () => {
     expect(implementation).toContain('normalizedParams.append(key,');
   });
 
+  it('reads the parameters of a QUERY operation', async () => {
+    const context = createTestContextSpec({
+      spec: {
+        paths: {
+          '/pets': {
+            query: {
+              parameters: [
+                {
+                  name: 'country',
+                  in: 'query',
+                  explode: true,
+                  schema: { type: 'array', items: { type: 'string' } },
+                },
+              ],
+              responses: { '200': { description: 'OK' } },
+            },
+          } as OpenApiPathItemObject,
+        },
+      },
+    });
+
+    const implementation = await generateImplementation(
+      makeVerbOptions({ verb: Verbs.QUERY, queryParams: STUB_QUERY_PARAMS }),
+      makeOptions(context),
+    );
+
+    expect(implementation).toContain('const explodeParameters = ["country"]');
+  });
+
   it('does NOT generate explode logic for an array param with explode:false', async () => {
     const parameters = [
       {
@@ -283,6 +315,51 @@ describe('generateSolidStart — query string serialization', () => {
     expect(implementation).toContain(
       "if (formObjectParameters.get(key) === 'flatten') {",
     );
+  });
+
+  it('sends objects and arrays declared with `content` as JSON', async () => {
+    const json = (name: string, type: 'object' | 'array') => ({
+      name,
+      in: 'query',
+      content: { 'application/json': { schema: { type } } },
+    });
+    const context = makeContext([
+      json('filter', 'object'),
+      json('ids', 'array'),
+      json('raw', 'object'),
+      { name: 'page', in: 'query', schema: { type: 'integer' } },
+    ]);
+    context.output.override.useBigInt = true;
+
+    const implementation = await generateImplementation(
+      makeVerbOptions({ queryParams: STUB_QUERY_PARAMS }),
+      makeOptions(context),
+    );
+    const queryBuilder =
+      /const normalizedParams = [\s\S]*?const queryString = .*;/.exec(
+        implementation,
+      )?.[0];
+    expect(queryBuilder).toBeDefined();
+
+    const queryString = runInNewContext(
+      `(() => { ${toScript(queryBuilder ?? '')}; return queryString; })()`,
+      {
+        URLSearchParams,
+        params: {
+          filter: { limit: 2, name: 'a&b' },
+          ids: [1n, 2n],
+          raw: '{"a":1}',
+          page: 3,
+        },
+      },
+    ) as string;
+
+    expect(Object.fromEntries(new URLSearchParams(queryString))).toEqual({
+      filter: '{"limit":2,"name":"a&b"}',
+      ids: '[1,2]',
+      raw: '{"a":1}',
+      page: '3',
+    });
   });
 
   it('treats a query array param as exploded when style and explode are both omitted (OpenAPI default)', async () => {
@@ -1169,6 +1246,27 @@ describe('generateSolidStart — form bodies', () => {
     expect(implementation).not.toContain('JSON.stringify');
   });
 
+  it('converts the bigints of a JSON body to numbers with useBigInt', async () => {
+    const context = makeContext();
+    context.output.override.useBigInt = true;
+    const implementation = await generateImplementation(
+      makeVerbOptions({
+        verb: Verbs.POST,
+        body: {
+          definition: 'CreatePetBody',
+          implementation: 'createPetBody',
+          contentType: 'application/json',
+          isOptional: false,
+        },
+      }),
+      makeOptions(context),
+    );
+
+    expect(implementation).toContain(
+      "body: JSON.stringify(createPetBody, (_key, v: unknown) => typeof v === 'bigint' ? globalThis.Number(v) : v)",
+    );
+  });
+
   it('keeps sending a JSON body as JSON', async () => {
     const implementation = await generateCreatePet({
       contentType: 'application/json',
@@ -1536,6 +1634,23 @@ describe('generateSolidStart — response body parsing', () => {
     expect(implementation).not.toContain('JSON.parse');
   });
 
+  it.each(['Tick', '(number | string | boolean)[]'])(
+    'asserts the text of an event stream to its item type %s (#5005)',
+    async (value) => {
+      const implementation = await generate({
+        definition: { success: value, errors: '' },
+        contentTypes: ['text/event-stream'],
+        types: {
+          success: [{ key: '200', value, contentType: 'text/event-stream' }],
+        },
+      });
+
+      expect(implementation).toContain(
+        `return (responseBody ? responseBody : undefined) as unknown as ${value};`,
+      );
+    },
+  );
+
   it('parses JSON by the response Content-Type when text is also possible', async () => {
     const implementation = await generate({
       definition: { success: 'Pet | string', errors: '' },
@@ -1596,7 +1711,9 @@ describe('generateSolidStart — response body parsing', () => {
       'if ([204, 205, 304].includes(response.status)) {',
     );
     expect(noContent).toBeGreaterThan(-1);
-    expect(implementation).toContain('return undefined as Blob | void;');
+    expect(implementation).toContain(
+      'return undefined as unknown as Blob | void;',
+    );
     expect(noContent).toBeLessThan(implementation.indexOf('response.blob()'));
   });
 
@@ -1646,7 +1763,7 @@ describe('generateSolidStart — response body parsing', () => {
       "if (!(response.headers.get('content-type')?.toLowerCase().startsWith('text/'))) {",
     );
     expect(implementation).toContain(
-      'return (responseBody ? responseBody : undefined) as string | Blob;',
+      'return (responseBody ? responseBody : undefined) as unknown as string | Blob;',
     );
   });
 

@@ -15,7 +15,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import * as zod from 'zod';
 
@@ -38,6 +42,36 @@ export type OrvalHttpResourceOptions<
   ? Omit<HttpResourceOptions<TValue, TRaw>, 'parse'>
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
+
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
 
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
@@ -182,30 +216,33 @@ function filterParams(
   return filteredParams;
 }
 export function listEventsResource(
-  params: Signal<ListEventsParams | undefined> | undefined,
+  params:
+    | ((ctx: ResourceParamsContext) => ListEventsParams | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<EventOutput[], unknown, true> & {
     defaultValue: NoInfer<EventOutput[]>;
   },
 ): HttpResourceRef<EventOutput[]>;
 export function listEventsResource(
-  params?: Signal<ListEventsParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => ListEventsParams | undefined,
   options?: OrvalHttpResourceOptions<EventOutput[], unknown, true>,
 ): HttpResourceRef<EventOutput[] | undefined>;
 export function listEventsResource(
-  params?: Signal<ListEventsParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => ListEventsParams | undefined,
   options?: OrvalHttpResourceOptions<EventOutput[], unknown, true>,
 ): HttpResourceRef<EventOutput[] | undefined> {
   return httpResource<EventOutput[]>(
-    () => {
-      if (params && params() === undefined) return undefined;
+    (ctx) => {
+      if (params && params(ctx) === undefined) return undefined;
       const request = {
         url: `/events`,
-        params: filterParams(params?.() ?? {}, new Set<string>([])),
+        params: filterParams(params?.(ctx) ?? {}, new Set<string>([])),
       };
       return applyOrvalRequestExtension(request, options);
     },
     {
-      ...(options ?? {}),
+      debugName: 'listEvents',
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) =>
         zod.array(Event).parse(deserializeListEventsResponse(raw as Event[])),
     },
@@ -213,29 +250,30 @@ export function listEventsResource(
 }
 
 export function getEventAtResource(
-  startsAt: Signal<Temporal.Instant | undefined>,
+  startsAt: (ctx: ResourceParamsContext) => Temporal.Instant | undefined,
   options: OrvalHttpResourceOptions<EventOutput, unknown, true> & {
     defaultValue: NoInfer<EventOutput>;
   },
 ): HttpResourceRef<EventOutput>;
 export function getEventAtResource(
-  startsAt: Signal<Temporal.Instant | undefined>,
+  startsAt: (ctx: ResourceParamsContext) => Temporal.Instant | undefined,
   options?: OrvalHttpResourceOptions<EventOutput, unknown, true>,
 ): HttpResourceRef<EventOutput | undefined>;
 export function getEventAtResource(
-  startsAt: Signal<Temporal.Instant | undefined>,
+  startsAt: (ctx: ResourceParamsContext) => Temporal.Instant | undefined,
   options?: OrvalHttpResourceOptions<EventOutput, unknown, true>,
 ): HttpResourceRef<EventOutput | undefined> {
   return httpResource<EventOutput>(
-    () =>
-      startsAt() === undefined
+    (ctx) =>
+      startsAt(ctx) === undefined
         ? undefined
         : applyOrvalRequestExtension(
-            `/events/at/${String(startsAt())}`,
+            `/events/at/${String(startsAt(ctx))}`,
             options,
           ),
     {
-      ...(options ?? {}),
+      debugName: 'getEventAt',
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) =>
         Event.parse(deserializeGetEventAtResponse(raw as Event)),
     },
@@ -243,29 +281,30 @@ export function getEventAtResource(
 }
 
 export function getEventUntilResource(
-  endsAt: Signal<Temporal.Instant | null | undefined>,
+  endsAt: (ctx: ResourceParamsContext) => Temporal.Instant | null | undefined,
   options: OrvalHttpResourceOptions<EventOutput, unknown, true> & {
     defaultValue: NoInfer<EventOutput>;
   },
 ): HttpResourceRef<EventOutput>;
 export function getEventUntilResource(
-  endsAt: Signal<Temporal.Instant | null | undefined>,
+  endsAt: (ctx: ResourceParamsContext) => Temporal.Instant | null | undefined,
   options?: OrvalHttpResourceOptions<EventOutput, unknown, true>,
 ): HttpResourceRef<EventOutput | undefined>;
 export function getEventUntilResource(
-  endsAt: Signal<Temporal.Instant | null | undefined>,
+  endsAt: (ctx: ResourceParamsContext) => Temporal.Instant | null | undefined,
   options?: OrvalHttpResourceOptions<EventOutput, unknown, true>,
 ): HttpResourceRef<EventOutput | undefined> {
   return httpResource<EventOutput>(
-    () =>
-      endsAt() === undefined
+    (ctx) =>
+      endsAt(ctx) === undefined
         ? undefined
         : applyOrvalRequestExtension(
-            `/events/until/${((value) => (value == null ? value : String(value)))(endsAt())}`,
+            `/events/until/${((value) => (value == null ? value : String(value)))(endsAt(ctx))}`,
             options,
           ),
     {
-      ...(options ?? {}),
+      debugName: 'getEventUntil',
+      ...copyOrvalResourceOptions(options),
       parse: (raw: unknown) =>
         Event.parse(deserializeGetEventUntilResponse(raw as Event)),
     },
@@ -299,7 +338,7 @@ export type GetEventAtResourceResult = NonNullable<EventOutput>;
 export type GetEventUntilResourceResult = NonNullable<EventOutput>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

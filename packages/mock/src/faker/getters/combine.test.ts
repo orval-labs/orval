@@ -204,7 +204,7 @@ function createMockContext(): ContextSpec {
         aliasCombinedTypes: false,
         includeSchemaInArguments: false,
         includeZodSchemaInArguments: false,
-        mcp: {},
+        mcp: { generateServer: true },
       },
     },
   };

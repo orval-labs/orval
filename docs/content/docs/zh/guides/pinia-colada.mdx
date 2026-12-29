@@ -16,7 +16,7 @@ export default defineConfig({
     output: {
       target: './src/api/pets.ts',
       client: 'pinia-colada',
-      httpClient: 'fetch', // 或 'axios'
+      httpClient: 'fetch', // 或 'axios'、'ky'
       override: { fetch: { includeHttpResponseReturnType: false } },
     },
   },

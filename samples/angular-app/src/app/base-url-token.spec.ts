@@ -18,8 +18,8 @@ import {
 import { PetsService } from '../api/base-url-token/pets/pets.service';
 import { showPetByIdResource } from '../api/base-url-token/pets/pets.resource';
 
-// Exercises the opt-in `override.angular.baseUrl` DI token end to end (issue
-// #3702): default resolution from the embedded spec server URL, the two
+// Exercises the opt-in `override.angular.baseUrl` DI token end to end:
+// default resolution from the embedded spec server URL, the two
 // provide-helper overrides, and that both consumption surfaces the feature
 // targets — generated `HttpClient` service methods and standalone
 // `httpResource` functions — read the exact same token value.

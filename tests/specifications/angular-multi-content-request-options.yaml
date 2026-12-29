@@ -1,0 +1,172 @@
+openapi: '3.0.3'
+info:
+  version: 1.0.0
+  title: Angular multi-content request options
+paths:
+  /summary:
+    get:
+      operationId: getSummary
+      parameters:
+        - $ref: '#/components/parameters/Tenant'
+      responses:
+        '200':
+          description: The report in one format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+  # The parameters have the names of variables that a generated method declares.
+  /reports/{accept}/{requestHeaders}/{filteredParams}:
+    parameters:
+      - $ref: '#/components/parameters/Accept'
+      - $ref: '#/components/parameters/RequestHeaders'
+      - $ref: '#/components/parameters/FilteredParams'
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/Page'
+    get:
+      operationId: getReport
+      responses:
+        '200':
+          description: The report in three formats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+    put:
+      operationId: putReport
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Report'
+      responses:
+        '200':
+          description: The report in three formats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+    delete:
+      operationId: deleteReport
+      responses:
+        '200':
+          description: The report in three formats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+  /exports:
+    get:
+      operationId: getExport
+      parameters:
+        - $ref: '#/components/parameters/Tenant'
+      responses:
+        '200':
+          description: The report in three formats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+  /archive:
+    get:
+      operationId: getArchive
+      responses:
+        '200':
+          description: The report in three formats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+  /public:
+    get:
+      operationId: getPublicReport
+      parameters:
+        - $ref: '#/components/parameters/Tenant'
+      responses:
+        '200':
+          description: The report in three formats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/plain:
+              schema:
+                type: string
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+components:
+  parameters:
+    Accept:
+      name: accept
+      in: path
+      required: true
+      schema:
+        type: string
+    RequestHeaders:
+      name: requestHeaders
+      in: path
+      required: true
+      schema:
+        type: string
+    FilteredParams:
+      name: filteredParams
+      in: path
+      required: true
+      schema:
+        type: string
+    Tenant:
+      name: X-Tenant
+      in: header
+      required: true
+      schema:
+        type: string
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+  schemas:
+    Report:
+      type: object
+      required:
+        - total
+      properties:
+        total:
+          type: integer

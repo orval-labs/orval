@@ -20,6 +20,16 @@ paths:
                           $ref: '#/components/schemas/Bar'
                     required:
                       - data
+  '/holder':
+    get:
+      operationId: getHolder
+      responses:
+        '200':
+          description: Holder
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Holder'
 components:
   schemas:
     Bar:
@@ -29,3 +39,61 @@ components:
       properties:
         baz:
           type: number
+    EmptyCombiner:
+      allOf: []
+    EmptyCombinerMembers:
+      type: object
+      oneOf: []
+      properties:
+        any:
+          anyOf: []
+        items:
+          type: array
+          items:
+            allOf: []
+        nullable:
+          type: string
+          nullable: true
+          oneOf: []
+        nested:
+          allOf:
+            - $ref: '#/components/schemas/Foo'
+            - allOf: []
+    Bare:
+      allOf: []
+    Str:
+      type: string
+      anyOf: []
+    Holder:
+      type: object
+      required:
+        - b
+        - s
+      properties:
+        b:
+          $ref: '#/components/schemas/Bare'
+        s:
+          $ref: '#/components/schemas/Str'
+        members:
+          $ref: '#/components/schemas/EmptyCombinerMembers'
+        readOnlyMember:
+          $ref: '#/components/schemas/ReadOnlyMember'
+        requiredMember:
+          $ref: '#/components/schemas/RequiredMember'
+        o:
+          type: object
+          oneOf: []
+          properties:
+            p:
+              type: string
+    ReadOnlyMember:
+      allOf:
+        - $ref: '#/components/schemas/Foo'
+        - oneOf: []
+          readOnly: true
+    RequiredMember:
+      allOf:
+        - $ref: '#/components/schemas/Foo'
+        - allOf: []
+          required:
+            - baz

@@ -4,7 +4,8 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "outDir": "./out-tsc/spec",
+    "rootDir": "./src",
     "types": ["vitest/globals"]
   },
-  "include": ["src/**/*.ts", "vitest.setup.ts"]
+  "include": ["src/**/*.ts"]
 }

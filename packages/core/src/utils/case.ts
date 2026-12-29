@@ -1,10 +1,12 @@
 import { NamingConvention } from '../types';
 
 const SYMBOLS = String.raw`\u0020-\u0026\u0028-\u002F\u003A-\u0040\u005B-\u0060\u007B-\u007E\u00A0-\u00BF\u00D7\u00F7`;
-const LOWERS = String.raw`a-z\u00DF-\u00F6\u00F8-\u00FF`;
 const UPPERS = String.raw`A-Z\u00C0-\u00D6\u00D8-\u00DE`;
 
-const allUpperRe = new RegExp(`^[^${LOWERS}]+$`);
+// A string without lowercase letters is treated as all uppercase, so
+// "UPPER_CASE" becomes "UpperCase". \p{Ll} covers every script, which keeps
+// mixed-case names such as "ЗаказДоставка" intact.
+const allUpperRe = /^[^\p{Ll}]+$/u;
 const hasSymbolRe = new RegExp(`[${SYMBOLS}]`);
 const fillRe = new RegExp(`[${SYMBOLS}]+(.|$)`, 'g');
 // "getHTTPResponse" -> "get HTTP Response"; only applied when the input has
@@ -60,7 +62,17 @@ export function pascal(s = '') {
     s = s.toLowerCase();
   }
 
-  const pascalString = (s.match(/[a-zA-Z0-9\u00C0-\u017F]+/g) ?? [])
+  // Keep letters, identifier combining marks (Mn, Mc) and decimal digits
+  // from every script, so non-Latin names (for example `状态` or `доставка`)
+  // stay distinct instead of collapsing into the same generated name. A word
+  // starts with a letter or an ASCII digit, so leading combining marks and
+  // non-ASCII digits are skipped as they were before. The ID_Start/ID_Continue
+  // lookaheads drop letters that are not valid in identifiers (U+2E2F).
+  const pascalString = (
+    s.match(
+      /(?:[0-9]|(?=\p{ID_Start})\p{L})(?:(?=\p{ID_Continue})[\p{L}\p{Mn}\p{Mc}\p{Nd}])*/gu,
+    ) ?? []
+  )
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join('');
 

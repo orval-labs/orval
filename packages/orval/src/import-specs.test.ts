@@ -17,6 +17,7 @@ import {
   fillMissingResponseDescriptions,
   importSpecs,
   normalizeNullableRefs,
+  normalizeSseItemSchemas,
   normalizeToOpenApi31,
   normalizeUntypedNullables,
   preserveBinarySchemas,
@@ -155,10 +156,8 @@ const SSE_ITEM_SCHEMA_SPEC: OpenApiDocument = {
             description: 'Successful Response',
             content: {
               'text/event-stream': {
-                // `itemSchema` is not a Media Type Object field. OpenAPI 3.1
-                // allows schema, example, examples, encoding, and `x-` extensions.
-                // https://spec.openapis.org/oas/v3.1.1#media-type-object
-                // @ts-expect-error — itemSchema is not a Media Type Object field
+                // Added in OpenAPI 3.2, but FastAPI writes it to 3.1 documents.
+                // @ts-expect-error — not a 3.1 Media Type Object field
                 itemSchema: {
                   type: 'object',
                   properties: {
@@ -201,6 +200,371 @@ const SSE_ITEM_SCHEMA_SPEC: OpenApiDocument = {
   },
 };
 
+describe('normalizeSseItemSchemas', () => {
+  const pet = { $ref: '#/components/schemas/Pet' };
+  const event = (data: Record<string, unknown>) => ({
+    type: 'object',
+    properties: {
+      data,
+      event: { type: 'string' },
+      id: { type: 'string' },
+      retry: { type: 'integer', minimum: 0 },
+    },
+  });
+  const normalize = (
+    media: Record<string, unknown>,
+    contentType = 'text/event-stream',
+  ) => {
+    const response = { description: '', content: { [contentType]: media } };
+    const spec = {
+      openapi: '3.1.0',
+      paths: { '/events': { get: { responses: { '200': response } } } },
+      components: { responses: { Events: structuredClone(response) } },
+    };
+    normalizeSseItemSchemas(spec);
+    const result =
+      spec.paths['/events'].get.responses['200'].content[contentType];
+    expect(spec.components.responses.Events.content[contentType]).toEqual(
+      result,
+    );
+    return result;
+  };
+
+  it.each([
+    [
+      'the JSON model of the `data` field',
+      event({
+        type: 'string',
+        contentMediaType: 'application/json',
+        contentSchema: pet,
+      }),
+      pet,
+      true,
+    ],
+    [
+      'the model of a differently spelled JSON media type',
+      event({
+        type: 'string',
+        contentMediaType: 'Application/JSON; charset=utf-8',
+        contentSchema: pet,
+      }),
+      pet,
+      true,
+    ],
+    [
+      'a non-object with event properties as is',
+      { ...event({ type: 'string' }), type: 'array' },
+      { ...event({ type: 'string' }), type: 'array' },
+    ],
+    [
+      'a $ref with event properties as is',
+      { ...event({ type: 'string' }), ...pet },
+      { ...event({ type: 'string' }), ...pet },
+    ],
+    [
+      'the `data` string without a model',
+      event({ type: 'string' }),
+      { type: 'string' },
+    ],
+    [
+      'the JSON model an `allOf` member adds to `data`',
+      {
+        ...event({ type: 'string' }),
+        allOf: [
+          {
+            properties: {
+              data: {
+                contentMediaType: 'application/json',
+                contentSchema: pet,
+              },
+            },
+          },
+        ],
+      },
+      pet,
+      true,
+    ],
+    [
+      'every model that `allOf` members declare for `data`',
+      {
+        allOf: [pet, { type: 'object' }].map((contentSchema) =>
+          event({
+            type: 'string',
+            contentMediaType: 'application/json',
+            contentSchema,
+          }),
+        ),
+      },
+      { allOf: [pet, { type: 'object' }] },
+      true,
+    ],
+    [
+      'the `data` string of an event composed with `allOf`',
+      {
+        allOf: [
+          event({ type: 'string' }),
+          { properties: { data: { minLength: 1 } } },
+        ],
+      },
+      { type: 'string', minLength: 1 },
+    ],
+    [
+      'every constraint that `allOf` members repeat for `data`',
+      {
+        allOf: [
+          event({
+            type: 'string',
+            description: 'first',
+            enum: ['a', 'b'],
+            pattern: '^[a-c]',
+            minLength: 1,
+          }),
+          event({
+            type: 'string',
+            description: 'second',
+            enum: ['b', 'c'],
+            pattern: '[a-c]$',
+            minLength: 1,
+          }),
+        ],
+      },
+      {
+        type: 'string',
+        description: 'first',
+        enum: ['b'],
+        pattern: '^[a-c]',
+        minLength: 1,
+        allOf: [{ type: 'string', pattern: '[a-c]$' }],
+      },
+    ],
+    [
+      'an object with other properties in `allOf` as is',
+      { ...event({ type: 'string' }), allOf: [{ properties: { turn: {} } }] },
+      { ...event({ type: 'string' }), allOf: [{ properties: { turn: {} } }] },
+    ],
+    [
+      'an object with a $ref in `allOf` as is',
+      { ...event({ type: 'string' }), allOf: [pet] },
+      { ...event({ type: 'string' }), allOf: [pet] },
+    ],
+    [
+      'a schema whose literal looks like an SSE response as is',
+      { const: { content: { 'text/event-stream': { itemSchema: pet } } } },
+      { const: { content: { 'text/event-stream': { itemSchema: pet } } } },
+    ],
+    ['a payload $ref as is', pet, pet],
+    [
+      'an object with other properties as is',
+      { type: 'object', properties: { data: { type: 'string' }, turn: {} } },
+      { type: 'object', properties: { data: { type: 'string' }, turn: {} } },
+    ],
+    [
+      'an object whose `data` is not a string as is',
+      { type: 'object', properties: { data: pet } },
+      { type: 'object', properties: { data: pet } },
+    ],
+  ])('uses %s', (_name, itemSchema, schema, isJson = false) => {
+    expect(normalize({ itemSchema })).toEqual({
+      schema,
+      ...(isJson ? { 'x-orval-sse-json': true } : {}),
+    });
+  });
+
+  it('leaves another media type that shares the object alone', () => {
+    const media = { schema: { type: 'integer' }, itemSchema: pet };
+    const response = {
+      content: { 'text/event-stream': media, 'application/json': media },
+    };
+    const spec = {
+      paths: { '/events': { get: { responses: { '200': response } } } },
+    };
+    normalizeSseItemSchemas(spec);
+    const { content } = spec.paths['/events'].get.responses['200'];
+    expect(content['text/event-stream']).toEqual({ schema: pet });
+    expect(content['application/json']).toEqual({
+      schema: { type: 'integer' },
+      itemSchema: pet,
+    });
+  });
+
+  it('keeps the schemas it replaces when a $ref points into them', async () => {
+    const pointer =
+      '#/paths/~1events~1%7Bid%7D/get/responses/200/content/text~1event-stream';
+    const itemSchema = event({
+      type: 'string',
+      contentMediaType: 'application/json',
+      contentSchema: { type: 'object', properties: { a: { type: 'string' } } },
+    });
+    const refTo = (path: string) => ({
+      description: '',
+      content: { 'application/json': { schema: { $ref: pointer + path } } },
+    });
+    const responses = {
+      '200': refTo('/itemSchema'),
+      '201': refTo('/itemSchema/properties/data/contentSchema'),
+      '202': refTo('/schema'),
+      '203': refTo('/%69temSchema'),
+    };
+    // Literal data, not references.
+    const literal = { $ref: `${pointer}/itemSchema` };
+    const literals = {
+      example: literal,
+      schema: {
+        type: 'object',
+        default: literal,
+        properties: { a: { const: literal } },
+      },
+    };
+    const spec = {
+      openapi: '3.2.0',
+      info: { title: 'refs', version: '1' },
+      paths: {
+        '/events/{id}': {
+          get: {
+            operationId: 'events',
+            parameters: [
+              {
+                name: 'id',
+                in: 'path',
+                required: true,
+                schema: { type: 'string' },
+              },
+            ],
+            responses: {
+              '200': {
+                description: '',
+                content: {
+                  'text/event-stream': {
+                    schema: { type: 'integer' },
+                    itemSchema,
+                  },
+                },
+              },
+            },
+          },
+        },
+        '/other': { get: { operationId: 'other', responses } },
+        '/literals': {
+          get: {
+            operationId: 'literals',
+            responses: {
+              '200': {
+                description: '',
+                content: { 'application/json': literals },
+              },
+            },
+          },
+        },
+      },
+      components: { schemas: { sseItemSchema: { type: 'boolean' } } },
+    };
+    const target = structuredClone(spec);
+    const originalLiterals = structuredClone(literals);
+
+    normalizeSseItemSchemas(spec);
+    expect(
+      spec.paths['/literals'].get.responses['200'].content['application/json'],
+    ).toEqual(originalLiterals);
+
+    const refs = Object.values(spec.paths['/other'].get.responses).map(
+      ({ content }) => content['application/json'].schema.$ref,
+    );
+    expect(refs).toEqual([
+      '#/components/schemas/SseItemSchema2',
+      '#/components/schemas/SseItemSchema2/properties/data/contentSchema',
+      '#/components/schemas/SseItemSchema3',
+      '#/components/schemas/SseItemSchema2',
+    ]);
+    expect(spec.components.schemas).toEqual({
+      sseItemSchema: { type: 'boolean' },
+      SseItemSchema2: itemSchema,
+      SseItemSchema3: { type: 'integer' },
+    });
+
+    // The document still passes validation.
+    const options = await normalizeOptions(
+      { output: { target: '' }, input: { target: target as never } },
+      'test',
+      {},
+    );
+    const result = await importSpecs('test', options);
+    expect(result.verbOptions).toHaveProperty('other');
+  });
+
+  it('retargets discriminator mappings and leaves aliased examples alone', () => {
+    const pointer =
+      '#/paths/~1events/get/responses/200/content/text~1event-stream/itemSchema';
+    const itemSchema = event({ type: 'string' });
+    // A YAML alias makes these the same object in a schema and in an example.
+    const reference = { $ref: pointer };
+    const union = {
+      oneOf: [reference, pet],
+      discriminator: {
+        propertyName: 'event',
+        mapping: { message: pointer, pet: pet.$ref, named: 'Pet' },
+      },
+    };
+    const original = structuredClone(union);
+    const other = (schema: unknown, example: unknown) => ({
+      get: {
+        responses: {
+          '200': { content: { 'application/json': { schema, example } } },
+        },
+      },
+    });
+    const spec = {
+      paths: {
+        '/events': {
+          get: {
+            responses: {
+              '200': { content: { 'text/event-stream': { itemSchema } } },
+            },
+          },
+        },
+        '/reference': other(reference, reference),
+        '/union': other(union, union),
+      },
+    };
+
+    normalizeSseItemSchemas(spec);
+
+    const kept = '#/components/schemas/SseItemSchema';
+    expect(spec).toMatchObject({
+      components: { schemas: { SseItemSchema: itemSchema } },
+    });
+    expect(spec.paths['/reference']).toEqual(
+      other({ $ref: kept }, { $ref: pointer }),
+    );
+    expect(spec.paths['/union']).toEqual(
+      other(
+        {
+          oneOf: [{ $ref: kept }, pet],
+          discriminator: {
+            propertyName: 'event',
+            mapping: { message: kept, pet: pet.$ref, named: 'Pet' },
+          },
+        },
+        original,
+      ),
+    );
+  });
+
+  it('prefers itemSchema over schema and ignores media type parameters', () => {
+    expect(
+      normalize(
+        { schema: { type: 'string' }, itemSchema: pet },
+        'text/event-stream; charset=utf-8',
+      ),
+    ).toEqual({ schema: pet });
+  });
+
+  it('leaves other media types alone', () => {
+    expect(normalize({ itemSchema: pet }, 'application/jsonl')).toEqual({
+      itemSchema: pet,
+    });
+  });
+});
+
 describe('validation', () => {
   it('should accept optional security alternatives during import', async () => {
     const workspace = 'test';
@@ -220,7 +584,7 @@ describe('validation', () => {
     ).toEqual([{}, { ApiKeyAuth: [] }]);
   });
 
-  it('should throw on non-standard fields like itemSchema by default', async () => {
+  it('should read itemSchema on a 3.1 SSE response as the event payload (#4959)', async () => {
     const workspace = 'test';
     const normalizedOptions = await normalizeOptions(
       {
@@ -231,8 +595,9 @@ describe('validation', () => {
       {},
     );
 
-    await expect(importSpecs(workspace, normalizedOptions)).rejects.toThrow(
-      'OpenAPI spec validation failed',
+    const spec = await importSpecs(workspace, normalizedOptions);
+    expect(spec.verbOptions.sse_endpoint.response.definition.success).toBe(
+      'string',
     );
   });
 
@@ -245,8 +610,7 @@ describe('validation', () => {
           target: SSE_ITEM_SCHEMA_SPEC,
           override: {
             transformer: (spec: OpenApiDocument) => {
-              // Strip the non-standard `itemSchema` field that would otherwise
-              // fail validation, replacing it with a compliant `schema` field.
+              // Read the whole event object as the payload.
               type MediaContent = Record<string, Record<string, unknown>>;
               const next = structuredClone(spec);
               const sseResponse = next.paths?.['/api/events/']?.post
@@ -6096,5 +6460,251 @@ describe('dereferenceExternalRef — Swagger 2.0 documents', () => {
     expect(result.components.schemas.DetailedAthlete).toEqual({
       type: 'object',
     });
+  });
+});
+
+describe('empty combiners', () => {
+  const importSchemas = async (
+    version: Record<string, string>,
+    schemas: Record<string, unknown>,
+  ) => {
+    const isSwagger2 = 'swagger' in version;
+    const normalizedOptions = await normalizeOptions(
+      {
+        input: {
+          target: {
+            ...version,
+            info: { title: 'T', version: '1' },
+            paths: {},
+            ...(isSwagger2
+              ? { definitions: schemas }
+              : { components: { schemas } }),
+          },
+          unsafeDisableValidation: isSwagger2,
+        },
+        output: 'test.ts',
+      },
+      'test',
+      {},
+    );
+    const { spec } = await importSpecs('test', normalizedOptions);
+    return spec.components?.schemas;
+  };
+  const text = { type: 'string' };
+  const foo = { type: 'object', properties: { a: text } };
+  const fooRef = { $ref: '#/components/schemas/Foo' };
+
+  describe.each(['3.0.3', '3.1.0'])('OpenAPI %s', (openapi) => {
+    it.each(['allOf', 'oneOf', 'anyOf'])('removes an empty %s', async (key) => {
+      const place = (empty: Record<string, unknown>) => ({
+        Foo: foo,
+        Bare: { ...empty },
+        Typed: { ...text, ...empty },
+        Inline: { type: 'object', properties: { x: { ...text, ...empty } } },
+        Items: { type: 'array', items: { ...empty } },
+        Nested: { allOf: [fooRef, { ...foo, ...empty }] },
+        Union: { oneOf: [fooRef, { type: 'object', ...empty }] },
+        Map: { type: 'object', additionalProperties: { ...empty } },
+      });
+
+      expect(
+        await importSchemas({ openapi }, place({ [key]: [] })),
+      ).toStrictEqual(place({}));
+    });
+
+    it.each(['allOf', 'oneOf', 'anyOf'])(
+      'asks for a factory of a component that is a $ref beside an empty %s',
+      async (key) => {
+        const empty = { ...fooRef, [key]: [] };
+        const holding = (p: unknown) => ({ type: 'object', properties: { p } });
+
+        expect(
+          await importSchemas(
+            { openapi },
+            { Foo: foo, Alias: empty, Holder: holding(empty) },
+          ),
+        ).toStrictEqual({
+          Foo: foo,
+          Alias: { ...fooRef, 'x-orval-factory': true },
+          Holder: holding(fooRef),
+        });
+      },
+    );
+
+    it.each(['allOf', 'oneOf', 'anyOf'])(
+      'keeps the type of a nullable schema with an empty %s',
+      async (key) => {
+        const schemas = await importSchemas(
+          { openapi },
+          {
+            Object: { ...foo, nullable: true, [key]: [] },
+            String: { ...text, nullable: true, [key]: [] },
+            Untyped: { nullable: true, [key]: [] },
+          },
+        );
+
+        expect(schemas).toStrictEqual({
+          Object: { ...foo, type: ['object', 'null'] },
+          String: { type: ['string', 'null'] },
+          Untyped: {},
+        });
+      },
+    );
+
+    it('keeps the null of the remaining union', async () => {
+      const schemas = await importSchemas(
+        { openapi },
+        { S: { oneOf: [], anyOf: [text], nullable: true } },
+      );
+
+      expect(schemas?.S).toStrictEqual({ anyOf: [text, { type: 'null' }] });
+    });
+
+    it('keeps properties named like a combiner and data', async () => {
+      const data = { allOf: [], oneOf: [], anyOf: [] };
+      const schema = {
+        type: 'object',
+        properties: {
+          allOf: { type: 'array', items: text },
+          oneOf: text,
+          anyOf: text,
+        },
+        default: data,
+        enum: [data],
+        ...(openapi === '3.1.0' && { examples: [data] }),
+      };
+
+      const schemas = await importSchemas(
+        { openapi },
+        { S: structuredClone(schema) },
+      );
+
+      expect(schemas?.S).toStrictEqual(schema);
+    });
+  });
+
+  it('drops allOf members made of empty combiners', async () => {
+    const schemas = await importSchemas(
+      { openapi: '3.1.0' },
+      {
+        Foo: foo,
+        Member: { allOf: [fooRef, { oneOf: [] }, { anyOf: [] }] },
+        Described: {
+          allOf: [fooRef, { description: 'd', 'x-a': 1, oneOf: [] }],
+        },
+        Nested: { allOf: [fooRef, { title: 't', allOf: [{ oneOf: [] }] }] },
+        Inert: {
+          allOf: [
+            fooRef,
+            { nullable: true, oneOf: [] },
+            { discriminator: { propertyName: 'a' }, anyOf: [] },
+            { externalDocs: { url: 'http://x' }, xml: {}, oneOf: [] },
+            { $comment: 'c', allOf: [] },
+          ],
+        },
+        All: { type: 'object', allOf: [{ allOf: [] }, { oneOf: [] }] },
+      },
+    );
+
+    expect(schemas).toStrictEqual({
+      Foo: foo,
+      Member: { allOf: [fooRef] },
+      Described: { allOf: [fooRef] },
+      Nested: { allOf: [fooRef] },
+      Inert: { allOf: [fooRef] },
+      All: { type: 'object' },
+    });
+  });
+
+  it('keeps a member whose other keywords change the output', async () => {
+    const members = [
+      { readOnly: true },
+      { writeOnly: true },
+      { default: null },
+      { required: ['a'] },
+    ];
+    const schemas = await importSchemas(
+      { openapi: '3.1.0' },
+      {
+        Foo: foo,
+        S: { allOf: [fooRef, ...members.map((m) => ({ ...m, oneOf: [] }))] },
+      },
+    );
+
+    expect(schemas?.S).toStrictEqual({ allOf: [fooRef, ...members] });
+  });
+
+  it('keeps authored members and oneOf or anyOf members', async () => {
+    const schema = {
+      allOf: [{}, { description: 'd' }, { allOf: [{}] }],
+      oneOf: [{}, text],
+      anyOf: [{ description: 'd' }, text],
+    };
+    const schemas = await importSchemas(
+      { openapi: '3.1.0' },
+      {
+        S: structuredClone(schema),
+        Union: { oneOf: [{ allOf: [] }, text] },
+      },
+    );
+
+    expect(schemas).toStrictEqual({ S: schema, Union: { oneOf: [{}, text] } });
+  });
+
+  it.each([
+    '#/components/schemas/S/allOf/1/properties/a',
+    '#/components/schemas/S/%61llOf/1/properties/a',
+  ])('keeps every member when %s addresses one by index', async ($ref) => {
+    const ref = { $ref };
+    const schemas = await importSchemas(
+      { openapi: '3.1.0' },
+      {
+        S: { allOf: [{ oneOf: [] }, foo] },
+        P: { type: 'object', properties: { a: ref } },
+      },
+    );
+
+    expect(schemas?.S).toStrictEqual({ allOf: [{}, foo] });
+    expect(schemas?.P).toStrictEqual({
+      type: 'object',
+      properties: { a: ref },
+    });
+  });
+
+  it('treats a shared node the same at every occurrence', () => {
+    const shared = { oneOf: [] };
+    const schema = {
+      type: 'object',
+      properties: {
+        before: shared,
+        member: { allOf: [fooRef, shared] },
+        after: shared,
+      },
+    };
+
+    const once = normalizeToOpenApi31(schema, 'schema');
+
+    expect(normalizeToOpenApi31(once, 'schema')).toStrictEqual({
+      type: 'object',
+      properties: { before: {}, member: { allOf: [fooRef, {}] }, after: {} },
+    });
+  });
+
+  it('keeps the reference of a nullable $ref with an empty combiner', async () => {
+    const schemas = await importSchemas(
+      { openapi: '3.0.3' },
+      { Foo: foo, S: { ...fooRef, nullable: true, anyOf: [] } },
+    );
+
+    expect(schemas?.S).toStrictEqual({ anyOf: [fooRef, { type: 'null' }] });
+  });
+
+  it('removes them from Swagger 2.0 definitions', async () => {
+    const schemas = await importSchemas(
+      { swagger: '2.0' },
+      { S: { ...text, allOf: [] } },
+    );
+
+    expect(schemas?.S).toStrictEqual(text);
   });
 });

@@ -24,6 +24,7 @@ import {
 } from '../utils';
 import { schemaRenamesKeys } from './property-renames';
 import { getResReqTypes } from './res-req-types';
+import { avoidFormLocalName } from './route';
 import { findCustomFormatType } from './scalar';
 
 interface GetBodyOptions {
@@ -32,6 +33,43 @@ interface GetBodyOptions {
   context: ContextSpec;
   contentType?: OverrideOutputContentType;
 }
+
+/**
+ * Renames the body parameter in its name and in the form code that reads it.
+ */
+export const renameBody = (
+  body: GetterBody,
+  implementation: string,
+): GetterBody => {
+  if (implementation === body.implementation) return body;
+  const current = body.renderForm?.(body.implementation);
+  const renamed = body.renderForm?.(implementation);
+  const renameForm = (key: 'formData' | 'formUrlEncoded') => {
+    const form = body[key];
+    if (!form) return form;
+    if (form === current?.[key]) return renamed?.[key];
+    // A transformer changed the code, so it can't be rendered again. Pass it
+    // the body by the name it reads, rather than search it for that name.
+    return `const ${key} = ((${body.implementation}: ${body.definition}) => {\n${form}\nreturn ${key};\n})(${implementation});\n`;
+  };
+  return {
+    ...body,
+    implementation,
+    formData: renameForm('formData'),
+    formUrlEncoded: renameForm('formUrlEncoded'),
+  };
+};
+
+const getBodyName = (name: string) =>
+  avoidFormLocalName(
+    sanitize(name, {
+      underscore: '_',
+      whitespace: '_',
+      dash: true,
+      es5keyword: true,
+      es5IdentifierName: true,
+    }),
+  );
 
 function buildBody(
   filteredBodyTypes: ResReqTypesValue[],
@@ -52,7 +90,7 @@ function buildBody(
       ? `NonReadonly<${definition}>`
       : definition;
 
-  let implementation =
+  const schemaName =
     generalJSTypesWithArray.includes(
       (context.output.override.useReadonlyArrays
         ? definition.replace(/^readonly /, '')
@@ -64,19 +102,11 @@ function buildBody(
       : camel(getOriginalRequestSchemaName(definition, context.spec));
 
   const overrideName = getRequestBodyExtensionName(requestBody, context);
-  if (overrideName) {
-    implementation = camel(overrideName);
-  }
+  const bodyName = overrideName ? camel(overrideName) : schemaName;
+  const implementation = bodyName && getBodyName(bodyName);
 
   let isOptional = false;
   if (implementation) {
-    implementation = sanitize(implementation, {
-      underscore: '_',
-      whitespace: '_',
-      dash: true,
-      es5keyword: true,
-      es5IdentifierName: true,
-    });
     if (isInlineSchema(requestBody)) {
       isOptional = requestBody.required !== true;
     } else {
@@ -119,6 +149,10 @@ function buildBody(
       ? {
           formData: filteredBodyTypes[0].formData,
           formUrlEncoded: filteredBodyTypes[0].formUrlEncoded,
+          ...(filteredBodyTypes[0].renderForm && {
+            ...filteredBodyTypes[0].renderForm(implementation),
+            renderForm: filteredBodyTypes[0].renderForm,
+          }),
           formatTypeError: filteredBodyTypes[0].formatTypeError,
           formatTypeWarnings: filteredBodyTypes[0].formatTypeWarnings,
           contentType: filteredBodyTypes[0].contentType,

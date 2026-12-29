@@ -1,6 +1,6 @@
 {
   "name": "swr-basic",
-  "version": "8.55.0",
+  "version": "8.57.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -28,13 +28,5 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
-  },
-  "dependenciesMeta": {
-    "msw": {
-      "built": true
-    }
-  },
-  "msw": {
-    "workerDirectory": "public"
   }
 }

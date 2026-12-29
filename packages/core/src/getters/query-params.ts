@@ -22,6 +22,7 @@ import {
 } from '../utils';
 import { getEnum, getEnumMembers, isEnumReferenceMissingNull } from './enum';
 import { getKey } from './keys';
+import { getJsonParameters } from './query-param-serialization';
 
 interface QueryParamsType {
   name: string;
@@ -48,8 +49,8 @@ const isOpenApiSchemaObject = (
  * pointing at a component). We don't resolve the reference here, but a query
  * parameter behind a `$ref` is virtually always a complex (object-like) type,
  * so it must be treated as non-primitive. Over-flagging is harmless: the only
- * consumer (the Angular `nonPrimitiveKeys` passthrough) is gated on a
- * configured `paramsSerializer`, which is precisely what handles raw values.
+ * consumer (the Angular `nonPrimitiveKeys` passthrough) feeds a `mutator`,
+ * which handles raw values.
  */
 const isRefObject = (value: unknown): boolean =>
   !!value && typeof value === 'object' && '$ref' in value;
@@ -78,9 +79,9 @@ const getSchemaType = (
  * resolves to a non-primitive shape.
  *
  * Used by Angular generators so the default `filterParams` helper preserves
- * such values instead of silently dropping them. Angular's `HttpParams` only
- * accepts primitives, but a user-provided `paramsSerializer`, `mutator`, or
- * `paramsFilter` may need the raw object to flatten or stringify it.
+ * such values in a `mutator` call instead of silently dropping them. Angular's
+ * `HttpParams` only accepts primitives, but a user-provided `mutator` may need
+ * the raw object to flatten or stringify it.
  */
 const isSchemaNonPrimitive = (schema: OpenApiSchemaObject): boolean => {
   if (isBooleanJsonSchema(schema)) {
@@ -191,9 +192,8 @@ const isPlainObjectSchema = (schema: OpenApiSchemaObject): boolean => {
  * Derives the object-serialization strategy for a query parameter from its
  * declared `style`/`explode`, following the OpenAPI defaults (`style: form`,
  * `explode: true` for `form`). Returns `undefined` for parameters that are
- * not plain-object schemas or that are defined via `content:` (their
- * spec-correct encoding is a JSON string — a separate follow-up). See issue
- * #3705.
+ * not plain-object schemas or that are defined via `content:`, which are sent
+ * as JSON (see {@link GetterQueryParam.jsonKeys}). See issue #3705.
  */
 const getObjectQueryParamStrategy = (
   parameter: OpenApiParameterObject,
@@ -444,6 +444,9 @@ export function getQueryParams({
       key: name,
       strategy: objectStrategy,
     }));
+  const jsonKeys = getJsonParameters(
+    queryParams.map(({ parameter }) => parameter),
+  ).map(({ name }) => name);
 
   const schema = {
     name,
@@ -459,5 +462,6 @@ export function getQueryParams({
     requiredNullableKeys,
     ...(nonPrimitiveKeys.length > 0 ? { nonPrimitiveKeys } : {}),
     ...(objectQueryParams.length > 0 ? { objectQueryParams } : {}),
+    ...(jsonKeys.length > 0 ? { jsonKeys } : {}),
   };
 }

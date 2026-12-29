@@ -2247,4 +2247,46 @@ export default defineConfig({
       target: '../specifications/streamed-query.yaml',
     },
   },
+  // https://github.com/orval-labs/orval/issues/4855
+  'issue-4855-reserved-param-names': {
+    output: {
+      target:
+        '../generated/react-query/issue-4855-reserved-param-names/endpoints.ts',
+      schemas: '../generated/react-query/issue-4855-reserved-param-names/model',
+      client: 'react-query',
+      clean: true,
+      formatter: 'prettier',
+      httpClient: 'fetch',
+    },
+    input: {
+      target: '../specifications/issue-4855-reserved-param-names.yaml',
+    },
+  },
+  // https://github.com/orval-labs/orval/issues/4976
+  'cache-helper-headers-query-options': {
+    output: {
+      target:
+        '../generated/react-query/cache-helper-headers-query-options/endpoints.ts',
+      schemas:
+        '../generated/react-query/cache-helper-headers-query-options/model',
+      client: 'react-query',
+      httpClient: 'fetch',
+      headers: true,
+      override: {
+        query: {
+          useGetQueryData: true,
+          useSetQueryData: true,
+          queryOptions: {
+            path: '../mutators/custom-query-options-strict-headers.ts',
+            name: 'customQueryOptionsStrictHeaders',
+          },
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/cache-helper-headers.yaml',
+    },
+  },
 });

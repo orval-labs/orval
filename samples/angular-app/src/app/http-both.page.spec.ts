@@ -3,9 +3,10 @@ import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
-import { provideZonelessChangeDetection } from '@angular/core';
+import { Injector, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { listPetsResource } from '../api/http-both/pets/pets.resource';
 import { HttpBothPage } from './http-both.page';
 
 describe('HttpBothPage', () => {
@@ -26,6 +27,27 @@ describe('HttpBothPage', () => {
 
   afterEach(() => {
     httpMock.verify();
+  });
+
+  it('keeps the injector and default value supplied through getters', () => {
+    const injector = TestBed.inject(Injector);
+    class Options {
+      get injector() {
+        return injector;
+      }
+
+      get defaultValue(): never[] {
+        return [];
+      }
+    }
+    const resource = listPetsResource(
+      'application/json',
+      undefined,
+      undefined,
+      new Options(),
+    );
+    expect(resource.value()).toEqual([]);
+    resource.destroy();
   });
 
   it('renders both the HttpClient and httpResource panels for the same /v1/pets endpoint', async () => {

@@ -1,6 +1,6 @@
 {
   "name": "solid-query-custom-fetch",
-  "version": "8.55.0",
+  "version": "8.57.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -22,10 +22,5 @@
     "@tanstack/solid-query": "^5.90.21",
     "msw": "catalog:tooling",
     "solid-js": "^1.9.11"
-  },
-  "msw": {
-    "workerDirectory": [
-      "public"
-    ]
   }
 }

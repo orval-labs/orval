@@ -374,7 +374,11 @@ export function combineSchemasMock({
     combineImports.push(...resolvedValue.imports);
     includedProperties.push(...(resolvedValue.includedProperties ?? []));
 
-    if (resolvedValue.value === '{}') {
+    // A union keeps a variant whose declared properties were all left out.
+    if (
+      resolvedValue.value === '{}' &&
+      (separator === 'allOf' || !resolvedValue.includedProperties?.length)
+    ) {
       containsOnlyPrimitiveValues = false;
       continue;
     }

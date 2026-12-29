@@ -106,6 +106,12 @@ const keepsDefaultFetch = (
  */
 export const projectFolder = (name: string) => name.replaceAll(/[^\w-]/g, '-');
 
+/** `schemas` without a `client` generates only the types, as in the CLI. */
+export const usesDefaultTarget = (output: Options['output']) =>
+  typeof output !== 'string' &&
+  !output?.target &&
+  !(output?.schemas && !output.client);
+
 /** Defaults the Nuxt module adds to one Orval project. */
 export const withNuxtDefaults = (
   options: Options,
@@ -116,12 +122,13 @@ export const withNuxtDefaults = (
     typeof options.output === 'string'
       ? { target: options.output }
       : { ...options.output };
-  output.target ??= target;
+  if (usesDefaultTarget(options.output)) output.target = target;
 
   const override = output.override ?? {};
   if (
     (output.client === 'vue-query' || output.client === 'pinia-colada') &&
     output.httpClient !== 'axios' &&
+    output.httpClient !== 'ky' &&
     !override.mutator &&
     !override.mutatorForOperation &&
     override.fetch?.includeHttpResponseReturnType !== true &&

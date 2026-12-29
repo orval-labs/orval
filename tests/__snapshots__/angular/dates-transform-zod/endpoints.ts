@@ -9,9 +9,8 @@ import {
   HttpResponse as AngularHttpResponse,
 } from '@angular/common/http';
 import type {
-  HttpContext,
+  HttpClientCommonOptions,
   HttpEvent,
-  HttpHeaders,
   HttpParams,
 } from '@angular/common/http';
 
@@ -30,29 +29,10 @@ import type {
 
 import * as zod from 'zod';
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';
@@ -528,7 +508,7 @@ export class DateTypeTestService {
     reminders: Reminders,
     options?: HttpClientObserveOptions,
   ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
-    const toFormValue = (value: unknown, format?: 'date'): string =>
+    const $toFormValue = (value: unknown, format?: 'date'): string =>
       value instanceof Date
         ? Number.isNaN(value.getTime())
           ? String(value)
@@ -539,14 +519,14 @@ export class DateTypeTestService {
           ? JSON.stringify(value)
           : String(value);
     const formData = new FormData();
-    formData.append(`remindAt`, toFormValue(reminders.remindAt));
+    formData.append(`remindAt`, $toFormValue(reminders.remindAt));
     if (reminders.alsoAt !== undefined) {
       reminders.alsoAt.forEach((value) =>
-        formData.append(`alsoAt`, toFormValue(value)),
+        formData.append(`alsoAt`, $toFormValue(value)),
       );
     }
     if (reminders.snoozeUntil !== undefined && reminders.snoozeUntil !== null) {
-      formData.append(`snoozeUntil`, toFormValue(reminders.snoozeUntil));
+      formData.append(`snoozeUntil`, $toFormValue(reminders.snoozeUntil));
     }
 
     if (options?.observe === 'events') {

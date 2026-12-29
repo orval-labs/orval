@@ -201,7 +201,7 @@ export const getListEventsQueryOptions = <
     request?: SecondParameter<typeof customClient>;
   },
 ) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
+  const { query: queryOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListEventsQueryKey(params);
 
@@ -334,13 +334,13 @@ export const getCreateEventMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateEventMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
+  const { mutation: mutationOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
+    : { mutation: { mutationKey } };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createEvent>>,
@@ -361,24 +361,36 @@ export type CreateEventMutationBody = Event;
 export type CreateEventMutationError = unknown;
 export type CreateEventMutationVariables = { data: Event };
 
-export const injectCreateEvent = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof createEvent>>,
-    TError,
-    CreateEventMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof customClient>;
-}): CreateMutationResult<
+export const injectCreateEvent = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createEvent>>,
+          TError,
+          CreateEventMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof customClient>;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof createEvent>>,
+          TError,
+          CreateEventMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof customClient>;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof createEvent>>,
   TError,
   CreateEventMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() => getCreateEventMutationOptions(http, options()));
+  }
   const createEventMutationOptions = getCreateEventMutationOptions(
     http,
     options,
@@ -436,7 +448,7 @@ export const getGetReminderQueryOptions = <
     request?: SecondParameter<typeof customClient>;
   },
 ) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
+  const { query: queryOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetReminderQueryKey(reminderId);
 
@@ -569,13 +581,13 @@ export const getUpdateReminderMutationOptions = <
   TContext
 > => {
   const mutationKey = getUpdateReminderMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
+  const { mutation: mutationOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
       options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
+    : { mutation: { mutationKey } };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateReminder>>,
@@ -599,24 +611,38 @@ export type UpdateReminderMutationVariables = {
   data: Reminder;
 };
 
-export const injectUpdateReminder = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: CreateMutationOptions<
-    Awaited<ReturnType<typeof updateReminder>>,
-    TError,
-    UpdateReminderMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof customClient>;
-}): CreateMutationResult<
+export const injectUpdateReminder = <TError = unknown, TContext = unknown>(
+  options?:
+    | {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof updateReminder>>,
+          TError,
+          UpdateReminderMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof customClient>;
+      }
+    | (() => {
+        mutation?: CreateMutationOptions<
+          Awaited<ReturnType<typeof updateReminder>>,
+          TError,
+          UpdateReminderMutationVariables,
+          TContext
+        >;
+        request?: SecondParameter<typeof customClient>;
+      }),
+): CreateMutationResult<
   Awaited<ReturnType<typeof updateReminder>>,
   TError,
   UpdateReminderMutationVariables,
   TContext
 > => {
   const http = inject(HttpClient);
+  if (typeof options === 'function') {
+    return injectMutation(() =>
+      getUpdateReminderMutationOptions(http, options()),
+    );
+  }
   const updateReminderMutationOptions = getUpdateReminderMutationOptions(
     http,
     options,

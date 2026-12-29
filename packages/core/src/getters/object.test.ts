@@ -117,6 +117,42 @@ describe('getObject', () => {
     );
   });
 
+  it('keeps non-Latin property names distinct when generating inline types', () => {
+    const context = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: {
+            Order: { type: 'object' },
+          },
+        },
+      },
+    });
+
+    const result = getObject({
+      item: {
+        type: 'object',
+        properties: {
+          状态: { type: 'string', enum: ['open', 'closed'] },
+          类型: { type: 'string', enum: ['retail', 'wholesale'] },
+          доставка: {
+            type: 'object',
+            properties: { city: { type: 'string' } },
+          },
+        },
+      },
+      name: 'Order',
+      context,
+      nullable: '',
+    });
+
+    expect(result.value).toContain('状态?: Order状态');
+    expect(result.value).toContain('类型?: Order类型');
+    expect(result.value).toContain('доставка?: OrderДоставка');
+    expect(result.schemas.map((schema) => schema.name)).toEqual(
+      expect.arrayContaining(['Order状态', 'Order类型', 'OrderДоставка']),
+    );
+  });
+
   it('keeps inline object property schema names unchanged when component schemas do not collide', () => {
     const context = createTestContextSpec({
       spec: {

@@ -13,5 +13,7 @@ const factory = createFactory();
 export const updatePetsHandlers = factory.createHandlers(
   zValidator('json', UpdatePetsBody),
   zValidator('response', UpdatePetsResponse),
-  async (c: UpdatePetsContext) => {},
+  async (c: UpdatePetsContext) => {
+    return c.json(c.req.valid('json'));
+  },
 );

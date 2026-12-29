@@ -22,7 +22,12 @@ import {
   getConfigProjects,
   loadConfigFile,
 } from './utils/config';
-import { fetchSource, projectFolder, withNuxtDefaults } from './utils/nuxt';
+import {
+  fetchSource,
+  projectFolder,
+  usesDefaultTarget,
+  withNuxtDefaults,
+} from './utils/nuxt';
 import { normalizeOptions } from './utils/options';
 
 export interface ModuleOptions {
@@ -87,8 +92,7 @@ const module: NuxtModule<ModuleOptions, ModuleOptions, false> =
               const options = await (typeof project === 'function'
                 ? project()
                 : project);
-              const output = options.output;
-              if (typeof output !== 'string' && !output?.target) {
+              if (usesDefaultTarget(options.output)) {
                 if (defaultTargets.has(target)) {
                   throw new Error(
                     `Projects ${defaultTargets.get(target)} and ${name} both default to ${path.relative(rootDir, target)}, set output.target on one of them`,

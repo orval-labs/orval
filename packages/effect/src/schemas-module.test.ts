@@ -509,7 +509,9 @@ describe('generateEffectSchemasModule', () => {
         const source = moduleOf(
           {
             Id: { type: 'string' },
-            Detail: { allOf: [{ type: 'string' }, { minLength: 2 }] },
+            Detail: {
+              allOf: [{ type: 'string' }, { type: 'string', minLength: 2 }],
+            },
           },
           3,
         );
@@ -829,7 +831,7 @@ describe('generateEffectSchemasModule', () => {
     } as const;
     // The schemas module merges the members of an allOf as structs.
     const narrowed: OpenApiSchemaObject = {
-      allOf: [{ $ref: '#/components/schemas/Item' }, { required: ['id'] }],
+      allOf: [{ $ref: '#/components/schemas/Item' }, { type: 'string' }],
     };
 
     it('is left out with its readers when nothing reaches it', () => {
@@ -854,6 +856,87 @@ describe('generateEffectSchemasModule', () => {
       );
       warn.mockRestore();
     });
+  });
+});
+
+describe('assertions of members without a type', () => {
+  it.each([3, 4] as const)('checks them in Effect %s', (version) => {
+    const source = moduleOf(
+      {
+        Short: { maxLength: 3 },
+        Code: { allOf: [{ type: 'string' }, ref('Short'), { pattern: 'a' }] },
+        Tree: {
+          type: 'object',
+          properties: {
+            code: { allOf: [{ type: 'string' }, { minLength: 2 }] },
+            next: ref('Tree'),
+          },
+        },
+      },
+      version,
+    );
+
+    expect(acceptedBy(version, source, 'Code', 'ab')).toBe(true);
+    expect(acceptedBy(version, source, 'Code', 'b')).toBe(false);
+    expect(acceptedBy(version, source, 'Code', 'abcd')).toBe(false);
+    expect(acceptedBy(version, source, 'Tree', { code: 'ab' })).toBe(true);
+    expect(acceptedBy(version, source, 'Tree', { next: { code: 'a' } })).toBe(
+      false,
+    );
+  });
+});
+
+describe('a string const alternative beside a nullable member', () => {
+  const schemas: Record<string, OpenApiSchemaObject> = {
+    Code: {
+      allOf: [
+        {
+          type: ['object', 'null'],
+          properties: { next: { $ref: '#/components/schemas/Code' } },
+        },
+        {
+          anyOf: [
+            { type: 'object', properties: { b: { type: 'string' } } },
+            { const: 'abc' },
+          ],
+        },
+      ],
+    },
+  };
+
+  it.each([3, 4] as const)('rejects null in Effect %s', (version) => {
+    const source = moduleOf(schemas, version);
+
+    // The declared type of the recursive component.
+    expect(source).toContain('export type Code =');
+    expect(source).not.toContain('| null');
+    expect(acceptedBy(version, source, 'Code', { b: 'x' })).toBe(true);
+    expect(acceptedBy(version, source, 'Code', null)).toBe(false);
+  });
+});
+
+describe('malformed assertions of members without a type', () => {
+  it.each([3, 4] as const)('are skipped in Effect %s', (version) => {
+    const source = moduleOf(
+      {
+        Code: {
+          allOf: [
+            { type: 'string' },
+            {
+              minimum: null,
+              minLength: '0;process.exit()',
+              pattern: 5,
+              maxLength: 2,
+            } as unknown as OpenApiSchemaObject,
+          ],
+        },
+      },
+      version,
+    );
+
+    expect(source).not.toContain('process');
+    expect(acceptedBy(version, source, 'Code', 'ab')).toBe(true);
+    expect(acceptedBy(version, source, 'Code', 'abc')).toBe(false);
   });
 });
 

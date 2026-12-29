@@ -12,6 +12,10 @@ description: 从 OpenAPI 生成带有 HttpClient 和 httpResource 函数的 Angu
 - 既想要基于 resource 的读取，又想要基于 service 的写入时选 `both`
 - 当你生成 Zod schema 且希望在运行时校验响应时，启用 `override.angular.runtimeValidation`
 
+## 支持的 Angular 版本
+
+Orval 支持 [Angular 官方仍在支持](https://angular.dev/reference/releases)的版本，且要求使用各主版本的最新次版本。目前是 21.2 和最新的 22.x。Angular 21 的 LTS 于 2027 年 6 月结束后，最低版本将变为 22。
+
 ## 配置
 
 将 `output.client` 设为 `angular` 以启用 Orval 的 Angular generator：
@@ -48,6 +52,8 @@ export default defineConfig({
 - `both`：同时生成 `httpResource` 检索函数，并保留 `HttpClient` 方法来处理命令式请求
 
 `create`、`update`、`delete` 以及多数命令式 `POST` 调用这类 mutation 风格操作，默认仍然使用生成出来的 `HttpClient` Service 方法。如果某个 operation 需要不同的行为，可以再用 operation 级别的 Angular override 单独调整。
+
+在 Angular v22 及以上版本中，生成的 service 方法的 `options` 参数使用 Angular 自带的 `HttpClientCommonOptions` 类型。在更早的版本中，或者 Orval 无法检测到版本时，Orval 会把选项列表写入生成的文件。
 
 通过依赖注入注册生成的 service 即可使用，无论是 standalone 还是基于 module 的应用都适用：
 
@@ -347,9 +353,28 @@ export function showPetByIdResource(
 - **`apiId` 始终是显式的。** 它不会从规范的 `info.title` 或目标文件名推导，因此即使重命名规范或输出文件，生成的 DI token 名称也不会悄悄变化。
 - 只有规范顶层的 `servers` 字段会被内嵌为回退 URL。如果你的规范在 path 或 operation 级别定义了 `servers`，token 仍只会回退到规范顶层的 `servers` 配置（通过 `index`/`variables` 选中），不会使用 path 级别的覆盖。
 
-## httpResource 输出（Angular v19.2+）
+## 上传与下载进度
 
-通过 `override.angular.retrievalClient` 可以启用 `httpResource` 检索模式。该模式面向 Angular v19.2+ 提供的 `httpResource` API：
+要接收进度事件，请传入 `observe: 'events'` 以及对应 Angular 版本的选项：
+
+- Angular v22 及以上：`reportUploadProgress` 和 `reportDownloadProgress`
+- 更早的版本：`reportProgress`（v22 起已弃用）
+
+```ts
+petService
+  .uploadPhoto(file, { observe: 'events', reportUploadProgress: true })
+  .subscribe((event) => {
+    if (event.type === HttpEventType.UploadProgress) {
+      console.log(event.loaded, event.total);
+    }
+  });
+```
+
+在 Angular v22 中，`reportUploadProgress: true` 需要配置 `provideHttpClient(withXhr())`。默认的 `fetch` 后端会抛出 `NG02824`。`reportDownloadProgress` 在两种后端下都可用。
+
+## httpResource 输出 [#httpresource-输出angular-v20]
+
+通过 `override.angular.retrievalClient` 可以启用 `httpResource` 检索模式：
 
 ```ts title="orval.config.ts"
 import { defineConfig } from 'orval';
@@ -385,6 +410,20 @@ export function showPetByIdResource(
 ```
 
 由于 Orval 返回的是 Angular 原生 `HttpResourceRef`，你可以直接使用 Angular 的资源 API，例如 `hasValue()`、`status()`、`error()`、`reload()` 以及资源快照 API 来做更高级的组合。
+
+### 链式 resource（Angular v22+）
+
+当项目使用 Angular v22 或更高版本时，每个输入的类型是接收 Angular resource 上下文的函数，而不是 `Signal`。使用上下文中的 `chain` 函数，可以用一个 resource 的值加载另一个 resource：
+
+```ts title="pet.page.ts"
+readonly petId = signal('1');
+readonly pet = showPetByIdResource(this.petId, 'application/json');
+readonly image = downloadFileResource(({ chain }) => chain(this.pet)?.id);
+```
+
+`pet` 加载时，`image` 处于加载状态；`pet` 失败时，`image` 处于错误状态。signal 仍可作为输入传入。`multipart/form-data` 或 `application/x-www-form-urlencoded` 请求体的输入仍为 `Signal`。详见 Angular 文档中的 [Chaining resources](https://angular.dev/guide/signals/resource#chaining-resources)。
+
+Orval 从已安装的包或 `package.json` 读取 Angular 版本。如果版本较旧或无法确定，输入仍使用上文所示的 `Signal` 类型。
 
 ### 哪些 operation 会变成 `httpResource` 函数？
 
@@ -453,18 +492,130 @@ const petName = computed(() => {
 当 `hasValue()` 为 false 时，推荐在 `computed()` 中返回一个兜底值，而不是无条件读取 `value()`。这样无论在模板还是组件逻辑中，都能安全处理加载中和错误状态。
 </Callout>
 
+### 用快照保留上一次的搜索结果
+
+用 `linkedSignal` 组合当前请求的快照和上一次返回的快照，就能在新请求加载期间或失败后继续显示上一次的搜索结果。下面的写法扩展了 Angular 文档中的[快照组合示例](https://angular.dev/guide/signals/resource#composing-resources-with-snapshots)。
+
+```ts title="keep-previous-value.ts"
+import {
+  linkedSignal,
+  type Resource,
+  resourceFromSnapshots,
+  type ResourceSnapshot,
+} from '@angular/core';
+
+export function keepPreviousValue<T>(source: Resource<T>): Resource<T> {
+  return resourceFromSnapshots(
+    linkedSignal<ResourceSnapshot<T>, ResourceSnapshot<T>>({
+      source: source.snapshot,
+      computation: (current, previous) => {
+        const last = previous?.value;
+        if (!last || last.status === 'error' || last.value === undefined) {
+          return current;
+        }
+
+        if (
+          current.status === 'loading' ||
+          (current.status === 'reloading' && current.value === undefined)
+        ) {
+          return { status: current.status, value: last.value };
+        }
+        if (current.status === 'error') {
+          return { status: 'resolved', value: last.value };
+        }
+        return current;
+      },
+    }),
+  );
+}
+```
+
+Angular 的 `error` 快照不能包含 `value`。如果已有结果，`keepPreviousValue` 会在请求失败时返回带有旧值的 `resolved` 快照，错误仍可从原请求的 `error()` 读取。重试失败的请求时，如果 `reloading` 快照没有值，函数会用上一次的结果补上，并保留 `reloading` 状态。
+
+`last.value === undefined` 判断让首次失败的请求保持在 `error` 状态，此时读取 `value()` 会抛出异常。`idle` 快照会原样返回，但由于 `linkedSignal` 会在读取时惰性更新上一次的缓存值，消费方需要在 `idle` 期间继续读取该组合资源（如下方模板中的 `pets.hasValue()`），清空输入才会重置保留的结果并清空列表。
+
+### 选择 `asReadonly()` 或 `toResourceState()`
+
+两种视图共享同一个请求，可以根据使用场景选择。
+
+- 组合快照时，用 Angular 的 `ref.asReadonly()` 获取 `Resource<T>`。它提供 `snapshot`，但没有 `reload()`。
+- 子组件需要显示请求状态并支持重试时，用 Orval 生成的 `toResourceState(ref)`。它返回的 `ResourceState<T>` 提供 `reload()`，但没有 `snapshot`。
+
+```ts title="pets.page.ts"
+private readonly ref = listPetsResource('application/json');
+readonly pets = this.ref.asReadonly();
+readonly state = toResourceState(this.ref);
+```
+
+### 为搜索输入添加防抖（Angular v22+）
+
+`samples/angular-app` 的 `http-resource` 页面用 `debounced` 等待用户停止输入 300 毫秒，再把搜索词传给 `searchPetsResource`。示例 API 的两个查询参数都是必填项，因此未使用的参数也要传 `null`。输入为空或只有空白字符时，让 `params` 返回 `undefined`，资源就会回到 `idle` 状态并清空列表。
+
+```ts title="pets.page.ts"
+import { Component, computed, debounced, signal } from '@angular/core';
+
+import {
+  searchPetsResource,
+  toResourceState,
+} from '../api/http-resource/pets/pets.service';
+import { keepPreviousValue } from './keep-previous-value';
+
+@Component({
+  selector: 'app-pets',
+  templateUrl: './pets.page.html',
+})
+export class PetsPage {
+  protected readonly term = signal('');
+  private readonly delayed = debounced(this.term, 300);
+  private readonly params = computed(() => {
+    const text = this.delayed.value()?.trim();
+    return text
+      ? { requirednullableString: text, requirednullableStringTwo: null }
+      : undefined;
+  });
+  private readonly request = searchPetsResource(this.params);
+  protected readonly pets = keepPreviousValue(this.request.asReadonly());
+  protected readonly search = toResourceState(this.request);
+}
+```
+
+`search.error()` 和 `request.error()` 读取同一个信号。用独立的 `@if` 块渲染列表，这样在显示加载或错误提示时，仍能看到上一次的搜索结果。
+
+```html title="pets.page.html"
+<label>
+  Search pets
+  <input type="search" (input)="term.set($event.target.value)" />
+</label>
+@if (search.isLoading()) {
+  <p>Searching…</p>
+}
+@if (search.error(); as error) {
+  <p role="alert">Search failed: {{ error.message }}</p>
+  <button type="button" [disabled]="search.isLoading()" (click)="search.reload()">
+    Retry
+  </button>
+}
+@if (pets.hasValue()) {
+  @for (pet of pets.value(); track pet.id) {
+    <p>{{ pet.name }}</p>
+  }
+}
+```
+
+Angular 将 `resourceFromSnapshots` 和 `debounced` 标记为实验性 API。它们只用于示例，Orval 生成的代码不依赖这两个 API。
+
 ### 多种内容类型
 
 当某个 operation 可能返回多种响应内容类型时，生成的 resource 可能会暴露 `accept` 参数，并针对不同的 `Accept` 值返回不同的结果类型。
 
 ```ts title="pets.service.ts"
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'application/json',
 ): HttpResourceRef<Pet | undefined>;
 
 export function showPetByIdResource(
-  petId: Signal<string>,
+  petId: Signal<string | undefined>,
   accept: 'text/plain',
 ): HttpResourceRef<string | undefined>;
 ```
@@ -476,6 +627,8 @@ export function showPetByIdResource(
 <Callout title="Tip" type="info">
 由于 `accept` 只会在创建时读取一次，不要把它包成 signal；如果需要在运行时切换内容类型，请用不同的 `accept` 值重新调用 resource 函数。
 </Callout>
+
+当必填输入的值为 `undefined` 时，这类 resource 也会保持 idle 状态，不发送请求。如果传入了可选输入，而它的值为 `undefined`，resource 同样会保持 idle 状态。如果省略可选的请求体，resource 会发送不带请求体的请求。
 
 ### `both` 模式
 
@@ -550,7 +703,7 @@ export default defineConfig({
 常见选项：
 
 - `defaultValue`：resource 在 idle/loading 时暴露的初始值
-- `debugName`：在 Angular DevTools 中显示的名称
+- `debugName`：在 Angular DevTools 中显示的名称（需要 Angular v21.1 或更高版本）。默认为操作名称
 
 高级选项：
 
@@ -678,7 +831,18 @@ const pet = showPetByIdResource(petId, 'application/json', undefined, {
 如果值会读取 signal，请使用函数形式，例如 `headers: () => ...`、`context: () => ...` 或 `request: (req) => ...`。Orval 会在 `httpResource` 的响应式 factory **内部** 调用这些函数，因此当其中读取的 signal 发生变化时，resource 会自动重新加载。普通对象或 `HttpContext` 实例只会在每次请求计算时读取一次，本身不会触发重新加载。
 </Callout>
 
-**优先级。** OpenAPI 中生成的 header 会先应用，然后再合并 options 中额外提供的 `headers`，同名时后者覆盖前者，最后才执行 `request`。对于具有多个成功内容类型的 operation，生成的 `Accept` header 会在你的扩展之后再次强制写回，以确保响应分支分发（也就是 `accept` 参数）保持正确。因此你的 `headers`/`context`/`request` 可以添加或覆盖其他 header，但不能覆盖 `Accept`。
+**所有请求的默认值。** 生成的 `httpResource` helper 会读取 [`override.requestOptions`](/zh/docs/reference/configuration/output#requestoptions)，这个选项同时也配置 Service，可以按 output、tag 或 operation 设置。Orval 会把以下键写入 `HttpResourceRequest`：`withCredentials`、`timeout`、`reportProgress`、`keepalive`、`cache`、`credentials`、`priority`、`mode`、`redirect`、`referrer`、`referrerPolicy`、`integrity`、`transferCache`、`context` 和 `headers`。其他键（例如 `observe`、`responseType` 和 `params`）不会传给 resource。配置值无法表示 `HttpContext` 实例，因此请在调用处传入 `context`。
+
+两种 client 对静态 `headers` 的处理不同。resource 会把 header 参数和调用时传入的 `headers` 合并到静态 header 之上。Service 在调用传入 `headers` 时会丢弃静态 `headers`。对于具有多个成功内容类型的 operation，Service 会把 header 参数合并到静态 header 之上，自行设置 `observe` 和 `responseType`，并在 operation 带有 query 参数时忽略静态 `params`。
+
+```ts
+override: {
+  angular: { retrievalClient: 'both' },
+  requestOptions: { withCredentials: true, timeout: 5000 },
+},
+```
+
+**优先级。** 静态 `requestOptions` 会先应用，OpenAPI 中生成的 header 会合并到静态 header 之上。只接受一个参数的 mutator 收到的就是这个 request。然后再合并 options 中额外提供的 `headers`，同名时后者覆盖前者，最后才执行 `request`。对于具有多个成功内容类型的 operation，生成的 `Accept` header 会在你的扩展之后再次强制写回，以确保响应分支分发（也就是 `accept` 参数）保持正确。因此你的 `headers`/`context`/`request` 可以添加或覆盖其他 header，但不能覆盖 `Accept`。
 
 Orval 还会与 `OrvalHttpResourceOptions` 一起输出一个可复用的小型扩展接口：
 
@@ -703,6 +867,8 @@ expect(req.request.context.get(BYPASS_GLOBAL_ERROR_HANDLER)).toBe(true);
 ### Mutator 兼容性
 
 `httpResource` 输出支持与 request 兼容的 mutator，但不支持那种必须把生成出来的 `HttpClient` 实例作为额外参数传入的 `HttpClient` 风格 mutator。如果你的 mutator 依赖这个注入进来的 `HttpClient` 参数，那么该 operation 更适合使用 `httpClient` 或 `both` 模式。
+
+对于只接受一个参数的 mutator，Orval 会用 request 调用它，该 request 是 URL 字符串或 `HttpResourceRequest`。具有多种响应内容类型的 operation 也是如此，此时 Orval 会在 mutator 运行之后再设置所选的 `Accept` header。对于接受两个参数的 mutator，Orval 会跳过它，并在生成代码时输出警告。
 
 ## httpResource + Zod schema 类型
 
@@ -1050,11 +1216,12 @@ export default defineConfig({
 // 你应返回 Angular HttpParams 最终应该看到的形状。
 export const filterPetstoreParams = (
   params: Record<string, unknown>,
-): Record<string, unknown> => {
-  const result: Record<string, unknown> = {};
+): Record<string, string> => {
+  const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined) continue;
-    result[key] = value;
+    if (value === undefined || value === null) continue;
+    result[key] =
+      typeof value === 'object' ? JSON.stringify(value) : String(value);
   }
   return result;
 };

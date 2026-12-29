@@ -12,12 +12,16 @@ on:
     branches:
       - 'master'
       - 'next'
+  # Lets a merge queue wait for these checks. No effect until one is enabled.
+  merge_group:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Each push gets its own group. In a shared group, the next merge cancels
+  # this run and a failure shows up on the wrong commit.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -79,6 +83,35 @@ jobs:
 
       - name: Verify generated code can build
         run: vp run -F orval-tests build
+
+  # `pr-checks` compiles the generated Angular code on the version in the root
+  # catalog only. This job covers every major that Orval supports, as listed in
+  # docs/content/docs/guides/angular.mdx. The output can depend on the installed
+  # Angular version, so each leg generates its own fixtures.
+  angular-versions:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        angular: [21, 22]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1.23.1
+        with:
+          node-version: 22.x
+          cache: true
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: vp install --frozen-lockfile
+
+      - name: Build packages
+        run: vp run -w build:release
+
+      - name: Typecheck Angular fixtures
+        run: vp run -F orval-tests typecheck:angular ${{ matrix.angular }}
 
   publish-preview:
     needs: pr-checks

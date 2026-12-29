@@ -84,10 +84,10 @@ Fetch 输出已有自己的 URL helper，此功能不会改变 Fetch 的行为�
 
 ## httpClient
 
-**类型：** `'fetch' | 'axios' | 'angular'`
+**类型：** `'fetch' | 'axios' | 'ky' | 'angular'`
 **默认值：** `'fetch'`
 
-为兼容的生成 client 指定底层 HTTP 传输层。查询类 client 可使用 `fetch` 或 `axios`，而 `angular` 与 `angular-query` 输出应使用 `angular`。
+为兼容的生成 client 指定底层 HTTP 传输层。查询类 client 可使用 `fetch`、`axios` 或 `ky`，而 `angular` 与 `angular-query` 输出应使用 `angular`。
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -886,7 +886,7 @@ manifest 不会从 workspace 的 `index.ts` 重新导出。
 
 ## contentMapper
 
-**类型：** `{ schemas?: Boolean; client?: Boolean; debugOutputPath?: String }`
+**类型：** `{ schemas?: Boolean; client?: Boolean; mock?: Boolean; debugOutputPath?: String }`
 **默认值：** `undefined`
 
 通过 Orval 的 TypeScript 7.1 content mapper 提供输出，而不是将其写入文件。content mapper 的配置方法请参阅 [TypeScript Content Mapper](/docs/guides/content-mapper) 指南。
@@ -915,7 +915,7 @@ import type { Pet, ListPetsParams } from '../../petstore.openapi.yaml';
 spec 没有运行时的值，因此：
 
 - `override.enumGenerationType` 默认为 `'union'`，`'const'` 和 `'enum'` 会被拒绝。
-- `schemas`、`operationSchemas`、`factoryMethods` 以及 `zod`、`valibot`、`effect` 客户端会被拒绝。
+- `schemas`、`operationSchemas` 和 `factoryMethods` 会被拒绝。未设置 `client: true` 时，`zod`、`valibot` 和 `effect` 客户端也会被拒绝。
 - 输入必须是一个本地 spec 文件，而不是 URL、内联文档或备选列表。
 - 当 spec 位于 target 所在目录时，`clean` 会被拒绝，因为它会删除 spec。
 
@@ -944,9 +944,18 @@ spec 没有运行时的值，因此：
 import { listPets, type Pet } from '../petstore.openapi.yaml';
 ```
 
-- 只支持 `fetch` 客户端。
+- 支持除 `angular`、`angular-query` 和 `hono` 以外的所有客户端。
 - 生成的导入（例如 mutator 的导入）相对于 spec 所在的位置。配置中的路径（例如 `override.mutator.path`）仍按原来的方式解析。
-- 设置 `mock` 时，只会将 mock 作为文件生成在 `target` 旁边。
+- 设置 `mock` 时，只会将 mock 作为文件生成在 `target` 旁边。使用 `contentMapper.mock` 时则不会生成。
+
+### mock
+
+与 `schemas: true` 和 `client: true` 一起设置 `mock: true` 后，通过 `output.mock` 配置的 mock 也可以从 spec 导入，并且不会生成 mock 文件。配置方法请参阅[指南](/docs/guides/content-mapper)。
+
+- 必须设置 `output.mock`。
+- 不能与指定文件输出位置的设置组合使用：`mock.path`（包括各 generator 的 `path`）、`mock.indexMockFiles`、`mock.fixtures`，以及 faker 的 `importPath`、`schemasPath` 和 `schemasImportPath`。`mock.inline` 会被忽略。
+- 同时配置 msw 和 faker 时，响应的 mock 按 msw 的设置（例如 `locale`）生成。
+- 使用 faker 的 `schemas: true` 时，如果 schema 的 mock 与其他函数同名，则会报错。例如，schema `ListPetsResponse` 和 operation `listPets` 的 mock 都名为 `getListPetsResponseMock`。
 
 ### debugOutputPath
 
@@ -2604,7 +2613,9 @@ export default defineConfig({
 
 **类型：** `String`
 
-显示在 Angular DevTools 中的名称。
+显示在 Angular DevTools 中的名称。需要 Angular v21.1 或更高版本。
+
+如果未设置此选项，Orval 会使用操作名称（`showPetById`）。通过资源函数的 `options` 参数传入的 `debugName` 会替换该默认值。无法确定 Angular 版本时，不会生成该默认值。
 
 #### injector
 
@@ -2846,11 +2857,18 @@ export const customServer = (
 };
 ```
 
+### generateServer
+
+**类型：** `Boolean`
+**默认值：** `true`
+
+是否生成用于启动 server 的 `server.ts`。设为 `false` 时，可以在自己的文件中使用 `mcp-server.ts` 的 `createMcpServer`。不能与 `server` 同时使用。
+
 ### handler
 
 **类型：** `Object`
 
-自定义 handler 函数，用于替代每个生成的 handler 默认的响应整形和错误映射。设置后，每个 handler 会把工具参数绑定到一个 `fetcher`，并把它、工具调用上下文以及由 `server.ts` 为该操作构建的 `toStructuredContent` 函数一起传给你的函数。该函数会用响应 schema 校验响应体并返回 `safeParse` 的结果：成功时 `data` 对普通对象为原样的响应体（已移除 spec 中不存在的字段），对其他响应为 `{ result: body }`，工具未声明 `outputSchema` 时为 `undefined`；失败时 `error.message` 描述了不匹配之处。返回值会直接作为工具结果使用。
+自定义 handler 函数，用于替代每个生成的 handler 默认的响应整形和错误映射。设置后，每个 handler 会把工具参数绑定到一个 `fetcher`，并把它、工具调用上下文以及由 `mcp-server.ts` 为该操作构建的 `toStructuredContent` 函数一起传给你的函数。该函数会用响应 schema 校验响应体并返回 `safeParse` 的结果：成功时 `data` 对普通对象为原样的响应体（已移除 spec 中不存在的字段），对其他响应为 `{ result: body }`，工具未声明 `outputSchema` 时为 `undefined`；失败时 `error.message` 描述了不匹配之处。返回值会直接作为工具结果使用。
 
 ```ts title="custom-handler.ts"
 import type {
@@ -2923,7 +2941,7 @@ export default defineConfig({
 **类型：** `Object`
 **默认值：** 无
 
-通过 MCP Skills 扩展提供一个 Agent Skills 文件夹。orval 会把该文件夹中的所有文件内嵌到与 `server.ts` 同目录生成的 `skills.ts` 中，server 会在开始提供服务前以 `strict: true` 加载 skill 目录。需要 `@modelcontextprotocol/server` 2.4.0 或更高版本。文件夹结构以及 skill 的检查方式请参阅 [MCP 指南](/docs/guides/mcp#skills-over-mcp)。
+通过 MCP Skills 扩展提供一个 Agent Skills 文件夹。orval 会把该文件夹中的所有文件内嵌到与 `mcp-server.ts` 同目录生成的 `skills.ts` 中，server 会在开始提供服务前以 `strict: true` 加载 skill 目录。需要 `@modelcontextprotocol/server` 2.6.0 或更高版本。文件夹结构以及 skill 的检查方式请参阅 [MCP 指南](/docs/guides/mcp#skills-over-mcp)。
 
 - `path`（必填）：skills 文件夹，相对于配置文件。每个 skill 是一个包含 `SKILL.md` 的文件夹，也可以嵌套。
 - `prefix`：组织前缀：`'petstore'` 会以 `skill://petstore/<skill>/…` 提供。默认值：无。
@@ -4135,10 +4153,12 @@ export default defineConfig({
 });
 ```
 
+`angular` client 的 `HttpClient` service 以及 `httpClient: 'angular'` 的 `angular-query` 在配置了 [`mutator`](#mutator) 时会忽略 `paramsSerializer`，mutator 会收到过滤后的 query params。
+
 对于 Axios 和 Angular，该函数接收 params 对象，并可以返回 Axios / Angular 接受的任何值。对于 fetch client，它必须返回 `string`（即不带前导 `?` 的原始 query string）：
 
 ```ts title="custom-params-serializer-fn.ts"
-// Axios / Angular
+// Axios
 export const customParamsSerializerFn = (
   params: Record<string, any>,
 ): string => {
@@ -4147,7 +4167,19 @@ export const customParamsSerializerFn = (
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join('&');
 };
+```
 
+```ts title="custom-params-serializer-fn.ts"
+// Angular：返回 `HttpClient` 的 `params` 选项接受的值
+import { HttpParams } from '@angular/common/http';
+
+export const customParamsSerializerFn = (
+  params: Record<string, unknown>,
+): HttpParams =>
+  new HttpParams({ fromObject: { query: JSON.stringify(params) } });
+```
+
+```ts title="custom-params-serializer-fn.ts"
 // fetch client —— 必须返回 string
 export const customParamsSerializer = (
   params: Record<string, unknown> | undefined,
@@ -4217,12 +4249,12 @@ export default defineConfig({
 ```ts title="custom-params-filter-fn.ts"
 export const customParamsFilterFn = (
   params: Record<string, unknown>,
-): Record<string, unknown> => {
-  const result: Record<string, unknown> = {};
+): Record<string, string> => {
+  const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined) {
-      result[key] = value;
-    }
+    if (value === undefined || value === null) continue;
+    result[key] =
+      typeof value === 'object' ? JSON.stringify(value) : String(value);
   }
   return result;
 };
@@ -4306,7 +4338,7 @@ export const getOrderDetails = (orderId: string) => {
 
 它只会转换 schema 中明确声明为日期的字段，不会遍历整个响应，也不会通过字符串模式匹配去“猜”日期；没有日期字段的 operation 也不会生成额外代码。设置 `useDatesTransform: true` 会隐式开启 `useDates: true`。这样一来，就不再需要 `useDates` 下展示的 Axios interceptor 方案。
 
-当前限制如下：没有 OpenAPI [`discriminator`](https://spec.openapis.org/oas/v3.1.0#discriminator-object) `mapping` 的 `oneOf` / `anyOf` 会被跳过，因为静态分析无法判断某个 payload（载荷）到底匹配哪个分支；带显式 `mapping` 的 discriminated union 则会被转换，并在 discriminator 属性上生成一个包含多个 `case` 的 `switch`。`additionalProperties` map 不会被转换，多种 success shape 的响应也会被跳过，递归 schema 也会整体保持不变，因为如果只转换循环之上的层级，就会导致更深层的日期仍然是字符串，而生成类型却已经声明成 `Date`。已接入这一能力的 client：
+当前限制如下：没有 OpenAPI [`discriminator`](https://spec.openapis.org/oas/v3.1.0#discriminator-object) `mapping` 的 `oneOf` / `anyOf` 会被跳过，因为静态分析无法判断某个 payload（载荷）到底匹配哪个分支；带显式 `mapping` 的 discriminated union 则会被转换，并在 discriminator 属性上生成一个包含多个 `case` 的 `switch`。`additionalProperties` map 不会被转换，多个 JSON 响应体不同的 success 响应会按它们的 `oneOf` 来转换，其中声明不一致的属性会被跳过；success 响应包含多种媒体类型的 operation 只有 Angular 的 `httpResource` helper 会转换，它会按各自的 schema 转换每种 JSON 媒体类型。递归 schema 也会整体保持不变，因为如果只转换循环之上的层级，就会导致更深层的日期仍然是字符串，而生成类型却已经声明成 `Date`。已接入这一能力的 client：
 
 - 基于 Axios 的 query client：`react-query`、`vue-query`、`svelte-query`，以及 `httpClient: 'axios'` 的 `solid-query`；
 - `client: 'fetch'`，以及 `httpClient: 'fetch'` 下的 `react-query`、`vue-query`、`svelte-query`、`solid-query`、`swr` 和 `pinia-colada`；
@@ -4318,7 +4350,18 @@ export const getOrderDetails = (orderId: string) => {
 **类型：** `Boolean`
 **默认值：** `false`
 
-将 OpenAPI 的 `int64` 和 `uint64` 格式转换为 JavaScript `BigInt` 对象，而不是 `number`。
+在生成的 TypeScript 类型中，将 OpenAPI 的 `int64` 和 `uint64` 格式声明为 `bigint`，而不是 `number`。
+
+该选项只改变类型，运行时不会转换响应值。普通的 `JSON.parse` 会把这些字段解析为 `number`，超出 `Number.MAX_SAFE_INTEGER` 的值会丢失精度，因此要保留精确的 64 位值，需要使用支持 bigint 的 JSON 解析器。Zod schema（`schemas: { type: 'zod' }` 或 `zod` 客户端）仍用 `zod.int()` 校验这些字段，因此推断出的类型仍是 `number`。Valibot schema 同样如此，使用 `v.integer()`；`schemas: { type: 'valibot' }` 和 `{ type: 'effect' }` 不接受此选项。
+
+`JSON.stringify` 遇到 `bigint` 会抛出错误，因此 `fetch` 请求构建器和 `solid-start` 客户端会把 JSON 请求中的 `bigint` 值转换为 `number`。超出 `Number.MAX_SAFE_INTEGER` 的值会丢失精度。
+
+`angular` 和 `angular-query` 客户端会在查询参数和 JSON 中发送 `bigint` 的每一位数字：
+
+- JSON 请求体以及用 `content: application/json` 声明的查询参数使用 [`JSON.rawJSON`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON)。不支持它的运行时会发送 `number`，超出 `Number.MAX_SAFE_INTEGER` 的值会丢失精度。
+- 生成的代码会自行序列化 JSON 请求体，因此拦截器和 `httpResource` 的请求 mutator 收到的是字符串。除非调用方、header 参数或 `requestOptions.headers` 设置了 `Content-Type`，否则使用规范中声明的值。调用方的 `options.headers` 会替换同名的生成 header，不区分大小写。如果 `httpResource` 的请求 mutator 或 `request` 选项替换了整组 header，就必须保留或重新设置 `Content-Type`，否则 Angular 会把字符串请求体标记为 `text/plain`。
+- `HttpClient` mutator 收到的是未序列化的请求体，需要自行序列化 `bigint`。
+- TanStack Query 无法对包含 `bigint` 的 query key 计算哈希。对于带有 `bigint` 参数的查询，请设置 `queryKeyHashFn`。
 
 ```ts title="orval.config.ts"
 export default defineConfig({
@@ -4365,6 +4408,8 @@ getUser(user.id); // OK
 **类型：** `Object | Boolean`
 
 配置或移除 request options。设为 `false` 可完全移除。
+
+使用 `angular` client 时，对象形式也会为生成的 `httpResource` 函数设置默认值。这些函数只使用 Angular `HttpResourceRequest` 中存在的键，参见 [Request headers 和 HttpContext](/zh/docs/guides/angular#request-headers-和-httpcontext)。
 
 使用 [`mutator`](#mutator) 时，对象形式的 `requestOptions` 会作为 mutator options 参数的默认值（大多数 client（如 `axios`）为第二个参数；`angular` client 为第三个参数，因为其第二个参数是 `HttpClient`），并与调用方传入的 `options` 合并（调用方的值优先）：
 

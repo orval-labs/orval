@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   isBooleanJsonSchema,
   isNullSchema,
@@ -7,6 +9,7 @@ import { keyword } from 'esutils';
 import { isPrimitiveResponseSchema } from '../generators/runtime-validation';
 import { resolveObject } from '../resolvers/object';
 import { resolveExampleRefs, resolveRef } from '../resolvers/ref';
+import { resolveValue } from '../resolvers/value';
 import { getOriginalRequestSchemaName } from '../schema-graph/request-projection';
 import {
   type ContextSpec,
@@ -23,7 +26,13 @@ import {
   type ResReqTypesValue,
 } from '../types';
 import { uniqueBy } from '../utils';
-import { camel, isInlineSchema, isSchemaNullable, sanitize } from '../utils';
+import {
+  camel,
+  getComponentBaseName,
+  isInlineSchema,
+  isSchemaNullable,
+  sanitize,
+} from '../utils';
 import { pascal, conventionName } from '../utils/case';
 import {
   type ContentTypeFilter,
@@ -39,6 +48,7 @@ import { getKey, getPropertyNameCollisionKeys } from './keys';
 import type { FormDataContext } from './object';
 import { getPropertyNamingConvention } from './property-renames';
 import { isComponentRef } from './ref';
+import { avoidFormLocalName } from './route';
 import {
   callFormatTypeFunction,
   findModelFormatType,
@@ -46,6 +56,7 @@ import {
   getModelFormatType,
   getNamedValueContext,
   getUnnamedValueContext,
+  hasZodSchemaTypes,
   isPlainStringFormatType,
 } from './scalar';
 
@@ -91,7 +102,13 @@ interface GetResReqContentTypesOptions {
   generatePrimitiveSchema?: boolean;
 }
 
-const isEventStreamMediaType = (contentType: string) =>
+/**
+ * Set to `true` by the import on an SSE Media Type Object whose events declare
+ * their `data` as JSON, so that a string payload is parsed too.
+ */
+export const SSE_JSON_MARKER = 'x-orval-sse-json';
+
+export const isEventStreamMediaType = (contentType: string) =>
   contentType.split(';', 1)[0].trim().toLowerCase() === 'text/event-stream';
 
 const getMediaTypeSchema = (
@@ -191,6 +208,25 @@ function getResReqContentTypes({
   }
 
   return resolvedObject;
+}
+
+/** Whether the media type is text whose body is not parsed as JSON. */
+const isPlainTextContentType = (contentType: string) =>
+  isTextContentType(contentType) && !contentType.toLowerCase().includes('json');
+
+/** Whether the `$ref` points to a schema whose type is `string`. */
+function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
+  // Not the schema that `resolveObject` returns: it caches by `$ref`, so that
+  // one can be from an earlier version of the spec.
+  const { schema } = resolveRef<OpenApiSchemaObject>(ref, context);
+  // `resolveValue` walks every property, so an object skips it.
+  return (
+    typeof schema === 'object' &&
+    (schema.type
+      ? [schema.type].flat().includes('string')
+      : !schema.properties) &&
+    resolveValue({ schema, context }).value === 'string'
+  );
 }
 
 export function getResReqTypes(
@@ -354,8 +390,7 @@ export function getResReqTypes(
             isEnum: false,
             hasReadonlyProps: false,
             dependencies: [name],
-            formData,
-            formUrlEncoded,
+            ...getFormCode(name, formData, formUrlEncoded),
             formatTypeError: formatTypeIssues.errors[0],
             formatTypeWarnings: formatTypeIssues.warnings,
             isRef: true,
@@ -479,8 +514,16 @@ export function getResReqTypes(
               !effectivePropName ||
               !mediaType.schema
             ) {
+              // Only success responses use it.
+              const isStringAlias =
+                key.startsWith('2') &&
+                isPlainTextContentType(contentType) &&
+                mediaSchema !== undefined &&
+                !isInlineSchema(mediaSchema) &&
+                isStringRef(mediaSchema, context);
               return {
                 ...resolvedValue,
+                ...(isStringAlias && { isStringAlias }),
                 imports: resolvedValue.imports,
                 dependencies: resolvedValue.dependencies,
                 contentType,
@@ -528,8 +571,7 @@ export function getResReqTypes(
             return {
               ...resolvedValue,
               imports: [...resolvedValue.imports, ...additionalImports],
-              formData,
-              formUrlEncoded,
+              ...getFormCode(effectivePropName, formData, formUrlEncoded),
               formatTypeError: formatTypeIssues.errors[0],
               formatTypeWarnings: formatTypeIssues.warnings,
               contentType,
@@ -606,6 +648,38 @@ export function getResReqTypes(
   );
 }
 
+/**
+ * The type of each media type of a referenced response, as
+ * `generateComponentDefinition` joins them in the response's alias. Returns
+ * undefined when the alias covers a single media type or none.
+ */
+export function getReferencedResponseTypes(
+  response: OpenApiReferenceObject,
+  context: ContextSpec,
+  contentTypeFilter?: ContentTypeFilter,
+): ResReqTypesValue[] | undefined {
+  if (!isComponentRef(response.$ref)) return undefined;
+  const { schema, imports } = resolveResponseOrRequestRef(response, context);
+  if (Object.keys(schema.content ?? {}).length < 2) return undefined;
+  // Zod schema output has no type of its own for an inline schema of a
+  // component. Without a key, the types here spell it out.
+  const key = hasZodSchemaTypes(context)
+    ? ''
+    : context.output.override.components.responses.suffix;
+  return getResReqTypes(
+    [[key, schema]],
+    getComponentBaseName(
+      context.spec.components?.responses,
+      imports[0].schemaName ?? '',
+    ),
+    context,
+    'void',
+    ({ contentType }) => contentType,
+    false,
+    contentTypeFilter,
+  );
+}
+
 const isNonStreamingJson = (contentType: string): boolean => {
   const lowerContentType = contentType.toLowerCase();
   return (
@@ -614,6 +688,58 @@ const isNonStreamingJson = (contentType: string): boolean => {
     !lowerContentType.includes('nd-json')
   );
 };
+
+/**
+ * Whether an inline response declares no `content`. It is typed `void` and
+ * recorded as `application/json`. A schema whose format maps to `void` gives
+ * the same type, but such a response keeps its `originalSchema`.
+ */
+export const isBodylessResponse = ({
+  value,
+  originalSchema,
+}: ResReqTypesValue): boolean =>
+  value === 'void' && originalSchema === undefined;
+
+/**
+ * Whether the success responses are strings sent as text plus at least one
+ * bodyless response. Text that is JSON or has another schema type doesn't
+ * count, because its value comes from parsing it as JSON. A binary body with a
+ * text media type counts when `formatType` maps it to `string`. `isBlob` is true
+ * for that response.
+ */
+export function isStringNextToBodyless({
+  types: { success },
+  hasUntypedJson,
+}: GetterResponse): boolean {
+  const bodies = success.filter((type) => !isBodylessResponse(type));
+  return (
+    !hasUntypedJson &&
+    bodies.length > 0 &&
+    bodies.length < success.length &&
+    bodies.every(
+      ({ value, isStringAlias, contentType }) =>
+        (value === 'string' || isStringAlias) &&
+        isPlainTextContentType(contentType),
+    )
+  );
+}
+
+/**
+ * The response without the imports of its success types, for a client that
+ * declares the value that arrives instead. Imports that an error type also uses
+ * stay.
+ */
+export function omitSuccessImports(response: GetterResponse): GetterResponse {
+  const { success, errors } = response.types;
+  const uses = (types: ResReqTypesValue[], name: string) =>
+    types.some(({ imports }) => imports.some((imp) => imp.name === name));
+  return {
+    ...response,
+    imports: response.imports.filter(
+      ({ name }) => !uses(success, name) || uses(errors, name),
+    ),
+  };
+}
 
 /**
  * Determine the responseType option based on success content types only.
@@ -628,6 +754,10 @@ export function getSuccessResponseType(
 
   if (response.isBlob) {
     return 'blob' as const;
+  }
+
+  if (isStringNextToBodyless(response)) {
+    return 'text' as const;
   }
 
   const hasJsonResponse = successContentTypes.some((contentType) =>
@@ -727,6 +857,26 @@ interface FormatTypeIssues {
   warnings: string[];
 }
 
+// Stands for the body in form code until its final name is known. Form code
+// also holds text of the OpenAPI document and the user's encoders, so the id
+// is random: neither can contain the reference by accident or on purpose.
+const BODY_REFERENCE = `body_${randomUUID().replaceAll('-', '')}`;
+
+/** The form code for the body's default name, and for any other one. */
+function getFormCode(
+  name: string,
+  formData: string | undefined,
+  formUrlEncoded: string | undefined,
+): Pick<ResReqTypesValue, 'formData' | 'formUrlEncoded' | 'renderForm'> {
+  if (!formData && !formUrlEncoded) return { formData, formUrlEncoded };
+  const renderForm = (bodyName: string) => ({
+    formData: formData?.replaceAll(BODY_REFERENCE, () => bodyName),
+    formUrlEncoded: formUrlEncoded?.replaceAll(BODY_REFERENCE, () => bodyName),
+  });
+  return { ...renderForm(avoidFormLocalName(camel(name))), renderForm };
+}
+
+/** Generates form code that reads the body through {@link BODY_REFERENCE}. */
 function getSchemaFormDataAndUrlEncoded({
   name,
   schemaObject,
@@ -742,9 +892,10 @@ function getSchemaFormDataAndUrlEncoded({
   const context = getNamedValueContext(bodyContext);
   const valueContext = isInlineSchema(schemaObject) ? bodyContext : context;
   const { schema, imports } = resolveSchemaRef(schemaObject, context);
-  const propName = camel(
+  const bodyName = camel(
     !isRef && !isInlineSchema(schemaObject) ? imports[0].name : name,
   );
+  const propName = BODY_REFERENCE;
 
   const variableName = isUrlEncoded ? 'formUrlEncoded' : 'formData';
   let form = isUrlEncoded
@@ -771,7 +922,7 @@ function getSchemaFormDataAndUrlEncoded({
             getFormatTypeError(
               variantFormatType.format,
               variantFormatType.config,
-              `operation \`${formatTypeIssues.operationName}\`, the oneOf/anyOf form body \`${propName}\` can't encode it`,
+              `operation \`${formatTypeIssues.operationName}\`, the oneOf/anyOf form body \`${bodyName}\` can't encode it`,
             ).message,
           );
         }
@@ -1176,6 +1327,88 @@ function unwrapNullableSchema(
   return branches.length === 1 ? branches[0] : schema;
 }
 
+/** The `type` of a schema as a list, without `null`. */
+const getNonNullTypes = (schema: OpenApiSchemaObject) =>
+  [getSchemaType(schema) ?? []].flat().filter((type) => type !== 'null');
+
+/** True for a schema with no keyword that says what its value is. */
+const isUntypedSchema = (
+  schema: OpenApiSchemaObject,
+  context: ContextSpec,
+): boolean =>
+  isBooleanJsonSchema(schema)
+    ? schema
+    : schema.type === undefined &&
+      schema.enum === undefined &&
+      schema.const === undefined &&
+      !schema.items &&
+      !(schema.oneOf ?? schema.anyOf ?? schema.allOf) &&
+      !isEffectivelyObjectSchema(schema, context);
+
+const isArrayMember = (
+  schema: OpenApiSchemaObject,
+  context: ContextSpec,
+): boolean =>
+  getNonNullTypes(schema).includes('array') ||
+  !!getSchemaItems(schema) ||
+  isEffectivelyArraySchema(schema, context);
+
+/** The item schemas of an array schema, its `allOf` members included. */
+function getArrayItems(
+  schema: OpenApiSchemaObject,
+  context: ContextSpec,
+  seen: Set<OpenApiSchemaObject> = new Set(),
+): OpenApiSchemaObject[] {
+  if (isBooleanJsonSchema(schema) || seen.has(schema)) {
+    return [];
+  }
+  const nextSeen = new Set(seen).add(schema);
+  return [
+    ...(schema.items ? [resolveSchemaRef(schema.items, context).schema] : []),
+    ...(schema.allOf ?? []).flatMap((member) =>
+      getArrayItems(
+        resolveSchemaRef(member, context).schema,
+        context,
+        nextSeen,
+      ),
+    ),
+  ];
+}
+
+/**
+ * The members a value can be, with nested `oneOf` / `anyOf` flattened and
+ * `null` left out. An `allOf` of one schema and annotations is that schema.
+ */
+function getUnionMembers(
+  schema: OpenApiSchemaObject,
+  context: ContextSpec,
+  seen: Set<OpenApiSchemaObject> = new Set(),
+): OpenApiSchemaObject[] {
+  if (seen.has(schema) || isNullSchema(schema)) {
+    return [];
+  }
+  if (
+    isBooleanJsonSchema(schema) ||
+    schema.type !== undefined ||
+    isEffectivelyObjectSchema(schema, context)
+  ) {
+    return [schema];
+  }
+  // Shared by all branches, so a union they repeat is expanded once.
+  seen.add(schema);
+  const union = schema.oneOf ?? schema.anyOf;
+  const members = (union ?? schema.allOf ?? []).map(
+    (member) => resolveSchemaRef(member, context).schema,
+  );
+  if (union) {
+    return members.flatMap((member) => getUnionMembers(member, context, seen));
+  }
+  const typed = members.filter((member) => !isUntypedSchema(member, context));
+  return typed.length === 1
+    ? getUnionMembers(typed[0], context, seen)
+    : [schema];
+}
+
 /**
  * The helper every form value goes through under `useDates`, which types
  * `format: date` / `date-time` fields as `Date`. `FormData` and
@@ -1188,8 +1421,11 @@ function unwrapNullableSchema(
  * `date-transform.ts`. An invalid `Date` falls back to `String()` rather than
  * throwing from `toISOString()`. Objects are JSON-encoded and anything else
  * goes through `String()`.
+ *
+ * Generated path and body bindings strip `$`, so the helper can use it
+ * without reserving a public parameter name.
  */
-const FORM_VALUE_HELPER = 'toFormValue';
+const FORM_VALUE_HELPER = '$toFormValue';
 
 const FORM_VALUE_HELPER_DECLARATION = `const ${FORM_VALUE_HELPER} = (value: unknown, format?: 'date'): string =>
   value instanceof Date
@@ -1272,6 +1508,17 @@ const getFormValueEncode = (
     return 'String';
   }
   return formatType?.encode;
+};
+
+/** Whether the schemas with a date format all have `format: date`. */
+const hasOnlyDateFormat = (
+  schemas: (OpenApiSchemaObject | OpenApiReferenceObject)[],
+  context: ContextSpec,
+) => {
+  const formats = schemas.flatMap(
+    (schema) => getDateFormat(schema, context) ?? [],
+  );
+  return formats.length > 0 && formats.every((format) => format === 'date');
 };
 
 /** A {@link FORM_VALUE_HELPER} call for a value whose schema is known. */
@@ -1442,7 +1689,10 @@ function resolveSchemaPropertiesToFormData({
       : undefined,
   );
   for (const [key, value] of Object.entries(schemaProps)) {
-    const { schema: property } = resolveSchemaRef(value, context);
+    const { schema: resolvedProperty } = resolveSchemaRef(value, context);
+    // `true` allows any value, like `{}`.
+    const property =
+      isUrlEncoded && resolvedProperty === true ? {} : resolvedProperty;
     if (isBooleanJsonSchema(property)) {
       continue;
     }
@@ -1503,7 +1753,98 @@ function resolveSchemaPropertiesToFormData({
       formatTypeIssues,
     );
 
-    if (isUrlEncoded && (fileType || property.format === 'binary')) {
+    // `URLSearchParams.append` takes strings only, so an untyped value, or a
+    // union that allows an object or array, is encoded by its runtime type.
+    const unionMembers =
+      isUrlEncoded && valueType === undefined
+        ? getUnionMembers(valueSchema, context)
+        : [];
+    const isRuntimeTyped =
+      !fileType &&
+      property.format !== 'binary' &&
+      !encode &&
+      !isEffectivelyObjectSchema(valueSchema, context) &&
+      unionMembers.some(
+        (member) =>
+          isUntypedSchema(member, context) ||
+          isEffectivelyObjectSchema(member, context) ||
+          isArrayMember(member, context),
+      );
+
+    // Records an error for a `formatType` value the runtime code below reads
+    // without knowing its schema, so that it can't call the encoder.
+    const reportNestedFormatType = (
+      kind: string,
+      nestedSchema: OpenApiSchemaObject,
+    ) => {
+      const nested = findModelFormatType(
+        nestedSchema,
+        context,
+        (config) =>
+          !isPlainStringFormatType(config) || config.encode !== undefined,
+      );
+      if (nested) {
+        formatTypeIssues.errors.push(
+          getFormatTypeError(
+            nested.format,
+            nested.config,
+            `operation \`${formatTypeIssues.operationName}\`, the ${kind} form field \`${keyPrefix}${key}\` can't encode it`,
+          ).message,
+        );
+      }
+    };
+
+    if (isRuntimeTyped) {
+      const isDeepObject = fieldEncoding?.style === 'deepObject';
+      const itemSchemas = unionMembers.flatMap((member) =>
+        getArrayItems(member, context).flatMap((item) =>
+          getUnionMembers(item, context),
+        ),
+      );
+      // An object or array sent as JSON writes its own values.
+      const isSentAsJson = (member: OpenApiSchemaObject) =>
+        isArrayMember(member, context) ||
+        isEffectivelyObjectSchema(member, context);
+      reportNestedFormatType('oneOf/anyOf', {
+        anyOf: [
+          ...unionMembers.filter((member) =>
+            isDeepObject
+              ? !isArrayMember(member, context)
+              : !isSentAsJson(member),
+          ),
+          ...itemSchemas.filter((item) => !isSentAsJson(item)),
+        ],
+      });
+      const { arrayHandling } = context.output.override.formData;
+      const isExplode = arrayHandling === FormDataArrayHandling.EXPLODE;
+      const itemSuffix = isExplode
+        ? '[${i}]'
+        : arrayHandling === FormDataArrayHandling.SERIALIZE_WITH_BRACKETS
+          ? '[]'
+          : '';
+      const useHelper = usesFormValueHelper(context);
+      const stringify = (expr: string) =>
+        `typeof ${expr} === 'object' ? JSON.stringify(${expr}) : String(${expr})`;
+      const toValue = (expr: string, schemas: OpenApiSchemaObject[]) => {
+        if (!useHelper) return stringify(expr);
+        return `${FORM_VALUE_HELPER}(${expr}${hasOnlyDateFormat(schemas, context) ? ", 'date'" : ''})`;
+      };
+      const append = (suffix: string, value: string) =>
+        `${variableName}.append(\`${keyPrefix}${escapedKey}${suffix}\`, ${value});`;
+      const appendDeepObject = isDeepObject
+        ? ` else if (typeof ${nonOptionalValueKey} === 'object'${useHelper ? ` && !((${nonOptionalValueKey} as unknown) instanceof Date)` : ''}) {
+  Object.entries(${nonOptionalValueKey}).forEach(([k, v]) => {
+    if (v !== undefined && v !== null) { ${append('[${k}]', useHelper ? formEntryValue('v', 'k', unionMembers, context) : stringify('v'))} }
+  });
+}`
+        : '';
+      // `null` items are skipped under `useDates` only, as in a plain array field.
+      formDataValue = `if (Array.isArray(${nonOptionalValueKey})) {
+  ${nonOptionalValueKey}.forEach((v${isExplode ? ', i' : ''}) => { ${useHelper ? 'if (v !== null && v !== undefined) ' : ''}${append(itemSuffix, toValue('v', itemSchemas))} });
+}${appendDeepObject} else {
+  ${append('', toValue(nonOptionalValueKey, unionMembers))}
+}\n`;
+    } else if (isUrlEncoded && (fileType || property.format === 'binary')) {
       // url-encoded: file/binary fields are plain strings (URLSearchParams)
       formDataValue = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${nonOptionalValueKey});\n`;
     } else if (fileType === 'binary' || property.format === 'binary') {
@@ -1541,21 +1882,7 @@ function resolveSchemaPropertiesToFormData({
         isUrlEncoded && fieldEncoding?.style === 'deepObject';
 
       if (isDeepObject) {
-        const nestedFormatType = findModelFormatType(
-          valueSchema,
-          context,
-          (config) =>
-            !isPlainStringFormatType(config) || config.encode !== undefined,
-        );
-        if (nestedFormatType) {
-          formatTypeIssues.errors.push(
-            getFormatTypeError(
-              nestedFormatType.format,
-              nestedFormatType.config,
-              `operation \`${formatTypeIssues.operationName}\`, the deepObject form field \`${keyPrefix}${key}\` can't encode it`,
-            ).message,
-          );
-        }
+        reportNestedFormatType('deepObject', valueSchema);
         // style: deepObject — emit each property as `key[subkey]=value`
         const inner = `${nonOptionalValueKey} && Object.entries(${nonOptionalValueKey}).forEach(([k, v]) => {
           if (v !== undefined && v !== null) {
@@ -1693,7 +2020,8 @@ function resolveSchemaPropertiesToFormData({
       formDataValue = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${nonOptionalValueKey});\n`;
     }
 
-    let existSubSchemaNullable = false;
+    // A value of any type may be null too.
+    let existSubSchemaNullable = isRuntimeTyped;
     const combine = getSchemaCombined(property);
     if (combine) {
       const subSchemas = combine.map((c) =>
@@ -1703,6 +2031,7 @@ function resolveSchemaPropertiesToFormData({
       // stringifies the other types too.
       if (
         !isDateValue &&
+        !isRuntimeTyped &&
         subSchemas.some((subSchema) => {
           return ['number', 'integer', 'boolean'].includes(subSchema.type);
         })

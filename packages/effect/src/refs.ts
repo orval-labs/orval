@@ -127,19 +127,128 @@ export const fieldsOf = (arg: unknown): [string, Definition][] =>
       )
     : [];
 
+// What a definition carries besides what it constrains.
+const ANNOTATIONS: ReadonlySet<string> = new Set([
+  'describe',
+  'default',
+  'encodedDefault',
+  'nullable',
+  'nullish',
+]);
+
 /**
- * Whether a definition accepts `null`: a union when one of its members does,
- * an intersection when all of them do.
+ * Whether a definition constrains nothing: `unknown` or `any`, an intersection
+ * of such members, or a union of such alternatives.
+ */
+export const isUnconstrained = ({ functions }: Definition): boolean =>
+  functions.every(
+    ([fn, arg]) =>
+      ANNOTATIONS.has(fn) ||
+      fn === 'unknown' ||
+      fn === 'any' ||
+      (fn === 'allOf' && membersOf(arg).every(isUnconstrained)) ||
+      // A union without members accepts nothing.
+      ((fn === 'oneOf' || fn === 'anyOf') &&
+        membersOf(arg).length > 0 &&
+        membersOf(arg).every(isUnconstrained)),
+  );
+
+/** The definition without its checks and those of its members. */
+export const withoutNestedChecks = (definition: Definition): Definition => ({
+  ...definition,
+  functions: definition.functions.flatMap(([fn, arg]): [string, unknown][] => {
+    if (fn === 'check') return [];
+    return fn === 'allOf' || fn === 'oneOf' || fn === 'anyOf'
+      ? [[fn, membersOf(arg).map(withoutNestedChecks)]]
+      : [[fn, arg]];
+  }),
+});
+
+/** Whether a definition or a member of it checks an assertion. */
+export const hasAssertions = ({ functions }: Definition): boolean =>
+  functions.some(([fn, arg]) =>
+    fn === 'check'
+      ? !(arg as { keys: boolean }).keys
+      : (fn === 'allOf' || fn === 'oneOf' || fn === 'anyOf') &&
+        membersOf(arg).some(hasAssertions),
+  );
+
+/** Whether a definition checks assertions and constrains nothing else. */
+export const isAssertionOnly = (definition: Definition): boolean =>
+  hasAssertions(definition) && isUnconstrained(withoutNestedChecks(definition));
+
+/**
+ * Whether a definition accepts `null`: one that constrains nothing does, a
+ * union when one of its members does, an intersection when all of them do. One
+ * that checks a string const itself never does.
  */
 export const admitsNull = (definition: Definition): boolean =>
-  definition.functions.some(
+  !definition.functions.some(
     ([fn, arg]) =>
-      fn === 'null' ||
-      fn === 'nullable' ||
-      fn === 'nullish' ||
-      ((fn === 'oneOf' || fn === 'anyOf') && membersOf(arg).some(admitsNull)) ||
-      (fn === 'allOf' && membersOf(arg).every(admitsNull)),
-  );
+      fn === 'check' && (arg as { assertion?: string }).assertion === 'const',
+  ) &&
+  // Any other check passes `null`.
+  (isUnconstrained({
+    ...definition,
+    functions: definition.functions.filter(([fn]) => fn !== 'check'),
+  }) ||
+    definition.functions.some(
+      ([fn, arg]) =>
+        fn === 'null' ||
+        (fn === 'literal' && arg === null) ||
+        fn === 'nullable' ||
+        fn === 'nullish' ||
+        ((fn === 'oneOf' || fn === 'anyOf') &&
+          membersOf(arg).some(admitsNull)) ||
+        (fn === 'allOf' && membersOf(arg).every(admitsNull)),
+    ));
+
+const isNull = ({ functions }: Definition): boolean => {
+  const [fn, arg] = functions[0] ?? [];
+  return fn === 'null' || (fn === 'literal' && arg === null);
+};
+
+// A `null` default does not type-check on a schema that rejects `null`.
+const withoutNullDefault = (definition: Definition): Definition => ({
+  ...definition,
+  functions: definition.functions.filter(
+    ([fn, arg]) =>
+      (fn !== 'default' && fn !== 'encodedDefault') ||
+      !definition.consts.includes(`export const ${String(arg)} = null;`),
+  ),
+});
+
+// Cached, so that reading a definition again finds the same objects.
+const stripped = new WeakMap<Definition, Definition>();
+
+const withoutNull = (definition: Definition): Definition => {
+  const known = stripped.get(definition);
+  if (known) return known;
+  const result = withoutNullDefault({
+    ...definition,
+    functions: definition.functions.flatMap(
+      ([fn, arg]): [string, unknown][] => {
+        if (fn === 'nullable') return [];
+        if (fn === 'nullish') return [['optional', arg]];
+        if (fn === 'allOf') return [[fn, membersOf(arg).map(withoutNull)]];
+        if (fn !== 'oneOf' && fn !== 'anyOf') return [[fn, arg]];
+        const members = membersOf(arg).filter((member) => !isNull(member));
+        return [[fn, members.map(withoutNull)]];
+      },
+    ),
+  });
+  stripped.set(definition, result).set(result, result);
+  return result;
+};
+
+/**
+ * The members of an allOf, without `null` when one of them rejects it. The
+ * decoder and the declared type both read them, so neither admits it then.
+ */
+export const allOfMembersOf = (arg: unknown): Definition[] => {
+  const members = membersOf(arg);
+  return members.every(admitsNull) ? members : members.map(withoutNull);
+};
 
 // The definitions a constructor holds: one, a list of members or fields.
 const childrenOf = (arg: unknown): Definition[] =>

@@ -331,6 +331,7 @@ interface WriteZodSchemasFromVerbsEntry {
     requestBody?: OpenApiRequestBodyObject | OpenApiReferenceObject;
     parameters?: (OpenApiParameterObject | OpenApiReferenceObject)[];
   };
+  body?: { contentType: string };
   response: {
     types: {
       success: WriteZodVerbResponseType[];
@@ -338,6 +339,7 @@ interface WriteZodSchemasFromVerbsEntry {
     };
   };
   override?: {
+    splitByContentType?: boolean;
     zod: {
       generate: WriteZodOutputOptions['override']['zod']['generate'];
       schemaExtension?: SchemaExtension;
@@ -1659,14 +1661,32 @@ function generateZodSchemasFromVerbs(
     };
 
     const requestBody = operation.requestBody;
+    // With `splitByContentType`, the verb is the variant of one media type,
+    // named by `body.contentType`: select that entry, not the first JSON one.
+    const splitContentType = verbOption.override?.splitByContentType
+      ? verbOption.body?.contentType
+      : undefined;
     const requestBodyContent =
-      requestBody && 'content' in requestBody ? requestBody.content : undefined;
+      requestBody && 'content' in requestBody
+        ? splitContentType &&
+          Object.hasOwn(requestBody.content, splitContentType)
+          ? { [splitContentType]: requestBody.content[splitContentType] }
+          : requestBody.content
+        : undefined;
     // Pick the first available body media type. JSON wins; otherwise fall back
     // to form-data / urlencoded so we still generate a `*Body` schema for
     // operations whose only payload is multipart (e.g. file uploads). Without
     // this, endpoints that import `${OperationName}Body` from the zod schemas
     // path resolve to a missing export. (issue #3066)
-    const jsonBodyMedia = findMediaType(requestBodyContent, 'application/json');
+    const jsonBodyMedia =
+      findMediaType(requestBodyContent, 'application/json') ??
+      Object.entries(requestBodyContent ?? {}).find(
+        ([contentType, media]) =>
+          media.schema !== undefined &&
+          /^application\/[^/;]+\+json$/.test(
+            contentType.split(';')[0].trim().toLowerCase(),
+          ),
+      )?.[1];
     const formDataBodyMedia = findMediaType(
       requestBodyContent,
       'multipart/form-data',

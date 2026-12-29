@@ -223,7 +223,7 @@ const unnamedValueContexts = new WeakMap<object, ContextSpec>();
  * mapped value is still its wire string: only the schemas convert it. The zod
  * client's `generateReusableSchemas` makes a string `schemas` path Zod too.
  */
-const hasZodSchemaTypes = (context: Pick<ContextSpec, 'output'>) => {
+export const hasZodSchemaTypes = (context: Pick<ContextSpec, 'output'>) => {
   const { output } = context;
   if (unnamedValueContexts.has(context)) return false;
   return isObject(output.schemas)
@@ -391,7 +391,7 @@ const noComponentOverrides = {};
  * interface that shadows the DOM global wherever both live in one module, so
  * those globals are qualified with `globalThis.` in that case (#4259).
  */
-function getBinaryTypeNames(context: ContextSpec): BinaryTypeNames {
+export function getBinaryTypeNames(context: ContextSpec): BinaryTypeNames {
   // Hand-built contexts (tests, programmatic callers) may omit these.
   const overrides: Partial<
     Record<

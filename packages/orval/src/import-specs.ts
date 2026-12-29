@@ -2,12 +2,17 @@ import { readFile } from 'node:fs/promises';
 import nodePath from 'node:path';
 
 import {
+  FACTORY_MARKER,
   dynamicImport,
+  isBoolean,
+  isEventStreamMediaType,
+  isJsonValueContentType,
   isNullOnlyEnum,
   isObject,
   isString,
   isUrl,
   OPERATION_METHODS,
+  SSE_JSON_MARKER,
   type ExternalRefNamingStrategy,
   type NormalizedOptions,
   type OpenApiDocument,
@@ -123,6 +128,9 @@ async function resolveSpec(
       : applied;
   }
 
+  // Before validation, which rejects `itemSchema` in a 3.0/3.1 document.
+  normalizeSseItemSchemas(transformedData);
+
   if (unsafeDisableValidation) {
     logger.warn(
       `OpenAPI spec validation is disabled.\n` +
@@ -154,6 +162,18 @@ async function resolveSpec(
   const formDataItems = isSwagger2(transformedData)
     ? collectSwagger2FormDataItems(transformedData)
     : undefined;
+
+  const refComponents = findEmptiedRefComponents(transformedData);
+
+  // Before the nullable rewrites, which would otherwise attach the null to an
+  // empty union. A `$ref` into an `allOf` by index keeps every member in place.
+  normalizeNode(
+    transformedData,
+    { kind: 'oas' },
+    scanRefs(transformedData).pointsIntoAllOf
+      ? omitEmptyCombiners
+      : omitEmptyCombinersAndMembers,
+  );
 
   // Normalize invalid OpenAPI 3.0 nullable references into a valid 3.1 form.
   // A `$ref` with a sibling `nullable: true` is out of spec: per the Reference
@@ -215,7 +235,281 @@ async function resolveSpec(
   // restored above are normalized too.
   specification = normalizeToOpenApi31(specification) as typeof specification;
 
+  markFactoryComponents(specification, refComponents);
+
   return specification as OpenApiDocument;
+}
+
+// ─── Server-Sent Events `itemSchema` (#4959) ──────────────────────────────
+
+const SSE_EVENT_FIELDS = new Set(['data', 'event', 'id', 'retry']);
+
+/** The SSE media type keys of a Content Object that declare an `itemSchema`. */
+type SseContents = Map<Record<string, unknown>, Set<string>>;
+
+/**
+ * Move `itemSchema` of a `text/event-stream` media type to `schema`, where every
+ * generator reads the type of an event's payload. `itemSchema` is an OpenAPI 3.2
+ * field, but FastAPI also writes it to 3.1 documents.
+ *
+ * A schema this replaces is kept as a component when a reference points into it.
+ *
+ * Updates `spec` itself, like the other pre-upgrade normalizations, but copies
+ * every nested object it changes: a YAML alias may share one with literal data
+ * or another media type.
+ */
+export function normalizeSseItemSchemas(spec: Record<string, unknown>): void {
+  const contents: SseContents = new Map();
+  collectSseItemSchemas(spec, { kind: 'oas' }, contents);
+  if (contents.size === 0) return;
+
+  replaceSseItemSchemas(spec, contents);
+}
+
+function collectSseItemSchemas(
+  node: unknown,
+  context: NodeContext,
+  contents: SseContents,
+): void {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectSseItemSchemas(item, arrayMemberContext(context), contents);
+    }
+    return;
+  }
+  // A schema holds no Media Type Objects.
+  if (
+    !isObject(node) ||
+    context.kind === 'schema' ||
+    context.kind === 'schemaMap'
+  ) {
+    return;
+  }
+
+  const isContent =
+    context.kind === 'oasMap' && context.mapKeyword === 'content';
+  for (const [key, value] of Object.entries(node)) {
+    if (holdsData(context.kind, key)) continue;
+    if (
+      isContent &&
+      isEventStreamMediaType(key) &&
+      isObject(value) &&
+      (isObject(value.itemSchema) || isBoolean(value.itemSchema))
+    ) {
+      contents.set(node, (contents.get(node) ?? new Set()).add(key));
+    }
+    collectSseItemSchemas(value, childContext(context, key), contents);
+  }
+}
+
+/**
+ * Replace each collected `itemSchema` with its payload. When a local reference
+ * points into one, or into a `schema` it takes precedence over, copy that schema
+ * to `components.schemas` and point the reference there. Otherwise the reference
+ * would dangle or resolve to the payload instead.
+ */
+function replaceSseItemSchemas(
+  spec: Record<string, unknown>,
+  contents: SseContents,
+): void {
+  const names = new Map<unknown, string>();
+  const usedNames = new Set(
+    isObject(spec.components) && isObject(spec.components.schemas)
+      ? Object.keys(spec.components.schemas).map((name) => name.toLowerCase())
+      : [],
+  );
+
+  const keep = (schema: unknown): string => {
+    const existing = names.get(schema);
+    if (existing) return existing;
+    let name = 'SseItemSchema';
+    for (let i = 2; usedNames.has(name.toLowerCase()); i++) {
+      name = `SseItemSchema${i}`;
+    }
+    usedNames.add(name.toLowerCase());
+    names.set(schema, name);
+    return name;
+  };
+
+  const retarget = (ref: string): string => {
+    const tokens = ref.slice(2).split('/');
+    let node: unknown = spec;
+    for (const [index, token] of tokens.entries()) {
+      if (!isObject(node) && !Array.isArray(node)) return ref;
+      const key = decodeRefToken(token);
+      const child = (node as Record<string, unknown>)[key];
+      const field = decodeRefToken(tokens.at(index + 1) ?? '');
+      if (
+        isObject(node) &&
+        contents.get(node)?.has(key) &&
+        isObject(child) &&
+        (field === 'itemSchema' || field === 'schema') &&
+        child[field] !== undefined
+      ) {
+        return [
+          '#/components/schemas',
+          keep(child[field]),
+          ...tokens.slice(index + 2),
+        ].join('/');
+      }
+      node = child;
+    }
+    return ref;
+  };
+
+  // Copies what it changes, so `retarget` keeps resolving against the original
+  // document and literal data keeps its value.
+  const rewrite = (node: unknown, context: NodeContext): unknown => {
+    if (Array.isArray(node)) {
+      const items = node.map((item) =>
+        rewrite(item, arrayMemberContext(context)),
+      );
+      return items.some((item, index) => item !== node[index]) ? items : node;
+    }
+    if (!isObject(node)) return node;
+
+    const mapKeyword =
+      context.kind === 'oasMap' ? context.mapKeyword : undefined;
+    const entries = Object.entries(node).map(([key, value]) => {
+      if (holdsData(context.kind, key)) return [key, value] as const;
+      if (isString(value)) {
+        // A discriminator's `mapping` holds references as plain strings.
+        const isReference = key === '$ref' || mapKeyword === 'mapping';
+        return [
+          key,
+          isReference && value.startsWith('#/') ? retarget(value) : value,
+        ] as const;
+      }
+      const child = rewrite(value, childContext(context, key));
+      if (
+        mapKeyword === 'content' &&
+        contents.get(node)?.has(key) &&
+        isObject(child)
+      ) {
+        const { itemSchema, ...media } = child;
+        return [key, { ...media, ...getSsePayload(itemSchema) }] as const;
+      }
+      return [key, child] as const;
+    });
+    return entries.some(([key, value]) => value !== node[key])
+      ? Object.fromEntries(entries)
+      : node;
+  };
+
+  Object.assign(spec, rewrite(spec, { kind: 'oas' }));
+  if (names.size === 0) return;
+
+  // Rewriting a kept schema may keep another, which this loop then reaches too.
+  const kept: Record<string, unknown> = {};
+  for (const [schema, name] of names) {
+    kept[name] = structuredClone(rewrite(schema, { kind: 'schema' }));
+  }
+  const components = isObject(spec.components) ? spec.components : {};
+  const schemas = isObject(components.schemas) ? components.schemas : {};
+  spec.components = { ...components, schemas: { ...schemas, ...kept } };
+}
+
+/**
+ * OpenAPI 3.2 describes an SSE item as the whole event, with a JSON payload under
+ * the `contentSchema` of its `data` string. A stream yields only that payload. A
+ * schema that isn't such an event is taken as the payload itself.
+ */
+function getSsePayload(itemSchema: unknown): Record<string, unknown> {
+  const declared = collectSseEventData(itemSchema);
+  const data = mergeSseEventData(declared ?? []);
+  if (!declared || data.type !== 'string') return { schema: itemSchema };
+
+  const isJson =
+    isString(data.contentMediaType) &&
+    isJsonValueContentType(data.contentMediaType);
+  const models = declared.flatMap(({ contentSchema }) =>
+    contentSchema === undefined ? [] : [contentSchema],
+  );
+  return isJson && models.length > 0
+    ? {
+        schema: models.length === 1 ? models[0] : { allOf: models },
+        [SSE_JSON_MARKER]: true,
+      }
+    : { schema: data };
+}
+
+/** Keywords that constrain nothing, so the first declaration of one is enough. */
+const ANNOTATION_KEYWORDS = new Set([
+  '$comment',
+  'default',
+  'deprecated',
+  'description',
+  'example',
+  'examples',
+  'readOnly',
+  'title',
+  'writeOnly',
+]);
+
+/**
+ * One schema for all declarations of `data`, which apply together. A repeated
+ * `enum` is intersected, because types are generated from the outer one only.
+ * Any other repeated constraint goes to `allOf`.
+ */
+function mergeSseEventData(
+  declared: Record<string, unknown>[],
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  const repeated: unknown[] = [];
+  for (const { allOf, ...declaration } of declared) {
+    if (Array.isArray(allOf)) repeated.push(...(allOf as unknown[]));
+    const constraints: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(declaration)) {
+      const current = merged[key];
+      if (current === undefined) {
+        merged[key] = value;
+      } else if (current !== value && !ANNOTATION_KEYWORDS.has(key)) {
+        const shared =
+          key === 'enum' && Array.isArray(current) && Array.isArray(value)
+            ? current.filter((item) => value.includes(item))
+            : [];
+        if (shared.length > 0) merged[key] = shared;
+        else constraints[key] = value;
+      }
+    }
+    if (Object.keys(constraints).length > 0) {
+      repeated.push({ type: 'string', ...constraints });
+    }
+  }
+  return repeated.length > 0 ? { ...merged, allOf: repeated } : merged;
+}
+
+/**
+ * The declarations of `data` in an event object and its `allOf` members, or
+ * `undefined` when the schema isn't an inline object of only event fields.
+ */
+function collectSseEventData(
+  schema: unknown,
+): Record<string, unknown>[] | undefined {
+  if (
+    !isObject(schema) ||
+    schema.$ref !== undefined ||
+    (schema.type !== undefined && schema.type !== 'object')
+  ) {
+    return undefined;
+  }
+
+  const properties = isObject(schema.properties) ? schema.properties : {};
+  if (!Object.keys(properties).every((key) => SSE_EVENT_FIELDS.has(key))) {
+    return undefined;
+  }
+
+  const found: Record<string, unknown>[] = [];
+  if (properties.data !== undefined) {
+    if (!isObject(properties.data)) return undefined;
+    found.push(properties.data);
+  }
+  for (const member of Array.isArray(schema.allOf) ? schema.allOf : []) {
+    const inherited = collectSseEventData(member);
+    if (!inherited) return undefined;
+    found.push(...inherited);
+  }
+  return found;
 }
 
 // ─── Missing response description defaulting (#4271) ──────────────────────
@@ -658,6 +952,7 @@ const SUBSCHEMA_KEYWORDS = new Set([
   'allOf',
   'anyOf',
   'contains',
+  'contentSchema',
   'else',
   'if',
   'items',
@@ -1019,7 +1314,7 @@ function childContext(context: NodeContext, key: string): NodeContext {
     // own data fields never reach here — `holdsData` has already skipped them —
     // so all that is left of one is `server`.
     default: {
-      if (key === 'schema') {
+      if (key === 'schema' || key === 'itemSchema') {
         return { ...context, kind: 'schema', mapKeyword: undefined };
       }
       if (key === 'schemas') {
@@ -1033,18 +1328,120 @@ function childContext(context: NodeContext, key: string): NodeContext {
   }
 }
 
+/**
+ * Delete `allOf`, `oneOf` and `anyOf` without members, which constrain nothing.
+ * Copies instead of mutating, since YAML anchors share nodes.
+ */
+function omitEmptyCombiners(
+  obj: Record<string, unknown>,
+): Record<string, unknown> {
+  let result = obj;
+  for (const key of ['allOf', 'oneOf', 'anyOf'] as const) {
+    const members = result[key];
+    if (Array.isArray(members) && members.length === 0) {
+      const { [key]: _, ...rest } = result;
+      result = rest;
+    }
+  }
+  return result;
+}
+
+/** The components that are a `$ref` beside empty combiners. */
+function findEmptiedRefComponents(spec: unknown): string[] {
+  if (!isObject(spec)) return [];
+  const components = isObject(spec.components) ? spec.components : {};
+  // Swagger 2.0 keeps them in `definitions`.
+  return [components.schemas, spec.definitions].flatMap((schemas) =>
+    Object.entries(isObject(schemas) ? schemas : {}).flatMap(
+      ([name, schema]) => {
+        if (!isObject(schema) || !('$ref' in schema)) return [];
+        const { allOf, oneOf, anyOf } = schema;
+        const combiners = Object.fromEntries(
+          Object.entries({ allOf, oneOf, anyOf }).filter(([, value]) => value),
+        );
+        return isEmptyComposition(combiners) ? [name] : [];
+      },
+    ),
+  );
+}
+
+/** Marks them for the factories, in a way the validators ignore. */
+function markFactoryComponents(spec: unknown, names: string[]): void {
+  if (!isObject(spec) || !isObject(spec.components)) return;
+  const { schemas } = spec.components;
+  if (!isObject(schemas)) return;
+  for (const name of names) {
+    const schema = schemas[name];
+    if (isObject(schema) && '$ref' in schema) {
+      schemas[name] = { ...schema, [FACTORY_MARKER]: true };
+    }
+  }
+}
+
+/** {@link omitEmptyCombiners}, also dropping the `allOf` members it empties. */
+function omitEmptyCombinersAndMembers(
+  obj: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!Array.isArray(obj.allOf)) {
+    return omitEmptyCombiners(obj);
+  }
+  const allOf = obj.allOf.filter((member) => !isEmptyComposition(member));
+  return omitEmptyCombiners(
+    allOf.length < obj.allOf.length ? { ...obj, allOf } : obj,
+  );
+}
+
+// Keywords that leave the output of an `allOf` member unchanged.
+const INERT_MEMBER_KEYWORDS = new Set([
+  '$comment',
+  'deprecated',
+  'description',
+  'discriminator',
+  'example',
+  'examples',
+  'externalDocs',
+  'nullable',
+  'title',
+  'xml',
+]);
+
+/** Whether a schema holds empty combiners and inert keywords, and nothing else. */
+function isEmptyComposition(schema: unknown): boolean {
+  if (!isObject(schema)) {
+    return false;
+  }
+  let hasCombiner = false;
+  for (const [key, value] of Object.entries(schema)) {
+    if (INERT_MEMBER_KEYWORDS.has(key) || isExtension(key)) {
+      continue;
+    }
+    const isEmpty =
+      Array.isArray(value) &&
+      (key === 'allOf'
+        ? value.every((member) => isEmptyComposition(member))
+        : (key === 'oneOf' || key === 'anyOf') && value.length === 0);
+    if (!isEmpty) {
+      return false;
+    }
+    hasCombiner = true;
+  }
+  return hasCombiner;
+}
+
 /** Apply every 3.0-residue rule to one schema. May return a replacement node. */
 function normalizeSchemaNode(
   obj: Record<string, unknown>,
   mediaType: string | undefined,
 ): Record<string, unknown> {
+  // Swagger 2.0 `definitions` are only recognised as schemas after `upgrade()`.
+  const schema = omitEmptyCombiners(obj);
   // Runs first so `resolveNullable` has the `type` it needs to attach a
   // sibling `nullable: true` to. The other way round it finds nothing to
   // attach to, drops the keyword as harmless — which it is only while the
   // schema stays typeless — and the `type` added afterwards then excludes the
   // null the author asked for.
-  inferStringForContentKeywords(obj);
-  const withoutNullable = resolveNullable(obj);
+  inferStringForContentKeywords(schema);
+  const withoutNullable = resolveNullable(schema);
   widenEnumForNullableType(withoutNullable);
   convertContentFormat(withoutNullable, mediaType);
   normalizeExclusiveBounds(withoutNullable);
@@ -1716,6 +2113,19 @@ interface RefScan {
    * reference such as `#Pet` — has to go through it.
    */
   needsBundling: boolean;
+  /** Whether a `$ref` addresses an `allOf` member by its index. */
+  pointsIntoAllOf: boolean;
+}
+
+/** Whether the pointer of a `$ref` holds `allOf` followed by an index. */
+function addressesAllOfMember(ref: string): boolean {
+  return ref
+    .split('/')
+    .map(decodeRefToken)
+    .some(
+      (token, index, tokens) =>
+        token === 'allOf' && Number.isInteger(Number(tokens[index + 1])),
+    );
 }
 
 /**
@@ -1724,6 +2134,7 @@ interface RefScan {
 function scanRefs(obj: unknown): RefScan {
   const external = new Set<string>();
   let needsBundling = false;
+  let pointsIntoAllOf = false;
   function walk(val: unknown) {
     if (Array.isArray(val)) {
       val.forEach(walk);
@@ -1735,12 +2146,13 @@ function scanRefs(obj: unknown): RefScan {
           external.add(val.$ref);
         }
         needsBundling ||= !val.$ref.startsWith('#/');
+        pointsIntoAllOf ||= addressesAllOfMember(val.$ref);
       }
       Object.values(val).forEach(walk);
     }
   }
   walk(obj);
-  return { external: [...external], needsBundling };
+  return { external: [...external], needsBundling, pointsIntoAllOf };
 }
 
 /**

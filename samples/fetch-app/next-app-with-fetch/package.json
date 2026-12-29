@@ -1,6 +1,6 @@
 {
   "name": "next-app-with-fetch",
-  "version": "8.55.0",
+  "version": "8.57.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -27,11 +27,6 @@
     "postcss": "8.5.23",
     "prettier": "catalog:",
     "tailwindcss": "^3.4.17",
-    "typescript": "catalog:"
-  },
-  "dependenciesMeta": {
-    "msw": {
-      "built": true
-    }
+    "typescript": "catalog:ts6"
   }
 }

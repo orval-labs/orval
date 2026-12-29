@@ -70,12 +70,13 @@ describe('solid-query accessor parameters (issue #3195)', () => {
     name: string,
     implementation: string,
     definition = implementation,
+    defaultValue?: unknown,
   ): GetterProps[number] => ({
     type: GetterPropType.PARAM,
     name,
     definition,
     implementation,
-    default: undefined,
+    default: defaultValue,
     required: true,
   });
 
@@ -83,7 +84,7 @@ describe('solid-query accessor parameters (issue #3195)', () => {
     expect(
       adapter.getHookPropsDefinitions([
         param('petId', 'petId: string'),
-        param('version', 'version: number = 1', 'version?: number'),
+        param('version', 'version: number = 1', 'version?: number', 1),
         param('params', 'params?: ListPetsParams'),
       ]),
     ).toBe(
@@ -94,7 +95,7 @@ describe('solid-query accessor parameters (issue #3195)', () => {
   it('uses the definition for overload signatures', () => {
     expect(
       adapter.getHookPropsDefinitions(
-        [param('version', 'version: number = 1', 'version?: number')],
+        [param('version', 'version: number = 1', 'version?: number', 1)],
         'definition',
       ),
     ).toBe('version?: MaybeAccessor<number>,');
@@ -121,6 +122,29 @@ describe('solid-query accessor parameters (issue #3195)', () => {
     expect(
       adapter.getHookPropsDefinitions([param('cb', 'cb: () => void')]),
     ).toBe('cb: MaybeAccessor<() => void>,');
+  });
+
+  // An `enum` or `const` value can hold `=`, so the default comes from the
+  // parameter metadata and not from a split of the signature text (#4973).
+  it.each([["'a=b'"], ["'a=b' | 'c'"], ["(value: 'a=b') => void"]])(
+    'keeps a %s type without a default whole',
+    (type) => {
+      expect(adapter.getHookPropsDefinitions([param('x', `x: ${type}`)])).toBe(
+        `x: MaybeAccessor<${type}>,`,
+      );
+    },
+  );
+
+  it.each([
+    ["'a=b' | 'c'", "'a=b'", 'a=b'],
+    ['string', "'x = y'", 'x = y'],
+    ['() => void', 'undefined', null],
+  ])('keeps the default of a %s param', (type, literal, value) => {
+    expect(
+      adapter.getHookPropsDefinitions([
+        param('x', `x: ${type} = ${literal}`, `x?: ${type}`, value),
+      ]),
+    ).toBe(`x: MaybeAccessor<${type}> = ${literal},`);
   });
 
   it('takes named path params as one un-destructured object', () => {

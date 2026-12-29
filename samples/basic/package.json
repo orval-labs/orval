@@ -1,6 +1,6 @@
 {
   "name": "basic",
-  "version": "8.55.0",
+  "version": "8.57.0",
   "description": "",
   "private": true,
   "type": "module",
@@ -24,10 +24,5 @@
   "dependencies": {
     "@faker-js/faker": "catalog:tooling",
     "axios": "catalog:axios"
-  },
-  "dependenciesMeta": {
-    "msw": {
-      "built": true
-    }
   }
 }

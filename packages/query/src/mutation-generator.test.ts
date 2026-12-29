@@ -379,6 +379,43 @@ describe('createGenerateInvalidateCalls — GHSA-5g7p-r63h-5vfw: broad-invalidat
   });
 });
 
+describe('createGenerateInvalidateCalls — issue #4841: operation and path item servers', () => {
+  const server = (name: string) => [{ url: `https://${name}.example.com` }];
+
+  it.each([
+    ['operation', server('operation'), server('path')],
+    ['path', undefined, server('path')],
+    ['root', undefined, undefined],
+  ])(
+    'prefixes the route with the %s server',
+    (expected, operationServers, pathServers) => {
+      const parameters = [{ name: 'petId', in: 'path', required: true }];
+      const statement = createGenerateInvalidateCalls(
+        {
+          paths: {
+            '/pets/{petId}': {
+              servers: pathServers,
+              get: {
+                operationId: 'showPetById',
+                parameters,
+                servers: operationServers,
+              },
+            },
+          },
+        },
+        false,
+        false,
+        { getBaseUrlFromSpecification: true },
+        server('root'),
+      )([{ query: 'showPetById', invalidateMode: 'invalidate' }]);
+
+      expect(statement).toContain(
+        `startsWith('https://${expected}.example.com/pets/')`,
+      );
+    },
+  );
+});
+
 describe('getMutatorMutationOptionsLiteral', () => {
   it('passes the generated onSuccess to the mutator so the invalidation runs', () => {
     expect(getMutatorMutationOptionsLiteral(true)).toBe(

@@ -1,7 +1,6 @@
 import { AsyncPipe } from '@angular/common';
 import {
   Component,
-  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -14,7 +13,7 @@ import { DemoPageFrameComponent } from './demo-page-frame.component';
 import { toLoadState } from './load-state';
 import { BadgeComponent } from './ui/badge.component';
 import { DemoPanelComponent } from './ui/demo-panel.component';
-import { PetCardComponent } from './ui/pet-card.component';
+import { PetListComponent } from './ui/pet-list.component';
 
 @Component({
   selector: 'app-http-both-page',
@@ -23,7 +22,7 @@ import { PetCardComponent } from './ui/pet-card.component';
     BadgeComponent,
     DemoPageFrameComponent,
     DemoPanelComponent,
-    PetCardComponent,
+    PetListComponent,
   ],
   templateUrl: './http-both.page.html',
   styleUrl: './demo-page.styles.css',
@@ -32,9 +31,8 @@ export class HttpBothPage {
   private readonly petService = inject(PetsService);
 
   protected readonly highlights = [
-    'retrievalClient: "both" emits an HttpClient method and an httpResource helper from the same operation',
-    'PetsService.listPets() and listPetsResource() call the identical /v1/pets endpoint side by side',
-    'Pick the Observable style for imperative flows, the signal style for template-driven reads',
+    'Both panels call the same /v1/pets endpoint',
+    'Use the Observable for imperative flows and the signals for template reads',
   ] as const;
 
   protected readonly version = signal(1);
@@ -48,13 +46,5 @@ export class HttpBothPage {
     'application/json',
     undefined,
     this.version,
-  );
-
-  protected readonly pets = computed<Pets>(() =>
-    this.listResource.hasValue() ? this.listResource.value() : [],
-  );
-  protected readonly listStatus = computed(() => this.listResource.status());
-  protected readonly listError = computed(
-    () => this.listResource.error()?.message ?? 'Unknown error',
   );
 }

@@ -21,6 +21,7 @@ await describeApiGenerationSnapshots({
     generated('effect-schemas'),
     generated('fetch'),
     generated('hono'),
+    generated('ky'),
     generated('mcp'),
     generated('mock'),
     generated('multi-files'),
@@ -135,15 +136,13 @@ test('angular issue-3326 keeps the default filter type-safe (no passthrough)', a
 });
 
 test('angular issue-3326 passes object params through to a paramsSerializer', async () => {
-  // With a paramsSerializer that can consume the raw object, the schema-
-  // declared object param survives the built-in filter via the passthrough
-  // set instead of being dropped. See #3326.
+  // A paramsSerializer gets the object param as it is, without the built-in
+  // filter. See #3326.
   const file = generated('angular', 'issue-3326-serializer', 'endpoints.ts');
   const content = await readFile(file, 'utf8');
 
-  expect(content).toContain('function filterParams(');
-  expect(content).toContain("new Set<string>(['filters'])");
-  expect(content).toContain('customParamsSerializer(');
+  expect(content).not.toContain('function filterParams(');
+  expect(content).toMatch(/customParamsSerializer\(\s*Object\.fromEntries\(/);
 });
 
 test('angular issue-3326 paramsFilter replaces the built-in filter', async () => {
@@ -175,7 +174,7 @@ test('angular issue-3713 multi-content resources read signals inside the httpRes
 
   const buildRequestIdx = impl.indexOf('const buildRequest');
   expect(buildRequestIdx).toBeGreaterThan(-1);
-  expect(impl.indexOf('params?.()')).toBeGreaterThan(buildRequestIdx);
+  expect(impl.indexOf('params?.(ctx)')).toBeGreaterThan(buildRequestIdx);
   // Prettier may wrap the call across lines (`httpResource<Items>(\n
   // buildRequest,`), so allow whitespace between the callee and the arg.
   expect(impl).toMatch(/httpResource<Items>\(\s*buildRequest/);
@@ -203,8 +202,10 @@ test('angular http-resource-headers exposes request descriptor extension (#3710)
 
   // The already-supported OpenAPI `in: header` forwarding (top-level
   // `output.headers: true`) still works alongside the new extension.
-  expect(content).toContain('Object.entries(headers?.() ?? {})');
-  expect(content).toMatch(/headers[?]?:\s*Signal<[A-Za-z]+Headers>/);
+  expect(content).toContain('Object.entries(headers?.(ctx) ?? {})');
+  expect(content).toMatch(
+    /headers[?]?:\s*\(ctx: ResourceParamsContext\) => [A-Za-z]+Headers\b/,
+  );
 });
 
 test('angular issue-3712 sends required nullable params as empty string without a serializer', async () => {
@@ -230,7 +231,7 @@ test('angular issue-3712 httpResource has the same empty-string fallback', async
   expect(content).toContain(
     "filteredParams[key] = preserveRequiredNullables ? null : '';",
   );
-  expect(content).toContain('params: filterParams(params?.() ?? {}');
+  expect(content).toContain('params: filterParams(params?.(ctx) ?? {}');
 });
 
 test('angular issue-3712 still passes literal null to a configured paramsSerializer', async () => {
@@ -239,7 +240,7 @@ test('angular issue-3712 still passes literal null to a configured paramsSeriali
   const file = generated('angular', 'issue-3712-serializer', 'endpoints.ts');
   const content = await readFile(file, 'utf8');
 
-  expect(content).toMatch(/new Set<string>\(\['cursor'\]\),\s*true,/);
+  expect(content).toMatch(/value === null && \['cursor'\]\.includes\(key\)/);
   expect(content).toContain('customParamsSerializer(');
 });
 

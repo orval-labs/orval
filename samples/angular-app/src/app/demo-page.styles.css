@@ -16,12 +16,6 @@
   gap: 16px;
 }
 
-.pet-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 12px;
-}
-
 pre {
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -36,22 +30,12 @@ pre {
   word-break: break-word;
 }
 
-.muted {
-  color: var(--text-2);
-}
-
 .error {
   color: var(--error);
 }
 
 @media (max-width: 960px) {
   .demo-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 480px) {
-  .pet-grid {
     grid-template-columns: 1fr;
   }
 }

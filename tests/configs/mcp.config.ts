@@ -131,6 +131,21 @@ export default defineConfig({
       },
     },
   },
+  withoutServer: {
+    input: '../specifications/empty-response.yaml',
+    output: {
+      target: '../generated/mcp/without-server/handlers.ts',
+      mode: 'single',
+      client: 'mcp',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        mcp: {
+          generateServer: false,
+        },
+      },
+    },
+  },
   skills: {
     input: '../specifications/petstore.yaml',
     output: {
@@ -153,6 +168,30 @@ export default defineConfig({
           },
         },
       },
+    },
+  },
+  contentQueryParamsAndRawBodies: {
+    input: '../specifications/content-query-params-and-raw-bodies.yaml',
+    output: {
+      target:
+        '../generated/mcp/content-query-params-and-raw-bodies/handlers.ts',
+      mode: 'single',
+      client: 'mcp',
+      clean: true,
+      formatter: 'prettier',
+    },
+  },
+  queryMethod: {
+    output: {
+      target: '../generated/mcp/query-method/handlers.ts',
+      schemas: '../generated/mcp/query-method/http-schemas',
+      mode: 'single',
+      client: 'mcp',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-method.yaml',
     },
   },
 });

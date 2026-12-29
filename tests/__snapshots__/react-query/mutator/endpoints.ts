@@ -500,6 +500,7 @@ export const getListPetsSuspenseQueryOptions = <
   > & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPets>>, TError>;
   } & {
+    queryFn: typeof queryFn;
     throwOnError?: ((this: never, error: TError) => boolean) & {
       readonly __inferenceOnly: never;
     };
@@ -1126,6 +1127,7 @@ export const getShowPetByIdSuspenseQueryOptions = <
       TError
     >;
   } & {
+    queryFn: typeof queryFn;
     throwOnError?: ((this: never, error: TError) => boolean) & {
       readonly __inferenceOnly: never;
     };
@@ -1527,6 +1529,7 @@ export const getHealthCheckSuspenseQueryOptions = <
       TError
     >;
   } & {
+    queryFn: typeof queryFn;
     throwOnError?: ((this: never, error: TError) => boolean) & {
       readonly __inferenceOnly: never;
     };
@@ -1890,6 +1893,7 @@ export const getShowPetWithOwnerSuspenseQueryOptions = <
       TError
     >;
   } & {
+    queryFn: typeof queryFn;
     throwOnError?: ((this: never, error: TError) => boolean) & {
       readonly __inferenceOnly: never;
     };

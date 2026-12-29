@@ -28,6 +28,7 @@ import type {
 } from '@angular/common/http';
 
 import type {
+  ResourceParamsContext,
   ResourceStatus,
   Signal
 } from '@angular/core';
@@ -47,6 +48,30 @@ export type OrvalHttpResourceOptions<TValue, TRaw = unknown, TOmitParse extends 
     ? Omit<HttpResourceOptions<TValue, TRaw>, 'parse'>
     : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
+
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of ['injector', 'defaultValue', 'debugName', 'parse', 'equal']) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
 
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
@@ -180,33 +205,35 @@ function filterParams(
   }
   return filteredParams;
 }
-export function listPetsResource(params: Signal<ListPetsParams | undefined>,
+export function listPetsResource(params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options: OrvalHttpResourceOptions<PetsOutput, unknown, true> & { defaultValue: NoInfer<PetsOutput> }): HttpResourceRef<PetsOutput>;
-export function listPetsResource(params: Signal<ListPetsParams | undefined>,
+export function listPetsResource(params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options?: OrvalHttpResourceOptions<PetsOutput, unknown, true>): HttpResourceRef<PetsOutput | undefined>;
-export function listPetsResource(params: Signal<ListPetsParams | undefined>,
+export function listPetsResource(params: (ctx: ResourceParamsContext) => ListPetsParams | undefined,
   options?: OrvalHttpResourceOptions<PetsOutput, unknown, true>): HttpResourceRef<PetsOutput | undefined> {
-  return httpResource<PetsOutput>(() => {
-    if (params() === undefined) return undefined;
+  return httpResource<PetsOutput>((ctx) => {
+    if (params(ctx) === undefined) return undefined;
     const request = ({
       url: `/pets`,
-      params: filterParams(params?.() ?? {}, new Set<string>([]))
+      params: filterParams(params?.(ctx) ?? {}, new Set<string>([]))
     });
     return applyOrvalRequestExtension(request, options);
   }, {
-    ...(options ?? {}),
+    debugName: "listPets",
+    ...copyOrvalResourceOptions(options),
     parse: Pets.parse
   });
 }
 
-export function showPetByIdResource(petId: Signal<string | undefined>,
+export function showPetByIdResource(petId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<PetOutput, unknown, true> & { defaultValue: NoInfer<PetOutput> }): HttpResourceRef<PetOutput>;
-export function showPetByIdResource(petId: Signal<string | undefined>,
+export function showPetByIdResource(petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetOutput, unknown, true>): HttpResourceRef<PetOutput | undefined>;
-export function showPetByIdResource(petId: Signal<string | undefined>,
+export function showPetByIdResource(petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetOutput, unknown, true>): HttpResourceRef<PetOutput | undefined> {
-  return httpResource<PetOutput>(() => (petId() === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId()}`, options)), {
-    ...(options ?? {}),
+  return httpResource<PetOutput>((ctx) => (petId(ctx) === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId(ctx)}`, options)), {
+    debugName: "showPetById",
+    ...copyOrvalResourceOptions(options),
     parse: Pet.parse
   });
 }
@@ -214,17 +241,21 @@ export function showPetByIdResource(petId: Signal<string | undefined>,
 export function healthCheckResource(options: OrvalHttpResourceOptions<string, string, true> & { defaultValue: NoInfer<string> }): HttpResourceRef<string>;
 export function healthCheckResource(options?: OrvalHttpResourceOptions<string, string, true>): HttpResourceRef<string | undefined>;
 export function healthCheckResource(options?: OrvalHttpResourceOptions<string, string, true>): HttpResourceRef<string | undefined> {
-  return httpResource.text<string>(() => applyOrvalRequestExtension(`/health`, options), options);
+  return httpResource.text<string>(() => applyOrvalRequestExtension(`/health`, options), {
+    debugName: "healthCheck",
+    ...copyOrvalResourceOptions(options)
+  });
 }
 
-export function showPetWithOwnerResource(petId: Signal<string | undefined>,
+export function showPetWithOwnerResource(petId: (ctx: ResourceParamsContext) => string | undefined,
   options: OrvalHttpResourceOptions<PetWithTagOutput, unknown, true> & { defaultValue: NoInfer<PetWithTagOutput> }): HttpResourceRef<PetWithTagOutput>;
-export function showPetWithOwnerResource(petId: Signal<string | undefined>,
+export function showPetWithOwnerResource(petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetWithTagOutput, unknown, true>): HttpResourceRef<PetWithTagOutput | undefined>;
-export function showPetWithOwnerResource(petId: Signal<string | undefined>,
+export function showPetWithOwnerResource(petId: (ctx: ResourceParamsContext) => string | undefined,
   options?: OrvalHttpResourceOptions<PetWithTagOutput, unknown, true>): HttpResourceRef<PetWithTagOutput | undefined> {
-  return httpResource<PetWithTagOutput>(() => (petId() === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId()}/owner`, options)), {
-    ...(options ?? {}),
+  return httpResource<PetWithTagOutput>((ctx) => (petId(ctx) === undefined ? undefined : applyOrvalRequestExtension(`/pets/${petId(ctx)}/owner`, options)), {
+    debugName: "showPetWithOwner",
+    ...copyOrvalResourceOptions(options),
     parse: PetWithTag.parse
   });
 }
@@ -235,7 +266,7 @@ export type HealthCheckResourceResult = NonNullable<string>
 export type ShowPetWithOwnerResourceResult = NonNullable<PetWithTagOutput>
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

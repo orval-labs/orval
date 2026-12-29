@@ -30,6 +30,7 @@ describe('HttpResourcePage', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     httpMock.verify();
   });
 
@@ -97,6 +98,136 @@ describe('HttpResourcePage', () => {
     expect(compiled.textContent).toContain('Rex (#1)');
   });
 
+  async function setupSearch() {
+    const fixture = TestBed.createComponent(HttpResourcePage);
+    fixture.detectChanges();
+    httpMock.expectOne('/v1/pets').flush([]);
+    httpMock
+      .expectOne('/v1/pets/1')
+      .flush({ id: 1, name: 'Rex', requiredNullableString: null });
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const input = compiled.querySelector<HTMLInputElement>(
+      'input[type="search"]',
+    )!;
+    expect(input).not.toBeNull();
+    const panel = input.closest('app-demo-panel')!;
+
+    vi.useFakeTimers();
+    const advance = async (ms = 0) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      fixture.detectChanges();
+    };
+    const search = async (term: string, delay = 300) => {
+      input.value = term;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      await advance(delay);
+    };
+
+    const retry = async () => {
+      const button = panel.querySelector('button')!;
+      expect(button.textContent).toContain('Retry');
+      button.click();
+      await advance();
+    };
+
+    const pets = fixture.componentInstance['pets'];
+    return { panel, pets, search, retry, advance };
+  }
+
+  it('debounces searches and sends only the trimmed final term', async () => {
+    const { pets, search, advance } = await setupSearch();
+    expect(pets.status()).toBe('idle');
+    httpMock.expectNone((req) => req.url === '/v1/search');
+
+    await search('   ');
+    httpMock.expectNone((req) => req.url === '/v1/search');
+    await search('M', 100);
+    await search(' Milo ', 299);
+    httpMock.expectNone((req) => req.url === '/v1/search');
+    await advance(1);
+
+    const first = httpMock.expectOne((req) => req.url === '/v1/search');
+    expect(first.request.params.get('requirednullableString')).toBe('Milo');
+    expect(first.request.params.get('requirednullableStringTwo')).toBe('');
+    first.flush([]);
+    await advance();
+  });
+
+  it('keeps previous results while loading, on error and through retries', async () => {
+    const { panel, pets, search, retry, advance } = await setupSearch();
+    await search('Milo');
+    const results = [{ id: 2, name: 'Milo', requiredNullableString: null }];
+    httpMock.expectOne((req) => req.url === '/v1/search').flush(results);
+    await advance();
+    expect(panel.textContent).toContain('Milo');
+
+    await search('Luna');
+    const next = httpMock.expectOne((req) => req.url === '/v1/search');
+    expect(next.request.params.get('requirednullableString')).toBe('Luna');
+    expect(pets.snapshot().status).toBe('loading');
+    expect(panel.textContent).toContain('Searching');
+    expect(panel.textContent).toContain('Milo');
+
+    const failure = { status: 500, statusText: 'Internal Server Error' };
+    next.flush('Failed!', failure);
+    await advance();
+    expect(pets.snapshot().status).toBe('resolved');
+    expect(panel.textContent).toContain('Search failed');
+    expect(panel.textContent).toContain('Milo');
+
+    await retry();
+    const pending = httpMock.expectOne(next.request.urlWithParams);
+    expect(pets.snapshot()).toEqual({ status: 'reloading', value: results });
+    expect(panel.textContent).toContain('Milo');
+    expect(panel.querySelector('button')?.disabled).toBe(true);
+
+    pending.flush('Failed!', failure);
+    await advance();
+    expect(panel.textContent).toContain('Search failed');
+    expect(panel.textContent).toContain('Milo');
+
+    await retry();
+    httpMock
+      .expectOne(next.request.urlWithParams)
+      .flush([{ id: 3, name: 'Luna', requiredNullableString: null }]);
+    await advance();
+    expect(panel.textContent).toContain('Luna');
+    expect(panel.textContent).not.toContain('Milo');
+    expect(panel.textContent).not.toContain('Search failed');
+
+    await search('');
+    expect(pets.status()).toBe('idle');
+    httpMock.expectNone((req) => req.url === '/v1/search');
+    expect(panel.textContent).not.toContain('Luna');
+    expect(panel.textContent).not.toContain('Search failed');
+  });
+
+  it('keeps a failed first search in error and retries it with reload()', async () => {
+    const { panel, pets, search, retry, advance } = await setupSearch();
+    await search('Milo');
+    const first = httpMock.expectOne((req) => req.url === '/v1/search');
+    first.flush('Failed!', {
+      status: 500,
+      statusText: 'Internal Server Error',
+    });
+    await advance();
+
+    expect(pets.snapshot().status).toBe('error');
+    expect(pets.hasValue()).toBe(false);
+    expect(panel.textContent).toContain('Search failed');
+
+    await retry();
+    httpMock
+      .expectOne(first.request.urlWithParams)
+      .flush([{ id: 2, name: 'Milo', requiredNullableString: null }]);
+    await advance();
+    expect(panel.textContent).toContain('Milo');
+    expect(panel.textContent).not.toContain('Search failed');
+  });
+
   it('refetches multi-content resources when input signals change', async () => {
     const fixture = TestBed.createComponent(HttpResourcePage);
     fixture.detectChanges();
@@ -110,7 +241,7 @@ describe('HttpResourcePage', () => {
     await fixture.whenStable();
 
     // Changing the path-param signal must refetch showPetByIdResource, even
-    // though it is a multi-content-type resource (#3713). `whenStable()`
+    // though it is a multi-content-type resource. `whenStable()`
     // only resolves once in-flight HTTP requests are flushed, so flush
     // before awaiting it (mirrors the pattern used above).
     fixture.componentInstance['petId'].set('2');
@@ -131,7 +262,7 @@ describe('HttpResourcePage', () => {
   });
 });
 
-// Integration coverage for the emitted request-extension helper (#3710),
+// Integration coverage for the emitted request-extension helper,
 // driven end-to-end through Angular's reactive `httpResource` machinery and
 // `HttpTestingController` rather than as a substring check of generated
 // text (see tests/api-generation.spec.ts for the generation-shape check).
@@ -148,7 +279,7 @@ class RequestExtensionHostComponent {
   });
 }
 
-describe('generated httpResource request extension (#3710)', () => {
+describe('generated httpResource request extension', () => {
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {

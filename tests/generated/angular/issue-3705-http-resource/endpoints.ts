@@ -12,7 +12,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type {
   CatalogItem,
@@ -40,6 +44,36 @@ export type OrvalHttpResourceOptions<
   ? Omit<HttpResourceOptions<TValue, TRaw>, 'parse'>
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
+
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
 
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
@@ -258,93 +292,123 @@ function filterParams(
   return filteredParams;
 }
 export function searchCatalogResource(
-  params: Signal<SearchCatalogParams | undefined> | undefined,
+  params:
+    | ((ctx: ResourceParamsContext) => SearchCatalogParams | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<CatalogItem[], unknown> & {
     defaultValue: NoInfer<CatalogItem[]>;
   },
 ): HttpResourceRef<CatalogItem[]>;
 export function searchCatalogResource(
-  params?: Signal<SearchCatalogParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => SearchCatalogParams | undefined,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined>;
 export function searchCatalogResource(
-  params?: Signal<SearchCatalogParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => SearchCatalogParams | undefined,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined> {
-  return httpResource<CatalogItem[]>(() => {
-    if (params && params() === undefined) return undefined;
-    const request = {
-      url: `/catalog-items`,
-      params: filterParams(
-        params?.() ?? {},
-        new Set<string>([]),
-        false,
-        new Set<string>([]),
-        { arg0: 'flatten' } as const,
-      ),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<CatalogItem[]>(
+    (ctx) => {
+      if (params && params(ctx) === undefined) return undefined;
+      const request = {
+        url: `/catalog-items`,
+        params: filterParams(
+          params?.(ctx) ?? {},
+          new Set<string>([]),
+          false,
+          new Set<string>([]),
+          { arg0: 'flatten' } as const,
+        ),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchCatalog',
+      ...copyOrvalResourceOptions(options),
+    },
+  );
 }
 
 export function searchCatalogCommaResource(
-  params: Signal<SearchCatalogCommaParams | undefined> | undefined,
+  params:
+    | ((ctx: ResourceParamsContext) => SearchCatalogCommaParams | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<CatalogItem[], unknown> & {
     defaultValue: NoInfer<CatalogItem[]>;
   },
 ): HttpResourceRef<CatalogItem[]>;
 export function searchCatalogCommaResource(
-  params?: Signal<SearchCatalogCommaParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => SearchCatalogCommaParams | undefined,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined>;
 export function searchCatalogCommaResource(
-  params?: Signal<SearchCatalogCommaParams | undefined>,
+  params?: (ctx: ResourceParamsContext) => SearchCatalogCommaParams | undefined,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined> {
-  return httpResource<CatalogItem[]>(() => {
-    if (params && params() === undefined) return undefined;
-    const request = {
-      url: `/catalog-items/comma`,
-      params: filterParams(
-        params?.() ?? {},
-        new Set<string>([]),
-        false,
-        new Set<string>([]),
-        { arg0: 'comma' } as const,
-      ),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<CatalogItem[]>(
+    (ctx) => {
+      if (params && params(ctx) === undefined) return undefined;
+      const request = {
+        url: `/catalog-items/comma`,
+        params: filterParams(
+          params?.(ctx) ?? {},
+          new Set<string>([]),
+          false,
+          new Set<string>([]),
+          { arg0: 'comma' } as const,
+        ),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchCatalogComma',
+      ...copyOrvalResourceOptions(options),
+    },
+  );
 }
 
 export function searchCatalogDeepObjectResource(
-  params: Signal<SearchCatalogDeepObjectParams | undefined> | undefined,
+  params:
+    | ((
+        ctx: ResourceParamsContext,
+      ) => SearchCatalogDeepObjectParams | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<CatalogItem[], unknown> & {
     defaultValue: NoInfer<CatalogItem[]>;
   },
 ): HttpResourceRef<CatalogItem[]>;
 export function searchCatalogDeepObjectResource(
-  params?: Signal<SearchCatalogDeepObjectParams | undefined>,
+  params?: (
+    ctx: ResourceParamsContext,
+  ) => SearchCatalogDeepObjectParams | undefined,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined>;
 export function searchCatalogDeepObjectResource(
-  params?: Signal<SearchCatalogDeepObjectParams | undefined>,
+  params?: (
+    ctx: ResourceParamsContext,
+  ) => SearchCatalogDeepObjectParams | undefined,
   options?: OrvalHttpResourceOptions<CatalogItem[], unknown>,
 ): HttpResourceRef<CatalogItem[] | undefined> {
-  return httpResource<CatalogItem[]>(() => {
-    if (params && params() === undefined) return undefined;
-    const request = {
-      url: `/catalog-items/deep-object`,
-      params: filterParams(
-        params?.() ?? {},
-        new Set<string>([]),
-        false,
-        new Set<string>([]),
-        { arg0: 'deepObject' } as const,
-      ),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<CatalogItem[]>(
+    (ctx) => {
+      if (params && params(ctx) === undefined) return undefined;
+      const request = {
+        url: `/catalog-items/deep-object`,
+        params: filterParams(
+          params?.(ctx) ?? {},
+          new Set<string>([]),
+          false,
+          new Set<string>([]),
+          { arg0: 'deepObject' } as const,
+        ),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchCatalogDeepObject',
+      ...copyOrvalResourceOptions(options),
+    },
+  );
 }
 
 export type SearchCatalogResourceResult = NonNullable<CatalogItem[]>;
@@ -352,7 +416,7 @@ export type SearchCatalogCommaResourceResult = NonNullable<CatalogItem[]>;
 export type SearchCatalogDeepObjectResourceResult = NonNullable<CatalogItem[]>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

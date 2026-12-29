@@ -23,6 +23,8 @@ import {
   getFormObjectParametersDeclaration,
   getOperationTagKey,
   getFormObjectQueryImplementation,
+  getJsonParameters,
+  getJsonReplacerArgument,
   getQueryParamsEncoding,
   getExplodeParameters,
   getOperationParameters,
@@ -57,6 +59,7 @@ import {
   type OpenApiReferenceObject,
   type OpenApiSchemaObject,
   OutputClient,
+  OutputHttpClient,
   OutputMode,
   toObjectSchema,
   pascal,
@@ -75,6 +78,8 @@ import {
   hoistFactoryOperations,
   isFetchFactoryMode,
 } from './http-client-injection-factory';
+import { renameFetchLocals } from './local-names';
+import { createMarker } from './markers';
 import {
   getBodylessTextResponseCondition,
   getMixedBinaryJsonCondition,
@@ -87,6 +92,7 @@ import {
   getSseNoContentMatch,
   getParseTimeContentTypes,
   getResponseContentTypes,
+  getEnvelopeContentTypeArgument,
   getEnvelopeDataTarget,
   getResponseDateDeserializer,
   getSuccessBodyCondition,
@@ -123,9 +129,9 @@ import {
   isSharedRuntimeStyle,
 } from './shared-runtime-style';
 
-const FETCH_HEADERS_REFERENCE = '/* orval:fetch-headers */ getHeaders(';
-const FETCH_SSE_REFERENCE = '/* orval:fetch-sse */ createEventStream';
-const FETCH_NDJSON_REFERENCE = '/* orval:fetch-ndjson */ toNdJsonStream';
+const FETCH_HEADERS_REFERENCE = `${createMarker('fetch-headers')} getHeaders(`;
+const FETCH_SSE_REFERENCE = `${createMarker('fetch-sse')} createEventStream`;
+const FETCH_NDJSON_REFERENCE = `${createMarker('fetch-ndjson')} toNdJsonStream`;
 const JSON_REQUEST_HEADERS = "{ 'Content-Type': 'application/json' }";
 // Carry only the operands of an eligible initializer until its module is
 // assembled. Match a standalone marker line so JSDoc text is left intact.
@@ -169,15 +175,46 @@ const getFetchZodDependency = (
   dependency: getZodNamespaceImportSource(override),
 });
 
+export const KY_DEPENDENCIES: GeneratorDependency[] = [
+  {
+    exports: [{ name: 'ky', default: true, values: true }],
+    dependency: 'ky',
+  },
+];
+
+// Both types refer to ky inline, as the `tags-operations` modes write them to a
+// helpers file that has no imports.
+
+// `json` would replace the generated body, and `throwHttpErrors: false` would
+// return an error response typed as a success. `Omit` would still accept a
+// variable that has them.
+const KY_REQUEST_OPTIONS = `type KyRequestOptions = import('ky').Options & { json?: never; throwHttpErrors?: never };\n\n`;
+
+// Any error of ky: only an `HTTPError` is sure to have these members. Not a
+// union, as an `HTTPError` has every member of a `TimeoutError`, so checking
+// `isTimeoutError` first would rule out both.
+const KY_REQUEST_ERROR = `type KyRequestError<T> = import('ky').KyError &
+  Partial<Pick<import('ky').HTTPError<T>, 'data' | 'request' | 'response'>>;\n\n`;
+
+const getKyTypes = (clientImplementation: string) =>
+  `${clientImplementation.includes('KyRequestOptions') ? KY_REQUEST_OPTIONS : ''}${
+    clientImplementation.includes('KyRequestError<') ? KY_REQUEST_ERROR : ''
+  }`;
+
 /** Returns the list of generator dependencies required by the fetch client (e.g. zod). */
 export const getFetchDependencies: ClientDependenciesBuilder = (
-  _hasGlobalMutator,
+  hasGlobalMutator,
   _hasParamsSerializerOptions,
   _packageJson,
-  _httpClient,
+  httpClient,
   _hasTagsMutator,
   override,
-) => [getFetchZodDependency(override)];
+) => [
+  ...(!hasGlobalMutator && httpClient === OutputHttpClient.KY
+    ? KY_DEPENDENCIES
+    : []),
+  getFetchZodDependency(override),
+];
 
 // A JSON body is encoded, a text/plain or string body is sent as it is, and a
 // body of another media type with a named schema (which may be a string, such
@@ -192,9 +229,13 @@ const getRequestBodyEncoding = ({ contentType, definition }: GetterBody) => {
 const getRequestOptionsType = (
   mutator?: GeneratorMutator,
   lockedRequestOptions?: Record<string, unknown>,
+  usesKy = false,
 ) => {
   if (!mutator || !mutator.hasSecondArg) {
-    return omitLockedRequestOptions('RequestInit', lockedRequestOptions);
+    return omitLockedRequestOptions(
+      usesKy ? 'KyRequestOptions' : 'RequestInit',
+      lockedRequestOptions,
+    );
   }
 
   return omitLockedRequestOptions(
@@ -249,8 +290,8 @@ const generateRequestFunctionParts = (
     typeName,
     response,
     mutator,
-    body,
-    props,
+    body: specBody,
+    props: specProps,
     verb,
     fetchReviver,
     formData,
@@ -258,17 +299,34 @@ const generateRequestFunctionParts = (
     override,
     doc,
     paramsSerializer,
-    params,
+    params: specParams,
     originalOperation,
   }: GeneratorVerbOptions,
-  { route: _route, context, pathRoute }: GeneratorOptions,
+  { route: specRoute, context, pathRoute }: GeneratorOptions,
   {
     signalOnlyOptions = false,
     hoistHeadersHelper = false,
   }: RequestFunctionOptions = {},
 ) => {
+  const isEventStream = isStreamingEventStream(
+    { response, mutator, override },
+    context,
+  );
+  const isKyHttpClient = context.output.httpClient === OutputHttpClient.KY;
+  // A mutator issues the request itself, usually with the user's ky instance.
+  const usesKy = isKyHttpClient && !mutator;
+  const specNames = { body: specBody, params: specParams, props: specProps };
+  // A mutator issues the request itself, so the function declares no locals.
+  const {
+    body,
+    params,
+    props,
+    route: renamedRoute,
+  } = mutator && !isEventStream
+    ? { ...specNames, route: specRoute }
+    : renameFetchLocals(specNames, specRoute, usesKy);
   const route = encodeRouteParameters(
-    _route,
+    renamedRoute,
     params,
     context.output.urlEncodeParameters,
   );
@@ -278,6 +336,11 @@ const generateRequestFunctionParts = (
   const isFormData = !override.formData.disabled;
   const isFormUrlEncoded = override.formUrlEncoded !== false;
   const isFactoryMode = isFetchFactoryMode(context.output);
+  if (usesKy && isEventStream) {
+    throw new Error(
+      `\`httpClient: 'ky'\` does not support the event stream of \`${operationName}\`. Set a mutator for this operation that calls ky with \`throwHttpErrors: false\` and returns the raw \`Response\` (see https://orval.dev/docs/guides/stream-sse#custom-mutator), or exclude it with \`input.filters\`.`,
+    );
+  }
 
   const getUrlFnName = camel(`get-${operationName}-url`);
   const getUrlFnProps = toObjectString(
@@ -422,6 +485,23 @@ const generateRequestFunctionParts = (
       `
       : '';
 
+  const { useBigInt } = context.output.override;
+  const jsonReplacer = getJsonReplacerArgument(useBigInt);
+
+  const jsonParameterNames = getJsonParameters(parameterObjects).map(
+    (parameter) => parameter.name,
+  );
+  const jsonImplementation =
+    jsonParameterNames.length > 0
+      ? `const jsonParameters = ${JSON.stringify(jsonParameterNames)};
+
+    if (typeof value === 'object' && jsonParameters.includes(key)) {
+      normalizedParams.append(key, JSON.stringify(value${jsonReplacer}));
+      return;
+    }
+      `
+      : '';
+
   // A custom `paramsSerializer` owns the whole query string.
   const formObjectParameters = paramsSerializer
     ? []
@@ -432,7 +512,9 @@ const generateRequestFunctionParts = (
         operationName,
       );
   const formObjectImplementation =
-    formObjectParameters.length > 0 ? getFormObjectQueryImplementation() : '';
+    formObjectParameters.length > 0
+      ? getFormObjectQueryImplementation(useBigInt)
+      : '';
 
   const paramsEncoding = paramsSerializer
     ? undefined
@@ -466,7 +548,7 @@ const generateRequestFunctionParts = (
           ? `${paramsEncoding ? `${paramsEncoding}\n` : ''}  const normalizedParams = new URLSearchParams();
 ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string, string>(${JSON.stringify(delimitedParametersEntries)});\n  const delimitedEntries: string[] = [];\n` : ''}${deepObjectParameters.length > 0 ? '  const deepObjectEntries: string[] = [];\n' : ''}${getFormObjectParametersDeclaration(formObjectParameters, '  ')}
   Object.entries(${paramsEncoding ? 'encodedParams' : 'params || {}'}).forEach(([key, value]) => {
-    ${delimitedArrayImplementation}${explodeArrayImplementation}${arrayFormatImplementation}${deepObjectImplementation}${formObjectImplementation}
+    ${jsonImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${arrayFormatImplementation}${deepObjectImplementation}${formObjectImplementation}
     ${isExplodeParametersOnly ? '' : normalParamsImplementation}
   });`
           : ''
@@ -484,10 +566,6 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const ndJsonMode = getNdJsonMode(response);
   const isNdJson = ndJsonMode === 'stream';
   const ndJsonEntryType = getNdJsonEntryType({ response, mutator });
-  const isEventStream = isStreamingEventStream(
-    { response, mutator, override },
-    context,
-  );
   const blobJsonCondition =
     isNdJson || isEventStream
       ? undefined
@@ -529,7 +607,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     dateDeserializer
       ? `
   if (${bodyVariable} && ${checkContentType ? "contentType.includes('json') && " : ''}(${successStatusCondition})) {
-    ${expression} = ${dateDeserializer.name}(${expression} as ${response.definition.success});
+    ${expression} = ${dateDeserializer.name}(${expression} as ${response.definition.success}${dateDeserializer.takesContentType ? ", res.headers?.get?.('content-type')" : ''});
   }`
       : '';
 
@@ -802,7 +880,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const optionsParam = isRequestOptions
     ? isEventStream
       ? `options?: ${getRequestOptionsType(mutator, lockedRequestOptions)} & { retryDelay?: number; maxRetryDelay?: number; reconnect?: boolean; retryInitial?: boolean; shouldRetry?: (response: Response, attempt: number) => boolean; onRetry?: (error: unknown, attempt: number) => void; onOpen?: (response: Response) => void; onDisconnect?: (error?: unknown) => void }`
-      : `options?: ${getRequestOptionsType(mutator, lockedRequestOptions)}`
+      : `options?: ${getRequestOptionsType(mutator, lockedRequestOptions, usesKy)}`
     : isSignalOnlyOptions
       ? "options?: Pick<RequestInit, 'signal'>"
       : '';
@@ -955,7 +1033,13 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const fetchHeadersOption = usesHeadersHelper
     ? `headers: ${headersCall}${[
         ...headerSources,
-        ...(isRequestOptions ? [`${sseOptionsVar}?.headers`] : []),
+        ...(isRequestOptions
+          ? [
+              // ky's options, which a mutator may take too, also allow readonly
+              // entries: the helper handles them, but its type does not.
+              `${sseOptionsVar}?.headers${isKyHttpClient ? " as RequestInit['headers']" : ''}`,
+            ]
+          : []),
         ...(lockedFetchHeaders ? [lockedFetchHeaders] : []),
       ].join(', ')})`
     : headerSources.length > 0
@@ -976,9 +1060,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const fetchBodyOption =
     requestBodyParams && !isOptionalFormBody
       ? bodyEncoding === 'json'
-        ? `body: JSON.stringify(${requestBodyParams})`
+        ? `body: JSON.stringify(${requestBodyParams}${jsonReplacer})`
         : bodyEncoding === 'stringOrJson'
-          ? `body: typeof ${requestBodyParams} === 'string' ? ${requestBodyParams} : JSON.stringify(${requestBodyParams})`
+          ? `body: typeof ${requestBodyParams} === 'string' ? ${requestBodyParams} : JSON.stringify(${requestBodyParams}${jsonReplacer})`
           : `body: ${requestBodyParams}`
       : '';
   const schemaValueRef =
@@ -1033,6 +1117,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   // per file. Only mark an initializer that can share a helper in its module.
   const canShareJsonRequestOptions =
     hoistHeadersHelper &&
+    !isKyHttpClient &&
     !isEventStream &&
     context.output.client === OutputClient.FETCH &&
     context.output.mode !== OutputMode.TAGS_OPERATIONS &&
@@ -1078,7 +1163,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   // Some mutators do not declare body in their options type.
   const requestInitType = mutator?.hasSecondArg
     ? `{ body?: unknown } & ${includeZodSchema ? `Omit<${mutatorOptionsType}, 'schema'>` : mutatorOptionsType}`
-    : 'globalThis.RequestInit';
+    : usesKy
+      ? 'KyRequestOptions'
+      : 'globalThis.RequestInit';
   const requestInitImplementation = isOptionalFormBody
     ? `const ${requestInitName}: ${requestInitType} = ${getFetchRequestInit()};
   if (${requestBodyParams} === undefined) {
@@ -1185,7 +1272,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   )
     ? response.definition.errors
     : `${errorName}['data']`;
-  const throwOnErrorImplementation = `if (!${isNdJson ? 'stream' : 'res'}.ok) {
+  const throwOnErrorImplementation = usesKy
+    ? ''
+    : `if (!${isNdJson ? 'stream' : 'res'}.ok) {
     ${throwOnErrorInnerDeclarations}
     const err: globalThis.Error & {info?: ${hasError ? `${override.fetch.includeHttpResponseReturnType ? errorEnvelopeInfoType : responseTypeName}` : 'any'}, status?: number} = new globalThis.Error();
     err.status = ${isNdJson ? 'stream' : 'res'}.status;
@@ -1200,7 +1289,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     ? 'fetchFn'
     : useRuntimeFetcher && isRequestOptions
       ? '(fetchFn ?? fetch)'
-      : 'fetch';
+      : usesKy
+        ? 'ky'
+        : 'fetch';
   // Drop `set-cookie`: a dehydrated cache reaches the client. Names are lowercased.
   const responseHeadersValue = (responseVarName: string) =>
     override.fetch.serializeResponseHeaders
@@ -1519,7 +1610,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     const dataTarget = getEnvelopeDataTarget(response, override.useReadonly);
     return `${head}
     if (${successStatusCondition}) {
-      ${dataTarget} = ${dateDeserializer.name}(res.data as ${response.definition.success});
+      ${dataTarget} = ${dateDeserializer.name}(res.data as ${response.definition.success}${getEnvelopeContentTypeArgument(dateDeserializer, override)});
     }
     return res;
   })`;
@@ -1839,7 +1930,11 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
         hoistFactoryOperations(source, title),
     };
   }
-  const implementation = isFactoryMode ? getFactoryOpening(title) : '';
+  const implementation = isFactoryMode
+    ? getFactoryOpening(title)
+    : output.httpClient === OutputHttpClient.KY
+      ? getKyTypes(clientImplementation)
+      : '';
   // Factory mode moves the response types to the footer, out of the
   // implementation scanned here, so they are assumed to need the status codes.
   const needsStatusCodeTypes = isFactoryMode
@@ -1912,6 +2007,7 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
         `const ${ndJsonHelperName}`,
       ).replace(/^ {2}/gm, '')}\n`
     : '';
+  const jsonReplacer = getJsonReplacerArgument(output.override.useBigInt);
   const jsonRequestOptionsName =
     jsonRequestCount > 1 && helperName
       ? getUniqueName('jsonRequestOptions', reservedNames)
@@ -1921,7 +2017,7 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
       ? `const ${jsonRequestOptionsName} = <Method extends string>(method: Method, body: unknown, headers: globalThis.Parameters<typeof ${helperName}>[number]) => ({
   method,
   headers: ${helperName}(${JSON_REQUEST_HEADERS}, headers),
-  body: JSON.stringify(body),
+  body: JSON.stringify(body${jsonReplacer}),
 });\n\n`
       : '';
 
@@ -1938,7 +2034,7 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
                 ? `\n${indent}...${jsonRequestOptionsName}('${method}', ${body}, options?.headers)`
                 : `\n${indent}method: '${method}',
 ${indent}headers: ${helperName}(${JSON_REQUEST_HEADERS}, options?.headers),
-${indent}body: JSON.stringify(${body})`,
+${indent}body: JSON.stringify(${body}${jsonReplacer})`,
           )
           .replaceAll(FETCH_HEADERS_REFERENCE, `${helperName}(`);
       }

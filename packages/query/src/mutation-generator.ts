@@ -105,17 +105,21 @@ interface OperationRouteInfo {
   method: string;
   /** true when the route has path params that lack a default value */
   hasRequiredPathParams: boolean;
+  /** Operation or path item `servers`, which override the root ones. */
+  servers?: OpenApiServerObject[];
 }
 
 interface SpecPathItem {
   $ref?: string;
   parameters?: SpecParameter[];
+  servers?: OpenApiServerObject[];
   [method: string]: unknown;
 }
 
 interface SpecOperation {
   operationId?: string;
   parameters?: SpecParameter[];
+  servers?: OpenApiServerObject[];
 }
 
 interface SpecParameter {
@@ -227,7 +231,12 @@ const findOperationInfo = (
         (p) => p.schema?.default === undefined && p.default === undefined,
       );
 
-      return { route: routePath, method, hasRequiredPathParams };
+      return {
+        route: routePath,
+        method,
+        hasRequiredPathParams,
+        servers: operation.servers ?? pathItem.servers,
+      };
     }
   }
   return undefined;
@@ -450,7 +459,11 @@ const createGenerateInvalidateFilter = (
         // prefix must carry the same `baseUrl` – otherwise the predicate /
         // partial key never matches a baseUrl-prefixed cache key. `prefix`
         // has no path params, so `getFullRoute` just concatenates the base.
-        const prefixWithBase = getFullRoute(getRoute(prefix), servers, baseUrl);
+        const prefixWithBase = getFullRoute(
+          getRoute(prefix),
+          info.servers ?? servers,
+          baseUrl,
+        );
         // Mirror the verb prefix that `getQueryKeyVerbPrefix` injects into
         // non-GET Query keys; without this, the predicate / partial key
         // would never match a verb-prefixed cache key and the broad
@@ -719,6 +732,9 @@ export const generateMutationHook = async ({
   const hasInvalidation =
     uniqueInvalidates.length > 0 && adapter.supportsMutationInvalidation();
 
+  const accept = isRequestOptions
+    ? adapter.getResponseAccept?.(verbOptions, context)
+    : undefined;
   const useRuntimeFetcher = override.fetch.useRuntimeFetcher;
   const fetcherInOptions = isSharedRuntimeStyle(context.output);
 
@@ -732,6 +748,7 @@ export const generateMutationHook = async ({
     hasInvalidation,
     useRuntimeFetcher,
     lockedRequestOptions: override.lockedRequestOptions,
+    acceptType: accept?.typeName,
   });
 
   // Separate arguments for getMutationOptions function (includes http: HttpClient param for Angular)
@@ -746,6 +763,7 @@ export const generateMutationHook = async ({
     hasInvalidation,
     useRuntimeFetcher,
     lockedRequestOptions: override.lockedRequestOptions,
+    acceptType: accept?.typeName,
   });
 
   const mutationOptionsFnName = camel(
@@ -767,12 +785,18 @@ export const generateMutationHook = async ({
       ? `${query.shouldExportKeys ? 'export ' : ''}const ${mutationKeyFnName} = () => ['${camel(operationName)}'] as const;`
       : '';
 
+  const omitsOptions = adapter.omitsMutationRequestOptions(
+    verbOptions,
+    !!accept,
+  );
+
   const hooksOptionImplementation = getHooksOptionImplementation(
     isRequestOptions,
     httpClient,
     mutationKeyFnName,
     mutator,
     useRuntimeFetcher,
+    omitsOptions,
   );
 
   // For Angular, add http: HttpClient as FIRST param (required, before optional params)
@@ -799,7 +823,7 @@ ${hooksOptionImplementation}
 
           return  ${operationReferenceName}(${adapter.getMutationHttpPrefix(mutator)}${properties}${
             properties ? ',' : ''
-          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions)})
+          }${getMutationRequestArgs(isRequestOptions, httpClient, mutator, useRuntimeFetcher, fetcherInOptions, !!accept, omitsOptions)})
         }
 
 ${

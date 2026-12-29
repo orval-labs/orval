@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -21,6 +22,7 @@ import {
   OutputMockType,
   type OutputMode,
   type OutputOptions,
+  type OverrideOutput,
   setLogLevel,
   setProjectName,
   withGeneratedFileCheck,
@@ -7959,6 +7961,114 @@ describe('generateSpec - colliding operation names (#2685)', () => {
   });
 });
 
+describe('generateSpec - content-type overrides on operations and tags (#4988)', () => {
+  const uploadOperation = (tag: string) => ({
+    tags: [tag],
+    requestBody: {
+      content: {
+        'application/json': {
+          schema: {
+            type: 'object' as const,
+            properties: { name: { type: 'string' as const } },
+          },
+        },
+        'multipart/form-data': {
+          schema: {
+            type: 'object' as const,
+            properties: {
+              file: { type: 'string' as const, format: 'binary' },
+            },
+          },
+        },
+      },
+    },
+    responses: { '204': { description: 'ok' } },
+  });
+
+  const generateEndpoints = async (override: OverrideOutput) => {
+    const workspace = await createTempWorkspace();
+
+    try {
+      const spec: OpenApiDocument = {
+        openapi: '3.1.0',
+        info: { title: 'Uploads', version: '1.0.0' },
+        paths: {
+          '/pets': {
+            post: { operationId: 'createPet', ...uploadOperation('pets') },
+          },
+          '/photos': {
+            post: { operationId: 'uploadPhoto', ...uploadOperation('photos') },
+          },
+        },
+      };
+      const options = await normalizeOptions(
+        {
+          input: { target: spec },
+          output: {
+            target: './endpoints.ts',
+            schemas: './model',
+            client: 'fetch',
+            override,
+          },
+        },
+        workspace,
+      );
+
+      await generateSpec(workspace, options);
+
+      return await fs.promises.readFile(
+        path.join(workspace, 'endpoints.ts'),
+        'utf-8',
+      );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  };
+
+  it('accepts both options on operation and tag overrides', async () => {
+    const content = await generateEndpoints({
+      operations: {
+        uploadPhoto: {
+          splitByContentType: true,
+          contentType: {
+            include: ['application/json', 'multipart/form-data'],
+          },
+        },
+      },
+      tags: {
+        pets: {
+          contentType: { include: ['application/json'] },
+          splitByContentType: false,
+        },
+      },
+    });
+
+    const declarations = [
+      ...content.matchAll(
+        /^export const (createPet\w*|uploadPhoto\w*) = async/gm,
+      ),
+    ].map(([, name]) => name);
+
+    expect(declarations).toEqual([
+      'createPet',
+      'uploadPhotoWithJson',
+      'uploadPhotoWithFormData',
+    ]);
+
+    const createPetStart = content.indexOf('export const createPet =');
+    const createPetEnd = content.indexOf(
+      'export const uploadPhotoWithJson =',
+      createPetStart,
+    );
+    const createPet = content.slice(createPetStart, createPetEnd);
+    expect(createPet).toMatch(
+      /export const createPet = async \(createPetBodyOne\?: CreatePetBodyOne/,
+    );
+    expect(createPet).toContain('jsonRequestOptions');
+    expect(createPet).not.toContain('new FormData()');
+  });
+});
+
 describe('generateSpec - infinite helpers colliding with an operation (#4828)', () => {
   const getOperation = (
     operationId: string,
@@ -8970,4 +9080,375 @@ describe('generateSpec - formatType plain string opt-out under useDatesTransform
       }
     },
   );
+});
+
+describe('generateSpec - warnings for unsupported OpenAPI features (#5008)', () => {
+  const unsupportedSpec = {
+    openapi: '3.2.0',
+    info: { title: 'Unsupported Features', version: '1.0.0' },
+    paths: {
+      '/documents/{id}': {
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+          { $ref: '#/components/parameters/PathSessionCookie' },
+          {
+            name: 'pathRawQuery',
+            in: 'querystring',
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: { type: 'object' },
+              },
+            },
+          },
+        ],
+        get: {
+          operationId: 'getDocument',
+          parameters: [
+            { name: 'opTheme', in: 'cookie', schema: { type: 'string' } },
+            { $ref: '#/components/parameters/OpRawFilter' },
+          ],
+          responses: {
+            '200': {
+              description: 'ok',
+              content: {
+                'application/json': { schema: { type: 'string' } },
+              },
+            },
+          },
+        },
+        additionalOperations: {
+          COPY: {
+            operationId: 'copyDocument',
+            responses: { '204': { description: 'Copied' } },
+          },
+        },
+      },
+    },
+    components: {
+      parameters: {
+        PathSessionCookie: {
+          name: 'session_id',
+          in: 'cookie',
+          schema: { type: 'string' },
+        },
+        OpRawFilter: {
+          name: 'rawFilter',
+          in: 'querystring',
+          content: {
+            'application/x-www-form-urlencoded': {
+              schema: { type: 'object' },
+            },
+          },
+        },
+      },
+    },
+  } as unknown as OpenApiDocument;
+
+  it('warns once per occurrence for cookie, querystring, and additionalOperations while generating supported operations', async () => {
+    const workspace = await createTempWorkspace();
+    const warn = vi.fn<(event: { message: string }) => void>();
+    try {
+      const options = await normalizeOptions(
+        {
+          input: { target: unsupportedSpec },
+          output: {
+            target: './api.ts',
+            client: 'fetch',
+            headers: true,
+          },
+        },
+        workspace,
+      );
+      await withReporter({ ...noopReporter, warn }, () =>
+        generateSpec(workspace, options),
+      );
+      const content = await fs.promises.readFile(
+        path.join(workspace, 'api.ts'),
+        'utf8',
+      );
+
+      expect(content).toContain('export const getDocument = async');
+      expect(content).not.toContain('copyDocument');
+
+      const messages = warn.mock.calls.map(([event]) => event.message);
+      expect(messages).toHaveLength(5);
+      expect(
+        messages.some(
+          (m) =>
+            m.includes('in: cookie') &&
+            m.includes('session_id') &&
+            m.includes('GET /documents/{id}') &&
+            m.includes('getDocument'),
+        ),
+      ).toBe(true);
+      expect(
+        messages.some(
+          (m) =>
+            m.includes('in: querystring') &&
+            m.includes('pathRawQuery') &&
+            m.includes('GET /documents/{id}') &&
+            m.includes('getDocument'),
+        ),
+      ).toBe(true);
+      expect(
+        messages.some(
+          (m) =>
+            m.includes('in: cookie') &&
+            m.includes('opTheme') &&
+            m.includes('GET /documents/{id}') &&
+            m.includes('getDocument'),
+        ),
+      ).toBe(true);
+      expect(
+        messages.some(
+          (m) =>
+            m.includes('in: querystring') &&
+            m.includes('rawFilter') &&
+            m.includes('GET /documents/{id}') &&
+            m.includes('getDocument'),
+        ),
+      ).toBe(true);
+      expect(
+        messages.some(
+          (m) =>
+            m.includes('additionalOperations') &&
+            m.includes('COPY') &&
+            m.includes('/documents/{id}') &&
+            m.includes('copyDocument'),
+        ),
+      ).toBe(true);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('produces no warnings for supported parameters and unrelated vendor extensions', async () => {
+    const workspace = await createTempWorkspace();
+    const warn = vi.fn();
+    try {
+      const controlSpec = {
+        openapi: '3.1.0',
+        info: { title: 'Control', version: '1.0.0' },
+        paths: {
+          '/items/{id}': {
+            'x-path-vendor-ext': { enabled: true },
+            get: {
+              operationId: 'getItem',
+              'x-op-vendor-ext': 'custom',
+              parameters: [
+                {
+                  name: 'id',
+                  in: 'path',
+                  required: true,
+                  schema: { type: 'string' },
+                },
+                { name: 'expand', in: 'query', schema: { type: 'boolean' } },
+                { name: 'X-Trace', in: 'header', schema: { type: 'string' } },
+              ],
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': { schema: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      } as unknown as OpenApiDocument;
+
+      const options = await normalizeOptions(
+        {
+          input: { target: controlSpec },
+          output: { target: './api.ts', client: 'fetch' },
+        },
+        workspace,
+      );
+      await withReporter({ ...noopReporter, warn }, () =>
+        generateSpec(workspace, options),
+      );
+
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('succeeds by default in the CLI and exits nonzero with --fail-on-warnings', async () => {
+    const workspace = await createTempWorkspace();
+    const cliPath = path.resolve(import.meta.dirname, '../dist/bin/orval.mjs');
+    try {
+      const specPath = path.join(workspace, 'spec.json');
+      const outputPath = path.join(workspace, 'api.ts');
+      await fs.promises.writeFile(
+        specPath,
+        JSON.stringify(unsupportedSpec, undefined, 2),
+      );
+
+      const defaultRun = spawnSync(
+        process.execPath,
+        [
+          cliPath,
+          '--input',
+          specPath,
+          '--output',
+          outputPath,
+          '--client',
+          'fetch',
+        ],
+        { cwd: workspace, encoding: 'utf8' },
+      );
+      expect(defaultRun.status).toBe(0);
+      const defaultOutput = `${defaultRun.stdout}\n${defaultRun.stderr}`;
+      expect(defaultOutput).toContain('in: cookie');
+      expect(defaultOutput).toContain('in: querystring');
+      expect(defaultOutput).toContain('additionalOperations');
+      const generated = await fs.promises.readFile(outputPath, 'utf8');
+      expect(generated).toContain('export const getDocument = async');
+
+      const strictRun = spawnSync(
+        process.execPath,
+        [
+          cliPath,
+          '--input',
+          specPath,
+          '--output',
+          outputPath,
+          '--client',
+          'fetch',
+          '--fail-on-warnings',
+        ],
+        { cwd: workspace, encoding: 'utf8' },
+      );
+      expect(strictRun.status).not.toBe(0);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('applies input.filters.schemas before warning about additionalOperations (#5008)', async () => {
+    const workspace = await createTempWorkspace();
+    const warn = vi.fn<(event: { message: string }) => void>();
+    const schemaFilteredSpec = {
+      openapi: '3.2.0',
+      info: { title: 'Schema Filter', version: '1.0.0' },
+      paths: {
+        '/documents': {
+          get: {
+            operationId: 'getKeep',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Keep' },
+                  },
+                },
+              },
+            },
+          },
+          additionalOperations: {
+            COPY: {
+              operationId: 'copyDrop',
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Drop' },
+                    },
+                  },
+                },
+              },
+            },
+            LOCK: {
+              operationId: 'lockKeep',
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Keep' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        '/custom-only': {
+          get: {
+            operationId: 'getDrop',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Drop' },
+                  },
+                },
+              },
+            },
+          },
+          additionalOperations: {
+            PURGE: {
+              operationId: 'purgeKeep',
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Keep' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          Keep: { type: 'object', properties: { id: { type: 'string' } } },
+          Drop: { type: 'object', properties: { secret: { type: 'string' } } },
+        },
+      },
+    } as unknown as OpenApiDocument;
+
+    try {
+      const options = await normalizeOptions(
+        {
+          input: {
+            target: schemaFilteredSpec,
+            filters: { schemas: ['Keep'] },
+          },
+          output: { target: './api.ts', client: 'fetch' },
+        },
+        workspace,
+      );
+      await withReporter({ ...noopReporter, warn }, () =>
+        generateSpec(workspace, options),
+      );
+
+      const messages = warn.mock.calls.map(([event]) => event.message);
+      expect(messages).toHaveLength(2);
+      expect(
+        messages.some((m) => m.includes('LOCK') && m.includes('lockKeep')),
+      ).toBe(true);
+      expect(
+        messages.some((m) => m.includes('PURGE') && m.includes('purgeKeep')),
+      ).toBe(true);
+      expect(
+        messages.some((m) => m.includes('COPY') || m.includes('copyDrop')),
+      ).toBe(false);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
 });

@@ -6,7 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import type { HttpContext, HttpParams } from '@angular/common/http';
+import type { HttpClientCommonOptions, HttpParams } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
 
@@ -19,45 +19,10 @@ import type {
   ListItemsParams,
 } from './model';
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
-
-type HttpClientBodyOptions = HttpClientOptions & {
-  readonly observe?: 'body';
-};
-
-type HttpClientEventOptions = HttpClientOptions & {
-  readonly observe: 'events';
-};
-
-type HttpClientResponseOptions = HttpClientOptions & {
-  readonly observe: 'response';
-};
-
-type HttpClientObserveOptions = HttpClientOptions & {
-  readonly observe?: 'body' | 'events' | 'response';
-};
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type AngularHttpParamValue =
   | string
@@ -197,19 +162,21 @@ export class AngularMultiContentQueryParamsTestService {
     accept: ConfirmReservationAccept = 'application/json',
     options?: HttpClientOptions,
   ): Observable<Item | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.post<Item>(
         `/reservations/${token}/confirm`,
         confirmReservationBody,
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
           responseType: 'json',
-          headers,
+          headers: requestHeaders,
         },
       );
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
@@ -217,9 +184,10 @@ export class AngularMultiContentQueryParamsTestService {
         `/reservations/${token}/confirm`,
         confirmReservationBody,
         {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
           responseType: 'text',
-          headers,
+          headers: requestHeaders,
         },
       ) as Observable<string>;
     }
@@ -228,9 +196,10 @@ export class AngularMultiContentQueryParamsTestService {
       `/reservations/${token}/confirm`,
       confirmReservationBody,
       {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       },
     );
   }
@@ -263,32 +232,36 @@ export class AngularMultiContentQueryParamsTestService {
       new Set<string>([]),
     );
 
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.get<Items>(`/items`, {
-        ...options,
-        responseType: 'json',
-        headers,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         params: filteredParams,
+        responseType: 'json',
+        headers: requestHeaders,
       });
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.get(`/items`, {
-        ...options,
-        responseType: 'text',
-        headers,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         params: filteredParams,
+        responseType: 'text',
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http.get<Items>(`/items`, {
-      ...options,
-      responseType: 'json',
-      headers,
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
       params: filteredParams,
+      responseType: 'json',
+      headers: requestHeaders,
     });
   }
 }

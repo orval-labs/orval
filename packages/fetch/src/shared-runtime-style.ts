@@ -22,6 +22,7 @@ import {
   getArrayResponseSchema,
   getErrorResponseSchemas,
   getFormObjectParameters,
+  getJsonParameters,
   getExplodeParameters,
   getOperationParameters,
   getQueryParamsEncoding,
@@ -64,6 +65,7 @@ import {
   getSseNoContentMatch,
   getParseTimeContentTypes,
   getResponseContentTypes,
+  getEnvelopeContentTypeArgument,
   getEnvelopeDataTarget,
   getResponseDateDeserializer,
   getSuccessBodyCondition,
@@ -563,6 +565,7 @@ export const generateSharedRequestFunction = (
     commaObject: formObject
       .filter(({ strategy }) => strategy === 'comma')
       .map(({ key }) => key),
+    json: getJsonParameters(parameters).map(({ name }) => name),
   })
     .filter(([, names]) => names.length > 0)
     .map(([key, names]) => `${key}: ${JSON.stringify(names)}`);
@@ -665,7 +668,7 @@ export const generateSharedRequestFunction = (
     : isEventStream
       ? `(data) => ${dateDeserializer.name}(data as Parameters<typeof ${dateDeserializer.name}>[0])`
       : !hasClientMutator
-        ? `(data, status) => ${getSuccessBodyCondition(response, 'status')} ? ${dateDeserializer.name}(data as ${successType}) : data`
+        ? `(data, status${dateDeserializer.takesContentType ? ', contentType' : ''}) => ${getSuccessBodyCondition(response, 'status')} ? ${dateDeserializer.name}(data as ${successType}${dateDeserializer.takesContentType ? ', contentType' : ''}) : data`
         : undefined;
   const validateResponse = (() => {
     if (hasClientMutator || !validation) return undefined;
@@ -855,7 +858,7 @@ export const generateSharedRequestFunction = (
       ? includeHttpResponseReturnType
         ? `.then((res) => {
     if (${getSuccessBodyCondition(response, 'res.status')}) {
-      ${getEnvelopeDataTarget(response)} = ${dateDeserializer.name}(res.data as ${successType});
+      ${getEnvelopeDataTarget(response)} = ${dateDeserializer.name}(res.data as ${successType}${getEnvelopeContentTypeArgument(dateDeserializer, override)});
     }
     return res;
   })`

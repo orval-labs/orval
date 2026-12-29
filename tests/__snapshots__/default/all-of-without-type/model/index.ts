@@ -6,5 +6,13 @@
  */
 
 export * from './bar';
+export * from './bare';
+export * from './emptyCombiner';
+export * from './emptyCombinerMembers';
 export * from './foo';
 export * from './get200';
+export * from './holder';
+export * from './holderO';
+export * from './readOnlyMember';
+export * from './requiredMember';
+export * from './str';

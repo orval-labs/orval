@@ -1,6 +1,6 @@
 {
   "name": "angular-app",
-  "version": "8.55.0",
+  "version": "8.57.0",
   "type": "module",
   "scripts": {
     "ng": "ng",
@@ -19,7 +19,6 @@
     "@angular/common": "catalog:angular",
     "@angular/compiler": "catalog:angular",
     "@angular/core": "catalog:angular",
-    "@angular/forms": "catalog:angular",
     "@angular/platform-browser": "catalog:angular",
     "@angular/router": "catalog:angular",
     "rxjs": "catalog:angular",
@@ -39,15 +38,5 @@
     "typescript": "catalog:ts6",
     "vite-plus": "catalog:",
     "vitest": "4.1.11"
-  },
-  "dependenciesMeta": {
-    "msw": {
-      "built": true
-    }
-  },
-  "msw": {
-    "workerDirectory": [
-      "public"
-    ]
   }
 }

@@ -1,0 +1,150 @@
+openapi: 3.0.3
+info:
+  title: Parameters named like bindings of the generated functions
+  version: 1.0.0
+paths:
+  /options/{options}:
+    get:
+      operationId: getOptions
+      parameters:
+        - { name: options, in: path, required: true, schema: { type: string } }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+    post:
+      operationId: postOptions
+      parameters:
+        - { name: options, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Options' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /params/{params}:
+    get:
+      operationId: getParams
+      parameters:
+        - { name: params, in: path, required: true, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /locals/{res}/{body}/{data}:
+    get:
+      operationId: getLocals
+      parameters:
+        - { name: res, in: path, required: true, schema: { type: string } }
+        - { name: body, in: path, required: true, schema: { type: string } }
+        - name: data
+          in: path
+          required: true
+          schema: { type: string, default: latest }
+        - { name: q, in: query, schema: { type: string } }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /data:
+    post:
+      operationId: postData
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Data' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /body:
+    post:
+      operationId: postBody
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/Body' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /form/{formData}:
+    post:
+      operationId: postForm
+      parameters:
+        - { name: formData, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/Body' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /form-data:
+    post:
+      operationId: postFormData
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/formData' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /form-url-encoded/{formUrlEncoded}:
+    post:
+      operationId: postFormUrlEncoded
+      parameters:
+        - name: formUrlEncoded
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/formUrlEncoded' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /named-form:
+    post:
+      operationId: postNamedForm
+      requestBody:
+        x-codegen-request-body-name: formData
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/Data' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /named-url-encoded:
+    post:
+      operationId: postNamedUrlEncoded
+      requestBody:
+        x-codegen-request-body-name: payload
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/Data' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+  /renamed/{options}:
+    post:
+      operationId: postRenamed
+      parameters:
+        - { name: options, in: path, required: true, schema: { type: string } }
+      requestBody:
+        x-codegen-request-body-name: _options
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Data' }
+      responses: { '200': { $ref: '#/components/responses/Text' } }
+components:
+  responses:
+    Text:
+      description: ok
+      content:
+        application/json:
+          schema: { type: string }
+  schemas:
+    formData:
+      type: object
+      properties:
+        formData: { type: string }
+    formUrlEncoded:
+      type: object
+      properties:
+        formUrlEncoded: { type: string }
+    Options:
+      type: object
+      properties:
+        a: { type: string }
+    Data:
+      type: object
+      properties:
+        a: { type: string }
+    Body:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string }
+        data: { type: string }
+        my body: { type: string }

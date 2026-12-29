@@ -7,9 +7,8 @@
  */
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import type {
-  HttpContext,
+  HttpClientCommonOptions,
   HttpEvent,
-  HttpParams,
   HttpResponse as AngularHttpResponse,
 } from '@angular/common/http';
 
@@ -19,29 +18,10 @@ import type { Observable } from 'rxjs';
 
 import type { CreateUploadBody, Item, SubmitFormBody } from './model';
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';
@@ -118,31 +98,35 @@ export class UppercaseMediaTypesTestService {
     accept: GetItemAccept = 'application/json',
     options?: HttpClientOptions,
   ): Observable<Item | string | Blob> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.toLowerCase().includes('json')) {
       return this.http.get<Item>(`/items/${id}`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       });
     } else if (
       accept.toLowerCase().startsWith('text/') ||
       accept.toLowerCase().includes('xml')
     ) {
       return this.http.get(`/items/${id}`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     } else {
       return this.http.get(`/items/${id}`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'blob',
-        headers,
+        headers: requestHeaders,
       }) as Observable<Blob>;
     }
   }
@@ -166,29 +150,33 @@ export class UppercaseMediaTypesTestService {
     accept: GetNotesAccept = 'application/json',
     options?: HttpClientOptions,
   ): Observable<Item[] | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.get<Item[]>(`/notes`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       });
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.get(`/notes`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http.get<Item[]>(`/notes`, {
-      ...options,
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
       responseType: 'json',
-      headers,
+      headers: requestHeaders,
     });
   }
 

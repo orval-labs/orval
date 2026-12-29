@@ -47,16 +47,16 @@ npx orval --outdated   # CI check: exit 1 if generated files are stale
 
 | Use Case                          | `client`                       | `httpClient`                    | Notes                                       |
 | --------------------------------- | ------------------------------ | ------------------------------- | ------------------------------------------- |
-| React server state                | `react-query`                  | `fetch` (default) \| `axios`    | TanStack Query hooks                        |
-| Vue 3 server state                | `vue-query`                    | `fetch` \| `axios`              | TanStack Query for Vue                      |
-| Vue 3 + Pinia                     | `pinia-colada`                 | `fetch` \| `axios`              | `@pinia/colada` queries & mutations         |
-| Svelte server state               | `svelte-query`                 | `fetch` \| `axios`              | TanStack Query for Svelte                   |
-| SolidJS standalone                | `solid-query`                  | `fetch` \| `axios`              | TanStack Query for Solid                    |
+| React server state                | `react-query`                  | `fetch` \| `axios` \| `ky`      | TanStack Query hooks (`fetch` is default)   |
+| Vue 3 server state                | `vue-query`                    | `fetch` \| `axios` \| `ky`      | TanStack Query for Vue                      |
+| Vue 3 + Pinia                     | `pinia-colada`                 | `fetch` \| `axios` \| `ky`      | `@pinia/colada` queries & mutations         |
+| Svelte server state               | `svelte-query`                 | `fetch` \| `axios` \| `ky`      | TanStack Query for Svelte                   |
+| SolidJS standalone                | `solid-query`                  | `fetch` \| `axios` \| `ky`      | TanStack Query for Solid                    |
 | SolidStart full-stack             | `solid-start`                  | native fetch                    | `@solidjs/router` `query()` / `action()`    |
 | Angular signals + Query           | `angular-query`                | `angular` \| `fetch` \| `axios` | Signal-reactive `inject*` functions         |
 | Angular services / `httpResource` | `angular`                      | —                               | `HttpClient` services and/or `httpResource` |
-| React with SWR                    | `swr`                          | `fetch` \| `axios`              | Vercel SWR hooks                            |
-| Lightweight / Edge                | `fetch`                        | —                               | Zero runtime deps, NDJSON streaming         |
+| React with SWR                    | `swr`                          | `fetch` \| `axios` \| `ky`      | Vercel SWR hooks                            |
+| Lightweight / Edge                | `fetch`                        | `fetch` \| `ky`                 | Zero deps with `fetch`, NDJSON streaming    |
 | Axios functions / DI              | `axios-functions` \| `axios`   | —                               | Functions (default) or injectable instance  |
 | Validation schemas only           | `zod` \| `valibot` \| `effect` | —                               | Standalone schema generation                |
 | Backend API server                | `hono`                         | —                               | Hono routes + handlers + Zod validation     |

@@ -89,6 +89,15 @@ function reExpansionWouldCollapse(
   });
 }
 
+// `false`, or `not: {}`, which rejects every value too.
+const isNeverSchema = (
+  schema: OpenApiReferenceObject | OpenApiSchemaObject,
+): boolean =>
+  schema === false ||
+  (schema !== true &&
+    isInlineSchema(schema) &&
+    isEmptySchemaObject(schema.not));
+
 interface GetMockObjectOptions {
   item: MockSchemaObject;
   operationId: string;
@@ -282,13 +291,7 @@ export function getMockObject({
     const entries = propertyEntries.filter(
       ([key, property]) =>
         !combine?.includedProperties.includes(key) &&
-        (!needsPresentProperty ||
-          (property !== false &&
-            !(
-              property !== true &&
-              isInlineSchema(property) &&
-              isEmptySchemaObject(property.not)
-            ))),
+        (!needsPresentProperty || !isNeverSchema(property)),
     );
     if (context.output.propertySortOrder === PropertySortOrder.ALPHABETICAL) {
       entries.sort((a, b) => {
@@ -312,10 +315,12 @@ export function getMockObject({
           string,
           OpenApiReferenceObject | OpenApiSchemaObject,
         ]) => {
+          const isRequiredBySpec = (
+            Array.isArray(itemRequired) ? itemRequired : []
+          ).includes(key);
           const isRequired =
             key === presentProperty?.[0] ||
-            (mockOptions?.required ??
-              (Array.isArray(itemRequired) ? itemRequired : []).includes(key));
+            (mockOptions?.required ?? isRequiredBySpec);
 
           // Reading `nullable` directly made this dead in the CLI pipeline --
           // `resolveSpec` deletes the keyword -- so an optional nullable
@@ -395,6 +400,21 @@ export function getMockObject({
           includedProperties.push(key);
 
           const keyDefinition = getKey(key);
+
+          // No value is valid here, so the property stays absent.
+          if (
+            !isRequiredBySpec &&
+            !resolvedValue.overrided &&
+            isNeverSchema(
+              isInlineSchema(prop)
+                ? prop
+                : (resolveRefTarget(prop.$ref, context) ?? {}),
+            )
+          ) {
+            return mockOptions?.exactOptional
+              ? undefined
+              : `${keyDefinition}: undefined`;
+          }
 
           // A required $ref union whose variants were all recursively
           // skipped resolves to undefined; cast it to satisfy the type.

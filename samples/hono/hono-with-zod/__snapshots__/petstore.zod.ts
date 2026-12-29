@@ -20,28 +20,28 @@ export const ListPetsResponseItem = zod.preprocess(
     .union([
       zod
         .union([
-          zod.strictObject({
+          zod.object({
             cuteness: zod.int(),
             breed: zod.enum(['Labradoodle']),
           }),
-          zod.strictObject({
+          zod.object({
             length: zod.int(),
             breed: zod.enum(['Dachshund']),
           }),
         ])
         .and(
-          zod.strictObject({
+          zod.object({
             barksPerMinute: zod.int().optional(),
             type: zod.enum(['dog']),
           }),
         ),
-      zod.strictObject({
+      zod.object({
         petsRequested: zod.int().optional(),
         type: zod.enum(['cat']),
       }),
     ])
     .and(
-      zod.strictObject({
+      zod.object({
         '@id': zod.string().optional(),
         id: zod.int(),
         name: zod.string(),
@@ -66,28 +66,28 @@ export const CreatePetsResponse = zod.preprocess(
     .union([
       zod
         .union([
-          zod.strictObject({
+          zod.object({
             cuteness: zod.int(),
             breed: zod.enum(['Labradoodle']),
           }),
-          zod.strictObject({
+          zod.object({
             length: zod.int(),
             breed: zod.enum(['Dachshund']),
           }),
         ])
         .and(
-          zod.strictObject({
+          zod.object({
             barksPerMinute: zod.int().optional(),
             type: zod.enum(['dog']),
           }),
         ),
-      zod.strictObject({
+      zod.object({
         petsRequested: zod.int().optional(),
         type: zod.enum(['cat']),
       }),
     ])
     .and(
-      zod.strictObject({
+      zod.object({
         '@id': zod.string().optional(),
         id: zod.int(),
         name: zod.string(),
@@ -140,28 +140,28 @@ export const UpdatePetsResponse = zod.preprocess(
     .union([
       zod
         .union([
-          zod.strictObject({
+          zod.object({
             cuteness: zod.int(),
             breed: zod.enum(['Labradoodle']),
           }),
-          zod.strictObject({
+          zod.object({
             length: zod.int(),
             breed: zod.enum(['Dachshund']),
           }),
         ])
         .and(
-          zod.strictObject({
+          zod.object({
             barksPerMinute: zod.int().optional(),
             type: zod.enum(['dog']),
           }),
         ),
-      zod.strictObject({
+      zod.object({
         petsRequested: zod.int().optional(),
         type: zod.enum(['cat']),
       }),
     ])
     .and(
-      zod.strictObject({
+      zod.object({
         '@id': zod.string().optional(),
         id: zod.int(),
         name: zod.string(),
@@ -183,28 +183,28 @@ export const ShowPetByIdResponse = zod.preprocess(
     .union([
       zod
         .union([
-          zod.strictObject({
+          zod.object({
             cuteness: zod.int(),
             breed: zod.enum(['Labradoodle']),
           }),
-          zod.strictObject({
+          zod.object({
             length: zod.int(),
             breed: zod.enum(['Dachshund']),
           }),
         ])
         .and(
-          zod.strictObject({
+          zod.object({
             barksPerMinute: zod.int().optional(),
             type: zod.enum(['dog']),
           }),
         ),
-      zod.strictObject({
+      zod.object({
         petsRequested: zod.int().optional(),
         type: zod.enum(['cat']),
       }),
     ])
     .and(
-      zod.strictObject({
+      zod.object({
         '@id': zod.string().optional(),
         id: zod.int(),
         name: zod.string(),

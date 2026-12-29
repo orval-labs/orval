@@ -1,5 +1,9 @@
 import { provideZonelessChangeDetection } from '@angular/core';
-import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpResponse,
+  provideHttpClient,
+  withInterceptors,
+} from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { App } from './app';
 import {
@@ -8,6 +12,7 @@ import {
 } from '@tanstack/angular-query';
 
 import { waitFor } from '@testing-library/angular';
+import { of } from 'rxjs';
 
 describe('App', () => {
   beforeEach(async () => {
@@ -51,5 +56,70 @@ describe('App', () => {
       },
       { timeout: 3000 },
     );
+  });
+});
+
+describe('App pet actions', () => {
+  it('should update, patch and delete the selected pet', async () => {
+    const requests: string[] = [];
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClient(
+          withInterceptors([
+            (req) => {
+              requests.push(`${req.method} ${req.url}`);
+              const petId = /^\/v1\/pets\/(\d+)$/.exec(req.url)?.[1];
+              const body = petId
+                ? { id: Number(petId), name: `Pet ${petId}` }
+                : [];
+              return of(new HttpResponse({ status: 200, body }));
+            },
+          ]),
+        ),
+        provideTanStackQuery(() => new QueryClient()),
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    const click = (label: string) =>
+      waitFor(() => {
+        const button = [...compiled.querySelectorAll('button')].find(
+          (element) => element.textContent?.trim() === label,
+        );
+        expect(button?.disabled).toBe(false);
+        button!.click();
+      });
+    const waitForPet = (petId: string) =>
+      waitFor(() => {
+        expect(compiled.querySelector('.pet-details')?.textContent).toContain(
+          `Pet ${petId}`,
+        );
+      });
+
+    await waitForPet('1');
+
+    for (const petId of ['2', '1']) {
+      await click('Change Pet ID');
+      await waitForPet(petId);
+      requests.length = 0;
+
+      await click('Update');
+      await click('Patch');
+      await click('Delete');
+
+      await waitFor(() => {
+        expect(
+          requests.filter((request) => !request.startsWith('GET ')),
+        ).toEqual([
+          `PUT /v1/pets/${petId}`,
+          `PATCH /v1/pets/${petId}`,
+          `DELETE /v1/pets/${petId}`,
+        ]);
+      });
+    }
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "orval-workspaces",
-  "version": "8.55.0",
+  "version": "8.57.0",
   "private": true,
   "license": "MIT",
   "workspaces": [
@@ -69,16 +69,16 @@
       "typescript": "6.0.3"
     },
     "angular": {
-      "@angular/core": "22.0.2",
-      "@angular/common": "22.0.2",
-      "@angular/compiler": "22.0.2",
-      "@angular/compiler-cli": "22.0.2",
-      "@angular/platform-browser": "22.0.2",
-      "@angular/forms": "22.0.2",
-      "@angular/router": "22.0.2",
+      "@angular/core": "22.3.4",
+      "@angular/common": "22.3.4",
+      "@angular/compiler": "22.3.4",
+      "@angular/compiler-cli": "22.3.4",
+      "@angular/platform-browser": "22.3.4",
+      "@angular/forms": "22.3.4",
+      "@angular/router": "22.3.4",
       "rxjs": "7.8.2",
-      "@angular/build": "22.0.3",
-      "@angular/cli": "22.0.3",
+      "@angular/build": "22.3.2",
+      "@angular/cli": "22.3.2",
       "@tanstack/angular-query": "5.108.0"
     },
     "axios": {
@@ -86,7 +86,7 @@
     },
     "tooling": {
       "@faker-js/faker": "10.3.0",
-      "msw": "2.12.10"
+      "msw": "3.0.13"
     },
     "hono": {
       "hono": "4.11.9",
@@ -132,7 +132,7 @@
       "@tanstack/react-query": "5.62.16"
     },
     "mcp": {
-      "@modelcontextprotocol/server": "2.4.0",
+      "@modelcontextprotocol/server": "2.6.0",
       "@modelcontextprotocol/hono": "2.0.2"
     }
   },

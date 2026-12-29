@@ -12,7 +12,7 @@ import {
   escapeRegExp,
   getOperationTagKey,
   getTagOverride,
-  isOperationInTagBucket,
+  groupBy,
   pascal,
 } from '../utils';
 import { flattenMockOutput } from './mock-outputs';
@@ -243,6 +243,7 @@ export async function generateTargetForTags(
     allTargetTags = generateTargetTags(allTargetTags, operation);
 
     if (index === operations.length - 1) {
+      const operationsByTag = groupBy(operations, getOperationTagKey);
       const transformed: Record<
         string,
         GeneratorTargetFull &
@@ -252,13 +253,7 @@ export async function generateTargetForTags(
         const isMutator = !!target.mutators?.some((mutator) =>
           isAngularClient ? mutator.hasThirdArg : mutator.hasSecondArg,
         );
-        const operationNames = operations
-          // Operations can have multiple tags, but they are grouped by their
-          // primary (first) tag. Filtering through the canonical
-          // `isOperationInTagBucket` keeps this in lockstep with how the
-          // buckets above were built, including untagged operations that were
-          // routed into the implicit `default` bucket by `addDefaultTagIfEmpty`.
-          .filter((operation) => isOperationInTagBucket(operation, tag));
+        const tagOperations = operationsByTag.get(tag) ?? [];
 
         const hasAwaitedType = hasTypeScriptAwaitedType(options.packageJson);
 
@@ -271,10 +266,10 @@ export async function generateTargetForTags(
 
         const footer = await builder.footer({
           outputClient: options.client,
-          operationNames: operationNames.map(
+          operationNames: tagOperations.map(
             ({ operationName }) => operationName,
           ),
-          operations: operationNames,
+          operations: tagOperations,
           hasMutator: !!target.mutators?.length,
           hasAwaitedType,
           titles,

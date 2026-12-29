@@ -5,42 +5,7 @@
  * OpenAPI spec version: 1
  */
 
-import { McpServer, type RegisteredTool } from '@modelcontextprotocol/server';
-
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-
-import { addHandler } from './sample.gen';
-import { AddInput } from './tool-schemas.zod.gen';
-
-const createMcpServer = (
-  options?: RequestInit,
-): { server: McpServer; tools: Record<string, RegisteredTool> } => {
-  const server = new McpServer({
-    name: 'sampleServer',
-    version: '1',
-  });
-  const tools: Record<string, RegisteredTool> = {};
-
-  tools.add = server.registerTool(
-    'add',
-    {
-      inputSchema: AddInput,
-      annotations: { destructiveHint: true },
-    },
-    (args, ctx) =>
-      addHandler(
-        args,
-        {
-          ...options,
-          signal: options?.signal
-            ? AbortSignal.any([options.signal, ctx.mcpReq.signal])
-            : ctx.mcpReq.signal,
-        },
-        () => ({ success: true as const, data: undefined }),
-      ),
-  );
-
-  return { server, tools };
-};
+import { createMcpServer } from './mcp-server.gen';
 
 serveStdio(() => createMcpServer().server);

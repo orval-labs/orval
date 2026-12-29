@@ -12,9 +12,8 @@ import { listPets, type Pet } from './petstore.openapi.yaml';
 Orval generates the types and functions when TypeScript reads the OpenAPI spec, so there are no files to generate and commit. Editing the OpenAPI spec updates the types, even before you save it.
 
 <video
-  src="https://github.com/user-attachments/assets/9890976b-9320-4a86-8cca-26f9f42a6c4a"
+  src="https://github.com/user-attachments/assets/793074ab-580d-4988-8898-5adcae3db379"
   controls
-  muted
   playsInline
 />
 
@@ -69,10 +68,11 @@ You can set these values in `options`.
 
 For each setting of [`output.contentMapper`](/docs/reference/configuration/output#contentmapper), this is what you import from the OpenAPI spec and which files are generated.
 
-| Setting                       | Imported from the OpenAPI spec         | Generated files     |
-| ----------------------------- | -------------------------------------- | ------------------- |
-| `schemas: true`               | Types                                  | The client          |
-| `schemas: true, client: true` | Types and the fetch client's functions | None (except mocks) |
+| Setting                                   | Imported from the OpenAPI spec                | Generated files               |
+| ----------------------------------------- | --------------------------------------------- | ----------------------------- |
+| `schemas: true`                           | Types                                         | The client                    |
+| `schemas: true, client: true`             | Types and the client's functions              | Only mocks (if `mock` is set) |
+| `schemas: true, client: true, mock: true` | Types, the client's functions and mocks       | None                          |
 
 ### Types (`schemas`)
 
@@ -100,7 +100,7 @@ import type { ListPetsParams, Pet } from '../../petstore.openapi.yaml';
 
 ### Client (`client`)
 
-Add `client: true`, and you can import the client's functions from the OpenAPI spec too, and no client file is generated. Only the fetch client is supported for now. Mocks are still generated as files next to `target`.
+Add `client: true`, and you can import the client's functions from the OpenAPI spec too, and no client file is generated. All clients except `angular`, `angular-query` and `hono` are supported. Mocks are generated as files next to `target`. To import them too, use [`mock`](#mocks-mock).
 
 ```diff title="orval.config.ts"
  import { defineConfig } from 'orval';
@@ -143,6 +143,106 @@ The plugin's options:
 | `project`    | The name of the project to use when several projects have the OpenAPI spec as their `input`.                                               |
 | `extensions` | The extensions of the OpenAPI specs to map. Defaults to `.openapi.yaml` and `.openapi.yml`.                                                |
 
+#### Use with Bun
+
+To run, test or build directly with Bun, use the `orval/bun` plugin. Bun 1.2.22 or later is supported. If you use Vite on Bun, the `orval/vite` plugin above is all you need.
+
+##### Development and tests
+
+Register the plugin in a preload file.
+
+```ts
+// orval-preload.ts
+import { plugin } from 'bun';
+import orval from 'orval/bun';
+
+plugin(orval());
+```
+
+Then set that file as a `preload`. The first `preload` is used when you run a file, such as `bun src/index.ts`, and the one in `[test]` by `bun test`.
+
+```toml
+# bunfig.toml
+preload = ["./orval-preload.ts"]
+
+[test]
+preload = ["./orval-preload.ts"]
+```
+
+`bun --watch` and `bun --hot` don't reload when you change the OpenAPI spec or a file it references. Restart Bun to apply the change.
+
+##### Production
+
+In production, we recommend running a file built with `Bun.build` rather than running the source directly, for two reasons:
+
+1. It starts faster
+
+   Running the source directly generates the code from the OpenAPI spec on every start. The built file already contains the generated code, so nothing is generated at startup.
+
+2. Production needs less
+
+   Running the source directly requires the Orval package, the Orval config file and the OpenAPI spec. Running the built file requires none of them.
+
+Build with the `Bun.build` function, and add the plugin to `plugins`:
+
+```ts
+// build.ts
+import orval from 'orval/bun';
+
+await Bun.build({
+  entrypoints: ['./src/index.ts'],
+  outdir: './dist',
+  target: 'bun',
+  plugins: [orval()],
+});
+```
+
+The build outputs `dist/index.js`.
+
+```bash
+bun build.ts
+```
+
+Deploy only `dist` to production, and run `dist/index.js`.
+
+```bash
+bun dist/index.js
+```
+
+Don't deploy `bunfig.toml` to production. If you do, Bun runs the file set as `preload`, which requires the Orval package.
+
+### Mocks (`mock`)
+
+Add `mock: true`, and you can import the mocks configured by [`output.mock`](/docs/reference/configuration/output#mock) from the OpenAPI spec too, and no mock file is generated.
+
+```diff title="orval.config.ts"
+ import { defineConfig } from 'orval';
+
+ export default defineConfig({
+   petstore: {
+     input: './petstore.openapi.yaml',
+     output: {
+       client: 'fetch',
+       baseUrl: 'https://api.example.com',
++      mock: true,
+-      contentMapper: { schemas: true, client: true },
++      contentMapper: { schemas: true, client: true, mock: true },
+     },
+   },
+ });
+```
+
+```ts title="src/index.test.ts"
+import { setupServer } from 'msw/node';
+
+import { getListPetsMockHandler, listPets } from '../petstore.openapi.yaml';
+
+const server = setupServer(getListPetsMockHandler());
+```
+
+- Install `msw` and `@faker-js/faker` where they can be resolved from the location of the OpenAPI spec.
+- Production builds drop the mocks you don't use. Tests and the dev server don't, so importing the client from the OpenAPI spec loads `msw` and `@faker-js/faker` even in files that use no mock.
+
 ## Check the generated code
 
 The code a content mapper returns isn't kept as a file. To see it:
@@ -150,9 +250,19 @@ The code a content mapper returns isn't kept as a file. To see it:
 - Print it with `orval --print-content-mapper ./petstore.openapi.yaml`.
 - Write it to a file with [`output.contentMapper.debugOutputPath`](/docs/reference/configuration/output#debugoutputpath).
 
+## Use with coding agents
+
+The output of the content mapper isn't kept as files, so you need to tell coding agents how to check it. If you set `schemas: true` and `client: true`, add this to your `AGENTS.md`:
+
+```md title="AGENTS.md"
+- Import the API types and functions straight from `*.openapi.yaml`. There are no generated files.
+- Find names with `orval --print-content-mapper <spec> | grep '^ *export '`. Don't print the whole output; use `grep -A8 <name>` for details.
+- After a change, run `tsc --noEmit --runExternalCode`.
+```
+
 ## Go to Definition
 
-Go to Definition on a type or property name opens its key under `components.schemas` in the OpenAPI spec. On a client function, or a type generated from an operation such as `ListPetsParams`, it opens the `operationId` of the operation. Without an `operationId`, it opens the key of the HTTP method.
+Go to Definition on a type or property name opens its key under `components.schemas` in the OpenAPI spec. On a client function, or a type generated from an operation such as `ListPetsParams`, it opens the `operationId` of the operation. Without an `operationId`, it opens the key of the HTTP method. On a mock function, it opens the `operationId` of the operation it comes from. On the mock of a schema, such as `getPetMock`, it opens the key under `components.schemas`.
 
 Find All References uses the same mapping. Rename is left out, because renaming a key breaks the `$ref`s that point to it.
 

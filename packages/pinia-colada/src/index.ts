@@ -8,6 +8,7 @@ import {
   GetterPropType,
   getRouteAsArray,
   hasStreamingSuccessResponse,
+  isFetchBasedHttpClient,
   jsStringLiteralEscape,
   logger,
   mapTemplateExpressions,
@@ -176,7 +177,7 @@ const warnWithoutInfiniteQuery = ({
 export const builder =
   ({ output }: { output: NormalizedOutputOptions }) =>
   () => {
-    const isFetch = output.httpClient === OutputHttpClient.FETCH;
+    const isFetch = isFetchBasedHttpClient(output.httpClient);
     const transport = isFetch ? fetch()() : axios()();
 
     const client: ClientBuilder = async (
@@ -187,13 +188,13 @@ export const builder =
     ) => {
       if (!isFetch && output.httpClient !== OutputHttpClient.AXIOS) {
         throw new Error(
-          'pinia-colada supports the fetch and axios HTTP clients.',
+          'pinia-colada supports the fetch, ky and axios HTTP clients.',
         );
       }
       const hookMutator = verb.mutator?.isHook ? verb.mutator : undefined;
       if (hookMutator && !isFetch) {
         throw new Error(
-          'pinia-colada supports hook mutators only with the fetch HTTP client.',
+          'pinia-colada supports hook mutators only with the fetch and ky HTTP clients.',
         );
       }
       if (hookMutator && isSharedRuntimeStyle(output)) {
@@ -227,7 +228,9 @@ export const builder =
       const data = `Awaited<ReturnType<${requestType}>>`;
       const error = hookMutator?.hasErrorType
         ? `${hookMutator.errorTypeName}<${verb.response.definition.errors || 'unknown'}>`
-        : 'globalThis.Error';
+        : output.httpClient === OutputHttpClient.KY && !verb.mutator
+          ? `KyRequestError<${verb.response.definition.errors || 'unknown'}>`
+          : 'globalThis.Error';
       const names = new Set([name, ...verb.props.map((prop) => prop.name)]);
       const local = (candidate: string) => {
         while (names.has(candidate)) candidate += '_';

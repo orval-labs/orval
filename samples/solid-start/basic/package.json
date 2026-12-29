@@ -1,6 +1,6 @@
 {
   "name": "solid-start-basic",
-  "version": "8.55.0",
+  "version": "8.57.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -29,9 +29,6 @@
     "vite-plus": "catalog:"
   },
   "engines": {
-    "node": ">=18"
-  },
-  "msw": {
-    "workerDirectory": "public"
+    "node": ">=22.19.0"
   }
 }

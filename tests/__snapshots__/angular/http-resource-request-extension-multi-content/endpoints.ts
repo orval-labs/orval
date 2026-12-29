@@ -13,7 +13,11 @@ import type {
   HttpResourceRequest,
 } from '@angular/common/http';
 
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type { GetItemEventsHeaders, ItemEvents } from './model';
 
@@ -36,6 +40,36 @@ export type OrvalHttpResourceOptions<
   ? Omit<HttpResourceOptions<TValue, TRaw>, 'parse'>
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
+
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
 
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
@@ -100,6 +134,23 @@ export function applyOrvalRequestExtension(
   }
   return options.request ? options.request(next) : next;
 }
+
+function setOrvalAcceptHeader(
+  request: HttpResourceRequest,
+  accept: string,
+): HttpResourceRequest {
+  const { headers } = request;
+  if (headers instanceof HttpHeaders) {
+    return { ...request, headers: headers.set('Accept', accept) };
+  }
+  const otherHeaders = Object.entries(headers ?? {}).filter(
+    ([key]) => key.toLowerCase() !== 'accept',
+  );
+  return {
+    ...request,
+    headers: { ...Object.fromEntries(otherHeaders), Accept: accept },
+  };
+}
 export type GetItemEventsAccept =
   (typeof GetItemEventsAccept)[keyof typeof GetItemEventsAccept];
 
@@ -109,75 +160,77 @@ export const GetItemEventsAccept = {
 } as const;
 
 export function getItemEventsResource(
-  itemId: Signal<string>,
-  headers: Signal<GetItemEventsHeaders>,
+  itemId: (ctx: ResourceParamsContext) => string | undefined,
+  headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
   accept: 'application/json',
   options?: OrvalHttpResourceOptions<ItemEvents, unknown>,
 ): HttpResourceRef<ItemEvents | undefined>;
 export function getItemEventsResource(
-  itemId: Signal<string>,
-  headers: Signal<GetItemEventsHeaders>,
+  itemId: (ctx: ResourceParamsContext) => string | undefined,
+  headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
   accept: 'text/plain',
   options?: OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<string | undefined>;
 export function getItemEventsResource(
-  itemId: Signal<string>,
-  headers: Signal<GetItemEventsHeaders>,
+  itemId: (ctx: ResourceParamsContext) => string | undefined,
+  headers: (ctx: ResourceParamsContext) => GetItemEventsHeaders,
   accept: GetItemEventsAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ItemEvents, unknown>
     | OrvalHttpResourceOptions<string, string>,
 ): HttpResourceRef<ItemEvents | string | undefined> {
-  const buildRequest = (): HttpResourceRequest => {
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (itemId(ctx) === undefined) return undefined;
     const request = {
-      url: `/items/${itemId()}/events`,
+      url: `/items/${itemId(ctx)}/events`,
       headers: Object.fromEntries(
-        Object.entries(headers?.() ?? {})
-          .filter(([, value]) => value !== undefined)
-          .map(([key, value]) => [
-            key,
-            Array.isArray(value) ? value.map(String) : String(value),
-          ]),
+        Object.entries(headers?.(ctx) ?? {}).flatMap(([key, value]) => {
+          const values = ([value] as unknown[])
+            .flat()
+            .filter((item) => item != null)
+            .map((item) =>
+              item instanceof Date
+                ? item.toISOString()
+                : String(item as string | number),
+            );
+          return values.length > 0
+            ? [[key, Array.isArray(value) ? values : String(values[0])]]
+            : [];
+        }),
       ),
     };
-    const normalizedRequest: HttpResourceRequest = request;
-    const extendedRequest = applyOrvalRequestExtension(
-      normalizedRequest,
-      options,
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
     );
-    return {
-      ...extendedRequest,
-      headers:
-        extendedRequest.headers instanceof HttpHeaders
-          ? extendedRequest.headers.set('Accept', accept)
-          : { ...(extendedRequest.headers ?? {}), Accept: accept },
-    };
   };
 
   if (accept.includes('json') || accept.includes('+json')) {
-    return httpResource<ItemEvents>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<ItemEvents, unknown>,
-    );
+    return httpResource<ItemEvents>(buildRequest, {
+      debugName: 'getItemEvents',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<ItemEvents, unknown>);
   }
 
   if (accept.startsWith('text/') || accept.includes('xml')) {
-    return httpResource.text<string>(
-      buildRequest,
-      options as unknown as OrvalHttpResourceOptions<string, string>,
-    );
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'getItemEvents',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
   }
 
-  return httpResource<ItemEvents>(
-    buildRequest,
-    options as unknown as OrvalHttpResourceOptions<ItemEvents, unknown>,
-  );
+  return httpResource<ItemEvents>(buildRequest, {
+    debugName: 'getItemEvents',
+    ...copyOrvalResourceOptions(options),
+  } as unknown as OrvalHttpResourceOptions<ItemEvents, unknown>);
 }
 
 export type GetItemEventsResourceResult = NonNullable<ItemEvents | string>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

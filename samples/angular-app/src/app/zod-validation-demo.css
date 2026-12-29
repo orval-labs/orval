@@ -1,0 +1,33 @@
+.observe-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.observe-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+
+.observe-row code {
+  min-width: 70px;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.observe-error {
+  background: var(--error-dim);
+  border-color: oklch(0.68 0.22 22 / 0.3);
+}
+
+.observe-ok {
+  background: var(--success-dim);
+  border-color: oklch(0.75 0.16 148 / 0.3);
+}

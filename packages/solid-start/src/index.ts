@@ -15,6 +15,8 @@ import {
   getDelimitedParameters,
   getFormObjectParameters,
   getFormObjectParametersDeclaration,
+  getJsonParameters,
+  getJsonReplacerArgument,
   getFormObjectQueryImplementation,
   getIsBodyVerb,
   getQueryDelimiter,
@@ -28,6 +30,7 @@ import {
   jsStringLiteralEscape,
   type OpenApiParameterObject,
   type OpenApiParameterWithSchemaObject,
+  type OpenApiPathItemObject,
   type OpenApiReferenceObject,
   type OpenApiSchemaObject,
   pascal,
@@ -267,8 +270,9 @@ const generateImplementation = (
   // Detect explode parameters from the OpenAPI spec
   // Merge path-item and operation-level parameters per the OpenAPI spec:
   // operation-level parameters override path-level ones with the same (in, name).
-  const pathItem = context.spec.paths?.[pathRoute];
-  const operation = pathItem && verb !== 'query' ? pathItem[verb] : undefined;
+  const pathItem: OpenApiPathItemObject | undefined =
+    context.spec.paths?.[pathRoute];
+  const operation = pathItem?.[verb];
   const mergedParameters = [
     ...(pathItem?.parameters ?? []),
     ...(operation?.parameters ?? []),
@@ -448,8 +452,25 @@ const generateImplementation = (
     context,
     operationName,
   );
+  const { useBigInt } = context.output.override;
   const formObjectImplementation =
-    formObjectParameters.length > 0 ? getFormObjectQueryImplementation() : '';
+    formObjectParameters.length > 0
+      ? getFormObjectQueryImplementation(useBigInt)
+      : '';
+
+  const jsonParameterNames = getJsonParameters(parameterObjects).map(
+    (parameter) => parameter.name,
+  );
+  const jsonImplementation =
+    jsonParameterNames.length > 0
+      ? `const jsonParameters = ${JSON.stringify(jsonParameterNames)};
+
+      if (typeof value === 'object' && jsonParameters.includes(key)) {
+        normalizedParams.append(key, JSON.stringify(value${getJsonReplacerArgument(useBigInt)}));
+        return;
+      }
+        `
+      : '';
 
   const paramsEncoding = getQueryParamsEncoding(queryParams, 'params');
 
@@ -457,7 +478,7 @@ const generateImplementation = (
     ? `${paramsEncoding ? `${paramsEncoding}\n    ` : ''}const normalizedParams = new URLSearchParams();
 ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<string, string>(${JSON.stringify(delimitedParametersEntries)});\n    const delimitedEntries: string[] = [];\n` : ''}${deepObjectParameters.length > 0 ? '    const deepObjectEntries: string[] = [];\n' : ''}${getFormObjectParametersDeclaration(formObjectParameters, '    ')}
     Object.entries(${paramsEncoding ? 'encodedParams' : 'params || {}'}).forEach(([key, value]) => {
-      ${delimitedArrayImplementation}${explodeArrayImplementation}${deepObjectImplementation}${formObjectImplementation}
+      ${jsonImplementation}${delimitedArrayImplementation}${explodeArrayImplementation}${deepObjectImplementation}${formObjectImplementation}
       ${
         // When every parameter is declared as an exploded array, scalar values
         // are a type error at the call site (orval generates array-only types),
@@ -506,10 +527,11 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
         : `headers: { 'Content-Type': '${defaultContentType}' }`;
 
   // Build body code
+  const jsonBody = `JSON.stringify(${body.implementation}${getJsonReplacerArgument(useBigInt)})`;
   const bodyCode =
     isBodyVerb && body.implementation
       ? `,
-      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : bodyEncoding === 'raw' ? body.implementation : bodyEncoding === 'stringOrJson' ? `typeof ${body.implementation} === 'string' ? ${body.implementation} : JSON.stringify(${body.implementation})` : `JSON.stringify(${body.implementation})`}`
+      body: ${isFormDataBody || isFormUrlEncodedBody ? generateBodyOptions(body, isFormData, isFormUrlEncoded) : bodyEncoding === 'raw' ? body.implementation : bodyEncoding === 'stringOrJson' ? `typeof ${body.implementation} === 'string' ? ${body.implementation} : ${jsonBody}` : jsonBody}`
       : '';
 
   const functionName = isGetVerb ? 'query' : 'action';
@@ -534,8 +556,14 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
       ? `${isJsonResponse} ? JSON.parse(responseBody) : responseBody`
       : 'responseBody'
     : 'JSON.parse(responseBody)';
+  // Unparsed text can't be asserted to a type other than `string` directly
+  // (TS2352), such as an event stream's item type. `JSON.parse` returns `any`.
+  const textCast =
+    hasTextContent && !hasJsonContent && dataType !== 'string'
+      ? 'as unknown as'
+      : 'as';
   const readBody = `const responseBody = [204, 205, 304].includes(response.status) ? null : await response.text();
-    return (responseBody ? ${parsedBody} : undefined) as ${dataType};`;
+    return (responseBody ? ${parsedBody} : undefined) ${textCast} ${dataType};`;
   const isTextResponse = [
     ...(hasJsonContent ? [isJsonResponse] : []),
     ...(hasTextContent ? [`${responseContentType}.startsWith('text/')`] : []),
@@ -543,7 +571,7 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   // A binary response can also be declared next to a JSON or text one
   const returnCode = response.isBlob
     ? `if ([204, 205, 304].includes(response.status)) {
-      return undefined as ${dataType};
+      return undefined as unknown as ${dataType};
     }
     ${
       isTextResponse

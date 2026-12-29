@@ -7,6 +7,8 @@ import {
   getProps,
   getQueryParams,
   getResponse,
+  renameBody,
+  RESERVED_PARAM_NAMES,
 } from '../getters';
 import { resolveRef } from '../resolvers/ref';
 import type {
@@ -42,9 +44,9 @@ import {
   isString,
   isVerb,
   operationJsDoc,
-  logger,
   mergeDeep,
   sanitize,
+  warnOncePerOutput,
 } from '../utils';
 import { getQueryParamsFormatTypeEncoding } from './date-transform';
 import { filteredVerbs } from './input-filters';
@@ -53,19 +55,13 @@ import {
   getLockedRequestOptionsUnsupportedReason,
   combineLockedHeaders,
   getGeneratedRequestOptionKeys,
+  isFetchBasedHttpClient,
   usesFetchRequestBuilder,
 } from './options';
-import { getSchemaLibrary } from './runtime-validation';
-
-// Warnings repeat for every operation, so each output reports a message once.
-const warnedMessages = new WeakMap<object, Set<string>>();
-function warnOncePerOutput(output: object, message: string): void {
-  const warned = warnedMessages.get(output) ?? new Set<string>();
-  warnedMessages.set(output, warned);
-  if (warned.has(message)) return;
-  warned.add(message);
-  logger.warn(message);
-}
+import {
+  getSchemaLibrary,
+  getStandardSchemaLibrary,
+} from './runtime-validation';
 
 export interface GenerateVerbOptionsParams {
   verb: Verbs;
@@ -110,12 +106,29 @@ const renameFormIdentifier = (form: string, from: string, to: string) =>
   );
 
 // A body parameter named like the generated function shadows it inside hooks
-// that reference `typeof <operationName>`.
+// that reference `typeof <operationName>`. One named like an argument the
+// clients declare themselves, or like a path parameter, is a duplicate
+// identifier (#4855).
 const resolveBodyNameShadowing = (
   body: GetterBody,
   operationName: string,
   params: GetterParams,
 ): GetterBody => {
+  if (
+    RESERVED_PARAM_NAMES.has(body.implementation) ||
+    params.some(({ name }) => name === body.implementation)
+  ) {
+    const takenNames = new Set([
+      operationName,
+      ...params.map(({ name }) => name),
+    ]);
+    let implementation = `_${body.implementation}`;
+    while (takenNames.has(implementation)) {
+      implementation = `_${implementation}`;
+    }
+    return renameBody(body, implementation);
+  }
+
   if (!body.implementation || body.implementation !== operationName) {
     return body;
   }
@@ -133,20 +146,7 @@ const resolveBodyNameShadowing = (
     index += 1;
   }
 
-  return {
-    ...body,
-    implementation,
-    formData:
-      body.formData &&
-      renameFormIdentifier(body.formData, body.implementation, implementation),
-    formUrlEncoded:
-      body.formUrlEncoded &&
-      renameFormIdentifier(
-        body.formUrlEncoded,
-        body.implementation,
-        implementation,
-      ),
-  };
+  return renameBody(body, implementation);
 };
 
 async function buildVerbOption({
@@ -200,13 +200,25 @@ async function buildVerbOption({
         ? override.angular.runtimeValidation.enabled
         : output.client === 'angular-query'
           ? override.query.runtimeValidation?.enabled
-          : (output.client === 'fetch' || output.httpClient === 'fetch') &&
+          : (output.client === 'fetch' ||
+              isFetchBasedHttpClient(output.httpClient)) &&
             override.fetch.runtimeValidation.enabled),
+    // Only a date deserializer uses them. MCP and a Valibot or Effect schema
+    // output have none, and MCP imports all of `response.imports`.
+    resolveRepresentations:
+      !!override.useDatesTransform &&
+      output.client !== 'mcp' &&
+      !getStandardSchemaLibrary(output),
   });
 
   const parameters = getParameters({
     parameters: [...verbParameters, ...(operation.parameters ?? [])],
     context,
+    operationContext: {
+      route: pathRoute,
+      verb,
+      operationId: operation.operationId,
+    },
   });
 
   const queryParamsTypes = getQueryParams({
@@ -490,6 +502,11 @@ export async function generateVerbOptions({
     overrideOperation ?? {},
   ) as NormalizedOverrideOutput;
 
+  // ky throws on an error response, so a request only returns the success types.
+  if (output.httpClient === 'ky') {
+    override.fetch = { ...override.fetch, forceSuccessResponse: true };
+  }
+
   const included =
     !deprecated || output.override.useDeprecatedOperations !== false;
   if (
@@ -764,6 +781,32 @@ export function generateVerbsOptions({
   operationNameResults,
   reservedMethodNamesByTag,
 }: GenerateVerbsOptionsParams): Promise<GeneratorVerbsOptions> {
+  const additionalOperations = (
+    verbs as OpenApiPathItemObject & {
+      additionalOperations?: Record<string, unknown>;
+    }
+  ).additionalOperations;
+  if (additionalOperations && typeof additionalOperations === 'object') {
+    for (const [method, rawOp] of Object.entries(additionalOperations)) {
+      if (!rawOp || typeof rawOp !== 'object') continue;
+      const customOp = rawOp as OpenApiOperationObject;
+      if (
+        input.filters &&
+        filteredVerbs(
+          { [method]: customOp } as OpenApiPathItemObject,
+          input.filters,
+        ).length === 0
+      ) {
+        continue;
+      }
+      const opSuffix = customOp.operationId ? ` (${customOp.operationId})` : '';
+      warnOncePerOutput(
+        output,
+        `Unsupported OpenAPI feature "additionalOperations" for ${method} ${pathRoute}${opSuffix} — skipped.`,
+      );
+    }
+  }
+
   return asyncReduce(
     filteredVerbs(verbs, input.filters),
     async (acc, [verb, operation]) => {

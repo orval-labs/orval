@@ -65,6 +65,17 @@ export default defineConfig({
       target: '../specifications/circular.yaml',
     },
   },
+  emptyCombiners: {
+    output: {
+      target: '../generated/zod/empty-combiners/endpoints.ts',
+      client: 'zod',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/all-of-without-type.yaml',
+    },
+  },
   petstore: {
     output: {
       target: '../generated/zod/petstore/endpoints.ts',

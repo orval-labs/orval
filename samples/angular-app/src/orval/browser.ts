@@ -1,12 +1,7 @@
 import { setupWorker } from 'msw/browser';
-import type { RequestHandler } from 'msw';
 import { http, HttpResponse } from 'msw';
 
-import * as httpBothMocks from '../api/http-both/index.msw';
-import * as httpClientMocks from '../api/http-client/index.msw';
-import * as httpClientCustomParamsMocks from '../api/http-client-custom-params/index.msw';
-import * as httpResourceMocks from '../api/http-resource/index.msw';
-import * as httpResourceZodMocks from '../api/http-resource-zod/index.msw';
+import { getPetsMock } from '../api/http-both/index.msw';
 
 const createValidPet = (id: number) => ({
   id,
@@ -105,7 +100,7 @@ const customCreatePetsHandler = http.post(
 );
 
 // TODO: This is a temporary override for showPetById to handle Accept header content negotiation.
-// The MSW generator needs to be fixed to generate this logic automatically (see issue #2243).
+// The MSW generator needs to be fixed to generate this logic automatically.
 const customShowPetByIdHandler = http.get(
   '*/v:version/pets/:petId',
   ({ request, params }) => {
@@ -132,31 +127,15 @@ const customShowPetByIdHandler = http.get(
   },
 );
 
-const allMocks = {
-  ...httpClientMocks,
-  ...httpClientCustomParamsMocks,
-  ...httpResourceMocks,
-  ...httpResourceZodMocks,
-  ...httpBothMocks,
-};
-
-const generatedHandlers = Object.entries(allMocks)
-  .filter(
-    ([name]) =>
-      name !== 'getShowPetByIdMockHandler' &&
-      name !== 'getSearchPetsMockHandler' &&
-      name !== 'getListPetsMockHandler' &&
-      name !== 'getCreatePetsMockHandler',
-  )
-  .flatMap(([, getMock]) => (getMock as () => RequestHandler[])());
-
-const handlers = [
+// MSW uses the first handler that matches, so the custom handlers must come
+// before the generated ones. Every sample client mocks the same routes, so one
+// generated set is enough.
+const worker = setupWorker(
   customSearchPetsHandler,
   customListPetsHandler,
   customCreatePetsHandler,
   customShowPetByIdHandler,
-  ...generatedHandlers,
-];
-const worker = setupWorker(...handlers);
+  ...getPetsMock(),
+);
 
 export { worker };

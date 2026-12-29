@@ -5,6 +5,7 @@ await describeApiGenerationSnapshots({
   dirs: [path.resolve(import.meta.dirname, 'src', 'http-schemas')],
   files: [
     path.resolve(import.meta.dirname, 'src', 'handlers.ts'),
+    path.resolve(import.meta.dirname, 'src', 'mcp-server.ts'),
     path.resolve(import.meta.dirname, 'src', 'server.ts'),
     path.resolve(import.meta.dirname, 'src', 'skills.ts'),
   ],

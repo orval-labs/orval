@@ -3,11 +3,14 @@ import {
   getAngularFilteredParamsHelperBody,
   getAngularObjectParamStrategies,
   getDefaultContentType,
+  getReferencedIdentifiers,
   isBoolean,
   getSchemaLibrary,
+  hasPackageVersionAtLeast,
   isOperationInTagBucket,
   isTextContentType,
   type NormalizedOutputOptions,
+  parseTemplateLiteral,
   pascal,
   type ResReqTypesValue,
   sanitize,
@@ -16,6 +19,7 @@ import {
 
 import {
   HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE,
+  HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE,
   HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE,
   HTTP_CLIENT_OPTIONS_TEMPLATE,
   THIRD_PARAMETER_TEMPLATE,
@@ -53,9 +57,10 @@ export const isPrimitiveType = (t: string | undefined): t is PrimitiveType =>
  * Whether a content type is JSON, including `+json` suffixes such as
  * `application/problem+json` (`json` is a substring of both). Media type
  * names are case-insensitive (RFC 9110 §8.3.1), so `application/JSON` counts.
+ * Parameters do not count: `text/plain; profile=json` is text.
  */
 export const isJsonContentType = (contentType: string): boolean =>
-  contentType.toLowerCase().includes('json');
+  contentType.split(';')[0].toLowerCase().includes('json');
 
 /**
  * Whether the emitted `accept` checks lowercase at runtime: only when the
@@ -69,26 +74,105 @@ const hasUppercaseMediaType = (contentTypes: string[]): boolean =>
     return baseType !== baseType.toLowerCase();
   });
 
+// A name the generator declares in an operation must not shadow a name its
+// request function reads: an input, or a function or value the user's config
+// brings into the file.
+export const getReservedNames = (
+  {
+    props,
+    params,
+    queryParams,
+    body,
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  }: Pick<
+    GeneratorVerbOptions,
+    | 'props'
+    | 'params'
+    | 'queryParams'
+    | 'body'
+    | 'mutator'
+    | 'formData'
+    | 'formUrlEncoded'
+    | 'paramsSerializer'
+    | 'paramsFilter'
+  >,
+  route: string,
+): Set<string> => {
+  // Scanned one by one: in a joined text, a source that ends in a dot would
+  // make the next one look like a member name.
+  const expressions = [
+    ...parseTemplateLiteral(route).flatMap((part) =>
+      part.kind === 'expression' ? [part.source] : [],
+    ),
+    body.formData ?? '',
+    body.formUrlEncoded ?? '',
+    ...(queryParams?.formatTypeEncoding?.statements ?? []),
+    // An `encode` is a function name or an inline function.
+    ...params.map(({ formatTypeEncoding }) =>
+      formatTypeEncoding && 'encode' in formatTypeEncoding
+        ? formatTypeEncoding.encode
+        : '',
+    ),
+  ];
+  const functions = [
+    mutator,
+    formData,
+    formUrlEncoded,
+    paramsSerializer,
+    paramsFilter,
+  ];
+  return new Set([
+    ...props.map((prop) => prop.name),
+    ...functions.flatMap((used) => (used ? [used.name] : [])),
+    ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
+  ]);
+};
+
 /**
- * The expression the emitted `accept` checks test.
+ * The expression the emitted `accept` checks test. `accept` is the name of the
+ * argument, which differs next to a parameter named `accept`.
  */
-export const getAcceptExpression = (contentTypes: string[]): string =>
-  hasUppercaseMediaType(contentTypes) ? 'accept.toLowerCase()' : 'accept';
+export const getAcceptExpression = (
+  contentTypes: string[],
+  accept = 'accept',
+): string =>
+  hasUppercaseMediaType(contentTypes) ? `${accept}.toLowerCase()` : accept;
 
 /**
  * The emitted `accept` check that routes to the JSON branch.
  */
-export const buildAcceptJsonCondition = (contentTypes: string[]): string =>
-  hasUppercaseMediaType(contentTypes)
-    ? `accept.toLowerCase().includes('json')`
-    : `accept.includes('json') || accept.includes('+json')`;
+export const buildAcceptJsonCondition = (
+  contentTypes: string[],
+  accept = 'accept',
+): string => {
+  // Only leave out the parameters when a declared type needs it, so output for
+  // other specs stays unchanged.
+  const misrouted = contentTypes.some(
+    (contentType) =>
+      contentType.toLowerCase().includes('json') !==
+      isJsonContentType(contentType),
+  );
+  if (misrouted) {
+    return `(${getAcceptExpression(contentTypes, accept)}.split(';')[0] ?? '').includes('json')`;
+  }
+  return hasUppercaseMediaType(contentTypes)
+    ? `${accept}.toLowerCase().includes('json')`
+    : `${accept}.includes('json') || ${accept}.includes('+json')`;
+};
 
 /**
  * The emitted `accept` check that routes to the text branch. It matches
  * `isTextContentType`, which types that branch.
  */
-export const buildAcceptTextCondition = (contentTypes: string[]): string => {
-  const accept = getAcceptExpression(contentTypes);
+export const buildAcceptTextCondition = (
+  contentTypes: string[],
+  acceptName = 'accept',
+): string => {
+  const accept = getAcceptExpression(contentTypes, acceptName);
   // The substring check agrees with `isTextContentType` for ordinary
   // declared types, and keeping it preserves byte-identical output for
   // existing specs. Only when a declared type would be misrouted by it
@@ -109,7 +193,7 @@ export const buildAcceptTextCondition = (contentTypes: string[]): string => {
   if (!misrouted) {
     return `${accept}.startsWith('text/') || ${accept}.includes('xml')`;
   }
-  const baseType = `${accept}.split(';')[0].trim()`;
+  const baseType = `(${accept}.split(';')[0] ?? '').trim()`;
   return (
     `${baseType}.startsWith('text/') || ` +
     `/^(?:[^/]*\\/)?(xml|xml-dtd|xml-external-parsed-entity)$/.test(${baseType}) || ` +
@@ -173,6 +257,13 @@ const PARAMS_TO_OBJECT_TEMPLATE = `function paramsToObject(params: object | unde
   );
 }`;
 
+// Older versions do not export `HttpClientCommonOptions`, so an unknown version
+// counts as unsupported.
+const supportsCommonOptions = (
+  packageJson: NormalizedOutputOptions['packageJson'],
+): boolean =>
+  hasPackageVersionAtLeast(packageJson, '@angular/core', '22.0.0') ?? false;
+
 /**
  * Builds the opening of an @Injectable Angular service class.
  * Shared between httpClient-only mode and the mutation section of httpResource mode.
@@ -186,10 +277,12 @@ export const buildServiceClassOpen = ({
   hasQueryParams,
   baseUrlFieldInitializer,
   hasObjectParams = false,
+  useBigInt,
   hasObserveOverloads = true,
   observeOptionsTemplate,
   hasRequestOptionsQueryParams = false,
   acceptHelpers,
+  packageJson,
 }: {
   title: string;
   isRequestOptions: boolean;
@@ -208,6 +301,8 @@ export const buildServiceClassOpen = ({
    * (issue #3705). Only meaningful when `hasQueryParams` is `true`.
    */
   hasObjectParams?: boolean;
+  /** Whether the emitted helper converts `bigint` values. */
+  useBigInt?: boolean;
   /**
    * Whether any operation in the file keeps the `events` / `response` observe
    * overloads. When none does, their option helper types would be unused (#4458).
@@ -221,6 +316,8 @@ export const buildServiceClassOpen = ({
   hasRequestOptionsQueryParams?: boolean;
   /** Emitted verbatim before the class; callers add their own trailing blank line. */
   acceptHelpers?: string;
+  /** Decides whether `HttpClientOptions` comes from Angular or is written out. */
+  packageJson?: NormalizedOutputOptions['packageJson'];
 }): string => {
   const provideInValue = provideIn
     ? `{ providedIn: '${isBoolean(provideIn) ? 'root' : provideIn}' }`
@@ -229,13 +326,13 @@ export const buildServiceClassOpen = ({
   return `
 ${
   isRequestOptions && !isGlobalMutator
-    ? `${HTTP_CLIENT_OPTIONS_TEMPLATE}
+    ? `${supportsCommonOptions(packageJson) ? HTTP_CLIENT_COMMON_OPTIONS_TEMPLATE : HTTP_CLIENT_OPTIONS_TEMPLATE}
 
 ${observeOptionsTemplate ?? (hasObserveOverloads ? HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE : HTTP_CLIENT_BODY_OBSERVE_OPTIONS_TEMPLATE)}
 
-${hasQueryParams ? getAngularFilteredParamsHelperBody({ hasObjectParams }) : ''}`
+${hasQueryParams ? getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt }) : ''}`
     : hasQueryParams
-      ? getAngularFilteredParamsHelperBody({ hasObjectParams })
+      ? getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt })
       : ''
 }
 

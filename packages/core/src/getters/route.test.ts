@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import { logger } from '../utils';
 import {
+  camelPathParamName,
   encodeRouteParameters,
   escapeRouteForSingleQuotes,
   getBaseUrlRuntimeImports,
@@ -19,6 +20,10 @@ import {
   parseRoutePath,
   wrapRouteParameters,
 } from './route';
+
+test('preserves toFormValue as a path parameter name', () => {
+  expect(camelPathParamName('toFormValue')).toBe('toFormValue');
+});
 
 describe('getRoute getter', () => {
   for (const [input, expected] of [
@@ -31,6 +36,12 @@ describe('getRoute getter', () => {
     // (camelPathParamName), which strips the leading underscore.
     ['/api/test/{_id}', '/api/test/${id}'],
     ['/api/test/{scope.id}', '/api/test/${scopeId}'],
+    // Names of arguments the clients declare themselves (#4855).
+    ['/api/{options}/{params}', '/api/${_options}/${_params}'],
+    [
+      '/api/{formData}/{formUrlEncoded}',
+      '/api/${_formData}/${_formUrlEncoded}',
+    ],
     // A malformed empty `{}` stays literal instead of emitting `${}`.
     ['/api/test/{}/x', '/api/test/{}/x'],
     [
@@ -656,6 +667,46 @@ describe('encodeRouteParameters', () => {
     param('id'),
   ];
   const route = '${baseUrl}/days/${day}/files/${path}/${id}';
+
+  it.each([
+    'petId(ctx)',
+    'petId?.(ctx) ?? 1',
+    'pathParams(ctx).petId',
+    'pathParams(ctx)?.petId',
+    'pathParams(ctx)?.petId ?? 1',
+    'petId(ctx2)',
+    'pathParams(ctx2)?.petId',
+    'petId()!',
+    'petId(ctx)!',
+    'pathParams()!.petId',
+    'pathParams(ctx)!.petId',
+  ])('matches a parameter read with a context argument: %s', (read) => {
+    const route = `/pets/\${${read}}`;
+
+    expect(encodeRouteParameters(route, [param('petId')], true)).toBe(
+      `/pets/\${encodeURIComponent(String(${read}))}`,
+    );
+    expect(
+      encodeRouteParameters(
+        route,
+        [param('petId', { allowReserved: true })],
+        true,
+      ),
+    ).toBe(route);
+  });
+
+  it.each([
+    'petId(other)',
+    'petId?.(other) ?? 1',
+    'pathParams(other).petId',
+    'pathParams(other)?.petId',
+    'petId(ctx, other)',
+    'petId(ctxOther)',
+  ])('leaves an unrelated call alone: %s', (read) => {
+    const route = `/pets/\${${read}}`;
+
+    expect(encodeRouteParameters(route, [param('petId')], true)).toBe(route);
+  });
 
   it('encodes formatType values', () => {
     expect(encodeRouteParameters(route, params)).toBe(

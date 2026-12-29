@@ -2,20 +2,25 @@ import type {
   GeneratorMutator,
   GeneratorOptions,
   GeneratorVerbOptions,
+  OpenApiResponseObject,
   OpenApiSchemaObject,
   PackageJson,
   ResReqTypesValue,
 } from '@orval/core';
 import {
+  getAngularHeadersExpression,
+  getResponse,
   GetterPropType,
   getOperationUrlHelperNames,
   OutputHttpClient,
 } from '@orval/core';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import {
+  createTestContextSpec,
   createTestGeneratorOptions,
   createTestGeneratorVerbOptions,
+  type TestOverride,
 } from '../../core/src/test-utils';
 import {
   generateAngularHttpRequestFunction,
@@ -23,6 +28,7 @@ import {
   generateRequestOptionsArguments,
   getHookOptions,
   getHooksOptionImplementation,
+  getMutationRequestArgs,
   getQueryArgumentsRequestType,
   getQueryHeader,
   getQueryErrorType,
@@ -30,11 +36,12 @@ import {
   getSignalDefinition,
 } from './client';
 import { createFrameworkAdapter } from './frameworks';
+import { logger } from './logger';
 
 describe('getQueryHeader', () => {
   it('emits filterParams helper for Angular when a non-tagged file has query params', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       verbOptions: {
         listPets: {
@@ -53,7 +60,7 @@ describe('getQueryHeader', () => {
 
   it('does not emit filterParams helper for a tag file with no query params', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'health',
       verbOptions: {
@@ -73,7 +80,7 @@ describe('getQueryHeader', () => {
 
   it('emits filterParams helper for a tag file whose operations use query params', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'pets',
       verbOptions: {
@@ -93,7 +100,7 @@ describe('getQueryHeader', () => {
 
   it('matches tags using the same normalized pattern as the Angular generator', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'pet-status',
       verbOptions: {
@@ -109,7 +116,7 @@ describe('getQueryHeader', () => {
 
   it('does not emit filterParams when the current tag is not the first operation tag', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'pets',
       verbOptions: {
@@ -125,7 +132,7 @@ describe('getQueryHeader', () => {
 
   it('emits filterParams when the current tag matches the first operation tag among multi-tag operations', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       tag: 'pets',
       verbOptions: {
@@ -144,7 +151,7 @@ describe('getQueryHeader', () => {
   });
   it('emits the object-serialization filterParams overload for object query params', () => {
     const header = getQueryHeader({
-      output: { httpClient: OutputHttpClient.ANGULAR },
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
       clientImplementation: '',
       verbOptions: {
         listPets: {
@@ -159,6 +166,43 @@ describe('getQueryHeader', () => {
     } as never);
 
     expect(header).toContain('type AngularObjectParamStrategy');
+  });
+
+  const makeHookHeader = (listPetsHooks: object, searchPetsHooks: object) =>
+    getQueryHeader({
+      output: { httpClient: OutputHttpClient.ANGULAR, override: {} },
+      clientImplementation: '',
+      verbOptions: {
+        listPets: {
+          tags: ['pets'],
+          queryParams: { schema: { name: 'ListPetsParams' } },
+          ...listPetsHooks,
+        },
+        searchPets: {
+          tags: ['pets'],
+          queryParams: { schema: { name: 'SearchPetsParams' } },
+          ...searchPetsHooks,
+        },
+      },
+    } as never);
+
+  it('does not emit filterParams when every operation with query params uses a paramsFilter', () => {
+    const paramsFilter = { name: 'customFilter' };
+
+    expect(makeHookHeader({ paramsFilter }, { paramsFilter })).toBe('');
+    expect(makeHookHeader({ paramsFilter }, {})).toContain(
+      'function filterParams',
+    );
+  });
+
+  it('emits filterParams for a paramsSerializer only with a mutator, which ignores it', () => {
+    const paramsSerializer = { name: 'customSerializer' };
+    const mutator = { name: 'customInstance' };
+
+    expect(makeHookHeader({ paramsSerializer }, { paramsSerializer })).toBe('');
+    expect(
+      makeHookHeader({ paramsSerializer }, { paramsSerializer, mutator }),
+    ).toContain('function filterParams');
   });
 });
 
@@ -208,6 +252,25 @@ describe('getQueryOptions', () => {
         httpClient: OutputHttpClient.FETCH,
       });
       expect(result).toBe('{ signal, ...fetchOptions }');
+    });
+
+    it('should omit options args for Angular client when hasSignal is false', () => {
+      expect(
+        getQueryOptions({
+          isRequestOptions: true,
+          mutator: undefined,
+          isExactOptionalPropertyTypes: false,
+          hasSignal: false,
+          httpClient: OutputHttpClient.ANGULAR,
+        }),
+      ).toBe('');
+      expect(
+        getHookOptions({
+          isRequestOptions: true,
+          httpClient: OutputHttpClient.ANGULAR,
+          hasSignal: false,
+        }),
+      ).toBe('const {query: queryOptions} = options ?? {};');
     });
   });
 
@@ -579,6 +642,36 @@ describe('getHookOptions - fetcher support', () => {
     );
   });
 
+  // Angular passes `http` as the second argument of the mutator, so a declared
+  // `requestOptions` fails to compile under `noUnusedLocals`.
+  it('should extract the request option for every client but angular', () => {
+    const mutator = {
+      name: 'customInstance',
+      path: './mutator',
+      default: false,
+      hasErrorType: false,
+      errorTypeName: 'ErrorType',
+      hasSecondArg: true,
+      hasThirdArg: false,
+      isHook: false,
+    };
+    const hookOptions = (httpClient: OutputHttpClient) =>
+      getHookOptions({ isRequestOptions: true, httpClient, mutator });
+    const mutationOptions = (httpClient: OutputHttpClient) =>
+      getHooksOptionImplementation(true, httpClient, 'getKey', mutator);
+
+    expect(hookOptions(OutputHttpClient.AXIOS)).toContain(
+      'request: requestOptions',
+    );
+    expect(mutationOptions(OutputHttpClient.AXIOS)).toContain(
+      'request: requestOptions',
+    );
+    expect(hookOptions(OutputHttpClient.ANGULAR)).toBe(
+      'const {query: queryOptions} = options ?? {};',
+    );
+    expect(mutationOptions(OutputHttpClient.ANGULAR)).not.toContain('request');
+  });
+
   it('should not extract fetcherFn when isRequestOptions is false', () => {
     const result = getHookOptions({
       isRequestOptions: false,
@@ -647,6 +740,20 @@ describe('getQueryOptions - fetcher support', () => {
     expect(result).toBe(
       '{ ...(signal ? { signal } : {}), ...fetchOptions }, fetcherFn',
     );
+  });
+});
+
+describe('generateAxiosRequestFunction with the QUERY method', () => {
+  it('sends a QUERY operation through request()', () => {
+    const implementation = generateAxiosRequestFunction(
+      createTestGeneratorVerbOptions({ verb: 'query' }),
+      createTestGeneratorOptions({ route: '/pets', pathRoute: '/pets' }),
+      createFrameworkAdapter({ outputClient: 'react-query' }),
+    );
+
+    expect(implementation).toMatch(/return axios(\.default)?\.request\(\{/);
+    expect(implementation).toContain("method: 'QUERY'");
+    expect(implementation).toContain('url: `/pets`');
   });
 });
 
@@ -1261,6 +1368,37 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
     expect(implementation).not.toContain('Promise<Pets>');
   });
 
+  it('leaves out undefined params under exactOptionalPropertyTypes', () => {
+    const verbOptions = makeVerbOptions({
+      queryParams: {
+        schema: { name: 'ListPetsParams', model: '', imports: [] },
+        deps: [],
+        isOptional: true,
+      },
+    });
+    const options = makeAngularOptions();
+    expect(generateAngularHttpRequestFunction(verbOptions, options)).toContain(
+      '(url, { params: httpParams })',
+    );
+
+    options.context.output.tsconfig = {
+      compilerOptions: { exactOptionalPropertyTypes: true },
+    };
+    expect(generateAngularHttpRequestFunction(verbOptions, options)).toContain(
+      '(url, { ...(httpParams ? { params: httpParams } : {}) })',
+    );
+  });
+
+  // `HttpClient.query()` does not exist before Angular 22.3.
+  it('sends a QUERY operation through HttpClient.request()', () => {
+    const implementation = generateAngularHttpRequestFunction(
+      makeVerbOptions({ verb: 'query' }),
+      makeAngularOptions(),
+    );
+
+    expect(implementation).toContain("http.request<PetsOutput>('QUERY', url)");
+  });
+
   it('references the ErrorSchema value alias for an `Error` response schema', () => {
     const implementation = generateAngularHttpRequestFunction(
       makeVerbOptions({ response: makeResponse('Error') }),
@@ -1335,6 +1473,17 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
     expect(implementation).not.toContain('PetsOutput');
   });
 
+  const hook = {
+    name: 'customParams',
+    path: './custom-params.ts',
+    default: false,
+    hasErrorType: false,
+    errorTypeName: '',
+    hasSecondArg: false,
+    hasThirdArg: false,
+    isHook: false,
+  };
+
   it('filters an encoded copy of formatType query values', () => {
     const implementation = generateAngularHttpRequestFunction(
       makeVerbOptions({
@@ -1354,6 +1503,169 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
       'const encodedParams = { ...params };\nencodedParams.after = toIso(encodedParams.after);',
     );
     expect(implementation).toContain('fromObject: filterParams(encodedParams');
+  });
+
+  it.each(['post', 'delete', 'query'] as const)(
+    'serializes the JSON body of a %s request with useBigInt',
+    (verb) => {
+      const generate = (useBigInt: boolean) =>
+        generateAngularHttpRequestFunction(
+          makeVerbOptions({
+            verb,
+            body: {
+              definition: 'Pet',
+              implementation: 'pet',
+              contentType: 'application/json',
+              isOptional: false,
+            },
+            override: { requestOptions: false, useBigInt },
+          }),
+          makeAngularOptions('./model'),
+        );
+
+      expect(generate(true)).toContain(
+        'globalThis.JSON.stringify(pet, (_key, v: unknown)',
+      );
+      expect(generate(true)).toContain(
+        "headers: new HttpHeaders({ 'Content-Type': 'application/json' })",
+      );
+      expect(generate(false)).not.toContain('JSON.stringify');
+      expect(generate(false)).not.toContain('Content-Type');
+    },
+  );
+
+  it('encodes `content` query values as JSON', () => {
+    const implementation = generateAngularHttpRequestFunction(
+      makeVerbOptions({
+        queryParams: {
+          schema: { name: 'ListPetsParams', model: '', imports: [] },
+          deps: [],
+          isOptional: true,
+          jsonKeys: ['filter'],
+        },
+      }),
+      makeAngularOptions(),
+    );
+
+    expect(implementation).toContain(
+      'fromObject: filterParams(Object.fromEntries(Object.entries({ ...params })',
+    );
+    expect(implementation).toContain("['filter'].includes(key)");
+  });
+
+  describe('params hooks (#4919)', () => {
+    const paramsFilter = { ...hook, name: 'customFilter' };
+    const paramsSerializer = { ...hook, name: 'customSerializer' };
+    const mutator = { ...hook, name: 'customInstance' };
+
+    // `name` is a string param, `where` an object one.
+    const generate = (
+      overrides: Parameters<typeof createTestGeneratorVerbOptions>[0],
+    ) =>
+      generateAngularHttpRequestFunction(
+        makeVerbOptions({
+          queryParams: {
+            schema: { name: 'ListPetsParams', model: '', imports: [] },
+            deps: [],
+            isOptional: true,
+            nonPrimitiveKeys: ['where'],
+            objectQueryParams: [{ key: 'where', strategy: 'deepObject' }],
+          },
+          ...overrides,
+        }),
+        makeAngularOptions(),
+      );
+
+    it.each([
+      [
+        'paramsFilter',
+        { paramsFilter },
+        'const httpParams = customFilter(params ?? {});',
+      ],
+      [
+        'paramsSerializer',
+        { paramsSerializer },
+        'const httpParams = customSerializer(Object.fromEntries(Object.entries(params ?? {}).filter(([, value]) => value != null)));',
+      ],
+      [
+        'paramsFilter, then paramsSerializer',
+        { paramsFilter, paramsSerializer },
+        'const httpParams = customSerializer(customFilter(params ?? {}));',
+      ],
+    ])('calls %s with HttpClient', (_, overrides, expected) => {
+      const implementation = generate(overrides);
+
+      expect(implementation).toContain(expected);
+      expect(implementation).toContain('params: httpParams');
+      expect(implementation).not.toContain('new HttpParams(');
+      for (const { name } of Object.values(overrides)) {
+        expect(implementation.split(`${name}(`)).toHaveLength(2);
+      }
+    });
+
+    it.each([
+      ['paramsFilter', { paramsFilter }],
+      [
+        'paramsFilter without the paramsSerializer, which the mutator replaces',
+        { paramsFilter, paramsSerializer },
+      ],
+    ])('calls %s with a mutator', (_, overrides) => {
+      const implementation = generate({ ...overrides, mutator });
+
+      expect(implementation).toContain('params: customFilter(params ?? {})');
+      expect(implementation.split('customFilter(')).toHaveLength(2);
+      expect(implementation).not.toContain('filterParams(');
+      expect(implementation).not.toContain('customSerializer');
+    });
+
+    it('keeps the built-in filter for a mutator with only a paramsSerializer', () => {
+      const implementation = generate({ paramsSerializer, mutator });
+
+      expect(implementation).toContain('params: filterParams(params ?? {}');
+      expect(implementation).not.toContain('customSerializer');
+    });
+
+    const rawValueParams = {
+      schema: { name: 'ListPetsParams', model: '', imports: [] },
+      deps: [],
+      isOptional: true,
+      nonPrimitiveKeys: ['where'],
+      jsonKeys: ['where', 'json'],
+      requiredNullableKeys: ['page'],
+      formatTypeEncoding: {
+        statements: ['encodedParams.after = toIso(encodedParams.after);'],
+      },
+    };
+
+    it.each([
+      [
+        'paramsFilter',
+        { paramsFilter },
+        'const httpParams = customFilter(params ?? {});',
+      ],
+      [
+        'paramsSerializer, with the `null` of a required param',
+        { paramsSerializer },
+        'const httpParams = customSerializer(Object.fromEntries(Object.entries(params ?? {}).filter(([key, value]) => value != null || (value === null && ["page"].includes(key)))));',
+      ],
+      [
+        'paramsFilter with a mutator',
+        { paramsFilter, mutator },
+        'params: customFilter(params ?? {})',
+      ],
+    ])(
+      'passes mapped and `content` values as they are to %s',
+      (_, hooks, expected) => {
+        const implementation = generate({
+          ...hooks,
+          queryParams: rawValueParams,
+        });
+
+        expect(implementation).toContain(expected);
+        expect(implementation).not.toContain('encodedParams');
+        expect(implementation).not.toContain('JSON.stringify');
+      },
+    );
   });
 
   it('filters an encoded copy of formatType query values for a mutator', () => {
@@ -1394,13 +1706,14 @@ describe('generateAngularHttpRequestFunction — zod runtimeValidation response 
           schema: { name: 'ListPetsHeaders', model: '', imports: [] },
           deps: [],
           isOptional: false,
+          requiredNullableKeys: ['X-Reviewer'],
         },
       }),
       makeAngularOptions(),
     );
 
     expect(implementation).toContain(
-      'headers: new HttpHeaders(Object.fromEntries(Object.entries(headers ?? {}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, Array.isArray(value) ? value.map(String) : String(value)])))',
+      `headers: new HttpHeaders(${getAngularHeadersExpression('headers ?? {}', ['X-Reviewer'])})`,
     );
   });
 
@@ -1756,4 +2069,383 @@ describe('getQueryArgumentsRequestType with locked request options', () => {
       ),
     ).toBe("axios?: Omit<NonNullable<AxiosRequestConfig>, 'operationId'>");
   });
+});
+
+describe('ky http client', () => {
+  const mutator: GeneratorMutator = {
+    name: 'customKy',
+    path: './mutator.ts',
+    default: false,
+    hasErrorType: true,
+    errorTypeName: 'ErrorType',
+    hasSecondArg: true,
+    hasThirdArg: false,
+    isHook: false,
+  };
+
+  it('types the hook option with the options of ky, or of a mutator', () => {
+    expect(getQueryArgumentsRequestType(OutputHttpClient.KY)).toBe(
+      'ky?: KyRequestOptions',
+    );
+    expect(getQueryArgumentsRequestType(OutputHttpClient.KY, mutator)).toBe(
+      'request?: SecondParameter<typeof customKy>',
+    );
+    expect(
+      getQueryArgumentsRequestType(OutputHttpClient.KY, undefined, false, {
+        timeout: 1,
+      }),
+    ).toBe("ky?: Omit<NonNullable<KyRequestOptions>, 'timeout'>");
+  });
+
+  it('passes the hook option and the signal to a query', () => {
+    expect(
+      getHookOptions({
+        isRequestOptions: true,
+        httpClient: OutputHttpClient.KY,
+      }),
+    ).toBe('const {query: queryOptions, ky: kyOptions} = options ?? {};');
+
+    const query = {
+      isRequestOptions: true,
+      isExactOptionalPropertyTypes: false,
+      hasSignal: true,
+      httpClient: OutputHttpClient.KY,
+    };
+    expect(getQueryOptions(query)).toBe('{ signal, ...kyOptions }');
+    expect(getQueryOptions({ ...query, hasSignal: false })).toBe('kyOptions');
+    expect(getQueryOptions({ ...query, hasSignalParam: true })).toBe(
+      '{ signal: querySignal, ...kyOptions }',
+    );
+    expect(getQueryOptions({ ...query, isRequestOptions: false })).toBe(
+      '{ signal }',
+    );
+    expect(getQueryOptions({ ...query, mutator })).toBe(
+      '{ signal, ...requestOptions }',
+    );
+  });
+
+  it('passes the hook option to a mutation', () => {
+    const implementation = getHooksOptionImplementation(
+      true,
+      OutputHttpClient.KY,
+      'getCreatePetsMutationKey',
+    );
+
+    expect(implementation).toContain(
+      'const {mutation: mutationOptions, ky: kyOptions}',
+    );
+    expect(implementation).toContain(
+      '{mutation: { mutationKey, }, ky: undefined}',
+    );
+    expect(getMutationRequestArgs(true, OutputHttpClient.KY)).toBe('kyOptions');
+  });
+
+  it('wraps the error type in the errors of ky', () => {
+    const response = {
+      definition: { success: 'Pets', errors: 'NotFound | Invalid' },
+    } as Parameters<typeof getQueryErrorType>[1];
+
+    expect(getQueryErrorType('ListPets', response, OutputHttpClient.KY)).toBe(
+      'KyRequestError<NotFound | Invalid>',
+    );
+    // ky always throws, so the fetch error of `forceSuccessResponse` never applies.
+    expect(
+      getQueryErrorType(
+        'ListPets',
+        response,
+        OutputHttpClient.KY,
+        undefined,
+        true,
+      ),
+    ).toBe('KyRequestError<NotFound | Invalid>');
+    expect(
+      getQueryErrorType('ListPets', response, OutputHttpClient.KY, mutator),
+    ).toBe('ErrorType<NotFound | Invalid>');
+  });
+});
+
+describe('generateAngularHttpRequestFunction with text and blob responses (#4921)', () => {
+  const generate = (
+    success: Partial<ResReqTypesValue>[],
+    {
+      isBlob = false,
+      mutator = undefined as GeneratorMutator | undefined,
+    } = {},
+  ) => {
+    const definition = [...new Set(success.map(({ value }) => value))].join(
+      ' | ',
+    );
+    return generateAngularHttpRequestFunction(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/events',
+        pathRoute: '/events',
+        operationName: 'streamEvents',
+        mutator,
+        response: {
+          definition: { success: definition, errors: 'unknown' },
+          imports: success.map(({ value }) => ({
+            name: value as string,
+            values: true,
+          })),
+          types: {
+            success: success as ResReqTypesValue[],
+            errors: [],
+          },
+          isBlob,
+        },
+        override: {
+          requestOptions: false,
+          query: {
+            runtimeValidation: { enabled: true, strategy: 'throw' },
+          },
+        },
+      }),
+      createTestGeneratorOptions({
+        route: '/events',
+        pathRoute: '/events',
+        context: {
+          output: {
+            schemas: { path: './model', type: 'zod', splitByTags: false },
+            httpClient: OutputHttpClient.ANGULAR,
+          },
+        },
+      }),
+    );
+  };
+
+  const eventStream = {
+    key: '200',
+    contentType: 'text/event-stream',
+    value: 'StreamEvents200',
+  };
+
+  it('types an event stream as the string HttpClient returns, without parsing it', () => {
+    const implementation = generate([eventStream]);
+
+    expect(implementation).toContain('): Promise<string> =>');
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'text' });",
+    );
+    expect(implementation).not.toContain('StreamEvents200');
+  });
+
+  it('types a blob response as Blob', () => {
+    const implementation = generate(
+      [{ key: '200', contentType: 'application/octet-stream', value: 'Blob' }],
+      { isBlob: true },
+    );
+
+    expect(implementation).toContain('): Promise<Blob> =>');
+  });
+
+  it('types a blob or text response as what HttpClient returns for each', () => {
+    const implementation = generate(
+      [
+        { key: '200', contentType: 'application/octet-stream', value: 'Blob' },
+        { key: '201', contentType: 'text/plain', value: 'Receipt' },
+      ],
+      { isBlob: true },
+    );
+
+    expect(implementation).toContain('): Promise<Blob | string> =>');
+    expect(implementation).not.toContain('Receipt');
+  });
+
+  it('keeps the declared union when a JSON type comes with the blob', () => {
+    const implementation = generate(
+      [
+        { key: '200', contentType: 'application/octet-stream', value: 'Blob' },
+        { key: '200', contentType: 'application/json', value: 'Problem' },
+      ],
+      { isBlob: true },
+    );
+
+    expect(implementation).toContain('): Promise<Blob | Problem> =>');
+  });
+
+  // A `$ref` response lists its further media types on the first one.
+  it('leaves a response component with a JSON media type as it is', () => {
+    const implementation = generate([
+      {
+        key: '200',
+        contentType: 'text/plain',
+        value: 'Report',
+        additionalRepresentations: [{ contentType: 'application/json' }],
+      },
+    ]);
+
+    expect(implementation).toContain('): Promise<ReportOutput> =>');
+  });
+
+  it('warns once that an open event stream does not resolve', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(vi.fn());
+
+    generate([eventStream]);
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "streamEvents: `lastValueFrom` does not resolve until the server closes the `text/event-stream` response. Use `client: 'fetch'` to read the events as they arrive.",
+    );
+    warn.mockRestore();
+  });
+
+  it('does not warn for other text responses or a mutator', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(vi.fn());
+
+    generate([{ key: '200', contentType: 'text/plain', value: 'string' }]);
+    generate([eventStream], {
+      mutator: {
+        name: 'customClient',
+        path: '/path/to/mutator.ts',
+        default: false,
+        hasErrorType: false,
+        errorTypeName: '',
+        hasSecondArg: false,
+        hasThirdArg: false,
+        isHook: false,
+      },
+    });
+
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('omits options?.signal handling when query.signal is false (#4977)', () => {
+    const implementation = generateAngularHttpRequestFunction(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/items',
+        pathRoute: '/items',
+        operationName: 'readItems',
+        override: { query: { signal: false } },
+      }),
+      createTestGeneratorOptions({
+        route: '/items',
+        pathRoute: '/items',
+        context: {
+          output: { httpClient: OutputHttpClient.ANGULAR },
+        },
+      }),
+    );
+
+    expect(implementation).not.toContain('options?.signal');
+    expect(implementation).not.toContain('fromEvent(');
+    expect(implementation).toContain('return lastValueFrom(request$);');
+  });
+});
+
+describe('generateAngularHttpRequestFunction with a bodyless 204 (#4974)', () => {
+  const generate = (
+    content: NonNullable<OpenApiResponseObject['content']>,
+    override: TestOverride = {},
+  ) =>
+    generateAngularHttpRequestFunction(
+      createTestGeneratorVerbOptions({
+        verb: 'get',
+        route: '/x',
+        pathRoute: '/x',
+        operationName: 'readX',
+        response: getResponse({
+          responses: {
+            '200': { description: 'ok', content },
+            '204': { description: 'empty' },
+          },
+          operationName: 'readX',
+          context: createTestContextSpec({
+            spec: { components: { schemas: { Name: { type: 'string' } } } },
+            override,
+          }),
+        }),
+        override: { requestOptions: false },
+      }),
+      createTestGeneratorOptions({
+        route: '/x',
+        pathRoute: '/x',
+        context: {
+          output: {
+            httpClient: OutputHttpClient.ANGULAR,
+            override,
+          },
+        },
+      }),
+    );
+
+  it('reads a text body as text and keeps void in the return type', () => {
+    const implementation = generate({
+      'text/plain': { schema: { type: 'string' } },
+    });
+
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'text' });",
+    );
+    expect(implementation).toContain('): Promise<string | void> =>');
+  });
+
+  // A branded alias does not accept the string that `HttpClient` returns.
+  it.each([
+    ['its name', false, 'Name | void'],
+    ['string with branded types', true, 'string | void'],
+  ])(
+    'reads text with a named string schema as %s',
+    (_type, useBrandedTypes, returnType) => {
+      const implementation = generate(
+        { 'text/plain': { schema: { $ref: '#/components/schemas/Name' } } },
+        { useBrandedTypes },
+      );
+
+      expect(implementation).toContain(
+        "http.get(url, { responseType: 'text' });",
+      );
+      expect(implementation).toContain(`): Promise<${returnType}> =>`);
+    },
+  );
+
+  // `formatType` changes the type of the schema, not the `Blob` that arrives.
+  it.each([
+    ['mapped to string', { raw: { type: 'string' } }],
+    ['not mapped', undefined],
+  ])('returns a Blob for binary text with a format %s', (_name, formatType) => {
+    const implementation = generate(
+      {
+        'text/plain': {
+          schema: {
+            type: 'string',
+            format: 'raw',
+            contentMediaType: 'application/octet-stream',
+          },
+        },
+      },
+      { formatType },
+    );
+
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'blob' });",
+    );
+    expect(implementation).toContain('): Promise<Blob | void> =>');
+  });
+
+  it('keeps void in the return type of a binary body', () => {
+    const implementation = generate({ 'image/png': {} });
+
+    expect(implementation).toContain(
+      "http.get(url, { responseType: 'blob' });",
+    );
+    expect(implementation).toContain('): Promise<Blob | void> =>');
+  });
+});
+
+describe('angular-query native request without httpClient angular (#4967)', () => {
+  it.each([OutputHttpClient.FETCH, OutputHttpClient.AXIOS])(
+    'throws for %s',
+    (httpClient) => {
+      expect(() =>
+        generateAngularHttpRequestFunction(
+          createTestGeneratorVerbOptions(),
+          createTestGeneratorOptions({
+            context: { output: { httpClient } },
+          }),
+        ),
+      ).toThrow("needs `httpClient: 'angular'`");
+    },
+  );
 });

@@ -6,9 +6,9 @@
  */
 import { HttpClient, HttpHeaders, httpResource } from '@angular/common/http';
 import type {
+  HttpClientCommonOptions,
   HttpContext,
   HttpEvent,
-  HttpParams,
   HttpResourceOptions,
   HttpResourceRef,
   HttpResourceRequest,
@@ -16,7 +16,11 @@ import type {
 } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
-import type { ResourceStatus, Signal } from '@angular/core';
+import type {
+  ResourceParamsContext,
+  ResourceStatus,
+  Signal,
+} from '@angular/core';
 
 import type { Observable } from 'rxjs';
 
@@ -41,6 +45,36 @@ export type OrvalHttpResourceOptions<
   ? Omit<HttpResourceOptions<TValue, TRaw>, 'parse'>
   : HttpResourceOptions<TValue, TRaw>) &
   OrvalHttpResourceRequestExtension;
+
+function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+  if (!options) return options;
+  const copy: Record<string, unknown> = {};
+  // Copy own enumerable data properties without invoking getters, so a caller's
+  // headers or context getter is not read before Angular creates the resource.
+  for (const key of Object.keys(options)) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (descriptor && 'value' in descriptor) {
+      copy[key] = descriptor.value;
+    }
+  }
+  // Preserve inherited or non-enumerable properties for known option keys.
+  for (const key of [
+    'injector',
+    'defaultValue',
+    'debugName',
+    'parse',
+    'equal',
+  ]) {
+    if (key in options && !(key in copy)) {
+      Reflect.set(copy, key, Reflect.get(options, key));
+    }
+  }
+  // An undefined debugName must not suppress the generated default.
+  if (copy['debugName'] === undefined) {
+    delete copy['debugName'];
+  }
+  return copy;
+}
 
 function mergeOrvalResourceHeaders(
   base: HttpResourceRequest['headers'],
@@ -106,28 +140,36 @@ export function applyOrvalRequestExtension(
   return options.request ? options.request(next) : next;
 }
 export function searchPetsResource(
-  searchPetsBody: Signal<SearchPetsBody | undefined> | undefined,
+  searchPetsBody:
+    | ((ctx: ResourceParamsContext) => SearchPetsBody | undefined)
+    | undefined,
   options: OrvalHttpResourceOptions<Pets, unknown> & {
     defaultValue: NoInfer<Pets>;
   },
 ): HttpResourceRef<Pets>;
 export function searchPetsResource(
-  searchPetsBody?: Signal<SearchPetsBody | undefined>,
+  searchPetsBody?: (ctx: ResourceParamsContext) => SearchPetsBody | undefined,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined>;
 export function searchPetsResource(
-  searchPetsBody?: Signal<SearchPetsBody | undefined>,
+  searchPetsBody?: (ctx: ResourceParamsContext) => SearchPetsBody | undefined,
   options?: OrvalHttpResourceOptions<Pets, unknown>,
 ): HttpResourceRef<Pets | undefined> {
-  return httpResource<Pets>(() => {
-    if (searchPetsBody?.() === undefined) return undefined;
-    const request = {
-      url: `/search`,
-      method: 'POST',
-      body: searchPetsBody(),
-    };
-    return applyOrvalRequestExtension(request, options);
-  }, options);
+  return httpResource<Pets>(
+    (ctx) => {
+      if (searchPetsBody?.(ctx) === undefined) return undefined;
+      const request = {
+        url: `/search`,
+        method: 'POST',
+        body: searchPetsBody(ctx),
+      };
+      return applyOrvalRequestExtension(request, options);
+    },
+    {
+      debugName: 'searchPets',
+      ...copyOrvalResourceOptions(options),
+    },
+  );
 }
 
 export function listPetsResource(
@@ -143,33 +185,17 @@ export function listPetsResource(
 ): HttpResourceRef<Pets | undefined> {
   return httpResource<Pets>(
     () => applyOrvalRequestExtension(`/pets`, options),
-    options,
+    {
+      debugName: 'listPets',
+      ...copyOrvalResourceOptions(options),
+    },
   );
 }
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';
@@ -234,7 +260,7 @@ export type ListPetsResourceResult = NonNullable<Pets>;
 export type CreatePetsClientResult = NonNullable<Pet>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

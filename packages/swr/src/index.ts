@@ -29,6 +29,7 @@ import {
   generateSharedClient,
   getFetchResponseValidationImports,
   isSharedRuntimeStyle,
+  KY_DEPENDENCIES,
   normalizeSharedRuntimeVerbOptions,
 } from '@orval/fetch';
 
@@ -100,6 +101,9 @@ export const getSwrDependencies: ClientDependenciesBuilder = (
 ) => [
   ...(!hasGlobalMutator && httpClient === OutputHttpClient.AXIOS
     ? AXIOS_DEPENDENCIES
+    : []),
+  ...(!hasGlobalMutator && httpClient === OutputHttpClient.KY
+    ? KY_DEPENDENCIES
     : []),
   ...(hasParamsSerializerOptions ? PARAMS_SERIALIZER_DEPENDENCIES : []),
   ...SWR_DEPENDENCIES,
@@ -667,7 +671,7 @@ export const ${swrKeyFnName} = (${queryKeyProps}) => [\`${route}\`${
       if (!Array.isArray(responseData) && !(typeof responseData === 'object' && 'data' in responseData)) return null
     }
 
-    return [\`${route}\`${queryParams ? ', ...(params ? [{...params,page}]: [{page}])' : ''}${
+    return [\`${route}\`${queryParams ? ', params ? {...params,page} : {page}' : ''}${
       body.implementation ? `, ${body.implementation}` : ''
     }] as const;
   }

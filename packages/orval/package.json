@@ -1,6 +1,6 @@
 {
   "name": "orval",
-  "version": "8.55.0",
+  "version": "8.57.0",
   "description": "A swagger client generator for typescript",
   "keywords": [
     "angular",
@@ -52,6 +52,7 @@
   "exports": {
     ".": "./dist/index.mjs",
     "./bin/orval": "./dist/bin/orval.mjs",
+    "./bun": "./dist/bun.mjs",
     "./content-mapper/server": "./dist/content-mapper/server.mjs",
     "./nuxt": "./dist/nuxt.mjs",
     "./vite": "./dist/vite.mjs",

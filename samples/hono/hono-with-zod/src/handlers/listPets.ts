@@ -13,5 +13,20 @@ const factory = createFactory();
 export const listPetsHandlers = factory.createHandlers(
   zValidator('query', ListPetsQueryParams),
   zValidator('response', ListPetsResponse),
-  async (c: ListPetsContext) => {},
+  async (c: ListPetsContext) => {
+    const pets = [
+      {
+        id: 1,
+        name: 'doggie',
+        tag: 'dog',
+        type: 'dog',
+        breed: 'Dachshund',
+        length: 40,
+      },
+      { id: 2, name: 'kitty', tag: 'cat', type: 'cat' },
+    ];
+    const { limit } = c.req.valid('query');
+
+    return c.json(limit ? pets.slice(0, Number(limit)) : pets);
+  },
 );

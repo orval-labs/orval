@@ -10,6 +10,7 @@ import {
   getRefInfo,
   getUnnamedValueContext,
   hasNarrowedPropertyNames,
+  isBinaryResponseType,
   isPlainStringFormatType,
   isSchemaParameter,
 } from '../getters';
@@ -31,6 +32,7 @@ import type {
   OpenApiReferenceObject,
   OpenApiRequestBodyObject,
   OpenApiSchemaObject,
+  ResReqTypesValue,
 } from '../types';
 import {
   getUniqueName,
@@ -88,9 +90,7 @@ const isNullTypeSchema = (schemaOrRef: SchemaOrRef): boolean => {
 };
 
 const hasNullableType = (schema: OpenApiSchemaObject): boolean =>
-  !isBooleanJsonSchema(schema) &&
-  Array.isArray(schema.type) &&
-  schema.type.includes('null');
+  !isBooleanJsonSchema(schema) && [schema.type ?? []].flat().includes('null');
 
 /**
  * True when the schema itself names at least one property. An empty
@@ -284,7 +284,22 @@ const normalizeSchema = (
     }
   }
 
-  return { schema, nullable: nullable || hasNullableType(schema) };
+  const allowsNull = (branch: SchemaOrRef): boolean => {
+    try {
+      return normalizeSchema(branch, context, false, seenRefs).nullable;
+    } catch {
+      // An unresolvable branch says nothing about `null`.
+      return false;
+    }
+  };
+  return {
+    schema,
+    nullable:
+      nullable ||
+      hasNullableType(schema) ||
+      // A branch without a type, a description for one, allows `null` as well.
+      [...(variants ?? []), ...(schema.allOf ?? [])].some(allowsNull),
+  };
 };
 
 const IDENTIFIER_REGEX = /^[A-Za-z_$][\w$]*$/;
@@ -459,10 +474,12 @@ interface RecursionScope {
   /** Recursive schemas with dates the walk dropped where their cycle closed. */
   dropped: Set<string>;
   /**
-   * Set when a converter had no type, so that no union gets a `switch` on its
-   * tag: what a case reaches could close a cycle and drop dates outside it.
+   * How often a converter had no type, up to twice. What a union reaches could
+   * then close a cycle and drop dates outside it. From the first time on, a
+   * union with an array or `null` variant is skipped, and one that can be
+   * `null` gets no `switch` on its tag. The second time, no union gets one.
    */
-  hasUntyped: boolean;
+  untypedRounds: 0 | 1 | 2;
 }
 
 const COMPONENT_SCHEMA_REF_REGEX = /^#\/components\/schemas\/[^/]+$/;
@@ -921,6 +938,7 @@ const buildResolvedStatements = ({
       context,
       visitedRefs,
       depth,
+      writeAccessor,
       mode,
       seenStringLeaves: scopedSeenStringLeaves,
     });
@@ -1133,6 +1151,11 @@ interface DateTransformMode {
    * schemas: emit nothing rather than wrong code.
    */
   dropArrayObjectConflict: boolean;
+  /**
+   * Leaves an absent property absent, even a required one, since the body may
+   * be of another media type.
+   */
+  guardsRequired?: boolean;
   /** Set when recursive schemas are converted, see {@link RecursionScope}. */
   recursion?: RecursionScope;
   /**
@@ -1705,6 +1728,7 @@ const buildPropertiesStatements = ({
       // in one variant says nothing about the others.
       const needsGuard =
         presenceGuarded ||
+        mode.guardsRequired ||
         !requiredSet.has(key) ||
         nullable ||
         !writesToAccessorItself(property, context);
@@ -1914,11 +1938,8 @@ const buildMappedUnionStatements = ({
  * array-and-object variant spread as `{ ...value }` in the request direction
  * would silently drop its array-ness at runtime.
  *
- * A `type: 'null'` variant does reach here — whenever the union has more
- * than one non-null variant, `normalizeSchema` does not collapse it (that
- * collapse only applies to the single-non-null-variant `T | null` spelling)
- * — and it's correctly rejected too, since a null schema declares no
- * properties of its own.
+ * A `type: 'null'` variant is rejected too, but the walk leaves it out, since
+ * its callers skip a `null` value (except in `RecursionScope.untypedRounds`).
  */
 const isObjectVariant = (schema: OpenApiNonBooleanSchemaObject): boolean => {
   if (
@@ -1951,8 +1972,6 @@ type ClassifiedVariant =
       inheritedRefs: string[];
       declarations: ReadonlyMap<string, InheritedDeclaration[]>;
       objectShaped: boolean;
-      /** Whether the variant, or an `allOf` branch of it, allows `null`. */
-      nullable: boolean;
     }
   | { kind: 'unresolvable' }
   | { kind: 'cyclic'; ref: string };
@@ -1984,7 +2003,6 @@ const flattenAllOf = (
       schema: OpenApiNonBooleanSchemaObject;
       refs: string[];
       declarations: Map<string, InheritedDeclaration[]>;
-      nullable: boolean;
     }
   | undefined => {
   if (!schema.allOf?.length) return undefined;
@@ -1993,7 +2011,6 @@ const flattenAllOf = (
   const required = new Set<string>();
   const refs: string[] = [];
   const levels: OpenApiNonBooleanSchemaObject[] = [];
-  let hasNullableBranch = false;
 
   const merge = (
     level: OpenApiNonBooleanSchemaObject,
@@ -2002,12 +2019,7 @@ const flattenAllOf = (
     if (allowsNonObject(level)) return false;
     levels.push(level);
     for (const branch of level.allOf ?? []) {
-      const {
-        schema: branchSchema,
-        ref,
-        nullable,
-      } = normalizeSchema(branch, context);
-      hasNullableBranch ||= nullable;
+      const { schema: branchSchema, ref } = normalizeSchema(branch, context);
       if (ref) {
         if (refs.includes(ref)) continue;
         refs.push(ref);
@@ -2053,7 +2065,6 @@ const flattenAllOf = (
     },
     refs,
     declarations,
-    nullable: hasNullableBranch,
   };
 };
 
@@ -2073,16 +2084,11 @@ const classifyUnionVariant = (
 ): ClassifiedVariant => {
   let variantSchema: OpenApiNonBooleanSchemaObject;
   let ref: string | undefined;
-  let nullable: boolean;
   let inheritedTag: OpenApiNonBooleanSchemaObject | undefined;
   let inheritedRefs: string[] = [];
   let declarations = new Map<string, InheritedDeclaration[]>();
   try {
-    ({
-      schema: variantSchema,
-      ref,
-      nullable,
-    } = normalizeSchema(variant, context));
+    ({ schema: variantSchema, ref } = normalizeSchema(variant, context));
     const projected = getProjectedDiscriminatorMember(variantSchema);
     if (projected) {
       const member = normalizeSchema(projected.member, context);
@@ -2095,7 +2101,6 @@ const classifyUnionVariant = (
       variantSchema = flattened.schema;
       inheritedRefs = flattened.refs;
       declarations = flattened.declarations;
-      nullable ||= flattened.nullable;
     }
   } catch {
     // An unresolvable $ref target: not a cycle, just a broken variant.
@@ -2128,7 +2133,6 @@ const classifyUnionVariant = (
     inheritedRefs,
     declarations,
     objectShaped,
-    nullable,
   };
 };
 
@@ -2397,8 +2401,11 @@ const buildUndiscriminatedUnionStatements = ({
   /** The value is shared with `allOf` branches beside the union. */
   shared?: boolean;
 }): BuildResult => {
-  const variants = schema.oneOf ?? schema.anyOf;
-  if (!variants || variants.length === 0) return emptyResult();
+  const variants = (schema.oneOf ?? schema.anyOf ?? []).filter(
+    (variant: SchemaOrRef) =>
+      mode.recursion?.untypedRounds || !isNullTypeSchema(variant),
+  );
+  if (variants.length === 0) return emptyResult();
 
   // Pass 1: judge every variant, walk none of them.
   const classified = variants.map((variant: SchemaOrRef) =>
@@ -2666,13 +2673,16 @@ const buildUndiscriminatedUnionStatements = ({
         ),
       ),
   );
-  // A `null` value has no tag to switch on.
-  const isNullable = classified.some(
-    (variant: ClassifiedVariant) =>
-      variant.kind === 'walkable' && variant.nullable,
-  );
+  // A union that can be `null` loses its `switch` before the others do.
+  const untypedRounds = mode.recursion?.untypedRounds ?? 0;
+  const canSwitch =
+    untypedRounds === 0 ||
+    (untypedRounds === 1 &&
+      !variants.some(
+        (variant: SchemaOrRef) => normalizeSchema(variant, context).nullable,
+      ));
   const tag =
-    switchedKeys.length > 0 && !isNullable && !mode.recursion?.hasUntyped
+    switchedKeys.length > 0 && canSwitch
       ? findUnionTag(perVariant, context)
       : undefined;
   if (tag) {
@@ -2708,26 +2718,129 @@ const buildUndiscriminatedUnionStatements = ({
   return mergeResults([learned, ...results]);
 };
 
+/** Whether a schema is a plain array, `null` aside. */
+const isArrayVariant = (
+  variant: SchemaOrRef,
+  context: ContextSpec,
+): boolean => {
+  try {
+    const { schema } = normalizeSchema(variant, context);
+    return (
+      schema.items != null &&
+      !schema.readOnly &&
+      !normalizeSchema(schema.items, context).schema.readOnly &&
+      [schema.type ?? []]
+        .flat()
+        .every((type) => type === 'array' || type === 'null') &&
+      // A request does not walk a tuple's positions, though a response does.
+      !(
+        schema.prefixItems ??
+        schema.properties ??
+        schema.allOf ??
+        schema.oneOf ??
+        schema.anyOf
+      )
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Splits a union into its one array variant and its object variants, which
+ * `Array.isArray` tells apart. Returns undefined when any other variant is not
+ * surely an object, with readonly arrays, which that check does not narrow, and
+ * with `readOnly` objects, whose properties cannot be assigned.
+ */
+const splitArrayVariant = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+): { array: SchemaOrRef; objects: SchemaOrRef[] } | undefined => {
+  const variants: SchemaOrRef[] = schema.oneOf ?? schema.anyOf ?? [];
+  const array = variants.find((variant) => isArrayVariant(variant, context));
+  if (
+    !array ||
+    (schema.discriminator ?? schema.properties ?? schema.items) ||
+    schema.allOf ||
+    context.output.override.useReadonlyArrays
+  ) {
+    return undefined;
+  }
+  const objects = variants.filter(
+    (variant) => variant !== array && !isNullTypeSchema(variant),
+  );
+  return objects.every((variant) => {
+    const object = classifyUnionVariant(variant, context, new Set());
+    return (
+      object.kind === 'walkable' &&
+      object.objectShaped &&
+      !object.schema.readOnly
+    );
+  })
+    ? { array, objects }
+    : undefined;
+};
+
 /**
  * Emits the statements for a `oneOf`/`anyOf`. An explicit mapping dispatches
  * by the discriminator value. A partial mapping on a projected request uses
  * that dispatch for its writable keys and falls back to the remaining variants.
- * With no usable mapping, the variants are walked by property presence.
+ * With no usable mapping, the variants are walked by property presence, after
+ * `Array.isArray` when one of them is an array (`splitArrayVariant`).
  */
-const buildUnionStatements = (params: {
+const buildUnionStatements = ({
+  schema,
+  writeAccessor,
+  ...params
+}: {
   schema: OpenApiNonBooleanSchemaObject;
   accessor: string;
   context: ContextSpec;
   visitedRefs: Set<string>;
   depth: number;
+  writeAccessor?: string;
   mode: DateTransformMode;
   seenStringLeaves: Set<string>;
   shared?: boolean;
-}): BuildResult =>
-  params.schema.discriminator?.propertyName &&
-  getWritableDiscriminatorMapping(params.schema.discriminator)
-    ? buildMappedUnionStatements(params)
-    : buildUndiscriminatedUnionStatements(params);
+}): BuildResult => {
+  if (
+    schema.discriminator?.propertyName &&
+    getWritableDiscriminatorMapping(schema.discriminator)
+  ) {
+    return buildMappedUnionStatements({ schema, ...params });
+  }
+
+  const { accessor, context, mode } = params;
+  const split =
+    params.shared || mode.recursion?.untypedRounds
+      ? undefined
+      : splitArrayVariant(schema, context);
+  if (!split) return buildUndiscriminatedUnionStatements({ schema, ...params });
+
+  const guard = (
+    condition: string,
+    { statements, cyclicRefs }: BuildResult,
+    prelude: string[] = [],
+  ): BuildResult => ({
+    statements:
+      statements.length === 0
+        ? []
+        : [`if (${condition}) {`, ...indent([...prelude, ...statements]), '}'],
+    cyclicRefs,
+  });
+  const objects = { anyOf: split.objects };
+  return mergeResults([
+    guard(
+      `Array.isArray(${accessor})`,
+      buildStatements({ ...params, schema: split.array, writeAccessor }),
+    ),
+    guard(
+      `!Array.isArray(${accessor})`,
+      buildUndiscriminatedUnionStatements({ ...params, schema: objects }),
+      mode.objectPrelude(accessor, objects, context, writeAccessor),
+    ),
+  ]);
+};
 
 export interface BuildDateTransformParams {
   schema: SchemaOrRef;
@@ -2809,6 +2922,8 @@ const needsObjectCopy = (
     seenRefs.add(ref);
   }
   if (isDateOnlySchema(schema)) return false;
+  // Its walk copies the value itself, once it knows that it is an object.
+  if (splitArrayVariant(schema, context)) return false;
   if (
     hasOwnProperties(schema) ||
     schema.discriminator ||
@@ -3261,7 +3376,7 @@ const buildWithRecursion = (
     assumedEmpty: new Set(),
     typedLate: new Set(),
     dropped: new Set(),
-    hasUntyped: false,
+    untypedRounds: 0,
   };
   for (;;) {
     recursion.built.clear();
@@ -3291,8 +3406,8 @@ const buildWithRecursion = (
     findCalls(result.statements.join('\n'));
     const untyped = called.filter((ref) => !recursion.types.has(ref));
     if (untyped.length > 0) {
-      if (!recursion.hasUntyped) {
-        recursion.hasUntyped = true;
+      if (recursion.untypedRounds < 2) {
+        recursion.untypedRounds++;
         recursion.nonEmpty.clear();
         continue;
       }
@@ -3568,7 +3683,194 @@ ${indent(result.statements).join('\n')}
 export interface GeneratedDateDeserializer {
   name: string;
   implementation: string;
+  /**
+   * The deserializer picks the conversion by the response's `Content-Type`,
+   * its optional second argument.
+   */
+  takesContentType?: boolean;
 }
+
+/** The `Content-Type` in a plain object of headers, whose casing can vary. */
+export const getContentTypeExpression = (headers: string) =>
+  `Object.entries(${headers} ?? {}).find(([name]) => name.toLowerCase() === 'content-type')?.[1]`;
+
+const NDJSON_REGEX = /nd-?json/i;
+
+const normalizeMediaType = (contentType: string) =>
+  contentType.split(';', 1)[0].trim().toLowerCase();
+
+/** Splits a content type on each `;` outside quotes. */
+const MEDIA_TYPE_PARTS_REGEX = /(?:"(?:\\.|[^"\\])*"|[^";])+/g;
+
+/** A parameter whose value needs no quotes: `a = "b"` equals `a=b`. */
+const TOKEN_PARAMETER_REGEX = /^([^\s=]+)\s*=\s*("?)([^\s";\\]*)\2$/;
+
+/** The media type, then its parameters. `charset` says nothing of the body. */
+const getMediaTypeParts = ({ contentType }: ResReqTypesValue) =>
+  (contentType.toLowerCase().match(MEDIA_TYPE_PARTS_REGEX) ?? [])
+    .map((part) => part.trim().replace(TOKEN_PARAMETER_REGEX, '$1=$3'))
+    .filter((part) => part && !part.startsWith('charset='));
+
+/**
+ * The deserializer of a referenced response with several media types. It takes
+ * the response's alias, which joins them, converts a JSON body as its own type
+ * and returns any other body as it is.
+ */
+const generateRepresentationsDeserializer = ({
+  operationName,
+  name,
+  response,
+  representations,
+  context,
+}: {
+  operationName: string;
+  name: string;
+  response: GetterResponse;
+  representations: ResReqTypesValue[];
+  context: ContextSpec;
+}): GeneratedDateDeserializer | undefined => {
+  const aliasType = response.definition.success;
+  const isJson = (type: ResReqTypesValue) =>
+    type.contentType.toLowerCase().includes('json') &&
+    !NDJSON_REGEX.test(type.contentType) &&
+    !isBinaryResponseType(type);
+  const others = representations.filter((type) => !isJson(type));
+  const binaryCheck = others.some((type) => isBinaryResponseType(type))
+    ? ' || body instanceof Blob || ArrayBuffer.isView(body) || (body as unknown) instanceof ArrayBuffer'
+    : '';
+
+  const convert = ({
+    value: bodyType,
+    originalSchema: schema = {},
+  }: ResReqTypesValue) => {
+    const { result, declarations } = buildWithRecursion(
+      { ...responseMode, guardsRequired: true },
+      {
+        operationName,
+        typeNames: response.imports.map(({ name }) => name),
+        helperTypes: [aliasType, bodyType],
+        context,
+      },
+      (mode) =>
+        buildStatements({
+          schema,
+          accessor: 'data',
+          context,
+          visitedRefs: new Set(),
+          depth: 0,
+          mode,
+          typePath: bodyType,
+        }),
+    );
+    const convertsRoot = writesToAccessorItself(schema, context);
+    return {
+      convertsRoot,
+      converts: result.statements.length > 0,
+      lines:
+        result.statements.length === 0
+          ? ['return body;']
+          : [
+              `${convertsRoot ? 'let' : 'const'} data = body as ${bodyType};`,
+              `if (${convertsRoot ? 'data == null' : "typeof data !== 'object' || data === null"}${binaryCheck}) return body;`,
+              ...declarations.flatMap((it) => it.split('\n')),
+              ...result.statements,
+              // Anything but the root is converted in place.
+              `return ${convertsRoot ? 'data' : 'body'};`,
+            ],
+    };
+  };
+
+  // JSON media types with the same schema share a conversion.
+  const groups = [
+    ...Map.groupBy(representations.filter(isJson), ({ originalSchema }) =>
+      JSON.stringify(originalSchema),
+    ).values(),
+  ];
+  const conversions = groups.map(([type]) => convert(type));
+  if (!conversions.some(({ converts }) => converts)) return undefined;
+
+  const takesContentType =
+    groups.length > 1 ||
+    others.some(
+      (type) =>
+        // A string can be a root value as well as a text body, and axios
+        // parses an ndjson body of one line.
+        !isBinaryResponseType(type) &&
+        (conversions[0].convertsRoot || NDJSON_REGEX.test(type.contentType)),
+    );
+  let { lines } = conversions[0];
+  if (takesContentType) {
+    const jsonTypes = groups.flatMap((types, index) =>
+      types.map((type) => ({
+        parts: getMediaTypeParts(type),
+        body: conversions[index].lines,
+      })),
+    );
+    // Types that only a parameter such as `profile` tells apart, the most
+    // specific one first.
+    const parameterized = jsonTypes
+      .filter(({ parts: [base], body }) =>
+        jsonTypes.some(
+          (other) => other.parts[0] === base && other.body !== body,
+        ),
+      )
+      .toSorted((a, b) => b.parts.length - a.parts.length);
+    // Not every client knows the media type, a header can lack the parameter,
+    // and a mocked response calls JSON `text/plain`. Then the first JSON type
+    // applies.
+    const bodies = new Map([['', lines]]);
+    for (const type of jsonTypes) {
+      const label = parameterized.includes(type)
+        ? type.parts.join(';')
+        : type.parts[0];
+      if (!bodies.has(label)) bodies.set(label, type.body);
+    }
+    for (const { parts } of parameterized) {
+      if (!bodies.has(parts[0])) bodies.set(parts[0], lines);
+    }
+    const known = [
+      `type.includes('json')`,
+      ...new Set(
+        others
+          .map(({ contentType }) => normalizeMediaType(contentType))
+          .filter((type) => !type.includes('json'))
+          .map((type) => `type === ${JSON.stringify(type)}`),
+      ),
+    ].join(' || ');
+    lines = [
+      ...(parameterized.length > 0
+        ? [
+            `const parts = (String(contentType ?? '').toLowerCase().match(${MEDIA_TYPE_PARTS_REGEX}) ?? []).map((it) => it.trim().replace(${TOKEN_PARAMETER_REGEX}, '$1=$3'));`,
+            `const declared = ${JSON.stringify(parameterized.map(({ parts }) => parts))};`,
+            `const type = declared.find((it) => it.every((part) => parts.includes(part)))?.join(';') ?? parts[0] ?? '';`,
+          ]
+        : [
+            `const type = String(contentType ?? '').replace(/;.*/, '').trim().toLowerCase();`,
+          ]),
+      `switch (${known} ? type : '') {`,
+      ...indent([
+        ...[...Map.groupBy(bodies, ([, body]) => body)].flatMap(
+          ([body, entries]) => [
+            `${entries.map(([label]) => `case ${JSON.stringify(label)}:`).join(' ')} {`,
+            ...indent(body),
+            '}',
+          ],
+        ),
+        'default: return body;',
+      ]),
+      '}',
+    ];
+  }
+
+  return {
+    name,
+    implementation: `const ${name} = (body: ${aliasType}${takesContentType ? ', contentType?: unknown' : ''}): ${aliasType} => {
+${indent(lines).join('\n')}
+};
+`,
+    takesContentType,
+  };
+};
 
 /**
  * Builds a `deserialize{Op}Response` function converting schema-declared
@@ -3576,13 +3878,15 @@ export interface GeneratedDateDeserializer {
  * there is nothing to transform, so callers emit no code.
  *
  * Success responses with different bodies are walked as a union, since not
- * every client passes the status on.
+ * every client passes the status on. The media types of a referenced response
+ * are told apart instead, see {@link generateRepresentationsDeserializer}.
  */
 export const generateResponseDateDeserializer = ({
   operationName,
   response,
   context,
   props,
+  name = getDateHelperNames(operationName, props).deserializer,
   eventStream = false,
 }: {
   operationName: string;
@@ -3590,6 +3894,8 @@ export const generateResponseDateDeserializer = ({
   context: ContextSpec;
   /** See {@link getDateHelperNames}. */
   props?: GetterProps;
+  /** For a client that declares several deserializers for one operation. */
+  name?: string;
   /**
    * Builds the deserializer for one `text/event-stream` event instead of the
    * whole body: the schema of the single event-stream success response
@@ -3604,8 +3910,7 @@ export const generateResponseDateDeserializer = ({
   const { success } = response.types;
   const successTypes = success.filter(({ value, contentType }) =>
     eventStream
-      ? contentType.split(';', 1)[0].trim().toLowerCase() ===
-        'text/event-stream'
+      ? normalizeMediaType(contentType) === 'text/event-stream'
       : value !== 'void' && contentType !== '',
   );
   if (successTypes.length === 0) return undefined;
@@ -3619,7 +3924,7 @@ export const generateResponseDateDeserializer = ({
     (!eventStream && !contentType.toLowerCase().includes('json')) ||
     // The client reads each media type its own way, and ndjson as text.
     (isShared &&
-      (/nd-?json/i.test(contentType) ||
+      (NDJSON_REGEX.test(contentType) ||
         successTypes.some(
           (type) =>
             type.contentType !== contentType ||
@@ -3627,6 +3932,16 @@ export const generateResponseDateDeserializer = ({
         )))
   ) {
     return undefined;
+  }
+
+  if (!eventStream && successType.representations) {
+    return generateRepresentationsDeserializer({
+      operationName,
+      name,
+      response,
+      representations: successType.representations,
+      context,
+    });
   }
 
   // Types of the same name can still differ in the `format` they decode.
@@ -3679,7 +3994,6 @@ export const generateResponseDateDeserializer = ({
     : writesToAccessorItself(schema, context)
       ? '!data'
       : "typeof data !== 'object' || data === null";
-  const name = getDateHelperNames(operationName, props).deserializer;
   const implementation = `const ${name} = (data: ${dataType}): ${dataType} => {
   if (${skipped}) return data;
 ${indent([...declarations.flatMap((it) => it.split('\n')), ...result.statements]).join('\n')}

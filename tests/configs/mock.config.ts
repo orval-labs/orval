@@ -3,6 +3,19 @@ import { defineConfig } from 'orval';
 
 export default defineConfig({
   logLevel: 'error',
+  emptyCombiners: {
+    output: {
+      target: '../generated/mock/empty-combiners/endpoints.ts',
+      mock: {
+        generators: [{ type: 'faker' }],
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/all-of-without-type.yaml',
+    },
+  },
   petstore: {
     output: {
       target: '../generated/mock/petstore/endpoints.ts',
@@ -1542,6 +1555,20 @@ export default defineConfig({
     },
     input: {
       target: '../specifications/issue-4728.yaml',
+    },
+  },
+  mswQueryMethod: {
+    output: {
+      target: '../generated/mock/msw-query-method/endpoints.ts',
+      schemas: '../generated/mock/msw-query-method/model',
+      client: 'fetch',
+      baseUrl: 'http://localhost',
+      mock: true,
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/msw-query-method.yaml',
     },
   },
 });

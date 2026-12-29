@@ -80,6 +80,20 @@ describe('writeTagsOperationsMode', () => {
     expect(fs.readFileSync(getHealthPath, 'utf8')).toContain('useGetHealth');
   });
 
+  it('writes the operation when its tag contains a quoted path', async () => {
+    const props = createSplitModeProps(path.join(tmpDir, 'petstore.ts'));
+    props.output.mode = OutputMode.TAGS_OPERATIONS;
+    props.output.client = OutputClient.FETCH;
+    props.builder.operations.listPets.tags = ["Pets '/mine'"];
+
+    const paths = await writeTagsOperationsMode({
+      ...props,
+      needSchema: false,
+    });
+
+    expect(paths).toContain(path.join(tmpDir, 'pets--mine', 'list-pets.ts'));
+  });
+
   it('writes the shared global schemas file when needSchema is true and output.schemas is unset', async () => {
     const target = path.join(tmpDir, 'petstore.ts');
     const baseProps = createSplitModeProps(target);

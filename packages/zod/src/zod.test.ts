@@ -7,6 +7,7 @@ import type {
   ZodVariantOption,
   OpenApiDocument,
   OpenApiParameterObject,
+  OpenApiPathItemObject,
   OpenApiReferenceObject,
   OpenApiResponsesObject,
   OpenApiSchemaObject,
@@ -3943,7 +3944,7 @@ describe('generateZodValidationSchemaDefinition`', () => {
 
       expect(result).toEqual({
         functions: [
-          ['enumObject', enumObject],
+          ['numberEnumObject', enumObject],
           ['optional', undefined],
         ],
         consts: [],
@@ -4003,7 +4004,7 @@ describe('generateZodValidationSchemaDefinition`', () => {
 
       expect(result).toEqual({
         functions: [
-          ['enumObject', enumObject],
+          ['numberEnumObject', enumObject],
           ['optional', undefined],
         ],
         consts: [],
@@ -7779,6 +7780,29 @@ describe('generateZodValidationSchemaDefinition`', () => {
   });
 
   describe('useReusableSchemas mode', () => {
+    it('names a $ref that only has the marker of the factories beside it', () => {
+      const result = generateZodValidationSchemaDefinition(
+        {
+          $ref: '#/components/schemas/Pet',
+          'x-orval-factory': true,
+        } as OpenApiSchemaObject,
+        makeContextSpec({
+          spec: {
+            components: {
+              schemas: { Pet: { type: 'object', properties: {} } },
+            },
+          },
+        }),
+        'someField',
+        false,
+        false,
+        { required: true, useReusableSchemas: true },
+      );
+      expect(result.functions).toEqual([
+        ['namedRef', { name: 'Pet', sourceRef: '#/components/schemas/Pet' }],
+      ]);
+    });
+
     it('emits namedRef for a plain $ref to components/schemas', () => {
       const context = makeContextSpec({
         spec: {
@@ -8889,6 +8913,40 @@ const arrayQueryApiSchema = createTestGeneratorOptions({
   },
 });
 describe('generatePartOfSchemaGenerateZod', () => {
+  it('reads a QUERY operation from the path item', async () => {
+    const options = structuredClone(basicApiSchema);
+    const cats: OpenApiPathItemObject | undefined =
+      options.context.spec.paths?.['/cats'];
+    if (cats) {
+      cats.query = cats.post;
+      delete cats.post;
+    }
+    const all = {
+      param: true,
+      query: true,
+      header: true,
+      body: true,
+      response: true,
+    };
+    const verbOptions = createTestGeneratorVerbOptions({
+      pathRoute: '/cats',
+      verb: 'query',
+      operationName: 'test',
+      typeName: 'test',
+      override: { zod: { generate: all } },
+    });
+    const { implementation } = await generateZod(
+      verbOptions,
+      options,
+      testOutput,
+    );
+
+    expect(implementation).toContain('export const TestParams = zod.object(');
+    expect(implementation).toContain('export const TestBody = zod.object(');
+    expect(implementation).toContain('export const TestResponse = zod.object(');
+    expect(isObjectResponseSchema(verbOptions, options.context)).toBe(true);
+  });
+
   it('Default Config', async () => {
     const result = await generateZod(
       createTestGeneratorVerbOptions({
@@ -11027,6 +11085,135 @@ describe('generateZodWithMultiTypeArray', () => {
     expect(parsed.zod).toBe(
       'zod.union([zod.string(),zod.number(),zod.boolean()]).nullable()',
     );
+  });
+
+  it.each([
+    [{ type: ['null'] }, true, 'zod.null()'],
+    [{ type: ['null'] }, false, 'zod.null().optional()'],
+    [{ type: ['null'], default: null }, false, 'zod.null().default(idDefault)'],
+    [
+      { type: 'array', items: { type: ['null'] } },
+      true,
+      'zod.array(zod.null())',
+    ],
+    // Swashbuckle writes a nullable `$ref` this way.
+    [
+      { type: ['null'], oneOf: [{ type: 'string' }] },
+      true,
+      'zod.string().nullable()',
+    ],
+    [
+      { type: ['null'], oneOf: [{ type: 'string' }] },
+      false,
+      'zod.string().nullish()',
+    ],
+  ])(
+    "generates a schema for `type: ['null']`: %j, required %s",
+    (schema, required, expected) => {
+      const context = createTestContextSpec();
+      for (const isZodV4 of [true, false]) {
+        const result = generateZodValidationSchemaDefinition(
+          schema as OpenApiSchemaObject,
+          context,
+          'id',
+          false,
+          isZodV4,
+          { required },
+        );
+
+        expect(
+          parseZodValidationSchemaDefinition(
+            result,
+            context,
+            false,
+            false,
+            isZodV4,
+          ).zod,
+        ).toBe(expected);
+      }
+    },
+  );
+
+  it.each([
+    [
+      { type: ['string', 'integer'], default: 'abc' },
+      'zod.union([zod.string(),zod.int()]).default(idDefault)',
+      'export const idDefault = `abc`;',
+    ],
+    [
+      { type: ['string', 'integer', 'null'], default: 5 },
+      'zod.union([zod.string(),zod.int()]).nullish().default(idDefault)',
+      'export const idDefault = 5;',
+    ],
+    [
+      {
+        type: ['string', 'array'],
+        items: { type: 'string', enum: ['a', 'b'] },
+        default: ['a'],
+      },
+      "zod.union([zod.string(),zod.array(zod.enum(['a', 'b']))]).default([`a`])",
+      '',
+    ],
+    [
+      { type: ['string', 'integer'], format: 'date', default: '2020-01-01' },
+      'zod.union([zod.date(),zod.int()]).default(idDefault)',
+      'export const idDefault = new Date("2020-01-01");',
+    ],
+    [
+      {
+        type: ['string', 'null'],
+        format: 'date',
+        enum: ['2020-01-01'],
+        default: '2020-01-01',
+      },
+      "zod.enum(['2020-01-01']).nullish().default(idDefault)",
+      'export const idDefault = `2020-01-01`;',
+    ],
+  ])('applies the default to the whole union: %j', (schema, zod, consts) => {
+    const context = createTestContextSpec({
+      output: { override: { useDates: true } },
+    });
+    const result = generateZodValidationSchemaDefinition(
+      schema as OpenApiSchemaObject,
+      context,
+      'id',
+      false,
+      true,
+      { required: false },
+    );
+    const parsed = parseZodValidationSchemaDefinition(
+      result,
+      context,
+      false,
+      false,
+      true,
+    );
+
+    expect(parsed.zod).toBe(zod);
+    expect(parsed.consts).toBe(consts);
+  });
+
+  it('shows the default to a schemaExtension of each type', () => {
+    const validatorsGenerator = vi.fn(() => null);
+    generateZodValidationSchemaDefinition(
+      { type: ['string', 'integer'], default: 5 },
+      createTestContextSpec(),
+      'id',
+      false,
+      true,
+      {
+        required: false,
+        schemaExtension: [
+          { type: 'string', format: '', validatorsGenerator },
+          { type: 'integer', format: '', validatorsGenerator },
+        ],
+      },
+    );
+
+    expect(validatorsGenerator.mock.calls).toEqual([
+      [{ type: 'string', default: 5 }],
+      [{ type: 'integer', default: 5 }],
+    ]);
   });
 
   it('handles multi-type arrays without null', () => {
@@ -16218,6 +16405,22 @@ describe('discriminated unions (#1907, #2085)', () => {
     expect(result).not.toContain('zod.union(');
   });
 
+  it('keeps a plain union when a discriminator lists only objects (#4997)', () => {
+    const result = render({
+      ...catDogUnion,
+      oneOf: [
+        ...catDogBranches,
+        {
+          type: 'object',
+          properties: { type: { type: 'object', enum: [{}] } },
+          required: ['type'],
+        },
+      ],
+    });
+    expect(result).toContain('zod.union([');
+    expect(result).not.toContain('zod.discriminatedUnion');
+  });
+
   it('supports anyOf discriminators, not just oneOf', () => {
     const result = render({
       anyOf: catDogBranches,
@@ -17568,8 +17771,210 @@ describe('isObjectResponseSchema / hasResponseSchema', () => {
   });
 });
 
+describe('date defaults inside objects and arrays', () => {
+  const day: OpenApiSchemaObject = { type: 'string', format: 'date' };
+  const event: OpenApiSchemaObject = {
+    type: 'object',
+    properties: { event_day: day },
+  };
+  const date = 'new Date("2020-01-01")';
+  const text = '"2020-01-01" as const';
+
+  const generate = (
+    schema: OpenApiSchemaObject,
+    override: Record<string, unknown> = { useDates: true },
+  ) => {
+    const context = makeContextSpec({
+      spec: {
+        components: {
+          schemas: {
+            Day: day,
+            Event: event,
+            Dynamic: { ...day, $dynamicAnchor: 'day' },
+          },
+        },
+      },
+      override,
+    });
+    const { functions, consts } = generateZodValidationSchemaDefinition(
+      schema,
+      context,
+      'event',
+      false,
+      true,
+      { required: true, useReusableSchemas: true },
+    );
+    const [fn, value] = functions.find(([name]) =>
+      ['default', 'prefault'].includes(name),
+    ) ?? [undefined, undefined];
+    return { fn, value: value === 'eventDefault' ? consts.join('') : value };
+  };
+  const hoisted = (value: string) => `export const eventDefault = ${value};`;
+
+  it.each<[OpenApiSchemaObject, string]>([
+    [
+      { ...event, default: { event_day: '2020-01-01' } },
+      hoisted(`{ "event_day": ${date} }`),
+    ],
+    [
+      {
+        type: 'object',
+        properties: { event },
+        default: { event: { event_day: '2020-01-01' } },
+      },
+      hoisted(`{ "event": { "event_day": ${date} } }`),
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: day,
+        default: { a: '2020-01-01' },
+      },
+      hoisted(`{ "a": ${date} }`),
+    ],
+    [
+      { type: 'array', items: day, default: ['2020-01-01'] },
+      hoisted(`[${date}]`),
+    ],
+    [
+      { type: 'array', items: event, default: [{ event_day: '2020-01-01' }] },
+      `[{ "event_day": ${date} }]`,
+    ],
+    [
+      {
+        type: 'array',
+        prefixItems: [day, { type: 'string' }],
+        default: ['2020-01-01', '2020-01-01'],
+      },
+      `[${date}, ${text}]`,
+    ],
+    [
+      {
+        type: 'object',
+        properties: {
+          event_day: { allOf: [day] },
+          end_day: { oneOf: [day, { type: 'null' }] },
+        },
+        default: { event_day: '2020-01-01', end_day: '2020-01-01' },
+      },
+      hoisted(`{ "event_day": ${date}, "end_day": ${date} }`),
+    ],
+    [
+      { $ref: '#/components/schemas/Day', default: '2020-01-01' },
+      hoisted(date),
+    ],
+    [
+      {
+        $ref: '#/components/schemas/Event',
+        default: { event_day: '2020-01-01' },
+      },
+      `{ ...{ "event_day": ${date} } }`,
+    ],
+    [{ $dynamicRef: '#day', default: '2020-01-01' }, hoisted(date)],
+    [
+      {
+        oneOf: [
+          {
+            type: 'object',
+            required: ['kind'],
+            properties: { kind: { type: 'string', enum: ['a'] }, on: day },
+          },
+          {
+            type: 'object',
+            required: ['kind'],
+            properties: {
+              kind: { type: 'string', enum: ['b'] },
+              on: { type: 'string' },
+            },
+          },
+        ],
+        default: { kind: 'a', on: '2020-01-01' },
+      },
+      hoisted(`{ "kind": "a" as const, "on": ${date} }`),
+    ],
+    [
+      {
+        type: 'object',
+        properties: { on: day },
+        oneOf: [
+          {
+            type: 'object',
+            required: ['kind'],
+            properties: { kind: { type: 'string', enum: ['a'] }, at: day },
+          },
+          {
+            type: 'object',
+            required: ['kind'],
+            properties: { kind: { type: 'string', enum: ['b'] } },
+          },
+        ],
+        default: { kind: 'a', on: '2020-01-01', at: '2020-01-01' },
+      },
+      hoisted(`{ "kind": "a" as const, "on": ${date}, "at": ${date} }`),
+    ],
+  ])('writes the date as a Date: %j', (schema, value) => {
+    expect(generate(schema).value).toBe(value);
+    expect(generate(schema, {}).value).not.toContain('new Date');
+  });
+
+  it('keeps enum values and plain strings as strings', () => {
+    expect(
+      generate({
+        type: 'object',
+        properties: {
+          event_day: day,
+          fixed_day: { ...day, enum: ['2020-01-01'] },
+          fixed_ref: {
+            $ref: '#/components/schemas/Day',
+            enum: ['2020-01-01'],
+          },
+          name: { type: 'string' },
+        },
+        default: {
+          event_day: '2020-01-01',
+          fixed_day: '2020-01-01',
+          fixed_ref: '2020-01-01',
+          name: '2020-01-01',
+        },
+      }).value,
+    ).toBe(
+      hoisted(
+        `{ "event_day": ${date}, "fixed_day": ${text}, "fixed_ref": ${text}, "name": ${text} }`,
+      ),
+    );
+  });
+
+  it('keeps numeric literals and a `__proto__` key beside a date', () => {
+    expect(
+      generate({
+        type: 'object',
+        properties: { event_day: day, status: { type: 'integer', enum: [1] } },
+        default: JSON.parse(
+          '{"event_day":"2020-01-01","status":1,"__proto__":null}',
+        ),
+      }).value,
+    ).toBe(
+      hoisted(
+        `{ "event_day": ${date}, "status": 1 as const, ["__proto__"]: null }`,
+      ),
+    );
+  });
+
+  it('feeds the date through the renaming of its key', () => {
+    expect(
+      generate(
+        { ...event, default: { event_day: '2020-01-01' } },
+        { useDates: true, namingConvention: { properties: 'camelCase' } },
+      ),
+    ).toEqual({
+      fn: 'prefault',
+      value: hoisted(`{ "event_day": ${date} }`),
+    });
+  });
+});
+
 describe('namingConvention.properties (#4226)', () => {
-  const render = (
+  const generate = (
     schema: OpenApiSchemaObject,
     {
       version = 4,
@@ -17611,8 +18016,10 @@ describe('namingConvention.properties (#4226)', () => {
       undefined,
       undefined,
       variant,
-    ).zod;
+    );
   };
+  const render = (...args: Parameters<typeof generate>) =>
+    generate(...args).zod;
 
   const widget: OpenApiSchemaObject = {
     type: 'object',
@@ -17622,6 +18029,59 @@ describe('namingConvention.properties (#4226)', () => {
       nick_name: { type: 'string' },
     },
   };
+
+  it('feeds the default of a type array through the renaming', () => {
+    expect(
+      render({
+        ...widget,
+        type: ['string', 'object'],
+        default: { widget_id: 'a' },
+      }),
+    ).toMatch(/^zod\.union\(.*\)\.prefault\(widgetDefault\)$/s);
+  });
+
+  it.each<OpenApiSchemaObject>([
+    { type: 'array', items: widget, default: [{ widget_id: 'a' }] },
+    { type: ['string', 'array'], items: widget, default: [{ widget_id: 'a' }] },
+    {
+      type: 'object',
+      properties: { item: widget },
+      default: { item: { widget_id: 'a' } },
+    },
+    {
+      type: 'object',
+      additionalProperties: widget,
+      default: { a: { widget_id: 'a' } },
+    },
+    { oneOf: [widget, { type: 'string' }], default: { widget_id: 'a' } },
+  ])('feeds a default through the renaming of nested keys: %j', (schema) => {
+    const { zod, consts } = generate(schema);
+    expect(zod).toContain('.prefault(');
+    expect(consts + zod).toMatch(/"?widget_id"?: ["']a["']/);
+    expect(render(schema, { properties: false })).not.toContain('.prefault(');
+  });
+
+  it.each<OpenApiSchemaObject>([
+    {
+      type: 'array',
+      items: { $ref: '#/components/schemas/Widget' },
+      default: [{ widget_id: 'a' }],
+    },
+    { $ref: '#/components/schemas/Widget', default: { widget_id: 'a' } },
+  ])('feeds a default through the renaming of a named schema: %j', (schema) => {
+    const definition = generateZodValidationSchemaDefinition(
+      schema,
+      makeContextSpec({
+        spec: { components: { schemas: { Widget: widget } } },
+        override: { namingConvention: { properties: 'camelCase' } },
+      }),
+      'widget',
+      false,
+      true,
+      { required: true, useReusableSchemas: true },
+    );
+    expect(definition.functions.map(([fn]) => fn)).toContain('prefault');
+  });
 
   it('validates the spec keys and hands out the converted ones', () => {
     expect(render(widget)).toBe(
@@ -18289,7 +18749,19 @@ describe('oneOf as zod.xor', () => {
     ).toContain('zod.xor([');
   });
 
+  it('demotes a branch whose enum of objects is left out', () => {
+    expect(
+      render(
+        { oneOf: [{ type: 'string' }, { type: 'object', enum: [{}] }] },
+        true,
+      ),
+    ).toContain('zod.union([');
+  });
+
   it('keeps zod.xor for an empty `not`, which renders as zod.never()', () => {
+    expect(
+      render({ oneOf: [{ type: 'string' }, { not: {}, enum: [{}] }] }, true),
+    ).toBe('zod.xor([zod.string(),zod.never()])');
     expect(render({ oneOf: [{ type: 'string' }, { not: {} }] }, true)).toBe(
       'zod.xor([zod.string(),zod.never()])',
     );
@@ -18737,6 +19209,39 @@ describe.each([
       expect(render({ type: 'string', enum: ['a', 'b'], const: 'a' })).toBe(
         `${pure}zod.enum(['a'])`,
       );
+    });
+
+    it('checks the type when an enum lists only objects (#4997)', () => {
+      expect(render({ type: 'boolean', enum: [{}] })).toBe(
+        `${pure}zod.boolean()`,
+      );
+      expect(render({ enum: [{}] })).toBe(`${pure}zod.unknown()`);
+      expect(
+        render({
+          type: 'object',
+          properties: { a: { type: 'string' } },
+          required: ['a'],
+          enum: [{ a: 'x' }],
+        }),
+      ).toBe(
+        render({
+          type: 'object',
+          properties: { a: { type: 'string' } },
+          required: ['a'],
+        }),
+      );
+    });
+
+    it('checks the type when an object const goes with an enum of objects', () => {
+      const object = render({ type: 'object' });
+      expect(render({ type: 'object', const: {}, enum: [{}] })).toBe(object);
+      expect(render({ type: 'object', const: 'a', enum: [{}] })).toBe(
+        `${pure}zod.never()`,
+      );
+    });
+
+    it('emits never for an empty enum (#4997)', () => {
+      expect(render({ type: 'string', enum: [] })).toBe(`${pure}zod.never()`);
     });
 
     it('emits never when const conflicts with enum or when a schema is unsatisfiable', () => {

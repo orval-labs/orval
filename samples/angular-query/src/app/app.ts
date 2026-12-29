@@ -155,11 +155,11 @@ import { injectListPets as injectListPetsCustom } from '../api/endpoints-custom-
         <section class="section">
           <h2>🔧 No-Transformer Endpoint</h2>
           <p class="subtitle">
-            endpoints-no-transformer - native HttpClient, no mocks
+            endpoints-no-transformer - native HttpClient
           </p>
           <p class="notice">
-            <strong>NG0203 Bug Test:</strong> If you see pets loading, the fix
-            works!
+            These hooks are generated without an input transformer or mutator,
+            so their request URLs have no /v1 prefix.
           </p>
 
           <h3>Native List Pets</h3>
@@ -310,7 +310,7 @@ export class App {
   protected readonly updatePetMutation = injectUpdatePet();
   protected readonly patchPetMutation = injectPatchPet();
 
-  // No-transformer endpoint (native HttpClient) - this tests the NG0203 fix!
+  // No-transformer endpoint (native HttpClient)
   protected readonly petsNative = injectListPetsNative({ limit: '5' });
   protected readonly searchPetsNative = injectSearchPetsNative({
     requirednullableString: 'test',
@@ -337,7 +337,7 @@ export class App {
   }
 
   deletePetById() {
-    this.deletePetMutation.mutate({ petId: '1' });
+    this.deletePetMutation.mutate({ petId: this.petId() });
   }
 
   updatePetDetails() {
@@ -345,7 +345,7 @@ export class App {
     if (!currentPet) return;
 
     this.updatePetMutation.mutate({
-      petId: '1',
+      petId: this.petId(),
       data: {
         ...currentPet,
         name: currentPet.name + ' (updated)',
@@ -355,7 +355,7 @@ export class App {
 
   patchPetTag() {
     this.patchPetMutation.mutate({
-      petId: '1',
+      petId: this.petId(),
       data: { tag: 'patched-tag' },
     });
   }

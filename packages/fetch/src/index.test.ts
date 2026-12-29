@@ -12,6 +12,7 @@ import type {
 import {
   getBody,
   getProps,
+  getResponse,
   GetterPropType,
   HTTP_STATUS_CODE_SHARED_TYPES,
   logger,
@@ -52,6 +53,7 @@ type TestParameter = {
   // Record keeps widened fixture objects assignable. OpenApiSchemaObject
   // adds JSON Schema booleans, which Record<string, unknown> rejects.
   schema?: OpenApiSchemaObject | Record<string, unknown>;
+  content?: Record<string, unknown>;
 };
 
 const successType = (
@@ -423,14 +425,17 @@ describe('generateRequestFunction — form-style object query parameters', () =>
     >['objectQueryParams'],
     params: Record<string, unknown>,
     useDates = false,
+    useBigInt = false,
   ) => {
     const verbOptions = makeVerbOptions({
       queryParams: { ...STUB_QUERY_PARAMS, objectQueryParams },
       props: [QUERY_PARAMS_PROP],
     });
+    const context = makeContext(parameters, useDates);
+    context.output.override.useBigInt = useBigInt;
     const implementation = generateImplementation(
       verbOptions,
-      makeOptions(makeContext(parameters, useDates)),
+      makeOptions(context),
     );
     const urlHelper = /export const getListPetsUrl = [\s\S]*?\n}\n/.exec(
       implementation,
@@ -444,6 +449,78 @@ describe('generateRequestFunction — form-style object query parameters', () =>
     }) as (params: Record<string, unknown>) => string;
     return getListPetsUrl(params);
   };
+
+  it('sends objects and arrays declared with `content` as JSON', () => {
+    const json = (name: string, type: 'object' | 'array') => ({
+      name,
+      in: 'query',
+      content: { 'application/json': { schema: { type } } },
+    });
+
+    expect(
+      buildUrl(
+        [
+          json('filter', 'object'),
+          json('ids', 'array'),
+          { name: 'page', in: 'query', schema: { type: 'integer' } },
+        ],
+        undefined,
+        { filter: { limit: 2, name: 'a&b' }, ids: [1, 2], page: 3 },
+      ),
+    ).toBe(
+      `/pets?${new URLSearchParams({ filter: '{"limit":2,"name":"a&b"}', ids: '[1,2]', page: '3' }).toString()}`,
+    );
+  });
+
+  it('keeps a `content` value that is already a JSON string', () => {
+    expect(
+      buildUrl(
+        [
+          {
+            name: 'filter',
+            in: 'query',
+            content: { 'application/json': { schema: { type: 'object' } } },
+          },
+        ],
+        undefined,
+        { filter: '{"limit":2}' },
+      ),
+    ).toBe(
+      `/pets?${new URLSearchParams({ filter: '{"limit":2}' }).toString()}`,
+    );
+  });
+
+  it('sends bigints of `content` params as JSON numbers with useBigInt', () => {
+    const json = (name: string, type: 'object' | 'array') => ({
+      name,
+      in: 'query',
+      content: { 'application/json': { schema: { type } } },
+    });
+
+    expect(
+      buildUrl(
+        [json('filter', 'object'), json('ids', 'array')],
+        undefined,
+        { filter: { owner: { id: 3n } }, ids: [1n, 2n] },
+        false,
+        true,
+      ),
+    ).toBe(
+      `/pets?${new URLSearchParams({ filter: '{"owner":{"id":3}}', ids: '[1,2]' }).toString()}`,
+    );
+  });
+
+  it('sends bigints nested in a form object param as JSON numbers with useBigInt', () => {
+    expect(
+      buildUrl(
+        [pageParameter],
+        [{ key: 'page', strategy: 'flatten' }],
+        { page: { cursor: { id: 1n } } },
+        false,
+        true,
+      ),
+    ).toBe(`/pets?${new URLSearchParams({ cursor: '{"id":1}' }).toString()}`);
+  });
 
   it('spreads an object param into its properties (form, explode: true)', () => {
     expect(
@@ -1735,6 +1812,72 @@ describe('generateRequestFunction — getHeaders helper (#4034)', () => {
     );
 
     expect(implementation).not.toContain('const getHeaders');
+  });
+});
+
+describe('useBigInt JSON request bodies', () => {
+  // `scope` declares names a generated file can import, such as schemas.
+  const sendBody = async (contentType: string, body: unknown, scope = '') => {
+    const context = makeContext();
+    context.output.override.useBigInt = true;
+    const implementation = generateImplementation(
+      makeVerbOptions({
+        verb: Verbs.POST,
+        operationId: 'createPet',
+        operationName: 'createPet',
+        body: {
+          definition: 'CreatePetBody',
+          implementation: 'createPetBody',
+          contentType,
+          isOptional: false,
+        },
+        props: [
+          {
+            name: 'createPetBody',
+            definition: 'createPetBody: CreatePetBody',
+            implementation: 'createPetBody: CreatePetBody',
+            default: false,
+            required: true,
+            type: GetterPropType.BODY,
+          },
+        ],
+      }),
+      makeOptions(context),
+    );
+    const fetch = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.resolve(new Response('[]')),
+    );
+    const createPet = runInNewContext(
+      `(() => { ${scope}\n${toCommonJsScript(implementation)}; return createPet; })()`,
+      { exports: {}, fetch, Headers },
+    ) as (body: unknown) => Promise<unknown>;
+    await createPet(body);
+    return fetch.mock.calls[0]?.[1].body;
+  };
+
+  it.each(['application/json', 'application/xml'])(
+    'sends the bigints of a %s body as JSON numbers',
+    async (contentType) => {
+      expect(
+        await sendBody(contentType, {
+          id: 1n,
+          name: 'Pet',
+          tags: [{ id: 2n }],
+        }),
+      ).toBe('{"id":1,"name":"Pet","tags":[{"id":2}]}');
+    },
+  );
+
+  it('is not affected by a schema named Number', async () => {
+    expect(
+      await sendBody('application/json', { id: 1n }, 'const Number = {};'),
+    ).toBe('{"id":1}');
+  });
+
+  it('rounds a bigint beyond Number.MAX_SAFE_INTEGER', async () => {
+    expect(await sendBody('application/json', { id: 9007199254740993n })).toBe(
+      '{"id":9007199254740992}',
+    );
   });
 });
 
@@ -3081,5 +3224,178 @@ describe('generateRequestFunction - lockedRequestOptions', () => {
     expect(implementation.match(/credentials/g)).toHaveLength(2);
     expect(implementation).toContain("credentials: 'include'");
     expect(implementation).not.toContain("credentials: 'omit'");
+  });
+});
+
+describe('generateRequestFunction — httpClient: ky', () => {
+  const generate = (
+    overrides: Parameters<typeof makeVerbOptions>[0] = {},
+    httpClient: OutputHttpClient = OutputHttpClient.KY,
+  ) => {
+    const context = makeContext();
+    context.output.httpClient = httpClient;
+    const { override, ...rest } = overrides;
+    return generateImplementation(
+      makeVerbOptions({
+        response: {
+          definition: { success: 'Pet[]', errors: 'Error' },
+          contentTypes: ['application/json'],
+          types: {
+            success: [successType({ key: '200', value: 'Pet[]' })],
+            errors: [successType({ key: 'default', value: 'Error' })],
+          },
+        },
+        ...rest,
+        override: {
+          requestOptions: true,
+          fetch: {
+            includeHttpResponseReturnType: true,
+            // Set by `generateVerbOptions` for ky.
+            forceSuccessResponse: true,
+          },
+          ...override,
+        },
+      }),
+      makeOptions(context),
+    );
+  };
+
+  const body = {
+    definition: 'CreatePetBody',
+    implementation: 'createPetBody',
+    contentType: 'application/json',
+    isOptional: false,
+  };
+
+  const mutator = {
+    name: 'customKy',
+    path: './custom-ky',
+    default: false,
+    hasErrorType: false,
+    errorTypeName: '',
+    hasSecondArg: true,
+    hasThirdArg: false,
+    isHook: false,
+  };
+
+  it('issues the request with ky and its options', () => {
+    const implementation = generate();
+
+    expect(implementation).toContain('const res = await ky(getListPetsUrl(');
+    expect(implementation).toContain('options?: KyRequestOptions');
+    expect(implementation).toContain('...options,');
+    expect(implementation).not.toMatch(/\bfetch\(/);
+    expect(implementation).not.toContain('RequestInit');
+  });
+
+  it('returns the success response only and leaves throwing to ky', () => {
+    const implementation = generate();
+
+    expect(implementation).toContain('Promise<listPetsResponseSuccess>');
+    expect(implementation).not.toContain('.ok');
+    expect(implementation).not.toContain('new globalThis.Error()');
+    // The same operation throws by itself with fetch.
+    expect(generate({}, OutputHttpClient.FETCH)).toContain('if (!res.ok)');
+  });
+
+  it('merges the headers of the caller into the generated ones', () => {
+    expect(generate({ verb: Verbs.POST, body })).toContain(
+      "getHeaders({ 'Content-Type': 'application/json' }, options?.headers as RequestInit['headers'])",
+    );
+  });
+
+  it('omits locked keys from the options of ky', () => {
+    expect(
+      generate({
+        override: { requestOptions: true, lockedRequestOptions: { retry: 0 } },
+      }),
+    ).toContain("options?: Omit<NonNullable<KyRequestOptions>, 'retry'>");
+  });
+
+  it('streams an ndjson response from ky', () => {
+    const implementation = generate({
+      response: {
+        definition: { success: 'Pet', errors: '' },
+        contentTypes: ['application/x-ndjson'],
+        types: {
+          success: [
+            successType({
+              key: '200',
+              value: 'Pet',
+              contentType: 'application/x-ndjson',
+            }),
+          ],
+          errors: [],
+        },
+      },
+    });
+
+    expect(implementation).toContain('const stream = await ky(');
+    expect(implementation).not.toContain('stream.ok');
+  });
+
+  it('leaves the request and its options to a mutator', () => {
+    const implementation = generate({ mutator });
+
+    expect(implementation).toContain(
+      'return customKy<listPetsResponseSuccess>(',
+    );
+    expect(implementation).toContain(
+      'options?: Parameters<typeof customKy>[1]',
+    );
+    expect(implementation).not.toContain('await ky(');
+    expect(implementation).not.toContain('KyRequestOptions');
+    // It may take the options of ky, whose headers allow more than `RequestInit`.
+    expect(generate({ verb: Verbs.POST, body, mutator })).toContain(
+      "options?.headers as RequestInit['headers']",
+    );
+  });
+
+  it('rejects an event stream, unless a mutator issues the request', () => {
+    const response = {
+      definition: { success: 'Pet', errors: '' },
+      contentTypes: ['text/event-stream'],
+      types: {
+        success: [
+          successType({
+            key: '200',
+            value: 'Pet',
+            contentType: 'text/event-stream',
+          }),
+        ],
+        errors: [],
+      },
+    };
+
+    expect(() => generate({ response })).toThrow(
+      /event stream of `listPets`.*for this operation.*`throwHttpErrors: false`/,
+    );
+    expect(generate({ response, mutator })).toContain('customKy');
+  });
+});
+
+describe('text next to a response without content (#4974)', () => {
+  it('reads an empty text body as an empty object', () => {
+    const context = makeContext();
+    const implementation = generateRequestFunction(
+      makeVerbOptions({
+        response: getResponse({
+          responses: {
+            '200': {
+              description: 'ok',
+              content: { 'text/plain': { schema: { type: 'string' } } },
+            },
+            '204': { description: 'empty' },
+          },
+          operationName: 'listPets',
+          context,
+        }),
+      }),
+      makeOptions(context),
+    );
+
+    expect(implementation).toContain(
+      "body ? (contentType.includes('json') ? JSON.parse(body) : body) : body !== null && contentType && !contentType.includes('json') ? body : {}",
+    );
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "vue-query-basic",
-  "version": "8.55.0",
+  "version": "8.57.0",
   "type": "module",
   "private": true,
   "scripts": {
@@ -31,13 +31,5 @@
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "vue-tsc": "catalog:vue"
-  },
-  "dependenciesMeta": {
-    "msw": {
-      "built": true
-    }
-  },
-  "msw": {
-    "workerDirectory": "public"
   }
 }

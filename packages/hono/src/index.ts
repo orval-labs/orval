@@ -39,11 +39,13 @@ import {
   SOURCE_FILE_EXTENSIONS,
   type Tsconfig,
   upath,
+  Verbs,
 } from '@orval/core';
 import {
-  generateZod,
+  generateZodSections,
   getFormatTypeZodImports,
   getZodImportSource,
+  type RequestSchemaNames,
 } from '@orval/zod';
 
 function successResponseJsonSchema(
@@ -197,17 +199,30 @@ export const getHonoHeader: ClientHeaderBuilder = ({
 export const getHonoFooter: ClientFooterBuilder = () =>
   ';\n\nexport default app;\n';
 
+// The verbs that `Hono` has a method for. Any other goes through `.on()`.
+const HONO_METHODS = new Set<Verbs>([
+  Verbs.GET,
+  Verbs.POST,
+  Verbs.PUT,
+  Verbs.DELETE,
+  Verbs.OPTIONS,
+  Verbs.PATCH,
+]);
+
 const generateHonoRoute = (
   { operationName, verb }: GeneratorVerbOptions,
   pathRoute: string,
 ) => {
   const path = getRoute(pathRoute);
+  const method = HONO_METHODS.has(verb)
+    ? `${verb}(`
+    : `on('${verb.toUpperCase()}', `;
 
   // `getRoute` only rewrites `{param}` placeholders and sanitizes the
   // captured parameter names; the literal path text passes through
   // unescaped. It is embedded below in a single-quoted literal, so escape it
   // for that context here rather than trusting the document's path text.
-  return `\n  .${verb.toLowerCase()}('${jsStringLiteralEscape(path)}', ...${operationName}Handlers)`;
+  return `\n  .${method}'${jsStringLiteralEscape(path)}', ...${operationName}Handlers)`;
 };
 
 export const generateHono: ClientBuilder = (verbOptions, options) => {
@@ -250,43 +265,51 @@ const isFormBody = (body: GeneratorVerbOptions['body']): boolean =>
   isFormDataContentType(body.contentType) ||
   isFormUrlEncodedContentType(body.contentType);
 
+type HandlerVerbOptions = GeneratorVerbOptions & {
+  /** The names `@orval/zod` gave the request schemas, or the usual ones. */
+  requestSchemas?: RequestSchemaNames;
+  /** The query parameters that arrive as JSON text. */
+  decodedQueryParams?: string[];
+};
+
 /**
  * getDesiredValidators returns the `zValidator` targets (and their PascalCase zod
  * schema identifiers) required by a verb, in canonical order. This is the single
  * source of truth shared by fresh generation and the `smart` reconcile.
  */
 const getDesiredValidators = (
-  verbOption: GeneratorVerbOptions,
+  verbOption: HandlerVerbOptions,
   validator: boolean | 'hono' | NormalizedMutator,
 ): DesiredValidator[] => {
   if (!validator) return [];
 
   const pascalTypeName = pascal(verbOption.typeName);
+  const { requestSchemas } = verbOption;
   const validators: DesiredValidator[] = [];
 
   if (verbOption.headers) {
     validators.push({
       target: 'header',
-      schema: `${pascalTypeName}Header`,
+      schema: requestSchemas?.headers ?? `${pascalTypeName}Header`,
     });
   }
   if (verbOption.params.length > 0) {
     validators.push({
       target: 'param',
-      schema: `${pascalTypeName}Params`,
+      schema: requestSchemas?.params ?? `${pascalTypeName}Params`,
     });
   }
   if (verbOption.queryParams) {
     validators.push({
       target: 'query',
-      schema: `${pascalTypeName}QueryParams`,
+      schema: requestSchemas?.queryParams ?? `${pascalTypeName}QueryParams`,
     });
   }
   if (verbOption.body.definition) {
     const isForm = isFormBody(verbOption.body);
     validators.push({
       target: isForm ? 'form' : 'json',
-      schema: `${pascalTypeName}Body`,
+      schema: requestSchemas?.body ?? `${pascalTypeName}Body`,
       ...(!isForm &&
         verbOption.body.isOptional &&
         validator !== 'hono' && { optional: true }),
@@ -400,53 +423,21 @@ const getHonoHandlers = (
 const getZvalidatorImports = (
   verbOptions: GeneratorVerbOptions[],
   importPath: string,
-  isHonoValidator: boolean,
+  validator: boolean | 'hono',
 ) => {
-  const specifiers = [];
-
-  for (const {
-    typeName,
-    headers,
-    params,
-    queryParams,
-    body,
-    response,
-  } of verbOptions) {
-    const pascalTypeName = pascal(typeName);
-
-    if (headers) {
-      specifiers.push(`${pascalTypeName}Header`);
-    }
-
-    if (params.length > 0) {
-      specifiers.push(`${pascalTypeName}Params`);
-    }
-
-    if (queryParams) {
-      specifiers.push(`${pascalTypeName}QueryParams`);
-    }
-
-    if (body.definition) {
-      specifiers.push(`${pascalTypeName}Body`);
-    }
-
-    if (
-      !isHonoValidator &&
-      successResponseJsonSchema(response.originalSchema) != undefined
-    ) {
-      specifiers.push(`${pascalTypeName}Response`);
-    }
-  }
+  const specifiers = verbOptions.flatMap((verbOption) =>
+    getDesiredValidators(verbOption, validator).map(({ schema }) => schema),
+  );
 
   return specifiers.length === 0
     ? ''
     : `import {\n${specifiers.join(',\n')}\n} from '${importPath}'`;
 };
 
-const getVerbOptionGroupByTag = (
-  verbOptions: Record<string, GeneratorVerbOptions>,
+const getVerbOptionGroupByTag = <T extends GeneratorVerbOptions>(
+  verbOptions: Record<string, T>,
 ) => {
-  const grouped: Record<string, GeneratorVerbOptions[]> = {};
+  const grouped: Record<string, T[]> = {};
 
   for (const value of Object.values(verbOptions)) {
     const tag = getOperationTagKey(value);
@@ -572,7 +563,7 @@ const generateFreshHandlerFile = ({
       getZvalidatorImports(
         verbList,
         generateModuleSpecifier(path, zodModule, tsconfig),
-        validatorModule === '@hono/zod-validator',
+        validator,
       ),
     );
   }
@@ -897,7 +888,7 @@ export const getContext = (verbOption: GeneratorVerbOptions) => {
 };
 
 const buildContext = (
-  verbOption: GeneratorVerbOptions,
+  verbOption: HandlerVerbOptions,
   validator?: boolean | 'hono' | NormalizedMutator,
   useReadonly = false,
 ) => {
@@ -927,6 +918,14 @@ const buildContext = (
   const queryType = verbOption.queryParams
     ? `query: ${verbOption.queryParams.schema.name},`
     : '';
+  // The validator decodes these, so the client sends them as strings.
+  const decodedNames = (verbOption.decodedQueryParams ?? [])
+    .map((name) => `'${jsStringLiteralEscape(name)}'`)
+    .join(' | ');
+  const queryInType =
+    verbOption.queryParams && decodedNames
+      ? `query: { [K in keyof ${verbOption.queryParams.schema.name}]: K extends ${decodedNames} ? string : ${verbOption.queryParams.schema.name}[K] },`
+      : queryType;
   const isForm = isFormBody(verbOption.body);
   const bodyKey = isForm ? 'form' : 'json';
   const isOptionalJsonBody =
@@ -952,7 +951,7 @@ const buildContext = (
     getRoute(verbOption.pathRoute),
   )}'${
     hasIn
-      ? `, { in: { ${headerType}${paramType}${queryType}${bodyInType} }, out: { ${headerType}${paramType}${queryType}${bodyOutType} } }`
+      ? `, { in: { ${headerType}${paramType}${queryInType}${bodyInType} }, out: { ${headerType}${paramType}${queryType}${bodyOutType} } }`
       : ''
   }>`;
 };
@@ -987,7 +986,7 @@ const generateContextFile = ({
   validator,
 }: {
   path: string;
-  verbs: GeneratorVerbOptions[];
+  verbs: HandlerVerbOptions[];
   schemaModule: string;
   tsconfig?: Tsconfig;
   useReadonly?: boolean;
@@ -1099,8 +1098,48 @@ const generateContextFiles = (
   ];
 };
 
-const generateZodFiles = async (
-  verbOptions: Record<string, GeneratorVerbOptions>,
+type HonoOperation = Awaited<ReturnType<typeof generateOperation>>;
+
+/**
+ * An operation with its Zod schemas. Request parts without a schema, such as a
+ * binary body, are left out, as nothing validates them.
+ */
+const generateOperation = async (
+  verbOption: GeneratorVerbOptions,
+  output: NormalizedOutputOptions,
+  context: ContextSpec,
+) => {
+  const { request, response, requestSchemas, decodedQueryParams, mutators } =
+    await generateZodSections(verbOption, {
+      route: verbOption.route,
+      pathRoute: verbOption.pathRoute,
+      override: output.override,
+      context,
+      output: output.target,
+    });
+  const implementation = [request, response].filter(Boolean).join('\n\n');
+
+  return {
+    ...verbOption,
+    params: requestSchemas.params ? verbOption.params : [],
+    queryParams: requestSchemas.queryParams
+      ? verbOption.queryParams
+      : undefined,
+    headers: requestSchemas.headers ? verbOption.headers : undefined,
+    body: requestSchemas.body
+      ? verbOption.body
+      : { ...verbOption.body, definition: '' },
+    requestSchemas,
+    decodedQueryParams,
+    zod: {
+      implementation: implementation && `${implementation}\n\n`,
+      mutators,
+    },
+  };
+};
+
+const generateZodFiles = (
+  operations: Record<string, HonoOperation>,
   output: NormalizedOutputOptions,
   context: ContextSpec,
 ) => {
@@ -1111,80 +1150,50 @@ const generateZodFiles = async (
   const header = getHeader(output.override.header, getSpecInfo(context));
 
   if (output.mode === 'tags' || output.mode === 'tags-split') {
-    const groupByTags = getVerbOptionGroupByTag(verbOptions);
+    const groupByTags = getVerbOptionGroupByTag(operations);
 
-    const builderContexts = await Promise.all(
-      Object.entries(groupByTags).map(async ([tag, verbs]) => {
-        const zods = await Promise.all(
-          verbs.map(async (verbOption) =>
-            generateZod(
-              verbOption,
-              {
-                route: verbOption.route,
-                pathRoute: verbOption.pathRoute,
-                override: output.override,
-                context,
-                output: output.target,
-              },
-              output.client,
-            ),
-          ),
-        );
+    const builderContexts = Object.entries(groupByTags).map(([tag, verbs]) => {
+      const zods = verbs.map(({ zod }) => zod);
 
-        if (zods.every((z) => z.implementation === '')) {
-          return {
-            content: '',
-            path: '',
-          };
-        }
-
-        const allMutators = new Map(
-          zods.flatMap((z) => z.mutators ?? []).map((m) => [m.name, m]),
-        )
-          .values()
-          .toArray();
-
-        const mutatorsImports = generateMutatorImports({
-          mutators: allMutators,
-          oneMore: output.mode === 'tags-split',
-        });
-
-        const implementation = zods.map((zod) => zod.implementation).join('\n');
-        const content = `${header}${getZodSchemaImportStatement(output.override.zod.variant)}\n${mutatorsImports}${getFormatTypeImportStatements(implementation, output)}\n${implementation}`;
-
-        const zodPath =
-          output.mode === 'tags'
-            ? nodePath.join(dirname, `${tag}.zod${extension}`)
-            : nodePath.join(dirname, tag, tag + '.zod' + extension);
-
+      if (zods.every((z) => z.implementation === '')) {
         return {
-          content,
-          path: zodPath,
+          content: '',
+          path: '',
         };
-      }),
-    );
+      }
+
+      const allMutators = new Map(
+        zods.flatMap((z) => z.mutators).map((m) => [m.name, m]),
+      )
+        .values()
+        .toArray();
+
+      const mutatorsImports = generateMutatorImports({
+        mutators: allMutators,
+        oneMore: output.mode === 'tags-split',
+      });
+
+      const implementation = zods.map((zod) => zod.implementation).join('\n');
+      const content = `${header}${getZodSchemaImportStatement(output.override.zod.variant)}\n${mutatorsImports}${getFormatTypeImportStatements(implementation, output)}\n${implementation}`;
+
+      const zodPath =
+        output.mode === 'tags'
+          ? nodePath.join(dirname, `${tag}.zod${extension}`)
+          : nodePath.join(dirname, tag, tag + '.zod' + extension);
+
+      return {
+        content,
+        path: zodPath,
+      };
+    });
 
     return builderContexts.filter((context) => context.content !== '');
   }
 
-  const zods = await Promise.all(
-    Object.values(verbOptions).map(async (verbOption) =>
-      generateZod(
-        verbOption,
-        {
-          route: verbOption.route,
-          pathRoute: verbOption.pathRoute,
-          override: output.override,
-          context,
-          output: output.target,
-        },
-        output.client,
-      ),
-    ),
-  );
+  const zods = Object.values(operations).map(({ zod }) => zod);
 
   const allMutators = new Map(
-    zods.flatMap((z) => z.mutators ?? []).map((m) => [m.name, m]),
+    zods.flatMap((z) => z.mutators).map((m) => [m.name, m]),
   )
     .values()
     .toArray();
@@ -1365,8 +1374,17 @@ export const generateExtraFiles: ClientExtraFilesBuilder = async (
   const validator = generateZvalidator(output, context);
   const schemaModule = resolveDefaultSchemaModule(output);
 
+  const operations = Object.fromEntries(
+    await Promise.all(
+      Object.entries(verbOptions).map(
+        async ([key, verbOption]) =>
+          [key, await generateOperation(verbOption, output, context)] as const,
+      ),
+    ),
+  );
+
   const contexts = generateContextFiles(
-    verbOptions,
+    output.override.hono.validator ? operations : verbOptions,
     output,
     context,
     schemaModule,
@@ -1374,10 +1392,13 @@ export const generateExtraFiles: ClientExtraFilesBuilder = async (
   const compositeRoutes = output.override.hono.compositeRoute
     ? generateCompositeRoutes(verbOptions, output, context)
     : [];
-  const [handlers, zods] = await Promise.all([
-    generateHandlerFiles(verbOptions, output, context, validator.path),
-    generateZodFiles(verbOptions, output, context),
-  ]);
+  const handlers = await generateHandlerFiles(
+    operations,
+    output,
+    context,
+    validator.path,
+  );
+  const zods = generateZodFiles(operations, output, context);
 
   return [
     ...handlers,

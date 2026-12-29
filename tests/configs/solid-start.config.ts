@@ -18,6 +18,18 @@ export default defineConfig({
       },
     },
   },
+  jsonQueryParams: {
+    output: {
+      target: '../generated/solid-start/json-query-params/endpoints.ts',
+      schemas: '../generated/solid-start/json-query-params/model',
+      client: 'solid-start',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/json-query-params.yaml',
+    },
+  },
   petstoreTagsSplit: {
     output: {
       target: '../generated/solid-start/petstore-tags-split/endpoints.ts',

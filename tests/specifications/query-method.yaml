@@ -1,0 +1,75 @@
+openapi: 3.2.0
+info:
+  title: HTTP QUERY method
+  version: 1.0.0
+paths:
+  /pets:
+    query:
+      operationId: queryPets
+      tags: [pets]
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PetFilter'
+      responses:
+        '200':
+          description: Matching pets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Pet'
+  /pets/report:
+    query:
+      operationId: queryPetReport
+      tags: [pets]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PetFilter'
+      responses:
+        '200':
+          description: Report as JSON or text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+            text/plain:
+              schema:
+                type: string
+  /pets/names:
+    query:
+      operationId: queryPetNames
+      tags: [pets]
+      responses:
+        '200':
+          description: Names, one per line
+          content:
+            text/plain:
+              schema:
+                type: string
+components:
+  schemas:
+    PetFilter:
+      type: object
+      properties:
+        name:
+          type: string
+    Pet:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string

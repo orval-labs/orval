@@ -9,7 +9,11 @@ import {
   HttpHeaders,
   HttpResponse as AngularHttpResponse,
 } from '@angular/common/http';
-import type { HttpContext, HttpEvent, HttpParams } from '@angular/common/http';
+import type {
+  HttpClientCommonOptions,
+  HttpEvent,
+  HttpParams,
+} from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
 
@@ -25,29 +29,10 @@ import type {
   SearchPetsParams,
 } from '../model';
 
-interface HttpClientOptions {
-  readonly headers?: HttpHeaders | Record<string, string | string[]>;
-  readonly context?: HttpContext;
-  readonly params?:
-    | HttpParams
-    | Record<
-        string,
-        string | number | boolean | Array<string | number | boolean>
-      >;
-  readonly reportProgress?: boolean;
-  readonly withCredentials?: boolean;
-  readonly credentials?: RequestCredentials;
-  readonly keepalive?: boolean;
-  readonly priority?: RequestPriority;
-  readonly cache?: RequestCache;
-  readonly mode?: RequestMode;
-  readonly redirect?: RequestRedirect;
-  readonly referrer?: string;
-  readonly integrity?: string;
-  readonly referrerPolicy?: ReferrerPolicy;
-  readonly transferCache?: { includeHeaders?: string[] } | boolean;
-  readonly timeout?: number;
-}
+type HttpClientOptions = Omit<
+  HttpClientCommonOptions,
+  'observe' | 'responseType'
+>;
 
 type HttpClientBodyOptions = HttpClientOptions & {
   readonly observe?: 'body';
@@ -329,18 +314,20 @@ export class PetsService {
       new Set<string>([]),
     );
 
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http
         .get<PetsOutput>(`/v${version}/pets`, {
-          ...options,
-          responseType: 'json',
-          headers,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
           params: filteredParams,
+          responseType: 'json',
+          headers: requestHeaders,
         })
         .pipe(
           map((data) => {
@@ -357,19 +344,21 @@ export class PetsService {
         );
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.get(`/v${version}/pets`, {
-        ...options,
-        responseType: 'text',
-        headers,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         params: filteredParams,
+        responseType: 'text',
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http
       .get<PetsOutput>(`/v${version}/pets`, {
-        ...options,
-        responseType: 'json',
-        headers,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         params: filteredParams,
+        responseType: 'json',
+        headers: requestHeaders,
       })
       .pipe(
         map((data) => {
@@ -460,17 +449,19 @@ export class PetsService {
     version: number = 1,
     options?: HttpClientOptions,
   ): Observable<PetOutput | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http
         .get<PetOutput>(`/v${version}/pets/${petId}`, {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
           responseType: 'json',
-          headers,
+          headers: requestHeaders,
         })
         .pipe(
           map((data) => {
@@ -487,17 +478,19 @@ export class PetsService {
         );
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.get(`/v${version}/pets/${petId}`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http
       .get<PetOutput>(`/v${version}/pets/${petId}`, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       })
       .pipe(
         map((data) => {
@@ -544,17 +537,19 @@ export class PetsService {
     version: number = 1,
     options?: HttpClientOptions,
   ): Observable<PetOutput | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http
         .put<PetOutput>(`/v${version}/pets/${petId}/update`, pet, {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
           responseType: 'json',
-          headers,
+          headers: requestHeaders,
         })
         .pipe(
           map((data) => {
@@ -571,17 +566,19 @@ export class PetsService {
         );
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.put(`/v${version}/pets/${petId}/update`, pet, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http
       .put<PetOutput>(`/v${version}/pets/${petId}/update`, pet, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       })
       .pipe(
         map((data) => {
@@ -628,17 +625,19 @@ export class PetsService {
     version: number = 1,
     options?: HttpClientOptions,
   ): Observable<PetOutput | string> {
-    const headers =
+    const requestHeaders = (
       options?.headers instanceof HttpHeaders
-        ? options.headers.set('Accept', accept)
-        : { ...(options?.headers ?? {}), Accept: accept };
+        ? options.headers
+        : new HttpHeaders(options?.headers)
+    ).set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http
         .patch<PetOutput>(`/v${version}/pets/${petId}/update`, pet, {
-          ...options,
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
           responseType: 'json',
-          headers,
+          headers: requestHeaders,
         })
         .pipe(
           map((data) => {
@@ -655,17 +654,19 @@ export class PetsService {
         );
     } else if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.patch(`/v${version}/pets/${petId}/update`, pet, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'text',
-        headers,
+        headers: requestHeaders,
       }) as Observable<string>;
     }
 
     return this.http
       .patch<PetOutput>(`/v${version}/pets/${petId}/update`, pet, {
-        ...options,
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'body',
         responseType: 'json',
-        headers,
+        headers: requestHeaders,
       })
       .pipe(
         map((data) => {

@@ -88,6 +88,14 @@ describe('runFormatter', () => {
     expect(mockedExeca).not.toHaveBeenCalled();
   });
 
+  it.each([SupportedFormatter.BIOME, SupportedFormatter.OXFMT])(
+    'does not run %s without paths',
+    async (formatter) => {
+      await runFormatter(formatter, []);
+      expect(mockedExeca).not.toHaveBeenCalled();
+    },
+  );
+
   it('logs a warning when binary is not found (ENOENT)', async () => {
     const warn = vi.fn();
     const error = new MockExecaError('spawn oxfmt ENOENT');

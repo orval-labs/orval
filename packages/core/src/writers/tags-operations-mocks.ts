@@ -2,40 +2,12 @@ import path from 'node:path';
 
 import {
   type GeneratorOperationTarget,
-  type MswMockOptions,
   OutputMockType,
   type WriteModeProps,
 } from '../types';
-import {
-  getContentMapperSchemasImportPath,
-  getImportExtension,
-  hasSchemaDefinition,
-  isFunction,
-  kebab,
-  pascal,
-  upath,
-} from '../utils';
-import { getMockFileExtensionByTypeName } from '../utils/file-extensions';
+import { getImportExtension, kebab, pascal, upath } from '../utils';
 import { writeGeneratedFile } from './file';
-import {
-  filterLocalStrictMockTypeImports,
-  getFinalizeMockImplementationOptions,
-} from './finalize-mock-implementation';
-import { generateImportsForBuilder } from './generate-imports-for-builder';
-import {
-  collectRecoveredSchemaFactoryImports,
-  mergeGeneratorImports,
-} from './mock-imports';
-import {
-  buildCrossFileFakerImports,
-  buildFakerReexportStatement,
-  collapseMswFakerFullOutputs,
-} from './mock-outputs';
-import {
-  getFakerEntry,
-  getMockDir,
-  resolveMockSchemasPath,
-} from './mock-utils';
+import { buildSplitMockFiles } from './mock-files';
 
 export interface TagsOperationsMockIndexEntry {
   ext: OutputMockType;
@@ -85,139 +57,39 @@ export async function writeTagsOperationsMockFiles({
   schemaCustomImportPath,
   mockIndexEntries,
 }: WriteTagsOperationsMockFilesOptions): Promise<string[]> {
-  const mswGeneratorEntry = output.mock.generators.find(
-    (g): g is MswMockOptions => !isFunction(g) && g.type === OutputMockType.MSW,
-  );
-  const mockOutputs = collapseMswFakerFullOutputs(operation.mockOutputsFull, {
-    mswOperationResponses: mswGeneratorEntry?.operationResponses,
-  });
-
   const kebabOperation = kebab(operation.operationName);
-
-  const fakerOutput = mockOutputs.find((m) => m.type === OutputMockType.FAKER);
-  // Only import from the faker file when the collapse actually moved the
-  // factories there, importing names that are still declared locally would
-  // clash.
-  const mswFactoriesMoved =
-    !!fakerOutput &&
-    mockOutputs.some(
-      (m) =>
-        m.type === OutputMockType.MSW &&
-        m.implementation.function.trim().length === 0,
-    );
-  const fakerImplementation = fakerOutput?.implementation.function ?? '';
-  const fakerEntry = getFakerEntry(output.mock);
-  const fakerDir = fakerEntry
-    ? (getMockDir(fakerEntry, output.mock) ?? dirname)
-    : dirname;
-  const fakerFilePath = path.join(
-    fakerDir,
-    tag,
-    kebabOperation + '.faker' + extension,
-  );
-  const importExtension = getImportExtension(extension, output.tsconfig);
+  const mockFiles = buildSplitMockFiles({
+    builder,
+    output,
+    projectName,
+    header,
+    schemaTagMap,
+    schemaOutputPlan,
+    isAllowSyntheticDefaultImports,
+    dirname,
+    extension,
+    schemasTarget,
+    schemaCustomImportPath,
+    mockOutputsFull: operation.mockOutputsFull,
+    skipEmpty: true,
+    resolveFilePath: (mockDir, mockExtension) =>
+      path.join(mockDir, tag, `${kebabOperation}.${mockExtension}${extension}`),
+  });
 
   const mockPaths: string[] = [];
 
-  for (const mockOutput of mockOutputs) {
-    const implementation =
-      mockOutput.implementation.function + mockOutput.implementation.handler;
-    // A faker output has no handler (and so no `handlerName`), only the
-    // response factories. Skip only outputs with nothing to write, e.g. an
-    // operation whose responses produce no factory.
-    if (implementation.trim().length === 0) continue;
-
-    const rawEntry = output.mock.generators.find((g) => {
-      if (isFunction(g)) return mockOutput.type === OutputMockType.MSW;
-      return g.type === mockOutput.type;
-    });
-    if (!rawEntry) continue;
-
-    const mockExtension = isFunction(rawEntry)
-      ? OutputMockType.MSW
-      : getMockFileExtensionByTypeName(rawEntry);
-    const mockDir = getMockDir(rawEntry, output.mock) ?? dirname;
-
-    const mockFilePath = path.join(
-      mockDir,
-      tag,
-      kebabOperation + '.' + mockExtension + extension,
-    );
-
-    const mockRelativeSchemasPath =
-      getContentMapperSchemasImportPath(output, mockFilePath) ??
-      schemaCustomImportPath ??
-      resolveMockSchemasPath(mockFilePath, schemasTarget);
-
-    const finalizeMockOptions = getFinalizeMockImplementationOptions(
-      output,
-      mockOutput,
-    );
-
-    const finalizedMockImplementation = builder.finalizeMockImplementation
-      ? builder.finalizeMockImplementation(implementation, finalizeMockOptions)
-      : implementation;
-
-    const usesSchemaFactories =
-      !isFunction(rawEntry) &&
-      rawEntry.type === OutputMockType.FAKER &&
-      rawEntry.schemas === true;
-    const recoveredSchemaFactoryImports =
-      usesSchemaFactories && output.schemas
-        ? collectRecoveredSchemaFactoryImports(
-            finalizedMockImplementation,
-            builder.schemas.filter(hasSchemaDefinition).map((s) => s.name),
-          )
-        : [];
-
-    const crossFileFakerImports =
-      mswFactoriesMoved && mockOutput.type === OutputMockType.MSW
-        ? buildCrossFileFakerImports(
-            mockFilePath,
-            fakerFilePath,
-            implementation,
-            fakerImplementation,
-            importExtension,
-            fakerEntry?.importPath,
-          )
-        : [];
-
-    const importsMockForBuilder = generateImportsForBuilder(
-      output,
-      filterLocalStrictMockTypeImports(
-        mergeGeneratorImports(
-          mockOutput.imports,
-          recoveredSchemaFactoryImports,
-          crossFileFakerImports,
-        ),
-        finalizeMockOptions.strictSchemaTypeNames,
-      ),
-      mockRelativeSchemasPath,
-      schemaTagMap,
-      schemaOutputPlan,
-      mockFilePath,
-    );
-
-    let mockData = header;
-    mockData += builder.importsMock({
-      implementation: finalizedMockImplementation,
-      imports: importsMockForBuilder,
-      projectName,
-      hasSchemaDir: !!output.schemas,
-      isAllowSyntheticDefaultImports,
-      options: isFunction(rawEntry) ? undefined : rawEntry,
-    });
-    // Re-export the factories so importing them from the msw file keeps
-    // working.
-    mockData += buildFakerReexportStatement(crossFileFakerImports);
-    mockData += `\n${finalizedMockImplementation}`;
-
-    await writeGeneratedFile(mockFilePath, mockData);
+  for (const {
+    path: mockFilePath,
+    content,
+    mockExtension,
+    mockDir,
+    handlerName,
+  } of mockFiles) {
+    await writeGeneratedFile(mockFilePath, content);
     mockPaths.push(mockFilePath);
 
     // The msw index re-exports each operation's handler by name, so an msw
     // output without one has nothing to list.
-    const handlerName = mockOutput.implementation.handlerName;
     if (mockExtension === OutputMockType.MSW && !handlerName) continue;
 
     let indexEntry = mockIndexEntries.find(
@@ -235,7 +107,7 @@ export async function writeTagsOperationsMockFiles({
       indexEntry.operations.push({
         tag,
         opName: kebabOperation,
-        handlerName,
+        handlerName: handlerName ?? '',
       });
     }
   }

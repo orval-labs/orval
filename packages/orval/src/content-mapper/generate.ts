@@ -1,26 +1,39 @@
 import path from 'node:path';
 
 import {
+  camel,
   type Config,
+  type FakerMockOptions,
   generateImports,
+  generateInlineModelsWithImports,
   generateModelsInline,
   generateSingleMode,
+  type GeneratorMockOutputFull,
+  type GeneratorOperation,
   type GeneratorSchema,
   type GeneratorVerbOptions,
   GetterPropType,
+  hasSchemaDefinition,
   isFunction,
   isString,
   isUrl,
   type NormalizedOptions,
   type Options,
+  OutputClient,
+  OutputMockType,
   OutputMode,
   pascal,
   type Verbs,
   withMutatorSourceCache,
+  type WriteModeProps,
   type WriteSpecBuilder,
 } from '@orval/core';
 
 import { importSpecs } from '../import-specs';
+import {
+  createSchemasInlineGenerator,
+  isSchemaValidatorClient,
+} from '../inline-schemas';
 import {
   findConfigFile,
   getConfigProjects,
@@ -170,8 +183,9 @@ export interface ContentMapperModule {
   declarations: ModuleDeclaration[];
 }
 
+// Some generators indent their declarations.
 const DECLARATION_PATTERN =
-  /^export (interface|type|const|(?:async )?function) ([A-Za-z_$][\w$]*)/gm;
+  /^[ \t]*export (interface|type|const|(?:async )?function) ([A-Za-z_$][\w$]*)/gm;
 
 interface FoundDeclaration {
   /** The name with its space, as a type and a value can share a name. */
@@ -179,6 +193,10 @@ interface FoundDeclaration {
   name: string;
   start: number;
 }
+
+/** The name of the factory that faker's `schemas: true` generates. */
+const getSchemaMockName = (schemaName: string) =>
+  `get${pascal(schemaName)}Mock`;
 
 const getDeclarationKey = (space: 'type' | 'value', name: string) =>
   `${space} ${name}`;
@@ -273,10 +291,10 @@ function getOperationSchemas({
  * operation, and an operation before the later ones that share a type with it.
  */
 function getDeclarationSources({
-  schemas,
-  operationVerbOptions = [],
-  operations,
-}: GeneratedText['builder']): Map<string, DeclarationSource> {
+  builder: { schemas, operationVerbOptions = [], operations },
+  hasSchemaMocks,
+  hasSchemaConstants,
+}: GeneratedText): Map<string, DeclarationSource> {
   const sources = new Map<string, DeclarationSource>();
   const add = (key: string, source: DeclarationSource) => {
     if (!sources.has(key)) sources.set(key, source);
@@ -284,15 +302,28 @@ function getDeclarationSources({
 
   for (const { name, componentName } of schemas) {
     if (componentName !== undefined) {
-      add(getDeclarationKey('type', name), { type: 'schema', componentName });
+      const source = { type: 'schema', componentName } as const;
+      add(getDeclarationKey('type', name), source);
+      if (hasSchemaConstants) add(getDeclarationKey('value', name), source);
+      if (hasSchemaMocks) {
+        add(getDeclarationKey('value', getSchemaMockName(name)), source);
+      }
     }
   }
 
   const implementations = new Map(
-    Object.values(operations).map(({ operationName, implementation }) => [
-      operationName,
-      implementation,
-    ]),
+    Object.values(operations).map(
+      ({ operationName, implementation, mockOutputs }) => [
+        operationName,
+        [
+          implementation,
+          ...mockOutputs.flatMap((mock) => [
+            mock.implementation.function,
+            mock.implementation.handler,
+          ]),
+        ].join('\n'),
+      ],
+    ),
   );
   for (const verbOption of operationVerbOptions) {
     const { operationName, pathRoute, verb } = verbOption;
@@ -305,7 +336,8 @@ function getDeclarationSources({
     for (const { name } of getOperationSchemas(verbOption)) {
       add(getDeclarationKey('type', name), derived);
     }
-    // What the client declares for the operation, whatever it names it.
+    // What the client and the mocks declare for the operation, whatever they
+    // name it.
     const functionKeys = new Set(
       // A mutator that is a hook makes the function one that returns it.
       [operationName, `use${pascal(operationName)}Hook`].map((name) =>
@@ -319,6 +351,78 @@ function getDeclarationSources({
     }
   }
   return sources;
+}
+
+// The object that the `axios` client returns, and a member of the one that the
+// `solid-start` client exports.
+const RETURNED_NAMES_PATTERN = /^(return \{)(.*)\}\};$/m;
+const SOLID_START_MEMBER_PATTERN = /^( {2})([^\s:]+): (?:query|action)\(/gm;
+
+/**
+ * The functions of a client that keeps them in one object, in the order of the
+ * text. Only the code that names them is read, not the whole text, as a
+ * function body or a comment could hold the same words.
+ */
+function findClientMembers({
+  text,
+  builder: { operationVerbOptions = [], operations },
+  client,
+}: GeneratedText): ModuleDeclaration[] {
+  if (client === OutputClient.AXIOS) {
+    const sources = new Map<string, DeclarationSource>();
+    for (const verbOption of operationVerbOptions) {
+      const { operationName, urlHelperName, pathRoute, verb } = verbOption;
+      const operation = { type: 'operation', pathRoute, verb } as const;
+      const urlName = urlHelperName ?? camel(`get-${operationName}-url`);
+      // An operation can have the name of a helper that is not generated.
+      if (!sources.has(urlName)) {
+        sources.set(urlName, { ...operation, isOperation: false });
+      }
+      sources.set(operationName, { ...operation, isOperation: true });
+    }
+
+    // The names are mapped where the object is returned, as a property is
+    // declared there. The functions above it are local: mapping them too would
+    // only show each twice when its operation is hovered in the spec.
+    const last = Object.values(operations).at(-1)?.implementation ?? '';
+    const end = text.indexOf(last) + last.length;
+    const returned = RETURNED_NAMES_PATTERN.exec(text.slice(end));
+    if (!returned) return [];
+    const [, opening, names] = returned;
+    let start = end + returned.index + opening.length;
+    return names.split(',').flatMap((name) => {
+      const source = sources.get(name);
+      const member = { start, length: name.length };
+      start += name.length + 1;
+      return source ? [{ source, ...member }] : [];
+    });
+  }
+
+  if (client === OutputClient.SOLID_START) {
+    const sources = new Map<string, DeclarationSource>(
+      operationVerbOptions.map(({ operationName, pathRoute, verb }) => [
+        operationName,
+        { type: 'operation', pathRoute, verb, isOperation: true },
+      ]),
+    );
+    let end = 0;
+    return Object.values(operations).flatMap(
+      ({ operationName, implementation }) => {
+        const from = text.indexOf(implementation, end);
+        const source = sources.get(operationName);
+        if (from === -1 || !source) return [];
+        end = from + implementation.length;
+        const member = [
+          ...implementation.matchAll(SOLID_START_MEMBER_PATTERN),
+        ].find(([, , name]) => name === operationName);
+        if (!member) return [];
+        const start = from + member.index + member[1].length;
+        return [{ source, start, length: operationName.length }];
+      },
+    );
+  }
+
+  return [];
 }
 
 /**
@@ -335,6 +439,7 @@ function getDeclarationSources({
  *
  * With `contentMapper.client`, the content is the client with the models, as
  * the `single` mode would write it next to the spec, without the formatter.
+ * `contentMapper.mock` adds the mocks to it.
  *
  * `specContent` is read in place of the spec file, such as an unsaved edit.
  */
@@ -366,7 +471,7 @@ export async function generateContentMapperModule(
 ): Promise<ContentMapperModule> {
   const { contentMapper } = options.output;
   return withMutatorSourceCache(async () => {
-    const { text, builder } = contentMapper?.client
+    const generated = contentMapper?.client
       ? await generateClientText(
           workspace,
           options,
@@ -375,10 +480,11 @@ export async function generateContentMapperModule(
           contentMapper.specPath,
         )
       : await generateTypesText(workspace, options, projectName, specContent);
+    const { text } = generated;
 
     // One scan of the text, rather than a search per name. The declarations
     // come in the order of the text.
-    const sources = getDeclarationSources(builder);
+    const sources = getDeclarationSources(generated);
     const declarations: ModuleDeclaration[] = [];
     const found = findDeclarations(text);
     for (const [index, { key, name, start }] of found.entries()) {
@@ -388,7 +494,8 @@ export async function generateContentMapperModule(
       // Only the first declaration of a name is mapped.
       sources.delete(key);
 
-      if (source.type !== 'schema') continue;
+      // The mock of a schema has no property of its own to map.
+      if (source.type !== 'schema' || !key.startsWith('type ')) continue;
       const end = found.at(index + 1)?.start ?? text.length;
       for (const property of findProperties(text, start + name.length, end)) {
         declarations.push({
@@ -403,7 +510,15 @@ export async function generateContentMapperModule(
       }
     }
 
-    return { text, declarations };
+    const members = findClientMembers(generated);
+    // The models are declared before the functions, and the mocks after them.
+    return {
+      text,
+      declarations:
+        members.length > 0
+          ? [...declarations, ...members].toSorted((a, b) => a.start - b.start)
+          : declarations,
+    };
   });
 }
 
@@ -413,6 +528,12 @@ interface GeneratedText {
     WriteSpecBuilder,
     'schemas' | 'operationVerbOptions' | 'operations'
   >;
+  /** The client that the text holds, when there is one. */
+  client?: OutputClient;
+  /** Whether the text holds the mocks of faker's `schemas: true`. */
+  hasSchemaMocks?: boolean;
+  /** Whether the text holds a validation schema per component schema. */
+  hasSchemaConstants?: boolean;
 }
 
 /** The models and the types derived from the operations, without a client. */
@@ -461,6 +582,156 @@ async function generateTypesText(
   };
 }
 
+const EMPTY_OPERATION: GeneratorOperation = {
+  imports: [],
+  implementation: '',
+  mockOutputs: [],
+  tags: [],
+  operationName: '',
+};
+
+/**
+ * The mocks of faker's `schemas: true`, which a normal run writes to a file of
+ * their own. Undefined when the option is off or there is no schema.
+ */
+async function generateSchemaMocks(
+  builder: WriteSpecBuilder,
+  output: NormalizedOptions['output'],
+  workspace: string,
+): Promise<GeneratorMockOutputFull | undefined> {
+  const { generators } = output.mock;
+  const faker = generators.find(
+    (entry): entry is FakerMockOptions =>
+      !isFunction(entry) &&
+      entry.type === OutputMockType.FAKER &&
+      entry.schemas === true,
+  );
+  const schemas = builder.schemas.filter(hasSchemaDefinition);
+  if (!faker || schemas.length === 0) return undefined;
+
+  const { generateFakerForSchemas } = await import('@orval/mock');
+  const { implementation, ...rest } = generateFakerForSchemas(
+    schemas,
+    { spec: builder.spec, target: builder.target, workspace, output },
+    faker,
+  );
+  // One module keeps only the MSW output when both are configured, as it
+  // declares the response factories too.
+  const hasMsw = generators.some(
+    (entry) => isFunction(entry) || entry.type === OutputMockType.MSW,
+  );
+  return {
+    ...rest,
+    type: hasMsw ? OutputMockType.MSW : OutputMockType.FAKER,
+    implementation: {
+      function: `${implementation}\n\n`,
+      handler: '',
+      handlerName: '',
+    },
+  };
+}
+
+/**
+ * The operations with `mock` added to the first of them, so it is written with
+ * their mocks and shares the imports and the helper types.
+ */
+function addMockOutput(
+  operations: WriteSpecBuilder['operations'],
+  mock: GeneratorMockOutputFull,
+): WriteSpecBuilder['operations'] {
+  const [key, operation] = Object.entries(operations).at(0) ?? [
+    '',
+    EMPTY_OPERATION,
+  ];
+  return {
+    ...operations,
+    [key]: { ...operation, mockOutputs: [mock, ...operation.mockOutputs] },
+  };
+}
+
+/**
+ * The operations followed by the definition of the MCP server, which refers to
+ * all of them. A normal run writes it to a file of its own.
+ */
+async function addMcpServer(
+  { operations, spec, target, verbOptions }: WriteSpecBuilder,
+  output: NormalizedOptions['output'],
+  workspace: string,
+): Promise<WriteSpecBuilder['operations']> {
+  if (output.client !== OutputClient.MCP) return operations;
+
+  const { generateMcpServerDefinition } = await import('@orval/mcp');
+  return {
+    ...operations,
+    // Not a name that an operation can have.
+    'mcp server': {
+      ...EMPTY_OPERATION,
+      ...generateMcpServerDefinition(verbOptions, output, {
+        spec,
+        target,
+        workspace,
+        output,
+      }),
+    },
+  };
+}
+
+/**
+ * Rejects a schema whose mock has the name of another function of the module,
+ * such as the schema `ListPetsResponse` with the operation `listPets`.
+ */
+function assertUniqueSchemaMocks(
+  text: string,
+  { schemas, operations }: WriteSpecBuilder,
+): void {
+  const counts = new Map<string, number>();
+  for (const { key } of findDeclarations(text)) {
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  for (const { name } of schemas.filter(hasSchemaDefinition)) {
+    const mockName = getSchemaMockName(name);
+    const key = getDeclarationKey('value', mockName);
+    if ((counts.get(key) ?? 0) < 2) continue;
+
+    const operation = Object.values(operations).find(({ mockOutputs }) =>
+      mockOutputs.some(({ implementation }) =>
+        findDeclarations(
+          `${implementation.function}\n${implementation.handler}`,
+        ).some((declaration) => declaration.key === key),
+      ),
+    );
+    throw new Error(
+      `The mock of the schema \`${name}\` and ${operation ? `a mock of the operation \`${operation.operationName}\`` : 'another function of the module'} are both named \`${mockName}\`. With \`output.contentMapper.mock\` they are in one module, so rename one of them or turn off \`schemas\` of the faker generator.`,
+    );
+  }
+}
+
+/**
+ * The models and the validation schemas of the components. A client of
+ * validation schemas writes no models, but the types of the spec are imported
+ * whatever the client is. A type that the client declares itself, such as one
+ * inferred from its schema, replaces the model of the same name.
+ */
+function withModels(
+  models: GeneratorSchema[],
+  generateSchemas: WriteModeProps['generateSchemasInline'],
+): NonNullable<WriteModeProps['generateSchemasInline']> {
+  return (precedingContent = '', followingContent = '') => {
+    const schemas = generateSchemas?.(precedingContent, followingContent) ?? '';
+    const declared = new Set(
+      findDeclarations(`${schemas}\n${followingContent}`).map(({ key }) => key),
+    );
+    return (
+      generateInlineModelsWithImports(
+        models.filter(
+          ({ name }) => !declared.has(getDeclarationKey('type', name)),
+        ),
+        { precedingContent: `${precedingContent}\n${schemas}` },
+      ) + schemas
+    );
+  };
+}
+
 /**
  * The client with the models, as the `single` mode would write it. It is
  * generated as if written next to the spec, so its relative imports, such as
@@ -476,12 +747,15 @@ async function generateClientText(
 ): Promise<GeneratedText> {
   const target = `${specPath}.ts`;
   // The client is one module, so the settings that split it into files are
-  // ignored. Mocks are written as files, beside `output.target`.
+  // ignored. Mocks are written as files, beside `output.target`, unless
+  // `contentMapper.mock` adds them to the module.
   const output: NormalizedOptions['output'] = {
     ...options.output,
     target,
     mode: OutputMode.SINGLE,
-    mock: { ...options.output.mock, generators: [] },
+    mock: options.output.contentMapper?.mock
+      ? { ...options.output.mock, inline: true }
+      : { ...options.output.mock, generators: [] },
     contentMapper: undefined,
     override: {
       ...options.output.override,
@@ -489,6 +763,7 @@ async function generateClientText(
         ...options.output.override.fetch,
         runtimeImplementationStyle: 'inline',
       },
+      mcp: { ...options.output.override.mcp, singleModule: true },
     },
   };
 
@@ -498,8 +773,20 @@ async function generateClientText(
     projectName,
     { specContent },
   );
-  const files = await generateSingleMode({
+  const schemaMocks = await generateSchemaMocks(builder, output, workspace);
+  const schemaConstants = await createSchemasInlineGenerator(
     builder,
+    output,
+    workspace,
+  );
+  const operations = await addMcpServer(builder, output, workspace);
+  const files = await generateSingleMode({
+    builder: {
+      ...builder,
+      operations: schemaMocks
+        ? addMockOutput(operations, schemaMocks)
+        : operations,
+    },
     output,
     workspace,
     projectName,
@@ -507,11 +794,23 @@ async function generateClientText(
     needSchema: true,
     schemaTagMap: builder.schemaTagMap,
     schemaOutputPlan: builder.schemaOutputPlan,
+    generateSchemasInline: isSchemaValidatorClient(output.client)
+      ? withModels(builder.schemas, schemaConstants)
+      : undefined,
   });
   const file = files.find((generated) => generated.path === target);
   if (!file) {
     throw new Error(`The client of ${specPath} was not generated`);
   }
 
-  return { text: file.content, builder };
+  if (schemaMocks) assertUniqueSchemaMocks(file.content, builder);
+
+  return {
+    text: file.content,
+    builder,
+    // A custom client function is rejected with the options.
+    client: isString(output.client) ? output.client : undefined,
+    hasSchemaMocks: !!schemaMocks,
+    hasSchemaConstants: !!schemaConstants,
+  };
 }

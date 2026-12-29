@@ -1,59 +1,40 @@
 <app-demo-page-frame
   eyebrow="Signal-first generated resources"
   title="httpResource services"
-  description="This page showcases generated Angular resources built on httpResource, where request state, values, and errors are exposed as signals instead of observables you subscribe to manually."
-  why="Use this variant when you want Angular-native signal ergonomics and a resource-style API that fits computed state and template reads naturally."
+  description="Generated httpResource helpers expose request state, values, and errors as signals."
+  why="Use this variant when you want signals instead of manual Observable subscriptions."
   [highlights]="highlights"
 >
-  <div class="demo-grid">
-    <app-demo-panel
-      title="listPetsResource()"
-      description="Signal-backed list resource for the generated pets endpoint."
-    >
-      <app-badge panel-badge>Status: {{ listStatus() }}</app-badge>
+  <app-pet-resource-panels
+    [listResource]="listResource"
+    [petResource]="petByIdResource"
+  />
 
-      @if (listResource.isLoading()) {
-      <p class="muted">Loading pets…</p>
-      } @else if (listResource.error()) {
-      <p class="error">Failed to load pets: {{ listError() }}</p>
-      } @else if (pets().length) {
-      <div
-        class="pet-grid"
-        role="list"
-        aria-label="Pets list from listPetsResource()"
+  <app-demo-panel
+    title="searchPetsResource()"
+    description="Search after 300 ms of inactivity and keep the last results while the next request loads or fails."
+  >
+    <label>
+      Search pets
+      <input type="search" (input)="term.set($event.target.value)" />
+    </label>
+
+    @if (search.isLoading()) {
+      <p role="status">Searching…</p>
+    }
+    @if (search.error(); as error) {
+      <p class="error" role="alert">Search failed: {{ error.message }}</p>
+      <button
+        type="button"
+        class="btn"
+        [disabled]="search.isLoading()"
+        (click)="search.reload()"
       >
-        @for (pet of pets(); track pet.id) {
-        <app-pet-card [pet]="pet" />
-        }
-      </div>
-      } @else {
-      <p class="muted">No pets returned.</p>
-      }
-    </app-demo-panel>
-
-    <section class="panel-stack">
-      <app-demo-panel
-        title="showPetByIdResource()"
-        description="Readable computed summary"
-        compact
-      >
-        <app-badge panel-badge>Status: {{ petStatus() }}</app-badge>
-
-        @if (petByIdResource.isLoading()) {
-        <p class="muted">Loading pet…</p>
-        } @else if (petByIdResource.error()) {
-        <p class="error">Failed to load pet: {{ petError() }}</p>
-        }
-        <pre>{{ petByIdDisplay() }}</pre>
-      </app-demo-panel>
-
-      <app-demo-panel
-        title="Raw resource value"
-        description="The value exposed by the generated resource."
-        compact
-      >
-        <pre>{{ petByIdRaw() | json }}</pre>
-      </app-demo-panel>
-    </section>
-  </div>
+        Retry
+      </button>
+    }
+    @if (pets.hasValue()) {
+      <app-pet-list label="Search results" [pets]="pets.value()" />
+    }
+  </app-demo-panel>
 </app-demo-page-frame>

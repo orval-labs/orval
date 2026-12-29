@@ -516,19 +516,125 @@ const id: number = saved.id;`;
       );
     });
 
-    it('writes only the mocks beside the target', async () => {
-      const files = await generateClient({
-        target: './api/endpoints.ts',
-        mock: true,
-      });
-
-      expect(files).toEqual(['api/endpoints.faker.ts', 'api/endpoints.msw.ts']);
-      const mock = await readFile(
-        path.join(workspace, 'api/endpoints.msw.ts'),
-        'utf8',
+    it.each<[string, OutputOptions]>([
+      ['axios', { client: 'axios' }],
+      ['axios-functions', { client: 'axios-functions' }],
+      ['swr', { client: 'swr' }],
+      ['react-query', { client: 'react-query' }],
+      ['vue-query', { client: 'vue-query' }],
+      ['svelte-query', { client: 'svelte-query' }],
+      ['solid-query', { client: 'solid-query' }],
+      ['solid-start', { client: 'solid-start' }],
+      ['mcp', { client: 'mcp' }],
+      [
+        'mcp with a custom handler and skills',
+        {
+          client: 'mcp',
+          override: {
+            mcp: {
+              handler: { path: './handler.ts', name: 'handle' },
+              skills: { path: './skills' },
+            },
+          },
+        },
+      ],
+      ...(['zod', 'valibot', 'effect'] as const).flatMap(
+        (client): [string, OutputOptions][] => [
+          [client, { client }],
+          [
+            `${client} with reusable schemas`,
+            {
+              client,
+              override: { [client]: { generateReusableSchemas: true } },
+            },
+          ],
+        ],
+      ),
+      [
+        'zod with companion types',
+        { client: 'zod', override: { zod: { generateCompanionTypes: true } } },
+      ],
+    ])('serves a client that type checks: %s', async (_name, output) => {
+      await mkdir(path.join(workspace, 'skills/pets'), { recursive: true });
+      await writeFile(
+        path.join(workspace, 'skills/pets/SKILL.md'),
+        '---\nname: pets\ndescription: Pets\n---\n',
       );
-      expect(mock).toContain("from '../specs/petstore.openapi.yaml';");
-      expect(mock).not.toContain("from './endpoints'");
+      await writeFile(
+        path.join(workspace, 'handler.ts'),
+        "import type { ServerContext } from '@modelcontextprotocol/server';\nexport const handle = async (\n  fetcher: () => Promise<{ data: unknown }>,\n  _ctx: ServerContext,\n  _toStructuredContent: (data: unknown) => unknown,\n) => ({\n  content: [\n    { type: 'text' as const, text: JSON.stringify((await fetcher()).data) },\n  ],\n});\n",
+      );
+      const options = await normalizeOptions(
+        {
+          input: `./${specFile}`,
+          output: {
+            ...output,
+            contentMapper: { schemas: true, client: true },
+          },
+        },
+        workspace,
+      );
+      await writeFile(
+        path.join(workspace, 'specs/client.ts'),
+        await generateContentMapperOutput(workspace, options),
+      );
+
+      expect(
+        typeCheck(
+          {
+            'specs/client.ts': undefined,
+            // The types are served whatever the client is.
+            'specs/consumer.ts':
+              "import type { ListPetsParams, Owner, Pet } from './client';\nexport type Types = [ListPetsParams, Owner, Pet];\n",
+          },
+          {
+            cwd: workspace,
+            compilerOptions: {
+              strict: true,
+              skipLibCheck: true,
+              types: [],
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              target: 'ES2022',
+            },
+          },
+        ),
+      ).toEqual([]);
+    });
+
+    it.each(['fetch', 'react-query'] as const)(
+      'writes only the mocks of %s beside the target',
+      async (client) => {
+        const files = await generateClient({
+          client,
+          target: './api/endpoints.ts',
+          mock: true,
+        });
+
+        expect(files).toEqual([
+          'api/endpoints.faker.ts',
+          'api/endpoints.msw.ts',
+        ]);
+        const mock = await readFile(
+          path.join(workspace, 'api/endpoints.msw.ts'),
+          'utf8',
+        );
+        expect(mock).toContain("from '../specs/petstore.openapi.yaml';");
+        expect(mock).not.toContain("from './endpoints'");
+      },
+    );
+
+    it.each<[string, OutputOptions['mock']]>([
+      ['mock', true],
+      ['mock of a schema', { generators: [{ type: 'faker', schemas: true }] }],
+    ])('writes no %s under `contentMapper.mock`', async (_name, mock) => {
+      expect(
+        await generateClient({
+          target: './api/endpoints.ts',
+          mock,
+          contentMapper: { schemas: true, client: true, mock: true },
+        }),
+      ).toEqual([]);
     });
   });
 });

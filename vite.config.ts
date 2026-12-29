@@ -42,8 +42,6 @@ export default defineConfig({
       '**/node_modules',
       'docs',
       'packages/hono/src/zValidator.ts',
-      // MSW's generated worker starts with a blanket eslint-disable.
-      '**/mockServiceWorker.js',
       // Committed TypeDoc bundles: minified vendor output, not lintable source.
       'samples/react-app/docs-html/assets',
       'samples/react-app/docs-html-plugin/assets',
@@ -86,6 +84,17 @@ export default defineConfig({
       ],
     },
     overrides: [
+      {
+        // Objects of `content` params are sent as JSON before the `String(value)`
+        // fallback, which the key check does not tell the type checker.
+        files: [
+          'tests/generated/mcp/content-query-params-and-raw-bodies/**',
+          'tests/generated/solid-start/json-query-params/**',
+        ],
+        rules: {
+          'typescript/no-base-to-string': 'off',
+        },
+      },
       {
         // Samples and generated orval output — relax the rules
         files: ['samples/**', 'tests/generated/**'],

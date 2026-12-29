@@ -1,0 +1,34 @@
+openapi: 3.1.0
+info:
+  title: Todos
+  version: 1.0.0
+paths:
+  /todos:
+    get:
+      operationId: listTodos
+      parameters:
+        - name: done
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: The todos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Todo'
+components:
+  schemas:
+    Todo:
+      type: object
+      required: [id, title, done]
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        done:
+          type: boolean

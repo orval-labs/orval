@@ -298,8 +298,10 @@ export const generateEffectComponentConsts = (
   const typeOf = (
     definition: EffectValidationSchemaDefinition,
     direction: 'type' | 'encoded',
+    conditionOf?: (definition: EffectValidationSchemaDefinition) => unknown,
   ) =>
     renderEffectType(definition, {
+      conditionOf,
       direction,
       exactOptional,
       isEffectV4,
@@ -326,7 +328,7 @@ export const generateEffectComponentConsts = (
       failedToRender.set(name, rendered);
       return [];
     }
-    const { effect, consts } = rendered;
+    const { effect, consts, conditionOf } = rendered;
     assertNoNameClash(consts, `component ${name}`, componentNames, context);
     const own = typeNames.get(name);
     const base = bases.get(name);
@@ -341,9 +343,9 @@ export const generateEffectComponentConsts = (
           : {
               types: {
                 typeName: own.type,
-                type: typeOf(definition, 'type'),
+                type: typeOf(definition, 'type', conditionOf),
                 encodedName: own.encoded,
-                encoded: typeOf(definition, 'encoded'),
+                encoded: typeOf(definition, 'encoded', conditionOf),
               },
             }),
       },
