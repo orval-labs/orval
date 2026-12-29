@@ -4,6 +4,7 @@ import {
   type GeneratorVerbOptions,
   getComponentBaseNameSet,
   getComponentModelName,
+  getMediaTypeKind,
   getSuccessResponseType,
   getUniqueName,
   isBinaryResponseType,
@@ -39,26 +40,8 @@ export interface ResponseAccept extends MediaTypes {
   typeName: string;
 }
 
-/** The media type in lower case, without its parameters. */
-export const getBaseMediaType = (contentType: string) =>
-  contentType.split(';', 1)[0].trim().toLowerCase();
-
-/**
- * Whether the type is newline-delimited JSON. A `+json` suffix makes it plain
- * JSON, as in `application/vnd.ndjson-service+json`. `nd-json` needs a
- * separator before it, so `application/vnd.command-json` doesn't count.
- */
-const isNdjsonContentType = (contentType: string) => {
-  const baseType = getBaseMediaType(contentType);
-  return (
-    !baseType.endsWith('+json') &&
-    /ndjson|(?:^|[^a-z0-9])nd-json/.test(baseType)
-  );
-};
-
 const isJsonContentType = (contentType: string) =>
-  getBaseMediaType(contentType).includes('json') &&
-  !isNdjsonContentType(contentType);
+  getMediaTypeKind(contentType) === 'json';
 
 type OpenApiSchema = NonNullable<ResReqTypesValue['originalSchema']>;
 
@@ -257,7 +240,7 @@ const getMediaTypes = (
       } else if (
         kind === 'string' ||
         isTextContentType(contentType) ||
-        isNdjsonContentType(contentType)
+        getMediaTypeKind(contentType) === 'ndjson'
       ) {
         responseType = 'text';
       }
