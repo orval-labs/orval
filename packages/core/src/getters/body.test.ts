@@ -1166,6 +1166,11 @@ describe('jsonScalar', () => {
     ['a $ref to a string', { $ref: '#/components/schemas/Name' }],
     ['an untyped enum', { enum: ['a', 1, null] }],
     ['an untyped const', { const: true }],
+    ['a file const', { type: 'string', format: 'binary', const: 'Rex' }],
+    [
+      'a nullable file const',
+      { type: ['string', 'null'], format: 'binary', const: 'Rex' },
+    ],
     ['a described string', { allOf: [{ type: 'string' }, { minLength: 1 }] }],
     ['a union of scalars', { anyOf: [{ type: 'string' }, { type: 'null' }] }],
   ])('is always for %s', (_name, schema) => {
@@ -1183,6 +1188,12 @@ describe('jsonScalar', () => {
     [
       'a composition next to type null',
       { type: 'null', allOf: [{ $ref: '#/components/schemas/Pet' }] },
+    ],
+    // An inline member of a composition is a `Blob`, any other a string.
+    ['a file enum', { type: 'string', format: 'binary', enum: ['Rex'] }],
+    [
+      'a nullable file enum',
+      { type: ['string', 'null'], format: 'binary', enum: ['Rex', null] },
     ],
     ['a nullable file', { type: ['string', 'null'], format: 'binary' }],
     [

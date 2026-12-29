@@ -35,6 +35,13 @@ const schemas: Record<string, OpenApiSchemaObject> = {
   NullablePet: {
     anyOf: [{ $ref: '#/components/schemas/Pet' }, { type: 'null' }],
   },
+  FileEnum: { type: 'string', format: 'binary', enum: ['Rex'] },
+  FileEnumOrPet: {
+    anyOf: [
+      { type: 'string', format: 'binary', enum: ['Rex'] },
+      { $ref: '#/components/schemas/Pet' },
+    ],
+  },
   NullableFile: { type: ['string', 'null'], format: 'binary' },
   NullableVisit: {
     anyOf: [
@@ -121,7 +128,12 @@ const spec = {
       },
     },
   },
-  components: { schemas: { Pet: pet, PetName: { type: 'string' } } },
+  components: {
+    schemas: {
+      Pet: pet,
+      PetName: { type: 'string' },
+    },
+  },
 } as unknown as OpenApiDocument;
 
 type Send = (...args: unknown[]) => Promise<{
@@ -209,6 +221,7 @@ const cases: [name: string, value: unknown][] = [
   ['NullableText', null],
   ['Name', '42'],
   ['Status', 'open'],
+  ['FileEnum', 'Rex'],
   ['Pet', { name: 'Rex' }],
   ['Pets', [{ name: 'Rex' }]],
   ['PetOrText', { name: 'Rex' }],
@@ -276,6 +289,11 @@ describe.each(['axios-functions', 'react-query', 'swr'] as const)(
       const bytes = new TextEncoder().encode('Rex');
       const posted = await postAny(bytes, config);
       expect(posted.data).toMatchObject({ contentType: form, body: 'Rex' });
+
+      const { postFileEnumOrPet } = generated.api;
+      const blob = await postFileEnumOrPet(new Blob(['Rex']), config);
+      expect(blob.data.body).toBe('Rex');
+
       const deleted = await deleteAny(bytes, config);
       expect(deleted.data).toEqual({ method: 'DELETE', body: 'Rex' });
     });

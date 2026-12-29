@@ -125,13 +125,14 @@ const getJsonKinds = (
     ];
 
     let own: JsonKind[] = ['object', 'scalar'];
-    if (schema.enum) {
-      own = schema.enum.map((value) => getValueKind(value));
-    } else if (schema.const !== undefined) {
+    if (schema.const !== undefined) {
       own = [getValueKind(schema.const)];
     } else if (isBinaryScalarSchema(schema)) {
-      // Typed as a `Blob`, which Axios sends as it is.
-      own = ['object'];
+      // Typed as a `Blob`, which Axios sends as it is. With an `enum`, only an
+      // inline member of a composition is, and any other is a string.
+      own = schema.enum ? ['object', 'scalar'] : ['object'];
+    } else if (schema.enum) {
+      own = schema.enum.map((value) => getValueKind(value));
     } else if (
       schema.type &&
       !(schema.type === 'null' && composed.length > 0)
