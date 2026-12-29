@@ -112,6 +112,7 @@ import {
   resolveValidatableSchema,
   withDefaultSuccess,
 } from './response';
+import { dropUnusedExports } from './unused-exports';
 import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
@@ -324,12 +325,22 @@ const cloneDependencies = (
  *
  * @returns The de-duplicated dependency descriptors for Angular resource generation.
  */
-export const getAngularHttpResourceDependencies: ClientDependenciesBuilder =
-  () =>
+export const getAngularHttpResourceDependencies: ClientDependenciesBuilder = (
+  _hasGlobalMutator,
+  _hasParamsSerializerOptions,
+  _packageJson,
+  _httpClient,
+  _hasTagsMutator,
+  _override,
+  implementation,
+) =>
+  dropUnusedExports(
     mergeDependencies([
       ...ANGULAR_HTTP_CLIENT_DEPENDENCIES,
       ...ANGULAR_HTTP_RESOURCE_DEPENDENCIES,
-    ]);
+    ]),
+    implementation,
+  );
 
 /**
  * Returns only the dependencies required by standalone generated resource
@@ -2154,8 +2165,6 @@ const buildBranchOptionsType = (
 ) =>
   `${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<${valueType}, ${rawType}${omitParse ? ', true' : omitsParseByDefault ? ', false' : ''}>`;
 
-// Without the name `httpResource`: the filter for unused imports counts names
-// in comments, so a file with only mutations would import it.
 const buildResourceStateUtilities = (): string => `
 /**
  * Utility type for resource results with status tracking.
@@ -2419,9 +2428,9 @@ export const generateHttpResourceClient: ClientBuilder = (
   routeRegistry.set(verbOptions.operationName, options.route);
   const baseUrlOption = options.context.output.override.angular.baseUrl;
   // Mutation verbs render through the HttpClient generator (see
-  // `generateHttpResourceHeader`), so they need its `HttpResponse` import;
-  // whether as a value or a type depends on the method body. `HttpHeaders`
-  // is already a value import in `ANGULAR_HTTP_RESOURCE_DEPENDENCIES`.
+  // `generateHttpResourceHeader`), so one that narrows events needs
+  // `HttpResponse` as a value. `HttpHeaders` is already a value import in
+  // `ANGULAR_HTTP_RESOURCE_DEPENDENCIES`.
   const isMutation = isMutationVerb(
     verbOptions.verb,
     verbOptions.operationName,
@@ -2443,17 +2452,11 @@ export const generateHttpResourceClient: ClientBuilder = (
         parsesBody: !!validatedBody,
       })
     : getResourceDateHelpers(verbOptions, options.context, options.route);
-  const mutationImports = isMutation
-    ? [
-        getAngularHttpResponseImport(
-          narrowsResponseEvents(
-            verbOptions,
-            options.context.output,
-            dateHelpers,
-          ),
-        ),
-      ]
-    : [];
+  const mutationImports =
+    isMutation &&
+    narrowsResponseEvents(verbOptions, options.context.output, dateHelpers)
+      ? [getAngularHttpResponseImport(true)]
+      : [];
   const bodyValidationImports = validatedBody
     ? [
         DEFER_IMPORT,
@@ -2843,7 +2846,10 @@ const buildHttpResourceExtraFile = (
     schemaOutputPlan,
   );
 
-  const dependencies = getAngularHttpResourceOnlyDependencies(false, false);
+  const dependencies = dropUnusedExports(
+    getAngularHttpResourceOnlyDependencies(false, false),
+    implementation,
+  );
   const baseUrlOption = output.override.angular.baseUrl;
   const baseUrlDependency = baseUrlOption
     ? [

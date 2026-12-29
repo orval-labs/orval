@@ -57,6 +57,7 @@ import {
   type EnumMember,
   EnumGeneration,
   Verbs,
+  stripComments,
 } from '@orval/core';
 
 import {
@@ -72,6 +73,7 @@ import {
   withDefaultSuccess,
 } from './response';
 import { HTTP_CLIENT_BODY_OPTIONS_TEMPLATE } from './types';
+import { dropUnusedExports } from './unused-exports';
 import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
@@ -398,9 +400,15 @@ const getContentTypeReturnType = (
  *
  * @returns The Angular `HttpClient` dependency descriptors used during import generation.
  */
-export const getAngularDependencies: ClientDependenciesBuilder = () => [
-  ...ANGULAR_HTTP_CLIENT_DEPENDENCIES,
-];
+export const getAngularDependencies: ClientDependenciesBuilder = (
+  _hasGlobalMutator,
+  _hasParamsSerializerOptions,
+  _packageJson,
+  _httpClient,
+  _hasTagsMutator,
+  _override,
+  implementation,
+) => dropUnusedExports(ANGULAR_HTTP_CLIENT_DEPENDENCIES, implementation);
 
 /**
  * Builds the generated TypeScript helper name used for multi-content-type
@@ -1626,21 +1634,25 @@ export const getAngularHttpResponseImport = (
   );
 
 /**
- * The `@angular/common/http` bindings whose value-or-type status depends on
- * the operation: `HttpHeaders` (the rendered body narrows on it, or builds one
- * for multi-content `Accept` dispatch) and `HttpResponse` (see
- * `narrowsResponseEvents`).
+ * The `@angular/common/http` bindings that the operation uses as a value:
+ * `HttpHeaders` (the rendered body narrows on it, or builds one for
+ * multi-content `Accept` dispatch) and `HttpResponse` (see
+ * `narrowsResponseEvents`). `ANGULAR_HTTP_CLIENT_DEPENDENCIES` has the types.
  */
 export const getAngularHttpImports = (
   implementation: string,
   narrowsEvents: boolean,
-): GeneratorImport[] => [
-  angularHttpImport(
-    { name: 'HttpHeaders' },
-    /\b(?:instanceof|new) HttpHeaders\b/.test(implementation),
-  ),
-  getAngularHttpResponseImport(narrowsEvents),
-];
+): GeneratorImport[] =>
+  [
+    angularHttpImport(
+      { name: 'HttpHeaders' },
+      implementation.includes('HttpHeaders') &&
+        /\b(?:instanceof|new) HttpHeaders\b/.test(
+          stripComments(implementation, { keepTemplateExpressions: true }),
+        ),
+    ),
+    getAngularHttpResponseImport(narrowsEvents),
+  ].filter(({ values }) => values);
 
 /**
  * Orval client builder entry point for Angular `HttpClient` output.
