@@ -7482,6 +7482,39 @@ export type RequestSchemaNames = Partial<
 /** Names the model of a component in the generated code of a request. */
 type GetModelType = (name: string, isBody: boolean) => string;
 
+// The names each key has in the model of a schema. Every object converts its own
+// keys, so the parts of a composition can name the same key differently.
+const getModelRenames = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  context: ContextSpec,
+  renames = new Map<string, Set<string>>(),
+  seen = new Set<object>(),
+): ReadonlyMap<string, ReadonlySet<string>> => {
+  const convention = getPropertyNamingConvention(context.output);
+  const resolved = resolveUnionMemberSchema(schema, context);
+  if (!resolved || seen.has(resolved)) return renames;
+  seen.add(resolved);
+
+  const keys = Object.keys(resolved.properties ?? {});
+  const converted = new Map(
+    (convention ? getRenamedPropertyKeys(keys, convention) : []).map(
+      ({ from, to }) => [from, to],
+    ),
+  );
+  for (const key of keys) {
+    const names = renames.get(key) ?? new Set();
+    renames.set(key, names.add(converted.get(key) ?? key));
+  }
+  for (const member of [
+    ...(resolved.allOf ?? []),
+    ...(resolved.oneOf ?? []),
+    ...(resolved.anyOf ?? []),
+  ]) {
+    getModelRenames(member, context, renames, seen);
+  }
+  return renames;
+};
+
 // Keywords next to a ref that can add properties to those of the component.
 const PROPERTY_KEYWORDS = ['properties', 'allOf', 'oneOf', 'anyOf'];
 
@@ -7505,10 +7538,10 @@ const getCircularModelType = (
     ? `(${model} | (${model} & Record<string, unknown>))`
     : model;
   if (required.length === 0) return `${type}${orNull}`;
-  const convention = getPropertyNamingConvention(context.output);
-  const keys = required.map((key) =>
-    JSON.stringify(convention ? conventionName(key, convention) : key),
-  );
+  const renames = getModelRenames({ $ref: ref }, context);
+  const keys = [
+    ...new Set(required.flatMap((key) => [...(renames.get(key) ?? [key])])),
+  ].map((key) => JSON.stringify(key));
   return `${type} & Required<Pick<${model}, (${keys.join(' | ')}) & keyof (${model})>>${orNull}`;
 };
 

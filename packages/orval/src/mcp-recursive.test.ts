@@ -51,6 +51,7 @@ const spec = {
     '/save-foo': operation('saveBodyFoo', ref('Bar')),
     '/child-required': operation('saveChildRequired', ref('ChildRequired')),
     '/child-default': operation('saveChildDefault', ref('ChildDefault')),
+    '/child-renamed': operation('saveChildRenamed', ref('ChildRenamed')),
     '/child-label-default': operation(
       'saveChildLabelDefault',
       ref('ChildLabelDefault'),
@@ -167,6 +168,21 @@ const spec = {
             properties: { label: { type: 'string' } },
             required: ['label'],
           },
+        },
+      },
+      // In camelCase the two names would be the same, so both stay as they are.
+      Renamed: {
+        type: 'object',
+        properties: {
+          'foo-bar': { type: 'string' },
+          fooBar: { type: 'string' },
+          next: ref('Renamed'),
+        },
+      },
+      ChildRenamed: {
+        type: 'object',
+        properties: {
+          child: { allOf: [ref('Renamed')], required: ['foo-bar'] },
         },
       },
       ChildLabelDefault: {
@@ -325,6 +341,10 @@ export const NodeSchema = models;
     [
       'strict',
       { override: { zod: { strict: { body: true, response: true } } } },
+    ],
+    [
+      'camel-case',
+      { override: { namingConvention: { properties: 'camelCase' } } },
     ],
     ['readonly-arrays', { override: { useReadonlyArrays: true } }],
     [
