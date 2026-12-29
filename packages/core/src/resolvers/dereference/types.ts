@@ -1,4 +1,4 @@
-import type { OpenApiNonBooleanSchemaObject } from '../../types';
+import type { ContextSpec, OpenApiNonBooleanSchemaObject } from '../../types';
 
 /**
  * Per-consumer behavior of `dereference`. Pass one module-level constant per
@@ -22,6 +22,15 @@ export interface DereferenceOptions {
   falseTargetIsUnresolved?: boolean;
   /** Keys whose values are copied without being dereferenced. */
   isVerbatimKey?: (key: string) => boolean;
+  /**
+   * The schema that takes the place of a `$ref` or `$dynamicRef` that closes a
+   * cycle. The default is `{}`. A result skips `onCircularRef` and
+   * `onUnresolvedDynamicRef`.
+   */
+  circularRefSchema?: (
+    ref: string,
+    context: ContextSpec,
+  ) => OpenApiNonBooleanSchemaObject | undefined;
   /** Called when a `$ref` is cut because it is already being expanded. `parents` are the refs being expanded around it. */
   onCircularRef?: (ref: string, parents: readonly string[]) => void;
   /** Called when a `$ref` target cannot be merged: missing, or not an object, boolean or (with `mergeArrayTargets`) array. A `false` target under `falseTargetIsUnresolved` is emptied without this call. */

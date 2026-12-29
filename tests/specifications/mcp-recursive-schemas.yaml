@@ -1,0 +1,104 @@
+openapi: 3.1.0
+info:
+  title: Recursive schemas
+  version: 1.0.0
+paths:
+  /categories:
+    post:
+      operationId: createCategory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Category'
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+  /authors:
+    post:
+      operationId: createAuthors
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/Author'
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Author'
+  /steps:
+    post:
+      operationId: createStep
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Step'
+      responses:
+        '204':
+          description: Created
+components:
+  schemas:
+    Category:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          readOnly: true
+        name:
+          type: string
+        parent:
+          $ref: '#/components/schemas/Category'
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+    Author:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        books:
+          type: array
+          items:
+            $ref: '#/components/schemas/Book'
+    Book:
+      type: object
+      required: [title, author]
+      properties:
+        title:
+          type: string
+        author:
+          $ref: '#/components/schemas/Author'
+    Named:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+    Step:
+      allOf:
+        - $ref: '#/components/schemas/Named'
+        - type: object
+          required: [next]
+          properties:
+            next:
+              oneOf:
+                - $ref: '#/components/schemas/Step'
+                - type: 'null'

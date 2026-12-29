@@ -485,6 +485,34 @@ describe('dereference', () => {
       ]);
     });
 
+    it.each([
+      ['$ref', ref('Node')],
+      ['$dynamicRef', { $dynamicRef: '#node' }],
+    ])('puts circularRefSchema in place of a cut %s', (_, next) => {
+      const onCircularRef = vi.fn();
+      const onUnresolvedDynamicRef = vi.fn();
+      const context = createContext({
+        Node: {
+          type: 'object',
+          $dynamicAnchor: 'node',
+          properties: { next },
+        },
+      });
+
+      const result = dereference(ref('Node'), context, {
+        dynamicRefs: true,
+        circularRefSchema: (cut) => ({ 'x-cut': cut }),
+        onCircularRef,
+        onUnresolvedDynamicRef,
+      });
+
+      expect(JSON.stringify(result)).toContain(
+        '"next":{"x-cut":"#/components/schemas/Node"}',
+      );
+      expect(onCircularRef).not.toHaveBeenCalled();
+      expect(onUnresolvedDynamicRef).not.toHaveBeenCalled();
+    });
+
     it('calls onUnresolvedRef and onResolveError for a missing target', () => {
       const onUnresolvedRef = vi.fn();
       const onResolveError = vi.fn();

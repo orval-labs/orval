@@ -34,8 +34,13 @@ const leaf = <TValue>(value: TValue): Expansion<TValue> => ({
 });
 
 // A cut or unresolved ref still counts as met: whether it is cut decides the value.
-const emptyFor = (ref: string, run: Run, wantsRefs: boolean): Expansion => ({
-  value: {},
+const emptyFor = (
+  ref: string,
+  run: Run,
+  wantsRefs: boolean,
+  value: OpenApiNonBooleanSchemaObject = {},
+): Expansion => ({
+  value,
   refs: wantsRefs ? singleRef(run.cache, ref) : NO_REFS,
   reusable: true,
 });
@@ -310,8 +315,9 @@ function begin(
       ? schema.$ref
       : undefined;
   if (ref && context.parents?.includes(ref)) {
-    options.onCircularRef?.(ref, context.parents ?? []);
-    return done(emptyFor(ref, run, wantsRefs));
+    const replacement = options.circularRefSchema?.(ref, context);
+    if (!replacement) options.onCircularRef?.(ref, context.parents ?? []);
+    return done(emptyFor(ref, run, wantsRefs, replacement));
   }
 
   if (options.dynamicRefs && isDynamicReference(schema)) {
@@ -405,9 +411,18 @@ function beginDynamicRef(
   const plan = planDynamicRef(schema, context);
   // Dynamic resolution depends on the scope, so it is never reused.
   if (plan.kind === 'empty') {
-    options.onUnresolvedDynamicRef?.(schema.$dynamicRef, context.parents ?? []);
+    const replacement =
+      plan.circularRef === undefined
+        ? undefined
+        : options.circularRefSchema?.(plan.circularRef, context);
+    if (!replacement) {
+      options.onUnresolvedDynamicRef?.(
+        schema.$dynamicRef,
+        context.parents ?? [],
+      );
+    }
     return done({
-      value: {},
+      value: replacement ?? {},
       refs:
         ownRef !== undefined && wantsRefs
           ? singleRef(run.cache, ownRef)

@@ -2534,6 +2534,12 @@ export interface ContextSpec {
    */
   arrayItemMockFactories?: Map<string, Set<string>>;
   /**
+   * Set by `@orval/zod` when it generates each `$ref` that closes a cycle as a
+   * schema of its own, instead of as an unknown value. Lists the refs that are
+   * inlined around the current schema.
+   */
+  inlinedCircularRefs?: readonly string[];
+  /**
    * Set by `@orval/mock` while generating per-operation mock output so
    * file-scoped helpers (e.g. array-item factory dedup) can distinguish
    * separate mock generator files.

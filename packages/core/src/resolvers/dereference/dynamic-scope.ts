@@ -59,7 +59,8 @@ export function buildScopedContext(
 
 /** What a `$dynamicRef` expands to: an empty schema, or a schema still to be walked. */
 export type DynamicRefPlan =
-  | { kind: 'empty' }
+  // `circularRef` is the component the ref points to when it closes a cycle.
+  | { kind: 'empty'; circularRef?: string }
   | {
       kind: 'expand';
       schema: OpenApiNonBooleanSchemaObject;
@@ -97,7 +98,12 @@ export function planDynamicRef(
   // an immutable parent context), only this nested-via-`$dynamicRef` shape.
   // Acceptable given how exotic it is. See #3492.
   const dynamicRefPath = `$dynamicRef:${dynamicRef}@${schemaName ?? '?'}`;
-  if (context.parents?.includes(dynamicRefPath)) return EMPTY_PLAN;
+  const componentRef = schemaName
+    ? `${COMPONENT_SCHEMAS_PREFIX}${encodeJsonPointerSegment(schemaName)}`
+    : undefined;
+  if (context.parents?.includes(dynamicRefPath)) {
+    return { kind: 'empty', circularRef: componentRef };
+  }
 
   if (resolvedTypeName === 'unknown' || !isObject(resolvedSchema)) {
     return EMPTY_PLAN;
@@ -110,9 +116,7 @@ export function planDynamicRef(
 
   const scopedContext = buildScopedContext(
     childContext,
-    schemaName
-      ? `${COMPONENT_SCHEMAS_PREFIX}${encodeJsonPointerSegment(schemaName)}`
-      : undefined,
+    componentRef,
     resolvedSchema,
   );
 

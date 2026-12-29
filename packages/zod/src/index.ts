@@ -11,6 +11,7 @@ import {
   type ClientGeneratorsBuilder,
   type ContextSpec,
   type DereferenceOptions,
+  buildDynamicScope,
   findCustomFormatType,
   findMediaType,
   generateMutator,
@@ -89,6 +90,7 @@ import {
   getZodDateFormat,
   getZodDateTimeFormat,
   getZodTimeFormat,
+  getZodTypeName,
   assertZodTarget,
   resolveIsZodV4,
   supportsZodXor,
@@ -414,6 +416,13 @@ const isEmptiedByReadOnly = (schema: OpenApiSchemaObject) =>
   Object.values(schema.properties).every((value) => isReadOnlySchema(value)) &&
   Object.keys(schema).every((key) => NON_CONSTRAINING_OBJECT_KEYS.has(key));
 
+// What `dereference` leaves for a `$ref` that closes a cycle when
+// `context.inlinedCircularRefs` is set: the ref, to generate it as a schema of
+// its own. The second key marks one in a request body, whose readOnly
+// properties are removed.
+const RECURSIVE_REF = 'x-orval-recursive-ref';
+const RECURSIVE_REF_IN_BODY = 'x-orval-recursive-ref-in-body';
+
 // readOnly properties must not be sent in a request, so request body schemas
 // drop them at every level: nested properties, array items and composition
 // members (e.g. an `allOf` with a base entity that has a readOnly `id`).
@@ -427,6 +436,7 @@ const removeReadOnlyProperties = (
 
   const result: Record<string, unknown> = {
     ...(schema as Record<string, unknown>),
+    ...(RECURSIVE_REF in schema && { [RECURSIVE_REF_IN_BODY]: true }),
   };
 
   if (schema.properties && isObject(schema.properties)) {
@@ -1871,6 +1881,32 @@ export const generateZodValidationSchemaDefinition = (
         context,
         path,
       );
+  }
+
+  const recursiveRef = (schema as Record<string, unknown>)[RECURSIVE_REF];
+  if (isString(recursiveRef)) {
+    const mergesWithSiblings =
+      rules?.hasStrictSiblings || !!rules?.additionalRequired?.length;
+    const inlined = context.inlinedCircularRefs ?? [];
+    if (!mergesWithSiblings || inlined.includes(recursiveRef)) {
+      const { name: refName } = getRefInfo(recursiveRef, context);
+      const functions: [string, unknown][] = [
+        ['namedRef', { name: refName, sourceRef: recursiveRef }],
+      ];
+      const consts: string[] = [];
+      applyChainableSiblings(functions, consts, schema);
+      return { functions, consts };
+    }
+    // An `allOf` merges its members into one object, which needs the
+    // properties, so inline this level.
+    context = { ...context, inlinedCircularRefs: [...inlined, recursiveRef] };
+    const isInBody = RECURSIVE_REF_IN_BODY in schema;
+    schema = dereference(
+      { $ref: recursiveRef },
+      { ...context, parents: [] },
+      path,
+    );
+    if (isInBody) schema = removeReadOnlyProperties(schema);
   }
 
   const useReusableSchemas = rules?.useReusableSchemas ?? false;
@@ -6416,6 +6452,36 @@ const inlineDereferenceOptions: DereferenceOptions = {
   },
 };
 
+// A component that closes a cycle becomes a schema of its own, typed as the
+// model of that component. A model with type parameters cannot be named without
+// its arguments, so its cycle is still cut.
+const circularRefSchema = (
+  ref: string,
+  context: ContextSpec,
+): OpenApiNonBooleanSchemaObject | undefined => {
+  if (!isComponentSchemaRef(ref)) return;
+  const { originalName } = getRefInfo(ref, context);
+  const schema = context.spec.components?.schemas?.[originalName];
+  if (
+    !isObject(schema) ||
+    Object.values(buildDynamicScope(originalName, schema, context)).some(
+      ({ isParameter }) => isParameter,
+    )
+  ) {
+    return;
+  }
+  return { [RECURSIVE_REF]: ref } as OpenApiNonBooleanSchemaObject;
+};
+
+const circularDereferenceOptions: DereferenceOptions = {
+  ...dereferenceOptions,
+  circularRefSchema,
+};
+const strictCircularDereferenceOptions: DereferenceOptions = {
+  ...strictDereferenceOptions,
+  circularRefSchema,
+};
+
 /**
  * Attempts to resolve a `$ref` to its target schema. Returns `undefined`
  * instead of throwing when the ref cannot be found (e.g. external refs
@@ -6460,7 +6526,8 @@ const resolveNamedSchema = (
  * schema tree, producing a fully-resolved schema suitable for Zod code generation.
  *
  * Tracks visited `$ref` paths via `context.parents` to break circular
- * references (returning `{}` for cycles).
+ * references (returning `{}` for cycles, or a marker with
+ * `context.inlinedCircularRefs`).
  *
  * `$dynamicRef` is resolved using the dynamic scope attached to `context`:
  *  1. Look up the anchor name in `context.dynamicScope`.
@@ -6477,10 +6544,18 @@ export const dereference = (
   path?: string,
   { quiet = false }: { quiet?: boolean } = {},
 ): OpenApiNonBooleanSchemaObject => {
+  const namesCircularRefs = context.inlinedCircularRefs !== undefined;
   if (quiet || !isUnsupportedError(context)) {
-    return coreDereference(schema, context, dereferenceOptions);
+    return coreDereference(
+      schema,
+      context,
+      namesCircularRefs ? circularDereferenceOptions : dereferenceOptions,
+    );
   }
   expandingPath = path ?? 'schema';
+  if (namesCircularRefs) {
+    return coreDereference(schema, context, strictCircularDereferenceOptions);
+  }
   return coreDereference(
     schema,
     context,
@@ -6649,6 +6724,7 @@ const parseBodyAndResponse = ({
     min?: number;
     max?: number;
   };
+  urlEncoded?: boolean;
 } => {
   if (!data || !generate) {
     return {
@@ -6810,6 +6886,7 @@ const parseBodyAndResponse = ({
         },
       ),
       isArray: true,
+      urlEncoded: isFormUrlEncoded,
       rules: {
         ...(min === undefined ? {} : { min }),
         ...(max === undefined ? {} : { max }),
@@ -6857,6 +6934,7 @@ const parseBodyAndResponse = ({
           },
         ),
     isArray: false,
+    urlEncoded: isFormUrlEncoded,
   };
 };
 
@@ -7275,6 +7353,9 @@ export type RequestSchemaNames = Partial<
   Record<'params' | 'queryParams' | 'headers' | 'body', string>
 >;
 
+/** Names the model of a component in the generated code of a request. */
+type GetModelType = (name: string, isBody: boolean) => string;
+
 const generateZodRoute = async (
   {
     operationId,
@@ -7283,8 +7364,12 @@ const generateZodRoute = async (
     verb,
     override,
   }: GeneratorVerbOptions,
-  { pathRoute, context, output }: GeneratorOptions,
+  { pathRoute, context: inputContext, output }: GeneratorOptions,
+  getModelType?: GetModelType,
 ) => {
+  const context: ContextSpec = getModelType
+    ? { ...inputContext, inlinedCircularRefs: [] }
+    : inputContext;
   const zodVariant = context.output.override.zod.variant;
   const isZodV4 = resolveIsZodV4(
     context.output.override.zod.version,
@@ -7544,6 +7629,7 @@ const generateZodRoute = async (
     return {
       implementation: '',
       requestSchemas: {} as RequestSchemaNames,
+      recursiveModels: [],
       decodedQueryParams: [],
       mutators: [],
       usedRefs: new Set<string>(),
@@ -7583,7 +7669,7 @@ const generateZodRoute = async (
   // The fixed suffixes already keep these distinct in practice, but tracking
   // allocations removes the implicit invariant — future suffix additions stay
   // safe by construction.
-  const localTaken = new Set(allUsedRefs);
+  const localTaken = new Set(useReusableSchemas ? allUsedRefs : []);
   const allocateExportName = (baseName: string, hasItem: boolean): string => {
     const collides = (name: string) =>
       localTaken.has(name) || (hasItem && localTaken.has(`${name}Item`));
@@ -7615,6 +7701,123 @@ const generateZodRoute = async (
     `${pascalTypeName}Body`,
     parsedBody.isArray,
   );
+
+  // Adds the recursive components that `parsed` refers to, before the constants
+  // it needs. Each part of an operation has its own, as its settings differ.
+  const recursiveModels = new Set<string>();
+  const withRecursiveComponents = (
+    parsed: ReturnType<typeof parseZodValidationSchemaDefinition>,
+    exportName: string,
+    settings: {
+      strict: boolean;
+      coerce: boolean | ZodCoerceType[];
+      injection: ZodParamsInjection | undefined;
+      isBody?: boolean;
+      isResponse?: boolean;
+      urlEncoded?: boolean;
+    },
+  ) => {
+    if (!getModelType || parsed.usedRefs.size === 0) return parsed;
+
+    const constName = (name: string) => `${exportName}${name}Schema`;
+    const refs = new Map(
+      Object.keys(context.spec.components?.schemas ?? {}).map((key) => {
+        const ref = `${COMPONENT_SCHEMAS_PREFIX}${encodeJsonPointerSegment(key)}`;
+        return [getRefInfo(ref, context).name, ref];
+      }),
+    );
+    const blocks: string[] = [];
+    // Grows while it is read, as a component can refer to others.
+    const names = new Set(parsed.usedRefs);
+    for (const name of names) {
+      const parents = [...names]
+        .filter((other) => other !== name)
+        .map((other) => refs.get(other) as string);
+      const schema = dereference(
+        { $ref: refs.get(name) as string },
+        { ...context, parents },
+        constName(name),
+      );
+      const component = parseZodValidationSchemaDefinition(
+        generateZodValidationSchemaDefinition(
+          settings.isBody ? removeReadOnlyProperties(schema) : schema,
+          context,
+          camel(constName(name)),
+          settings.strict,
+          isZodV4,
+          { required: true, schemaExtension, urlEncoded: settings.urlEncoded },
+        ),
+        context,
+        settings.coerce,
+        settings.strict,
+        isZodV4,
+        undefined,
+        settings.injection,
+        zodVariant,
+        override.zod.exactOptional,
+        hasZodXor,
+      );
+      for (const used of component.usedRefs) names.add(used);
+      refinementImports.push(...component.imports);
+      const expression = component.zod.replaceAll(
+        SENTINEL_PATTERN,
+        (_match, used: string) => {
+          const reference = `() => ${constName(used)}`;
+          return zodVariant === 'mini'
+            ? zodMiniCall('lazy', reference)
+            : `zod.lazy(${reference})`;
+        },
+      );
+      // TypeScript cannot infer the type of a recursive schema. Only a request
+      // has to match its model, as the handler passes it to the client.
+      let modelType = 'unknown';
+      if (!settings.isResponse) {
+        recursiveModels.add(name);
+        modelType = getModelType(name, !!settings.isBody);
+      }
+      blocks.push(
+        ...(component.consts ? [component.consts] : []),
+        `export const ${constName(name)}: zod.${getZodTypeName(zodVariant)}<${modelType}> = ${expression}`,
+      );
+    }
+
+    return {
+      ...parsed,
+      zod: parsed.zod.replaceAll(SENTINEL_PATTERN, (_match, name: string) =>
+        constName(name),
+      ),
+      consts: [...blocks, ...(parsed.consts ? [parsed.consts] : [])].join(
+        '\n\n',
+      ),
+    };
+  };
+
+  inputParams = withRecursiveComponents(inputParams, paramsName, {
+    strict: override.zod.strict.param,
+    coerce: override.zod.coerce.param,
+    injection: makeParamsInjection('param', 'Params'),
+  });
+  inputQueryParams = withRecursiveComponents(
+    inputQueryParams,
+    queryParamsName,
+    {
+      strict: override.zod.strict.query,
+      coerce: override.zod.coerce.query,
+      injection: makeParamsInjection('query', 'QueryParams'),
+    },
+  );
+  inputHeaders = withRecursiveComponents(inputHeaders, headerName, {
+    strict: override.zod.strict.header,
+    coerce: override.zod.coerce.header,
+    injection: makeParamsInjection('header', 'Header'),
+  });
+  inputBody = withRecursiveComponents(inputBody, bodyName, {
+    strict: override.zod.strict.body,
+    coerce: override.zod.coerce.body,
+    injection: makeParamsInjection('body', 'Body'),
+    isBody: true,
+    urlEncoded: parsedBody.urlEncoded,
+  });
 
   const requestSchemas: RequestSchemaNames = {
     ...(inputParams.zod && { params: paramsName }),
@@ -7653,10 +7856,26 @@ const generateZodRoute = async (
         : []),
     ].join('\n\n'),
     response: inputResponses
-      .flatMap((inputResponse, index) => {
+      .flatMap((parsedResponse, index) => {
         const operationResponse = allocateExportName(
           pascal(`${typeName}-${responses[index][0]}-response`),
           parsedResponses[index].isArray,
+        );
+        const inputResponse = withRecursiveComponents(
+          parsedResponse,
+          operationResponse,
+          {
+            isResponse: true,
+            strict: override.zod.strict.response,
+            coerce: override.zod.coerce.response,
+            injection: makeParamsInjection(
+              'response',
+              responses[index][0]
+                ? `${responses[index][0]}Response`
+                : 'Response',
+            ),
+            urlEncoded: parsedResponses[index].urlEncoded,
+          },
         );
 
         if (!inputResponse.zod) {
@@ -7723,7 +7942,8 @@ const generateZodRoute = async (
       ...(paramsMutator ? [paramsMutator] : []),
     ],
     usedRefs: useReusableSchemas ? allUsedRefs : new Set<string>(),
-    refinementImports,
+    recursiveModels: [...recursiveModels],
+    refinementImports: mergeRefinementImports(refinementImports),
   };
 };
 
@@ -7746,15 +7966,18 @@ export const getFormatTypeZodImports = (
 export const generateZodSections = async (
   verbOptions: GeneratorVerbOptions,
   options: GeneratorOptions,
+  /** Generates recursive schemas, typed as these models. Omit it to cut each cycle to an unknown value. */
+  getModelType?: GetModelType,
 ) => {
   const {
     request,
     response,
     requestSchemas,
+    recursiveModels,
     decodedQueryParams,
     mutators,
     refinementImports = [],
-  } = await generateZodRoute(verbOptions, options);
+  } = await generateZodRoute(verbOptions, options, getModelType);
   const imports = getFormatTypeZodImports(
     [request, response].join('\n'),
     options.context.output.override,
@@ -7765,6 +7988,8 @@ export const generateZodSections = async (
     response,
     requestSchemas,
     decodedQueryParams,
+    /** The models that recursive request schemas are typed as. */
+    recursiveModels,
     mutators,
     imports: [...imports, ...refinementImports],
   };

@@ -1,0 +1,376 @@
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import {
+  noopReporter,
+  type OpenApiDocument,
+  type OutputOptions,
+  withReporter,
+} from '@orval/core';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vite-plus/test';
+
+import { typeCheck } from '../../core/src/test-utils/typescript';
+import { generateContentMapperOutput } from './content-mapper/generate';
+import { generate } from './generate';
+import { normalizeOptions } from './utils';
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const content = (schema: object) => ({ 'application/json': { schema } });
+const operation = (operationId: string, schema: object) => ({
+  post: {
+    operationId,
+    requestBody: { required: true, content: content(schema) },
+    responses: { 200: { description: 'ok', content: content(schema) } },
+  },
+});
+
+const spec = {
+  openapi: '3.1.0',
+  info: { title: 'Recursive', version: '1.0.0' },
+  paths: {
+    '/node': operation('saveNode', ref('Node')),
+    '/nodes': operation('saveNodes', { type: 'array', items: ref('Node') }),
+    '/mutual': operation('saveMutual', ref('A')),
+    '/nullable': operation('saveNullable', ref('Linked')),
+    '/extended': operation('saveExtended', ref('Extended')),
+    '/json': operation('saveJson', ref('Json')),
+    '/folder': operation('saveFolder', ref('Folder')),
+    '/search': {
+      get: {
+        operationId: 'search',
+        parameters: [
+          {
+            name: 'filter',
+            in: 'query',
+            style: 'deepObject',
+            explode: true,
+            schema: ref('Filter'),
+          },
+        ],
+        responses: { 204: { description: 'ok' } },
+      },
+    },
+  },
+  components: {
+    schemas: {
+      Node: {
+        type: 'object',
+        required: ['name'],
+        properties: {
+          name: { type: 'string' },
+          parent: ref('Node'),
+          children: { type: 'array', items: ref('Node') },
+        },
+      },
+      A: { type: 'object', properties: { b: ref('B') } },
+      B: {
+        type: 'object',
+        required: ['list'],
+        properties: { list: { type: 'array', items: ref('A') } },
+      },
+      Linked: {
+        type: 'object',
+        required: ['next'],
+        properties: { next: { oneOf: [ref('Linked'), { type: 'null' }] } },
+      },
+      Extended: {
+        allOf: [
+          ref('Node'),
+          { type: 'object', properties: { next: ref('Extended') } },
+        ],
+      },
+      Json: {
+        oneOf: [
+          { type: 'string' },
+          { type: 'array', items: ref('Json') },
+          { type: 'object', additionalProperties: ref('Json') },
+        ],
+      },
+      Folder: {
+        type: 'object',
+        required: ['id', 'name'],
+        properties: {
+          id: { type: 'string', readOnly: true },
+          name: { type: 'string' },
+          folders: { type: 'array', items: ref('Folder') },
+        },
+      },
+      Filter: {
+        type: 'object',
+        properties: { field: { type: 'string' }, not: ref('Filter') },
+      },
+    },
+  },
+} as unknown as OpenApiDocument;
+
+interface JsonSchema {
+  $ref?: string;
+  $defs?: Record<string, JsonSchema | undefined>;
+  properties?: Record<string, JsonSchema | undefined>;
+  items?: JsonSchema;
+}
+interface Reply {
+  id?: number;
+  error?: { message: string };
+  result?: {
+    tools?: {
+      name: string;
+      inputSchema: JsonSchema;
+      outputSchema?: JsonSchema;
+    }[];
+    content?: { type: 'text'; text: string }[];
+    structuredContent?: unknown;
+    isError?: boolean;
+  };
+}
+interface Transport {
+  onmessage?: (message: Reply) => void;
+  start: () => Promise<void>;
+  send: (message: object) => Promise<void>;
+}
+
+describe('mcp recursive schemas (#5004)', () => {
+  let root: string;
+
+  beforeAll(async () => {
+    // Under `tests/`, so the generated code resolves the MCP SDK and Zod.
+    root = await mkdtemp(
+      path.resolve(import.meta.dirname, '../../../tests/.orval-mcp-recursive-'),
+    );
+  });
+
+  afterAll(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const generateServer = async (name: string, output: OutputOptions) => {
+    await mkdir(path.join(root, name));
+    await withReporter(noopReporter, () =>
+      generate(
+        {
+          input: { target: spec },
+          output: {
+            target: `./${name}/handlers.ts`,
+            client: 'mcp',
+            baseUrl: 'http://localhost',
+            ...output,
+          },
+        },
+        root,
+        { throwOnError: true },
+      ),
+    );
+  };
+
+  const check = (files: string[]) =>
+    typeCheck(Object.fromEntries(files.map((file) => [file, undefined])), {
+      cwd: root,
+      compilerOptions: {
+        strict: true,
+        skipLibCheck: true,
+        noUncheckedIndexedAccess: true,
+        types: ['node'],
+        module: 'ESNext',
+        moduleResolution: 'Bundler',
+        target: 'ES2022',
+        lib: ['ES2022', 'DOM'],
+        // The SDK nests its own Zod.
+        paths: { zod: ['../node_modules/zod'] },
+      },
+    });
+
+  it.each<[string, OutputOptions]>([
+    ['default', {}],
+    ['schemas', { schemas: './schemas/models' }],
+    [
+      'strict',
+      { override: { zod: { strict: { body: true, response: true } } } },
+    ],
+    ['readonly-arrays', { override: { useReadonlyArrays: true } }],
+  ])('compiles with %s', async (name, output) => {
+    await generateServer(name, output);
+    const files = await readdir(path.join(root, name), { recursive: true });
+
+    expect(
+      check(
+        files
+          .filter((file) => file.endsWith('.ts'))
+          .map((file) => `${name}/${file}`),
+      ),
+    ).toEqual([]);
+  });
+
+  it('compiles as the module of a spec', async () => {
+    const options = await normalizeOptions(
+      {
+        input: { target: spec },
+        output: { target: './module.ts', client: 'mcp' },
+      },
+      root,
+    );
+    await writeFile(
+      path.join(root, 'module.ts'),
+      await generateContentMapperOutput(root, options),
+    );
+
+    expect(check(['module.ts'])).toEqual([]);
+  });
+
+  describe('a running server', () => {
+    let request: (method: string, params: object) => Promise<Reply>;
+    const fetchMock = vi.fn<typeof fetch>();
+
+    beforeAll(async () => {
+      await generateServer('running', {});
+      const directory = path.join(root, 'running');
+      const { createMcpServer } = (await import(
+        /* @vite-ignore */ pathToFileURL(path.join(directory, 'mcp-server.ts'))
+          .href
+      )) as {
+        createMcpServer: () => {
+          server: { connect: (transport: Transport) => Promise<void> };
+        };
+      };
+      const { InMemoryTransport } = (await import(
+        /* @vite-ignore */ pathToFileURL(
+          path.resolve(
+            root,
+            '../node_modules/@modelcontextprotocol/server/dist/index.mjs',
+          ),
+        ).href
+      )) as {
+        InMemoryTransport: { createLinkedPair: () => [Transport, Transport] };
+      };
+
+      const [client, server] = InMemoryTransport.createLinkedPair();
+      const pending = new Map<number, (reply: Reply) => void>();
+      client.onmessage = (reply) => {
+        if (reply.id !== undefined) pending.get(reply.id)?.(reply);
+      };
+      await createMcpServer().server.connect(server);
+      await client.start();
+
+      let id = 0;
+      request = (method, params) =>
+        new Promise((resolve, reject) => {
+          pending.set(++id, resolve);
+          client.send({ jsonrpc: '2.0', id, method, params }).catch(reject);
+        });
+      await request('initialize', {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'test', version: '1' },
+      });
+      await client.send({
+        jsonrpc: '2.0',
+        method: 'notifications/initialized',
+      });
+      vi.stubGlobal('fetch', fetchMock);
+    });
+
+    afterEach(() => {
+      fetchMock.mockReset();
+    });
+
+    afterAll(() => {
+      vi.unstubAllGlobals();
+    });
+
+    const call = async (name: string, body: unknown, answer = body) => {
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(Response.json(answer)),
+      );
+      return request('tools/call', { name, arguments: { bodyParams: body } });
+    };
+
+    it('lists the recursion in the JSON Schemas', async () => {
+      const { result } = await request('tools/list', {});
+      const tool = result?.tools?.find(({ name }) => name === 'saveNode');
+
+      const input = tool?.inputSchema;
+      const child = input?.properties?.bodyParams?.properties?.children?.items;
+      expect(child?.$ref).toMatch(/^#\/(\$defs|definitions)\//);
+      const key = child?.$ref?.split('/').at(-1) ?? '';
+      expect(input?.$defs?.[key]?.properties).toMatchObject({
+        name: { type: 'string' },
+        parent: { $ref: child?.$ref },
+        children: { type: 'array', items: { $ref: child?.$ref } },
+      });
+      expect(JSON.stringify(tool?.outputSchema)).toContain('"$ref"');
+    });
+
+    it.each([
+      [
+        'saveNode',
+        { name: 'a', children: [{ name: 'b', parent: { name: 'c' } }] },
+        { name: 'a', children: [{ name: 'b', parent: { name: 1 } }] },
+      ],
+      [
+        'saveNodes',
+        [{ name: 'a', children: [{ name: 'b' }] }],
+        [{ name: 'a', children: [{ name: 'b', children: [{}] }] }],
+      ],
+      [
+        'saveMutual',
+        { b: { list: [{ b: { list: [] } }] } },
+        { b: { list: [{ b: {} }] } },
+      ],
+      [
+        'saveNullable',
+        { next: { next: { next: null } } },
+        { next: { next: {} } },
+      ],
+      [
+        'saveExtended',
+        { name: 'a', next: { name: 'b', next: { name: 'c' } } },
+        { name: 'a', next: { name: 'b', next: {} } },
+      ],
+      ['saveJson', { a: [{ b: ['c'] }] }, { a: [{ b: [1] }] }],
+    ])('checks the nested input of %s', async (name, valid, invalid) => {
+      const accepted = await call(name, valid);
+      expect(accepted.result?.isError).toBeUndefined();
+      expect(accepted.result?.content).toEqual([
+        { type: 'text', text: JSON.stringify(valid) },
+      ]);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify(valid));
+
+      fetchMock.mockClear();
+      const rejected = await call(name, invalid);
+      expect(JSON.stringify(rejected)).toContain('Input validation error');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('expects a nested readOnly property in the response only', async () => {
+      const { result } = await call(
+        'saveFolder',
+        { name: 'a', folders: [{ name: 'b' }] },
+        { id: '1', name: 'a', folders: [{ id: '2', name: 'b' }] },
+      );
+      expect(result?.structuredContent).toEqual({
+        id: '1',
+        name: 'a',
+        folders: [{ id: '2', name: 'b' }],
+      });
+    });
+
+    it('does not pass on a response that is invalid deep down', async () => {
+      const reply = await call(
+        'saveNode',
+        { name: 'a' },
+        { name: 'a', children: [{ name: 'b', children: [{ name: 1 }] }] },
+      );
+      expect(reply.result?.structuredContent).toBeUndefined();
+      expect(reply.result?.isError).toBe(true);
+    });
+  });
+});
