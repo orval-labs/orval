@@ -17,7 +17,7 @@ import {
   getSchemaNamespaceImport,
   getStandardSchemaLibrary,
   resolveStandardSchema,
-  getArrayResponseSchema,
+  rewriteImportsForResponseValidation,
   getSchemaValueRef,
   generateFormDataAndUrlEncodedFunction,
   generateMutatorConfig,
@@ -43,7 +43,6 @@ import {
   isBinaryResponseType,
   isBodylessResponse,
   isStringNextToBodyless,
-  omitSuccessImports,
   isTextContentType,
   isObject,
   omitBy,
@@ -63,6 +62,12 @@ import {
 } from './base-url';
 import { ANGULAR_HTTP_CLIENT_DEPENDENCIES } from './constants';
 import { logger } from './logger';
+import {
+  getHttpClientResponseSchemas,
+  getJsonSuccessValues,
+  resolveValidatableSchema,
+  withDefaultSuccess,
+} from './response';
 import { HTTP_CLIENT_BODY_OPTIONS_TEMPLATE } from './types';
 import {
   buildAcceptJsonCondition,
@@ -70,10 +75,8 @@ import {
   getReservedNames,
   buildServiceClassOpen,
   getRelevantVerbOptionsForTag,
-  getSchemaOutputTypeRef,
   hasGatedObjectQueryParamStrategies,
   isJsonContentType,
-  isPrimitiveType,
   isZodSchemaOutput,
 } from './utils';
 
@@ -100,37 +103,6 @@ export interface DateHelperNames {
   deserializer?: Pick<GeneratedDateDeserializer, 'name' | 'takesContentType'>;
   serializer?: Pick<GeneratedDateSerializer, 'name'>;
 }
-
-const hasSchemaImport = (
-  imports: readonly { name: string }[],
-  typeName: string | undefined,
-): boolean =>
-  typeName != undefined && imports.some((imp) => imp.name === typeName);
-
-/**
- * How a single response type is validated, or `undefined` when it cannot be.
- *
- * A value is validatable either as a named schema (`Item` → `Item.parse`) or as
- * an inline array of one (`Item[]` → `zod.array(Item).parse`, #3718). Callers
- * need the declared type and the parse expression to agree, so both come from
- * one lookup rather than two parallel checks.
- */
-const resolveValidatableSchema = (
-  imports: readonly { name: string }[],
-  value: string,
-  output: NormalizedOutputOptions,
-):
-  | { outputTypeRef: string; schemaRef: string; elementNames?: string[] }
-  | undefined => {
-  if (isPrimitiveType(value)) return undefined;
-  if (hasSchemaImport(imports, value)) {
-    return {
-      outputTypeRef: getSchemaOutputTypeRef(value),
-      schemaRef: getSchemaValueRef(value),
-    };
-  }
-  return getArrayResponseSchema(imports, value, getSchemaValueRef, output);
-};
 
 const NON_READONLY_PATTERN = /^NonReadonly<(.+)>$/;
 
@@ -174,24 +146,14 @@ const getClientResultType = (
   const dataType = response.definition.success || 'unknown';
   if (mutator) return dataType;
 
-  // An inline `type: array` response is `Item[]`, which the exact-name checks
-  // below never match; it validates through its element schema (#3718).
-  const arraySchema = getArrayResponseSchema(
-    response.imports,
-    dataType,
-    getSchemaValueRef,
-    output,
-  );
-  const shouldValidateResponse =
-    override.angular.runtimeValidation.enabled &&
-    isZodSchemaOutput(output) &&
-    !isPrimitiveType(dataType) &&
-    (hasSchemaImport(response.imports, dataType) || !!arraySchema);
-  const parsedDataType = shouldValidateResponse
-    ? (arraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(dataType))
-    : dataType;
   const successTypes = response.types.success;
-  if (successTypes.length <= 1) return parsedDataType;
+  if (successTypes.length <= 1) {
+    const schema =
+      override.angular.runtimeValidation.enabled && isZodSchemaOutput(output)
+        ? resolveValidatableSchema(response.imports, dataType, output)
+        : undefined;
+    return schema?.outputTypeRef ?? dataType;
+  }
 
   return (
     [
@@ -205,7 +167,7 @@ const getClientResultType = (
           ),
         ),
       ),
-    ].join(' | ') || parsedDataType
+    ].join(' | ') || dataType
   );
 };
 
@@ -274,7 +236,7 @@ export const getRequestBodySchema = (
   if (!schema) return undefined;
 
   return {
-    importNames: schema.elementNames ?? [definition],
+    importNames: schema.importNames,
     schemaRef: schema.schemaRef,
   };
 };
@@ -308,7 +270,7 @@ export const getDateHelpers = (
 
   const deserializer = generateResponseDateDeserializer({
     operationName,
-    response,
+    response: withDefaultSuccess(response),
     context,
     props,
   });
@@ -344,8 +306,7 @@ export const DEFER_IMPORT: GeneratorImport = {
 /**
  * Promotes parsed schemas to value imports. A schema named `Error` keeps a
  * type import and gets its value aliased to `errorAlias`, so it does not
- * shadow the global `Error` (the httpResource path does not go through
- * `generateVerbImports`, which does the same).
+ * shadow the global `Error`. Resource response imports use their own alias.
  */
 export const withValueImports = (
   imports: readonly GeneratorImport[],
@@ -776,28 +737,14 @@ export const generateHttpClientImplementation = (
     : body;
 
   const dataType = getSuccessDataType({ response, mutator }, context.output);
-  const isPrimitive = isPrimitiveType(dataType);
-  const hasSchema = hasSchemaImport(response.imports, dataType);
-  // An inline `type: array` response is `Item[]`, which the exact-name checks
-  // above never match; it validates through its element schema instead (#3718).
-  const arraySchema = getArrayResponseSchema(
-    response.imports,
-    dataType,
-    getSchemaValueRef,
-    context.output,
-  );
   const isZodOutput = isZodSchemaOutput(context.output);
-  const shouldValidateResponse =
-    override.angular.runtimeValidation.enabled &&
-    isZodOutput &&
-    !isPrimitive &&
-    (hasSchema || !!arraySchema);
-  const parsedDataType = shouldValidateResponse
-    ? (arraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(dataType))
-    : dataType;
-  const schemaValueRef = shouldValidateResponse
-    ? (arraySchema?.schemaRef ?? getSchemaValueRef(dataType))
-    : dataType;
+  const schema =
+    override.angular.runtimeValidation.enabled && isZodOutput
+      ? resolveValidatableSchema(response.imports, dataType, context.output)
+      : undefined;
+  const shouldValidateResponse = !!schema;
+  const parsedDataType = schema?.outputTypeRef ?? dataType;
+  const schemaValueRef = schema?.schemaRef ?? dataType;
   // When Zod runtime validation is enabled the emitted method signature exposes
   // `parsedDataType` (e.g. `PetsOutput`) directly instead of a caller-overridable
   // `TData` generic. Casting `Schema.parse(data)` to `TData` is unsound because
@@ -1150,15 +1097,7 @@ export const generateHttpClientImplementation = (
       )?.contentType ?? getDefaultContentType(uniqueContentTypes))
     : (uniqueContentTypes[0] ?? 'application/json');
 
-  const jsonSuccessValues = [
-    ...new Set(
-      successTypes
-        .filter(
-          ({ contentType }) => !!contentType && isJsonContentType(contentType),
-        )
-        .map(({ value }) => value),
-    ),
-  ];
+  const jsonSuccessValues = getJsonSuccessValues(response);
 
   const jsonReturnType =
     jsonSuccessValues.length > 0 ? jsonSuccessValues.join(' | ') : 'unknown';
@@ -1586,7 +1525,6 @@ export const narrowsResponseEvents = (
   const validate = runtimeValidation.enabled && isZodSchemaOutput(output);
   const validatesResponse =
     validate && !!resolveValidatableSchema(response.imports, dataType, output);
-  const successTypes = response.types.success;
   if (getUniqueContentTypes(response).length <= 1) {
     return (
       (observeMode === 'separate' || override.requestOptions !== false) &&
@@ -1595,19 +1533,11 @@ export const narrowsResponseEvents = (
   }
 
   if (observeMode !== 'separate' || !validate) return false;
-  const jsonValues = new Set(
-    successTypes
-      .filter(
-        ({ contentType }) => !!contentType && isJsonContentType(contentType),
-      )
-      .map(({ value }) => value),
-  );
+  const jsonValues = getJsonSuccessValues(response);
   return (
     validatesResponse ||
-    (jsonValues.size === 1 &&
-      [...jsonValues].some((value) =>
-        resolveValidatableSchema(response.imports, value, output),
-      ))
+    (jsonValues.length === 1 &&
+      !!resolveValidatableSchema(response.imports, jsonValues[0], output))
   );
 };
 
@@ -1661,111 +1591,6 @@ export const getAngularHttpImports = (
  * @returns The generated implementation fragment and imports for one operation.
  */
 export const generateAngular: ClientBuilder = (verbOptions, options) => {
-  const isZodOutput = isZodSchemaOutput(options.context.output);
-  const responseType = verbOptions.response.definition.success;
-  const isPrimitiveResponse = isPrimitiveType(responseType);
-  const shouldUseRuntimeValidation =
-    verbOptions.override.angular.runtimeValidation.enabled && isZodOutput;
-
-  const normalizedVerbOptions = (() => {
-    if (!shouldUseRuntimeValidation) return verbOptions;
-
-    let result: GeneratorVerbOptions = {
-      ...verbOptions,
-      response: {
-        ...verbOptions.response,
-        imports: verbOptions.response.imports.map((imp) => ({
-          ...imp,
-          values: true,
-        })),
-      },
-    };
-
-    // A validated array response is parsed through its element schema, so it is
-    // the element that has to become a value import and contribute the `Output`
-    // alias — `Item[]` is not an import name at all (#3718).
-    const responseArraySchema = getArrayResponseSchema(
-      result.response.imports,
-      responseType,
-    );
-    const schemaImportNames = hasSchemaImport(
-      result.response.imports,
-      responseType,
-    )
-      ? [responseType]
-      : responseArraySchema?.elementNames;
-
-    if (!isPrimitiveResponse && schemaImportNames !== undefined) {
-      result = {
-        ...result,
-        response: {
-          ...result.response,
-          imports: [
-            ...result.response.imports.map((imp) =>
-              schemaImportNames.includes(imp.name)
-                ? { ...imp, values: true }
-                : imp,
-            ),
-            ...schemaImportNames.map((name) => ({
-              name: getSchemaOutputTypeRef(name),
-              zodBaseName: name,
-            })),
-          ],
-        },
-      };
-    }
-
-    const successTypes = result.response.types.success;
-    const uniqueContentTypes = [
-      ...new Set(successTypes.map((t) => t.contentType).filter(Boolean)),
-    ];
-    if (uniqueContentTypes.length > 1) {
-      const jsonSchemaNames = [
-        ...new Set(
-          successTypes
-            .filter(
-              ({ contentType }) =>
-                !!contentType && isJsonContentType(contentType),
-            )
-            .map(({ value }) => value),
-        ),
-      ];
-      if (jsonSchemaNames.length === 1) {
-        const jsonType = jsonSchemaNames[0];
-        const jsonIsPrimitive = isPrimitiveType(jsonType);
-        // As above: an inline array is imported and aliased by its element.
-        const jsonImportNames = hasSchemaImport(
-          result.response.imports,
-          jsonType,
-        )
-          ? [jsonType]
-          : getArrayResponseSchema(result.response.imports, jsonType)
-              ?.elementNames;
-        if (!jsonIsPrimitive && jsonImportNames !== undefined) {
-          result = {
-            ...result,
-            response: {
-              ...result.response,
-              imports: [
-                ...result.response.imports.map((imp) =>
-                  jsonImportNames.includes(imp.name)
-                    ? { ...imp, values: true }
-                    : imp,
-                ),
-                ...jsonImportNames.map((name) => ({
-                  name: getSchemaOutputTypeRef(name),
-                  zodBaseName: name,
-                })),
-              ],
-            },
-          };
-        }
-      }
-    }
-
-    return result;
-  })();
-
   const validatedBody = getRequestBodySchema(
     verbOptions,
     options.context.output,
@@ -1774,19 +1599,27 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
     parsesBody: !!validatedBody,
   });
 
-  const implementation = generateHttpClientImplementation(
-    normalizedVerbOptions,
-    { ...options, dateHelpers },
+  const implementation = generateHttpClientImplementation(verbOptions, {
+    ...options,
+    dateHelpers,
+  });
+  const { imports: responseImports, parsed } = getHttpClientResponseSchemas(
+    verbOptions,
+    options.context.output,
+    getUniqueContentTypes(verbOptions.response).length > 1,
   );
-  const { response, mutator } = normalizedVerbOptions;
-  const omitsSchemaName =
-    !mutator &&
-    isStringNextToBodyless(response) &&
-    (options.context.output.override.useBrandedTypes ||
-      getUniqueContentTypes(response).length > 1);
-  const importedVerbOptions = omitsSchemaName
-    ? { ...normalizedVerbOptions, response: omitSuccessImports(response) }
-    : normalizedVerbOptions;
+  const importedVerbOptions = {
+    ...verbOptions,
+    response: {
+      ...verbOptions.response,
+      imports: parsed
+        ? rewriteImportsForResponseValidation(
+            responseImports,
+            parsed.importNames,
+          )
+        : responseImports,
+    },
+  };
   const verbImports = generateVerbImports(
     validatedBody
       ? withValueBodyImport(importedVerbOptions, validatedBody.importNames)
@@ -1799,11 +1632,7 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
     ...verbImports,
     ...getAngularHttpImports(
       implementation,
-      narrowsResponseEvents(
-        normalizedVerbOptions,
-        options.context.output,
-        dateHelpers,
-      ),
+      narrowsResponseEvents(verbOptions, options.context.output, dateHelpers),
     ),
     ...getFormatTypeFunctionImports(
       dateHelpers.implementation,
@@ -1841,7 +1670,7 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
     // Module-level code can't sit inside the service class, so the date
     // helpers travel to the footer with the `ClientResult` alias.
     returnType: () =>
-      buildClientResultAlias(normalizedVerbOptions, options.context.output) +
+      buildClientResultAlias(verbOptions, options.context.output) +
       (dateHelpers.implementation && `\n${dateHelpers.implementation}`),
   };
 };

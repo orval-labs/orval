@@ -650,6 +650,93 @@ describe('angular httpResource generator', () => {
       );
     });
 
+    it.each(['200', 'default'])(
+      'keeps a %s text resource unparsed',
+      async (key) => {
+        const output = createOutput({
+          schemas: {
+            type: 'zod',
+            path: '/tmp/schemas',
+          } as NormalizedOutputOptions['schemas'],
+        });
+        const text = { ...createSuccessType('Message', 'text/plain'), key };
+        const verb = createVerbOption({
+          response: baseResponse({
+            imports: [{ name: 'Message' }],
+            definition: { success: 'Message', errors: 'unknown' },
+            types:
+              key === 'default'
+                ? { success: [], errors: [text] }
+                : { success: [text], errors: [] },
+            contentTypes: ['text/plain'],
+          }),
+        });
+        const { imports } = await generateHttpResourceClient(
+          verb,
+          createGeneratorOptions({ context: createContextSpec(output) }),
+          'angular',
+          output,
+        );
+        const header = asHeaderString(
+          generateHttpResourceHeader(
+            createHeaderParams({ output, verbOptions: { getPetById: verb } }),
+          ),
+        );
+        expect(header).toContain('httpResource.text<Message>');
+        expect(header).not.toContain('MessageOutput');
+        expect(header).not.toContain('Message.parse');
+        expect(imports).toContainEqual({ name: 'Message' });
+      },
+    );
+
+    it.each(['get', 'post'] as const)(
+      'imports a default-only array validator for %s without shadowing Error',
+      async (verb) => {
+        const output = createOutput({
+          schemas: {
+            type: 'zod',
+            path: '/tmp/schemas',
+          } as NormalizedOutputOptions['schemas'],
+        });
+        const operation = createVerbOption({
+          verb,
+          operationName: verb === 'post' ? 'createPet' : 'getPetById',
+          response: baseResponse({
+            imports: [{ name: 'Error' }],
+            definition: { success: 'Error[]', errors: 'Error[]' },
+            types: {
+              success: [],
+              errors: [
+                {
+                  ...createSuccessType('Error[]', 'application/json'),
+                  key: 'default',
+                },
+              ],
+            },
+          }),
+        });
+        const { imports } = await generateHttpResourceClient(
+          operation,
+          createGeneratorOptions({ context: createContextSpec(output) }),
+          'angular',
+          output,
+        );
+        expect(imports).not.toContainEqual({ name: 'Error' });
+        expect(imports).toContainEqual({
+          name: 'Error',
+          alias: 'ErrorSchema',
+          values: true,
+        });
+        expect(imports).toContainEqual({
+          name: 'ErrorOutput',
+          zodBaseName: 'Error',
+        });
+        expect(imports).toContainEqual(
+          expect.objectContaining({ name: 'zod', namespaceImport: true }),
+        );
+      },
+    );
+
     it('keeps zod array response imports type-only when validation is off', async () => {
       const output = createOutput({
         schemas: {
@@ -7540,13 +7627,21 @@ describe('useDatesTransform', () => {
     );
   });
 
-  it('converts the dates before the Zod schema parses the response', async () => {
-    const { header } = await generateFile([datedVerb()], zodOutput());
+  it.each(['200', 'default'])(
+    'converts dates before Zod parses a %s response',
+    async (key) => {
+      const verb = datedVerb();
+      if (key === 'default') {
+        const { success } = verb.response.types;
+        verb.response.types = { success: [], errors: [{ ...success[0], key }] };
+      }
+      const { header } = await generateFile([verb], zodOutput());
 
-    expect(header).toContain(
-      'parse: (raw: unknown) => Pet.parse(deserializeGetPetByIdResponse(raw as Pet))',
-    );
-  });
+      expect(header).toContain(
+        'parse: (raw: unknown) => Pet.parse(deserializeGetPetByIdResponse(raw as Pet))',
+      );
+    },
+  );
 
   it('logs and re-throws after converting under the both strategy', async () => {
     const angular = angularOverride('httpResource');
