@@ -240,7 +240,7 @@ export const getRequestBodySchema = (
     body.imports,
     definition,
     output,
-    errorAlias,
+    (name: string) => getSchemaValueRef(name, errorAlias),
   );
   if (!schema) return undefined;
 
@@ -1670,7 +1670,6 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
         ? rewriteImportsForResponseValidation(
             responseImports,
             parsed.importNames,
-            { errorAlias },
           )
         : responseImports,
     },

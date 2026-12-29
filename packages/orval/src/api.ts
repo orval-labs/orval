@@ -7,6 +7,7 @@ import {
   DATE_STRUCTURAL_SHARING_HELPER_NAME,
   generateVerbImports,
   generateVerbsOptions,
+  getBaseUrlRuntimeImports,
   getOperationUrlHelperNames,
   getParameters,
   getQueryParams,
@@ -465,6 +466,11 @@ export async function getApiBuilder({
     ...componentSchemas.map(({ name }) => name),
     ...allOperationNames,
   ]);
+  const reserveImport = (imp?: { name?: string; alias?: string }) => {
+    if (!imp) return;
+    if (imp.name) reservedSchemaNames.add(imp.name);
+    if (imp.alias) reservedSchemaNames.add(imp.alias);
+  };
   const reserveHelper = (helper?: {
     name?: string;
     hasErrorType?: boolean;
@@ -478,6 +484,19 @@ export async function getApiBuilder({
     }
     if (helper.bodyTypeName) reservedSchemaNames.add(helper.bodyTypeName);
   };
+  for (const imp of getBaseUrlRuntimeImports(output.baseUrl)) {
+    reserveImport(imp);
+  }
+  for (const fmt of Object.values(output.override.formatType ?? {})) {
+    reserveImport(fmt?.import);
+    reserveImport(fmt?.encodeImport);
+    reserveImport(fmt?.decodeImport);
+    reserveImport(fmt?.zod?.transformImport);
+    reserveImport(fmt?.zod?.codecImport);
+  }
+  reserveHelper(output.override.query.queryKey);
+  reserveHelper(output.override.query.queryOptions);
+  reserveHelper(output.override.query.mutationOptions);
   for (const { verbsOptions } of resolvedPathEntries) {
     for (const {
       queryParams,
@@ -491,6 +510,7 @@ export async function getApiBuilder({
       formData,
       formUrlEncoded,
       fetchReviver,
+      override,
     } of verbsOptions) {
       for (const param of props) {
         if (param.type === GetterPropType.NAMED_PATH_PARAMS) {
@@ -509,8 +529,7 @@ export async function getApiBuilder({
         reservedSchemaNames.add(schema.name);
       }
       for (const imp of [...body.imports, ...response.imports]) {
-        reservedSchemaNames.add(imp.name);
-        if (imp.alias) reservedSchemaNames.add(imp.alias);
+        reserveImport(imp);
       }
       reserveHelper(mutator);
       reserveHelper(paramsSerializer);
@@ -518,6 +537,9 @@ export async function getApiBuilder({
       reserveHelper(formData);
       reserveHelper(formUrlEncoded);
       reserveHelper(fetchReviver);
+      reserveHelper(override.query.queryKey);
+      reserveHelper(override.query.queryOptions);
+      reserveHelper(override.query.mutationOptions);
     }
   }
   context.reservedSchemaNames = reservedSchemaNames;

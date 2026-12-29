@@ -1273,7 +1273,7 @@ const getHttpResourceVerbImports = (
     ...withValueImports(
       imports,
       (name) => parsedNames.has(name),
-      isRetrieval ? getErrorAlias(verbOptions.operationName) : errorAlias,
+      errorAlias,
     ).filter(
       (imp) =>
         imp.values ||

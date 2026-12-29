@@ -450,24 +450,10 @@ export const getErrorResponseSchemas = (
     .map(([status, names]) => ({ status, name: [...names][0] }));
 };
 
-const componentSchemaNamesCache = new WeakMap<
-  object,
-  WeakMap<object, ReadonlySet<string>>
->();
-const baseErrorAliasCache = new WeakMap<object, string>();
-
 const getComponentSchemaNames = (
   spec: ContextSpec['spec'],
   output: ContextSpec['output'],
 ): ReadonlySet<string> => {
-  let byOutput = componentSchemaNamesCache.get(spec);
-  if (!byOutput) {
-    byOutput = new WeakMap();
-    componentSchemaNamesCache.set(spec, byOutput);
-  }
-  const cached = byOutput.get(output);
-  if (cached) return cached;
-
   const names = new Set<string>();
   const refContext = { spec, output } as ContextSpec;
   for (const key of Object.keys(spec.components?.schemas ?? {})) {
@@ -479,7 +465,6 @@ const getComponentSchemaNames = (
       ).name,
     );
   }
-  byOutput.set(output, names);
   return names;
 };
 
@@ -520,25 +505,13 @@ export const resolveErrorSchemaAlias = (
       : undefined);
 
   if (!extraTakenNames) {
-    if (!baseTakenNames) return 'ErrorSchema';
-    const cached = baseErrorAliasCache.get(baseTakenNames);
-    if (cached) return cached;
-    const alias = pickFreeErrorAlias(baseTakenNames);
-    baseErrorAliasCache.set(baseTakenNames, alias);
-    return alias;
+    return pickFreeErrorAlias(baseTakenNames);
   }
 
   const extraSet =
     extraTakenNames instanceof Set
       ? extraTakenNames
       : new Set<string>(extraTakenNames);
-  if (extraSet.size === 0 && baseTakenNames) {
-    const cached = baseErrorAliasCache.get(baseTakenNames);
-    if (cached) return cached;
-    const alias = pickFreeErrorAlias(baseTakenNames);
-    baseErrorAliasCache.set(baseTakenNames, alias);
-    return alias;
-  }
 
   return pickFreeErrorAlias(baseTakenNames, extraSet);
 };

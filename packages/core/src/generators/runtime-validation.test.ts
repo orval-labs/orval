@@ -590,6 +590,25 @@ describe('resolveErrorSchemaAlias', () => {
       'ErrorSchema3',
     );
   });
+
+  it('recomputes when caller-owned reservedSchemaNames or spec schemas are mutated', () => {
+    const reservedSchemaNames = new Set(['ErrorSchema']);
+    const context = { ...createTestContextSpec(), reservedSchemaNames };
+    expect(resolveErrorSchemaAlias(context)).toBe('ErrorSchema2');
+
+    reservedSchemaNames.add('ErrorSchema2');
+    expect(resolveErrorSchemaAlias(context)).toBe('ErrorSchema3');
+
+    const schemas: Record<string, { type: 'object' }> = {
+      Error: { type: 'object' },
+    };
+    const mutableSpecContext = createTestContextSpec({
+      spec: { components: { schemas } },
+    });
+    expect(resolveErrorSchemaAlias(mutableSpecContext)).toBe('ErrorSchema');
+    schemas.ErrorSchema = { type: 'object' };
+    expect(resolveErrorSchemaAlias(mutableSpecContext)).toBe('ErrorSchema2');
+  });
 });
 
 describe('getSchemaOutputTypeRef', () => {
