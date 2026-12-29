@@ -35,6 +35,8 @@ import type {
   ResReqTypesValue,
 } from '../types';
 import {
+  getBaseMediaType,
+  getMediaTypeKind,
   getUniqueName,
   isInlineSchema,
   logger,
@@ -3476,9 +3478,10 @@ const resolveJsonBodySchema = (
   // oxlint-disable-next-line typescript/no-unnecessary-condition
   if (!content) return undefined;
 
-  const jsonEntries = Object.entries(content).filter(([mediaType]) =>
-    mediaType.toLowerCase().includes('json'),
-  );
+  const jsonEntries = Object.entries(content).filter(([mediaType]) => {
+    const kind = getMediaTypeKind(mediaType);
+    return kind === 'json' || kind === 'ndjson';
+  });
   if (jsonEntries.length !== 1) return undefined;
 
   return jsonEntries[0][1].schema;
@@ -3570,7 +3573,8 @@ export const generateRequestDateSerializer = ({
   // walk cannot be typed against that union, so bail out symmetrically with
   // `generateResponseDateDeserializer`'s single-success-type guard below.
   // oxlint-disable-next-line typescript/no-unnecessary-condition
-  if (!body.contentType?.toLowerCase().includes('json')) return undefined;
+  const bodyKind = getMediaTypeKind(body.contentType ?? '');
+  if (bodyKind !== 'json' && bodyKind !== 'ndjson') return undefined;
 
   const bodyView = getReadonlyRequestBodyView(body.originalSchema, context);
   const requestContext = bodyView.context;
@@ -3694,11 +3698,6 @@ export interface GeneratedDateDeserializer {
 export const getContentTypeExpression = (headers: string) =>
   `Object.entries(${headers} ?? {}).find(([name]) => name.toLowerCase() === 'content-type')?.[1]`;
 
-const NDJSON_REGEX = /nd-?json/i;
-
-const normalizeMediaType = (contentType: string) =>
-  contentType.split(';', 1)[0].trim().toLowerCase();
-
 /** Splits a content type on each `;` outside quotes. */
 const MEDIA_TYPE_PARTS_REGEX = /(?:"(?:\\.|[^"\\])*"|[^";])+/g;
 
@@ -3731,8 +3730,7 @@ const generateRepresentationsDeserializer = ({
 }): GeneratedDateDeserializer | undefined => {
   const aliasType = response.definition.success;
   const isJson = (type: ResReqTypesValue) =>
-    type.contentType.toLowerCase().includes('json') &&
-    !NDJSON_REGEX.test(type.contentType) &&
+    getMediaTypeKind(type.contentType) === 'json' &&
     !isBinaryResponseType(type);
   const others = representations.filter((type) => !isJson(type));
   const binaryCheck = others.some((type) => isBinaryResponseType(type))
@@ -3796,7 +3794,8 @@ const generateRepresentationsDeserializer = ({
         // A string can be a root value as well as a text body, and axios
         // parses an ndjson body of one line.
         !isBinaryResponseType(type) &&
-        (conversions[0].convertsRoot || NDJSON_REGEX.test(type.contentType)),
+        (conversions[0].convertsRoot ||
+          getMediaTypeKind(type.contentType) === 'ndjson'),
     );
   let { lines } = conversions[0];
   if (takesContentType) {
@@ -3832,7 +3831,7 @@ const generateRepresentationsDeserializer = ({
       `type.includes('json')`,
       ...new Set(
         others
-          .map(({ contentType }) => normalizeMediaType(contentType))
+          .map(({ contentType }) => getBaseMediaType(contentType))
           .filter((type) => !type.includes('json'))
           .map((type) => `type === ${JSON.stringify(type)}`),
       ),
@@ -3910,7 +3909,7 @@ export const generateResponseDateDeserializer = ({
   const { success } = response.types;
   const successTypes = success.filter(({ value, contentType }) =>
     eventStream
-      ? normalizeMediaType(contentType) === 'text/event-stream'
+      ? getMediaTypeKind(contentType) === 'event-stream'
       : value !== 'void' && contentType !== '',
   );
   if (successTypes.length === 0) return undefined;
@@ -3918,13 +3917,14 @@ export const generateResponseDateDeserializer = ({
   const [successType] = successTypes;
   const { originalSchema, contentType } = successType;
   const isShared = !eventStream && success.length > 1;
+  const kind = getMediaTypeKind(contentType);
   if (
     !originalSchema ||
     (eventStream && successTypes.length > 1) ||
-    (!eventStream && !contentType.toLowerCase().includes('json')) ||
+    (!eventStream && kind !== 'json' && kind !== 'ndjson') ||
     // The client reads each media type its own way, and ndjson as text.
     (isShared &&
-      (NDJSON_REGEX.test(contentType) ||
+      (kind === 'ndjson' ||
         successTypes.some(
           (type) =>
             type.contentType !== contentType ||

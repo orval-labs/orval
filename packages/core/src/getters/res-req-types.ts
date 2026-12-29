@@ -38,6 +38,7 @@ import {
   type ContentTypeFilter,
   filterByContentType,
   getFormDataFieldFileType,
+  getMediaTypeKind,
   isBinaryContentType,
   isFormDataContentType,
   isFormUrlEncodedContentType,
@@ -211,8 +212,10 @@ function getResReqContentTypes({
 }
 
 /** Whether the media type is text whose body is not parsed as JSON. */
-const isPlainTextContentType = (contentType: string) =>
-  isTextContentType(contentType) && !contentType.toLowerCase().includes('json');
+const isPlainTextContentType = (contentType: string) => {
+  const kind = getMediaTypeKind(contentType);
+  return isTextContentType(contentType) && kind !== 'json' && kind !== 'ndjson';
+};
 
 /** Whether the `$ref` points to a schema whose type is `string`. */
 function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
@@ -472,7 +475,7 @@ export function getResReqTypes(
               generatePrimitiveSchema:
                 generatePrimitiveSchemas &&
                 key.startsWith('2') &&
-                isNonStreamingJson(contentType),
+                getMediaTypeKind(contentType) === 'json',
             });
 
             if (!resolvedValue) {
@@ -680,15 +683,6 @@ export function getReferencedResponseTypes(
   );
 }
 
-const isNonStreamingJson = (contentType: string): boolean => {
-  const lowerContentType = contentType.toLowerCase();
-  return (
-    lowerContentType.includes('json') &&
-    !lowerContentType.includes('ndjson') &&
-    !lowerContentType.includes('nd-json')
-  );
-};
-
 /**
  * Whether an inline response declares no `content`. It is typed `void` and
  * recorded as `application/json`. A schema whose format maps to `void` gives
@@ -760,9 +754,20 @@ export function getSuccessResponseType(
     return 'text' as const;
   }
 
-  const hasJsonResponse = successContentTypes.some((contentType) =>
-    contentType.toLowerCase().includes('json'),
-  );
+  // A `$ref` response lists its further media types on the first one. JSON
+  // among them keeps the JSON default, but NDJSON does not: some clients see
+  // only the first type, and would parse its text as JSON.
+  const hasJsonResponse = response.types.success.some((type) => {
+    const kind = getMediaTypeKind(type.contentType);
+    return (
+      kind === 'json' ||
+      kind === 'ndjson' ||
+      (type.additionalRepresentations ?? []).some(
+        (representation) =>
+          getMediaTypeKind(representation.contentType) === 'json',
+      )
+    );
+  });
   const hasTextResponse = successContentTypes.some((contentType) =>
     isTextContentType(contentType),
   );

@@ -4771,6 +4771,72 @@ describe('responses without content (#4974)', () => {
     },
   );
 
+  // A parameter or a newline-delimited type does not make a response JSON.
+  it.each<[string, NonNullable<OpenApiResponseObject['content']>, string]>([
+    [
+      'text with a JSON profile',
+      { 'text/plain; profile=json': string },
+      'text',
+    ],
+    [
+      'ndjson without a schema and text',
+      { 'application/x-ndjson': {}, 'text/plain': string },
+      'text',
+    ],
+    [
+      'ndjson without a schema and an image',
+      { 'application/x-ndjson': {}, 'image/png': image },
+      'blob',
+    ],
+    [
+      'text with a JSON profile without a schema and text',
+      { 'text/plain; profile=json': {}, 'text/plain': string },
+      'text',
+    ],
+  ])('generates no accept for %s and a 204', (_, content, responseType) => {
+    const verb = readX({ '200': ok(content), '204': empty });
+    const header = generateAngularHeader(
+      createHeaderParams({ verbOptions: { readX: verb } }),
+    );
+    const implementation = generateHttpClientImplementation(
+      verb,
+      createGeneratorOptions(),
+    );
+
+    expect(header).not.toContain('ReadXAccept');
+    expect(implementation).not.toContain('accept');
+    expect(implementation).toContain(`responseType: '${responseType}'`);
+  });
+
+  // Only the first media type of a `$ref` response reaches the request.
+  it('requests text for a $ref response with text before NDJSON', () => {
+    const context = createContextSpec(output);
+    context.spec.components = {
+      responses: {
+        Report: ok({ 'text/plain': string, 'application/x-ndjson': {} }),
+      },
+    };
+    const verb = createVerbOption({
+      operationName: 'readX',
+      typeName: 'readX',
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readX',
+        context,
+      }),
+      // Without options to merge, the call gets no `responseType` at all.
+      headers: {
+        schema: { name: 'ReadXHeaders', model: '', imports: [] },
+        deps: [],
+        isOptional: true,
+      },
+    });
+
+    expect(
+      generateHttpClientImplementation(verb, createGeneratorOptions()),
+    ).toContain("responseType: 'text'");
+  });
+
   // Removing `accept` breaks callers, so only the shapes above lose it.
   it.each<[string, OpenApiResponsesObject]>([
     [

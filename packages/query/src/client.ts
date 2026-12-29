@@ -38,6 +38,8 @@ import {
   isBodylessResponse,
   isPrimitiveResponseType,
   isStringNextToBodyless,
+  getBaseMediaType,
+  getMediaTypeKind,
   type GetterResponse,
   GetterPropType,
   getSchemaLibrary,
@@ -58,7 +60,6 @@ import {
   getAcceptExpression,
   getAcceptResponseType,
   getAcceptTypeDefinition,
-  getBaseMediaType,
   getJsonResponses,
   getOnlyAccept,
   getResponseAccept,
@@ -149,7 +150,10 @@ export const getRawResponseType = (
   const responseType = getSuccessResponseType(response);
   if (
     !responseType ||
-    getSuccessMediaTypes(response).some((type) => type.includes('json'))
+    getSuccessMediaTypes(response).some((type) => {
+      const kind = getMediaTypeKind(type);
+      return kind === 'json' || kind === 'ndjson';
+    })
   ) {
     return;
   }

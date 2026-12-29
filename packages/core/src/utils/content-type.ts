@@ -21,8 +21,8 @@ const binaryApplicationTypes = new Set([
  * `multipart/form-data; charset=utf-8`, so every comparison below goes
  * through here instead of matching the declared string as-is.
  */
-const baseMediaType = (contentType: string): string =>
-  contentType.split(';')[0].trim().toLowerCase();
+export const getBaseMediaType = (contentType: string): string =>
+  contentType.split(';', 1)[0].trim().toLowerCase();
 
 /**
  * Determine if a content type is binary.
@@ -30,7 +30,7 @@ const baseMediaType = (contentType: string): string =>
  * so that schema type information is preserved rather than being overridden with Blob.
  */
 export function isBinaryContentType(contentType: string): boolean {
-  const baseType = baseMediaType(contentType);
+  const baseType = getBaseMediaType(contentType);
 
   if (baseType.startsWith('image/')) return true;
   if (baseType.startsWith('audio/')) return true;
@@ -45,7 +45,7 @@ export function isBinaryContentType(contentType: string): boolean {
  * names are case-insensitive (RFC 9110 §8.3.1), so `TEXT/PLAIN` counts.
  */
 export function isTextContentType(contentType: string): boolean {
-  const baseType = baseMediaType(contentType);
+  const baseType = getBaseMediaType(contentType);
   const subtype = baseType.slice(baseType.indexOf('/') + 1);
   // xml-dtd and xml-external-parsed-entity are the other registered XML
   // subtypes, which the old substring check also classified as text.
@@ -58,12 +58,49 @@ export function isTextContentType(contentType: string): boolean {
   );
 }
 
+export type MediaTypeKind =
+  | 'json'
+  | 'ndjson'
+  | 'event-stream'
+  | 'binary'
+  | 'text'
+  | 'other';
+
+/**
+ * Classifies a media type by its name. Parameters after `;` do not count. A
+ * binary type stays `'binary'` whatever its subtype says, and a `+json` suffix
+ * is `'json'`, as in `application/vnd.ndjson-service+json`.
+ *
+ * Standards cover part of this: names are case-insensitive and may carry
+ * parameters (RFC 9110 section 8.3.1), the WHATWG MIME Sniffing standard
+ * defines the JSON MIME types (`application/json`, `text/json` and `+json`),
+ * and OpenAPI 3.2 names `application/x-ndjson`. Counting other names that
+ * contain `json` or `ndjson` is for compatibility only.
+ *
+ * {@link isJsonValueContentType} stays strict, because request serialization
+ * and spec imports need a single JSON value.
+ */
+export function getMediaTypeKind(contentType: string): MediaTypeKind {
+  const baseType = getBaseMediaType(contentType);
+  if (baseType === 'text/event-stream') return 'event-stream';
+  if (isBinaryContentType(baseType)) return 'binary';
+  if (
+    !baseType.endsWith('+json') &&
+    /ndjson|(?:^|[^a-z0-9])nd-json/.test(baseType)
+  ) {
+    return 'ndjson';
+  }
+  if (baseType.includes('json')) return 'json';
+  if (isTextContentType(baseType)) return 'text';
+  return 'other';
+}
+
 /**
  * Whether a response media type is a stream that cannot back a Query/SWR hook:
  * Server-Sent Events or newline-delimited JSON.
  */
 export function isStreamingContentType(contentType: string): boolean {
-  const baseType = baseMediaType(contentType);
+  const baseType = getBaseMediaType(contentType);
   return (
     baseType === 'text/event-stream' ||
     baseType === 'application/x-ndjson' ||
@@ -132,7 +169,7 @@ export function isOctetStreamContentType(
 ): boolean {
   return (
     contentType !== undefined &&
-    baseMediaType(contentType) === 'application/octet-stream'
+    getBaseMediaType(contentType) === 'application/octet-stream'
   );
 }
 
@@ -140,7 +177,7 @@ export function isOctetStreamContentType(
  * Whether a content type is `multipart/form-data`, in any letter case.
  */
 export function isFormDataContentType(contentType: string): boolean {
-  return baseMediaType(contentType) === 'multipart/form-data';
+  return getBaseMediaType(contentType) === 'multipart/form-data';
 }
 
 /**
@@ -148,7 +185,7 @@ export function isFormDataContentType(contentType: string): boolean {
  * letter case.
  */
 export function isFormUrlEncodedContentType(contentType: string): boolean {
-  return baseMediaType(contentType) === 'application/x-www-form-urlencoded';
+  return getBaseMediaType(contentType) === 'application/x-www-form-urlencoded';
 }
 
 /**
@@ -156,7 +193,7 @@ export function isFormUrlEncodedContentType(contentType: string): boolean {
  * a `+json` type, in any letter case. Newline-delimited JSON is not.
  */
 export function isJsonValueContentType(contentType: string): boolean {
-  return /[/+]json$/.test(baseMediaType(contentType));
+  return /[/+]json$/.test(getBaseMediaType(contentType));
 }
 
 /**
@@ -175,12 +212,12 @@ export function findMediaType<T>(
 
   const entries = Object.entries(content);
   const lowerMediaType = mediaType.toLowerCase();
-  const baseType = baseMediaType(mediaType);
+  const baseType = getBaseMediaType(mediaType);
   return (
     entries.find(
       ([contentType]) => contentType.toLowerCase() === lowerMediaType,
     ) ??
-    entries.find(([contentType]) => baseMediaType(contentType) === baseType)
+    entries.find(([contentType]) => getBaseMediaType(contentType) === baseType)
   )?.[1];
 }
 
@@ -264,11 +301,11 @@ export function filterByContentType<T extends { contentType: string }>(
     return items;
   }
 
-  const include = filter.include?.map(baseMediaType);
-  const exclude = filter.exclude?.map(baseMediaType);
+  const include = filter.include?.map(getBaseMediaType);
+  const exclude = filter.exclude?.map(getBaseMediaType);
 
   return items.filter((item) => {
-    const contentType = baseMediaType(item.contentType);
+    const contentType = getBaseMediaType(item.contentType);
     const shouldInclude = !include || include.includes(contentType);
 
     const shouldExclude = exclude?.includes(contentType) ?? false;
