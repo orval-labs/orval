@@ -3243,6 +3243,15 @@ export interface GetterBody {
   isOptional: boolean;
   isBlob: boolean;
   /**
+   * The rest of a body that is binary for only some of its media types, such
+   * as `Pet | Blob`. `contentType` is empty for a form and for several types.
+   * With `rawString`, one of several types is not JSON, so a string is sent as
+   * it is and any other value as JSON.
+   */
+  nonBlobBody?: Pick<GetterBody, 'contentType' | 'definition'> & {
+    rawString?: boolean;
+  };
+  /**
    * Set for a JSON body that may be a string, number, boolean or `null`.
    * `sometimes` means that the schema also admits an object or an array.
    * See `generateJsonScalarBody`.

@@ -3,6 +3,7 @@ import {
   camel,
   type ClientExtraFilesBuilder,
   type ClientFileBuilder,
+  type ContextSpec,
   emitResponseValidation,
   type ErrorResponseSchema,
   encodeRouteParameters,
@@ -26,6 +27,8 @@ import {
   getJsonParameters,
   getExplodeParameters,
   getOperationParameters,
+  getRawBodyCheck,
+  getJsonReplacerArgument,
   getQueryParamsEncoding,
   getSchemaOutputTypeRef,
   getSchemaValueRef,
@@ -48,6 +51,7 @@ import {
   toJsLiteral,
   toObjectString,
   upath,
+  type GetterBody,
 } from '@orval/core';
 
 import pkg from '../package.json' with { type: 'json' };
@@ -514,6 +518,41 @@ const getResponseType = (
   return undefined;
 };
 
+// A JSON body is encoded, a text/plain or string body is sent as it is, and a
+// body of another media type with a named schema (which may be a string, such
+// as an XML payload, or an object) is encoded only when it isn't a string
+export const getRequestBodyEncoding = ({
+  contentType,
+  definition,
+}: Pick<GetterBody, 'contentType' | 'definition'>) => {
+  const mediaType = contentType.split(';')[0].trim().toLowerCase();
+  if (!mediaType || mediaType.includes('json')) return 'json';
+  if (mediaType === 'text/plain' || definition === 'string') return 'raw';
+  return 'stringOrJson';
+};
+
+// The runtime encodes only JSON, and a `Blob` brings its own type
+const getMixedBodyOptions = (
+  implementation: string,
+  nonBlobBody: NonNullable<GetterBody['nonBlobBody']>,
+  jsonReplacer: string,
+  context: ContextSpec,
+) => {
+  const { blob } = getGlobalTypeNames(context);
+  const { contentType, definition, rawString } = nonBlobBody;
+  const options = [
+    ...(contentType
+      ? [`contentType: '${jsStringLiteralEscape(contentType)}'`]
+      : []),
+    ...(getRequestBodyEncoding(nonBlobBody) === 'stringOrJson'
+      ? [
+          `encodeBody: (body: ${definition}) => typeof body === 'string' ? body : JSON.stringify(body${jsonReplacer})`,
+        ]
+      : []),
+  ];
+  return `...(${getRawBodyCheck(implementation, nonBlobBody, context)} ? { encodeBody: (body: ${blob}${rawString ? ' | string' : ''}) => body } : {${options.length > 0 ? ` ${options.join(', ')} ` : ''}})`;
+};
+
 /**
  * Emits an operation using shared request preparation. Inferred mutators receive
  * a concrete response type here rather than an unconstrained executor generic.
@@ -820,6 +859,16 @@ export const generateSharedRequestFunction = (
     ...(body.implementation ? [`body: ${bodyArgument}`] : []),
     ...(body.implementation && body.contentType
       ? [`contentType: '${jsStringLiteralEscape(runtimeContentType)}'`]
+      : []),
+    ...(body.nonBlobBody
+      ? [
+          getMixedBodyOptions(
+            body.implementation,
+            body.nonBlobBody,
+            getJsonReplacerArgument(override.useBigInt),
+            context,
+          ),
+        ]
       : []),
     ...(accept ? [`accept: '${jsStringLiteralEscape(accept)}'`] : []),
     ...(headers ? ['headers'] : []),
