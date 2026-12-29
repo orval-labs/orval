@@ -836,6 +836,75 @@ describe('generateMSW', () => {
       );
     });
 
+    const jsonAndText = {
+      'application/json': { schema: { $ref: '#/components/schemas/Value' } },
+      'text/plain': { schema: { type: 'string' } },
+    } as const;
+    it.each([
+      { schema: {}, zod: true, content: undefined, typed: false },
+      { schema: true, zod: false, content: jsonAndText, typed: false },
+      { schema: {}, zod: false, content: jsonAndText, typed: true },
+      {
+        schema: { description: 'Any JSON value' },
+        zod: true,
+        content: jsonAndText,
+        typed: false,
+      },
+      {
+        schema: { type: 'string' },
+        zod: true,
+        content: jsonAndText,
+        typed: true,
+      },
+      {
+        schema: {},
+        zod: false,
+        content: { 'application/octet-stream': {} },
+        typed: true,
+      },
+      {
+        schema: {},
+        zod: false,
+        content: { 'application/octet-stream': { schema: {} } },
+        typed: true,
+      },
+    ] as const)(
+      'types a referenced request body with %o',
+      ({ schema, zod, content, typed }) => {
+        const verb = createTestGeneratorVerbOptions({
+          ...mockVerbOptions,
+          verb: 'post',
+          body: {
+            definition: 'DataBody',
+            originalSchema: { $ref: '#/components/requestBodies/Data' },
+          },
+        });
+        const context = createTestContextSpec({
+          output: {
+            schemas: zod
+              ? { type: 'zod', path: './model', splitByTags: false }
+              : undefined,
+          },
+          spec: {
+            components: {
+              schemas: { Value: schema },
+              // @ts-expect-error A body can omit content with input validation disabled.
+              requestBodies: { Data: { content } },
+            },
+          },
+        });
+        const { implementation } = generateMSW(verb, {
+          ...baseOptions,
+          context,
+        });
+        const type = typed ? '{ id: string }, DataBody' : '{ id: string }';
+        expect(implementation.handler).toContain(`http.post<${type}>`);
+        expect(implementation.handler).toContain(
+          `HttpResponseResolver<${type}>`,
+        );
+      },
+    );
+
     it('should unwrap NonReadonly from the request body type', () => {
       const putVerbOptions = createTestGeneratorVerbOptions({
         ...mockVerbOptions,
