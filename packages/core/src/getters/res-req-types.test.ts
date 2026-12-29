@@ -4069,3 +4069,117 @@ describe('getResReqTypes (url-encoded fields of a runtime type, #4999)', () => {
     );
   });
 });
+
+describe('getResReqTypes (url-encoded mixed binary union guards, issue #4989)', () => {
+  const buildRefBody = (
+    properties: Record<string, OpenApiSchemaObject | OpenApiReferenceObject>,
+    { useDates = false }: { useDates?: boolean } = {},
+  ) => {
+    const context = extendContext({
+      override: { useDates },
+      spec: {
+        components: {
+          schemas: {
+            SharedForm: {
+              type: 'object',
+              properties,
+            },
+          },
+        },
+      },
+    });
+    const reqBody: [string, OpenApiRequestBodyObject][] = [
+      [
+        'requestBody',
+        {
+          content: {
+            'application/x-www-form-urlencoded': {
+              schema: { $ref: '#/components/schemas/SharedForm' },
+            },
+          },
+          required: true,
+        },
+      ],
+    ];
+    return getResReqTypes(reqBody, 'Body', context)[0].formUrlEncoded ?? '';
+  };
+
+  it('preserves Date serialization in a referenced binary | date-time union under useDates', () => {
+    const code = buildRefBody(
+      {
+        payload: {
+          anyOf: [
+            { type: 'string', format: 'binary' },
+            { type: 'string', format: 'date-time' },
+          ],
+        },
+      },
+      { useDates: true },
+    );
+
+    expect(code).toContain('if (!(sharedForm.payload instanceof Blob))');
+    expect(code).toContain('toISOString()');
+    expect(code).not.toContain("typeof sharedForm.payload === 'string'");
+    const run = runInNewContext(
+      toScript(
+        `((sharedForm) => {\n${code}\nreturn [...formUrlEncoded.entries()]; })`,
+      ),
+      { URLSearchParams, Blob, Date },
+    ) as (body: { payload: unknown }) => [string, string][];
+    expect(run({ payload: new Blob(['x']) })).toEqual([]);
+    expect(run({ payload: new Date('2026-01-02T00:00:00.000Z') })).toEqual([
+      ['payload', '2026-01-02T00:00:00.000Z'],
+    ]);
+  });
+
+  it('omits Blob and serializes number in a referenced binary | number union without combine override', () => {
+    const code = buildRefBody({
+      value: {
+        anyOf: [{ type: 'string', format: 'binary' }, { type: 'number' }],
+      },
+    });
+
+    expect(code).toContain('if (!(sharedForm.value instanceof Blob))');
+    expect(code).toContain(
+      "typeof sharedForm.value === 'string' ? sharedForm.value : sharedForm.value.toString()",
+    );
+    const run = runInNewContext(
+      toScript(
+        `((sharedForm) => {\n${code}\nreturn [...formUrlEncoded.entries()]; })`,
+      ),
+      { URLSearchParams, Blob },
+    ) as (body: { value: unknown }) => [string, string][];
+    expect(run({ value: new Blob(['x']) })).toEqual([]);
+    expect(run({ value: 42 })).toEqual([['value', '42']]);
+  });
+
+  it('omits Blob and preserves number/boolean items in binary union arrays', () => {
+    const code = buildRefBody({
+      items: {
+        type: 'array',
+        items: {
+          anyOf: [
+            { type: 'string', format: 'binary' },
+            { type: 'number' },
+            { type: 'boolean' },
+          ],
+        },
+      },
+    });
+
+    expect(code).toContain('if (!(value instanceof Blob))');
+    expect(code).toContain(
+      "typeof value === 'string' ? value : value.toString()",
+    );
+    const run = runInNewContext(
+      toScript(
+        `((sharedForm) => {\n${code}\nreturn [...formUrlEncoded.entries()]; })`,
+      ),
+      { URLSearchParams, Blob },
+    ) as (body: { items: unknown[] }) => [string, string][];
+    expect(run({ items: [new Blob(['x']), 7, true] })).toEqual([
+      ['items', '7'],
+      ['items', 'true'],
+    ]);
+  });
+});
