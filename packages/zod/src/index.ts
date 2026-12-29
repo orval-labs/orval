@@ -1133,7 +1133,7 @@ const canBeUnionMember = (
  * that Zod parses, as `.prefault()` and all of Zod 3 do, keeps its keys. Returns
  * `undefined` when neither changes the default.
  */
-const formatDefaultWithDates = (
+const formatModelDefault = (
   defaultValue: unknown,
   defaultSchema: OpenApiSchemaObject | OpenApiReferenceObject,
   name: string,
@@ -1856,7 +1856,7 @@ export const generateZodValidationSchemaDefinition = (
           ? 'prefault'
           : 'default';
       const defaultLiteral =
-        formatDefaultWithDates(
+        formatModelDefault(
           siblingSchema.default,
           siblingSchema,
           name,
@@ -2816,7 +2816,7 @@ export const generateZodValidationSchemaDefinition = (
     defaultVarName = `${name}Default${constsCounterValue}`;
     let defaultValue: string | undefined;
 
-    const datedDefault = formatDefaultWithDates(
+    const datedDefault = formatModelDefault(
       schema.default,
       schema,
       name,
