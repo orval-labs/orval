@@ -9,6 +9,7 @@ import {
   isJsonValueContentType,
   isNullOnlyEnum,
   isObject,
+  isStreamingContentType,
   isString,
   isUrl,
   OPERATION_METHODS,
@@ -292,7 +293,7 @@ function collectSseItemSchemas(
     if (holdsData(context.kind, key)) continue;
     if (
       isContent &&
-      isEventStreamMediaType(key) &&
+      isStreamingContentType(key) &&
       isObject(value) &&
       (isObject(value.itemSchema) || isBoolean(value.itemSchema))
     ) {
@@ -387,7 +388,10 @@ function replaceSseItemSchemas(
         isObject(child)
       ) {
         const { itemSchema, ...media } = child;
-        return [key, { ...media, ...getSsePayload(itemSchema) }] as const;
+        const payload = isEventStreamMediaType(key)
+          ? getSsePayload(itemSchema)
+          : { schema: itemSchema };
+        return [key, { ...media, ...payload }] as const;
       }
       return [key, child] as const;
     });
@@ -396,14 +400,17 @@ function replaceSseItemSchemas(
       : node;
   };
 
-  Object.assign(spec, rewrite(spec, { kind: 'oas' }));
-  if (names.size === 0) return;
+  const rewritten = rewrite(spec, { kind: 'oas' }) as Record<string, unknown>;
 
-  // Rewriting a kept schema may keep another, which this loop then reaches too.
+  // `retarget` reads `spec`, so keep it unchanged until retained schemas are
+  // rewritten. Rewriting a kept schema may keep another, which this loop then
+  // reaches too.
   const kept: Record<string, unknown> = {};
   for (const [schema, name] of names) {
     kept[name] = structuredClone(rewrite(schema, { kind: 'schema' }));
   }
+  Object.assign(spec, rewritten);
+  if (names.size === 0) return;
   const components = isObject(spec.components) ? spec.components : {};
   const schemas = isObject(components.schemas) ? components.schemas : {};
   spec.components = { ...components, schemas: { ...schemas, ...kept } };

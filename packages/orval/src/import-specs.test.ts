@@ -559,6 +559,83 @@ describe('normalizeSseItemSchemas', () => {
     ).toEqual({ schema: pet });
   });
 
+  it.each(['application/x-ndjson', 'application/ndjson'])(
+    'moves itemSchema to schema for %s without SSE event unwrapping (#5080)',
+    (mediaType) => {
+      const record = {
+        type: 'object',
+        properties: {
+          data: {
+            type: 'string',
+            contentMediaType: 'application/json',
+            contentSchema: pet,
+          },
+        },
+      };
+      expect(normalize({ itemSchema: record }, mediaType)).toEqual({
+        schema: record,
+      });
+    },
+  );
+
+  it.each(['application/x-ndjson', 'application/ndjson'])(
+    'rewrites self-referencing %s itemSchema before mutating spec (#5080)',
+    (mediaType) => {
+      const pointer = `#/paths/~1events/get/responses/200/content/${mediaType.replace('/', '~1')}/itemSchema`;
+      const itemSchema = {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          next: { $ref: pointer },
+        },
+      };
+      const spec: Record<string, unknown> = {
+        openapi: '3.2.0',
+        paths: {
+          '/events': {
+            get: {
+              responses: {
+                '200': {
+                  content: {
+                    [mediaType]: { itemSchema },
+                  },
+                },
+              },
+            },
+          },
+        },
+      };
+
+      normalizeSseItemSchemas(spec);
+
+      const expected = {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          next: { $ref: '#/components/schemas/SseItemSchema' },
+        },
+      };
+      const media = (
+        spec as {
+          paths: {
+            '/events': {
+              get: {
+                responses: {
+                  '200': { content: Record<string, unknown> };
+                };
+              };
+            };
+          };
+        }
+      ).paths['/events'].get.responses['200'].content[mediaType];
+      expect(media).toEqual({ schema: expected });
+      expect(spec.components).toEqual({
+        schemas: { SseItemSchema: expected },
+      });
+      expect(JSON.stringify(spec)).not.toContain('/itemSchema');
+    },
+  );
+
   it('leaves other media types alone', () => {
     expect(normalize({ itemSchema: pet }, 'application/jsonl')).toEqual({
       itemSchema: pet,
