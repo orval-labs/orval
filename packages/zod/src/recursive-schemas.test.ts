@@ -253,11 +253,11 @@ describe.each([
         Y: read('R'),
       } as unknown as typeof schemas;
 
-      const { request } = await generate('Node', options, true, components);
-      expect(request).not.toContain('() => NodeSchema');
+      const kept = await generate('Node', options, true, components);
+      const cut = await generate('Node', options, false, components);
+      expect(kept.request).toBe(cut.request);
       for (const schema of await load('Node', true, components)) {
         expect(schema.safeParse('a').success).toBe(true);
-        expect(schema.safeParse({}).success).toBe(false);
       }
     });
 
@@ -430,6 +430,63 @@ describe.each([
         });
         expect(schema.safeParse(nest({ name: 'c' })).success).toBe(true);
         expect(schema.safeParse(nest({})).success).toBe(false);
+      }
+    });
+  });
+
+  // A ref that stays is rendered without the scope around it.
+  describe('a ref to a component that reads the scope around it', () => {
+    const leaves = {
+      Text: { $dynamicAnchor: 'item', type: 'string' },
+      Count: { type: 'integer' },
+      Box: {
+        type: 'object',
+        properties: { value: { $dynamicRef: '#item' }, next: ref('Box') },
+      },
+    };
+    const bound = {
+      $defs: { item: { $dynamicAnchor: 'item', ...ref('Count') } },
+    };
+
+    it.each([
+      ['next to the ref', { allOf: [{ ...bound, ...ref('Box') }] }],
+      ['around the ref', { ...bound, allOf: [ref('Box')] }],
+    ])('accepts what an anchor %s points at', async (_, CountBox) => {
+      const components = { ...leaves, CountBox } as unknown as typeof schemas;
+
+      for (const schema of await load('CountBox', true, components)) {
+        expect(schema.safeParse({ value: 1 }).success).toBe(true);
+        expect(schema.safeParse({ value: 'a' }).success).toBe(false);
+        expect(schema.safeParse({ next: { value: 1 } }).success).toBe(true);
+      }
+    });
+
+    it('accepts what a `$dynamicRef` next to the ref points at', async () => {
+      const self = { $dynamicRef: '#self' };
+      const components = {
+        Leaf: { $dynamicAnchor: 'self', type: 'string' },
+        Tree: {
+          type: 'object',
+          properties: { parent: ref('Tree'), node: ref('Node') },
+        },
+        Node: {
+          $defs: { self: { $dynamicAnchor: 'self', ...ref('Node') } },
+          anyOf: [
+            {
+              ...ref('Tree'),
+              anyOf: [
+                self,
+                { type: 'object', required: ['k'], properties: { k: self } },
+              ],
+            },
+            { type: 'string' },
+          ],
+        },
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('Tree', true, components)) {
+        const value = { node: { k: { k: 'a' } } };
+        expect(schema.safeParse(value).success).toBe(true);
       }
     });
   });

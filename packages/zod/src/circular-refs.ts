@@ -1,15 +1,18 @@
 import {
   buildDynamicScope,
+  buildScopedContext,
   type ContextSpec,
   type DependencyGraph,
   dereference,
   type DereferenceOptions,
   extendsComponent,
   getComponentKey,
+  getDynamicAnchorName,
   isCompositionKey,
   isDataKey,
   isObject,
   nodesOnCycles,
+  resolveDynamicRef,
   toComponentRef,
   tryResolveRefSchema,
   type OpenApiNonBooleanSchemaObject,
@@ -95,23 +98,34 @@ const ANNOTATIONS = new Set([
   'writeOnly',
 ]);
 
-const collectRefs = (value: unknown, refs: Set<string>): Set<string> => {
+/** Each `$ref` and `$dynamicRef` in a schema, with its keyword. */
+function* findRefs(
+  value: unknown,
+): Generator<[keyword: '$ref' | '$dynamicRef', ref: string]> {
   if (Array.isArray(value)) {
-    for (const item of value) collectRefs(item, refs);
+    for (const item of value) yield* findRefs(item);
   } else if (isObject(value)) {
     for (const [key, child] of Object.entries(value)) {
-      if (key === '$ref' && typeof child === 'string') {
-        const target = getComponentKey(child);
-        if (target !== undefined) refs.add(target);
+      if (
+        (key === '$ref' || key === '$dynamicRef') &&
+        typeof child === 'string'
+      ) {
+        yield [key, child];
       } else if (key === 'properties' && isObject(child)) {
         // A property can have the name of a keyword.
-        for (const property of Object.values(child)) {
-          collectRefs(property, refs);
-        }
+        for (const property of Object.values(child)) yield* findRefs(property);
       } else if (!isDataKey(key)) {
-        collectRefs(child, refs);
+        yield* findRefs(child);
       }
     }
+  }
+}
+
+const collectRefs = (schema: unknown): Set<string> => {
+  const refs = new Set<string>();
+  for (const [keyword, ref] of findRefs(schema)) {
+    const target = keyword === '$ref' ? getComponentKey(ref) : undefined;
+    if (target !== undefined) refs.add(target);
   }
   return refs;
 };
@@ -143,7 +157,7 @@ const findCycleKeys = (
 
 const cycles: CycleCache = new WeakMap();
 const getCycleKeys = (context: ContextSpec) =>
-  findCycleKeys(context, cycles, (schema) => collectRefs(schema, new Set()));
+  findCycleKeys(context, cycles, collectRefs);
 
 const usedAnchors = new WeakMap<object, ReadonlySet<string>>();
 
@@ -269,6 +283,58 @@ const readsItself = (
 };
 
 /**
+ * Whether a `$dynamicRef` behind a ref points at another schema here than when
+ * the component is rendered on its own.
+ */
+const dependsOnScope = (
+  key: string,
+  schema: Record<string, unknown>,
+  node: Record<string, unknown>,
+  context: ContextSpec,
+): boolean => {
+  const aloneScope = buildDynamicScope(key, schema, context);
+  const here = buildScopedContext(
+    context,
+    toComponentRef(key),
+    { ...schema, ...node },
+    { keepExtendingAnchor: true },
+  );
+  if (JSON.stringify(here.dynamicScope ?? {}) === JSON.stringify(aloneScope)) {
+    return false;
+  }
+  const alone = { ...context, dynamicScope: aloneScope };
+  const { $ref: _ref, $dynamicRef: _dynamicRef, ...siblings } = node;
+  const todo = new Set<unknown>([schema, siblings]);
+  // Grows while it is read.
+  for (const part of todo) {
+    for (const [keyword, ref] of findRefs(part)) {
+      if (keyword === '$ref') {
+        const target = getComponentKey(ref);
+        if (target !== undefined) {
+          todo.add(context.spec.components?.schemas?.[target]);
+        }
+        continue;
+      }
+      const name = getDynamicAnchorName(ref);
+      if (!name) continue;
+      const own = resolveDynamicRef(name, alone);
+      const actual = resolveDynamicRef(name, here);
+      // An unknown value accepts everything, and a base accepts the values of
+      // the components that extend it.
+      const acceptsActual =
+        own.resolvedTypeName === 'unknown' ||
+        own.schema === actual.schema ||
+        (own.schemaName !== undefined &&
+          actual.schemaName !== undefined &&
+          extendsComponent(actual.schemaName, own.schemaName, context));
+      if (!acceptsActual) return true;
+      todo.add(actual.schema);
+    }
+  }
+  return false;
+};
+
+/**
  * Leaves a component that is part of a cycle in place, wherever another
  * component refers to it. Inlining it until the cycle closes would repeat the
  * other components of the cycle on every path.
@@ -305,6 +371,7 @@ export const keepCircularRef: DereferenceOptions['replaceRef'] = (
   // A model with type parameters has no name without arguments.
   if (
     readsItself(key, schema, node, context) ||
+    dependsOnScope(key, schema, node, context) ||
     Object.values(buildDynamicScope(key, schema, context)).some(
       ({ isParameter }) => isParameter,
     )
