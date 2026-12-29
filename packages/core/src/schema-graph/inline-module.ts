@@ -1,9 +1,12 @@
-import { generateImports } from '../generators/imports';
-import { getReferencedFormatTypeImports } from '../getters/scalar';
+import {
+  generateImports,
+  getReferencedIdentifiers,
+} from '../generators/imports';
 import type {
   GeneratorImport,
   NormalizedFormatTypeConfig,
   NormalizedOutputOptions,
+  NormalizedOverrideOutput,
 } from '../types';
 import { escapeRegExp } from '../utils/string';
 
@@ -84,9 +87,8 @@ const IDENTIFIER_PART = /[\p{L}\p{N}_$]/u;
 // import-like text inside them binds nothing, while leaving the delimiters
 // (an import path still reads as a string) and regex literals alone. A slash
 // opens a regex only where an expression can start, so division is not
-// mistaken for one. Template expressions are blanked with the literal, but
-// their braces, strings, comments and regexes are still tracked so a nested
-// template or a `}` in a string does not end the literal early.
+// mistaken for one. By default template expressions are blanked with the
+// literal. Keep them when looking for calls such as path parameter encoders.
 const blank = (segment: string): string =>
   segment.replaceAll(/[^\n\r\u2028\u2029]/g, ' ');
 
@@ -132,7 +134,10 @@ const scanRegex = (content: string, start: number): number => {
 type Frame = { kind: 'template' } | { kind: 'expression'; depth: number };
 
 /** Blank comments and literal contents when looking for generated code references. */
-export const stripComments = (content: string): string => {
+export const stripComments = (
+  content: string,
+  { keepTemplateExpressions = false } = {},
+): string => {
   let out = '';
   const stack: Frame[] = [];
   // Whether each open brace is an object literal or a statement block.
@@ -172,10 +177,11 @@ export const stripComments = (content: string): string => {
     }
     return 'object';
   };
-  // Inside a template literal everything is blanked; at module level the
-  // code itself is kept.
   const emit = (segment: string) => {
-    out += stack.length > 0 ? blank(segment) : segment;
+    const inLiteral = keepTemplateExpressions
+      ? stack.at(-1)?.kind === 'template'
+      : stack.length > 0;
+    out += inLiteral ? blank(segment) : segment;
   };
   for (let i = 0; i < content.length; i++) {
     const c = content[i];
@@ -349,6 +355,22 @@ export const getModuleIdentifiers = (content: string): Set<string> => {
     ),
     ...[...code.matchAll(DECLARATION)].map(([, name]) => name),
   ]);
+};
+
+/** The `formatType` imports referenced by the generated code, as values. */
+export const getReferencedFormatTypeImports = (
+  code: string,
+  override: Pick<NormalizedOverrideOutput, 'formatType'>,
+  pick: (config: NormalizedFormatTypeConfig) => (GeneratorImport | undefined)[],
+): GeneratorImport[] => {
+  if (!override.formatType) return [];
+  const identifiers = getReferencedIdentifiers(
+    stripComments(code, { keepTemplateExpressions: true }),
+  );
+  return Object.values(override.formatType)
+    .flatMap((config) => (config ? pick(config) : []))
+    .filter((imp): imp is GeneratorImport => !!imp && identifiers.has(imp.name))
+    .map((imp) => ({ ...imp, values: true }));
 };
 
 interface InlineModule {

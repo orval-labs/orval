@@ -25,6 +25,7 @@ await describeApiGenerationSnapshots({
     generated('mcp'),
     generated('mock'),
     generated('multi-files'),
+    generated('pinia-colada'),
     generated('react-query'),
     generated('runtime-validation'),
     generated('solid-query'),

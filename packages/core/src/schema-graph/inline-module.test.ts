@@ -4,6 +4,7 @@ import { createTestContextSpec } from '../test-utils';
 import {
   createImportCheck,
   getModuleIdentifiers,
+  stripComments,
   withInlineImports,
 } from './inline-module';
 
@@ -276,5 +277,30 @@ describe('getModuleIdentifiers', () => {
 
   it('finds nothing in empty content', () => {
     expect(getModuleIdentifiers('').size).toBe(0);
+  });
+});
+
+describe('stripComments with template expressions', () => {
+  const holdsName = (code: string) =>
+    stripComments(code, { keepTemplateExpressions: true }).includes('encode');
+
+  it.each([
+    ['template text', 'const a = `/${id}/encode/${id}`;'],
+    ['an escaped expression', 'const a = `\\${encode(b)}`;'],
+    ['the text of a nested template', 'const a = `/${b ? `encode/${b}` : 1}`;'],
+    ['a comment with an apostrophe', "// don't encode\nconst a = 'encode';"],
+  ])('blanks %s', (_, code) => {
+    expect(holdsName(code)).toBe(false);
+  });
+
+  it.each([
+    ['a nested template', 'const a = `/${b ? `x/${encode(b)}` : 1}`;'],
+    [
+      'code after quotes in a comment and a regular expression',
+      "// don't\nconst a = /['\"`/*]/.test(b) ? encode(b) : 1;",
+    ],
+    ['class methods', 'get(a: Date) { return this.b(`/${encode(a)}`); }'],
+  ])('keeps the expression in %s', (_, code) => {
+    expect(holdsName(code)).toBe(true);
   });
 });

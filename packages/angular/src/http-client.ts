@@ -1,5 +1,4 @@
 import {
-  blankStringsAndComments,
   buildAngularParamsFilterExpression,
   type ClientBuilder,
   type ClientDependenciesBuilder,
@@ -56,6 +55,7 @@ import {
   type EnumMember,
   EnumGeneration,
   Verbs,
+  stripComments,
 } from '@orval/core';
 
 import {
@@ -591,13 +591,12 @@ export const getHttpClientObserveOptions = (
     }
   }
 
-  // Only these methods use the observe option types. Methods with several
-  // response content types take `HttpClientOptions` instead.
-  const observeVerbs = verbs.filter(
-    (verb) =>
-      !verb.mutator &&
-      verb.override.requestOptions !== false &&
-      getUniqueContentTypes(verb.response).length <= 1,
+  // Mutators take their own options type, even in a mixed service.
+  const withOptions = verbs.filter((v) => v.override.requestOptions !== false);
+  const clientVerbs = withOptions.filter((v) => !v.mutator);
+  // Methods with several response content types take `HttpClientOptions` instead.
+  const observeVerbs = clientVerbs.filter(
+    (verb) => getUniqueContentTypes(verb.response).length <= 1,
   );
   const hasObserveOverloads = observeVerbs.some(
     ({ override }) =>
@@ -612,6 +611,11 @@ export const getHttpClientObserveOptions = (
   );
 
   return {
+    ...(verbs.length > 0 && {
+      isRequestOptions: clientVerbs.length > 0,
+      hasMutatorOptions: withOptions.some((v) => v.mutator?.hasThirdArg),
+    }),
+    hasRequestOptionsQueryParams: clientVerbs.some((v) => v.queryParams),
     hasObserveOverloads,
     ...(!verbs.length || hasLegacyObserveOptions
       ? {}
@@ -674,9 +678,6 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
       : undefined,
     hasObjectParams,
     useBigInt: output.override.useBigInt,
-    hasRequestOptionsQueryParams: relevantVerbs.some(
-      (v) => !!v.queryParams && !v.mutator,
-    ),
     ...getHttpClientObserveOptions(relevantVerbs),
     acceptHelpers: `${acceptHelpers}\n\n`,
     packageJson: output.packageJson,
@@ -755,7 +756,9 @@ export const generateHttpClientImplementation = (
   // here exactly once and nowhere downstream.
   let route = encodeRouteParameters(
     _route,
-    params,
+    params.map((param) =>
+      param.localName ? { ...param, name: param.localName } : param,
+    ),
     context.output.urlEncodeParameters,
   );
   // MUST run after the urlEncodeParameters/makeRouteSafe step above:
@@ -1073,6 +1076,18 @@ export const generateHttpClientImplementation = (
 
   const { observeMode } = override.angular;
   const fixedObserve = observeMode === 'separate' || observeMode === 'body';
+  const isQueryVerb = verb === Verbs.QUERY;
+  const takesBodyOption = isQueryVerb || verb === Verbs.DELETE;
+  // A static config cannot supply an HttpContext instance.
+  const requestOptions = isObject(override.requestOptions)
+    ? omitBy(
+        override.requestOptions,
+        (_, key) =>
+          key === 'context' ||
+          (key === 'body' && !takesBodyOption) ||
+          (key === 'observe' && fixedObserve),
+      )
+    : override.requestOptions;
   const optionsBase = {
     route,
     body: sentBody,
@@ -1082,10 +1097,7 @@ export const generateHttpClientImplementation = (
     objectQueryParamStrategies: objectParamStrategies,
     response,
     verb,
-    requestOptions:
-      fixedObserve && isObject(override.requestOptions)
-        ? omitBy(override.requestOptions, (_, key) => key === 'observe')
-        : override.requestOptions,
+    requestOptions,
     isFormData,
     isFormUrlEncoded,
     paramsSerializer,
@@ -1127,18 +1139,23 @@ export const generateHttpClientImplementation = (
       queryObjectSerialization: override.angular.queryObjectSerialization,
       useBigInt: override.useBigInt,
     });
+    // Multi-content methods explicitly ignore static params when the
+    // operation declares query parameters (#5057).
+    const staticParams =
+      !hasMultipleContentTypes &&
+      isObject(requestOptions) &&
+      isObject(requestOptions.params)
+        ? `...${stringify(requestOptions.params)}, `
+        : '';
     const filterExpr = buildAngularParamsFilterExpression({
       paramsExpression: isRequestOptions
-        ? `{...${operationParams}, ...paramsToObject(options?.params)}`
+        ? `{${staticParams}...${operationParams}, ...paramsToObject(options?.params)}`
         : operationParams,
       requiredNullableParamKeys: queryParams.requiredNullableKeys ?? [],
       preserveRequiredNullables: !!paramsSerializer,
       objectParamStrategies,
       paramsFilter,
-      // Request-options path uses the shared `filterParams` helper emitted in
-      // the file header; the non-request-options path inlines an IIFE.
-      useSharedHelper: isRequestOptions,
-      useBigInt: override.useBigInt,
+      useSharedHelper: true,
     });
     paramsDeclaration = paramsSerializer
       ? `const ${angularParamsRef} = ${paramsSerializer.name}(${filterExpr});\n\n    `
@@ -1383,19 +1400,10 @@ export const generateHttpClientImplementation = (
 
   // `HttpClient.query()` exists from Angular 22.3 on; `request()` sends the
   // same request on every version.
-  const isQueryVerb = verb === Verbs.QUERY;
   const httpMethod = isQueryVerb ? 'request' : verb;
   const methodArgument = isQueryVerb ? "'QUERY', " : '';
 
   if (hasMultipleContentTypes) {
-    const takesBodyOption = isQueryVerb || verb === Verbs.DELETE;
-    // The generated file cannot hold an `HttpContext` from the config.
-    const requestOptions = isObject(optionsInput.requestOptions)
-      ? omitBy(
-          optionsInput.requestOptions,
-          (_, key) => key === 'context' || (key === 'body' && !takesBodyOption),
-        )
-      : optionsInput.requestOptions;
     const buildHttpClientCall = (
       typeArg: string,
       responseType: 'json' | 'text' | 'blob',
@@ -1403,7 +1411,6 @@ export const generateHttpClientImplementation = (
     ) =>
       `this.http.${httpMethod}${typeArg}(${methodArgument}${generateOptions({
         ...optionsInput,
-        requestOptions,
         angularObserve: observe,
         angularDispatch: { responseType, headersRef: requestHeadersName },
       })})`;
@@ -1551,7 +1558,7 @@ export const generateHttpClientImplementation = (
   }
 
   const observeImplementation = isRequestOptions
-    ? `${paramsDeclaration}if (options?.observe === 'events') {
+    ? `if (options?.observe === 'events') {
       return ${httpCallExpr(observeOptions?.events ?? options, 'events', eventDatesPipe + eventValidationPipe)};
     }
 
@@ -1567,7 +1574,7 @@ export const generateHttpClientImplementation = (
     ${toObjectString(props, 'implementation')} ${
       isRequestOptions ? `options?: HttpClientObserveOptions` : ''
     }): ${singleImplementationReturnType} {${bodyForm}
-    ${withBodyValidation(observeImplementation)}
+    ${withBodyValidation(paramsDeclaration + observeImplementation)}
   }
 `;
 };
@@ -1656,7 +1663,7 @@ export const getAngularHttpImports = (
     angularHttpImport(
       { name: 'HttpHeaders' },
       /\b(?:instanceof|new) HttpHeaders\b/.test(
-        blankStringsAndComments(implementation),
+        stripComments(implementation, { keepTemplateExpressions: true }),
       ),
     ),
     getAngularHttpResponseImport(narrowsEvents),

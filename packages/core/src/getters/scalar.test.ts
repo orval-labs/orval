@@ -986,6 +986,17 @@ describe('getFormatTypeFunctionImports', () => {
     ).toEqual([]);
   });
 
+  it('ignores literal text and comments but keeps calls in URL expressions', () => {
+    const code = [
+      '/** dayjs(x) */',
+      "const field = 'dayjs'; // dayjs",
+      'const url = `/dayjs/${toIso(date)}`;',
+    ].join('\n');
+    expect(getFormatTypeFunctionImports(code, override)).toEqual([
+      { ...toIso, values: true },
+    ]);
+  });
+
   it('matches names starting with $ but not member accesses', () => {
     const $date = { name: '$date', importPath: './dates' };
     const parse = { name: 'parse', importPath: './dates' };
@@ -997,25 +1008,5 @@ describe('getFormatTypeFunctionImports', () => {
     expect(
       getFormatTypeFunctionImports('$date(x); Schema.parse(y)', imports),
     ).toEqual([{ ...$date, values: true }]);
-  });
-
-  it('skips a name in a string or a comment', () => {
-    expect(
-      getFormatTypeFunctionImports(
-        '// dayjs\nconst url = `/dayjs/${toIso(at)}`;',
-        override,
-      ),
-    ).toEqual([{ ...toIso, values: true }]);
-  });
-
-  it('finds the object of a member function', () => {
-    const box = { name: 'Box', importPath: './box' };
-    expect(
-      getFormatTypeFunctionImports('/* Box */ const at = Box.decode(value);', {
-        formatType: {
-          date: { type: 'Box', decode: 'Box.decode', decodeImport: box },
-        },
-      }),
-    ).toEqual([{ ...box, values: true }]);
   });
 });

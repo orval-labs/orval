@@ -2,6 +2,7 @@ import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
 import { getStandardSchemaLibrary } from '../generators/runtime-validation';
 import { resolveExampleRefs, resolveRef } from '../resolvers';
+import { getReferencedFormatTypeImports } from '../schema-graph/inline-module';
 import type {
   ContextSpec,
   GeneratorImport,
@@ -14,8 +15,6 @@ import type {
   ScalarValue,
 } from '../types';
 import {
-  blankStringsAndComments,
-  escapeRegExp,
   getComponentBaseNames,
   isObject,
   sanitize,
@@ -300,35 +299,7 @@ export const hasNonLiteralModelFormat = (
   );
 };
 
-/**
- * The `formatType` imports, picked from each entry by `pick`, that generated
- * `code` references, as value imports. A name in a string or a comment is not
- * a reference.
- */
-export const getReferencedFormatTypeImports = (
-  code: string,
-  override: Pick<NormalizedOverrideOutput, 'formatType'>,
-  pick: (config: NormalizedFormatTypeConfig) => (GeneratorImport | undefined)[],
-): GeneratorImport[] => {
-  const findNamed = (imports: GeneratorImport[], text: string) =>
-    imports.filter(({ name }) =>
-      new RegExp(String.raw`(?<![\w$.])${escapeRegExp(name)}(?![\w$])`).test(
-        text,
-      ),
-    );
-  const named = findNamed(
-    Object.values(override.formatType ?? {})
-      .flatMap((config) => (config ? pick(config) : []))
-      .filter((imp) => imp !== undefined),
-    code,
-  );
-  // Most code names none of them and needs no parse.
-  if (named.length === 0) return [];
-  return findNamed(named, blankStringsAndComments(code)).map((imp) => ({
-    ...imp,
-    values: true,
-  }));
-};
+export { getReferencedFormatTypeImports };
 
 /** The `decode` and `encode` imports that generated `code` references. */
 export const getFormatTypeFunctionImports = (

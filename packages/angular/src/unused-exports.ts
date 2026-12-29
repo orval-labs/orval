@@ -1,7 +1,7 @@
 import {
-  blankStringsAndComments,
   type GeneratorDependency,
   getReferencedIdentifiers,
+  stripComments,
 } from '@orval/core';
 
 /**
@@ -14,7 +14,7 @@ export const dropUnusedExports = (
 ): GeneratorDependency[] => {
   if (!implementation) return [...dependencies];
   const used = getReferencedIdentifiers(
-    blankStringsAndComments(implementation),
+    stripComments(implementation, { keepTemplateExpressions: true }),
   );
   return dependencies.map((dependency) => ({
     ...dependency,

@@ -406,3 +406,79 @@ describe('fetch runtimeValidation.errorResponses generated code', () => {
     },
   );
 });
+
+describe('zod import of an array response with the shared runtime (#5079)', () => {
+  const arraySpec: OpenApiDocument = {
+    openapi: '3.1.0',
+    info: { title: 'Demo', version: '0.0.0' },
+    paths: {
+      '/events': {
+        get: {
+          operationId: 'listEvents',
+          responses: {
+            200: {
+              description: 'Events.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'array',
+                    items: { $ref: '#/components/schemas/Event' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        Event: {
+          type: 'object',
+          required: ['at'],
+          properties: { at: { type: 'string' } },
+        },
+      },
+    },
+  };
+
+  let workspace: string | undefined;
+
+  afterEach(async () => {
+    if (workspace) await rm(workspace, { recursive: true, force: true });
+    workspace = undefined;
+  });
+
+  it.each(['fetch', 'pinia-colada', 'swr', 'react-query'] as const)(
+    'imports zod once for %s',
+    async (client) => {
+      workspace = await mkdtemp(
+        path.resolve(import.meta.dirname, '../../../tests/.orval-5079-'),
+      );
+      const options = await normalizeOptions(
+        {
+          input: { target: arraySpec },
+          output: {
+            target: './client.ts',
+            schemas: { path: './model', type: 'zod' },
+            client,
+            httpClient: 'fetch',
+            override: {
+              header: false,
+              zod: { version: 4 } as ZodOptions,
+              fetch: {
+                runtimeValidation: true,
+                runtimeImplementationStyle: 'shared',
+              },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const content = await readFile(path.join(workspace, 'client.ts'), 'utf8');
+      expect(content.match(/from 'zod'/g)).toHaveLength(1);
+      expect(content).toContain('zod.array(');
+    },
+  );
+});

@@ -18,4 +18,4 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: 'https://geojson.org/schema/Point.json'
+                  $ref: './external-ref/point.yaml'
