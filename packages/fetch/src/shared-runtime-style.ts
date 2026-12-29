@@ -70,6 +70,7 @@ import {
   getEnvelopeContentTypeArgument,
   getEnvelopeDataTarget,
   getResponseDateDeserializer,
+  getStreamEventValidation,
   getSuccessBodyCondition,
   getNdJsonBareType,
   getNdJsonEntryType,
@@ -87,6 +88,7 @@ import {
   parsesJsonBody,
   passesZodSchemaToMutator,
   validatesSuccessBody,
+  withValidatedEventType,
   wrapSchemaWithDateDeserializer,
 } from './response-helpers';
 import { clientConfigTemplate, RUNTIME_TEMPLATE } from './runtime';
@@ -231,14 +233,32 @@ const getResponseValidation = (
   const responseType = response.definition.success;
   const hasClientMutator = usesClientConfig(context.output, mutator);
   const effectiveMutator = hasClientMutator ? mutator : undefined;
+  const streamEvents = getStreamEventValidation(
+    { response, mutator: effectiveMutator, override },
+    context,
+  );
+  if (streamEvents) {
+    return {
+      schemaRef: streamEvents.schemaRef,
+      // The events are typed through `streamEvents`, not the whole response.
+      outputTypeRef: undefined,
+      errorSchemas: [],
+      imports: rewriteImportsForResponseValidation(
+        response.imports,
+        streamEvents.schemaImportNames,
+      ),
+      composesZod: streamEvents.composesZod,
+      streamEvents,
+    };
+  }
   if (
     !override.fetch.runtimeValidation.enabled ||
     !getSchemaLibrary(context.output) ||
     (hasClientMutator && !passesZodSchemaToMutator(mutator, context)) ||
     isPrimitiveResponseType(responseType) ||
     getNdJsonMode(response) === 'stream' ||
-    // An SSE stream yields events, which are not validated against the schema,
-    // and a mutator streaming them receives none.
+    // Without `streamEvents`, an SSE stream's events are not validated against
+    // the schema, and a mutator streaming them receives none.
     isStreamingEventStream(
       { response, mutator: effectiveMutator, override },
       context,
@@ -311,6 +331,7 @@ const getResponseValidation = (
         })),
     ],
     composesZod: arraySchema !== undefined,
+    streamEvents: undefined,
   };
 };
 
@@ -646,7 +667,10 @@ export const generateSharedRequestFunction = (
     : body.contentType;
   const validation = getResponseValidation(verbOptions, options);
   const { declarations, resultType } = getResponseTypes(
-    verbOptions,
+    {
+      ...verbOptions,
+      response: withValidatedEventType(response, validation?.streamEvents),
+    },
     validation?.outputTypeRef,
     validation?.errorSchemas,
     isEventStream,
@@ -667,22 +691,29 @@ export const generateSharedRequestFunction = (
   // Like inline, dates are converted in a non-empty JSON body, before the
   // body is validated, and validation runs whenever the response is JSON. An
   // SSE stream converts each event; only its stream's status yields events.
-  const deserializeResponseDates = !dateDeserializer
-    ? undefined
-    : isEventStream
-      ? `(data) => ${dateDeserializer.name}(data as Parameters<typeof ${dateDeserializer.name}>[0])`
-      : !hasClientMutator
-        ? `(data, status${dateDeserializer.takesContentType ? ', contentType' : ''}) => ${getSuccessBodyCondition(response, 'status')} ? ${dateDeserializer.name}(data as ${successType}${dateDeserializer.takesContentType ? ', contentType' : ''}) : data`
-        : undefined;
+  const deserializeResponseDates =
+    !dateDeserializer || validation?.streamEvents
+      ? undefined
+      : isEventStream
+        ? `(data) => ${dateDeserializer.name}(data as Parameters<typeof ${dateDeserializer.name}>[0])`
+        : !hasClientMutator
+          ? `(data, status${dateDeserializer.takesContentType ? ', contentType' : ''}) => ${getSuccessBodyCondition(response, 'status')} ? ${dateDeserializer.name}(data as ${successType}${dateDeserializer.takesContentType ? ', contentType' : ''}) : data`
+          : undefined;
   const validateResponse = (() => {
-    if (hasClientMutator || !validation) return undefined;
+    if (!validation || (hasClientMutator && !validation.streamEvents)) {
+      return undefined;
+    }
     const parse = (schemaRef: string) =>
       emitResponseValidation({
         schemaRef,
         operationName,
         strategy: override.fetch.runtimeValidation.strategy,
         context: 'fetch-assign',
-        inputExpression: 'data',
+        // The runtime validates each event, so its dates are converted here.
+        inputExpression:
+          validation.streamEvents && dateDeserializer
+            ? `${dateDeserializer.name}(data as ${validation.streamEvents.eventType})`
+            : 'data',
         standardSchema: resolveStandardSchema(
           context.output,
           override.fetch.runtimeValidation,
@@ -905,7 +936,8 @@ export const generateSharedClient = (
   const composesZod =
     validation !== undefined &&
     (validation.composesZod ||
-      (usesClientConfig(options.context.output, verbOptions.mutator) &&
+      (!validation.streamEvents &&
+        usesClientConfig(options.context.output, verbOptions.mutator) &&
         getResponseDateDeserializer(verbOptions, options.context) !==
           undefined));
   // fetch, and pinia-colada on top of it, import zod through

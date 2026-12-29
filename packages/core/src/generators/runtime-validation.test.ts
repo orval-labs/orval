@@ -14,6 +14,7 @@ import {
   resolveStandardSchema,
   getSchemaOutputTypeRef,
   getSchemaValueRef,
+  getUnionSchema,
   hasSchemaImport,
   isPrimitiveResponseSchema,
   isPrimitiveResponseType,
@@ -72,6 +73,43 @@ describe('schema library helpers', () => {
     expect(getArrayResponseSchema(imports, 'Item[]')?.schemaRef).toBe(
       'zod.array(Item)',
     );
+  });
+
+  describe('union', () => {
+    const imports = [{ name: 'Cat' }, { name: 'Error' }];
+    const resolve = (
+      definition: string,
+      schemas: Parameters<typeof getUnionSchema>[3],
+    ) => getUnionSchema(imports, definition, getSchemaValueRef, schemas);
+
+    it('composes the member schemas with the library of the schemas', () => {
+      expect(resolve('Cat | Error', output('zod'))).toEqual({
+        memberNames: ['Cat', 'Error'],
+        schemaRef: 'zod.union([Cat, ErrorSchema])',
+        outputTypeRef: 'CatOutput | ErrorOutput',
+      });
+      expect(resolve('Cat | Error', output('valibot'))?.schemaRef).toBe(
+        'valibot.union([Cat, ErrorSchema])',
+      );
+      expect(
+        resolve('Cat | Error', {
+          ...output('effect'),
+          override: { effect: { version: 4 } },
+        })?.schemaRef,
+      ).toBe(
+        'effectSchema.toStandardSchemaV1(effectSchema.Union([Cat, ErrorSchema]))',
+      );
+    });
+
+    it.each([
+      'Cat',
+      'Cat | null',
+      'Cat | string',
+      'Cat | Dog',
+      'Cat[] | Error',
+    ])('leaves %s alone', (definition) => {
+      expect(resolve(definition, output('zod'))).toBeUndefined();
+    });
   });
 
   describe('union array', () => {

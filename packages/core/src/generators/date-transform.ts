@@ -3907,9 +3907,9 @@ export const generateResponseDateDeserializer = ({
   /** For a client that declares several deserializers for one operation. */
   name?: string;
   /**
-   * Builds the deserializer for one `text/event-stream` event instead of the
-   * whole body: the schema of the single event-stream success response
-   * describes each event's `data`, so the client calls it once per event.
+   * Builds the deserializer for one `text/event-stream` event or ndjson line
+   * instead of the whole body: the schema of the single streamed success
+   * response describes each of them, so the client calls it once per event.
    */
   eventStream?: boolean;
   /**
@@ -3925,7 +3925,7 @@ export const generateResponseDateDeserializer = ({
   const { success } = response.types;
   const successTypes = success.filter(({ value, contentType }) =>
     eventStream
-      ? getMediaTypeKind(contentType) === 'event-stream'
+      ? ['event-stream', 'ndjson'].includes(getMediaTypeKind(contentType))
       : value !== 'void' && contentType !== '',
   );
   if (successTypes.length === 0) return undefined;

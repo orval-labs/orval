@@ -57,14 +57,21 @@ export const GET_HEADERS_HELPER = `  const getHeaders = (...sources: (RequestIni
 // Makes an ndjson `Response` iterable by its parsed lines. The response itself
 // is returned, so callers can still read `body` on their own. A non-ok response
 // throws `{ status, info }` once iterated, and an abort or a malformed line
-// rejects: a stream cut short must not look like a complete one. Structural
-// types keep the helper compiling in non-DOM runtimes, as in the SSE helper.
+// rejects: a stream cut short must not look like a complete one.
+// `transformEntry` validates each parsed line, and an error it throws rejects
+// too. Structural types keep the helper compiling in non-DOM runtimes, as in
+// the SSE helper.
 export const NDJSON_STREAM_HELPER = `  const toNdJsonStream = <T>(
     response: Response,
     reviver?: (key: string, value: unknown) => unknown,
+    transformEntry?: (entry: T) => T,
   ): Response & AsyncIterable<T> =>
     globalThis.Object.assign(response, {
       async *[Symbol.asyncIterator](): AsyncGenerator<T, void, undefined> {
+        const parseLine = (line: string): T => {
+          const entry = JSON.parse(line, reviver) as T;
+          return transformEntry ? transformEntry(entry) : entry;
+        };
         if (!response.ok) {
           const text = await response.text();
           let info: unknown = text;
@@ -110,12 +117,12 @@ export const NDJSON_STREAM_HELPER = `  const toNdJsonStream = <T>(
             for (const end of lines) {
               const line = [...pending, end].join('');
               pending = [];
-              if (line.trim()) yield JSON.parse(line, reviver) as T;
+              if (line.trim()) yield parseLine(line);
             }
             if (rest) pending.push(rest);
           }
           const line = pending.join('');
-          if (line.trim()) yield JSON.parse(line, reviver) as T;
+          if (line.trim()) yield parseLine(line);
         } finally {
           // Not awaited: a cloned body settles its cancel only once the
           // sibling is cancelled too.
@@ -137,7 +144,8 @@ export const NDJSON_STREAM_HELPER = `  const toNdJsonStream = <T>(
 // `reconnect: true`, since resending it can repeat a non-idempotent request.
 // A `ReadableStream` request body is never replayed: the first request
 // consumes it. `transformEvent` decodes each parsed event (`useDatesTransform`
-// and `formatType`), and an error it throws ends the stream like a parse error.
+// and `formatType`) and validates it (`runtimeValidation.streamEvents`), and an
+// error it throws ends the stream like a parse error.
 // `fetchFn` may be a custom mutator that resolves to the raw `Response`, so
 // reconnects go through it too. An error it throws marked `orvalSseFatal`
 // breaks that contract, so it ends the stream instead of being retried.
@@ -1297,14 +1305,26 @@ export const execute = async <R>(
       res.ok &&
       ${NDJSON_CONTENT_TYPE_REGEX}.test(res.headers.get('content-type') ?? ''))
   ) {
-    const stream = toNdJsonStream(res, args.reviver);
+    // An operation that also returns JSON validates that body, not its lines.
+    const validateResponse = args.streamsNdJson
+      ? undefined
+      : args.validateResponse;
+    const stream = toNdJsonStream(
+      res,
+      args.reviver,
+      validateResponse
+        ? (entry: unknown) => validateResponse(entry, res.status)
+        : undefined,
+    );
     return (
       args.returnData ? stream : { status: res.status, stream, headers }
     ) as R;
   }
 
   if (args.responseType === 'sse') {
-    const { deserializeResponseDates } = args;
+    // Validation converts the dates of an event itself.
+    const transformEvent =
+      args.validateResponse ?? args.deserializeResponseDates;
     if (!res.ok) {
       const data = await decodeSseErrorBody(res, args.reviver);
       if (args.returnData) {
@@ -1343,8 +1363,8 @@ export const execute = async <R>(
       args.reviver,
       isSseNoContent,
       args.sseDataParseMode,
-      deserializeResponseDates
-        ? (data: unknown) => deserializeResponseDates(data, res.status)
+      transformEvent
+        ? (data: unknown) => transformEvent(data, res.status)
         : undefined,
     );
     return (

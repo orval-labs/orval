@@ -116,6 +116,19 @@ for await (const state of stream) {
 
 A decode error ends the stream with that error, and the stream does not reconnect.
 
+## Validation
+
+With Zod, Valibot or Effect [schemas](/docs/reference/configuration/output#schemas), turn on [`streamEvents`](/docs/reference/configuration/output#streamevents) to validate each event before it is yielded:
+
+```ts
+schemas: { path: 'src/model', type: 'zod' },
+override: {
+  fetch: { runtimeValidation: { streamEvents: true } },
+},
+```
+
+An invalid event ends the stream with the validation error, and the stream does not reconnect.
+
 ## Custom Mutator
 
 An SSE operation still goes through your [custom mutator](/docs/guides/fetch-client#custom-fetch-client). The mutator must resolve to the raw `Response` **without reading its body**. Orval parses the stream itself and calls the mutator again for every reconnect, so your base URL, headers and credentials apply to each connection.
