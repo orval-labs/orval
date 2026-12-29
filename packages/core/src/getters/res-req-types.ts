@@ -231,7 +231,7 @@ function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
   );
 }
 
-/** Whether every value of the schema other than `null` is a string. */
+/** Whether every value but `null` is a string, in the generated type too. */
 function isStringSchemaOrRef(
   schemaOrRef: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
   context: ContextSpec,
@@ -243,7 +243,16 @@ function isStringSchemaOrRef(
     : resolveRef<OpenApiSchemaObject>(schemaOrRef, context).schema;
   if (typeof schema !== 'object' || parents.includes(schema)) return false;
 
-  if (schema.type !== undefined) return isStringLikeSchema(schema);
+  if (schema.type !== undefined) {
+    // `useDates` and `formatType` give some formats another type.
+    const { format } = schema;
+    return (
+      isStringLikeSchema(schema) &&
+      (format === undefined ||
+        resolveObject({ schema: { type: 'string', format }, context }).value ===
+          'string')
+    );
+  }
   if (schema.const !== undefined) return typeof schema.const === 'string';
   if (Array.isArray(schema.enum)) {
     const values = schema.enum.filter((value) => value !== null);
@@ -261,6 +270,9 @@ function isStringSchemaOrRef(
   return variants.length > 0 && variants.every((it) => isString(it));
 }
 
+/** Text media types that are never JSON, whatever their schema says. */
+const NON_JSON_TEXT_REGEX = /xml|^text\/(?:html|event-stream)$/;
+
 /** See {@link ResReqTypesValue.isRawText}. */
 const isRawTextBody = (
   contentType: string,
@@ -268,7 +280,9 @@ const isRawTextBody = (
   context: ContextSpec,
 ) =>
   isPlainTextContentType(contentType) &&
-  (contentType.split(';', 1)[0].trim().toLowerCase() !== 'text/plain' ||
+  (NON_JSON_TEXT_REGEX.test(
+    contentType.split(';', 1)[0].trim().toLowerCase(),
+  ) ||
     isStringSchemaOrRef(getMediaTypeSchema(mediaType, contentType), context));
 
 export function getResReqTypes(
@@ -361,6 +375,7 @@ export function getResReqTypes(
         if ((!isFormData && !isFormUrlEncoded) || !mediaType.schema) {
           // The server can also answer with the JSON media type.
           const isRawText =
+            key.startsWith('2') &&
             isRawTextBody(contentType, mediaType, context) &&
             !additionalRepresentations.some((it) =>
               isJsonValueContentType(it.contentType),
@@ -573,9 +588,10 @@ export function getResReqTypes(
               return {
                 ...resolvedValue,
                 ...(isStringAlias && { isStringAlias }),
-                ...(isRawTextBody(contentType, mediaType, context) && {
-                  isRawText: true,
-                }),
+                ...(key.startsWith('2') &&
+                  isRawTextBody(contentType, mediaType, context) && {
+                    isRawText: true,
+                  }),
                 imports: resolvedValue.imports,
                 dependencies: resolvedValue.dependencies,
                 contentType,
@@ -777,8 +793,13 @@ export function isStringNextToBodyless({
 }
 
 /** Whether every success response is text that must not be parsed as JSON. */
-export const hasOnlyRawText = ({ types: { success } }: GetterResponse) =>
-  success.length > 0 && success.every(({ isRawText }) => isRawText);
+export const hasOnlyRawText = ({
+  types: { success },
+  hasUntypedJson,
+}: GetterResponse) =>
+  !hasUntypedJson &&
+  success.length > 0 &&
+  success.every(({ isRawText }) => isRawText);
 
 /**
  * The response without the imports of its success types, for a client that

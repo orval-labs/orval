@@ -4729,8 +4729,11 @@ describe('text responses without parameters (#5099)', () => {
   const generate = (
     content: NonNullable<OpenApiResponseObject['content']>,
     isRef: boolean,
+    others: OpenApiResponsesObject = {},
   ) => {
-    const context = createContextSpec(createOutput());
+    const output = createOutput();
+    output.override.formatType = { count: { type: 'number' } };
+    const context = createContextSpec(output);
     const response = { description: 'ok', content };
     context.spec.components = {
       schemas: {
@@ -4747,6 +4750,7 @@ describe('text responses without parameters (#5099)', () => {
         response: getResponse({
           responses: {
             '200': isRef ? { $ref: '#/components/responses/Report' } : response,
+            ...others,
           },
           operationName: 'readX',
           context,
@@ -4784,13 +4788,23 @@ describe('text responses without parameters (#5099)', () => {
     });
 
     // `HttpClient` gives these their type by parsing the text as JSON.
-    it.each<[string, Schema]>([
-      ['an integer', { type: 'integer' }],
-      ['a named integer', ref('Count')],
-      ['an object', { type: 'object', properties: {} }],
-      ['a string or an integer', { oneOf: [ref('Name'), ref('Count')] }],
-    ])('still parses %s', (_name, schema) => {
-      expect(generate({ 'text/plain': { schema } }, isRef)).not.toContain(
+    it.each<[string, string, Schema]>([
+      ['an integer', 'text/plain', { type: 'integer' }],
+      ['a named integer', 'text/plain', ref('Count')],
+      ['an integer in CSV', 'text/csv', { type: 'integer' }],
+      ['an object', 'text/plain', { type: 'object', properties: {} }],
+      [
+        'a string or an integer',
+        'text/plain',
+        { oneOf: [ref('Name'), ref('Count')] },
+      ],
+      [
+        'a format that maps to a number',
+        'text/plain',
+        { type: 'string', format: 'count' },
+      ],
+    ])('still parses %s', (_name, mediaType, schema) => {
+      expect(generate({ [mediaType]: { schema } }, isRef)).not.toContain(
         'responseType',
       );
     });
@@ -4804,10 +4818,19 @@ describe('text responses without parameters (#5099)', () => {
     expect(generate(content, true)).not.toContain('responseType');
   });
 
+  it('still parses text next to JSON without a schema', () => {
+    const others = {
+      '201': { description: 'ok', content: { 'application/json': {} } },
+    };
+    expect(
+      generate({ 'text/plain': { schema: ref('Status') } }, false, others),
+    ).not.toContain('responseType');
+  });
+
   it('requests text for a $ref response that can also be ndjson', () => {
     const content = {
       'text/plain': { schema: { type: 'string' } },
-      'application/x-ndjson': {},
+      'application/x-ndjson': { schema: { type: 'object' } },
     } as const;
     expect(generate(content, true)).toContain("responseType: 'text'");
   });
