@@ -153,7 +153,7 @@ export default app;
 
 Hono 4 会用相同路径的 `GET` 路由来响应 `HEAD` 请求，并省略响应体。它不会调用 Orval 为 `head` 操作生成的 handler。如果该路径没有 `GET` 操作，请求默认会返回 404。
 
-要响应 `HEAD` 请求，请在 OpenAPI 描述中为该路径添加 `GET` 操作。收到 `HEAD` 请求时，其 handler 中的 `c.req.method` 为 `'HEAD'`。请返回与 `GET` 相同的 JSON 响应，Hono 之后会移除响应体。如果 200 响应的响应体为空且 `Content-Type` 为 `application/json`，生成的响应校验器会拒绝该响应并返回 400。
+要响应 `HEAD` 请求，请在 OpenAPI 描述中为该路径添加 `GET` 操作。收到 `HEAD` 请求时，其 handler 中的 `c.req.method` 为 `'HEAD'`。请返回与 `GET` 相同的响应，Hono 之后会移除响应体。如果 200 响应的响应体为空且 `Content-Type` 为 `application/json`，生成的响应校验器会拒绝该响应并返回 400。
 
 ## 完整示例
 
