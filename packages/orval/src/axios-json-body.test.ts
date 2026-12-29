@@ -25,6 +25,8 @@ const schemas: Record<string, OpenApiSchemaObject> = {
   Text: { type: 'string' },
   NullableText: { type: ['string', 'null'] },
   Name: { $ref: '#/components/schemas/PetName' },
+  // Generates a value named `JSON`, which shadows the global.
+  Format: { $ref: '#/components/schemas/J_S_O_N' },
   Status: { enum: ['open', 'closed'] },
   Day: { type: 'string', format: 'date' },
   Pet: { $ref: '#/components/schemas/Pet' },
@@ -132,6 +134,7 @@ const spec = {
     schemas: {
       Pet: pet,
       PetName: { type: 'string' },
+      J_S_O_N: { type: 'string', enum: ['pretty', 'compact'] },
     },
   },
 } as unknown as OpenApiDocument;
@@ -220,6 +223,7 @@ const cases: [name: string, value: unknown][] = [
   ['NullableText', 'null'],
   ['NullableText', null],
   ['Name', '42'],
+  ['Format', 'pretty'],
   ['Status', 'open'],
   ['FileEnum', 'Rex'],
   ['Pet', { name: 'Rex' }],
@@ -353,6 +357,7 @@ describe.each(['axios-functions', 'react-query', 'swr'] as const)(
     );
 
     it('compiles', () => {
+      expect(generated.source).toContain('export const JSON = ');
       expect(
         typeCheck(
           { 'client.ts': undefined },

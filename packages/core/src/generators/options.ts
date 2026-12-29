@@ -1375,7 +1375,8 @@ export function generateOptions({
  * that is valid JSON, such as "42", as it is.
  *
  * Returns the body for {@link generateOptions}, and the statements that go
- * before the request.
+ * before the request. A schema enum named `JSON` can shadow the global in a
+ * generated file, hence `globalThis`.
  */
 export function generateJsonScalarBody({
   body,
@@ -1394,7 +1395,7 @@ export function generateJsonScalarBody({
   }
   if (body.jsonScalar === 'always' && !body.isOptional) {
     return {
-      body: { ...body, implementation: `JSON.stringify(${source})` },
+      body: { ...body, implementation: `globalThis.JSON.stringify(${source})` },
       statements: '',
     };
   }
@@ -1410,7 +1411,7 @@ export function generateJsonScalarBody({
   if (body.jsonScalar === 'always') {
     return {
       body: { ...body, implementation: json },
-      statements: `const ${json} = JSON.stringify(${source});\n`,
+      statements: `const ${json} = globalThis.JSON.stringify(${source});\n`,
     };
   }
 
@@ -1418,7 +1419,7 @@ export function generateJsonScalarBody({
   const value = source === body.implementation ? source : getLocalName('Value');
   return {
     body: { ...body, implementation: json },
-    statements: `${value === source ? '' : `const ${value} = ${source};\n`}const ${json} = typeof ${value} === 'object' && ${value} !== null ? ${value} : JSON.stringify(${value});\n`,
+    statements: `${value === source ? '' : `const ${value} = ${source};\n`}const ${json} = typeof ${value} === 'object' && ${value} !== null ? ${value} : globalThis.JSON.stringify(${value});\n`,
   };
 }
 
