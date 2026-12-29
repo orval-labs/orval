@@ -273,6 +273,7 @@ export function filterPathsBySchemas(
 
           const keptVerbs: Record<string, unknown> = {};
           const pathMetadata: Record<string, unknown> = {};
+          let hasKeptAdditionalOperations = false;
           for (const [key, operation] of Object.entries(resolvedPathItem)) {
             if (
               key === 'additionalOperations' &&
@@ -286,6 +287,7 @@ export function filterPathsBySchemas(
               );
               if (Object.keys(keptAdditional).length > 0) {
                 pathMetadata[key] = keptAdditional;
+                hasKeptAdditionalOperations = true;
               }
               continue;
             }
@@ -300,7 +302,10 @@ export function filterPathsBySchemas(
             }
           }
 
-          if (Object.keys(keptVerbs).length === 0) {
+          if (
+            Object.keys(keptVerbs).length === 0 &&
+            !hasKeptAdditionalOperations
+          ) {
             return [pathRoute, undefined] as const;
           }
 

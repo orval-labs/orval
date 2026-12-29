@@ -9382,6 +9382,36 @@ describe('generateSpec - warnings for unsupported OpenAPI features (#5008)', () 
             },
           },
         },
+        '/custom-only': {
+          get: {
+            operationId: 'getDrop',
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Drop' },
+                  },
+                },
+              },
+            },
+          },
+          additionalOperations: {
+            PURGE: {
+              operationId: 'purgeKeep',
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Keep' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
       components: {
         schemas: {
@@ -9407,11 +9437,16 @@ describe('generateSpec - warnings for unsupported OpenAPI features (#5008)', () 
       );
 
       const messages = warn.mock.calls.map(([event]) => event.message);
-      expect(messages).toHaveLength(1);
-      expect(messages[0]).toContain('LOCK');
-      expect(messages[0]).toContain('lockKeep');
-      expect(messages[0]).not.toContain('COPY');
-      expect(messages[0]).not.toContain('copyDrop');
+      expect(messages).toHaveLength(2);
+      expect(
+        messages.some((m) => m.includes('LOCK') && m.includes('lockKeep')),
+      ).toBe(true);
+      expect(
+        messages.some((m) => m.includes('PURGE') && m.includes('purgeKeep')),
+      ).toBe(true);
+      expect(
+        messages.some((m) => m.includes('COPY') || m.includes('copyDrop')),
+      ).toBe(false);
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }

@@ -43,6 +43,7 @@ export async function startWatcher(
     ignorePermissionErrors: true,
     ignored,
   });
+  let pendingRun = Promise.resolve();
   watcher.on('ready', () => {
     restore(() => {
       logger.info('Initial scan complete. Watching for changes...');
@@ -50,11 +51,13 @@ export async function startWatcher(
         restore(() => {
           logger.info(`Change detected: ${type} ${file}`);
 
-          watchFn().catch((error: unknown) => {
-            restore(() => {
-              logger.error(error);
-            });
-          });
+          pendingRun = pendingRun.then(() =>
+            watchFn().catch((error: unknown) => {
+              restore(() => {
+                logger.error(error);
+              });
+            }),
+          );
         });
       });
     });
