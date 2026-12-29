@@ -1788,6 +1788,9 @@ describe('normalizeOptions', () => {
     }
   });
 
+  // KNOWN LIMITATION: a per-operation `angular` block without
+  // `queryObjectSerialization` or `runtimeValidation` still gets their defaults,
+  // which replace a global value for that operation.
   it('does not re-default the angular client when a per-operation override omits it', async () => {
     const workspace = await createTempWorkspace();
 
