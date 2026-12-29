@@ -2534,6 +2534,35 @@ export interface ContextSpec {
    */
   arrayItemMockFactories?: Map<string, Set<string>>;
   /**
+   * Set by `@orval/zod` when it generates each component that is part of a
+   * cycle as a schema of its own, instead of as an unknown value.
+   */
+  circularRefs?: {
+    /** The schemas belong to a request body, without readOnly properties. */
+    isBody?: boolean;
+    /** The members of a composition around the current schema are inlined. */
+    isInlined?: boolean;
+    /**
+     * Renders a reference to a component, together with the keywords next to
+     * the ref and the keys that an `allOf` around it requires.
+     */
+    render?: (
+      target: {
+        readonly ref: string;
+        readonly siblings: Readonly<Record<string, unknown>>;
+        readonly hasSiblings: boolean;
+        readonly key: string;
+        /** Set when the target is the value of a property, not the component. */
+        readonly property?: {
+          /** Left out for the additional properties. */
+          readonly name?: string;
+          readonly schema: OpenApiNonBooleanSchemaObject;
+        };
+      },
+      required: readonly string[],
+    ) => string;
+  };
+  /**
    * Set by `@orval/mock` while generating per-operation mock output so
    * file-scoped helpers (e.g. array-item factory dedup) can distinguish
    * separate mock generator files.
