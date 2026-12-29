@@ -12,6 +12,8 @@ import {
   generateImports,
   type GeneratorImport,
   type GeneratorMutator,
+  getComponentSchema,
+  getRef,
   getReferencedFormatTypeImports,
   getImportExtension,
   getRefInfo,
@@ -1157,10 +1159,32 @@ function getReusableSchemaRoots(
   if (spec.components?.responses || spec.components?.requestBodies) {
     const byName = new Map(schemas.map(({ name, schema }) => [name, schema]));
     for (const section of ['responses', 'requestBodies'] as const) {
-      for (const key of Object.keys(spec.components[section] ?? {})) {
+      const components = spec.components[section];
+      if (!components) continue;
+      for (const key of Object.keys(components)) {
         const ref = `#/components/${section}/${encodeJsonPointerSegment(key)}`;
-        const schema = byName.get(resolveSchemaName(ref, context));
+        const name = resolveSchemaName(ref, context);
+        const schema = byName.get(name);
         if (schema === undefined) continue;
+        // A response named Pet can point straight to schemas.PetResponse.
+        // Its target already owns that export, even when it is itself an alias.
+        const component = components[key];
+        const media = isInlineSchema(component)
+          ? Object.values(component.content ?? {}).filter(hasSchemaDefinition)
+          : [];
+        if (
+          media.length > 0 &&
+          media.every((entry) => {
+            const target = getRef(entry.schema);
+            return (
+              target !== undefined &&
+              getComponentSchema(target, context) !== undefined &&
+              resolveSchemaName(target, context) === name
+            );
+          })
+        ) {
+          continue;
+        }
         refs.push(ref);
         contentSchemas.set(ref, schema);
       }

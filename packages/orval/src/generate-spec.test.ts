@@ -4239,6 +4239,68 @@ describe('generateSpec - zod schemas with a custom fileExtension', () => {
 });
 
 describe('generateSpec - zod schemas for shared responses and request bodies (#4316)', () => {
+  it.each(['inline', 'directory', 'collision'])(
+    'distinguishes reusable component aliases from duplicate declarations (%s)',
+    async (mode) => {
+      const workspace = await createTempWorkspace();
+      const json = (name: string) => ({
+        content: {
+          'application/json': {
+            schema: { $ref: `#/components/schemas/${name}` },
+          },
+        },
+      });
+      try {
+        const options = await normalizeOptions(
+          {
+            input: {
+              target: {
+                ...PETSTORE_SPEC,
+                components: {
+                  schemas: {
+                    ...PETSTORE_SPEC.components?.schemas,
+                    PetResponse: { type: 'string' },
+                    DataBody: { $ref: '#/components/schemas/Pet' },
+                  },
+                  responses: {
+                    Pet: {
+                      description: 'Pet',
+                      ...json(mode === 'collision' ? 'Pet' : 'PetResponse'),
+                    },
+                  },
+                  requestBodies: { Data: json('DataBody') },
+                },
+              },
+            },
+            output: {
+              client: 'zod',
+              target: './api.ts',
+              schemas: mode === 'inline' ? undefined : './model',
+              override: { zod: { generateReusableSchemas: true } },
+            },
+          },
+          workspace,
+        );
+        if (mode === 'collision') {
+          await expect(generateSpec(workspace, options)).rejects.toThrow(
+            'both resolve to the export name "PetResponse"',
+          );
+          return;
+        }
+        await generateSpec(workspace, options);
+        const files = Object.values(await readFilesRecursively(workspace)).join(
+          '\n',
+        );
+        expect(
+          files.match(/export const PetResponse = zod\.string\(/g),
+        ).toHaveLength(1);
+        expect(files.match(/export const DataBody = Pet\b/g)).toHaveLength(1);
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
   it.each([
     { generateReusableSchemas: false, schema: undefined },
     { generateReusableSchemas: true, schema: undefined },
