@@ -2247,7 +2247,11 @@ export interface AngularOptions {
 
 export interface NormalizedAngularOptions {
   provideIn: 'root' | 'any' | boolean;
-  client: 'httpClient' | 'httpResource' | 'both';
+  /**
+   * Always set at the output level. An operation without it keeps the default
+   * for its HTTP method.
+   */
+  client?: 'httpClient' | 'httpResource' | 'both';
   runtimeValidation: NormalizedAngularRuntimeValidation;
   httpResource?: NormalizedAngularHttpResourceOptions;
   baseUrl?: AngularBaseUrlOptions;

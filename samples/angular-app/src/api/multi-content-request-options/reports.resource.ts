@@ -14,6 +14,7 @@ import type {
 } from './model';
 
 import type {
+  GetArchiveAccept,
   GetExportAccept,
   GetPublicReportAccept,
   GetReportAccept,
@@ -475,6 +476,64 @@ export function getExportResource(
   } as unknown as OrvalHttpResourceOptions<Report, unknown>);
 }
 
+export function getArchiveResource(
+  accept: 'application/json',
+  options?: OrvalHttpResourceOptions<Report, unknown>,
+): HttpResourceRef<Report | undefined>;
+export function getArchiveResource(
+  accept: 'text/plain',
+  options?: OrvalHttpResourceOptions<string, string>,
+): HttpResourceRef<string | undefined>;
+export function getArchiveResource(
+  accept: 'application/pdf',
+  options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
+): HttpResourceRef<ArrayBuffer | undefined>;
+export function getArchiveResource(
+  accept: GetArchiveAccept = 'application/json',
+  options?:
+    | OrvalHttpResourceOptions<Report, unknown>
+    | OrvalHttpResourceOptions<string, string>
+    | OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
+): HttpResourceRef<Report | string | ArrayBuffer | undefined> {
+  const buildRequest = (): HttpResourceRequest | undefined => {
+    const request = {
+      url: `/archive`,
+      withCredentials: true,
+      timeout: 5000,
+    };
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
+    );
+  };
+
+  if (accept.includes('json') || accept.includes('+json')) {
+    return httpResource<Report>(buildRequest, {
+      debugName: 'getArchive',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<Report, unknown>);
+  }
+
+  if (accept.startsWith('text/') || accept.includes('xml')) {
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'getArchive',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
+  }
+
+  if (accept.includes('octet-stream') || accept.includes('pdf')) {
+    return httpResource.arrayBuffer<ArrayBuffer>(buildRequest, {
+      debugName: 'getArchive',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>);
+  }
+
+  return httpResource<Report>(buildRequest, {
+    debugName: 'getArchive',
+    ...copyOrvalResourceOptions(options),
+  } as unknown as OrvalHttpResourceOptions<Report, unknown>);
+}
+
 export function getPublicReportResource(
   headers: (ctx: ResourceParamsContext) => GetPublicReportHeaders,
   accept: 'application/json',
@@ -557,6 +616,9 @@ export type GetReportResourceResult = NonNullable<
   Report | string | ArrayBuffer
 >;
 export type GetExportResourceResult = NonNullable<
+  Report | string | ArrayBuffer
+>;
+export type GetArchiveResourceResult = NonNullable<
   Report | string | ArrayBuffer
 >;
 export type GetPublicReportResourceResult = NonNullable<
