@@ -23,11 +23,11 @@ export interface DereferenceOptions {
   /** Keys whose values are copied without being dereferenced. */
   isVerbatimKey?: (key: string) => boolean;
   /**
-   * The schema that takes the place of a `$ref` or `$dynamicRef` that closes a
-   * cycle. The default is `{}`. A result skips `onCircularRef` and
-   * `onUnresolvedDynamicRef`.
+   * A schema that takes the place of a `$ref`, or of a `$dynamicRef` that
+   * closes a cycle. Without one the ref is inlined, or cut to `{}` when it
+   * closes a cycle.
    */
-  circularRefSchema?: (
+  replaceRef?: (
     ref: string,
     context: ContextSpec,
   ) => OpenApiNonBooleanSchemaObject | undefined;

@@ -58,122 +58,98 @@ type NonReadonly<T> = T extends
             : DistributeReadOnlyOverUnions<T>
           : T;
 
-export const CreateCategoryBodyCategorySchema: zod.ZodType<
-  NonReadonly<models.Category>
-> = zod.object({
-  name: zod.string(),
-  parent: zod.lazy(() => CreateCategoryBodyCategorySchema).optional(),
-  children: zod
-    .array(zod.lazy(() => CreateCategoryBodyCategorySchema))
-    .optional(),
-});
-
-export const CreateCategoryBody = zod.object({
-  name: zod.string(),
-  parent: CreateCategoryBodyCategorySchema.optional(),
-  children: zod.array(CreateCategoryBodyCategorySchema).optional(),
-});
+export const CreateCategoryBody = (() => {
+  const CategorySchema: zod.ZodType<NonReadonly<models.Category>> = zod.object({
+    name: zod.string(),
+    parent: zod.lazy(() => CategorySchema).optional(),
+    children: zod.array(zod.lazy(() => CategorySchema)).optional(),
+  });
+  return zod.object({
+    name: zod.string(),
+    parent: zod.lazy(() => CategorySchema).optional(),
+    children: zod.array(zod.lazy(() => CategorySchema)).optional(),
+  });
+})();
 
 export const CreateCategoryInput = zod.object({
   bodyParams: CreateCategoryBody,
 });
 
-export const CreateCategoryResponseCategorySchema: zod.ZodType<unknown> =
-  zod.object({
+export const CreateCategoryResponse = (() => {
+  const CategorySchema: zod.ZodType<unknown> = zod.object({
     id: zod.string(),
     name: zod.string(),
-    parent: zod.lazy(() => CreateCategoryResponseCategorySchema).optional(),
-    children: zod
-      .array(zod.lazy(() => CreateCategoryResponseCategorySchema))
-      .optional(),
+    parent: zod.lazy(() => CategorySchema).optional(),
+    children: zod.array(zod.lazy(() => CategorySchema)).optional(),
   });
-
-export const CreateCategoryResponse = zod.object({
-  id: zod.string(),
-  name: zod.string(),
-  parent: CreateCategoryResponseCategorySchema.optional(),
-  children: zod.array(CreateCategoryResponseCategorySchema).optional(),
-});
-
-export const CreateAuthorsBodyAuthorSchema: zod.ZodType<models.Author> =
-  zod.object({
+  return zod.object({
+    id: zod.string(),
     name: zod.string(),
-    books: zod
-      .array(
-        zod.object({
-          title: zod.string(),
-          author: zod.lazy(() => CreateAuthorsBodyAuthorSchema),
-        }),
-      )
-      .optional(),
+    parent: zod.lazy(() => CategorySchema).optional(),
+    children: zod.array(zod.lazy(() => CategorySchema)).optional(),
   });
+})();
 
-export const CreateAuthorsBodyItem = zod.object({
-  name: zod.string(),
-  books: zod
-    .array(
-      zod.object({
-        title: zod.string(),
-        author: CreateAuthorsBodyAuthorSchema,
-      }),
-    )
-    .optional(),
-});
+export const CreateAuthorsBodyItem = (() => {
+  const BookSchema: zod.ZodType<models.Book> = zod.object({
+    title: zod.string(),
+    author: zod.lazy(() => AuthorSchema),
+  });
+  const AuthorSchema: zod.ZodType<models.Author> = zod.object({
+    name: zod.string(),
+    books: zod.array(zod.lazy(() => BookSchema)).optional(),
+  });
+  return zod.object({
+    name: zod.string(),
+    books: zod.array(zod.lazy(() => BookSchema)).optional(),
+  });
+})();
 export const CreateAuthorsBody = zod.array(CreateAuthorsBodyItem);
 
 export const CreateAuthorsInput = zod.object({
   bodyParams: CreateAuthorsBody,
 });
 
-export const CreateAuthorsResponseAuthorSchema: zod.ZodType<unknown> =
-  zod.object({
-    name: zod.string(),
-    books: zod
-      .array(
-        zod.object({
-          title: zod.string(),
-          author: zod.lazy(() => CreateAuthorsResponseAuthorSchema),
-        }),
-      )
-      .optional(),
+export const CreateAuthorsResponseItem = (() => {
+  const BookSchema: zod.ZodType<unknown> = zod.object({
+    title: zod.string(),
+    author: zod.lazy(() => AuthorSchema),
   });
-
-export const CreateAuthorsResponseItem = zod.object({
-  name: zod.string(),
-  books: zod
-    .array(
-      zod.object({
-        title: zod.string(),
-        author: CreateAuthorsResponseAuthorSchema,
-      }),
-    )
-    .optional(),
-});
+  const AuthorSchema: zod.ZodType<unknown> = zod.object({
+    name: zod.string(),
+    books: zod.array(zod.lazy(() => BookSchema)).optional(),
+  });
+  return zod.object({
+    name: zod.string(),
+    books: zod.array(zod.lazy(() => BookSchema)).optional(),
+  });
+})();
 export const CreateAuthorsResponse = zod.array(CreateAuthorsResponseItem);
 
 export const CreateAuthorsOutput = zod.object({
   result: CreateAuthorsResponse,
 });
 
-export const CreateStepBodyStepSchema: zod.ZodType<models.Step> = zod
-  .object({
-    name: zod.string(),
-  })
-  .and(
-    zod.object({
-      next: zod.union([zod.lazy(() => CreateStepBodyStepSchema), zod.null()]),
-    }),
-  );
-
-export const CreateStepBody = zod
-  .object({
-    name: zod.string(),
-  })
-  .and(
-    zod.object({
-      next: zod.union([CreateStepBodyStepSchema, zod.null()]),
-    }),
-  );
+export const CreateStepBody = (() => {
+  const StepSchema: zod.ZodType<models.Step> = zod
+    .object({
+      name: zod.string(),
+    })
+    .and(
+      zod.object({
+        next: zod.union([zod.lazy(() => StepSchema), zod.null()]),
+      }),
+    );
+  return zod
+    .object({
+      name: zod.string(),
+    })
+    .and(
+      zod.object({
+        next: zod.union([zod.lazy(() => StepSchema), zod.null()]),
+      }),
+    );
+})();
 
 export const CreateStepInput = zod.object({
   bodyParams: CreateStepBody,

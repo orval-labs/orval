@@ -1,6 +1,10 @@
 import vm from 'node:vm';
 
-import type { OpenApiReferenceObject, OpenApiSchemaObject } from '@orval/core';
+import {
+  OutputClient,
+  type OpenApiReferenceObject,
+  type OpenApiSchemaObject,
+} from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 import * as zod4 from 'zod';
 import * as mini from 'zod/mini';
@@ -40,18 +44,32 @@ const schemas = {
     properties: { next: { oneOf: [ref('Linked'), { type: 'null' }] } },
   },
   Base: { type: 'object', properties: { next: ref('Base') } },
-  // Requires a key of the ref that closes the cycle, so that ref is inlined.
+  // Every level but the first requires `name`.
   Required: {
     type: 'object',
     properties: {
+      name: { type: 'string' },
       next: {
-        allOf: [ref('Required'), { type: 'object', required: ['next'] }],
+        allOf: [ref('Required'), { type: 'object', required: ['name'] }],
       },
+    },
+  },
+  Marked: {
+    type: 'object',
+    properties: {
+      next: ref('Marked'),
+      kind: { type: 'string', enum: ['__REF_Marked__', 'zod.lazy'] },
     },
   },
 } as unknown as Record<string, OpenApiSchemaObject>;
 
-const generate = (name: string, zod: object, named = true) => {
+const generate = (
+  name: string,
+  zod: object,
+  named = true,
+  components = schemas,
+  client?: OutputClient,
+) => {
   const override = {
     zod: { ...zod, generate: { body: true, response: true } },
   };
@@ -68,6 +86,7 @@ const generate = (name: string, zod: object, named = true) => {
       override,
       context: {
         override,
+        ...(client && { output: { client } }),
         spec: {
           paths: {
             '/save': {
@@ -80,7 +99,7 @@ const generate = (name: string, zod: object, named = true) => {
               },
             },
           },
-          components: { schemas },
+          components: { schemas: components },
         },
       },
     }),
@@ -119,8 +138,13 @@ describe.each([
     ['Base', { next: { next: {} } }, { next: { next: 1 } }],
     [
       'Required',
-      { next: { next: { next: { next: {} } } } },
-      { next: { next: { next: 1 } } },
+      { next: { name: 'a', next: { name: 'b', next: { name: 'c' } } } },
+      { next: { name: 'a', next: { name: 'b', next: {} } } },
+    ],
+    [
+      'Marked',
+      { next: { next: { kind: '__REF_Marked__' } } },
+      { next: { next: { kind: 'other' } } },
     ],
   ])('validates every level of %s', async (name, valid, invalid) => {
     for (const schema of await load(name)) {
@@ -147,8 +171,8 @@ it('types a request schema as its model', async () => {
   const { request, response, recursiveModels } = await generate('Node', {});
 
   expect(recursiveModels).toEqual(['Node']);
-  expect(request).toContain('SaveBodyNodeSchema: zod.ZodType<Body<Node>> =');
-  expect(response).toContain('SaveResponseNodeSchema: zod.ZodType<unknown> =');
+  expect(request).toContain('const NodeSchema: zod.ZodType<Body<Node>> =');
+  expect(response).toContain('const NodeSchema: zod.ZodType<unknown> =');
 });
 
 it('cuts a cycle to an unknown value without model names', async () => {
@@ -159,3 +183,52 @@ it('cuts a cycle to an unknown value without model names', async () => {
     'export const SaveBody = zod.object({\n  "next": zod.unknown().optional()\n})',
   );
 });
+
+it('names each component of a dense graph once', async () => {
+  const keys = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const components = Object.fromEntries(
+    keys.map((key) => [
+      key,
+      {
+        type: 'object',
+        properties: Object.fromEntries(keys.map((to) => [to, ref(to)])),
+      },
+    ]),
+  ) as Record<string, OpenApiSchemaObject>;
+  const { request } = await generate('A', {}, true, components);
+
+  expect(request?.match(/zod\.object\(/g)).toHaveLength(keys.length + 1);
+});
+
+it('keeps an `oneOf` with a circular member in error mode', async () => {
+  const { request } = await generate('Linked', { unsupported: 'error' });
+
+  expect(request).toContain('zod.lazy(() => LinkedSchema)');
+});
+
+it.each([OutputClient.ZOD, OutputClient.HONO, OutputClient.MCP])(
+  'treats the key of a circular ref in a document as any extension, %s',
+  async (client) => {
+    const { request } = await generate(
+      'Plain',
+      {},
+      client === OutputClient.MCP,
+      {
+        Plain: {
+          type: 'object',
+          properties: {
+            a: {
+              type: 'string',
+              'x-orval-circular-ref': { ref: '#/components/schemas/Plain' },
+            },
+          },
+        },
+      } as Record<string, OpenApiSchemaObject>,
+      client,
+    );
+
+    expect(request).toBe(
+      'export const SaveBody = zod.object({\n  "a": zod.string().optional()\n})',
+    );
+  },
+);

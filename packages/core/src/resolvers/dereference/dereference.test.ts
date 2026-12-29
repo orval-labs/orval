@@ -488,7 +488,7 @@ describe('dereference', () => {
     it.each([
       ['$ref', ref('Node')],
       ['$dynamicRef', { $dynamicRef: '#node' }],
-    ])('puts circularRefSchema in place of a cut %s', (_, next) => {
+    ])('puts replaceRef in place of a cut %s', (_, next) => {
       const onCircularRef = vi.fn();
       const onUnresolvedDynamicRef = vi.fn();
       const context = createContext({
@@ -501,7 +501,8 @@ describe('dereference', () => {
 
       const result = dereference(ref('Node'), context, {
         dynamicRefs: true,
-        circularRefSchema: (cut) => ({ 'x-cut': cut }),
+        replaceRef: (cut, { parents = [] }) =>
+          parents.includes(cut) ? { 'x-cut': cut } : undefined,
         onCircularRef,
         onUnresolvedDynamicRef,
       });

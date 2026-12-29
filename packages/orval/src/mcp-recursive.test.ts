@@ -44,6 +44,11 @@ const spec = {
     '/extended': operation('saveExtended', ref('Extended')),
     '/json': operation('saveJson', ref('Json')),
     '/folder': operation('saveFolder', ref('Folder')),
+    '/required': operation('saveRequired', ref('Chain')),
+    '/marked': operation('saveMarked', ref('Marked')),
+    // The names of these two would join to the same one.
+    '/save': operation('save', ref('FooBodyBar')),
+    '/save-foo': operation('saveBodyFoo', ref('Bar')),
     '/search': {
       get: {
         operationId: 'search',
@@ -104,6 +109,24 @@ const spec = {
           folders: { type: 'array', items: ref('Folder') },
         },
       },
+      Chain: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          next: {
+            allOf: [ref('Chain'), { type: 'object', required: ['name'] }],
+          },
+        },
+      },
+      Marked: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['__REF_Marked__', 'b'] },
+          next: ref('Marked'),
+        },
+      },
+      FooBodyBar: { type: 'object', properties: { next: ref('FooBodyBar') } },
+      Bar: { type: 'object', properties: { next: ref('Bar') } },
       Filter: {
         type: 'object',
         properties: { field: { type: 'string' }, not: ref('Filter') },
@@ -145,6 +168,16 @@ describe('mcp recursive schemas (#5004)', () => {
     // Under `tests/`, so the generated code resolves the MCP SDK and Zod.
     root = await mkdtemp(
       path.resolve(import.meta.dirname, '../../../tests/.orval-mcp-recursive-'),
+    );
+  });
+
+  beforeAll(async () => {
+    // Mutators that have the names the generated code picks for its own.
+    await writeFile(
+      path.join(root, 'names.ts'),
+      `export const models = (_context: unknown) => ({ error: 'invalid' });
+export const NodeSchema = models;
+`,
     );
   });
 
@@ -196,6 +229,18 @@ describe('mcp recursive schemas (#5004)', () => {
       { override: { zod: { strict: { body: true, response: true } } } },
     ],
     ['readonly-arrays', { override: { useReadonlyArrays: true } }],
+    [
+      'models-import',
+      { override: { zod: { params: { path: './names.ts', name: 'models' } } } },
+    ],
+    [
+      'schema-import',
+      {
+        override: {
+          zod: { params: { path: './names.ts', name: 'NodeSchema' } },
+        },
+      },
+    ],
   ])('compiles with %s', async (name, output) => {
     await generateServer(name, output);
     const files = await readdir(path.join(root, name), { recursive: true });
@@ -209,11 +254,21 @@ describe('mcp recursive schemas (#5004)', () => {
     ).toEqual([]);
   });
 
-  it('compiles as the module of a spec', async () => {
+  it.each<[string, OutputOptions]>([
+    ['default', {}],
+    [
+      'an import that has the name of a schema',
+      {
+        override: {
+          zod: { params: { path: './names.ts', name: 'NodeSchema' } },
+        },
+      },
+    ],
+  ])('compiles as the module of a spec with %s', async (_, output) => {
     const options = await normalizeOptions(
       {
         input: { target: spec },
-        output: { target: './module.ts', client: 'mcp' },
+        output: { target: './module.ts', client: 'mcp', ...output },
       },
       root,
     );
@@ -333,6 +388,16 @@ describe('mcp recursive schemas (#5004)', () => {
         'saveExtended',
         { name: 'a', next: { name: 'b', next: { name: 'c' } } },
         { name: 'a', next: { name: 'b', next: {} } },
+      ],
+      [
+        'saveRequired',
+        { next: { name: 'a', next: { name: 'b' } } },
+        { next: { name: 'a', next: { name: 'b', next: {} } } },
+      ],
+      [
+        'saveMarked',
+        { next: { next: { kind: '__REF_Marked__' } } },
+        { next: { next: { kind: 'NodeSchema' } } },
       ],
       ['saveJson', { a: [{ b: ['c'] }] }, { a: [{ b: [1] }] }],
     ])('checks the nested input of %s', async (name, valid, invalid) => {

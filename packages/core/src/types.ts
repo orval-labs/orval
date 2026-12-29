@@ -2534,11 +2534,17 @@ export interface ContextSpec {
    */
   arrayItemMockFactories?: Map<string, Set<string>>;
   /**
-   * Set by `@orval/zod` when it generates each `$ref` that closes a cycle as a
-   * schema of its own, instead of as an unknown value. Lists the refs that are
-   * inlined around the current schema.
+   * Set by `@orval/zod` when it generates each component that is part of a
+   * cycle as a schema of its own, instead of as an unknown value.
    */
-  inlinedCircularRefs?: readonly string[];
+  circularRefs?: {
+    /** The schemas belong to a request body, without readOnly properties. */
+    isBody?: boolean;
+    /** The members of a composition around the current schema are inlined. */
+    isInlined?: boolean;
+    /** Renders a reference to a component that also requires these keys. */
+    render?: (ref: string, required: readonly string[]) => string;
+  };
   /**
    * Set by `@orval/mock` while generating per-operation mock output so
    * file-scoped helpers (e.g. array-item factory dedup) can distinguish

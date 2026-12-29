@@ -314,10 +314,15 @@ function begin(
     isString(schema.$ref) && !(options.ignoreEmptyRef && schema.$ref === '')
       ? schema.$ref
       : undefined;
-  if (ref && context.parents?.includes(ref)) {
-    const replacement = options.circularRefSchema?.(ref, context);
-    if (!replacement) options.onCircularRef?.(ref, context.parents ?? []);
-    return done(emptyFor(ref, run, wantsRefs, replacement));
+  if (ref) {
+    const replacement = options.replaceRef?.(ref, context);
+    if (replacement) {
+      return done(emptyFor(ref, run, wantsRefs, replacement));
+    }
+    if (context.parents?.includes(ref)) {
+      options.onCircularRef?.(ref, context.parents);
+      return done(emptyFor(ref, run, wantsRefs));
+    }
   }
 
   if (options.dynamicRefs && isDynamicReference(schema)) {
@@ -414,7 +419,10 @@ function beginDynamicRef(
     const replacement =
       plan.circularRef === undefined
         ? undefined
-        : options.circularRefSchema?.(plan.circularRef, context);
+        : options.replaceRef?.(plan.circularRef, {
+            ...context,
+            parents: [...(context.parents ?? []), plan.circularRef],
+          });
     if (!replacement) {
       options.onUnresolvedDynamicRef?.(
         schema.$dynamicRef,

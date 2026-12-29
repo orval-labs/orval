@@ -35,6 +35,7 @@ import {
   pascal,
   upath,
   type Verbs,
+  allocateConstName,
 } from '@orval/core';
 import { builder as fetchBuilder, generateFetchHeader } from '@orval/fetch';
 import {
@@ -434,17 +435,14 @@ export const ${handlerName} = async (${handlerArgsSignature}options: RequestInit
   return `${handlerArgsImplementation}${handlerImplementation}\n`;
 };
 
-// The namespace that `tool-schemas.zod.ts` imports the models under, so that
-// their names cannot clash with those of the schemas.
-const MODELS_NAMESPACE = 'models';
-
 /** The schemas of one tool: request schemas, Input, response schemas, Output. */
 const generateToolSchemas = async (
   verbOption: GeneratorVerbOptions,
   output: NormalizedOutputOptions,
   context: ContextSpec,
+  /** The namespace the models are imported under, if they are in another file. */
+  modelsNamespace?: string,
 ) => {
-  const { singleModule } = output.override.mcp;
   const {
     request,
     response,
@@ -462,7 +460,7 @@ const generateToolSchemas = async (
       output: output.target,
     },
     (name, isBody) => {
-      const model = singleModule ? name : `${MODELS_NAMESPACE}.${name}`;
+      const model = modelsNamespace ? `${modelsNamespace}.${name}` : name;
       // As the client declares the body, without its readonly properties.
       return isBody && verbOption.body.definition.startsWith('NonReadonly<')
         ? `NonReadonly<${model}>`
@@ -911,11 +909,23 @@ const generateZodFiles = async (
 
   const header = getHeader(output.override.header, info);
 
-  const tools = await Promise.all(
-    Object.values(verbOptions).map((verbOption) =>
-      generateToolSchemas(verbOption, output, context),
-    ),
+  const generateTools = (modelsNamespace: string) =>
+    Promise.all(
+      Object.values(verbOptions).map((verbOption) =>
+        generateToolSchemas(verbOption, output, context, modelsNamespace),
+      ),
+    );
+  let modelsNamespace = 'models';
+  let tools = await generateTools(modelsNamespace);
+  const importedNames = new Set(
+    tools
+      .flatMap((tool) => [...tool.mutators, ...tool.imports])
+      .map(({ name }) => name),
   );
+  if (importedNames.has(modelsNamespace)) {
+    modelsNamespace = allocateConstName(modelsNamespace, importedNames);
+    tools = await generateTools(modelsNamespace);
+  }
 
   const allMutators = new Map(
     tools.flatMap((tool) => tool.mutators).map((m) => [m.name, m]),
@@ -932,7 +942,7 @@ const generateZodFiles = async (
   });
 
   const modelsImport = tools.some((tool) => tool.recursiveModels.length > 0)
-    ? `import type * as ${MODELS_NAMESPACE} from '${getModelsImportPath(output, targetPath, outputPath)}';\n`
+    ? `import type * as ${modelsNamespace} from '${getModelsImportPath(output, targetPath, outputPath)}';\n`
     : '';
   const implementation = tools
     .map((tool) => tool.implementation)
