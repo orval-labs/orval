@@ -27,21 +27,19 @@ import {
 } from '@orval/core';
 
 /**
- * Whether a response media type is an ndjson stream, in any letter case.
+ * Whether a response media type is an ndjson or sequential JSON stream, in any letter case.
  */
 export const isContentTypeNdJson = (contentType: string) =>
-  [
-    'application/x-ndjson',
-    'application/ndjson',
-    'application/nd-json',
-  ].includes(normalizeMediaType(contentType));
+  /^application\/(x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)$/.test(
+    normalizeMediaType(contentType),
+  );
 
 /**
  * Emitted regular expression matching the same `content-type` values as
  * `isContentTypeNdJson`, so a parameter naming ndjson doesn't count.
  */
 export const NDJSON_CONTENT_TYPE_REGEX =
-  '/^application[/](x-ndjson|nd-?json)\\s*(;|$)/i';
+  '/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\\s]+\\+json-seq)\\s*(;|$)/i';
 
 /**
  * Whether a response media type is a Server-Sent Events stream, in any letter

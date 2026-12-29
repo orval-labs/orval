@@ -253,6 +253,10 @@ describe('NDJSON_CONTENT_TYPE_REGEX', () => {
     'application/ndjson; charset=utf-8',
     'Application/ND-JSON ;charset=utf-8',
     'application/x-ndjson\t;charset=utf-8',
+    'application/jsonl',
+    'application/json-seq',
+    'application/vnd.example+json-seq; charset=utf-8',
+    'application/+json-seq',
     'application/json; profile="https://example.test/ndjson"',
     'application/vnd.ndjson+json',
     'application/x-ndjson-seq',
@@ -267,9 +271,34 @@ describe('ndjson response detection', () => {
     ['application/x-ndjson', true],
     ['application/ndjson', true],
     ['Application/ND-JSON; charset=utf-8', true],
+    ['application/jsonl', true],
+    ['application/json-seq', true],
+    ['application/vnd.example+json-seq', true],
+    ['application/+json-seq', false],
     ['application/json', false],
   ])('%s -> %s', (contentType, expected) => {
     expect(isContentTypeNdJson(contentType)).toBe(expected);
+  });
+
+  it('streams RFC 7464 record-separator-delimited json-seq records (#5081)', async () => {
+    const withNewlines = new TextEncoder().encode(
+      '\x1e{"at":"1"}\n\x1e{"at":"2"}\n',
+    );
+    const rsOnly = new TextEncoder().encode('\x1e{"at":"1"}\x1e{"at":"2"}');
+
+    await expect(
+      collect(
+        toNdJsonStream(
+          new Response(
+            streamOf([...withNewlines].map((b) => Uint8Array.of(b))),
+          ),
+        ),
+      ),
+    ).resolves.toEqual([{ at: '1' }, { at: '2' }]);
+
+    await expect(
+      collect(toNdJsonStream(new Response(streamOf([rsOnly])))),
+    ).resolves.toEqual([{ at: '1' }, { at: '2' }]);
   });
 
   it('is iterable only without a mutator and other success types', () => {

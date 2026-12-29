@@ -117,7 +117,10 @@ export function isStreamingContentType(contentType: string): boolean {
   return (
     baseType === 'text/event-stream' ||
     baseType === 'application/x-ndjson' ||
-    baseType === 'application/ndjson'
+    baseType === 'application/ndjson' ||
+    baseType === 'application/jsonl' ||
+    baseType === 'application/json-seq' ||
+    baseType.endsWith('+json-seq')
   );
 }
 

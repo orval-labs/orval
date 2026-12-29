@@ -90,6 +90,11 @@ describe('isStreamingContentType', () => {
     expect(isStreamingContentType('text/event-stream')).toBe(true);
     expect(isStreamingContentType('application/x-ndjson')).toBe(true);
     expect(isStreamingContentType('Application/NDJSON')).toBe(true);
+    expect(isStreamingContentType('application/jsonl')).toBe(true);
+    expect(isStreamingContentType('application/json-seq')).toBe(true);
+    expect(isStreamingContentType('application/vnd.example+json-seq')).toBe(
+      true,
+    );
   });
 
   it('rejects snapshot responses', () => {
