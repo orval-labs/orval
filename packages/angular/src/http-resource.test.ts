@@ -14,6 +14,7 @@ import {
   getAngularHeadersExpression,
   getParams,
   getProps,
+  getReferencedIdentifiers,
   getResponse,
   GetterPropType,
   Verbs,
@@ -5829,6 +5830,48 @@ describe('angular httpResource generator', () => {
         'hasValue(this: ResourceState<T>): this is ResolvedResourceState<T>',
       );
     });
+
+    it.each(['put', 'get'] as const)(
+      'names httpResource in a %s file only when it calls it',
+      (verb) => {
+        const output = createOutput();
+        const verbOption = createVerbOption(
+          verb === 'put'
+            ? { verb, operationName: 'updateThing', params: [], props: [] }
+            : { verb },
+        );
+        routeRegistry.set(
+          verbOption.operationName,
+          verb === 'put' ? '/api/things' : '/api/pets/${petId}',
+        );
+
+        const header = generateHttpResourceHeader({
+          title: 'PetService',
+          isRequestOptions: true,
+          isMutator: false,
+          isGlobalMutator: false,
+          provideIn: 'root',
+          hasAwaitedType: false,
+          output,
+          verbOptions: { [verbOption.operationName]: verbOption },
+          clientImplementation: '',
+        } as never);
+        const footer = generateHttpResourceFooter({
+          operationNames: [verbOption.operationName],
+          operations: [],
+          title: 'PetService',
+          hasMutator: false,
+          hasAwaitedType: false,
+          output,
+          outputClient: 'angular',
+          titles: { implementation: 'PetService', implementationMock: '' },
+        } as never);
+
+        expect(
+          getReferencedIdentifiers(header + footer).has('httpResource'),
+        ).toBe(verb === 'get');
+      },
+    );
 
     it('emits ResourceResult type aliases after header generation', () => {
       const verbOption = createVerbOption();

@@ -326,7 +326,7 @@ export type ListEventsResourceResult = NonNullable<Event[]>;
 export type GetReminderResourceResult = NonNullable<Reminder>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

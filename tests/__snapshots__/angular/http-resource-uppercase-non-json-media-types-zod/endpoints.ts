@@ -477,7 +477,7 @@ export type CreateUploadClientResult = NonNullable<ItemOutput>;
 export type SubmitFormClientResult = NonNullable<void>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */
