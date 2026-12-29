@@ -1592,9 +1592,10 @@ export const getAngularHttpImports = (
   [
     angularHttpImport(
       { name: 'HttpHeaders' },
-      /\b(?:instanceof|new) HttpHeaders\b/.test(
-        stripComments(implementation, { keepTemplateExpressions: true }),
-      ),
+      implementation.includes('HttpHeaders') &&
+        /\b(?:instanceof|new) HttpHeaders\b/.test(
+          stripComments(implementation, { keepTemplateExpressions: true }),
+        ),
     ),
     getAngularHttpResponseImport(narrowsEvents),
   ].filter(({ values }) => values);
