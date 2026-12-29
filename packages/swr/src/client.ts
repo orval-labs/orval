@@ -2,6 +2,7 @@ import {
   type ClientHeaderBuilder,
   encodeRouteParameters,
   generateFormDataAndUrlEncodedFunction,
+  generateJsonScalarBody,
   generateMutatorConfig,
   generateMutatorRequestOptions,
   generateOptions,
@@ -147,9 +148,10 @@ const generateAxiosRequestFunction = (
     return requestImplementation;
   }
 
+  const jsonScalarBody = generateJsonScalarBody({ body, props, verb });
   const options = generateOptions({
     route,
-    body,
+    body: jsonScalarBody.body,
     headers,
     queryParams,
     response,
@@ -170,7 +172,7 @@ const generateAxiosRequestFunction = (
     isRequestOptions ? `options?: AxiosRequestConfig\n` : ''
   } ): ${getGlobalTypeNames(context).promise}<AxiosResponse<${
     response.definition.success || 'unknown'
-  }>> => {${bodyForm}
+  }>> => {${bodyForm}${jsonScalarBody.statements}
     return axios${
       isSyntheticDefaultImportsAllowed ? '' : '.default'
     }.${verb === Verbs.QUERY ? 'request' : verb}(${options});

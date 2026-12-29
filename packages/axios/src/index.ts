@@ -8,6 +8,7 @@ import {
   type ClientTitleBuilder,
   encodeRouteParameters,
   generateFormDataAndUrlEncodedFunction,
+  generateJsonScalarBody,
   generateMutatorConfig,
   generateMutatorRequestOptions,
   getGlobalTypeNames,
@@ -322,9 +323,10 @@ export type ${pascal(typeName)}Result = ${axiosResponse.name}`
     };
   }
 
+  const jsonScalarBody = generateJsonScalarBody({ body, props, verb });
   const options = generateOptions({
     route,
-    body,
+    body: jsonScalarBody.body,
     headers,
     queryParams,
     response,
@@ -375,7 +377,7 @@ export type ${pascal(typeName)}Result = ${axiosResponse.name}`
       isRequestOptions
         ? `options${context.output.optionsParamRequired ? '' : '?'}: ${omitLockedRequestOptions('AxiosRequestConfig', override.lockedRequestOptions)}\n`
         : ''
-    } ): ${promise}<${includeHttpResponseReturnType ? axiosResponse.name : `AxiosResponse<${response.definition.success || 'unknown'}>`}> => {${bodyForm}
+    } ): ${promise}<${includeHttpResponseReturnType ? axiosResponse.name : `AxiosResponse<${response.definition.success || 'unknown'}>`}> => {${bodyForm}${jsonScalarBody.statements}
     return ${axiosRef}.${verb === Verbs.QUERY ? 'request' : verb}(${options})${includeHttpResponseReturnType ? emptyResponseNormalization + ` as ${promise}<${axiosResponse.name}>` : ''};
   }
 ${isFactoryMode ? urlImplementation.replace(/^export /, '') : urlImplementation}`,

@@ -114,6 +114,23 @@ const SPEC = createSpec(
         responses: ok(json('Totals')),
       },
     },
+    '/archive': {
+      get: {
+        operationId: 'getArchive',
+        tags: ['file'],
+        responses: {
+          ...ok({ 'application/octet-stream': { schema: binary } }),
+          204: { description: 'No archive' },
+        },
+      },
+    },
+    '/lines': {
+      get: {
+        operationId: 'streamLines',
+        tags: ['lines'],
+        responses: ok({ 'application/x-ndjson': { schema: ref('Totals') } }),
+      },
+    },
     '/events': {
       get: {
         operationId: 'streamEvents',
@@ -187,11 +204,18 @@ const CLIENTS: [name: string, output: TestOutput, tags?: string[]][] = [
       override: { requestOptions: { headers: { 'X-App': 'web' } } },
     },
   ],
+  [
+    'angular-resource',
+    {
+      client: 'angular',
+      override: { angular: { retrievalClient: 'httpResource' } },
+    },
+  ],
   ['angular-query', { client: 'angular-query', override: { query } }],
   ['swr-fetch', { client: 'swr' }],
   ['swr-axios', { client: 'swr', httpClient: 'axios' }],
   ['solid-start', { client: 'solid-start', headers: true }],
-  ['mcp', { client: 'mcp' }, ['json']],
+  ['mcp', { client: 'mcp' }, ['json', 'lines']],
   ['hono', { client: 'hono' }, ['json']],
   [
     'fetch-zod',
@@ -385,6 +409,54 @@ describe('schemas named like the built-ins (#5001)', () => {
     await generate('handlers', SPEC, output, ['json']);
 
     expect(await readFile(file, 'utf8')).toContain(code);
+  });
+
+  it('keeps the defaults of binary components next to a schema named Blob', async () => {
+    const file = (value: string) => ({
+      schema: { ...binary, default: value },
+    });
+    const generateModels = async (schemaName: string) => {
+      const name = `binary-${schemaName}`;
+      await mkdir(path.join(workspace, name), { recursive: true });
+      const content = {
+        'application/octet-stream': file('a'),
+        'application/pdf': file('b'),
+      };
+      const spec = createSpec(
+        {
+          '/file': {
+            post: {
+              operationId: 'convertFile',
+              requestBody: { $ref: '#/components/requestBodies/Upload' },
+              responses: { 200: { $ref: '#/components/responses/Download' } },
+            },
+          },
+          '/letters': {
+            get: { operationId: 'getLetters', responses: ok(json(schemaName)) },
+          },
+        },
+        { [schemaName]: letters },
+        {
+          requestBodies: { Upload: { required: true, content } },
+          responses: { Download: { description: 'OK', content } },
+        },
+      );
+      const client = await generate(name, spec, {
+        client: 'fetch',
+        schemas: { type: 'zod', path: `./${name}/model`, mode: 'single' },
+      });
+      const models = await readFile(
+        path.join(workspace, name, 'model/index.zod.ts'),
+        'utf8',
+      );
+      expect(check(`${name}/client.ts`)).toEqual([]);
+      return `${client}\n${models}`
+        .replaceAll('globalThis.Blob', '<binary>')
+        .replaceAll(schemaName, '<letters>')
+        .replaceAll('Blob', '<binary>');
+    };
+
+    expect(await generateModels('Blob')).toBe(await generateModels('Kind'));
   });
 
   it.each(['zod', 'valibot', 'effect'] as const)(

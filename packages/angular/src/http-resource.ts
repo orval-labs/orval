@@ -22,12 +22,12 @@ import {
   type GlobalTypeContext,
   qualifyTemplate,
   resolveStandardSchema,
-  getArrayResponseSchema,
   escapeRegExp,
   generateDependencyImports,
   generateFormDataAndUrlEncodedFunction,
   generateMutatorImports,
   generateResponseDateDeserializer,
+  generateVerbImports,
   type GeneratorDependency,
   type GeneratorImport,
   type GeneratorVerbOptions,
@@ -107,6 +107,12 @@ import {
 } from './http-client';
 import { logger } from './logger';
 import {
+  getHttpClientResponseSchemas,
+  getOutputImports,
+  resolveValidatableSchema,
+  withDefaultSuccess,
+} from './response';
+import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
   buildServiceClassOpen,
@@ -116,11 +122,9 @@ import {
   getReservedNames,
   getDefaultSuccessType,
   getRelevantVerbOptionsForTag,
-  getSchemaOutputTypeRef,
   hasGatedObjectQueryParamStrategies,
   isJsonContentType,
   isMutationVerb,
-  isPrimitiveType,
   isRetrievalVerb,
   isZodSchemaOutput,
 } from './utils';
@@ -1137,19 +1141,6 @@ const getHttpResourceResponseImports = (
   });
 };
 
-/**
- * The schema behind a validated `httpResource` response.
- *
- * `importNames` are what has to become a value import and supply the `Output`
- * alias; `schemaRef` is what `.parse` is called on. They differ for an inline
- * array response, which is imported as its elements (`Item`) but parsed through
- * a composed expression (`zod.array(Item)`) — see {@link getArrayResponseSchema}.
- */
-interface ResolvedParseSchema {
-  importNames: string[];
-  schemaRef: string;
-}
-
 const resolveParseSchema = (
   response: {
     readonly imports: readonly { name: string }[];
@@ -1159,43 +1150,22 @@ const resolveParseSchema = (
   output: NormalizedOutputOptions,
   responseTypeOverride?: string,
   errorAlias = getSchemaValueRef('Error'),
-): ResolvedParseSchema | undefined => {
-  if (factory !== 'httpResource') return undefined;
-
-  // Check if runtime validation is disabled
-  if (!output.override.angular.runtimeValidation.enabled) return undefined;
-
-  // Auto-detect: when schemas.type === 'zod', use the response type as the schema name
-  if (!isZodSchemaOutput(output)) return undefined;
-
+) => {
   const responseType = responseTypeOverride ?? response.definition.success;
-  if (!responseType) return undefined;
-  if (isPrimitiveType(responseType)) return undefined;
-
-  // Verify a matching import exists (the response type name resolves to a zod schema)
-  const hasMatchingImport = response.imports.some(
-    (imp) => imp.name === responseType,
-  );
-  const toValueRef = (name: string) => (name === 'Error' ? errorAlias : name);
-  if (hasMatchingImport) {
-    return {
-      importNames: [responseType],
-      schemaRef: toValueRef(responseType),
-    };
+  if (
+    factory !== 'httpResource' ||
+    !output.override.angular.runtimeValidation.enabled ||
+    !isZodSchemaOutput(output) ||
+    !responseType
+  ) {
+    return undefined;
   }
-
-  const arraySchema = getArrayResponseSchema(
+  return resolveValidatableSchema(
     response.imports,
     responseType,
-    toValueRef,
     output,
+    (name) => (name === 'Error' ? errorAlias : name),
   );
-  return arraySchema
-    ? {
-        importNames: arraySchema.elementNames,
-        schemaRef: arraySchema.schemaRef,
-      }
-    : undefined;
 };
 
 /**
@@ -1203,42 +1173,36 @@ const resolveParseSchema = (
  * and `overall` for the union over its media types.
  */
 const getResourceValueTypes = (
-  response: GeneratorVerbOptions['response'],
+  originalResponse: GeneratorVerbOptions['response'],
   output: NormalizedOutputOptions,
-): { parsed: string; overall: string } => {
+) => {
+  const response = withDefaultSuccess(originalResponse);
   const dataType = getSuccessDataType({ response }, output);
-  const responseSchemaImports = getHttpResourceResponseImports(response);
-  const hasResponseSchemaImport = responseSchemaImports.some(
-    (imp) => imp.name === dataType,
-  );
-  // An inline array response declares its element's output type (`ItemOutput[]`),
-  // mirroring how a named array component resolves to `ItemsOutput` (#3718).
-  const dataArraySchema = getArrayResponseSchema(
-    responseSchemaImports,
-    dataType,
-  );
-  const parsed =
-    isZodSchemaOutput(output) &&
-    output.override.angular.runtimeValidation.enabled &&
-    !isPrimitiveType(dataType) &&
-    (hasResponseSchemaImport || !!dataArraySchema)
-      ? (dataArraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(dataType))
-      : dataType;
-  if (isArrayBufferNextTo204(response)) {
-    const arrayBuffer = parsed.replace(
-      response.blobTypeName ?? 'Blob',
-      'ArrayBuffer',
-    );
-    return { parsed: arrayBuffer, overall: arrayBuffer };
-  }
-  const successTypes = response.types.success;
-  if (getUniqueContentTypes(response).length <= 1) {
-    return { parsed, overall: parsed };
+  const contentTypes = getUniqueContentTypes(response);
+  const arrayBuffer = isArrayBufferNextTo204(response);
+  const factory = arrayBuffer
+    ? 'httpResource.arrayBuffer'
+    : getHttpResourceFactory(response, contentTypes[0], dataType);
+  const schema = resolveParseSchema(response, factory, output, dataType);
+  const parsed = arrayBuffer
+    ? dataType.replace(response.blobTypeName ?? 'Blob', 'ArrayBuffer')
+    : (schema?.outputTypeRef ?? dataType);
+  if (contentTypes.length <= 1) {
+    return {
+      parsed,
+      overall: parsed,
+      factory,
+      schemas: schema ? [schema] : [],
+    };
   }
 
+  // A referenced response without content has no Accept overload and cannot
+  // serve as the fallback for a declared media type.
+  const branches = response.types.success.filter((type) => type.contentType);
+  const responseSchemaImports = getHttpResourceResponseImports(response);
   const overall = [
     ...new Set(
-      successTypes.map((type) =>
+      branches.map((type) =>
         getHttpResourceGeneratedResponseType(
           type.value,
           type.contentType,
@@ -1249,122 +1213,76 @@ const getResourceValueTypes = (
       ),
     ),
   ].join(' | ');
-  return { parsed, overall: overall || parsed };
+  const schemas = branches.flatMap(
+    (type) =>
+      resolveParseSchema(
+        response,
+        getSuccessTypeFactory(response, type),
+        output,
+        type.value,
+      ) ?? [],
+  );
+  return { parsed, overall, factory, schemas, branches };
 };
-
-/** The import names to promote to value imports for a validated response. */
-const getParseSchemaNames = (
-  response: {
-    readonly imports: readonly { name: string }[];
-    readonly definition: { readonly success?: string };
-  },
-  factory: HttpResourceFactoryName,
-  output: NormalizedOutputOptions,
-  responseTypeOverride?: string,
-): string[] =>
-  resolveParseSchema(response, factory, output, responseTypeOverride)
-    ?.importNames ?? [];
-
-const getHttpResourceZodParsedImportNames = (
-  response: GeneratorVerbOptions['response'],
-  output: NormalizedOutputOptions,
-): Set<string> => {
-  const names = new Set<string>();
-
-  for (const successType of response.types.success) {
-    for (const schemaName of getParseSchemaNames(
-      response,
-      getSuccessTypeFactory(response, successType),
-      output,
-      successType.value,
-    )) {
-      names.add(schemaName);
-    }
-  }
-
-  return names;
-};
-
-/**
- * Whether any success type on this verb is parsed through a composed
- * `zod.array(...)` expression, which is the only thing that references the
- * `zod` namespace — a named schema calls `.parse` on its own binding.
- */
-const needsZodNamespaceImport = (
-  response: GeneratorVerbOptions['response'],
-  output: NormalizedOutputOptions,
-): boolean =>
-  response.types.success.some((successType) => {
-    const schemaRef = resolveParseSchema(
-      response,
-      getSuccessTypeFactory(response, successType),
-      output,
-      successType.value,
-    )?.schemaRef;
-    return (
-      schemaRef !== undefined &&
-      composesArraySchema(schemaRef, getSchemaLibrary(output))
-    );
-  });
 
 const getHttpResourceVerbImports = (
   verbOptions: GeneratorVerbOptions,
   output: NormalizedOutputOptions,
   dateHelpers: string,
 ): GeneratorImport[] => {
-  const { response, body, queryParams, props, headers, params } = verbOptions;
-  const responseImports = getHttpResourceResponseImports(response);
-  const isZodOutput = isZodSchemaOutput(output);
-  const parsedZodImportNames = isZodOutput
-    ? getHttpResourceZodParsedImportNames(response, output)
-    : new Set<string>();
-  const parsedZodImports = responseImports.filter((imp) =>
-    parsedZodImportNames.has(imp.name),
-  );
-  // The writer cannot drop an unused `Error` type, because a comment in the
-  // file names it. A resource helper names a response type only in its value
-  // type and its date helpers.
+  const response = {
+    ...verbOptions.response,
+    imports: getHttpResourceResponseImports(verbOptions.response),
+  };
   const isRetrieval = isRetrievalVerb(
     verbOptions.verb,
     verbOptions.operationName,
     getClientOverride(verbOptions),
   );
+  const resource = isRetrieval
+    ? getResourceValueTypes(response, output)
+    : undefined;
+  const { imports, parsed } = resource
+    ? { imports: response.imports, parsed: undefined }
+    : getHttpClientResponseSchemas(
+        { ...verbOptions, response },
+        output,
+        getUniqueContentTypes(response).length > 1,
+      );
+  const schemas = resource?.schemas ?? (parsed ? [parsed] : []);
+  const parsedNames = new Set(schemas.flatMap((schema) => schema.importNames));
+  // The writer cannot drop an unused `Error` type, because a comment in the
+  // file names it. A parsed response only needs its input type for date conversion.
   const usedTypeNames = getReferencedIdentifiers(
-    `${getResourceValueTypes(response, output).overall}\n${dateHelpers}`,
+    `${resource?.overall ?? ''}\n${dateHelpers}`,
   );
 
   return [
-    ...(isZodOutput && needsZodNamespaceImport(response, output)
+    ...(schemas.some(({ schemaRef }) =>
+      composesArraySchema(schemaRef, getSchemaLibrary(output)),
+    )
       ? [getSchemaNamespaceImport(output)]
       : []),
     ...withValueImports(
-      responseImports,
-      (name) => parsedZodImportNames.has(name),
-      // A mutation is an `HttpClient` method, which uses the default alias.
+      imports,
+      (name) => parsedNames.has(name),
       isRetrieval ? getErrorAlias(verbOptions.operationName) : undefined,
     ).filter(
-      (imp) => imp.values || !isRetrieval || usedTypeNames.has(imp.name),
+      (imp) =>
+        imp.values ||
+        usedTypeNames.has(imp.name) ||
+        (!isRetrieval && !parsedNames.has(imp.name)),
     ),
-    ...parsedZodImports
-      .filter((imp) => !isPrimitiveType(imp.name))
-      .map((imp) => ({
-        name: getSchemaOutputTypeRef(imp.name),
-        zodBaseName: imp.name,
-      })),
+    ...getOutputImports(parsedNames),
     // The deserializer names the JSON type that a response alias joins.
-    ...response.types.success
-      .flatMap(({ representations = [] }) => representations)
+    ...withDefaultSuccess(response)
+      .types.success.flatMap(({ representations = [] }) => representations)
       .flatMap(({ imports }) => imports)
       .filter(({ name, alias }) => usedTypeNames.has(alias ?? name)),
-    ...body.imports,
-    ...props.flatMap((prop) =>
-      prop.type === GetterPropType.NAMED_PATH_PARAMS
-        ? [{ name: prop.schema.name }]
-        : [],
-    ),
-    ...(queryParams ? [{ name: queryParams.schema.name }] : []),
-    ...(headers ? [{ name: headers.schema.name }] : []),
-    ...params.flatMap<GeneratorImport>(({ imports }) => imports),
+    ...generateVerbImports({
+      ...verbOptions,
+      response: { ...response, imports: [] },
+    }),
     { name: 'map', values: true, importPath: 'rxjs' },
   ];
 };
@@ -1635,26 +1553,16 @@ const buildHttpResourceFunction = (
   // A module-level export, so it takes the globally unique `typeName` (like its
   // `ResourceResult` alias) rather than the class-local method name (#4424).
   const resourceName = `${typeName}Resource`;
-  const { parsed: parsedDataType, overall: overallReturnType } =
-    getResourceValueTypes(response, output);
-  const successTypes = response.types.success;
+  const {
+    parsed: parsedDataType,
+    overall: overallReturnType,
+    factory: resourceFactory,
+    branches,
+  } = getResourceValueTypes(response, output);
   const uniqueContentTypes = getUniqueContentTypes(response);
   const resourceAlias = `export type ${pascal(
     typeName,
   )}ResourceResult = NonNullable<${overallReturnType}>`;
-  const defaultSuccess = getDefaultSuccessType(
-    successTypes.filter((type) =>
-      uniqueContentTypes.includes(type.contentType),
-    ),
-    dataType,
-  );
-  const jsonContentType = uniqueContentTypes.find((contentType) =>
-    isJsonContentType(contentType),
-  );
-  const preferredContentType = jsonContentType ?? defaultSuccess.contentType;
-  const resourceFactory = isArrayBufferNextTo204(response)
-    ? 'httpResource.arrayBuffer'
-    : getHttpResourceFactory(response, preferredContentType, dataType);
 
   const hasNamedParams = props.some(
     (prop) => prop.type === GetterPropType.NAMED_PATH_PARAMS,
@@ -1740,8 +1648,11 @@ const buildHttpResourceFunction = (
     ? `${mutator.name}(${requestName})`
     : requestName;
 
-  if (uniqueContentTypes.length > 1) {
-    const defaultContentType = jsonContentType ?? defaultSuccess.contentType;
+  if (branches) {
+    const { contentType: defaultContentType } = getDefaultSuccessType(
+      branches,
+      dataType,
+    );
     const acceptTypeName = getAcceptHelperName(typeName);
     const acceptName = getUniqueName('accept', reservedNames);
     const requiredProps = signalProps.filter(
@@ -1766,13 +1677,6 @@ const buildHttpResourceFunction = (
         output,
         response.blobTypeName,
       );
-    const unionReturnType = [
-      ...new Set(
-        successTypes
-          .filter((type) => type.contentType)
-          .map((type) => getBranchReturnType(type)),
-      ),
-    ].join(' | ');
     const getBranchDeserializer = (type: ResReqTypesValue) =>
       getSuccessTypeFactory(response, type) === 'httpResource'
         ? dateHelpers.jsonDeserializers?.get(type.contentType)
@@ -1792,13 +1696,7 @@ const buildHttpResourceFunction = (
     // Per-branch options types (one per distinct content-type branch).
     // Deduped so text-like content types (text/plain, application/xml) that
     // share the same factory don't produce duplicate union members.
-    const branchOptionsTypes = [
-      ...new Set(
-        successTypes
-          .filter((type) => type.contentType)
-          .map((type) => getBranchOptionsType(type)),
-      ),
-    ];
+    const branchOptionsTypes = [...new Set(branches.map(getBranchOptionsType))];
     // The implementation signature accepts the union of branch option types.
     // This keeps each overload's narrow `options` assignable to the
     // implementation signature (required for TS overload compatibility) while
@@ -1808,8 +1706,7 @@ const buildHttpResourceFunction = (
     // types so `defaultValue` / `parse` type-check against the actual content
     // type — e.g. passing a `string` default to the `application/json`
     // overload is now a type error.
-    const branchOverloads = successTypes
-      .filter((type) => type.contentType)
+    const branchOverloads = branches
       .map((type) => {
         const returnType = getBranchReturnType(type);
         const overloadArgs = [
@@ -1839,7 +1736,7 @@ const buildHttpResourceFunction = (
     const getBranchOptions = (type?: ResReqTypesValue) => {
       if (!type) {
         const optionsType = buildBranchOptionsType(
-          unionReturnType,
+          overallReturnType,
           'unknown',
           isZodOutput,
           isZodOutput,
@@ -1862,9 +1759,7 @@ const buildHttpResourceFunction = (
     };
 
     const findBranchType = (factory: HttpResourceFactoryName) =>
-      successTypes.find(
-        (type) => getDispatchFactory(type.contentType) === factory,
-      );
+      branches.find((type) => getDispatchFactory(type.contentType) === factory);
     const jsonType = findBranchType('httpResource');
     const textType = findBranchType('httpResource.text');
     const arrayBufferType = findBranchType('httpResource.arrayBuffer');
@@ -1877,10 +1772,10 @@ const buildHttpResourceFunction = (
     // `defaultContentType`, then the remaining branches in the same priority
     // order as the runtime dispatch above.
     const fallbackType =
-      successTypes.find(
+      branches.find(
         (type) => getDispatchFactory(type.contentType) === undefined,
       ) ??
-      successTypes.find((type) => type.contentType === defaultContentType) ??
+      branches.find((type) => type.contentType === defaultContentType) ??
       jsonType ??
       textType ??
       arrayBufferType ??
@@ -1910,7 +1805,7 @@ const buildHttpResourceFunction = (
     // their own. It compares `accept` as declared, because a parameter value can
     // be case-sensitive. The first type wins when statuses share a media type.
     const jsonReturns = uniqueContentTypes.flatMap((contentType) => {
-      const type = successTypes.find(
+      const type = branches.find(
         (successType) => successType.contentType === contentType,
       );
       return type && isJsonContentType(contentType)
@@ -1938,7 +1833,7 @@ const buildHttpResourceFunction = (
       implementation: `${branchOverloads}
 export function ${resourceName}(
     ${implementationArgsWithDefault}
-): HttpResourceRef<${unionReturnType} | undefined> {
+): HttpResourceRef<${overallReturnType} | undefined> {
   ${baseUrlDeclaration}const ${buildRequestName} = (${contextName ? `${contextName}: ResourceParamsContext` : ''}): HttpResourceRequest | undefined => {
     ${factoryPrelude}
     const ${requestName} = ${request};
@@ -2229,14 +2124,12 @@ const getHttpResourceGeneratedResponseType = (
     isZodSchemaOutput(output) &&
     output.override.angular.runtimeValidation.enabled &&
     !!contentType &&
-    isJsonContentType(contentType) &&
-    !isPrimitiveType(value)
+    isJsonContentType(contentType)
   ) {
-    if (responseImports.some((imp) => imp.name === value)) {
-      return getSchemaOutputTypeRef(value);
-    }
-    const valueArraySchema = getArrayResponseSchema(responseImports, value);
-    if (valueArraySchema) return valueArraySchema.outputTypeRef;
+    return (
+      resolveValidatableSchema(responseImports, value, output)?.outputTypeRef ??
+      value
+    );
   }
 
   return getContentTypeReturnType(contentType, value, blobTypeName);

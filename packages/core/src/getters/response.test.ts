@@ -667,6 +667,31 @@ describe('getResponse', () => {
     });
   });
 
+  describe('hasUntypedJson', () => {
+    const read = (content: NonNullable<OpenApiResponseObject['content']>) =>
+      getResponse({
+        responses: { '200': { description: 'ok', content } },
+        operationName: 'readX',
+        context,
+      });
+
+    it('is set for JSON without a schema', () => {
+      expect(read({ 'application/json': {} }).hasUntypedJson).toBe(true);
+    });
+
+    it.each(['application/x-ndjson', 'text/plain; profile=json'])(
+      'is not set for %s without a schema',
+      (contentType) => {
+        const response = read({
+          [contentType]: {},
+          'text/plain': { schema: { type: 'string' } },
+        });
+
+        expect(response.hasUntypedJson).toBeUndefined();
+      },
+    );
+  });
+
   describe('content type filter on a $ref to components/responses', () => {
     const refContext: ContextSpec = {
       ...context,

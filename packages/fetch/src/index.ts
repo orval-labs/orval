@@ -106,6 +106,7 @@ import {
   NDJSON_CONTENT_TYPE_REGEX,
   isNdJsonErrorTextEntry,
   isNdJsonStreamEntry,
+  returnsOnlySuccess,
   isSuccessResponseEntry,
   splitNdJsonEntries,
   isContentTypeEventStream,
@@ -143,7 +144,12 @@ const FETCH_JSON_OPTIONS_CANDIDATE = new RegExp(
   'g',
 );
 
-export { isEventStreamResponse, isIterableStream } from './response-helpers';
+export {
+  canStreamSuccess,
+  getStreamFormat,
+  isEventStreamResponse,
+  isIterableStream,
+} from './response-helpers';
 export {
   generateFetchExtraFiles,
   generateSharedClient,
@@ -888,15 +894,12 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? "options?: Pick<RequestInit, 'signal'>"
       : '';
   const args = `${toObjectString(props, 'implementation')} ${optionsParam}${fetchFnParam}`;
-  const innerType =
-    override.fetch.forceSuccessResponse &&
-    hasSuccess &&
-    override.fetch.includeHttpResponseReturnType
-      ? successName
-      : useValidatedOutputType && !override.fetch.includeHttpResponseReturnType
-        ? (responseArraySchema?.outputTypeRef ??
-          getSchemaOutputTypeRef(responseType))
-        : responseTypeName;
+  const innerType = returnsOnlySuccess({ response, override })
+    ? successName
+    : useValidatedOutputType && !override.fetch.includeHttpResponseReturnType
+      ? (responseArraySchema?.outputTypeRef ??
+        getSchemaOutputTypeRef(responseType))
+      : responseTypeName;
   const returnType = mutator?.inferred ? innerType : `${promise}<${innerType}>`;
 
   const fetchMethodOption = `method: '${verb.toUpperCase()}'`;
@@ -1210,12 +1213,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : '';
   const mutatorFetchFnOptions = `${getFetchFnOptions({ withSchema: true })}${mutatorMetaArgument ? `, ${mutatorMetaArgument}` : ''}`;
   const reviver = fetchReviver ? `, ${fetchReviver.name}` : '';
-  const fetchResponseType =
-    override.fetch.forceSuccessResponse &&
-    hasSuccess &&
-    override.fetch.includeHttpResponseReturnType
-      ? successName
-      : responseTypeName;
+  const fetchResponseType = returnsOnlySuccess({ response, override })
+    ? successName
+    : responseTypeName;
 
   // The envelope of a streamed response has no `data`.
   const parsedDataType = !override.fetch.includeHttpResponseReturnType

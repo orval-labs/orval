@@ -200,7 +200,9 @@ export const getHonoHeader: ClientHeaderBuilder = ({
 export const getHonoFooter: ClientFooterBuilder = () =>
   ';\n\nexport default app;\n';
 
-// The verbs that `Hono` has a method for. Any other goes through `.on()`.
+// The verbs that every supported `Hono` has a method for. Any other goes through
+// `.on()`: `.query()` exists from Hono 4.13 on. Hono 4 has no `.head()`, and it
+// answers a HEAD request with the GET route, so it never calls a HEAD handler.
 const HONO_METHODS = new Set<Verbs>([
   Verbs.GET,
   Verbs.POST,

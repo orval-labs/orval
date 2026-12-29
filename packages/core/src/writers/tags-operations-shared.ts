@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { getSchemaLibrary } from '../generators/runtime-validation';
 import {
   OutputClient,
   type GeneratorImport,
@@ -141,6 +142,13 @@ async function writeOperationSchemas({
   );
 
   const referencedSchemaNames = new Set(operationSchemas.map((s) => s.name));
+  // The sibling file holds TypeScript models. A validator used at runtime
+  // must come from the schema module, even when it also types the request.
+  if (getSchemaLibrary(output)) {
+    for (const imp of implementationImports) {
+      if (!imp.importPath && imp.values) referencedSchemaNames.delete(imp.name);
+    }
+  }
   const resolvedImports = implementationImports.map((imp) =>
     !imp.importPath && referencedSchemaNames.has(imp.name)
       ? { ...imp, importPath: operationSchemasImportPath }
