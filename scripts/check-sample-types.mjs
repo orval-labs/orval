@@ -18,7 +18,7 @@ const listCommands = new Map([
   ['svelte-check --tsconfig ./tsconfig.json', 'tsc -p tsconfig.json'],
 ]);
 
-const skippedDir = /^(node_modules|__snapshots__|\..+)$/;
+const skippedDir = /^(node_modules|dist|__snapshots__|\..+)$/;
 const toolFile = /^vitest\.\w+\.ts$|\.(config|spec|test-d)\.ts$/;
 
 const samples = findFiles('**/package.json', samplesDir);

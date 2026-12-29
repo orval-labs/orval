@@ -66,7 +66,7 @@ export default defineConfig({
 
 ### `tsconfig.json`
 
-Update `<OUTPUT DIR>`, and add the directories of the code that uses the client.
+Update `<OUTPUT DIR>`, and add the directories of the code that uses the client. A sample under `samples/<GROUP NAME>/` needs one more `../` in `extends`.
 
 ```jsonc
 {
