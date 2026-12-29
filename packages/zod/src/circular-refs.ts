@@ -153,6 +153,7 @@ const unguardedCycles: CycleCache = new WeakMap();
 const getUnguardedKeys = (context: ContextSpec) =>
   findCycleKeys(context, unguardedCycles, (_, key) => {
     const reads = new Set<string>();
+    const visited = new Map<object, Set<string>>();
     dereference(
       { $ref: toComponentRef(key) },
       { ...context, parents: [], dynamicScope: undefined },
@@ -160,10 +161,27 @@ const getUnguardedKeys = (context: ContextSpec) =>
         dynamicRefs: true,
         keepExtendingAnchor: true,
         isVerbatimKey: (name) => !isCompositionKey(name),
-        replaceRef: (ref, { parents = [] }) => {
-          const target = getComponentKey(ref);
+        replaceRef: (ref, { parents = [], dynamicScope = {} }, node) => {
           // The first ref is the component itself.
-          if (target !== undefined && parents.length > 0) reads.add(target);
+          if (parents.length === 0) return undefined;
+          const target = getComponentKey(ref);
+          if (target !== undefined) reads.add(target);
+          // Each node is read once in each scope. Without a scope, a lone
+          // `$ref` reads only what the scan of its target finds.
+          const scope = JSON.stringify(dynamicScope);
+          const scopes = visited.get(node) ?? new Set();
+          const isRef = '$ref' in node;
+          const isLone = isRef && Object.keys(node).length === 1;
+          if (
+            scopes.has(scope) ||
+            (isLone && scope === '{}' && target !== undefined)
+          ) {
+            return {};
+          }
+          // A `$ref` that is cut here can be read on another path.
+          if (!isRef || !parents.includes(ref)) {
+            visited.set(node, scopes.add(scope));
+          }
           return undefined;
         },
       },
@@ -186,7 +204,9 @@ export const keepCircularRef: DereferenceOptions['replaceRef'] = (
     key === undefined ? undefined : context.spec.components?.schemas?.[key];
   if (key === undefined || !isObject(schema)) return undefined;
 
-  const { parents = [], dynamicScope = {} } = context;
+  const { parents = [] } = context;
+  // The scope only picks the component of a `$dynamicRef`.
+  const { dynamicScope = {} } = '$ref' in node ? context : {};
   const closesCycle = parents.includes(ref);
   const anchor: unknown = schema.$dynamicAnchor;
   const outer = typeof anchor === 'string' ? dynamicScope[anchor] : undefined;

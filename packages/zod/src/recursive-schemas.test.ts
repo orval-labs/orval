@@ -237,6 +237,40 @@ describe.each([
       }
     });
 
+    const parts = Array.from({ length: 30 }, (_, index) => `Part${index}`);
+
+    // Following each path would take 2^40 or 30! steps.
+    it.each([
+      [
+        'layers of components',
+        Object.fromEntries(
+          Array.from({ length: 40 }, (_, layer) => layer).flatMap((layer) =>
+            ['A', 'B'].map((side): [string, object] => [
+              `Layer${layer}${side}`,
+              {
+                $dynamicAnchor: `layer${layer}${side}`,
+                oneOf: ['A', 'B']
+                  .filter(() => layer < 39)
+                  .map((next) => ref(`Layer${layer + 1}${next}`)),
+              },
+            ]),
+          ),
+        ),
+      ],
+      [
+        'components that all read each other',
+        Object.fromEntries(
+          parts.map((part) => [part, { allOf: parts.map((to) => ref(to)) }]),
+        ),
+      ],
+    ])('is looked for once in %s', async (_, others) => {
+      const components = nodeWith({ properties: { next: node } }, others);
+
+      const { request } = await generate('Node', options, true, components);
+
+      expect(request).toContain('() => NodeSchema');
+    });
+
     it('stays with another binding of the same template', async () => {
       const bind = (name: string) => ({
         $defs: { item: { $dynamicAnchor: 'item', ...ref(name) } },

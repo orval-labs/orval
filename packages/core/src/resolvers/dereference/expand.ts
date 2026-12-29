@@ -407,7 +407,7 @@ function begin(
 }
 
 function beginDynamicRef(
-  schema: object & { $dynamicRef: string },
+  schema: Record<string, unknown> & { $dynamicRef: string },
   context: ContextSpec,
   options: DereferenceOptions,
   run: Run,
@@ -426,10 +426,8 @@ function beginDynamicRef(
             ...context,
             parents:
               plan.kind === 'empty' ? [...parents, componentRef] : parents,
-            // The scope only picks the component, it does not change it.
-            dynamicScope: undefined,
           },
-          { ...schema },
+          schema,
         );
   // Dynamic resolution depends on the scope, so it is never reused.
   if (replacement || plan.kind === 'empty') {
