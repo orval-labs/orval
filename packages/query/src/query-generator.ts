@@ -30,7 +30,7 @@ import {
   OutputClient,
   type OutputClientFunc,
   type OverrideOutputContentType,
-  type OutputHttpClient,
+  OutputHttpClient,
   pascal,
   resolveRef,
   STREAMED_QUERY_HELPER_NAME,
@@ -1818,7 +1818,12 @@ export const shouldUseDateStructuralSharing = ({
   !!override.useDatesTransform &&
   !getStandardSchemaLibrary(context.output) &&
   !(isObject(options) && Object.hasOwn(options, 'structuralSharing')) &&
-  !!generateResponseDateDeserializer({ operationName, response, context });
+  !!generateResponseDateDeserializer({
+    operationName,
+    response,
+    context,
+    parsesJsonParameters: context.output.httpClient === OutputHttpClient.FETCH,
+  });
 
 export const generateQueryHook = async (
   verbOptions: GeneratorVerbOptions,

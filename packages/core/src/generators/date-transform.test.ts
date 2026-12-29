@@ -5139,7 +5139,10 @@ describe('generateResponseDateDeserializer — referenced responses with several
 
   const build = (
     content: Record<string, OpenApiSchemaObject>,
-    { alias = false }: { alias?: boolean } = {},
+    {
+      alias = false,
+      parsesJsonParameters,
+    }: { alias?: boolean; parsesJsonParameters?: boolean } = {},
   ) => {
     const mixed = {
       description: 'ok',
@@ -5180,6 +5183,7 @@ describe('generateResponseDateDeserializer — referenced responses with several
       operationName: 'getMixed',
       response,
       context,
+      parsesJsonParameters,
     });
     if (!result) return { response };
     const models = [
@@ -5529,6 +5533,17 @@ describe('generateResponseDateDeserializer — referenced responses with several
       };
       expect(build(content).result).toBeUndefined();
     }
+  });
+
+  it('converts JSON after text with a JSON parameter for fetch', () => {
+    const profiled = 'text/plain; profile=json';
+    const { run } = build(
+      { [profiled]: { type: 'string' }, [JSON_TYPE]: dated },
+      { parsesJsonParameters: true },
+    );
+
+    expect(run?.({ createdAt: iso }, JSON_TYPE)).toEqual({ createdAt: date });
+    expect(run?.('hello', profiled)).toBe('hello');
   });
 
   it('tells a text body from a root date by the content type', () => {
@@ -7718,6 +7733,26 @@ describe('generateRequestDateSerializer', () => {
       "override.formatType.date (Dayjs): operation `putItem`: `useDatesTransform` sends a request body's value through its `toJSON` for lack of `encode`",
     );
     warn.mockRestore();
+  });
+
+  // Angular sends an object as JSON whatever its media type.
+  it('converts a text body with a JSON parameter', () => {
+    const contentType = 'text/plain; profile=json';
+    const schema: OpenApiSchemaObject = {
+      type: 'object',
+      properties: { day: { type: 'string', format: 'date' } },
+    };
+    const result = generateRequestDateSerializer({
+      operationName: 'putItem',
+      body: {
+        ...makeJsonBody(schema),
+        contentType,
+        originalSchema: { content: { [contentType]: { schema } } },
+      },
+      context: makeContext(),
+    });
+
+    expect(result?.name).toBe('serializePutItemRequest');
   });
 
   it('returns undefined when the body has no date-only field', () => {

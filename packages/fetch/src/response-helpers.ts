@@ -989,6 +989,7 @@ export const getResponseDateDeserializer = (
         response,
         context,
         eventStream: isEventStream,
+        parsesJsonParameters: true,
       })
     : undefined;
 };

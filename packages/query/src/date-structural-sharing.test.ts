@@ -141,6 +141,25 @@ describe('shouldUseDateStructuralSharing (#4644)', () => {
     expect(shouldUseDateStructuralSharing(base)).toBe(true);
   });
 
+  // Only fetch parses such a body as JSON and converts its dates.
+  it.each([
+    [OutputHttpClient.FETCH, true],
+    [OutputHttpClient.AXIOS, false],
+  ])('reads a JSON parameter as %s does', (httpClient, expected) => {
+    const [success] = dated.types.success;
+    const contentType = 'text/plain; profile=json';
+    expect(
+      shouldUseDateStructuralSharing({
+        ...base,
+        context: { ...context, output: { ...context.output, httpClient } },
+        response: {
+          ...dated,
+          types: { success: [{ ...success, contentType }], errors: [] },
+        },
+      }),
+    ).toBe(expected);
+  });
+
   it('skips a response without dates', () => {
     expect(
       shouldUseDateStructuralSharing({

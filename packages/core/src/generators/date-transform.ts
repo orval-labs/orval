@@ -3462,6 +3462,10 @@ const buildWithRecursion = (
   }
 };
 
+/** Whether `json` occurs anywhere in the media type, parameters included. */
+const mentionsJson = (contentType: string) =>
+  contentType.toLowerCase().includes('json');
+
 /**
  * Resolves a request body down to its single JSON content schema. Returns
  * undefined for non-JSON bodies and for bodies offering several JSON media
@@ -3480,7 +3484,7 @@ const resolveJsonBodySchema = (
   if (!content) return undefined;
 
   const jsonEntries = Object.entries(content).filter(([mediaType]) =>
-    isJsonOrNdjsonContentType(mediaType),
+    mentionsJson(mediaType),
   );
   if (jsonEntries.length !== 1) return undefined;
 
@@ -3572,8 +3576,10 @@ export const generateRequestDateSerializer = ({
   // exactly one body type survived, and is `''` otherwise. A JSON-shaped
   // walk cannot be typed against that union, so bail out symmetrically with
   // `generateResponseDateDeserializer`'s single-success-type guard below.
+  // Angular sends an object as JSON whatever its media type, so a parameter
+  // that names JSON counts here.
   // oxlint-disable-next-line typescript/no-unnecessary-condition
-  if (!isJsonOrNdjsonContentType(body.contentType ?? '')) return undefined;
+  if (!mentionsJson(body.contentType ?? '')) return undefined;
 
   const bodyView = getReadonlyRequestBodyView(body.originalSchema, context);
   const requestContext = bodyView.context;
@@ -3720,16 +3726,20 @@ const generateRepresentationsDeserializer = ({
   response,
   representations,
   context,
+  isParsed,
 }: {
   operationName: string;
   name: string;
   response: GetterResponse;
   representations: ResReqTypesValue[];
   context: ContextSpec;
+  /** Whether the client parses a body of this media type as JSON. */
+  isParsed: (contentType: string) => boolean;
 }): GeneratedDateDeserializer | undefined => {
   const aliasType = response.definition.success;
   const isJson = (type: ResReqTypesValue) =>
-    getMediaTypeKind(type.contentType) === 'json' &&
+    isParsed(type.contentType) &&
+    getMediaTypeKind(type.contentType) !== 'ndjson' &&
     !isBinaryResponseType(type);
   const others = representations.filter((type) => !isJson(type));
   const binaryCheck = others.some((type) => isBinaryResponseType(type))
@@ -3886,6 +3896,7 @@ export const generateResponseDateDeserializer = ({
   props,
   name = getDateHelperNames(operationName, props).deserializer,
   eventStream = false,
+  parsesJsonParameters = false,
 }: {
   operationName: string;
   response: GetterResponse;
@@ -3900,6 +3911,11 @@ export const generateResponseDateDeserializer = ({
    * describes each event's `data`, so the client calls it once per event.
    */
   eventStream?: boolean;
+  /**
+   * For the fetch client, which also parses a body as JSON when only a
+   * parameter of its media type names JSON, as in `text/plain; profile=json`.
+   */
+  parsesJsonParameters?: boolean;
 }): GeneratedDateDeserializer | undefined => {
   if (response.isBlob && !eventStream) return undefined;
 
@@ -3916,10 +3932,13 @@ export const generateResponseDateDeserializer = ({
   const [successType] = successTypes;
   const { originalSchema, contentType } = successType;
   const isShared = !eventStream && success.length > 1;
+  const isParsed = parsesJsonParameters
+    ? mentionsJson
+    : isJsonOrNdjsonContentType;
   if (
     !originalSchema ||
     (eventStream && successTypes.length > 1) ||
-    (!eventStream && !isJsonOrNdjsonContentType(contentType)) ||
+    (!eventStream && !isParsed(contentType)) ||
     // The client reads each media type its own way, and ndjson as text.
     (isShared &&
       (getMediaTypeKind(contentType) === 'ndjson' ||
@@ -3939,6 +3958,7 @@ export const generateResponseDateDeserializer = ({
       response,
       representations: successType.representations,
       context,
+      isParsed,
     });
   }
 
