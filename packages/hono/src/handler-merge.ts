@@ -1214,14 +1214,34 @@ export const reconcileHandlerFile = async (
           removedNames.has(name),
       ),
   );
+  const isOrvalZodName = (name: string): boolean =>
+    activeZodLower.has(name.toLowerCase()) ||
+    preservedZodSet.has(name) ||
+    staleZodNames.has(name);
+  // Any further import from the zod module keeps the names it has, so the first
+  // one only gets the names that no other import binds.
+  const otherZodNames = new Set<string>();
+  for (const declaration of zodImports) {
+    if (declaration === existingZodImport) continue;
+    const existing = importedNames(declaration);
+    const existingLower = new Set(existing.map((name) => name.toLowerCase()));
+    reconcileImport(
+      declaration,
+      activeZodNames.filter((name) => existingLower.has(name.toLowerCase())),
+      zodModule,
+      isOrvalZodName,
+      undefined,
+      schemaRenames,
+    );
+    for (const name of existing) {
+      otherZodNames.add(schemaRenames.get(name) ?? name);
+    }
+  }
   reconcileImport(
     existingZodImport,
-    zodNames,
+    zodNames.filter((name) => !otherZodNames.has(name)),
     zodModule,
-    (name) =>
-      activeZodLower.has(name.toLowerCase()) ||
-      preservedZodSet.has(name) ||
-      staleZodNames.has(name),
+    isOrvalZodName,
     needsBareZod,
     schemaRenames,
     undefined,
