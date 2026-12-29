@@ -237,6 +237,30 @@ describe.each([
       }
     });
 
+    it.each([
+      ['first', (members: object[]) => members],
+      ['last', (members: object[]) => members.toReversed()],
+    ])('is found with the longest path %s', async (_, order) => {
+      const read = (name: string) => ({ anyOf: [ref(name)] });
+      const components = {
+        Leaf: { $dynamicAnchor: 'self', type: 'string' },
+        Node: {
+          $defs: { self: { $dynamicAnchor: 'self', ...ref('Node') } },
+          anyOf: order([{ ...ref('R'), ...read('X') }, ref('X')]),
+        },
+        R: { anyOf: [{ $dynamicRef: '#self' }, text] },
+        X: read('Y'),
+        Y: read('R'),
+      } as unknown as typeof schemas;
+
+      const { request } = await generate('Node', options, true, components);
+      expect(request).not.toContain('() => NodeSchema');
+      for (const schema of await load('Node', true, components)) {
+        expect(schema.safeParse('a').success).toBe(true);
+        expect(schema.safeParse({}).success).toBe(false);
+      }
+    });
+
     const parts = Array.from({ length: 30 }, (_, index) => `Part${index}`);
 
     // Following each path would take 2^40 or 30! steps.

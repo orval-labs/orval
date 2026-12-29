@@ -13,6 +13,7 @@ import {
   toComponentRef,
   tryResolveRefSchema,
   type OpenApiNonBooleanSchemaObject,
+  type OpenApiSchemaObject,
 } from '@orval/core';
 
 const CIRCULAR_REF = 'x-orval-circular-ref';
@@ -153,39 +154,41 @@ const unguardedCycles: CycleCache = new WeakMap();
 const getUnguardedKeys = (context: ContextSpec) =>
   findCycleKeys(context, unguardedCycles, (_, key) => {
     const reads = new Set<string>();
-    const visited = new Map<object, Set<string>>();
-    dereference(
-      { $ref: toComponentRef(key) },
-      { ...context, parents: [], dynamicScope: undefined },
-      {
-        dynamicRefs: true,
-        keepExtendingAnchor: true,
-        isVerbatimKey: (name) => !isCompositionKey(name),
-        replaceRef: (ref, { parents = [], dynamicScope = {} }, node) => {
-          // The first ref is the component itself.
-          if (parents.length === 0) return undefined;
-          const target = getComponentKey(ref);
-          if (target !== undefined) reads.add(target);
-          // Each node is read once in each scope. Without a scope, a lone
-          // `$ref` reads only what the scan of its target finds.
-          const scope = JSON.stringify(dynamicScope);
-          const scopes = visited.get(node) ?? new Set();
-          const isRef = '$ref' in node;
-          const isLone = isRef && Object.keys(node).length === 1;
-          if (
-            scopes.has(scope) ||
-            (isLone && scope === '{}' && target !== undefined)
-          ) {
+    const seen = new Map<object, Set<string>>();
+    const todo: (Pick<ContextSpec, 'dynamicScope'> & {
+      node: OpenApiSchemaObject;
+    })[] = [{ node: { $ref: toComponentRef(key) } }];
+    // Grows while it is read. Each call reads one ref and puts the refs behind
+    // it on the list, so what is around a ref cannot cut the search.
+    for (const { node, dynamicScope } of todo) {
+      dereference(
+        node,
+        { ...context, parents: [], dynamicScope },
+        {
+          dynamicRefs: true,
+          keepExtendingAnchor: true,
+          isVerbatimKey: (name) => !isCompositionKey(name),
+          replaceRef: (ref, { parents = [], dynamicScope = {} }, next) => {
+            if (parents.length === 0) return undefined;
+            const target = getComponentKey(ref);
+            if (target !== undefined) reads.add(target);
+            const scope = JSON.stringify(dynamicScope);
+            const scopes = seen.get(next) ?? new Set();
+            // The search of the target itself starts at the same point.
+            const isStart =
+              target !== undefined &&
+              scope === '{}' &&
+              '$ref' in next &&
+              Object.keys(next).length === 1;
+            if (!isStart && !scopes.has(scope)) {
+              seen.set(next, scopes.add(scope));
+              todo.push({ node: next, dynamicScope });
+            }
             return {};
-          }
-          // A `$ref` that is cut here can be read on another path.
-          if (!isRef || !parents.includes(ref)) {
-            visited.set(node, scopes.add(scope));
-          }
-          return undefined;
+          },
         },
-      },
-    );
+      );
+    }
     return reads;
   });
 
