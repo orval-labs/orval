@@ -67,6 +67,7 @@ import { HTTP_CLIENT_BODY_OPTIONS_TEMPLATE } from './types';
 import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
+  dropUnusedExports,
   getReservedNames,
   buildServiceClassOpen,
   getRelevantVerbOptionsForTag,
@@ -424,9 +425,15 @@ const getContentTypeReturnType = (
  *
  * @returns The Angular `HttpClient` dependency descriptors used during import generation.
  */
-export const getAngularDependencies: ClientDependenciesBuilder = () => [
-  ...ANGULAR_HTTP_CLIENT_DEPENDENCIES,
-];
+export const getAngularDependencies: ClientDependenciesBuilder = (
+  _hasGlobalMutator,
+  _hasParamsSerializerOptions,
+  _packageJson,
+  _httpClient,
+  _hasTagsMutator,
+  _override,
+  implementation,
+) => dropUnusedExports(ANGULAR_HTTP_CLIENT_DEPENDENCIES, implementation);
 
 /**
  * Builds the generated TypeScript helper name used for multi-content-type

@@ -146,4 +146,56 @@ describe('generated files compile with noUnusedLocals', () => {
       expect(calls).toHaveLength(1);
     });
   });
+
+  describe('Angular names only in a URL or a comment', () => {
+    const summary = 'Calls inject, unlike httpResource. Takes no HttpParams';
+    const target = spec({
+      '/httpResource/ResourceParamsContext': {
+        put: operation('updateThing', 'writes', { summary }),
+      },
+      '/inject/HttpParams/ResourceParamsContext': {
+        get: operation('getThing', 'reads', { summary }),
+      },
+    });
+    const overrides = {
+      'no override': {},
+      'a read as HttpClient': {
+        operations: {
+          getThing: { angular: { retrievalClient: 'httpClient' } },
+        },
+      },
+      'a write as httpResource': {
+        operations: {
+          updateThing: { angular: { retrievalClient: 'httpResource' } },
+        },
+      },
+      'a tag as HttpClient': {
+        tags: { reads: { angular: { retrievalClient: 'httpClient' } } },
+      },
+    } satisfies Record<string, OutputOptions['override']>;
+
+    it.each(
+      (['httpResource', 'both'] as const).flatMap((retrievalClient) =>
+        (['single', 'split', 'tags', 'tags-split'] as const).flatMap((mode) =>
+          Object.entries(overrides).map(([name, override]) => ({
+            retrievalClient,
+            mode,
+            name,
+            override,
+          })),
+        ),
+      ),
+    )(
+      '$retrievalClient in $mode mode with $name',
+      async ({ retrievalClient, mode, override }) => {
+        const files = await generate(target, {
+          client: 'angular',
+          mode,
+          override: { ...override, angular: { retrievalClient } },
+        });
+
+        expect(check(files)).toEqual([]);
+      },
+    );
+  });
 });

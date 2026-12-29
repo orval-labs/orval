@@ -108,6 +108,7 @@ import {
   buildAcceptTextCondition,
   buildServiceClassOpen,
   type ClientOverride,
+  dropUnusedExports,
   createRouteRegistry,
   getAcceptExpression,
   getReservedNames,
@@ -334,12 +335,22 @@ const cloneDependencies = (
  *
  * @returns The de-duplicated dependency descriptors for Angular resource generation.
  */
-export const getAngularHttpResourceDependencies: ClientDependenciesBuilder =
-  () =>
+export const getAngularHttpResourceDependencies: ClientDependenciesBuilder = (
+  _hasGlobalMutator,
+  _hasParamsSerializerOptions,
+  _packageJson,
+  _httpClient,
+  _hasTagsMutator,
+  _override,
+  implementation,
+) =>
+  dropUnusedExports(
     mergeDependencies([
       ...ANGULAR_HTTP_CLIENT_DEPENDENCIES,
       ...ANGULAR_HTTP_RESOURCE_DEPENDENCIES,
-    ]);
+    ]),
+    implementation,
+  );
 
 /**
  * Returns only the dependencies required by standalone generated resource
@@ -2243,8 +2254,6 @@ const buildBranchOptionsType = (
 ) =>
   `${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<${valueType}, ${rawType}${omitParse ? ', true' : omitsParseByDefault ? ', false' : ''}>`;
 
-// Without the name `httpResource`: the filter for unused imports counts names
-// in comments, so a file with only mutations would import it.
 const buildResourceStateUtilities = (): string => `
 /**
  * Utility type for resource results with status tracking.
@@ -2905,7 +2914,10 @@ const buildHttpResourceExtraFile = (
     schemaOutputPlan,
   );
 
-  const dependencies = getAngularHttpResourceOnlyDependencies(false, false);
+  const dependencies = dropUnusedExports(
+    getAngularHttpResourceOnlyDependencies(false, false),
+    implementation,
+  );
   const baseUrlOption = output.override.angular.baseUrl;
   const baseUrlDependency = baseUrlOption
     ? [
