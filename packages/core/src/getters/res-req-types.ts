@@ -57,6 +57,7 @@ import {
   getNamedValueContext,
   getUnnamedValueContext,
   hasZodSchemaTypes,
+  isBinaryScalarSchema,
   isPlainStringFormatType,
 } from './scalar';
 
@@ -897,6 +898,7 @@ function getSchemaFormDataAndUrlEncoded({
   );
   const propName = BODY_REFERENCE;
 
+  const isRefSchema = !isInlineSchema(schemaObject);
   const variableName = isUrlEncoded ? 'formUrlEncoded' : 'formData';
   let form = isUrlEncoded
     ? `const ${variableName} = new URLSearchParams();\n`
@@ -1049,6 +1051,7 @@ function getSchemaFormDataAndUrlEncoded({
               isRequestBodyOptional,
               encoding,
               formatTypeIssues,
+              fromComponentSchema: isRefSchema || !isInlineSchema(subSchema),
             });
           })
           .filter(Boolean)
@@ -1067,6 +1070,7 @@ function getSchemaFormDataAndUrlEncoded({
         isRequestBodyOptional,
         encoding,
         formatTypeIssues,
+        fromComponentSchema: isRefSchema,
       });
 
       form += formDataValues;
@@ -1077,6 +1081,7 @@ function getSchemaFormDataAndUrlEncoded({
 
   if (getSchemaType(schema) === 'array') {
     let valueStr = 'value';
+    let stringOnlyItems = false;
     const schemaItems = getSchemaItems(schema);
     if (schemaItems) {
       const { schema: resolvedItem } = resolveSchemaRef(schemaItems, context);
@@ -1101,6 +1106,13 @@ function getSchemaFormDataAndUrlEncoded({
       ) {
         valueStr = formValue('value', itemSchema, context);
       } else if (
+        isUrlEncoded &&
+        isRefSchema &&
+        (getFormDataFieldFileType(itemSchema, undefined) ||
+          isBinaryScalarSchema(itemSchema))
+      ) {
+        stringOnlyItems = true;
+      } else if (
         itemType === 'number' ||
         itemType === 'integer' ||
         itemType === 'boolean'
@@ -1109,8 +1121,9 @@ function getSchemaFormDataAndUrlEncoded({
       }
     }
 
+    const append = `${variableName}.append('data', ${valueStr})`;
     return withFormValueHelper(
-      `${form}${propName}.forEach(value => ${variableName}.append('data', ${valueStr}))\n`,
+      `${form}${propName}.forEach(value => ${stringOnlyItems ? `{ if (typeof value === 'string') { ${append}; } }` : append})\n`,
     );
   }
 
@@ -1678,6 +1691,9 @@ interface ResolveSchemaPropertiesToFormDataOptions {
   // Schemas already being exploded further up, to stop on recursive models.
   ancestors?: Set<OpenApiSchemaObject>;
   formatTypeIssues: FormatTypeIssues;
+  // True when properties come from a shared component schema (where binary
+  // fields stay typed as Blob rather than being narrowed to string).
+  fromComponentSchema?: boolean;
 }
 
 function resolveSchemaPropertiesToFormData({
@@ -1691,6 +1707,7 @@ function resolveSchemaPropertiesToFormData({
   encoding,
   ancestors = new Set(),
   formatTypeIssues,
+  fromComponentSchema = false,
 }: ResolveSchemaPropertiesToFormDataOptions): string {
   let formDataValues = '';
   const nestedAncestors = new Set(ancestors).add(schema);
@@ -1864,9 +1881,21 @@ function resolveSchemaPropertiesToFormData({
 }${appendDeepObject} else {
   ${append('', toValue(nonOptionalValueKey, unionMembers))}
 }\n`;
-    } else if (isUrlEncoded && (fileType || property.format === 'binary')) {
-      // url-encoded: file/binary fields are plain strings (URLSearchParams)
-      formDataValue = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${nonOptionalValueKey});\n`;
+    } else if (
+      isUrlEncoded &&
+      (fileType ||
+        property.format === 'binary' ||
+        (fromComponentSchema &&
+          (getFormDataFieldFileType(valueSchema, partContentType) ||
+            isBinaryScalarSchema(valueSchema))))
+    ) {
+      // url-encoded: inline binary fields are typed as string, while shared
+      // component schemas keep Blob (#4183). Guard with typeof so Blob values
+      // compile with URLSearchParams without sending "[object Blob]".
+      const append = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${nonOptionalValueKey});\n`;
+      formDataValue = fromComponentSchema
+        ? `if (typeof ${nonOptionalValueKey} === 'string') {\n ${append} }\n`
+        : append;
     } else if (fileType === 'binary' || property.format === 'binary') {
       // Binary: append directly (value is Blob)
       formDataValue = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${nonOptionalValueKey});\n`;
@@ -1925,6 +1954,8 @@ function resolveSchemaPropertiesToFormData({
                 encoding,
                 ancestors: nestedAncestors,
                 formatTypeIssues,
+                fromComponentSchema:
+                  fromComponentSchema || !isInlineSchema(value),
               })
             : `${variableName}.append(\`${keyPrefix}${escapedKey}\`, JSON.stringify(${nonOptionalValueKey}));\n`;
       }
@@ -1937,6 +1968,7 @@ function resolveSchemaPropertiesToFormData({
       // Items that go through the form value helper skip `null` instead of
       // appending it.
       let skipNullItems = false;
+      let stringOnlyItems = false;
       const propertyItems = getSchemaItems(valueSchema);
       if (propertyItems) {
         const { schema: resolvedItem } = resolveSchemaRef(
@@ -1963,6 +1995,8 @@ function resolveSchemaPropertiesToFormData({
                   depth: depth + 1,
                   ancestors: nestedAncestors,
                   formatTypeIssues,
+                  fromComponentSchema:
+                    fromComponentSchema || !isInlineSchema(propertyItems),
                 })
               : '';
           if (resolvedValue) {
@@ -1993,6 +2027,13 @@ function resolveSchemaPropertiesToFormData({
             valueStr = formValue('value', itemSchema, context);
             skipNullItems = isItemNullable(resolvedItem, context);
           } else if (
+            isUrlEncoded &&
+            fromComponentSchema &&
+            (getFormDataFieldFileType(itemSchema, undefined) ||
+              isBinaryScalarSchema(itemSchema))
+          ) {
+            stringOnlyItems = true;
+          } else if (
             itemType === 'number' ||
             (Array.isArray(itemType) && itemType.includes('number')) ||
             itemType === 'integer' ||
@@ -2007,7 +2048,9 @@ function resolveSchemaPropertiesToFormData({
       const appendItem = (append: string) =>
         skipNullItems
           ? `{ if (value !== null && value !== undefined) { ${append}; } }`
-          : append;
+          : stringOnlyItems
+            ? `{ if (typeof value === 'string') { ${append}; } }`
+            : append;
       if (
         context.output.override.formData.arrayHandling ===
         FormDataArrayHandling.EXPLODE

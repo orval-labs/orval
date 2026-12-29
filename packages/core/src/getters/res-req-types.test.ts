@@ -900,6 +900,120 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
       expect(result.formUrlEncoded).not.toContain('Buffer');
       expect(result.formUrlEncoded).not.toContain('instanceof File');
     });
+
+    it('guards binary fields from a referenced schema so Blob values compile (#4989)', () => {
+      const refContext = extendContext({
+        spec: {
+          ...context.spec,
+          components: {
+            schemas: {
+              Photo: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  file: { type: 'string', format: 'binary' },
+                  raw: {
+                    type: 'string',
+                    contentMediaType: 'application/octet-stream',
+                  },
+                  nullableFile: {
+                    anyOf: [
+                      { type: 'string', format: 'binary' },
+                      { type: 'null' },
+                    ],
+                  },
+                  files: {
+                    type: 'array',
+                    items: { type: 'string', format: 'binary' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: { $ref: '#/components/schemas/Photo' },
+              },
+            },
+            required: true,
+          },
+        ],
+      ];
+
+      const result = getResReqTypes(reqBody, 'UploadPhoto', refContext)[0];
+
+      expect(result.formUrlEncoded).toContain(
+        'formUrlEncoded.append(`title`, photo.title);',
+      );
+      expect(result.formUrlEncoded).toContain(
+        "if (typeof photo.file === 'string') {\n formUrlEncoded.append(`file`, photo.file);\n }",
+      );
+      expect(result.formUrlEncoded).toContain(
+        "if (typeof photo.raw === 'string') {\n formUrlEncoded.append(`raw`, photo.raw);\n }",
+      );
+      expect(result.formUrlEncoded).toContain(
+        "if(photo.nullableFile !== undefined && photo.nullableFile !== null) {\n if (typeof photo.nullableFile === 'string') {\n formUrlEncoded.append(`nullableFile`, photo.nullableFile);\n }\n }",
+      );
+      expect(result.formUrlEncoded).toContain(
+        "photo.files.forEach(value => { if (typeof value === 'string') { formUrlEncoded.append(`files`, value); } });",
+      );
+      expect(result.formUrlEncoded).not.toContain('Blob');
+      expect(result.formUrlEncoded).not.toContain('String(');
+    });
+
+    it('guards binary fields inherited via allOf $ref in url-encoded bodies (#4989)', () => {
+      const refContext = extendContext({
+        spec: {
+          ...context.spec,
+          components: {
+            schemas: {
+              BinaryPart: {
+                type: 'object',
+                properties: {
+                  file: { type: 'string', format: 'binary' },
+                },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: {
+                  allOf: [
+                    { $ref: '#/components/schemas/BinaryPart' },
+                    {
+                      type: 'object',
+                      properties: { title: { type: 'string' } },
+                    },
+                  ],
+                },
+              },
+            },
+            required: true,
+          },
+        ],
+      ];
+
+      const result = getResReqTypes(reqBody, 'UploadPhoto', refContext)[0];
+
+      expect(result.formUrlEncoded).toContain(
+        "if (typeof uploadPhotoRequestBody.file === 'string') {\n formUrlEncoded.append(`file`, uploadPhotoRequestBody.file);\n }",
+      );
+      expect(result.formUrlEncoded).toContain(
+        'formUrlEncoded.append(`title`, uploadPhotoRequestBody.title);',
+      );
+    });
   });
 
   describe('date fields with useDates', () => {
