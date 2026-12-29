@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { createTestContextSpec } from '../test-utils';
 import type { OpenApiParameterObject, OpenApiReferenceObject } from '../types';
+import { noopReporter, resetWarnings, withReporter } from '../utils';
 import { getParameters } from './parameters';
 
 describe('getParameters', () => {
@@ -185,5 +186,155 @@ describe('getParameters', () => {
     // numeric path segment. Without the fix this leaks downstream and types
     // the header as `N0` while importing it from `./n0`.
     expect(result.header[0].imports).toEqual([]);
+  });
+
+  it('warns once per occurrence for inline and referenced cookie and querystring parameters (#5008)', () => {
+    const cookieRef: OpenApiParameterObject = {
+      name: 'session_id',
+      in: 'cookie',
+      schema: { type: 'string' },
+    };
+    const qsRef = {
+      name: 'rawFilter',
+      in: 'querystring',
+      content: {
+        'application/x-www-form-urlencoded': {
+          schema: { type: 'object' },
+        },
+      },
+    } as unknown as OpenApiParameterObject;
+
+    const context = createTestContextSpec({
+      spec: {
+        components: {
+          parameters: {
+            SessionCookie: cookieRef,
+            RawFilter: qsRef,
+          },
+        },
+      },
+    });
+
+    const inlineCookie: OpenApiParameterObject = {
+      name: 'theme',
+      in: 'cookie',
+      schema: { type: 'string' },
+    };
+    const inlineQs = {
+      name: 'inlineQs',
+      in: 'querystring',
+      content: {
+        'application/x-www-form-urlencoded': {
+          schema: { type: 'object' },
+        },
+      },
+    } as unknown as OpenApiParameterObject;
+
+    const warn = vi.fn<(event: { message: string }) => void>();
+    const params: (OpenApiParameterObject | OpenApiReferenceObject)[] = [
+      { $ref: '#/components/parameters/SessionCookie' },
+      { $ref: '#/components/parameters/RawFilter' },
+      inlineCookie,
+      inlineQs,
+    ];
+    const operationContext = {
+      route: '/documents',
+      verb: 'get',
+      operationId: 'listDocuments',
+    };
+
+    const result = withReporter({ ...noopReporter, warn }, () => {
+      const first = getParameters({
+        parameters: params,
+        context,
+        operationContext,
+      });
+      // A second resolution pass against the same output must not duplicate warnings.
+      getParameters({ parameters: params, context, operationContext });
+      return first;
+    });
+
+    expect(result).toEqual({ path: [], query: [], header: [] });
+    expect(warn).toHaveBeenCalledTimes(4);
+    const messages = warn.mock.calls.map(([event]) => event.message);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('in: cookie') &&
+          m.includes('session_id') &&
+          m.includes('GET /documents') &&
+          m.includes('listDocuments'),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) =>
+          m.includes('in: querystring') &&
+          m.includes('rawFilter') &&
+          m.includes('GET /documents') &&
+          m.includes('listDocuments'),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some((m) => m.includes('in: cookie') && m.includes('theme')),
+    ).toBe(true);
+    expect(
+      messages.some(
+        (m) => m.includes('in: querystring') && m.includes('inlineQs'),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not warn for supported path, query, and header parameters (#5008)', () => {
+    const warn = vi.fn<(event: { message: string }) => void>();
+    const result = withReporter({ ...noopReporter, warn }, () =>
+      getParameters({
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+          { name: 'page', in: 'query', schema: { type: 'integer' } },
+          { name: 'X-Request-Id', in: 'header', schema: { type: 'string' } },
+        ],
+        context: createTestContextSpec(),
+        operationContext: {
+          route: '/items/{id}',
+          verb: 'get',
+          operationId: 'getItem',
+        },
+      }),
+    );
+
+    expect(result.path).toHaveLength(1);
+    expect(result.query).toHaveLength(1);
+    expect(result.header).toHaveLength(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('re-emits warnings on a subsequent generation run after resetWarnings() (#5008)', () => {
+    const context = createTestContextSpec();
+    const warn = vi.fn<(event: { message: string }) => void>();
+    const params: OpenApiParameterObject[] = [
+      { name: 'session_id', in: 'cookie', schema: { type: 'string' } },
+    ];
+    const operationContext = {
+      route: '/documents',
+      verb: 'get',
+      operationId: 'listDocuments',
+    };
+
+    withReporter({ ...noopReporter, warn }, () => {
+      resetWarnings();
+      getParameters({ parameters: params, context, operationContext });
+      getParameters({ parameters: params, context, operationContext });
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      resetWarnings();
+      getParameters({ parameters: params, context, operationContext });
+      expect(warn).toHaveBeenCalledTimes(2);
+    });
   });
 });
