@@ -121,7 +121,7 @@ type CycleCache = WeakMap<object, ReadonlySet<string>>;
 const findCycleKeys = (
   context: ContextSpec,
   cache: CycleCache,
-  getTargets: (schema: unknown, key: string) => Set<string>,
+  getTargets: (schema: unknown, key: string) => Iterable<string>,
 ): ReadonlySet<string> => {
   const known = cache.get(context.spec);
   if (known) return known;
@@ -145,21 +145,59 @@ const cycles: CycleCache = new WeakMap();
 const getCycleKeys = (context: ContextSpec) =>
   findCycleKeys(context, cycles, (schema) => collectRefs(schema, new Set()));
 
+const usedAnchors = new WeakMap<object, ReadonlySet<string>>();
+
+/**
+ * The anchors that can change what a `$dynamicRef` points at: those that one
+ * names, and those of the components, which decide what a scope passes on.
+ */
+const getUsedAnchors = (context: ContextSpec): ReadonlySet<string> => {
+  const known = usedAnchors.get(context.spec);
+  if (known) return known;
+  const schemas = Object.values(context.spec.components?.schemas ?? {});
+  // A ref can point at any part of the spec, so this reads all of it.
+  const dynamicRefs = JSON.stringify(context.spec).matchAll(
+    /"\$dynamicRef":"#([^"]+)"/g,
+  );
+  const anchors = new Set([...dynamicRefs].map(([, name]) => name));
+  if (anchors.size > 0) {
+    for (const schema of schemas) {
+      const anchor: unknown = isObject(schema) && schema.$dynamicAnchor;
+      if (typeof anchor === 'string') anchors.add(anchor);
+    }
+  }
+  usedAnchors.set(context.spec, anchors);
+  return anchors;
+};
+
+/**
+ * How many refs `getReads` follows under a dynamic scope. It follows a ref once
+ * for each scope, and each layer of components with anchors of their own can
+ * double the number of scopes. The specs of the tests and samples need 1, and 40
+ * layers whose scopes do not add up need 154. A ref without a scope is followed
+ * once, so it does not count.
+ */
+const MAX_SCOPED_READS = 1000;
+
 /**
  * The components a schema reads without a property or item in between, also
- * through a `$dynamicRef`. `dereference` knows what that points at.
+ * through a `$dynamicRef`. `dereference` knows what that points at. Gives up
+ * with `undefined` after `MAX_SCOPED_READS`.
  */
 const getReads = (
   start: OpenApiSchemaObject,
   startScope: ContextSpec['dynamicScope'],
   context: ContextSpec,
-): Set<string> => {
+): Set<string> | undefined => {
+  const anchors = getUsedAnchors(context);
   const reads = new Set<string>();
   const seen = new Map<object, Set<string>>();
   const todo = [{ node: start, scope: startScope }];
+  let scopedReads = 0;
   // Grows while it is read. Each call reads one ref and puts the refs behind
   // it on the list, so what is around a ref cannot cut the search.
   for (const { node, scope } of todo) {
+    if (scopedReads > MAX_SCOPED_READS) return undefined;
     dereference(
       node,
       { ...context, parents: [], dynamicScope: scope },
@@ -174,13 +212,17 @@ const getReads = (
           const isLone = '$ref' in next && Object.keys(next).length === 1;
           const scopes = seen.get(next) ?? new Set();
           seen.set(next, scopes);
+          const usedScope = Object.fromEntries(
+            Object.entries(dynamicScope).filter(([name]) => anchors.has(name)),
+          );
           // A ref that stays is rendered on its own, so without this scope.
-          for (const nextScope of [dynamicScope, {}]) {
+          for (const nextScope of [usedScope, {}]) {
             const scopeKey = JSON.stringify(nextScope);
             // The search of the target itself starts at a lone ref.
             const isStart = target !== undefined && isLone && scopeKey === '{}';
             if (isStart || scopes.has(scopeKey)) continue;
             scopes.add(scopeKey);
+            if (scopeKey !== '{}') scopedReads++;
             todo.push({ node: next, scope: nextScope });
           }
           return {};
@@ -193,10 +235,17 @@ const getReads = (
 
 const unguardedCycles: CycleCache = new WeakMap();
 
-/** The components that read themselves without a property or item in between. */
+/**
+ * The components that read themselves without a property or item in between.
+ * One with too many reads counts as reading every component, itself included.
+ */
 const getUnguardedKeys = (context: ContextSpec) =>
-  findCycleKeys(context, unguardedCycles, (_, key) =>
-    getReads({ $ref: toComponentRef(key) }, undefined, context),
+  findCycleKeys(
+    context,
+    unguardedCycles,
+    (_, key) =>
+      getReads({ $ref: toComponentRef(key) }, undefined, context) ??
+      Object.keys(context.spec.components?.schemas ?? {}),
   );
 
 /**
@@ -215,9 +264,8 @@ const readsItself = (
     Object.entries(node).filter(([name]) => isCompositionKey(name)),
   );
   const scope = buildDynamicScope(key, { ...schema, ...node }, context);
-  return [...getReads(members, scope, context)].some((read) =>
-    unguarded.has(read),
-  );
+  const reads = getReads(members, scope, context);
+  return !reads || [...reads].some((read) => unguarded.has(read));
 };
 
 /**

@@ -327,6 +327,83 @@ describe.each([
       expect(request).toContain('() => NodeSchema');
     });
 
+    // Each layer doubles the number of scopes.
+    const layers = Array.from({ length: 30 }, (_, layer) => layer);
+    const anchored = (name: string) => ({ $dynamicAnchor: name });
+    const inDefs = Object.fromEntries(
+      layers.flatMap((layer) =>
+        ['A', 'B'].map((side): [string, object] => [
+          `Layer${layer}${side}`,
+          {
+            ...anchored('shared'),
+            $defs: {
+              own: { ...anchored(`own${layer}${side}`), ...ref('Node') },
+            },
+            allOf: ['A', 'B']
+              .filter(() => layer < 29)
+              .map((next) => ref(`Layer${layer + 1}${next}`)),
+          },
+        ]),
+      ),
+    );
+    const inMembers = Object.fromEntries(
+      layers.map((layer): [string, object] => [
+        `Layer${layer}`,
+        {
+          oneOf: ['A', 'B'].map((side) => ({
+            ...anchored(`own${layer}${side}`),
+            oneOf: [layer < 29 ? ref(`Layer${layer + 1}`) : text],
+          })),
+        },
+      ]),
+    );
+    const readAll = {
+      All: {
+        properties: Object.fromEntries(
+          layers.flatMap((layer) =>
+            ['A', 'B'].map((side) => [
+              `${layer}${side}`,
+              { $dynamicRef: `#own${layer}${side}` },
+            ]),
+          ),
+        ),
+      },
+    };
+
+    it.each([
+      ['`$defs`', inDefs],
+      ['`$defs`, all in use', { ...inDefs, ...readAll }],
+      ['members', inMembers],
+      ['members, all in use', { ...inMembers, ...readAll }],
+    ])(
+      'is looked for in a bounded time with anchors in %s',
+      async (_, others) => {
+        const components = nodeWith({ properties: { next: node } }, others);
+
+        const { request } = await generate('Node', options, true, components);
+
+        expect(request).toContain('() => NodeSchema');
+      },
+      5000,
+    );
+
+    it('is taken for granted when there are too many scopes to search', async () => {
+      const components = nodeWith(
+        {
+          properties: {
+            next: ref('Node'),
+            layer: { ...ref('Node'), anyOf: [ref('Layer0')] },
+          },
+        },
+        { ...inMembers, ...readAll },
+      );
+
+      const kept = await generate('Node', options, true, components);
+
+      expect(kept.request).toContain('() => NodeSchema');
+      expect(kept.request).not.toContain('Variant');
+    });
+
     it('stays with another binding of the same template', async () => {
       const bind = (name: string) => ({
         $defs: { item: { $dynamicAnchor: 'item', ...ref(name) } },
