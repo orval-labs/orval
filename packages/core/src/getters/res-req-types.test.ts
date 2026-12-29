@@ -4117,7 +4117,9 @@ describe('getResReqTypes (url-encoded mixed binary union guards, issue #4989)', 
       { useDates: true },
     );
 
-    expect(code).toContain('if (!(sharedForm.payload instanceof Blob))');
+    expect(code).toContain(
+      "typeof sharedForm.payload === 'object' && (sharedForm.payload as unknown) instanceof Blob",
+    );
     expect(code).toContain('toISOString()');
     expect(code).not.toContain("typeof sharedForm.payload === 'string'");
     const run = runInNewContext(
@@ -4127,6 +4129,7 @@ describe('getResReqTypes (url-encoded mixed binary union guards, issue #4989)', 
       { URLSearchParams, Blob, Date },
     ) as (body: { payload: unknown }) => [string, string][];
     expect(run({ payload: new Blob(['x']) })).toEqual([]);
+    expect(run({ payload: null })).toEqual([]);
     expect(run({ payload: new Date('2026-01-02T00:00:00.000Z') })).toEqual([
       ['payload', '2026-01-02T00:00:00.000Z'],
     ]);
@@ -4139,7 +4142,10 @@ describe('getResReqTypes (url-encoded mixed binary union guards, issue #4989)', 
       },
     });
 
-    expect(code).toContain('if (!(sharedForm.value instanceof Blob))');
+    expect(code).toContain(
+      "typeof sharedForm.value === 'string' || typeof sharedForm.value === 'number' || typeof sharedForm.value === 'boolean'",
+    );
+    expect(code).not.toContain('instanceof Blob');
     expect(code).toContain(
       "typeof sharedForm.value === 'string' ? sharedForm.value : sharedForm.value.toString()",
     );
@@ -4153,7 +4159,7 @@ describe('getResReqTypes (url-encoded mixed binary union guards, issue #4989)', 
     expect(run({ value: 42 })).toEqual([['value', '42']]);
   });
 
-  it('omits Blob and preserves number/boolean items in binary union arrays', () => {
+  it('omits Blob, null, and preserves number/boolean items in binary union arrays', () => {
     const code = buildRefBody({
       items: {
         type: 'array',
@@ -4162,12 +4168,16 @@ describe('getResReqTypes (url-encoded mixed binary union guards, issue #4989)', 
             { type: 'string', format: 'binary' },
             { type: 'number' },
             { type: 'boolean' },
+            { type: 'null' },
           ],
         },
       },
     });
 
-    expect(code).toContain('if (!(value instanceof Blob))');
+    expect(code).toContain(
+      "typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'",
+    );
+    expect(code).not.toContain('instanceof Blob');
     expect(code).toContain(
       "typeof value === 'string' ? value : value.toString()",
     );
@@ -4177,9 +4187,85 @@ describe('getResReqTypes (url-encoded mixed binary union guards, issue #4989)', 
       ),
       { URLSearchParams, Blob },
     ) as (body: { items: unknown[] }) => [string, string][];
-    expect(run({ items: [new Blob(['x']), 7, true] })).toEqual([
+    expect(run({ items: [new Blob(['x']), null, 7, true] })).toEqual([
       ['items', '7'],
       ['items', 'true'],
     ]);
+  });
+
+  it('omits Blob and serializes Date items in referenced binary | date-time arrays under useDates', () => {
+    const code = buildRefBody(
+      {
+        items: {
+          type: 'array',
+          items: {
+            anyOf: [
+              { type: 'string', format: 'binary' },
+              { type: 'string', format: 'date-time' },
+            ],
+          },
+        },
+      },
+      { useDates: true },
+    );
+
+    expect(code).toContain("typeof value === 'object'");
+    expect(code).toContain('instanceof Blob');
+    const run = runInNewContext(
+      toScript(
+        `((sharedForm) => {\n${code}\nreturn [...formUrlEncoded.entries()]; })`,
+      ),
+      { URLSearchParams, Blob, Date },
+    ) as (body: { items: unknown[] }) => [string, string][];
+    expect(
+      run({ items: [new Blob(['x']), new Date('2026-01-02T00:00:00.000Z')] }),
+    ).toEqual([['items', '2026-01-02T00:00:00.000Z']]);
+  });
+
+  it('handles composed binary items in top-level referenced url-encoded arrays', () => {
+    const context = extendContext({
+      spec: {
+        components: {
+          schemas: {
+            MixedArray: {
+              type: 'array',
+              items: {
+                anyOf: [
+                  { type: 'string', format: 'binary' },
+                  { type: 'number' },
+                  { type: 'null' },
+                ],
+              },
+            },
+          },
+        },
+      },
+    });
+    const reqBody: [string, OpenApiRequestBodyObject][] = [
+      [
+        'requestBody',
+        {
+          content: {
+            'application/x-www-form-urlencoded': {
+              schema: { $ref: '#/components/schemas/MixedArray' },
+            },
+          },
+          required: true,
+        },
+      ],
+    ];
+    const code =
+      getResReqTypes(reqBody, 'Body', context)[0].formUrlEncoded ?? '';
+    expect(code).toContain(
+      "typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'",
+    );
+    expect(code).not.toContain('instanceof Blob');
+    const run = runInNewContext(
+      toScript(
+        `((mixedArray) => {\n${code}\nreturn [...formUrlEncoded.entries()]; })`,
+      ),
+      { URLSearchParams, Blob },
+    ) as (body: unknown[]) => [string, string][];
+    expect(run([new Blob(['x']), null, 7])).toEqual([['data', '7']]);
   });
 });
