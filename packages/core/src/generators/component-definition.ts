@@ -1,4 +1,8 @@
-import { getResReqTypes, isBinaryScalarSchema } from '../getters';
+import {
+  getGlobalTypeNames,
+  getResReqTypes,
+  isBinaryScalarSchema,
+} from '../getters';
 import {
   getZodComponentInfo,
   hasZodComponents,
@@ -22,6 +26,7 @@ export function generateComponentDefinition(
 ): GeneratorSchema[] {
   const generatorSchemas: GeneratorSchema[] = [];
   const zod = hasZodComponents(context);
+  const { blob } = getGlobalTypeNames(context);
   for (const name of Object.keys(responses)) {
     const response = responses[name];
     // Inline content types are named after the component too, so they must use
@@ -37,7 +42,7 @@ export function generateComponentDefinition(
       // Binary representations share a type but can have distinct defaults.
       ({ value, originalSchema }) =>
         zod &&
-        value === 'Blob' &&
+        value === blob &&
         typeof originalSchema === 'object' &&
         originalSchema.default !== undefined
           ? originalSchema

@@ -6,6 +6,7 @@ import {
   isEnumReferenceMissingNull,
 } from '../getters/enum';
 import type { FormDataContext } from '../getters/object';
+import { getGlobalTypeNames } from '../getters/scalar';
 import type {
   ContextSpec,
   OpenApiReferenceObject,
@@ -228,6 +229,8 @@ export function resolveObject({
     useReadonlyArrays: context.output.override.useReadonlyArrays,
     formDataContext,
     dynamicScope: context.dynamicScope,
+    // The components of the spec decide these, and the key has no spec.
+    globalTypeNames: getGlobalTypeNames(context),
   });
 
   if (resolveObjectCacheMap.has(hashKey)) {

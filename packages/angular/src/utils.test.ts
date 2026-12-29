@@ -6,6 +6,7 @@ import type {
 import { GetterPropType } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
+import { createTestContextSpec } from '../../core/src/test-utils';
 import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
@@ -181,6 +182,25 @@ describe('buildServiceClassOpen', () => {
 
     expect(result).toContain('function filterParams');
     expect(result).toContain('export class PetsService');
+  });
+
+  it('qualifies Record next to a schema of that name', () => {
+    const options = {
+      title: 'PetsService',
+      isRequestOptions: true,
+      isMutator: false,
+      isGlobalMutator: false,
+      provideIn: 'root',
+      hasQueryParams: true,
+    };
+    const context = createTestContextSpec({
+      spec: { components: { schemas: { Record: { type: 'object' } } } },
+    });
+
+    expect(buildServiceClassOpen({ ...options, context })).not.toMatch(
+      /(?<!\.)\bRecord</,
+    );
+    expect(buildServiceClassOpen(options)).not.toContain('globalThis.Record');
   });
 
   it('omits filterParams when no operation has query parameters', () => {

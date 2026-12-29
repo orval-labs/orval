@@ -33,10 +33,30 @@ import {
   getQueryHeader,
   getQueryErrorType,
   getQueryOptions,
+  getRawResponseType,
   getSignalDefinition,
 } from './client';
 import { createFrameworkAdapter } from './frameworks';
 import { logger } from './logger';
+
+describe('getRawResponseType', () => {
+  it.each([
+    ['Upload', 'Blob'],
+    ['Blob', 'globalThis.Blob'],
+  ])('names the built-in Blob next to a schema named %s', (name, expected) => {
+    const response = getResponse({
+      responses: {
+        200: { description: 'OK', content: { 'application/octet-stream': {} } },
+      },
+      operationName: 'getFile',
+      context: createTestContextSpec({
+        spec: { components: { schemas: { [name]: { type: 'object' } } } },
+      }),
+    });
+
+    expect(getRawResponseType(response)).toBe(expected);
+  });
+});
 
 describe('getQueryHeader', () => {
   it('emits filterParams helper for Angular when a non-tagged file has query params', () => {

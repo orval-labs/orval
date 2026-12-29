@@ -8,6 +8,7 @@ import {
   type GeneratorMutator,
   type GeneratorOptions,
   type GeneratorVerbOptions,
+  getGlobalTypeNames,
   type GetterBody,
   type GetterParams,
   type GetterProp,
@@ -868,6 +869,7 @@ const generatePrefetch = ({
   queryProperties,
   isRequestOptions,
   hasQueryV5WithQueryMethod,
+  promiseTypeName,
 }: {
   operationName: string;
   mutator?: GeneratorMutator;
@@ -885,6 +887,7 @@ const generatePrefetch = ({
   queryProperties: string;
   isRequestOptions: boolean;
   hasQueryV5WithQueryMethod: boolean;
+  promiseTypeName: string;
 }) => {
   const shouldGeneratePrefetch =
     usePrefetch &&
@@ -916,14 +919,14 @@ const generatePrefetch = ({
   const ${queryOptionsVarName} = ${queryOptionsFnName}(${queryProperties}${
     queryProperties ? ',' : ''
   }${isRequestOptions ? 'options' : 'queryOptions'})
-  return useCallback(async (): Promise<QueryClient> => {
+  return useCallback(async (): ${promiseTypeName}<QueryClient> => {
     await ${prefetchCall}
     return queryClient;
   },[queryClient, ${queryOptionsVarName}]);
 };\n`;
   } else {
     const prefetchVarName = camel(`prefetch-${operationName}-${prefetchType}`);
-    return `${doc}export const ${prefetchVarName} = async <TData = Awaited<ReturnType<${dataType}>>, TError = ${errorType}>(\n queryClient: QueryClient, ${queryProps} ${queryArguments}\n  ): Promise<QueryClient> => {
+    return `${doc}export const ${prefetchVarName} = async <TData = Awaited<ReturnType<${dataType}>>, TError = ${errorType}>(\n queryClient: QueryClient, ${queryProps} ${queryArguments}\n  ): ${promiseTypeName}<QueryClient> => {
 
   const ${queryOptionsVarName} = ${queryOptionsFnName}(${queryProperties}${
     queryProperties ? ',' : ''
@@ -986,6 +989,7 @@ const generateQueryImplementation = ({
   isStreamedQuery,
   isStreamedEventStream,
   refetchMode,
+  promiseTypeName,
   adapter,
 }: {
   queryOption: {
@@ -1043,6 +1047,7 @@ const generateQueryImplementation = ({
   /** Whether the streamed query reads Server-Sent Events. */
   isStreamedEventStream: boolean;
   refetchMode?: StreamedQueryOptions['refetchMode'];
+  promiseTypeName: string;
   adapter: FrameworkAdapter;
 }) => {
   const {
@@ -1489,6 +1494,7 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
     isRequestOptions,
     doc,
     hasQueryV5WithQueryMethod: adapter.hasQueryV5WithQueryMethod,
+    promiseTypeName,
   };
 
   const prefetch = adapter.generatePrefetch
@@ -1697,7 +1703,7 @@ ${doc}export function ${queryHookName}<TData = ${TData}, TError = ${errorType}>(
 ${prefetch}
 ${
   shouldGenerateInvalidate
-    ? `${invalidateDoc}export const ${invalidateFnName} = async (\n queryClient: QueryClient, ${queryProps} options?: InvalidateOptions\n  ): Promise<QueryClient> => {
+    ? `${invalidateDoc}export const ${invalidateFnName} = async (\n queryClient: QueryClient, ${queryProps} options?: InvalidateOptions\n  ): ${promiseTypeName}<QueryClient> => {
 
   ${invalidateStatements}
 
@@ -2259,6 +2265,7 @@ ${queryKeyFns}`;
         isStreamedEventStream:
           isStreamedQuery && isEventStreamResponse(response, context, override),
         refetchMode: query.streamedQuery?.refetchMode,
+        promiseTypeName: getGlobalTypeNames(context).promise,
         adapter,
       });
     }

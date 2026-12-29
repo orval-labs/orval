@@ -215,10 +215,10 @@ export async function writeSplitTagsMode({
           true,
         );
 
-        implementationData += generateOrvalHelperTypes(
-          implementation,
-          output.override.useReadonlyArrays,
-        );
+        implementationData += generateOrvalHelperTypes(implementation, {
+          spec: builder.spec,
+          output,
+        });
 
         implementationData += `\n${implementation}`;
 

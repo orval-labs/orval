@@ -9,6 +9,7 @@ import {
   type GeneratorMutator,
   type GeneratorOptions,
   type GeneratorVerbOptions,
+  getGlobalTypeNames,
   type GetterParams,
   type GetterProp,
   type GetterProps,
@@ -751,6 +752,7 @@ export const ${swrKeyFnName} = (${queryKeyProps}) => [\`${route}\`${
       override.fetch.includeHttpResponseReturnType,
       typeName,
       mutator,
+      getGlobalTypeNames(context).promise,
     );
     const swrMutationFetcherOptionType = getSwrMutationFetcherOptionType(
       httpClient,

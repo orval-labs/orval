@@ -1501,4 +1501,18 @@ export default defineConfig({
       target: '../specifications/angular-multi-content-request-options.yaml',
     },
   },
+  // Schemas named `Promise`, `Record` and `Blob` next to the built-ins (#5001).
+  schemasNamedLikeGlobals: {
+    output: {
+      target: '../generated/angular/schemas-named-like-globals/endpoints.ts',
+      schemas: '../generated/angular/schemas-named-like-globals/model',
+      client: 'angular',
+      override: { angular: { retrievalClient: 'both' } },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/schemas-named-like-globals.yaml',
+    },
+  },
 });

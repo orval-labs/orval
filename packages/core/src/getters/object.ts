@@ -35,7 +35,7 @@ import { combineSchemas } from './combine';
 import { getAliasedImports, getImportAliasForRefOrValue } from './imports';
 import { getKey, getPropertyNameCollisionKeys } from './keys';
 import { getRefInfo } from './ref';
-import { hasNonLiteralModelFormat } from './scalar';
+import { getGlobalTypeNames, hasNonLiteralModelFormat } from './scalar';
 
 interface PropertyNamesKeyType {
   value: string;
@@ -166,7 +166,7 @@ function getPropertyNamesRecordType(
     return undefined;
   }
 
-  const record = `Partial<Record<${keyType.value}, ${valueType}>>`;
+  const record = `Partial<${getGlobalTypeNames(context).record}<${keyType.value}, ${valueType}>>`;
   return {
     ...keyType,
     value: context.output.override.useReadonly

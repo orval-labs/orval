@@ -2,6 +2,7 @@ import {
   type ContextSpec,
   generalJSTypesWithArray,
   type GeneratorImport,
+  getGlobalTypeNames,
   type GlobalMockOptions,
   isBrandablePrimitiveSchema,
   isFunction,
@@ -321,7 +322,11 @@ export function getResponsesMockDefinition({
       continue;
     }
 
-    if (!originalSchema && definition === 'Blob') {
+    if (
+      !originalSchema &&
+      // A response component can have the name `Blob` too.
+      ['Blob', getGlobalTypeNames(context).blob].includes(definition)
+    ) {
       originalSchema = { type: 'string', format: 'binary' };
     } else if (!originalSchema) {
       continue;

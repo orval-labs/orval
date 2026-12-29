@@ -4,6 +4,7 @@ import {
   EnumGeneration,
   type GeneratorImport,
   callFormatTypeFunction,
+  getGlobalTypeNames,
   getModelFormatType,
   getFormatTypeConfig,
   getFormatTypeError,
@@ -239,6 +240,10 @@ export function getMockScalar({
   const formatOverrides = safeMockOptions.format ?? {};
   const ALL_FORMAT: Record<string, string> = {
     ...DEFAULT_FORMAT_MOCK,
+    binary: DEFAULT_FORMAT_MOCK.binary.replace(
+      'Blob',
+      getGlobalTypeNames(context).blob,
+    ),
     ...Object.fromEntries(
       Object.entries(formatOverrides).filter(
         (entry): entry is [string, string] => typeof entry[1] === 'string',

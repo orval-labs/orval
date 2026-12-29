@@ -6,8 +6,10 @@ import {
   generateModelsInline,
   generateMutatorImports,
 } from '../generators';
+import { getGlobalTypeNames, qualifyTemplate } from '../getters/scalar';
 import { getModuleIdentifiers } from '../schema-graph/inline-module';
 import type {
+  GlobalTypeContext,
   GeneratorDependency,
   GeneratorImport,
   GeneratorMutator,
@@ -245,17 +247,20 @@ export function generateTargetMutatorImports(
  */
 export function generateOrvalHelperTypes(
   implementation: string,
-  useReadonlyArrays = false,
+  context: GlobalTypeContext,
 ): string {
   let data = '';
 
   if (implementation.includes('NonReadonly<')) {
-    data += getOrvalGeneratedTypes(useReadonlyArrays);
+    data += getOrvalGeneratedTypes(
+      context.output.override.useReadonlyArrays,
+      getGlobalTypeNames(context).blob,
+    );
     data += '\n';
   }
 
   if (implementation.includes('TypedResponse<')) {
-    data += getTypedResponse();
+    data += qualifyTemplate(getTypedResponse(), context);
     data += '\n';
   }
 

@@ -15,6 +15,7 @@ import {
   getDelimitedParameters,
   getFormObjectParameters,
   getFormObjectParametersDeclaration,
+  getGlobalTypeNames,
   getJsonParameters,
   getJsonReplacerArgument,
   getFormObjectQueryImplementation,
@@ -502,8 +503,9 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   // casing, since fetch would combine both into one header. Header parameters
   // can be numbers, booleans or arrays and optional ones can be undefined,
   // which fetch would send as "undefined", so they are stringified first.
+  const { promise, record } = getGlobalTypeNames(context);
   const requestHeadersCode = headers
-    ? `const requestHeaders: Record<string, string> = Object.fromEntries(Object.entries(headers ?? {}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]));\n    `
+    ? `const requestHeaders: ${record}<string, string> = Object.fromEntries(Object.entries(headers ?? {}).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]));\n    `
     : '';
   const headersWithoutContentType = `Object.fromEntries(Object.entries(requestHeaders).filter(([key]) => key.toLowerCase() !== 'content-type'))`;
   // A JSON body is encoded and a binary or string body is sent as it is. A
@@ -585,10 +587,10 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
     ${
       isTextResponse
         ? `if (!(${isTextResponse})) {
-      return response.blob() as Promise<${dataType}>;
+      return response.blob() as ${promise}<${dataType}>;
     }
     ${readBody}`
-        : `return response.blob() as Promise<${dataType}>;`
+        : `return response.blob() as ${promise}<${dataType}>;`
     }`
     : readBody;
 

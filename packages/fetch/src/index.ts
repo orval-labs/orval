@@ -10,6 +10,8 @@ import {
   generateFormDataAndUrlEncodedFunction,
   generateRequestDateSerializer,
   generateLockedRequestOptions,
+  getGlobalTypeNames,
+  qualifyTemplate,
   splitLockedRequestOptions,
   generateVerbImports,
   type GeneratorDependency,
@@ -816,10 +818,11 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const hasSuccess = responseDataTypes.some((r) => r.success);
   const hasError = responseDataTypes.some((r) => !r.success);
 
+  const { promise, record } = getGlobalTypeNames(context);
   const responseHeadersType = override.fetch.serializeResponseHeaders
     ? override.useReadonly
-      ? 'globalThis.Readonly<Record<string, string>>'
-      : 'Record<string, string>'
+      ? `globalThis.Readonly<${record}<string, string>>`
+      : `${record}<string, string>`
     : 'Headers';
   const responseTypeImplementation = override.fetch
     .includeHttpResponseReturnType
@@ -888,7 +891,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? (responseArraySchema?.outputTypeRef ??
         getSchemaOutputTypeRef(responseType))
       : responseTypeName;
-  const returnType = mutator?.inferred ? innerType : `Promise<${innerType}>`;
+  const returnType = mutator?.inferred ? innerType : `${promise}<${innerType}>`;
 
   const fetchMethodOption = `method: '${verb.toUpperCase()}'`;
   const overrideHeaders =
@@ -998,7 +1001,9 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     ? FETCH_HEADERS_REFERENCE
     : 'getHeaders(';
   const inlineHeadersHelper =
-    usesHeadersHelper && !hoistHeadersHelper ? GET_HEADERS_HELPER : '';
+    usesHeadersHelper && !hoistHeadersHelper
+      ? qualifyTemplate(GET_HEADERS_HELPER, context)
+      : '';
   const localSseHelperName = getUniqueName(
     'createEventStream',
     sseReservedNames,
@@ -1007,8 +1012,8 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const inlineSseHelper =
     isEventStream && !hoistHeadersHelper
       ? localSseHelperName === 'createEventStream'
-        ? SSE_STREAM_HELPER
-        : SSE_STREAM_HELPER.replace(
+        ? qualifyTemplate(SSE_STREAM_HELPER, context)
+        : qualifyTemplate(SSE_STREAM_HELPER, context).replace(
             'const createEventStream =',
             `const ${localSseHelperName} =`,
           )
@@ -1026,7 +1031,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     : localNdJsonHelperName;
   const inlineNdJsonHelper =
     ndJsonEntryType && !hoistHeadersHelper
-      ? NDJSON_STREAM_HELPER.replace(
+      ? qualifyTemplate(NDJSON_STREAM_HELPER, context).replace(
           'const toNdJsonStream',
           `const ${localNdJsonHelperName}`,
         )
@@ -1426,7 +1431,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     : undefined;
   const sseNoContentReturn = sseNoContentCondition
     ? `if (${sseNoContentCondition}) {
-    void (res as { body?: { cancel?(): Promise<unknown> } | null }).body?.cancel?.().catch(() => {});
+    void (res as { body?: { cancel?(): ${promise}<unknown> } | null }).body?.cancel?.().catch(() => {});
     ${
       override.fetch.includeHttpResponseReturnType
         ? `return { data: undefined, status: res.status, headers: ${responseHeadersValue('res')} } as ${fetchResponseType};`
@@ -1465,7 +1470,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     ? `(await ${sseMutatorFetcher}(${sseMutatorArgs})) as unknown as Response`
     : `await ${sseMutatorFetcher}<Response>(${sseMutatorArgs})`;
   const sseMutatorFetchDeclaration = mutator
-    ? `const ${sseFetchName} = async (url: string, init?: globalThis.RequestInit): Promise<Response> => {
+    ? `const ${sseFetchName} = async (url: string, init?: globalThis.RequestInit): ${promise}<Response> => {
     const ${sseResponseName} = ${sseMutatorCall};
     ${getSseResponseContractCheck(sseResponseName, sseMutatorFetcher ?? 'The mutator')}
     return ${sseResponseName};
@@ -1920,6 +1925,7 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
   title,
   clientImplementation,
   output,
+  spec,
   verbOptions,
   tag,
 }) => {
@@ -1984,32 +1990,30 @@ export const generateFetchHeader: ClientHeaderBuilder = ({
       if (mutator) reservedNames.add(mutator.name);
     }
   }
+  const context = { spec, output };
   const helperName = usesHeadersHelper
     ? getUniqueName('getHeaders', reservedNames)
     : undefined;
   const helper = helperName
-    ? `${GET_HEADERS_HELPER.replace(
-        'const getHeaders',
-        `const ${helperName}`,
-      ).replace(/^ {2}/gm, '')}\n`
+    ? `${qualifyTemplate(GET_HEADERS_HELPER, context)
+        .replace('const getHeaders', `const ${helperName}`)
+        .replace(/^ {2}/gm, '')}\n`
     : '';
   const sseHelperName = usesSseHelper
     ? getUniqueName('createEventStream', reservedNames)
     : undefined;
   const sseHelper = sseHelperName
-    ? `${SSE_STREAM_HELPER.replace(
-        'const createEventStream',
-        `const ${sseHelperName}`,
-      ).replace(/^ {2}/gm, '')}\n`
+    ? `${qualifyTemplate(SSE_STREAM_HELPER, context)
+        .replace('const createEventStream', `const ${sseHelperName}`)
+        .replace(/^ {2}/gm, '')}\n`
     : '';
   const ndJsonHelperName = usesNdJsonHelper
     ? getUniqueName('toNdJsonStream', reservedNames)
     : undefined;
   const ndJsonHelper = ndJsonHelperName
-    ? `${NDJSON_STREAM_HELPER.replace(
-        'const toNdJsonStream',
-        `const ${ndJsonHelperName}`,
-      ).replace(/^ {2}/gm, '')}\n`
+    ? `${qualifyTemplate(NDJSON_STREAM_HELPER, context)
+        .replace('const toNdJsonStream', `const ${ndJsonHelperName}`)
+        .replace(/^ {2}/gm, '')}\n`
     : '';
   const jsonReplacer = getJsonReplacerArgument(output.override.useBigInt);
   const jsonRequestOptionsName =
