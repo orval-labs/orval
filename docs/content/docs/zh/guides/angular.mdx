@@ -709,6 +709,7 @@ export default defineConfig({
 
 - `injector`：原样传给 `HttpResourceOptions.injector` 的表达式
 - `equal`：原样传给 `HttpResourceOptions.equal` 的表达式
+- `mutator`：修改 request 的函数，参见 [Mutator 兼容性](#mutator-兼容性)
 
 在更高级的场景下，也可以为 Angular 的 resource 选项传入原始表达式：
 
@@ -866,9 +867,44 @@ expect(req.request.context.get(BYPASS_GLOBAL_ERROR_HANDLER)).toBe(true);
 
 ### Mutator 兼容性
 
-`httpResource` 输出支持与 request 兼容的 mutator，但不支持那种必须把生成出来的 `HttpClient` 实例作为额外参数传入的 `HttpClient` 风格 mutator。如果你的 mutator 依赖这个注入进来的 `HttpClient` 参数，那么该 operation 更适合使用 `httpClient` 或 `both` 模式。
+Service 和 `httpResource` 函数调用 mutator 的方式不同：
 
-对于只接受一个参数的 mutator，Orval 会用 request 调用它，该 request 是 URL 字符串或 `HttpResourceRequest`。具有多种响应内容类型的 operation 也是如此，此时 Orval 会在 mutator 运行之后再设置所选的 `Accept` header。对于接受两个参数的 mutator，Orval 会跳过它，并在生成代码时输出警告。
+- `HttpClient` service 方法调用 `mutator(config, http)`。mutator 负责发送请求并返回 `Observable`。
+- `httpResource` 函数调用 `mutator(request)`。mutator 返回修改后的 request，由 Angular 发送。该 request 是 URL 字符串或 `HttpResourceRequest`。
+
+| `retrievalClient` | `override.mutator` | `override.angular.httpResource.mutator` |
+|---|---|---|
+| `httpClient` | `(config, http)`，用于所有 operation | 忽略 |
+| `httpResource` | `(request)` 用于 `httpResource` 函数，或 `(config, http)` 用于 mutation | `(request)`，用于 `httpResource` 函数 |
+| `both` | `(config, http)`，用于 service | `(request)`，用于 `httpResource` 函数 |
+
+同时设置两个选项，即可分别使用各自的 mutator：
+
+```ts title="orval.config.ts"
+override: {
+  mutator: {
+    path: './src/api/mutator/http-client.ts',
+    name: 'httpClientMutator',
+  },
+  angular: {
+    retrievalClient: 'both',
+    httpResource: {
+      mutator: {
+        path: './src/api/mutator/add-tenant.ts',
+        name: 'addTenant',
+      },
+    },
+  },
+}
+```
+
+设置了 `override.angular.httpResource.mutator` 时，`httpResource` 函数使用它，否则使用 `override.mutator`。对于接受两个参数的 mutator，Orval 会在这里跳过它并输出警告，即使第二个参数是可选的。
+
+在 `httpClient` 和 `both` 模式下，只接受一个参数的 `override.mutator` 会报错，因为 service 会传入两个参数。在 `httpResource` 模式下，Orval 会为每个调用它的 mutation 输出警告，并且生成的 service 无法通过编译。
+
+对于具有多种响应内容类型的 operation，Orval 会在 mutator 运行之后再设置所选的 `Accept` header。
+
+认证 header、base URL 和日志不需要 mutator。通过 `provideHttpClient(withInterceptors([...]))` 注册的函数式 `HttpInterceptorFn` 会同时处理 service 和 `httpResource` 函数的请求。
 
 ## httpResource + Zod schema 类型
 

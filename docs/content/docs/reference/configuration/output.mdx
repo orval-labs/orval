@@ -3402,6 +3402,18 @@ Raw expression passed to `HttpResourceOptions.injector`.
 
 Raw expression passed to `HttpResourceOptions.equal`.
 
+#### mutator
+
+**Type:** `String | Object`
+
+Takes the same values as [`override.mutator`](#mutator). The function gets the
+request as its only argument and returns the request that Angular sends.
+
+`httpResource` functions use this option instead of `override.mutator`. The
+`HttpClient` service keeps `override.mutator`. It can be set globally, per tag
+or per operation, and has no effect with `retrievalClient: 'httpClient'`. See
+[Mutator compatibility](/docs/guides/angular#mutator-compatibility).
+
 ### baseUrl
 
 **Type:** `Object`
