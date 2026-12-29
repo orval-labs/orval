@@ -986,6 +986,17 @@ describe('getFormatTypeFunctionImports', () => {
     ).toEqual([]);
   });
 
+  it('ignores literal text and comments but keeps calls in URL expressions', () => {
+    const code = [
+      '/** dayjs(x) */',
+      "const field = 'dayjs'; // dayjs",
+      'const url = `/dayjs/${toIso(date)}`;',
+    ].join('\n');
+    expect(getFormatTypeFunctionImports(code, override)).toEqual([
+      { ...toIso, values: true },
+    ]);
+  });
+
   it('matches names starting with $ but not member accesses', () => {
     const $date = { name: '$date', importPath: './dates' };
     const parse = { name: 'parse', importPath: './dates' };

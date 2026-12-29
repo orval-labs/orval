@@ -7,10 +7,10 @@
 import * as zod from 'zod';
 
 export const CsvReportResponse = zod.union([
+  zod.instanceof(Blob),
   zod.object({
     id: zod.string().optional(),
   }),
-  zod.instanceof(Blob),
 ]);
 
 export type CsvReportResponse = zod.input<typeof CsvReportResponse>;

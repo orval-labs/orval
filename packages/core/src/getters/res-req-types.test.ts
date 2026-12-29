@@ -1592,6 +1592,86 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
       expect(importNames).toContain('UploadDtoV2');
     });
 
+    it('allOf with sibling properties appends each field once (#5020)', () => {
+      const ctx = extendContext({
+        spec: {
+          components: {
+            schemas: {
+              Base: {
+                type: 'object',
+                properties: { name: { type: 'string' } },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  allOf: [{ $ref: '#/components/schemas/Base' }],
+                  properties: { photo: { type: 'string' } },
+                },
+              },
+            },
+          },
+        ],
+      ];
+
+      const formData = getResReqTypes(reqBody, 'Upload', ctx)[0].formData;
+      if (!formData || !isString(formData)) {
+        throw new Error('Expected formData to be a defined string');
+      }
+
+      expect(formData.match(/formData\.append\(`name`/g)).toHaveLength(1);
+      expect(formData.match(/formData\.append\(`photo`/g)).toHaveLength(1);
+    });
+
+    it('allOf inline members share the camelCase collision scope of own properties (#5020)', () => {
+      const ctx = extendContext({
+        override: { namingConvention: { properties: 'camelCase' } },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  allOf: [
+                    {
+                      type: 'object',
+                      properties: { first_name: { type: 'string' } },
+                    },
+                  ],
+                  properties: { 'first-name': { type: 'string' } },
+                },
+              },
+            },
+          },
+        ],
+      ];
+
+      const formData = getResReqTypes(reqBody, 'Upload', ctx)[0].formData;
+      if (!formData || !isString(formData)) {
+        throw new Error('Expected formData to be a defined string');
+      }
+
+      expect(formData).toContain(
+        'formData.append(`first_name`, uploadRequestBody.first_name)',
+      );
+      expect(formData).toContain(
+        "formData.append(`first-name`, uploadRequestBody['first-name'])",
+      );
+    });
+
     it('allOf: FormData still emits per-field appends (no regression)', () => {
       const ctx = extendContext({
         spec: {

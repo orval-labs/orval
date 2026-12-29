@@ -10,7 +10,7 @@
     "generate-api": "vp exec orval",
     "test:snapshots": "vp test run --config vitest.snapshots.ts",
     "test:snapshots:update": "vp run test:snapshots --update",
-    "test": "tsc --noEmit && tsc --noEmit -p tsconfig.type-test.json"
+    "test": "vue-tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.type-test.json"
   },
   "dependencies": {
     "@tanstack/vue-query": "catalog:vue",
@@ -22,7 +22,7 @@
     "msw": "catalog:tooling",
     "orval": "workspace:*",
     "prettier": "catalog:",
-    "typescript": "catalog:",
+    "typescript": "catalog:ts6",
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "vue-tsc": "catalog:vue"

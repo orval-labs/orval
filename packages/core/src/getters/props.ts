@@ -81,12 +81,12 @@ export function getProps({
       params.every((param) => param.default !== undefined);
 
     const implementation = `{ ${params
-      .map(
-        (property) =>
-          property.default === undefined
-            ? property.name
-            : `${property.name} = ${stringify(property.default)}`, // if we use property.implementation, we will get `{ version: number = 1 }: ListPetsPathParameters = {}` which isn't valid
-      )
+      .map(({ name, localName, default: value }) => {
+        const binding = localName ? `${name}: ${localName}` : name;
+        return value === undefined
+          ? binding
+          : `${binding} = ${stringify(value)}`;
+      })
       .join(', ')} }: ${parameterTypeName}${isOptional ? ' = {}' : ''}`;
 
     const destructured = `{ ${params

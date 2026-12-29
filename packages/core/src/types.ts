@@ -3190,6 +3190,8 @@ export interface GetterParameters {
 
 export interface GetterParam {
   name: string;
+  /** Binding for a destructured path property that would shadow a helper. */
+  localName?: string;
   description?: string;
   definition: string;
   implementation: string;

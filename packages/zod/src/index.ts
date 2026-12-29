@@ -3025,6 +3025,24 @@ export const generateZodValidationSchemaDefinition = (
 
   const pushDefault = () => {
     if (!hasDefault) return;
+    // A JSON default cannot be a Blob. Apply it only to a missing input,
+    // keeping the file check intact for values that were supplied.
+    if (functions[0]?.[0] === 'instanceof' && functions[0][1] === 'Blob') {
+      functions.splice(0, functions.length, [
+        'anyOf',
+        [
+          { functions: functions.slice(), consts: [] },
+          {
+            functions: [
+              ['undefined', undefined],
+              ['transform', `() => ${defaultVarName}`],
+            ],
+            consts: [],
+          },
+        ],
+      ]);
+      return;
+    }
     const entry: [string, unknown] = [
       isZodV4 && isWireDefault ? 'prefault' : 'default',
       defaultVarName,
