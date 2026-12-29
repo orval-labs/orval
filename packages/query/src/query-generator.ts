@@ -19,6 +19,7 @@ import {
   getStandardSchemaLibrary,
   getUniqueName,
   type InfiniteQueryParamLocation,
+  isFetchBasedHttpClient,
   isObject,
   hasStreamingSuccessResponse,
   jsDoc,
@@ -30,7 +31,7 @@ import {
   OutputClient,
   type OutputClientFunc,
   type OverrideOutputContentType,
-  OutputHttpClient,
+  type OutputHttpClient,
   pascal,
   resolveRef,
   STREAMED_QUERY_HELPER_NAME,
@@ -1822,7 +1823,7 @@ export const shouldUseDateStructuralSharing = ({
     operationName,
     response,
     context,
-    parsesJsonParameters: context.output.httpClient === OutputHttpClient.FETCH,
+    parsesJsonParameters: isFetchBasedHttpClient(context.output.httpClient),
   });
 
 export const generateQueryHook = async (

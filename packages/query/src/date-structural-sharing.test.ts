@@ -141,9 +141,10 @@ describe('shouldUseDateStructuralSharing (#4644)', () => {
     expect(shouldUseDateStructuralSharing(base)).toBe(true);
   });
 
-  // Only fetch parses such a body as JSON and converts its dates.
+  // Only the fetch-based clients parse such a body as JSON.
   it.each([
     [OutputHttpClient.FETCH, true],
+    [OutputHttpClient.KY, true],
     [OutputHttpClient.AXIOS, false],
   ])('reads a JSON parameter as %s does', (httpClient, expected) => {
     const [success] = dated.types.success;
