@@ -1,7 +1,6 @@
 import { getJsonReplacerArgument } from '../getters/query-param-serialization';
 import {
   getSuccessResponseType,
-  hasOnlyRawText,
   isStringNextToBodyless,
 } from '../getters/res-req-types';
 import {
@@ -19,7 +18,6 @@ import {
 } from '../types';
 import {
   getIsBodyVerb,
-  hasStreamingSuccessResponse,
   isFormDataContentType,
   isFormUrlEncodedContentType,
   isJsonValueContentType,
@@ -975,8 +973,8 @@ export function generateAxiosOptions({
     isStringNextToBodyless(response) ||
     // Axios returns a stream as text by default, and an instance may ask for
     // `responseType: 'stream'`. Angular fails when it parses one as JSON.
-    (hasOnlyRawText(response) &&
-      (isAngular || !hasStreamingSuccessResponse(response)));
+    ((isAngular ? !!response.rawText : response.rawText === 'text') &&
+      getSuccessResponseType(response) === 'text');
 
   if (
     !hasStaticOptions &&

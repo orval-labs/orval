@@ -45,7 +45,6 @@ import {
   isJsonOrNdjsonContentType,
   isStreamingContentType,
   isTextContentType,
-  isXmlContentType,
 } from '../utils/content-type';
 import { getNumberWord, jsStringLiteralEscape } from '../utils/string';
 import { getKey, getPropertyNameCollisionKeys } from './keys';
@@ -64,7 +63,6 @@ import {
   isBinaryScalarSchema,
   isPlainStringFormatType,
 } from './scalar';
-import { getSchemaKind } from './schema-kind';
 import {
   getZodComponentInfo,
   hasZodComponents,
@@ -249,24 +247,6 @@ function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
   );
 }
 
-/**
- * See {@link ResReqTypesValue.isRawText}. HTML needs a string schema, because
- * some servers send JSON with their default `text/html`.
- */
-function isRawTextBody(
-  contentType: string,
-  schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
-  context: ContextSpec,
-) {
-  const kind = getMediaTypeKind(contentType);
-  return (
-    kind === 'event-stream' ||
-    (kind === 'text' &&
-      (isXmlContentType(contentType) ||
-        getSchemaKind(schema, context) === 'string'))
-  );
-}
-
 export function getResReqTypes(
   responsesOrRequests: [
     string,
@@ -340,23 +320,12 @@ export function getResReqTypes(
         }
 
         const { contentType, mediaType } = firstEntry;
-        const isSuccess = key.startsWith('2');
-        const bodyTypes = representations.map(({ contentType, mediaType }) => {
-          const originalSchema = getMediaTypeSchema(
-            mediaType,
+        const additionalRepresentations = representations
+          .slice(1)
+          .map(({ contentType, mediaType }) => ({
             contentType,
-            context,
-          );
-          return {
-            contentType,
-            originalSchema,
-            ...(isSuccess &&
-              isRawTextBody(contentType, originalSchema, context) && {
-                isRawText: true,
-              }),
-          };
-        });
-        const additionalRepresentations = bodyTypes.slice(1);
+            originalSchema: getMediaTypeSchema(mediaType, contentType, context),
+          }));
         const representationMetadata =
           additionalRepresentations.length > 0
             ? { additionalRepresentations }
@@ -379,6 +348,11 @@ export function getResReqTypes(
               isRef: !inlineBlob,
               hasReadonlyProps: false,
               dependencies: inlineBlob ? [] : [name],
+              originalSchema: getMediaTypeSchema(
+                mediaType,
+                contentType,
+                context,
+              ),
               example: mediaType.example,
               examples: resolveExampleRefs(
                 mediaType.examples as
@@ -387,7 +361,7 @@ export function getResReqTypes(
                 context,
               ),
               key,
-              ...bodyTypes[0],
+              contentType,
               ...representationMetadata,
             },
           ] as ResReqTypesValue[];
@@ -559,7 +533,6 @@ export function getResReqTypes(
                   isRef: false,
                   hasReadonlyProps: false,
                   contentType,
-                  ...(key.startsWith('2') && { isRawText: true }),
                 };
               }
 
@@ -571,12 +544,9 @@ export function getResReqTypes(
               !effectivePropName ||
               !mediaType.schema
             ) {
-              // Only success responses use these two.
-              const isSuccess = key.startsWith('2');
-              const isRawText =
-                isSuccess && isRawTextBody(contentType, mediaSchema, context);
+              // Only success responses use it.
               const isStringAlias =
-                isSuccess &&
+                key.startsWith('2') &&
                 isPlainTextContentType(contentType) &&
                 mediaSchema !== undefined &&
                 !isInlineSchema(mediaSchema) &&
@@ -584,7 +554,6 @@ export function getResReqTypes(
               return {
                 ...resolvedValue,
                 ...(isStringAlias && { isStringAlias }),
-                ...(isRawText && { isRawText }),
                 imports: resolvedValue.imports,
                 dependencies: resolvedValue.dependencies,
                 contentType,
@@ -775,25 +744,6 @@ export function isStringNextToBodyless({
     )
   );
 }
-
-/**
- * Whether every success response is text that must not be parsed as JSON. A
- * `$ref` response counts when its other media types are raw text or ndjson,
- * which is read as text too. Reading a binary body as text would corrupt it.
- */
-export const hasOnlyRawText = ({
-  types: { success },
-  hasUntypedJson,
-}: GetterResponse) =>
-  !hasUntypedJson &&
-  success.length > 0 &&
-  success.every(
-    ({ isRawText, additionalRepresentations = [] }) =>
-      isRawText &&
-      additionalRepresentations.every(
-        (it) => it.isRawText || getMediaTypeKind(it.contentType) === 'ndjson',
-      ),
-  );
 
 /**
  * The response without the imports of its success types, for a client that

@@ -911,9 +911,34 @@ describe('generateAxiosFunctions with text responses (#4974)', () => {
   });
 
   // An axios instance can ask for `responseType: 'stream'`.
-  it('sets no responseType for an event stream', async () => {
+  it.each([
+    'text/event-stream',
+    'application/x-ndjson',
+    'application/nd-json',
+    'application/vnd.item+ndjson',
+  ])('sets no responseType for text that can also be %s', async (mediaType) => {
     const { implementation } = await generate({
-      '200': { description: 'ok', content: { 'text/event-stream': {} } },
+      '200': {
+        description: 'ok',
+        content: {
+          'text/plain': { schema: { type: 'string', enum: ['1', '2'] } },
+          [mediaType]: {},
+        },
+      },
+    });
+
+    expect(implementation).not.toContain('responseType');
+  });
+
+  it('sets no responseType for text next to any media type', async () => {
+    const { implementation } = await generate({
+      '200': {
+        description: 'ok',
+        content: {
+          'text/plain': { schema: { type: 'string', enum: ['1', '2'] } },
+          '*/*': {},
+        },
+      },
     });
 
     expect(implementation).not.toContain('responseType');

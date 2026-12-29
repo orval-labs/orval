@@ -3111,6 +3111,13 @@ export interface GetterResponse {
   contentTypes: string[];
   /** A success response declares JSON without a schema, which `types` omits. */
   hasUntypedJson?: boolean;
+  /**
+   * Set when every success body is text that a client must not parse as JSON: a
+   * string, or a media type such as XML. Other text with another schema, such
+   * as an integer, gets its declared type from the parse. `'stream'` when one
+   * of the bodies is an event stream or ndjson.
+   */
+  rawText?: 'text' | 'stream';
   schemas: GeneratorSchema[];
 
   originalSchema?: OpenApiResponsesObject;
@@ -3332,12 +3339,6 @@ export type ResReqTypesValue = ScalarValue & {
   isRef?: boolean;
   /** The schema is a `$ref` to a component typed `string`. */
   isStringAlias?: boolean;
-  /**
-   * The body is text that a client must not parse as JSON: a string, or a media
-   * type such as XML. Other text with another schema, such as an integer, gets
-   * its declared type from the parse. Set on success responses only.
-   */
-  isRawText?: boolean;
   hasReadonlyProps?: boolean;
   key: string;
   contentType: string;
@@ -3345,7 +3346,6 @@ export type ResReqTypesValue = ScalarValue & {
   additionalRepresentations?: {
     contentType: string;
     originalSchema?: OpenApiSchemaObject;
-    isRawText?: boolean;
   }[];
   /**
    * The type of each media type that the alias of a referenced response joins.
