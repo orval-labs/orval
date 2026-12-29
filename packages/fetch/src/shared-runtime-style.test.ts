@@ -1552,6 +1552,13 @@ describe('shared runtime options', () => {
         '{"image":"a"}',
       ],
       ['a text unencoded', 'text/plain', 'hello', 'hello'],
+      [
+        'an object of another media type as JSON',
+        'application/csp-report',
+        { image: 'a' },
+        '{"image":"a"}',
+      ],
+      ['a string of that type unencoded', 'application/xml', '<a/>', '<a/>'],
       ['a text beside JSON unencoded', '', 'hello', 'hello'],
       ['an object beside text as JSON', '', { image: 'a' }, '{"image":"a"}'],
       [

@@ -14,7 +14,6 @@ import {
   generateVerbImports,
   type GeneratorDependency,
   type GeneratorImport,
-  type GetterBody,
   getArrayResponseSchema,
   getArrayFormatParameters,
   getDeepObjectParameters,
@@ -127,6 +126,7 @@ import {
   generateFetchExtraFiles,
   generateSharedClient,
   generateSharedRequestFunction,
+  getRequestBodyEncoding,
   isSharedRuntimeStyle,
 } from './shared-runtime-style';
 
@@ -216,19 +216,6 @@ export const getFetchDependencies: ClientDependenciesBuilder = (
     : []),
   getFetchZodDependency(override),
 ];
-
-// A JSON body is encoded, a text/plain or string body is sent as it is, and a
-// body of another media type with a named schema (which may be a string, such
-// as an XML payload, or an object) is encoded only when it isn't a string
-const getRequestBodyEncoding = ({
-  contentType,
-  definition,
-}: Pick<GetterBody, 'contentType' | 'definition'>) => {
-  const mediaType = contentType.split(';')[0].trim().toLowerCase();
-  if (!mediaType || mediaType.includes('json')) return 'json';
-  if (mediaType === 'text/plain' || definition === 'string') return 'raw';
-  return 'stringOrJson';
-};
 
 const getRequestOptionsType = (
   mutator?: GeneratorMutator,
