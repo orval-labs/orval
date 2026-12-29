@@ -20,6 +20,12 @@ export class CircularRef {
     readonly ref: string,
     /** The keywords next to the ref that change what it accepts. */
     readonly siblings: Readonly<Record<string, unknown>>,
+    /** Points to the value of a property, with its schema, if set. */
+    readonly property?: {
+      /** Left out for the additional properties. */
+      readonly name?: string;
+      readonly schema: OpenApiNonBooleanSchemaObject;
+    },
   ) {}
 
   get hasSiblings(): boolean {
@@ -28,7 +34,12 @@ export class CircularRef {
 
   /** Two refs with the same key accept the same values. */
   get key(): string {
-    return JSON.stringify([this.ref, this.siblings]);
+    const { property } = this;
+    return JSON.stringify([
+      this.ref,
+      this.siblings,
+      ...(property ? [property.name ?? null] : []),
+    ]);
   }
 }
 
@@ -46,9 +57,10 @@ export const getCircularRef = (schema: unknown): CircularRef | undefined => {
  * is that of the component.
  */
 export const resolveCircularRef = (
-  { ref, siblings }: CircularRef,
+  { ref, siblings, property }: CircularRef,
   context: ContextSpec,
 ): OpenApiNonBooleanSchemaObject | undefined => {
+  if (property) return property.schema;
   const target = tryResolveRefSchema(ref, context);
   if (!isObject(target)) return undefined;
   const merged: Record<string, unknown> = { ...target, ...siblings };
@@ -163,19 +175,42 @@ export const keepCircularRef: DereferenceOptions['replaceRef'] = (
         !ANNOTATIONS.has(name),
     ),
   );
-  // Whoever holds the ref reads these, also when the component has them.
   const target = tryResolveRefSchema(ref, context);
   const base = isObject(target) ? target : {};
-  const { default: defaultValue = base.default, readOnly = base.readOnly } =
-    node;
-  return {
-    [CIRCULAR_REF]: new CircularRef(ref, siblings),
+  return createMarker(new CircularRef(ref, siblings), {
+    default: base.default,
+    readOnly: base.readOnly,
+    ...node,
+  });
+};
+
+// Whoever holds the ref reads the annotations, so they stay next to it.
+const createMarker = (
+  circularRef: CircularRef,
+  { default: defaultValue, readOnly, description }: Record<string, unknown>,
+) =>
+  ({
+    [CIRCULAR_REF]: circularRef,
     ...(defaultValue !== undefined && { default: defaultValue }),
     ...(readOnly === true && { readOnly }),
-    ...(typeof node.description === 'string' && {
-      description: node.description,
+    ...(typeof description === 'string' && { description }),
+  }) as OpenApiNonBooleanSchemaObject;
+
+/** Puts a circular ref in place of the value of a property of `owner`. */
+export const toPropertyRef = (
+  owner: CircularRef,
+  name: string | undefined,
+  value: OpenApiNonBooleanSchemaObject,
+): OpenApiNonBooleanSchemaObject => {
+  // The property applies the default, so its schema leaves it out.
+  const { default: _default, ...schema } = value;
+  return createMarker(
+    new CircularRef(owner.ref, owner.siblings, {
+      name,
+      schema: schema as OpenApiNonBooleanSchemaObject,
     }),
-  } as OpenApiNonBooleanSchemaObject;
+    value,
+  );
 };
 
 export const isCircularRefKey = (key: string): boolean => key === CIRCULAR_REF;

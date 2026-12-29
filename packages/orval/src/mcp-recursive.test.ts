@@ -52,6 +52,12 @@ const spec = {
     '/child-required': operation('saveChildRequired', ref('ChildRequired')),
     '/child-default': operation('saveChildDefault', ref('ChildDefault')),
     '/child-renamed': operation('saveChildRenamed', ref('ChildRenamed')),
+    '/tree': operation('saveTree', {
+      allOf: [
+        ref('Tree'),
+        { type: 'object', properties: { note: { type: 'string' } } },
+      ],
+    }),
     '/child-label-default': operation(
       'saveChildLabelDefault',
       ref('ChildLabelDefault'),
@@ -183,6 +189,23 @@ const spec = {
         type: 'object',
         properties: {
           child: { allOf: [ref('Renamed')], required: ['foo-bar'] },
+        },
+      },
+      Tree: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          id: { type: 'string', readOnly: true },
+          'sub-tree': {
+            allOf: [
+              ref('Tree'),
+              {
+                type: 'object',
+                required: ['size'],
+                properties: { size: { type: 'number' } },
+              },
+            ],
+          },
         },
       },
       ChildLabelDefault: {
@@ -345,6 +368,15 @@ export const NodeSchema = models;
     [
       'camel-case',
       { override: { namingConvention: { properties: 'camelCase' } } },
+    ],
+    [
+      'strict-camel-case',
+      {
+        override: {
+          namingConvention: { properties: 'camelCase' },
+          zod: { strict: { body: true, response: true } },
+        },
+      },
     ],
     ['readonly-arrays', { override: { useReadonlyArrays: true } }],
     [

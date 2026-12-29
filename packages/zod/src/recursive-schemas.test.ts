@@ -69,8 +69,10 @@ const generate = (
   named = true,
   components = schemas,
   client?: OutputClient,
+  namingConvention = {},
 ) => {
   const override = {
+    namingConvention,
     zod: { ...zod, generate: { body: true, response: true } },
   };
   return generateZodSections(
@@ -386,3 +388,154 @@ it.each([OutputClient.ZOD, OutputClient.HONO, OutputClient.MCP])(
     );
   },
 );
+
+describe('nested compositions in strict mode', () => {
+  const text = { type: 'string' };
+  const withExtra = (name: string) => ({
+    allOf: [
+      ref(name),
+      { type: 'object', required: ['ex_tra'], properties: { ex_tra: text } },
+    ],
+  });
+  const withTail = (tail: object) =>
+    ({
+      Root: {
+        allOf: [ref('Node'), { type: 'object', properties: { tail } }],
+      },
+      Node: { type: 'object', properties: { name: text, next: ref('Node') } },
+    }) as unknown as Record<string, OpenApiSchemaObject>;
+  const parse = async (
+    components: Record<string, OpenApiSchemaObject>,
+    version: 3 | 4,
+    value: unknown,
+    namingConvention?: object,
+  ) => {
+    const { request } = await generate(
+      'Root',
+      { version, strict: { body: true, response: true } },
+      true,
+      components,
+      undefined,
+      namingConvention,
+    );
+    const evaluate = vm.runInThisContext(
+      `(zod) => {\n${toScript(request ?? '')}\nreturn SaveBody;\n}`,
+    ) as (zod: unknown) => Schema;
+    return evaluate(version === 3 ? zod3 : zod4).safeParse(value);
+  };
+  const valid = { name: 'a', ex_tra: 'b' };
+
+  describe.each([3, 4] as const)('zod %i', (version) => {
+    it.each<[string, object, (value: object) => unknown]>([
+      ['a property', withExtra('Node'), (value) => value],
+      [
+        'an item',
+        { type: 'array', items: withExtra('Node') },
+        (value) => [value],
+      ],
+      [
+        'a tuple item',
+        { type: 'array', prefixItems: [withExtra('Node')] },
+        (value) => [value],
+      ],
+      [
+        'a record value',
+        { type: 'object', additionalProperties: withExtra('Node') },
+        (value) => ({ key: value }),
+      ],
+      [
+        'a union member',
+        { oneOf: [withExtra('Node'), text] },
+        (value) => value,
+      ],
+      [
+        'a union with properties',
+        { oneOf: [ref('Node')], properties: { ex_tra: text } },
+        (value) => value,
+      ],
+    ])('merges %s', async (_, tail, wrap) => {
+      const components = withTail(tail);
+      const check = async (value: object) =>
+        (await parse(components, version, { tail: wrap(value) })).success;
+
+      expect(await check(valid)).toBe(true);
+      expect(await check({ ...valid, other: 1 })).toBe(false);
+    });
+
+    it('merges those of an inlined component at every level', async () => {
+      const components = {
+        Root: withExtra('Tree'),
+        Tree: {
+          type: 'object',
+          properties: { name: text, tail: withExtra('Tree') },
+        },
+      } as unknown as Record<string, OpenApiSchemaObject>;
+      const nest = (value: object) => ({
+        ...valid,
+        tail: { ...valid, tail: { ...valid, tail: value } },
+      });
+
+      expect((await parse(components, version, nest(valid))).success).toBe(
+        true,
+      );
+      expect(
+        (await parse(components, version, nest({ name: 'a' }))).success,
+      ).toBe(false);
+    });
+
+    it('merges the items of an inlined array', async () => {
+      const components = {
+        Root: {
+          type: 'object',
+          properties: {
+            list: { allOf: [ref('List'), { type: 'array', minItems: 1 }] },
+          },
+        },
+        List: { type: 'array', items: withExtra('Node') },
+        Node: { type: 'object', properties: { name: text, list: ref('List') } },
+      } as unknown as Record<string, OpenApiSchemaObject>;
+      const check = async (value: unknown) =>
+        (await parse(components, version, value)).success;
+
+      expect(await check({ list: [{ ...valid, list: [valid] }] })).toBe(true);
+      expect(await check({ list: [{ ...valid, list: [{}] }] })).toBe(false);
+    });
+
+    it('renames the keys of all members', async () => {
+      const { data } = await parse(
+        withTail(withExtra('Node')),
+        version,
+        { tail: valid },
+        { properties: 'camelCase' },
+      );
+
+      expect(data).toEqual({ tail: { name: 'a', exTra: 'b' } });
+    });
+  });
+
+  it('grows with the number of compositions, not of paths', async () => {
+    const getObjectCount = async (size: number) => {
+      const keys = Array.from({ length: size }, (_, index) => `C${index}`);
+      const { request } = await generate(
+        'C0',
+        { version: 3, strict: { body: true, response: true } },
+        true,
+        Object.fromEntries(
+          keys.map((key) => [
+            key,
+            {
+              type: 'object',
+              properties: Object.fromEntries(
+                keys.map((to) => [to, withExtra(to)]),
+              ),
+            },
+          ]),
+        ) as unknown as Record<string, OpenApiSchemaObject>,
+      );
+      return request?.match(/zod\.object\(/g)?.length ?? 0;
+    };
+
+    // One for each property of each component, and at most as many at the root.
+    expect(await getObjectCount(6)).toBeLessThanOrEqual(6 * 6 * 2);
+  });
+});

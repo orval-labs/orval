@@ -2552,6 +2552,12 @@ export interface ContextSpec {
         readonly siblings: Readonly<Record<string, unknown>>;
         readonly hasSiblings: boolean;
         readonly key: string;
+        /** Set when the target is the value of a property, not the component. */
+        readonly property?: {
+          /** Left out for the additional properties. */
+          readonly name?: string;
+          readonly schema: OpenApiNonBooleanSchemaObject;
+        };
       },
       required: readonly string[],
     ) => string;

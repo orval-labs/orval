@@ -90,6 +90,7 @@ import {
   isCircularRefKey,
   keepCircularRef,
   resolveCircularRef,
+  toPropertyRef,
 } from './circular-refs';
 import {
   getLooseObjectFunctionName,
@@ -668,7 +669,8 @@ const dereferenceCircular = (
   context: ContextSpec,
   path?: string,
 ): OpenApiNonBooleanSchemaObject => {
-  const { ref } = target;
+  const { ref, property } = target;
+  if (property) return property.schema;
   const merged = target.hasSiblings
     ? resolveCircularRef(target, context)
     : undefined;
@@ -721,51 +723,133 @@ const getRequiredByMember = (
     .toSorted();
 };
 
+const UNION_KEYS = ['oneOf', 'anyOf'] as const;
+
+// Whether the members under `key` need the properties of a circular ref.
+const needsMemberProperties = (
+  node: OpenApiNonBooleanSchemaObject,
+  key: 'allOf' | 'oneOf' | 'anyOf',
+): boolean =>
+  key === 'allOf'
+    ? (node.allOf?.length ?? 0) > 1 || isObject(node.properties)
+    : node.discriminator !== undefined ||
+      isObject(node.properties) ||
+      Array.isArray(node.required);
+
+/** Whether a value holds a composition that inlines a circular ref. */
+const inlinesCircularMember = (value: unknown): boolean => {
+  if (Array.isArray(value)) return value.some(inlinesCircularMember);
+  if (!isObject(value) || getCircularRef(value)) return false;
+  const node = value as OpenApiNonBooleanSchemaObject;
+  return (
+    (['allOf', ...UNION_KEYS] as const).some((key) => {
+      const members: unknown[] = node[key] ?? [];
+      return (
+        members.some(inlinesCircularMember) ||
+        (needsMemberProperties(node, key) &&
+          members.some((member) => getCircularRef(member)))
+      );
+    }) ||
+    [
+      node.items,
+      node.prefixItems,
+      node.additionalProperties,
+      ...Object.values(node.properties ?? {}),
+    ].some(inlinesCircularMember)
+  );
+};
+
 /**
  * Inlines the circular refs that are members of an `allOf`, or of a union with
  * a discriminator, `properties` or `required` next to it. Those need the
- * properties of their members. It stops after one level, so that a composition
- * that contains itself ends.
+ * properties of their members. A ref is inlined once on each path, so that a
+ * composition that contains itself ends.
+ *
+ * `mergesNested` does the same for the compositions in nested values. Those of
+ * an inlined component get a schema of their own, as inlining them too would
+ * repeat them on every path. Without the option nested compositions keep their
+ * refs, which validates the same unless the members have to merge.
  */
 const inlineCircularMembers = (
   schema: OpenApiNonBooleanSchemaObject,
   context: ContextSpec,
   path: string,
+  mergesNested: boolean,
 ): OpenApiNonBooleanSchemaObject => {
-  if (!context.circularRefs || context.circularRefs.isInlined) return schema;
+  if (
+    !context.circularRefs ||
+    context.circularRefs.isInlined ||
+    !(schema.allOf || schema.oneOf || schema.anyOf)
+  ) {
+    return schema;
+  }
+
+  // `inlined` are the refs around the node, the closest one last.
+  const inlineItems = (
+    value: unknown,
+    inlined: readonly CircularRef[],
+  ): unknown => {
+    if (!inlinesCircularMember(value)) return value;
+    return Array.isArray(value)
+      ? value.map((item: unknown) => inlineItems(item, inlined))
+      : inline(value as OpenApiNonBooleanSchemaObject, inlined);
+  };
+
+  const inlineProperty = (
+    value: unknown,
+    inlined: readonly CircularRef[],
+    name?: string,
+  ): unknown => {
+    const owner = inlined.at(-1);
+    return owner && inlinesCircularMember(value)
+      ? toPropertyRef(owner, name, value as OpenApiNonBooleanSchemaObject)
+      : inlineItems(value, inlined);
+  };
 
   const inline = (
     node: OpenApiNonBooleanSchemaObject,
-    seen: readonly string[],
+    inlined: readonly CircularRef[],
   ): OpenApiNonBooleanSchemaObject => {
-    let result = node;
-    for (const key of ['allOf', 'oneOf', 'anyOf'] as const) {
+    const result: Record<string, unknown> = { ...node };
+    for (const key of ['allOf', ...UNION_KEYS] as const) {
       const members = node[key];
       if (!Array.isArray(members)) continue;
-      const needsProperties =
-        key === 'allOf'
-          ? members.length > 1 || isObject(node.properties)
-          : node.discriminator !== undefined ||
-            isObject(node.properties) ||
-            Array.isArray(node.required);
-      const inlined = members.map((member: OpenApiSchemaObject) => {
+      const needsProperties = needsMemberProperties(node, key);
+      result[key] = members.map((member: OpenApiSchemaObject) => {
         if (!isObject(member)) return member;
         const ref = getCircularRef(member);
-        if (ref === undefined) return inline(member, seen);
-        return needsProperties && !seen.includes(ref.key)
-          ? inline(dereferenceCircular(ref, context, path), [...seen, ref.key])
+        if (ref === undefined) return inline(member, inlined);
+        return needsProperties && !inlined.some(({ key }) => key === ref.key)
+          ? inline(dereferenceCircular(ref, context, path), [...inlined, ref])
           : member;
       });
-      if (inlined.some((member, index) => member !== members[index])) {
-        result = { ...result, [key]: inlined };
+    }
+    if (mergesNested) {
+      for (const key of ['items', 'prefixItems']) {
+        if (key in node) result[key] = inlineItems(node[key], inlined);
+      }
+      if (node.additionalProperties) {
+        result.additionalProperties = inlineProperty(
+          node.additionalProperties,
+          inlined,
+        );
+      }
+      if (isObject(node.properties)) {
+        result.properties = Object.fromEntries(
+          Object.entries(node.properties).map(([name, value]) => [
+            name,
+            inlineProperty(value, inlined, name),
+          ]),
+        );
       }
     }
-    return result;
+    return result as OpenApiNonBooleanSchemaObject;
   };
 
+  if (!inlinesCircularMember(schema)) return schema;
   const result = inline(schema, []);
   // A member can require a key that is readOnly in an inlined one.
-  return result !== schema && context.circularRefs.isBody
+  return context.circularRefs.isBody
     ? removeReadOnlyProperties(result)
     : result;
 };
@@ -2015,7 +2099,12 @@ export const generateZodValidationSchemaDefinition = (
     applyChainableSiblings(functions, consts, schema);
     return { functions, consts };
   }
-  const withMembers = inlineCircularMembers(schema, context, path);
+  const withMembers = inlineCircularMembers(
+    schema,
+    context,
+    path,
+    strict && (!isZodV4 || !!getPropertyNamingConvention(context.output)),
+  );
   if (withMembers !== schema) {
     schema = withMembers;
     context = {
@@ -7519,7 +7608,7 @@ const getModelRenames = (
 const PROPERTY_KEYWORDS = ['properties', 'allOf', 'oneOf', 'anyOf'];
 
 const getCircularModelType = (
-  { ref, siblings }: CircularRef,
+  { ref, siblings, property }: CircularRef,
   required: readonly string[],
   context: ContextSpec,
   getModelType: GetModelType,
@@ -7528,6 +7617,18 @@ const getCircularModelType = (
     getRefInfo(ref, context).name,
     !!context.circularRefs?.isBody,
   );
+  const renames = getModelRenames({ $ref: ref }, context);
+  if (property) {
+    const { name } = property;
+    if (name === undefined) return `(${model})[string]`;
+    // The model lacks a property that is next to the ref.
+    const names = renames.get(name);
+    if (!names) return 'unknown';
+    const [key] = names;
+    const literal = JSON.stringify(key);
+    // Not every member of a union has to have the property.
+    return `Exclude<Extract<${model}, { ${literal}?: unknown }>[${literal}], undefined>`;
+  }
   const orNull =
     Array.isArray(siblings.type) && siblings.type.includes('null')
       ? ' | null'
@@ -7538,7 +7639,6 @@ const getCircularModelType = (
     ? `(${model} | (${model} & Record<string, unknown>))`
     : model;
   if (required.length === 0) return `${type}${orNull}`;
-  const renames = getModelRenames({ $ref: ref }, context);
   const keys = [
     ...new Set(required.flatMap((key) => [...(renames.get(key) ?? [key])])),
   ].map((key) => JSON.stringify(key));
@@ -7715,6 +7815,9 @@ const generateZodRoute = async (
               const name = [
                 getRefInfo(target.ref, context).name,
                 ...(target.hasSiblings ? ['variant'] : []),
+                ...(target.property
+                  ? [target.property.name ?? 'additionalProperties']
+                  : []),
                 ...required,
               ]
                 .map((part) => pascal(part))
