@@ -160,7 +160,7 @@ export default app;
 
 Hono 4 answers a `HEAD` request with the `GET` route of the same path and leaves out the body. It never calls the handler that Orval generates for a `head` operation. Without a `GET` operation on that path, the request returns 404 by default.
 
-To answer `HEAD` requests, add a `GET` operation for the path to your OpenAPI description. In its handler, `c.req.method` is `'HEAD'` for a `HEAD` request.
+To answer `HEAD` requests, add a `GET` operation for the path to your OpenAPI description. In its handler, `c.req.method` is `'HEAD'` for a `HEAD` request. Return the same JSON response as for `GET`, because Hono removes the body afterwards. The generated response validator rejects an empty 200 response with `Content-Type: application/json` and returns 400.
 
 ## Full Examples
 
