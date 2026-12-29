@@ -39,6 +39,7 @@ import {
 } from '@orval/core';
 import {
   builder as fetchBuilder,
+  canStreamSuccess,
   generateFetchHeader,
   getStreamFormat,
 } from '@orval/fetch';
@@ -163,15 +164,15 @@ const hasInput = (verbOption: GeneratorVerbOptions) =>
   getInputParts(verbOption).length > 0;
 
 // The schema describes a JSON body, which the collected items of a stream do not
-// match. The SDK rejects a result without the content that a tool declares, so a
-// tool that can return a stream declares none. A custom handler decides itself
-// what to return.
+// match. The SDK rejects a success without the content that a tool declares, so a
+// tool whose success can be a stream declares none. A custom handler decides
+// itself what to return.
 const hasOutputSchema = (
   verbOption: GeneratorVerbOptions,
   context: ContextSpec,
 ) =>
   (!!context.output.override.mcp.handler ||
-    !getStreamFormat(verbOption, context)) &&
+    !canStreamSuccess(verbOption, context)) &&
   hasResponseSchema(verbOption, context);
 
 /**

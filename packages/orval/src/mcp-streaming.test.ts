@@ -20,10 +20,12 @@ import {
 import {
   afterAll,
   beforeAll,
+  afterEach,
   beforeEach,
   describe,
   expect,
   it,
+  vi,
 } from 'vite-plus/test';
 
 import { typeCheck } from '../../core/src/test-utils/typescript';
@@ -78,6 +80,12 @@ const spec = {
     },
     '/json-or-ndjson': {
       get: operation('jsonOrNdjson', { 200: { ...json(item), ...ndjson } }),
+    },
+    '/json-or-ndjson-error': {
+      get: operation('jsonOrNdjsonError', {
+        200: json(item),
+        400: { 'application/x-ndjson': { schema: problem } },
+      }),
     },
     '/json': { get: operation('json', { 200: json(item) }) },
   },
@@ -157,6 +165,10 @@ describe('mcp streaming responses (#5004)', () => {
     requests = [];
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   afterAll(async () => {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
@@ -188,6 +200,13 @@ describe('mcp streaming responses (#5004)', () => {
     ['default', {}],
     ['mutator', { mutator: { path: './fetch.ts', name: 'customFetch' } }],
     ['force-success', { fetch: { forceSuccessResponse: true } }],
+    [
+      'mutator-force-success',
+      {
+        mutator: { path: './fetch.ts', name: 'customFetch' },
+        fetch: { forceSuccessResponse: true },
+      },
+    ],
   ])('%s', (name, override) => {
     let directory: string;
     let handlers: Record<string, Handler>;
@@ -227,6 +246,17 @@ describe('mcp streaming responses (#5004)', () => {
           },
         }),
       ).toEqual([]);
+    });
+
+    it('declares an output schema unless a success can stream', async () => {
+      const definition = await readFile(
+        path.join(directory, 'mcp-server.ts'),
+        'utf8',
+      );
+      expect(definition.match(/outputSchema: \w+/g)).toEqual([
+        'outputSchema: JsonOrNdjsonErrorResponse',
+        'outputSchema: JsonResponse',
+      ]);
     });
 
     it.each(['sse', 'sseErrors', 'ndjson', 'ndjsonErrors', 'jsonOrNdjson'])(
@@ -275,27 +305,23 @@ describe('mcp streaming responses (#5004)', () => {
       'rejects when an endless %s is aborted',
       async (handler) => {
         const controller = new AbortController();
+        // The server sends the headers with the first item, so the abort lands
+        // in an open stream.
+        const { fetch } = globalThis;
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (...args) => {
+          const response = await fetch(...args);
+          setImmediate(() => {
+            controller.abort();
+          });
+          return response;
+        });
         const result = call(handler, {
           headers: { 'x-mode': 'endless' },
           signal: controller.signal,
         });
-        setTimeout(() => {
-          controller.abort();
-        }, 50);
         await expect(result).rejects.toThrow('aborted');
         expect(requests).toHaveLength(1);
       },
     );
-  });
-
-  it('declares an output schema only for a tool that cannot stream', async () => {
-    const directory = await generateServer('schemas', {});
-    const definition = await readFile(
-      path.join(directory, 'mcp-server.ts'),
-      'utf8',
-    );
-    expect(definition.match(/outputSchema: \w+/g)).toEqual([
-      'outputSchema: JsonResponse',
-    ]);
   });
 });
