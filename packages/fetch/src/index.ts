@@ -26,6 +26,7 @@ import {
   getJsonParameters,
   getJsonReplacerArgument,
   getQueryParamsEncoding,
+  getRawBodyCheck,
   getExplodeParameters,
   getOperationParameters,
   getQueryDelimiter,
@@ -1070,8 +1071,8 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? 'raw'
       : getRequestBodyEncoding(nonBlobBody ?? body);
   const blobCheck =
-    nonBlobBody && bodyEncoding !== 'raw'
-      ? `${requestBodyParams} instanceof Blob ? ${requestBodyParams} : `
+    requestBodyParams && nonBlobBody && bodyEncoding !== 'raw'
+      ? `${getRawBodyCheck(requestBodyParams, nonBlobBody)} ? ${requestBodyParams} : `
       : '';
   const fetchBodyOption =
     requestBodyParams && !isOptionalFormBody

@@ -3144,8 +3144,12 @@ export interface GetterBody {
   /**
    * The rest of a body that is binary for only some of its media types, such
    * as `Pet | Blob`. `contentType` is empty for a form and for several types.
+   * With `rawString`, one of several types is not JSON, so a string is sent as
+   * it is and any other value as JSON.
    */
-  nonBlobBody?: Pick<GetterBody, 'contentType' | 'definition'>;
+  nonBlobBody?: Pick<GetterBody, 'contentType' | 'definition'> & {
+    rawString?: boolean;
+  };
   /**
    * `namingConvention.properties` renames a key somewhere in the body schema,
    * so its Zod schema's parsed output no longer has the wire keys.

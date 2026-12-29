@@ -551,7 +551,20 @@ describe('getBody', () => {
           'text/plain': text,
           'image/png': binary,
         },
-        { contentType: '', definition: 'UploadBodyOne | string' },
+        {
+          contentType: '',
+          definition: 'UploadBodyOne | string',
+          rawString: true,
+        },
+      ],
+      [
+        'several JSON media types',
+        {
+          'application/json': text,
+          'application/hal+json': object,
+          'image/png': binary,
+        },
+        { contentType: '', definition: 'string | UploadBodyTwo' },
       ],
       [
         'a form',

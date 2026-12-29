@@ -1552,6 +1552,8 @@ describe('shared runtime options', () => {
         '{"image":"a"}',
       ],
       ['a text unencoded', 'text/plain', 'hello', 'hello'],
+      ['a text beside JSON unencoded', '', 'hello', 'hello'],
+      ['an object beside text as JSON', '', { image: 'a' }, '{"image":"a"}'],
       [
         'a Blob as it is with its own type',
         'application/json',
@@ -1570,7 +1572,11 @@ describe('shared runtime options', () => {
               implementation: 'uploadBody',
               contentType: '',
               isBlob: true,
-              nonBlobBody: { contentType, definition: 'UploadBodyOne' },
+              nonBlobBody: {
+                contentType,
+                definition: 'UploadBodyOne',
+                rawString: !contentType,
+              },
             },
             props: [
               {
@@ -1604,7 +1610,9 @@ describe('shared runtime options', () => {
         const request = new Request('https://example.test/upload', init);
         expect(init.body).toBe(expected ?? body);
         expect(request.headers.get('content-type')).toBe(
-          body instanceof Blob ? 'image/png' : contentType,
+          body instanceof Blob
+            ? 'image/png'
+            : contentType || 'text/plain;charset=UTF-8',
         );
       },
     );

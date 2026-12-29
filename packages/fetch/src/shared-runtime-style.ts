@@ -25,6 +25,7 @@ import {
   getJsonParameters,
   getExplodeParameters,
   getOperationParameters,
+  getRawBodyCheck,
   getQueryParamsEncoding,
   getSchemaOutputTypeRef,
   getSchemaValueRef,
@@ -785,7 +786,7 @@ export const generateSharedRequestFunction = (
     // Without a content type the runtime sends JSON. A `Blob` brings its own.
     ...(body.nonBlobBody
       ? [
-          `...(${body.implementation} instanceof Blob ? { encodeBody: (body: Blob) => body } : {${body.nonBlobBody.contentType ? ` contentType: '${jsStringLiteralEscape(body.nonBlobBody.contentType)}' ` : ''}})`,
+          `...(${getRawBodyCheck(body.implementation, body.nonBlobBody)} ? { encodeBody: (body: Blob${body.nonBlobBody.rawString ? ' | string' : ''}) => body } : {${body.nonBlobBody.contentType ? ` contentType: '${jsStringLiteralEscape(body.nonBlobBody.contentType)}' ` : ''}})`,
         ]
       : []),
     ...(accept ? [`accept: '${jsStringLiteralEscape(accept)}'`] : []),

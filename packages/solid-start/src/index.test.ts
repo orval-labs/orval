@@ -1324,6 +1324,26 @@ describe('generateSolidStart — form bodies', () => {
     );
   });
 
+  it('sends a text as it is when a body can be text, JSON or binary', async () => {
+    const implementation = await generateCreatePet({
+      contentType: '',
+      definition: 'CreatePetBodyOne | string | Blob',
+      isBlob: true,
+      nonBlobBody: {
+        contentType: '',
+        definition: 'CreatePetBodyOne | string',
+        rawString: true,
+      },
+    });
+
+    expect(implementation).toContain(
+      "body: createPetBody instanceof Blob || typeof createPetBody === 'string' ? createPetBody : JSON.stringify(createPetBody)",
+    );
+    expect(implementation).toContain(
+      "headers: createPetBody instanceof Blob || typeof createPetBody === 'string' ? {} : { 'Content-Type': 'application/json' }",
+    );
+  });
+
   it('defaults to the Content-Type of a raw body when header params are present', async () => {
     const implementation = await generateCreatePet(
       {

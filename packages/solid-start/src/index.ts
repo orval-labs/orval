@@ -21,6 +21,7 @@ import {
   getIsBodyVerb,
   getQueryDelimiter,
   getQueryParamsEncoding,
+  getRawBodyCheck,
   getStandardSchemaLibrary,
   GetterPropType,
   isDateTimeParam,
@@ -523,7 +524,7 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   );
   // In a body that is only sometimes binary, a `Blob` brings its own type
   const blobCheck = nonBlobBody
-    ? `${body.implementation} instanceof Blob ? `
+    ? `${getRawBodyCheck(body.implementation, nonBlobBody)} ? `
     : '';
   const defaultHeaders = `${blobCheck && `${blobCheck}{} : `}{ 'Content-Type': '${defaultContentType}' }`;
   const headersCode = isFormDataBody

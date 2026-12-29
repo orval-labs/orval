@@ -21,6 +21,7 @@ import {
   isFormDataContentType,
   isFormUrlEncodedContentType,
   isInlineSchema,
+  isJsonValueContentType,
   isOctetStreamContentType,
   sanitize,
 } from '../utils';
@@ -80,6 +81,16 @@ const isBlobBodyType = (type: ResReqTypesValue) =>
     (type.originalSchema.format === 'binary' ||
       (isOctetStreamContentType(type.originalSchema.contentMediaType) &&
         !type.originalSchema.contentEncoding)));
+
+/**
+ * The check in generated code for a value that is sent as it is, in a body that
+ * is binary for only some of its media types
+ */
+export const getRawBodyCheck = (
+  implementation: string,
+  nonBlobBody: NonNullable<GetterBody['nonBlobBody']>,
+) =>
+  `${implementation} instanceof Blob${nonBlobBody.rawString ? ` || typeof ${implementation} === 'string'` : ''}`;
 
 function buildBody(
   filteredBodyTypes: ResReqTypesValue[],
@@ -141,6 +152,13 @@ function buildBody(
             !isFormUrlEncodedContentType(nonBlobTypes[0].contentType)
               ? nonBlobTypes[0].contentType
               : '',
+          ...(nonBlobTypes.length > 1 &&
+            nonBlobTypes.some(
+              ({ contentType }) =>
+                !isJsonValueContentType(contentType) &&
+                !isFormDataContentType(contentType) &&
+                !isFormUrlEncodedContentType(contentType),
+            ) && { rawString: true }),
         },
       }),
     implementation,

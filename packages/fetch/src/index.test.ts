@@ -1661,12 +1661,16 @@ describe('generateRequestFunction — non-JSON request bodies', () => {
 });
 
 describe('request bodies that are binary for some media types (#5000)', () => {
-  const mixedBody = (contentType: string, definition: string) => ({
+  const mixedBody = (
+    contentType: string,
+    definition: string,
+    rawString = false,
+  ) => ({
     definition: `${definition} | Blob`,
     implementation: 'uploadBody',
     contentType: '',
     isBlob: true,
-    nonBlobBody: { contentType, definition },
+    nonBlobBody: { contentType, definition, rawString },
     isOptional: false,
   });
 
@@ -1674,13 +1678,14 @@ describe('request bodies that are binary for some media types (#5000)', () => {
     contentType: string,
     definition: string,
     body: unknown,
+    rawString = false,
   ) => {
     const implementation = generateImplementation(
       makeVerbOptions({
         verb: Verbs.POST,
         operationId: 'upload',
         operationName: 'upload',
-        body: mixedBody(contentType, definition),
+        body: mixedBody(contentType, definition, rawString),
         props: [
           {
             name: 'uploadBody',
@@ -1729,6 +1734,14 @@ describe('request bodies that are binary for some media types (#5000)', () => {
       body: 'hello',
       contentType: 'text/plain',
     });
+  });
+
+  it.each([
+    ['a text unencoded', 'hello', 'hello'],
+    ['an object as JSON', { image: 'a' }, '{"image":"a"}'],
+  ])('sends %s when both have a media type', async (_name, body, expected) => {
+    const sent = await send('', 'Config | string', body, true);
+    expect(sent.body).toBe(expected);
   });
 });
 
