@@ -8,6 +8,7 @@ import {
   extendsComponent,
   getComponentKey,
   getDynamicAnchorName,
+  getLocalRefTarget,
   isCompositionKey,
   isDataKey,
   isObject,
@@ -98,20 +99,24 @@ const ANNOTATIONS = new Set([
   'writeOnly',
 ]);
 
-/** Each `$ref` and `$dynamicRef` in a schema, with its keyword. */
-function* findRefs(
-  value: unknown,
-): Generator<[keyword: '$ref' | '$dynamicRef', ref: string]> {
+interface RefNode {
+  $ref?: string;
+  $dynamicRef?: string;
+}
+
+/** Each node in a schema that has a `$ref` or a `$dynamicRef`. */
+function* findRefs(value: unknown): Generator<RefNode> {
   if (Array.isArray(value)) {
     for (const item of value) yield* findRefs(item);
   } else if (isObject(value)) {
+    const { $ref, $dynamicRef } = value;
+    const node: RefNode = {
+      ...(typeof $ref === 'string' && { $ref }),
+      ...(typeof $dynamicRef === 'string' && { $dynamicRef }),
+    };
+    if (Object.keys(node).length > 0) yield node;
     for (const [key, child] of Object.entries(value)) {
-      if (
-        (key === '$ref' || key === '$dynamicRef') &&
-        typeof child === 'string'
-      ) {
-        yield [key, child];
-      } else if (key === 'properties' && isObject(child)) {
+      if (key === 'properties' && isObject(child)) {
         // A property can have the name of a keyword.
         for (const property of Object.values(child)) yield* findRefs(property);
       } else if (!isDataKey(key)) {
@@ -123,8 +128,8 @@ function* findRefs(
 
 const collectRefs = (schema: unknown): Set<string> => {
   const refs = new Set<string>();
-  for (const [keyword, ref] of findRefs(schema)) {
-    const target = keyword === '$ref' ? getComponentKey(ref) : undefined;
+  for (const { $ref } of findRefs(schema)) {
+    const target = $ref === undefined ? undefined : getComponentKey($ref);
     if (target !== undefined) refs.add(target);
   }
   return refs;
@@ -159,6 +164,24 @@ const cycles: CycleCache = new WeakMap();
 const getCycleKeys = (context: ContextSpec) =>
   findCycleKeys(context, cycles, collectRefs);
 
+/**
+ * The component a ref points at. A ref to a part of a component can lead to
+ * another component, if that part is a ref itself.
+ */
+const getTarget = (
+  ref: string,
+  context: ContextSpec,
+  seen = new Set<string>(),
+): string | undefined => {
+  const key = getComponentKey(ref);
+  if (key !== undefined || seen.has(ref)) return key;
+  seen.add(ref);
+  const part = getLocalRefTarget(ref, context);
+  return isObject(part) && typeof part.$ref === 'string'
+    ? getTarget(part.$ref, context, seen)
+    : undefined;
+};
+
 const usedAnchors = new WeakMap<object, ReadonlySet<string>>();
 
 /**
@@ -184,6 +207,16 @@ const getUsedAnchors = (context: ContextSpec): ReadonlySet<string> => {
   return anchors;
 };
 
+const pickUsedAnchors = (
+  scope: ContextSpec['dynamicScope'],
+  context: ContextSpec,
+) => {
+  const anchors = getUsedAnchors(context);
+  return Object.fromEntries(
+    Object.entries(scope ?? {}).filter(([name]) => anchors.has(name)),
+  );
+};
+
 /**
  * How many refs `getReads` follows under a dynamic scope. It follows a ref once
  * for each scope, and each layer of components with anchors of their own can
@@ -195,15 +228,16 @@ const MAX_SCOPED_READS = 250;
 
 /**
  * The components a schema reads without a property or item in between, also
- * through a `$dynamicRef`. `dereference` knows what that points at. Gives up
- * with `undefined` after `MAX_SCOPED_READS`.
+ * through a `$dynamicRef`. `dereference` knows what that points at. A ref to a
+ * part of a component counts as a read under its own name as well. Gives up
+ * with `undefined` after `MAX_SCOPED_READS`, and at a node with both keywords:
+ * `dereference` reports both as the same node, which hides the second one.
  */
 const getReads = (
   start: OpenApiSchemaObject,
   startScope: ContextSpec['dynamicScope'],
   context: ContextSpec,
 ): Set<string> | undefined => {
-  const anchors = getUsedAnchors(context);
   const reads = new Set<string>();
   const seen = new Map<object, Set<string>>();
   const todo = [{ node: start, scope: startScope }];
@@ -220,20 +254,21 @@ const getReads = (
         keepExtendingAnchor: true,
         isVerbatimKey: (name) => !isCompositionKey(name),
         replaceRef: (ref, { parents = [], dynamicScope = {} }, next) => {
+          if ('$ref' in next && '$dynamicRef' in next) scopedReads = Infinity;
           if (next === node && parents.length === 0) return undefined;
-          const target = getComponentKey(ref);
+          const target = getTarget(ref, context);
           if (target !== undefined) reads.add(target);
+          const isComponent = getComponentKey(ref) !== undefined;
+          if (!isComponent) reads.add(ref);
           const isLone = '$ref' in next && Object.keys(next).length === 1;
           const scopes = seen.get(next) ?? new Set();
           seen.set(next, scopes);
-          const usedScope = Object.fromEntries(
-            Object.entries(dynamicScope).filter(([name]) => anchors.has(name)),
-          );
+          const usedScope = pickUsedAnchors(dynamicScope, context);
           // A ref that stays is rendered on its own, so without this scope.
           for (const nextScope of [usedScope, {}]) {
             const scopeKey = JSON.stringify(nextScope);
             // The search of the target itself starts at a lone ref.
-            const isStart = target !== undefined && isLone && scopeKey === '{}';
+            const isStart = isComponent && isLone && scopeKey === '{}';
             if (isStart || scopes.has(scopeKey)) continue;
             scopes.add(scopeKey);
             if (scopeKey !== '{}') scopedReads++;
@@ -251,7 +286,8 @@ const unguardedCycles: CycleCache = new WeakMap();
 
 /**
  * The components that read themselves without a property or item in between.
- * One with too many reads counts as reading every component, itself included.
+ * One that `getReads` gives up on counts as reading every component, itself
+ * included.
  */
 const getUnguardedKeys = (context: ContextSpec) =>
   findCycleKeys(
@@ -264,7 +300,9 @@ const getUnguardedKeys = (context: ContextSpec) =>
 
 /**
  * Whether a ref would read itself without end. The compositions next to it can
- * do that too, in the scope of the component that they are merged with.
+ * do that too, in the scope of the component that they are merged with. Through
+ * a part of a component they can lead back to this ref, which is no component,
+ * so any read that is none counts.
  */
 const readsItself = (
   key: string,
@@ -273,18 +311,25 @@ const readsItself = (
   context: ContextSpec,
 ): boolean => {
   const unguarded = getUnguardedKeys(context);
-  if (unguarded.size === 0 || unguarded.has(key)) return unguarded.has(key);
+  if (unguarded.has(key)) return true;
   const members = Object.fromEntries(
     Object.entries(node).filter(([name]) => isCompositionKey(name)),
   );
   const scope = buildDynamicScope(key, { ...schema, ...node }, context);
   const reads = getReads(members, scope, context);
-  return !reads || [...reads].some((read) => unguarded.has(read));
+  const schemas = context.spec.components?.schemas ?? {};
+  return (
+    !reads ||
+    [...reads].some(
+      (read) => unguarded.has(read) || !Object.hasOwn(schemas, read),
+    )
+  );
 };
 
 /**
  * Whether a `$dynamicRef` behind a ref points at another schema here than when
- * the component is rendered on its own.
+ * the component is rendered on its own. Yes too if there is a ref that this
+ * search cannot follow.
  */
 const dependsOnScope = (
   key: string,
@@ -299,23 +344,23 @@ const dependsOnScope = (
     { ...schema, ...node },
     { keepExtendingAnchor: true },
   );
-  if (JSON.stringify(here.dynamicScope ?? {}) === JSON.stringify(aloneScope)) {
-    return false;
-  }
+  const [usedHere, usedAlone] = [here.dynamicScope, aloneScope].map((scope) =>
+    JSON.stringify(pickUsedAnchors(scope, context)),
+  );
+  if (usedHere === usedAlone) return false;
   const alone = { ...context, dynamicScope: aloneScope };
   const { $ref: _ref, $dynamicRef: _dynamicRef, ...siblings } = node;
   const todo = new Set<unknown>([schema, siblings]);
   // Grows while it is read.
   for (const part of todo) {
-    for (const [keyword, ref] of findRefs(part)) {
-      if (keyword === '$ref') {
-        const target = getComponentKey(ref);
-        if (target !== undefined) {
-          todo.add(context.spec.components?.schemas?.[target]);
-        }
+    for (const { $ref, $dynamicRef } of findRefs(part)) {
+      if ($ref !== undefined) {
+        const target = getComponentKey($ref);
+        if (target === undefined || $dynamicRef !== undefined) return true;
+        todo.add(context.spec.components?.schemas?.[target]);
         continue;
       }
-      const name = getDynamicAnchorName(ref);
+      const name = $dynamicRef && getDynamicAnchorName($dynamicRef);
       if (!name) continue;
       const own = resolveDynamicRef(name, alone);
       const actual = resolveDynamicRef(name, here);

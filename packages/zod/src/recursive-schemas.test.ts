@@ -261,6 +261,45 @@ describe.each([
       }
     });
 
+    const list = { type: 'object', properties: { next: ref('List') } };
+
+    it.each([
+      [
+        'a node that also has a `$ref`',
+        nodeWith(
+          { anyOf: [{ ...ref('Named'), ...node }, text] },
+          { Named: named },
+        ),
+      ],
+      [
+        'a part of a component that is a ref itself',
+        nodeWith(
+          {
+            $defs: { Self: ref('Node') },
+            anyOf: [{ ...ref('List'), anyOf: [ref('Node/$defs/Self')] }, text],
+          },
+          { List: list },
+        ),
+      ],
+      [
+        'a part of a component that holds the ref',
+        nodeWith({
+          type: 'object',
+          properties: {
+            next: ref('Node'),
+            part: {
+              anyOf: [{ ...ref('Node'), anyOf: [ref('Node/properties/part')] }],
+            },
+          },
+        }),
+      ],
+    ])('is cut in %s', async (_, components) => {
+      for (const schema of await load('Node', true, components)) {
+        expect(() => schema.safeParse('a')).not.toThrow();
+        expect(schema.safeParse({ name: 'a', part: {} }).success).toBe(true);
+      }
+    });
+
     // `List` has an end, but not with a composition next to it that reads `Node`.
     it.each([
       ['a `$ref`', ref('Node'), 'anyOf'],
@@ -268,10 +307,7 @@ describe.each([
       ['a `$dynamicRef` in `allOf`', node, 'allOf'],
     ])('is cut in %s next to another ref', async (_, member, keyword) => {
       const next = { ...ref('List'), [keyword]: [member] };
-      const components = nodeWith(
-        { anyOf: [next, text] },
-        { List: { type: 'object', properties: { next: ref('List') } } },
-      );
+      const components = nodeWith({ anyOf: [next, text] }, { List: list });
 
       for (const schema of await load('Node', true, components)) {
         expect(schema.safeParse('a').success).toBe(true);
@@ -469,6 +505,37 @@ describe.each([
         expect(schema.safeParse({ value: 1 }).success).toBe(true);
         expect(schema.safeParse({ value: 'a' }).success).toBe(false);
         expect(schema.safeParse({ next: { value: 1 } }).success).toBe(true);
+      }
+    });
+
+    it('accepts what an anchor points at through a part of a component', async () => {
+      const components = {
+        ...leaves,
+        Envelope: { $defs: { Inner: { $dynamicRef: '#item' } } },
+        Box: {
+          type: 'object',
+          properties: { value: ref('Envelope/$defs/Inner'), next: ref('Box') },
+        },
+        CountBox: { ...bound, allOf: [ref('Box')] },
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('CountBox', true, components)) {
+        expect(schema.safeParse({ next: { value: 1 } }).success).toBe(true);
+      }
+    });
+
+    // Both keywords apply, so a value that is no `Child` is not valid.
+    it('stays next to a `$dynamicRef`', async () => {
+      const components = {
+        Text: leaves.Text,
+        Child: {
+          type: 'object',
+          properties: { child: { ...ref('Child'), $dynamicRef: '#item' } },
+        },
+      } as unknown as typeof schemas;
+
+      for (const schema of await load('Child', true, components)) {
+        expect(schema.safeParse({ child: 'a' }).success).toBe(false);
       }
     });
 
