@@ -56,6 +56,7 @@ interface GetParamsOptions {
   /** The OpenAPI path (`/pets/{petId}`), not the generated route. */
   pathRoute: string;
   pathParams?: GetterParameters['query'];
+  renamedParams?: ReadonlyMap<string, string>;
   includeDescriptions?: boolean;
   operationId: string;
   context: ContextSpec;
@@ -149,6 +150,7 @@ function getFormatTypeEncoding(
 export function getParams({
   pathRoute,
   pathParams = [],
+  renamedParams,
   includeDescriptions = false,
   operationId,
   context,
@@ -158,11 +160,8 @@ export function getParams({
   // uses, so the generated function arguments and the route interpolations
   // can never disagree about what is a parameter (#3703).
   return getParamsInPath(pathRoute).map((specName) => {
-    const pathParam = resolvePathParam(
-      camelPathParamName(specName),
-      pathParams,
-      operationId,
-    );
+    const identifier = camelPathParamName(specName);
+    const pathParam = resolvePathParam(identifier, pathParams, operationId);
 
     const parameter = pathParam.parameter;
     const description = includeDescriptions ? parameter.description : undefined;
@@ -172,8 +171,7 @@ export function getParams({
     const allowReserved =
       'allowReserved' in parameter ? parameter.allowReserved : false;
 
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    const name = camelPathParamName(nameWithoutSanitize ?? '');
+    const name = renamedParams?.get(identifier) ?? identifier;
 
     if (!schema) {
       return {

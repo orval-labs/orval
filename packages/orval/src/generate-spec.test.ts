@@ -376,6 +376,94 @@ const createTempWorkspace = async () => {
   return mkdtemp(path.join(os.tmpdir(), 'orval-gen-spec-'));
 };
 
+it.each(['both', 'httpResource'] as const)(
+  'renames only path arguments that collide in the %s client',
+  async (retrievalClient) => {
+    const workspace = await createTempWorkspace();
+    const money = { name: 'Money', importPath: './money' };
+    const amount = { type: 'string', format: 'decimal' } as const;
+    const text = { type: 'string' } as const;
+    const responses = { 200: { description: 'OK' } };
+    const spec: OpenApiDocument = {
+      openapi: '3.0.3',
+      info: { title: 'Prices', version: '1' },
+      paths: {
+        '/prices/{headers}/{headers2}/{encodedParams}': {
+          parameters: [
+            { in: 'path', name: 'headers', required: true, schema: text },
+            { in: 'path', name: 'headers2', required: true, schema: text },
+            {
+              in: 'path',
+              name: 'encodedParams',
+              required: true,
+              schema: amount,
+            },
+          ],
+          get: {
+            operationId: 'readPrice',
+            parameters: [
+              { in: 'header', name: 'X-Tenant', schema: text },
+              { in: 'query', name: 'min', schema: amount },
+            ],
+            responses,
+          },
+          post: { operationId: 'savePrice', responses },
+        },
+      },
+    };
+    try {
+      const options = await normalizeOptions(
+        {
+          input: { target: spec },
+          output: {
+            client: 'angular',
+            target: './api.ts',
+            mode: 'split',
+            headers: true,
+            override: {
+              angular: { retrievalClient },
+              useNamedParameters: true,
+              formatType: {
+                decimal: {
+                  type: 'Money',
+                  import: money,
+                  encode: 'Money.encode',
+                  encodeImport: money,
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const read = (file: string) =>
+        fs.readFileSync(path.join(workspace, file), 'utf8');
+      const service = read('api.service.ts');
+      if (retrievalClient === 'both') {
+        const resource = read('api.resource.ts');
+        expect(resource).toMatch(/import \{\s*Money\s*\} from '\.\/money'/);
+        expect(service).toContain(
+          '{ headers3, headers2, encodedParams2 }: ReadPricePathParameters',
+        );
+        expect(service).toContain(
+          '/prices/${headers3}/${headers2}/${Money.encode(encodedParams2)}',
+        );
+      } else {
+        expect(service).toMatch(/pathParams\(\w*\)\?\.headers\}/);
+        expect(service).toMatch(
+          /Money\.encode\(pathParams\(\w*\)!\.encodedParams\)/,
+        );
+      }
+      expect(service).toContain(
+        '{ headers, headers2, encodedParams }: SavePricePathParameters',
+      );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  },
+);
+
 it('imports a formatType used only by inline models in single mode (#4739)', async () => {
   const workspace = await createTempWorkspace();
   try {

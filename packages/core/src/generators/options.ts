@@ -9,6 +9,7 @@ import {
   type GetterBody,
   type GetterQueryParam,
   type GetterResponse,
+  type NormalizedAngularOptions,
   type NormalizedOutputOptions,
   OutputClient,
   OutputHttpClient,
@@ -32,6 +33,26 @@ import {
  * {@link GetterQueryParam.objectQueryParams}. See issue #3705.
  */
 export type AngularObjectParamStrategy = 'flatten' | 'comma' | 'deepObject';
+
+/** In httpResource mode, mutations still generate service methods. */
+export function isAngularRetrievalVerb(
+  verb: Verbs,
+  operationName?: string,
+  clientOverride?: NormalizedAngularOptions['client'],
+): boolean {
+  if (clientOverride === 'httpResource') return true;
+  if (clientOverride === 'httpClient') return false;
+  if (verb === 'get' || verb === 'query') return true;
+
+  if (verb === 'post' && operationName) {
+    const prefix = /^(?:search|list|find|query|get|fetch|lookup|filter)/i.exec(
+      operationName,
+    )?.[0];
+    // A lowercase letter after the prefix means it is part of a longer word.
+    return !!prefix && !/^[a-z]/.test(operationName.slice(prefix.length));
+  }
+  return false;
+}
 
 const getRequiredNullCondition = (requiredNullableKeys: string[]) =>
   requiredNullableKeys.length > 0
@@ -948,10 +969,9 @@ export function generateAxiosOptions({
     [
       bodyOptionKey,
       isAngular && angularObserve ? 'observe' : undefined,
+      queryParams ? 'params' : undefined,
       ...(isRequestConfig ? ['method', 'url'] : []),
-      ...(angularDispatch
-        ? ['headers', 'responseType', queryParams ? 'params' : undefined]
-        : []),
+      ...(angularDispatch ? ['headers', 'responseType'] : []),
     ].filter((key): key is string => key !== undefined),
   );
 
@@ -997,7 +1017,9 @@ export function generateAxiosOptions({
 
   if (!isRequestOptions) {
     if (queryParams) {
-      if (isAngular) {
+      if (isAngular && angularParamsRef) {
+        value += `\n        params: ${angularParamsRef},`;
+      } else if (isAngular) {
         const iifeExpr = buildAngularParamsFilterExpression({
           paramsExpression: 'params ?? {}',
           requiredNullableParamKeys: requiredNullableQueryParamKeys,
@@ -1006,12 +1028,9 @@ export function generateAxiosOptions({
           paramsFilter,
           useSharedHelper: false,
         });
-        value +=
-          angularObserve && angularParamsRef
-            ? `\n        params: ${angularParamsRef},`
-            : paramsSerializer
-              ? `\n        params: ${paramsSerializer.name}(${iifeExpr}),`
-              : `\n        params: ${iifeExpr},`;
+        value += paramsSerializer
+          ? `\n        params: ${paramsSerializer.name}(${iifeExpr}),`
+          : `\n        params: ${iifeExpr},`;
       } else {
         value += '\n        params,';
       }
@@ -1045,12 +1064,9 @@ export function generateAxiosOptions({
     }
   }
 
-  // The non-Angular client writes its own `headers` key when it has header
-  // parameters or a Content-Type. That key then holds the static headers.
+  // The generated headers key also holds any static headers.
   const mergesHeaders =
-    isRequestOptions &&
-    !isAngular &&
-    (!!headers || !!contentType || !!lockedHeaders);
+    isRequestOptions && (!!headers || !!contentType || !!lockedHeaders);
   const { headers: staticHeaders, ...staticOptions } = isObject(requestOptions)
     ? requestOptions
     : {};
@@ -1105,23 +1121,32 @@ export function generateAxiosOptions({
         });
         value += `\n        params: ${callExpr},`;
       } else {
-        value += '\n        params: {...params, ...options?.params},';
+        const defaults = isObject(staticOptions.params)
+          ? `...${stringify(staticOptions.params)}, `
+          : '';
+        value += `\n        params: {${defaults}...params, ...options?.params},`;
       }
     }
 
-    if (angularJsonBody) {
+    if (angularJsonBody || (isAngular && headers && isObject(staticHeaders))) {
       const declaredHeaders = headers
         ? getAngularHeadersExpression(
             'headers ?? {}',
             requiredNullableHeaderKeys,
           )
         : undefined;
-      // The caller's headers replace the static ones, as they do when only
-      // `...options` sets them.
-      const callerHeaders = isObject(staticHeaders)
-        ? `options?.headers ?? ${stringify(staticHeaders)}`
+      // The caller replaces the static headers. With header parameters,
+      // apply those first so a static key cannot mask a declared one.
+      const defaults = isObject(staticHeaders)
+        ? stringify(staticHeaders)
         : undefined;
-      value += `\n        headers: ${getAngularHttpHeadersExpression({ jsonBody: angularJsonBody, declaredHeaders, callerHeaders })},`;
+      value += `\n        headers: ${getAngularHttpHeadersExpression({
+        jsonBody: angularJsonBody,
+        declaredHeaders,
+        staticHeaders: headers ? defaults : undefined,
+        callerHeaders:
+          !headers && defaults ? `options?.headers ?? ${defaults}` : undefined,
+      })},`;
     } else if (headers && isAngular) {
       const headersExpression = getAngularHeadersExpression(
         'headers ?? {}',

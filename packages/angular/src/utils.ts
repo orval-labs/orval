@@ -4,6 +4,7 @@ import {
   getAngularObjectParamStrategies,
   getDefaultContentType,
   getReferencedIdentifiers,
+  isAngularRetrievalVerb,
   isBoolean,
   getSchemaLibrary,
   hasPackageVersionAtLeast,
@@ -420,28 +421,7 @@ export const getRelevantVerbOptionsForTag = (
  * }
  * ```
  */
-export function isRetrievalVerb(
-  verb: Verbs,
-  operationName?: string,
-  clientOverride?: ClientOverride,
-): boolean {
-  // Per-operation override takes precedence
-  if (clientOverride === 'httpResource') return true;
-  if (clientOverride === 'httpClient') return false;
-
-  // Absent a per-operation override, safe retrieval verbs stay in httpResource.
-  if (verb === 'get' || verb === 'query') return true;
-
-  // POST with a retrieval-like operation name
-  if (verb === 'post' && operationName) {
-    const prefix = /^(?:search|list|find|query|get|fetch|lookup|filter)/i.exec(
-      operationName,
-    )?.[0];
-    // A lowercase letter after the prefix means it is part of a longer word.
-    return !!prefix && !/^[a-z]/.test(operationName.slice(prefix.length));
-  }
-  return false;
-}
+export const isRetrievalVerb = isAngularRetrievalVerb;
 
 export function isMutationVerb(
   verb: Verbs,

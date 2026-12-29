@@ -3643,6 +3643,7 @@ describe('angular httpResource generator', () => {
         url: '/other',
         method: 'POST',
         body: {},
+        context: { a: 1 },
         params: { a: 1 },
         custom: true,
         timeout: undefined,

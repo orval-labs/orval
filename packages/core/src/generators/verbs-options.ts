@@ -1,4 +1,5 @@
 import {
+  camelPathParamName,
   getBodiesByContentType,
   getBody,
   getOperationId,
@@ -43,6 +44,7 @@ import {
   isObject,
   isString,
   isVerb,
+  mapTemplateExpressions,
   operationJsDoc,
   mergeDeep,
   sanitize,
@@ -55,6 +57,7 @@ import {
   getLockedRequestOptionsUnsupportedReason,
   combineLockedHeaders,
   getGeneratedRequestOptionKeys,
+  isAngularRetrievalVerb,
   isFetchBasedHttpClient,
   usesFetchRequestBuilder,
 } from './options';
@@ -113,9 +116,11 @@ const resolveBodyNameShadowing = (
   body: GetterBody,
   operationName: string,
   params: GetterParams,
+  renamedParams?: ReadonlyMap<string, string>,
 ): GetterBody => {
   if (
     RESERVED_PARAM_NAMES.has(body.implementation) ||
+    renamedParams?.has(body.implementation) ||
     params.some(({ name }) => name === body.implementation)
   ) {
     const takenNames = new Set([
@@ -245,9 +250,55 @@ async function buildVerbOption({
       })
     : undefined;
 
+  // Reserve only names this operation declares. Renaming a named path
+  // parameter also changes the key its callers pass (#5051).
+  const renamedParams = new Map<string, string>();
+  if (
+    output.target &&
+    parameters.path.length &&
+    (headers || formatTypeEncoding) &&
+    isString(output.client) &&
+    !['hono', 'zod', 'valibot', 'effect'].includes(output.client)
+  ) {
+    // A resource reads named parameters as properties of pathParams().
+    // Only a service method destructures them into local variables.
+    const namedResource =
+      output.client === 'angular' &&
+      output.override.useNamedParameters &&
+      output.override.angular.client === 'httpResource' &&
+      isAngularRetrievalVerb(
+        verb,
+        operationName,
+        override.operations[operationId]?.angular?.client,
+      );
+    const names = parameters.path.map(({ parameter }) =>
+      camelPathParamName(parameter.name),
+    );
+    const taken = new Set([...names, operationName, rawBody.implementation]);
+    // A custom serializer or filter can replace the built-in query encoding.
+    const encodesQuery =
+      formatTypeEncoding &&
+      ((output.client === 'solid-start' && !override.mutator) ||
+        (usesFetchRequestBuilder(output) && !override.paramsSerializer) ||
+        ((output.client === 'angular' ||
+          (output.client === 'angular-query' &&
+            output.httpClient === 'angular')) &&
+          !override.paramsFilter &&
+          (!override.paramsSerializer || override.mutator)));
+    for (const name of names) {
+      if (
+        !namedResource &&
+        ((headers && name === 'headers') ||
+          (encodesQuery && name === 'encodedParams'))
+      ) {
+        renamedParams.set(name, getUniqueName(name, taken));
+      }
+    }
+  }
   const params = getParams({
     pathRoute,
     pathParams: parameters.path,
+    renamedParams,
     includeDescriptions: output.client === 'react-query',
     operationId,
     context,
@@ -262,6 +313,7 @@ async function buildVerbOption({
     rawBody,
     methodName ?? operationName,
     params,
+    renamedParams,
   );
 
   const props = getProps({
@@ -355,7 +407,9 @@ async function buildVerbOption({
   const verbOption: GeneratorVerbOptions = {
     verb,
     tags,
-    route,
+    route: renamedParams.size
+      ? mapTemplateExpressions(route, (name) => renamedParams.get(name) ?? name)
+      : route,
     pathRoute,
     summary,
     description,
