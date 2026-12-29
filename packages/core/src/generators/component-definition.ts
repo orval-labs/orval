@@ -1,8 +1,9 @@
+import { getResReqTypes, isBinaryScalarSchema } from '../getters';
 import {
-  getResReqTypes,
-  hasZodSchemaTypes,
-  isBinaryScalarSchema,
-} from '../getters';
+  getZodComponentAlias,
+  hasZodComponents,
+  resolveMediaSchema,
+} from '../getters/zod-media';
 import type {
   ContextSpec,
   GeneratorSchema,
@@ -19,18 +20,16 @@ export function generateComponentDefinition(
   suffix: string,
   prefix = '',
 ): GeneratorSchema[] {
-  if (Object.keys(responses).length === 0) {
-    return [];
-  }
-
   const generatorSchemas: GeneratorSchema[] = [];
-  const zod = hasZodSchemaTypes(context);
-  for (const [name, response] of Object.entries(responses)) {
+  const zod = hasZodComponents(context);
+  for (const name of Object.keys(responses)) {
+    const response = responses[name];
     // Inline content types are named after the component too, so they must use
     // the collision-aware name (`Error` / `error` → `Error` / `Error2`).
     const baseName = getComponentBaseName(responses, name);
+    const modelName = getComponentModelName(baseName, prefix, suffix);
+    if (getZodComponentAlias(response, modelName, context)) continue;
     const allResponseTypes = getResReqTypes(
-      // oxlint-disable-next-line typescript/no-unsafe-argument
       [[suffix, response]],
       baseName,
       context,
@@ -50,7 +49,11 @@ export function generateComponentDefinition(
     for (const { originalSchema } of media) {
       if (originalSchema === undefined) continue;
       // Check Blob before an object with optional fields can strip it to {}.
-      if (zod && isBinaryScalarSchema(originalSchema)) {
+      if (
+        zod &&
+        media.length > 1 &&
+        isBinaryScalarSchema(resolveMediaSchema(originalSchema, context))
+      ) {
         contentSchemas.unshift(originalSchema);
       } else {
         contentSchemas.push(originalSchema);
@@ -64,12 +67,10 @@ export function generateComponentDefinition(
         ? { anyOf: unionMembers }
         : (unionMembers.at(0) ??
           contentSchemas.at(0) ??
-          (zod ? true : undefined));
+          (zod && context.output.schemas ? true : undefined));
 
     const type = allResponseTypes.map(({ value }) => value).join(' | ');
 
-    const modelName = getComponentModelName(baseName, prefix, suffix);
-    // oxlint-disable-next-line typescript/no-unsafe-argument
     const doc = jsDoc(response);
     const model = `${doc}export type ${modelName} = ${type || 'unknown'};\n`;
 

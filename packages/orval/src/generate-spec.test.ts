@@ -4261,6 +4261,7 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
                     ...PETSTORE_SPEC.components?.schemas,
                     PetResponse: { type: 'string' },
                     DataBody: { $ref: '#/components/schemas/Pet' },
+                    Bytes: { type: 'string', format: 'binary' },
                   },
                   responses: {
                     Pet: {
@@ -4271,6 +4272,15 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
                   requestBodies: {
                     Data: { $ref: '#/components/requestBodies/Shared' },
                     Shared: json('DataBody'),
+                    Upload: { $ref: '#/components/requestBodies/Mixed' },
+                    Mixed: {
+                      content: {
+                        ...json('Pet').content,
+                        'application/octet-stream': {
+                          schema: { $ref: '#/components/schemas/Bytes' },
+                        },
+                      },
+                    },
                   },
                 },
               },
@@ -4298,6 +4308,7 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
           files.match(/export const PetResponse = zod\.string\(/g),
         ).toHaveLength(1);
         expect(files.match(/export const DataBody = Pet\b/g)).toHaveLength(1);
+        expect(files).toContain('UploadBody = zod.union([Bytes,Pet])');
       } finally {
         await rm(workspace, { recursive: true, force: true });
       }
@@ -4339,11 +4350,31 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
                         '204': { $ref: '#/components/responses/Empty' },
                       },
                     },
+                    put: {
+                      operationId: 'uploadFile',
+                      requestBody: { $ref: '#/components/requestBodies/File' },
+                      responses: { '204': { description: 'Uploaded' } },
+                    },
                   },
                 },
                 components: {
+                  schemas: {
+                    FileBody: {},
+                    Bytes: { type: 'string', format: 'binary' },
+                  },
                   requestBodies: {
                     Data: { content: { [contentType]: { schema } } },
+                    File: {
+                      content: {
+                        'image/png': {},
+                        'application/octet-stream': {
+                          schema: { $ref: '#/components/schemas/FileBody' },
+                        },
+                        'application/pdf': {
+                          schema: { $ref: '#/components/schemas/Bytes' },
+                        },
+                      },
+                    },
                     Upload: { $ref: '#/components/requestBodies/Mixed' },
                     Mixed: {
                       content: {
@@ -4412,6 +4443,12 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
             : "http.post('*/pets'",
         );
         expect(files['default/download-pets.faker.ts']).toContain('new Blob(');
+        const fileBody = files['model/fileBody.zod.ts'];
+        expect(fileBody.match(/export const FileBody =/g)).toHaveLength(1);
+        expect(fileBody).toContain('FileBody = zod.unknown()');
+        expect(files['default/upload-file.msw.ts']).toContain(
+          "http.put<PathParams, Blob>('*/pets'",
+        );
       } finally {
         await rm(workspace, { recursive: true, force: true });
       }

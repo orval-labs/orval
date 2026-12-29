@@ -158,12 +158,12 @@ function getMSWBodyType(
 ): string {
   if (!definition || isInlineSchema(originalSchema)) return definition;
 
-  const { content } = resolveRef<OpenApiRequestBodyObject>(
+  const { content } = resolveRef<Partial<OpenApiRequestBodyObject>>(
     originalSchema,
     context,
   ).schema;
   let hasType = false;
-  for (const [contentType, { schema }] of Object.entries(content)) {
+  for (const [contentType, { schema }] of Object.entries(content ?? {})) {
     // Binary media contribute Blob even without a schema.
     if (isBinaryContentType(contentType)) {
       hasType = true;

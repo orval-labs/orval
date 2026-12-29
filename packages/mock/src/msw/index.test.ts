@@ -841,6 +841,7 @@ describe('generateMSW', () => {
       'text/plain': { schema: { type: 'string' } },
     } as const;
     it.each([
+      { schema: {}, zod: true, content: undefined, typed: false },
       { schema: true, zod: false, content: jsonAndText, typed: false },
       { schema: {}, zod: false, content: jsonAndText, typed: true },
       {
@@ -887,6 +888,7 @@ describe('generateMSW', () => {
           spec: {
             components: {
               schemas: { Value: schema },
+              // @ts-expect-error A body can omit content with input validation disabled.
               requestBodies: { Data: { content } },
             },
           },

@@ -12,8 +12,6 @@ import {
   generateImports,
   type GeneratorImport,
   type GeneratorMutator,
-  getComponentSchema,
-  getRef,
   getReferencedFormatTypeImports,
   getImportExtension,
   getRefInfo,
@@ -29,7 +27,6 @@ import {
   type OpenApiParameterWithSchemaObject,
   type OpenApiReferenceObject,
   type OpenApiRequestBodyObject,
-  type OpenApiResponseObject,
   type OpenApiSchemaObject,
   pascal,
   resolveRef,
@@ -317,6 +314,7 @@ interface WriteZodSchemasInput {
   target: string;
   schemas: {
     name: string;
+    componentName?: string;
     schema?: OpenApiSchemaObject | OpenApiReferenceObject;
   }[];
 }
@@ -1158,7 +1156,11 @@ function getReusableSchemaRoots(
   );
   const contentSchemas = new Map<string, OpenApiSchemaObject>();
   if (spec.components?.responses || spec.components?.requestBodies) {
-    const byName = new Map(schemas.map(({ name, schema }) => [name, schema]));
+    const byName = new Map(
+      schemas
+        .filter(({ componentName }) => componentName === undefined)
+        .map(({ name, schema }) => [name, schema]),
+    );
     for (const section of ['responses', 'requestBodies'] as const) {
       const components = spec.components[section];
       if (!components) continue;
@@ -1167,25 +1169,6 @@ function getReusableSchemaRoots(
         const name = resolveSchemaName(ref, context);
         const schema = byName.get(name);
         if (schema === undefined) continue;
-        // A response named Pet can point to schemas.PetResponse through
-        // another response. The schema already owns that export.
-        const { content } = resolveRef<
-          OpenApiRequestBodyObject | OpenApiResponseObject
-        >(components[key], context).schema;
-        const media = Object.values(content ?? {}).filter(hasSchemaDefinition);
-        if (
-          media.length > 0 &&
-          media.every((entry) => {
-            const target = getRef(entry.schema);
-            return (
-              target !== undefined &&
-              getComponentSchema(target, context) !== undefined &&
-              resolveSchemaName(target, context) === name
-            );
-          })
-        ) {
-          continue;
-        }
         refs.push(ref);
         contentSchemas.set(ref, schema);
       }

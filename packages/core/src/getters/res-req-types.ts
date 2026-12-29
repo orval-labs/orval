@@ -61,6 +61,11 @@ import {
   hasZodSchemaTypes,
   isPlainStringFormatType,
 } from './scalar';
+import {
+  getZodComponentAlias,
+  hasZodComponents,
+  resolveMediaSchema,
+} from './zod-media';
 
 const getSchemaType = (s: OpenApiSchemaObject) =>
   isBooleanJsonSchema(s)
@@ -133,12 +138,9 @@ const getMediaTypeSchema = (
   }
   // Binary media alone give the client a Blob. Keep explicit schemas and
   // defaults: a JSON default cannot be passed to zod.instanceof(Blob).
-  if (hasZodSchemaTypes(context) && isBinaryContentType(contentType)) {
-    const schema = mediaType.schema ?? true;
+  if (hasZodComponents(context) && isBinaryContentType(contentType)) {
     const resolved = toObjectSchema(
-      isInlineSchema(schema)
-        ? schema
-        : resolveSchemaRef(schema, context).schema,
+      resolveMediaSchema(mediaType.schema ?? true, context),
     );
     if (hasOnlyAnnotations(resolved)) {
       return { ...resolved, type: 'string', format: 'binary' };
@@ -330,16 +332,19 @@ export function getResReqTypes(
         const isFormUrlEncoded = isFormUrlEncodedContentType(contentType);
 
         if ((!isFormData && !isFormUrlEncoded) || !mediaType.schema) {
+          const inlineBlob =
+            isBinaryContentType(contentType) &&
+            getZodComponentAlias(bodySchema, name, context) === 'blob';
           return [
             {
-              value: name,
-              imports: [{ name, schemaName }],
+              value: inlineBlob ? 'Blob' : name,
+              imports: inlineBlob ? [] : [{ name, schemaName }],
               schemas: [],
-              type: 'unknown',
+              type: inlineBlob ? 'Blob' : 'unknown',
               isEnum: false,
-              isRef: true,
+              isRef: !inlineBlob,
               hasReadonlyProps: false,
-              dependencies: [name],
+              dependencies: inlineBlob ? [] : [name],
               originalSchema: getMediaTypeSchema(
                 mediaType,
                 contentType,
