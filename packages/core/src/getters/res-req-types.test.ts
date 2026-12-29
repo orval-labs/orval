@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { createTestContextSpec, type TestOverride } from '../test-utils';
 import { toScript } from '../test-utils/typescript';
 import type {
+  OpenApiMediaTypeObject,
   ContextSpec,
   GetterResponse,
   OpenApiReferenceObject,
@@ -162,6 +163,88 @@ describe('getSuccessResponseType', () => {
     'requests text for "%s"',
     (contentType) => {
       expect(getSuccessResponseType(responseWith(contentType))).toBe('text');
+    },
+  );
+
+  // A parameter does not make a text body JSON.
+  it.each([
+    ['alone', {}],
+    ['next to a 204', { '204': { description: 'empty' } }],
+  ])('requests text for text/plain; profile=json %s', (_, empty) => {
+    const response = getResponse({
+      responses: {
+        '200': {
+          description: 'ok',
+          content: {
+            'text/plain; profile=json': { schema: { type: 'string' } },
+          },
+        },
+        ...empty,
+      },
+      operationName: 'readX',
+      context,
+    });
+
+    expect(getSuccessResponseType(response)).toBe('text');
+  });
+
+  // The first media type of a `$ref` response decides how to read the body.
+  it.each(['text/plain', 'text/plain; profile=json'])(
+    'requests text for a $ref response with %s before JSON',
+    (textType) => {
+      const schema = { type: 'string' } as const;
+      const response = getResponse({
+        responses: { '200': { $ref: '#/components/responses/Name' } },
+        operationName: 'readX',
+        context: extendContext({
+          spec: {
+            components: {
+              responses: {
+                Name: {
+                  description: 'ok',
+                  content: {
+                    [textType]: { schema },
+                    'application/json': { schema },
+                  },
+                },
+              },
+            },
+          },
+        }),
+      });
+
+      expect(getSuccessResponseType(response)).toBe('text');
+    },
+  );
+
+  // NDJSON listed after text does not make the response JSON.
+  it.each<[string, OpenApiMediaTypeObject]>([
+    ['with', { schema: { type: 'string' } }],
+    ['without', {}],
+  ])(
+    'requests text for a $ref response with text before NDJSON %s a schema',
+    (_, ndjson) => {
+      const response = getResponse({
+        responses: { '200': { $ref: '#/components/responses/Name' } },
+        operationName: 'readX',
+        context: extendContext({
+          spec: {
+            components: {
+              responses: {
+                Name: {
+                  description: 'ok',
+                  content: {
+                    'text/plain': { schema: { type: 'string' } },
+                    'application/x-ndjson': ndjson,
+                  },
+                },
+              },
+            },
+          },
+        }),
+      });
+
+      expect(getSuccessResponseType(response)).toBe('text');
     },
   );
 

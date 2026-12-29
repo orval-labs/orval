@@ -38,9 +38,11 @@ import {
   type ContentTypeFilter,
   filterByContentType,
   getFormDataFieldFileType,
+  getMediaTypeKind,
   isBinaryContentType,
   isFormDataContentType,
   isFormUrlEncodedContentType,
+  isJsonOrNdjsonContentType,
   isTextContentType,
 } from '../utils/content-type';
 import { getNumberWord, jsStringLiteralEscape } from '../utils/string';
@@ -117,7 +119,7 @@ interface GetResReqContentTypesOptions {
 export const SSE_JSON_MARKER = 'x-orval-sse-json';
 
 export const isEventStreamMediaType = (contentType: string) =>
-  contentType.split(';', 1)[0].trim().toLowerCase() === 'text/event-stream';
+  getMediaTypeKind(contentType) === 'event-stream';
 
 const getMediaTypeSchema = (
   mediaType: OpenApiMediaTypeObject,
@@ -227,7 +229,7 @@ function getResReqContentTypes({
 
 /** Whether the media type is text whose body is not parsed as JSON. */
 const isPlainTextContentType = (contentType: string) =>
-  isTextContentType(contentType) && !contentType.toLowerCase().includes('json');
+  isTextContentType(contentType) && !isJsonOrNdjsonContentType(contentType);
 
 /** Whether the `$ref` points to a schema whose type is `string`. */
 function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
@@ -499,7 +501,7 @@ export function getResReqTypes(
               generatePrimitiveSchema:
                 generatePrimitiveSchemas &&
                 key.startsWith('2') &&
-                isNonStreamingJson(contentType),
+                getMediaTypeKind(contentType) === 'json',
             });
 
             if (!resolvedValue) {
@@ -707,15 +709,6 @@ export function getReferencedResponseTypes(
   );
 }
 
-const isNonStreamingJson = (contentType: string): boolean => {
-  const lowerContentType = contentType.toLowerCase();
-  return (
-    lowerContentType.includes('json') &&
-    !lowerContentType.includes('ndjson') &&
-    !lowerContentType.includes('nd-json')
-  );
-};
-
 /**
  * Whether an inline response declares no `content`. It is typed `void` and
  * recorded as `application/json`. A schema whose format maps to `void` gives
@@ -788,7 +781,7 @@ export function getSuccessResponseType(
   }
 
   const hasJsonResponse = successContentTypes.some((contentType) =>
-    contentType.toLowerCase().includes('json'),
+    isJsonOrNdjsonContentType(contentType),
   );
   const hasTextResponse = successContentTypes.some((contentType) =>
     isTextContentType(contentType),

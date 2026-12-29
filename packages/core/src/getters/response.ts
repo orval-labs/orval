@@ -14,6 +14,7 @@ import type {
 import {
   dedupeUnionType,
   filterByContentType,
+  getMediaTypeKind,
   isBinaryContentType,
   isEmptySchemaObject,
   isInlineSchema,
@@ -124,7 +125,7 @@ export function getResponse({
     const untypedJson = Object.entries(content ?? {})
       .filter(
         ([contentType, { schema }]) =>
-          contentType.toLowerCase().includes('json') && schema === undefined,
+          getMediaTypeKind(contentType) === 'json' && schema === undefined,
       )
       .map(([contentType]) => ({ contentType }));
     return filterByContentType(untypedJson, contentType).length > 0;

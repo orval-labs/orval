@@ -8,7 +8,12 @@ import type {
   OpenApiSchemaObject,
   ResReqTypesValue,
 } from '@orval/core';
-import { GetterPropType, OutputClient, OutputHttpClient } from '@orval/core';
+import {
+  GetterPropType,
+  getResponse,
+  OutputClient,
+  OutputHttpClient,
+} from '@orval/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -210,6 +215,20 @@ describe('getResponseAccept', () => {
     });
 
     const csv = { value: 'string', contentType: 'text/csv' };
+
+    it('reads text with a JSON parameter as text', () => {
+      const profiled = {
+        value: 'string',
+        contentType: 'text/plain; profile=json',
+      };
+      const accept = getResponseAccept(
+        makeVerbOptions({ response: success(profiled, csv, empty) }),
+        angularContext,
+      );
+
+      expect(accept?.responseTypes.get(profiled.contentType)).toBe('text');
+    });
+
     const pdf = { value: 'Blob', contentType: 'application/pdf' };
     const several: [
       name: string,
@@ -848,6 +867,34 @@ describe('angular-query output for several media types (#4930)', () => {
     );
     return implementation;
   };
+
+  it.each([
+    [
+      'ndjson without a schema and text',
+      {
+        'application/x-ndjson': {},
+        'text/plain': { schema: { type: 'string' as const } },
+      },
+    ],
+    [
+      'text with a JSON profile',
+      { 'text/plain; profile=json': { schema: { type: 'string' as const } } },
+    ],
+  ])('reads %s next to a 204 as text (#5067)', async (_name, content) => {
+    const implementation = await generate({
+      response: getResponse({
+        responses: {
+          '200': { description: 'ok', content },
+          '204': { description: 'empty' },
+        },
+        operationName: 'report',
+        context: angularContext,
+      }),
+    });
+
+    expect(implementation).toContain("responseType: 'text'");
+    expect(implementation).not.toMatch(/accept|application\/json/i);
+  });
 
   it('passes the option to the request and to the query key', async () => {
     const implementation = await generate();
