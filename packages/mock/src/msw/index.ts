@@ -9,7 +9,10 @@ import {
   type GeneratorImport,
   type GeneratorOptions,
   type GeneratorVerbOptions,
+  type GetterBody,
   type GlobalMockOptions,
+  hasSchemaDefinition,
+  hasZodSchemaTypes,
   isEmptySchemaObject,
   isFunction,
   isInlineSchema,
@@ -26,6 +29,7 @@ import {
   type StrictMockSchemaKind,
   isOctetStreamContentType,
   toObjectSchema,
+  withoutOuterAnnotations,
 } from '@orval/core';
 
 import { getDelay } from '../delay';
@@ -144,6 +148,32 @@ export const generateMSWImports: GenerateMockImports = ({
     isAllowSyntheticDefaultImports,
   );
 };
+
+// An untyped request component exports `unknown`, which does not satisfy
+// MSW's DefaultBodyType. A missing schema contributes no union member, but
+// an explicit unconstrained schema makes the entire union unknown.
+function getMSWBodyType(
+  { definition, originalSchema }: GetterBody,
+  context: ContextSpec,
+): string {
+  if (!definition || isInlineSchema(originalSchema)) return definition;
+
+  const { content } = resolveRef<OpenApiRequestBodyObject>(
+    originalSchema,
+    context,
+  ).schema;
+  const media = Object.values(content).filter(hasSchemaDefinition);
+  const untyped = media.some(({ schema }) => {
+    if (!isInlineSchema(schema)) {
+      const resolved = resolveRef<OpenApiSchemaObject>(schema, context).schema;
+      // TypeScript keeps a referenced empty object as a named interface.
+      if (!hasZodSchemaTypes(context)) return resolved === true;
+      schema = resolved;
+    }
+    return isEmptySchemaObject(withoutOuterAnnotations(toObjectSchema(schema)));
+  });
+  return media.length && !untyped ? definition : '';
+}
 
 /**
  * Builds the type arguments passed to `http.<verb>` and `HttpResponseResolver`
@@ -589,21 +619,9 @@ function generateDefinition(
       })`;
   }
 
-  // An untyped component exports `unknown`, which does not satisfy MSW's
-  // DefaultBodyType constraint. Let MSW supply its default in that case.
-  const untypedBody =
-    body.definition &&
-    !isInlineSchema(body.originalSchema) &&
-    Object.values(
-      resolveRef<OpenApiRequestBodyObject>(body.originalSchema, context).schema
-        .content,
-    ).every(
-      ({ schema }) =>
-        schema === undefined || schema === true || isEmptySchemaObject(schema),
-    );
   const typeArguments = getMSWTypeArguments(
     pathRoute,
-    untypedBody ? '' : body.definition,
+    getMSWBodyType(body, context),
   );
   const infoType = `Parameters<HttpResponseResolver${typeArguments}>[0]`;
   // The `HttpHandler` constructor takes no type arguments, so only the

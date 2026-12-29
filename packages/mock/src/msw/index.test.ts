@@ -836,6 +836,60 @@ describe('generateMSW', () => {
       );
     });
 
+    it.each([
+      { schema: true, zod: false, type: '{ id: string }' },
+      { schema: {}, zod: false, type: '{ id: string }, DataBody' },
+      {
+        schema: { description: 'Any JSON value' },
+        zod: true,
+        type: '{ id: string }',
+      },
+      {
+        schema: { type: 'string' },
+        zod: true,
+        type: '{ id: string }, DataBody',
+      },
+    ] as const)(
+      'types a referenced request body with $schema (Zod: $zod)',
+      ({ schema, zod, type }) => {
+        const verb = createTestGeneratorVerbOptions({
+          ...mockVerbOptions,
+          verb: 'post',
+          body: {
+            definition: 'DataBody',
+            originalSchema: { $ref: '#/components/requestBodies/Data' },
+          },
+        });
+        const context = createTestContextSpec({
+          output: {
+            schemas: zod
+              ? { type: 'zod', path: './model', splitByTags: false }
+              : undefined,
+          },
+          spec: {
+            components: {
+              schemas: { Value: schema },
+              requestBodies: {
+                Data: {
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/Value' },
+                    },
+                    'text/plain': { schema: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          },
+        });
+        const { implementation } = generateMSW(verb, {
+          ...baseOptions,
+          context,
+        });
+        expect(implementation.handler).toContain(`http.post<${type}>`);
+      },
+    );
+
     it('should unwrap NonReadonly from the request body type', () => {
       const putVerbOptions = createTestGeneratorVerbOptions({
         ...mockVerbOptions,
