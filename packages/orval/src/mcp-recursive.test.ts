@@ -48,6 +48,7 @@ const spec = {
     '/mutual': operation('saveMutual', ref('A')),
     '/nullable': operation('saveNullable', ref('Linked')),
     '/defaults': operation('saveDefaults', ref('Defaults')),
+    '/bound-defaults': operation('saveBoundDefaults', ref('BoundNode')),
     '/sibling-part': operation('saveSiblingPart', ref('SiblingPart')),
     '/extended': operation('saveExtended', ref('Extended')),
     '/json': operation('saveJson', ref('Json')),
@@ -468,6 +469,24 @@ const spec = {
           },
         },
       },
+      KindAnchor: {
+        $dynamicAnchor: 'kind',
+        type: 'string',
+        enum: ['a', 'b'],
+      },
+      BaseNode: {
+        $dynamicAnchor: 'self',
+        type: 'object',
+        properties: {
+          kind: { $dynamicRef: '#kind' },
+          list: {
+            type: 'array',
+            items: { $dynamicRef: '#self' },
+            default: [{ kind: 'a' }],
+          },
+        },
+      },
+      BoundNode: { $dynamicAnchor: 'self', allOf: [ref('BaseNode')] },
       SiblingPart: {
         type: 'object',
         properties: {

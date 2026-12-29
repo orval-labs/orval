@@ -43,7 +43,6 @@ import {
   isDateFormatType,
   isDynamicReference,
   isNumber,
-  isDataKey,
   isObject,
   isSchemaNullable,
   isString,
@@ -346,43 +345,6 @@ const withOwnBounds = (schema: OpenApiSchemaObject, type: string) =>
 const INT32_MIN = -2_147_483_648;
 const INT32_MAX = 2_147_483_647;
 
-/** Whether a schema holds a type that a default in a named const widens. */
-const holdsNarrowType = (
-  value: unknown,
-  context: ContextSpec,
-  seen = new Set<string>(),
-): boolean => {
-  if (Array.isArray(value)) {
-    return value.some((item) => holdsNarrowType(item, context, seen));
-  }
-  if (!isObject(value)) return false;
-  const circularRef = getCircularRef(value);
-  if (circularRef) {
-    const { ref, siblings, property } = circularRef;
-    return holdsNarrowType(
-      property?.schema ?? { ...siblings, $ref: ref },
-      context,
-      seen,
-    );
-  }
-  if ('enum' in value || 'const' in value || 'prefixItems' in value) {
-    return true;
-  }
-  const { $ref } = value;
-  if (isString($ref) && !seen.has($ref)) {
-    seen.add($ref);
-    if (holdsNarrowType(tryResolveRefSchema($ref, context), context, seen)) {
-      return true;
-    }
-  }
-  return Object.entries(value).some(([key, child]) =>
-    // A property can have the name of a keyword.
-    key === 'properties' && isObject(child)
-      ? holdsNarrowType(Object.values(child), context, seen)
-      : !isDataKey(key) && holdsNarrowType(child, context, seen),
-  );
-};
-
 /**
  * Whether a schema's default has to be emitted inline rather than hoisted into
  * a named const.
@@ -397,12 +359,12 @@ const holdsNarrowType = (
  * still found.
  *
  * @param schema Schema node to inspect, from anywhere in the document
- * @param context Finds the component of a circular ref
+ * @param isFilled Whether the default has a value that could widen
  * @param seen Nodes already visited, guarding against a self-referential schema
  */
 function needsInlineDefault(
   schema: unknown,
-  context: ContextSpec,
+  isFilled = true,
   seen = new Set<object>(),
 ): boolean {
   if (!schema || typeof schema !== 'object') {
@@ -413,7 +375,8 @@ function needsInlineDefault(
   }
   seen.add(schema);
 
-  if (getCircularRef(schema)) return holdsNarrowType(schema, context);
+  // Its component can hold any of these shapes.
+  if (getCircularRef(schema)) return isFilled;
 
   const node = schema as Record<string, unknown>;
 
@@ -429,7 +392,7 @@ function needsInlineDefault(
     if ('$ref' in (items as Record<string, unknown>)) {
       return true;
     }
-    if (needsInlineDefault(items, context, seen)) {
+    if (needsInlineDefault(items, isFilled, seen)) {
       return true;
     }
   }
@@ -437,7 +400,7 @@ function needsInlineDefault(
   const properties = node.properties;
   if (properties && typeof properties === 'object') {
     return Object.values(properties as Record<string, unknown>).some((child) =>
-      needsInlineDefault(child, context, seen),
+      needsInlineDefault(child, isFilled, seen),
     );
   }
 
@@ -3010,8 +2973,9 @@ export const generateZodValidationSchemaDefinition = (
       // hoisting it into a named const. A named const loses TypeScript's
       // contextual type information, widening tuple arrays to `T[]` and
       // enum-literal properties to their base type (#4023, #4024).
+      const isFilled = Object.keys(schema.default).length > 0;
       if (
-        Object.values(properties).some((p) => needsInlineDefault(p, context))
+        Object.values(properties).some((p) => needsInlineDefault(p, isFilled))
       ) {
         defaultVarName = defaultValue;
         defaultValue = undefined;
@@ -3033,7 +2997,7 @@ export const generateZodValidationSchemaDefinition = (
         ('enum' in schema.items ||
           schema.items.type === 'object' ||
           '$ref' in schema.items ||
-          needsInlineDefault(schema.items, context));
+          needsInlineDefault(schema.items));
       const isArrayWithEnumItems =
         Array.isArray(schema.default) &&
         typeList.includes('array') &&
