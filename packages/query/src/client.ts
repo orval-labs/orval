@@ -8,6 +8,7 @@ import {
   generateJsonScalarBody,
   generateMutatorConfig,
   generateMutatorRequestOptions,
+  getGlobalTypeNames,
   getMutatorConfigHeaders,
   omitLockedRequestOptions,
   generateAxiosUrl,
@@ -45,6 +46,7 @@ import {
   GetterPropType,
   getSchemaLibrary,
   getStandardSchemaLibrary,
+  qualifyTemplate,
   resolveStandardSchema,
   isFetchBasedHttpClient,
   isOperationInTagBucket,
@@ -132,19 +134,20 @@ export const getRawResponseType = (
   accept?: ResponseAccept,
   useBrandedTypes = false,
 ): string | undefined => {
+  const { blobTypeName = 'Blob' } = response;
   if (accept) {
     const responseTypes = new Set(accept.responseTypes.values());
     if (responseTypes.has('json')) return;
     return [
       ...[...responseTypes].map((type) =>
-        type === 'text' ? 'string' : 'Blob',
+        type === 'text' ? 'string' : blobTypeName,
       ),
       ...(response.types.success.some(isBodylessResponse) ? ['void'] : []),
     ].join(' | ');
   }
   if (isStringNextToBodyless(response)) {
     // `formatType` can type a binary body as a string.
-    if (response.isBlob) return 'Blob | void';
+    if (response.isBlob) return `${blobTypeName} | void`;
     // The string that `HttpClient` returns is not assignable to a branded type.
     return useBrandedTypes ? 'string | void' : response.definition.success;
   }
@@ -157,7 +160,7 @@ export const getRawResponseType = (
   ) {
     return;
   }
-  return responseType === 'text' ? 'string' : 'Blob';
+  return responseType === 'text' ? 'string' : blobTypeName;
 };
 
 const ANGULAR_HTTP_CLIENT_REQUIRED =
@@ -344,6 +347,7 @@ export const generateAngularHttpRequestFunction = (
     paramsSerializer && !paramsFilter
       ? getPresentParamsExpression(queryParams?.requiredNullableKeys)
       : buildAngularParamsFilterExpression({
+          recordTypeName: getGlobalTypeNames(context).record,
           paramsExpression: hasParamsHook
             ? 'params ?? {}'
             : getAngularJsonParamsExpression({
@@ -553,7 +557,7 @@ export const generateAngularHttpRequestFunction = (
   // Note: http parameter is passed from the inject* function which has injection context
   return `${override.query.shouldExportHttpClient ? 'export ' : ''}const ${operationName} = (
     http: HttpClient${additionalParams ? `,\n    ${additionalParams}` : ''}
-  ): Promise<${dataType}> => {
+  ): ${getGlobalTypeNames(context).promise}<${dataType}> => {
     ${bodyForm}
     ${urlConstruction}
     ${acceptDeclarations}${responseDeclaration}const request$ = ${httpCall};
@@ -872,7 +876,7 @@ export const generateAxiosRequestFunction = (
     paramsSerializerOptions: override.paramsSerializerOptions,
   });
 
-  const httpRequestFunctionImplementation = `${override.query.shouldExportHttpClient ? 'export ' : ''}const ${operationName} = (\n    ${queryProps} ${optionsArgs} ): Promise<AxiosResponse<${
+  const httpRequestFunctionImplementation = `${override.query.shouldExportHttpClient ? 'export ' : ''}const ${operationName} = (\n    ${queryProps} ${optionsArgs} ): ${getGlobalTypeNames(context).promise}<AxiosResponse<${
     response.definition.success || 'unknown'
   }>> => {
     ${unrefStatements}
@@ -1259,10 +1263,13 @@ export const getQueryHeader: ClientHeaderBuilder = (params) => {
     );
 
     return usesFilterParams
-      ? getAngularFilteredParamsHelperBody({
-          hasObjectParams,
-          useBigInt: params.output.override.useBigInt,
-        })
+      ? qualifyTemplate(
+          getAngularFilteredParamsHelperBody({
+            hasObjectParams,
+            useBigInt: params.output.override.useBigInt,
+          }),
+          params,
+        )
       : '';
   }
 

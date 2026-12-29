@@ -27,6 +27,7 @@ import {
   getCustomFormatType,
   getFormatTypeError,
   getFormDataFieldFileType,
+  getGlobalTypeNames,
   getKey,
   getNumberWord,
   getPropertyNamingConvention,
@@ -3028,7 +3029,10 @@ export const generateZodValidationSchemaDefinition = (
     if (!hasDefault) return;
     // A JSON default cannot be a Blob. Apply it only to a missing input,
     // keeping the file check intact for values that were supplied.
-    if (functions[0]?.[0] === 'instanceof' && functions[0][1] === 'Blob') {
+    if (
+      functions[0]?.[0] === 'instanceof' &&
+      functions[0][1] === getGlobalTypeNames(context).blob
+    ) {
       functions.splice(0, functions.length, [
         'anyOf',
         [
@@ -3294,7 +3298,7 @@ export const generateZodValidationSchemaDefinition = (
         // binary fields stay `string` rather than becoming `File` (#3664). A
         // mapped binary format is a wire string its conversion decodes.
         if (!urlEncoded && schema.format === 'binary' && !formatTypeTransform) {
-          functions.push(['instanceof', 'Blob']);
+          functions.push(['instanceof', getGlobalTypeNames(context).blob]);
           break;
         }
 
@@ -3307,7 +3311,7 @@ export const generateZodValidationSchemaDefinition = (
           isOctetStreamContentType(schema.contentMediaType) &&
           !schema.contentEncoding
         ) {
-          functions.push(['instanceof', 'Blob']);
+          functions.push(['instanceof', getGlobalTypeNames(context).blob]);
           break;
         }
 
@@ -5789,7 +5793,7 @@ ${Object.entries(objectArgs)
         current = {
           expr: zodMiniCall(
             'union',
-            `[${zodMiniCall('instanceof', 'Blob')}, ${zodMiniCall('string')}]`,
+            `[${zodMiniCall('instanceof', args as string)}, ${zodMiniCall('string')}]`,
           ),
           kind: 'union',
         };
@@ -6318,7 +6322,7 @@ ${Object.entries(mergedProperties)
 
     // File | string for text contentMediaType/encoding (user can pass string, runtime wraps in Blob)
     if (fn === 'fileOrString') {
-      return 'zod.instanceof(Blob).or(zod.string())';
+      return `zod.instanceof(${args as string}).or(zod.string())`;
     }
 
     if (fn === 'allOf') {
@@ -6861,8 +6865,8 @@ export const generateFormDataZodSchema = (
           !!resolvedPropSchema && isSchemaNullable(resolvedPropSchema);
         const fileFunctions: [string, unknown][] = [
           fileType === 'binary'
-            ? ['instanceof', 'Blob']
-            : ['fileOrString', undefined],
+            ? ['instanceof', getGlobalTypeNames(context).blob]
+            : ['fileOrString', getGlobalTypeNames(context).blob],
         ];
         if (!isRequired && isNullable) {
           fileFunctions.push(['nullish', undefined]);

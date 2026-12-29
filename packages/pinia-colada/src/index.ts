@@ -4,6 +4,7 @@ import {
   type ClientGeneratorsBuilder,
   type GeneratorDependency,
   type GeneratorVerbOptions,
+  getGlobalTypeNames,
   type GetterProp,
   GetterPropType,
   getRouteAsArray,
@@ -391,7 +392,8 @@ ${hookMutator ? `  const ${infiniteFactory} = ${getInfiniteOptions}();\n` : ''} 
         const props = verb.props.map(
           (prop, index) => `${prop.name}${optional(prop)}: ${typeAt(index)}`,
         );
-        const generic = `<TError = ${error}, TContext extends Record<string, unknown> = Record<string, never>>`;
+        const { record } = getGlobalTypeNames(options.context);
+        const generic = `<TError = ${error}, TContext extends ${record}<string, unknown> = ${record}<string, never>>`;
         const optionType = `UseMutationOptions<${data}, ${varsType}, TError, TContext>`;
         const configType = `{ mutation?: Omit<${optionType}, 'mutation'>; ${requestOption} }`;
         const requestArgs = [

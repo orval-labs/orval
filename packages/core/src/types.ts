@@ -3064,6 +3064,7 @@ export type ClientHeaderBuilder = (params: {
   provideIn: boolean | 'root' | 'any';
   hasAwaitedType: boolean;
   output: NormalizedOutputOptions;
+  spec?: OpenApiDocument;
   verbOptions: Record<string, GeneratorVerbOptions>;
   tag?: string;
   isDefaultTagBucket?: boolean;
@@ -3133,6 +3134,11 @@ export interface GetterResponse {
     errors: string;
   };
   isBlob: boolean;
+  /**
+   * The built-in `Blob`, set to `globalThis.Blob` when a component named `Blob`
+   * shadows it.
+   */
+  blobTypeName?: string;
   types: {
     success: ResReqTypesValue[];
     errors: ResReqTypesValue[];
@@ -3376,10 +3382,16 @@ export type ResReqTypesValue = ScalarValue & {
   representations?: ResReqTypesValue[];
 };
 
+/** What the global names depend on. Hand-built callers may omit the spec. */
+export type GlobalTypeContext = Pick<ContextSpec, 'output'> &
+  Partial<Pick<ContextSpec, 'spec'>>;
+
 export interface FinalizeMockImplementationOptions {
   mockOptions?: Pick<MockOptions, 'required' | 'nonNullable'>;
   strictSchemaTypeNames?: readonly string[];
   strictMockSchemaKinds?: Readonly<Record<string, StrictMockSchemaKind>>;
+  /** For the names of the built-ins, see `getGlobalTypeNames`. */
+  context?: GlobalTypeContext;
 }
 
 export interface WriteSpecBuilder {
@@ -3470,6 +3482,7 @@ export type GeneratorClientHeader = (data: {
   hasAwaitedType: boolean;
   titles: GeneratorClientExtra;
   output: NormalizedOutputOptions;
+  spec?: OpenApiDocument;
   verbOptions: Record<string, GeneratorVerbOptions>;
   tag?: string;
   isDefaultTagBucket?: boolean;

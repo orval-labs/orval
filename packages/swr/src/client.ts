@@ -10,6 +10,7 @@ import {
   type GeneratorMutator,
   type GeneratorOptions,
   type GeneratorVerbOptions,
+  getGlobalTypeNames,
   getHttpClientOptions,
   type GetterResponse,
   GetterPropType,
@@ -169,7 +170,7 @@ const generateAxiosRequestFunction = (
     'implementation',
   )} ${
     isRequestOptions ? `options?: AxiosRequestConfig\n` : ''
-  } ): Promise<AxiosResponse<${
+  } ): ${getGlobalTypeNames(context).promise}<AxiosResponse<${
     response.definition.success || 'unknown'
   }>> => {${bodyForm}${jsonScalarBody.statements}
     return axios${
@@ -257,6 +258,7 @@ export const getSwrMutationFetcherType = (
   includeHttpResponseReturnType: boolean | undefined,
   typeName: string,
   mutator?: GeneratorMutator,
+  promiseTypeName = 'Promise',
 ) => {
   if (isFetchBasedHttpClient(httpClient)) {
     const responseType = fetchResponseTypeName(
@@ -270,11 +272,11 @@ export const getSwrMutationFetcherType = (
       includeHttpResponseReturnType &&
       response.types.success.length > 0;
 
-    return `Promise<${responseType}${isSuccessOnly ? 'Success' : ''}>`;
+    return `${promiseTypeName}<${responseType}${isSuccessOnly ? 'Success' : ''}>`;
   } else if (mutator) {
-    return `Promise<${response.definition.success || 'unknown'}>`;
+    return `${promiseTypeName}<${response.definition.success || 'unknown'}>`;
   } else {
-    return `Promise<AxiosResponse<${response.definition.success || 'unknown'}>>`;
+    return `${promiseTypeName}<AxiosResponse<${response.definition.success || 'unknown'}>>`;
   }
 };
 

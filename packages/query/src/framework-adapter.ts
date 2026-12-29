@@ -78,6 +78,8 @@ export interface MutationOnSuccessContext {
   /** Folds every target into one `queryClient` call per method. */
   generateInvalidateCalls: (targets: InvalidateTarget[]) => string;
   uniqueInvalidates: InvalidateTarget[];
+  /** See `getGlobalTypeNames`. */
+  promiseTypeName: string;
 }
 
 export interface MutationHookBodyContext {
@@ -428,6 +430,8 @@ export interface PrefetchContext {
   queryProperties: string;
   isRequestOptions: boolean;
   hasQueryV5WithQueryMethod: boolean;
+  /** See `getGlobalTypeNames`. */
+  promiseTypeName: string;
 }
 
 /** Fields that have factory defaults in withDefaults(), so adapters only override what differs. */

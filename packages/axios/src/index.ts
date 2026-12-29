@@ -11,6 +11,7 @@ import {
   generateJsonScalarBody,
   generateMutatorConfig,
   generateMutatorRequestOptions,
+  getGlobalTypeNames,
   getMutatorConfigHeaders,
   omitLockedRequestOptions,
   generateOptions,
@@ -246,6 +247,7 @@ const generateAxiosImplementation = (
     context.output.tsconfig,
   );
 
+  const { promise } = getGlobalTypeNames(context);
   const bodyForm = generateFormDataAndUrlEncodedFunction({
     formData,
     formUrlEncoded,
@@ -314,7 +316,7 @@ export type ${pascal(typeName)}Result = ${axiosResponse.name}`
       }) => {${bodyForm}
       return ${mutator.name}<${response.definition.success || 'unknown'}>(
       ${mutatorConfig},
-      ${requestOptions})${includeHttpResponseReturnType ? ` as Promise<${axiosResponse.name}>` : ''};
+      ${requestOptions})${includeHttpResponseReturnType ? ` as ${promise}<${axiosResponse.name}>` : ''};
     }
   `,
       returnType,
@@ -375,8 +377,8 @@ export type ${pascal(typeName)}Result = ${axiosResponse.name}`
       isRequestOptions
         ? `options${context.output.optionsParamRequired ? '' : '?'}: ${omitLockedRequestOptions('AxiosRequestConfig', override.lockedRequestOptions)}\n`
         : ''
-    } ): Promise<${includeHttpResponseReturnType ? axiosResponse.name : `AxiosResponse<${response.definition.success || 'unknown'}>`}> => {${bodyForm}${jsonScalarBody.statements}
-    return ${axiosRef}.${verb === Verbs.QUERY ? 'request' : verb}(${options})${includeHttpResponseReturnType ? emptyResponseNormalization + ` as Promise<${axiosResponse.name}>` : ''};
+    } ): ${promise}<${includeHttpResponseReturnType ? axiosResponse.name : `AxiosResponse<${response.definition.success || 'unknown'}>`}> => {${bodyForm}${jsonScalarBody.statements}
+    return ${axiosRef}.${verb === Verbs.QUERY ? 'request' : verb}(${options})${includeHttpResponseReturnType ? emptyResponseNormalization + ` as ${promise}<${axiosResponse.name}>` : ''};
   }
 ${isFactoryMode ? urlImplementation.replace(/^export /, '') : urlImplementation}`,
     returnType,

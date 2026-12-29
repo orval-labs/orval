@@ -17,6 +17,7 @@ import {
   type GeneratorImport,
   type GeneratorVerbOptions,
   getFileInfo,
+  getGlobalTypeNames,
   getOperationTagKey,
   getOrvalGeneratedTypes,
   getParamsInPath,
@@ -985,6 +986,7 @@ const generateContextFile = ({
   tsconfig,
   useReadonly,
   useReadonlyArrays,
+  blobTypeName,
   validator,
 }: {
   path: string;
@@ -993,6 +995,7 @@ const generateContextFile = ({
   tsconfig?: Tsconfig;
   useReadonly?: boolean;
   useReadonlyArrays?: boolean;
+  blobTypeName?: string;
   validator?: boolean | 'hono' | NormalizedMutator;
 }) => {
   let content = `import type { Context, Env } from 'hono';\n\n`;
@@ -1032,7 +1035,7 @@ const generateContextFile = ({
   );
 
   if (contexts.some((context) => context.includes('NonReadonly<'))) {
-    content += getOrvalGeneratedTypes(useReadonlyArrays);
+    content += getOrvalGeneratedTypes(useReadonlyArrays, blobTypeName);
     content += '\n';
   }
 
@@ -1075,6 +1078,7 @@ const generateContextFiles = (
         tsconfig: output.tsconfig,
         useReadonly: output.override.useReadonly,
         useReadonlyArrays: output.override.useReadonlyArrays,
+        blobTypeName: getGlobalTypeNames(context).blob,
         validator: output.override.hono.validator,
       });
       return { content: `${header}${code}`, path };
@@ -1089,6 +1093,7 @@ const generateContextFiles = (
     tsconfig: output.tsconfig,
     useReadonly: output.override.useReadonly,
     useReadonlyArrays: output.override.useReadonlyArrays,
+    blobTypeName: getGlobalTypeNames(context).blob,
     validator: output.override.hono.validator,
   });
 

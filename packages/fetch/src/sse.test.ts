@@ -864,6 +864,34 @@ describe('OpenAPI 3.2 itemSchema and schema-less SSE (#4610)', () => {
     expect(types[0].contentType).toBe('text/event-stream');
   });
 
+  it.each(['application/x-ndjson', 'application/ndjson'])(
+    'resolves itemSchema on %s responses (#5080)',
+    (contentType) => {
+      const context = makeContext('inline');
+      const types = getResReqTypes(
+        [
+          [
+            '200',
+            {
+              description: 'OK',
+              content: {
+                [contentType]: {
+                  itemSchema: { $ref: '#/components/schemas/GameState' },
+                } as never,
+              },
+            },
+          ],
+        ],
+        'getGameStateResponse',
+        context,
+      );
+
+      expect(types).toHaveLength(1);
+      expect(types[0].value).toBe('GameState');
+      expect(types[0].contentType).toBe(contentType);
+    },
+  );
+
   it('does not apply itemSchema fallback to non-SSE media types', () => {
     const context = makeContext('inline');
     const types = getResReqTypes(
