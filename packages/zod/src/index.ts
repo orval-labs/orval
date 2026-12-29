@@ -3957,7 +3957,9 @@ const acceptedValues = ({
     accepted = {
       string: !isOther,
       everyString: isAny || fn === 'string',
-      other: isAny || isOther,
+      // A date reaches a coerced schema as plain text or, as most clients send
+      // a `Date`, as a JSON string.
+      other: isAny || isOther || fn === 'date',
     };
   }
   return {

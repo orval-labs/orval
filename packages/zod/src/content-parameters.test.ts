@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import {
   type OpenApiParameterObject,
   OutputClient,
+  type ZodCoerceType,
   type ZodVariantOption,
 } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
@@ -39,10 +40,13 @@ const generate = async (
     variant?: ZodVariantOption;
     generateReusableSchemas?: boolean;
     unsupported?: 'error';
+    coerce?: { query: ZodCoerceType[] };
   } = {},
   queryParameters = parameters,
+  useDates = false,
 ) => {
   const override = {
+    useDates,
     zod: { ...zod, generate: { query: true, param: true, header: true } },
   };
   const options = createTestGeneratorOptions({
@@ -287,6 +291,29 @@ describe.each([
     const parse = await parser({ anyOf: [auto, integer], default: 'auto' });
     expect(parse()).toMatchObject({ success: true, data: { q: 'auto' } });
     expect(parse('42')).toMatchObject({ success: true, data: { q: 42 } });
+  });
+
+  it('reads a coerced date as text and as JSON', async () => {
+    const query = evaluate(
+      await generate(
+        OutputClient.HONO,
+        { ...options, coerce: { query: ['date'] } },
+        [json('q', { type: 'string', format: 'date-time' })],
+        true,
+      ),
+      zod,
+    );
+    const text = '2026-01-02T03:04:05.000Z';
+    const date = new Date(text);
+
+    // The axios client sends the text. The fetch, angular and solid-start
+    // clients send JSON.
+    expect(query.safeParse({ q: text })).toMatchObject({ data: { q: date } });
+    expect(query.safeParse({ q: JSON.stringify(date) })).toMatchObject({
+      data: { q: date },
+    });
+    expect(query.safeParse({ q: 'shoes' }).success).toBe(false);
+    expect(query.safeParse({}).success).toBe(true);
   });
 
   it('keeps the text of a string format and a constant', async () => {
