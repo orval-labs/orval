@@ -613,6 +613,44 @@ export const isIterableStream = (
       getSuccessEntries(verbOptions.response),
     ));
 
+/** Whether the response type a request resolves to leaves out the errors. */
+export const returnsOnlySuccess = ({
+  response,
+  override,
+}: Pick<GeneratorVerbOptions, 'response' | 'override'>): boolean =>
+  override.fetch.forceSuccessResponse &&
+  override.fetch.includeHttpResponseReturnType &&
+  response.types.success.length > 0;
+
+/** Whether a successful response of an operation can be a stream. */
+export const canStreamSuccess = (
+  verbOptions: Pick<GeneratorVerbOptions, 'response' | 'mutator' | 'override'>,
+  context?: ContextSpec,
+): boolean =>
+  isStreamingEventStream(verbOptions, context) ||
+  getNdJsonMode(verbOptions.response) !== undefined;
+
+/**
+ * How the `stream` of an operation's response type is read, or `undefined` when
+ * the type has none. `ndjson` includes the unread `Response` of a failed
+ * request, and of a custom mutator, whose lines are not iterable.
+ */
+export const getStreamFormat = (
+  verbOptions: Pick<GeneratorVerbOptions, 'response' | 'mutator' | 'override'>,
+  context?: ContextSpec,
+): 'sse' | 'ndjson' | undefined => {
+  if (isStreamingEventStream(verbOptions, context)) return 'sse';
+  const { success, errors } = verbOptions.response.types;
+  const entries = returnsOnlySuccess(verbOptions)
+    ? success
+    : [...success, ...errors];
+  return splitNdJsonEntries(entries).some((entry) =>
+    isNdJsonStreamEntry(verbOptions, entry),
+  )
+    ? 'ndjson'
+    : undefined;
+};
+
 export const isContentTypeJson = (contentType: string) =>
   contentType.toLowerCase().includes('json') &&
   !isContentTypeNdJson(contentType);
