@@ -291,7 +291,12 @@ ${preserveNullableBranch}${scalarBranch}  }
 export const getAngularFilteredParamsHelperBody = ({
   hasObjectParams = false,
   useBigInt = false,
-}: { hasObjectParams?: boolean; useBigInt?: boolean } = {}): string => {
+  name = 'filterParams',
+}: {
+  hasObjectParams?: boolean;
+  useBigInt?: boolean;
+  name?: string;
+} = {}): string => {
   const bigIntCheck = (name: string) =>
     useBigInt ? `typeof ${name} === 'bigint' || ` : '';
   const bigIntToString = (name: string) =>
@@ -300,25 +305,25 @@ export const getAngularFilteredParamsHelperBody = ({
     return `type AngularHttpParamValue = string | number | boolean | Array<string | number | boolean>;
 type AngularHttpParamValueWithNullable = AngularHttpParamValue | null;
 
-function filterParams(
+function ${name}(
   params: object,
   requiredNullableKeys?: ReadonlySet<string>,
   preserveRequiredNullables?: false,
   passthroughKeys?: undefined,
 ): Record<string, AngularHttpParamValue>;
-function filterParams(
+function ${name}(
   params: object,
   requiredNullableKeys: ReadonlySet<string> | undefined,
   preserveRequiredNullables: true,
   passthroughKeys?: undefined,
 ): Record<string, AngularHttpParamValueWithNullable>;
-function filterParams(
+function ${name}(
   params: object,
   requiredNullableKeys: ReadonlySet<string> | undefined,
   preserveRequiredNullables: boolean | undefined,
   passthroughKeys: ReadonlySet<string>,
 ): Record<string, unknown>;
-function filterParams(
+function ${name}(
   params: object,
   requiredNullableKeys: ReadonlySet<string> = new Set(),
   preserveRequiredNullables = false,
@@ -375,32 +380,32 @@ function filterParams(
 type AngularHttpParamValueWithNullable = AngularHttpParamValue | null;
 type AngularObjectParamStrategy = 'flatten' | 'comma' | 'deepObject';
 
-function filterParams(
+function ${name}(
   params: object,
   requiredNullableKeys?: ReadonlySet<string>,
   preserveRequiredNullables?: false,
   passthroughKeys?: undefined,
 ): Record<string, AngularHttpParamValue>;
-function filterParams(
+function ${name}(
   params: object,
   requiredNullableKeys: ReadonlySet<string> | undefined,
   preserveRequiredNullables: true,
   passthroughKeys?: undefined,
 ): Record<string, AngularHttpParamValueWithNullable>;
-function filterParams(
+function ${name}(
   params: object,
   requiredNullableKeys: ReadonlySet<string> | undefined,
   preserveRequiredNullables: boolean | undefined,
   passthroughKeys: ReadonlySet<string>,
 ): Record<string, unknown>;
-function filterParams(
+function ${name}(
   params: object,
   requiredNullableKeys: ReadonlySet<string> | undefined,
   preserveRequiredNullables: boolean | undefined,
   passthroughKeys: ReadonlySet<string> | undefined,
   objectParamStrategies: Readonly<Record<string, AngularObjectParamStrategy>>,
 ): Record<string, AngularHttpParamValue>;
-function filterParams(
+function ${name}(
   params: object,
   requiredNullableKeys: ReadonlySet<string> = new Set(),
   preserveRequiredNullables = false,
@@ -528,16 +533,17 @@ export const getAngularFilteredParamsCallExpression = (
   objectParamStrategies: Readonly<
     Record<string, AngularObjectParamStrategy>
   > = {},
+  helperName = 'filterParams',
 ): string => {
   const baseArgs = `${paramsExpression}, new Set<string>(${JSON.stringify(requiredNullableParamKeys)})`;
   const hasObjectStrategies = Object.keys(objectParamStrategies).length > 0;
   if (hasObjectStrategies) {
-    return `filterParams(${baseArgs}, ${preserveRequiredNullables}, new Set<string>(${JSON.stringify(nonPrimitiveKeys)}), ${JSON.stringify(objectParamStrategies)} as const)`;
+    return `${helperName}(${baseArgs}, ${preserveRequiredNullables}, new Set<string>(${JSON.stringify(nonPrimitiveKeys)}), ${JSON.stringify(objectParamStrategies)} as const)`;
   }
   if (nonPrimitiveKeys.length > 0) {
-    return `filterParams(${baseArgs}, ${preserveRequiredNullables}, new Set<string>(${JSON.stringify(nonPrimitiveKeys)}))`;
+    return `${helperName}(${baseArgs}, ${preserveRequiredNullables}, new Set<string>(${JSON.stringify(nonPrimitiveKeys)}))`;
   }
-  return `filterParams(${baseArgs}${preserveRequiredNullables ? ', true' : ''})`;
+  return `${helperName}(${baseArgs}${preserveRequiredNullables ? ', true' : ''})`;
 };
 
 /**
@@ -566,6 +572,7 @@ export const buildAngularParamsFilterExpression = ({
   useSharedHelper,
   useBigInt,
   recordTypeName,
+  filterParamsName = 'filterParams',
 }: {
   paramsExpression: string;
   requiredNullableParamKeys?: string[];
@@ -578,9 +585,11 @@ export const buildAngularParamsFilterExpression = ({
   useBigInt?: boolean;
   /** For the inline filter, see `getGlobalTypeNames`. */
   recordTypeName?: string;
+  /** Local name of the shared Angular `filterParams` helper. */
+  filterParamsName?: string;
 }): string => {
   if (paramsFilter) {
-    return `${paramsFilter.name}(${paramsExpression})`;
+    return `${paramsFilter.localAlias ?? paramsFilter.name}(${paramsExpression})`;
   }
   if (preserveRequiredNullables) {
     const keepsNull = getRequiredNullCondition(requiredNullableParamKeys);
@@ -593,6 +602,7 @@ export const buildAngularParamsFilterExpression = ({
       preserveRequiredNullables,
       nonPrimitiveKeys,
       objectParamStrategies,
+      filterParamsName,
     );
   }
   return getAngularFilteredParamsExpression(
@@ -861,6 +871,8 @@ interface GenerateAxiosOptions {
   paramsFilter?: GeneratorMutator;
   /** See `getGlobalTypeNames`. */
   recordTypeName?: string;
+  /** Local name of the shared Angular `filterParams` helper. */
+  filterParamsName?: string;
 }
 
 interface GenerateAxiosUrlOptions {
@@ -941,6 +953,7 @@ export function generateAxiosOptions({
   paramsSerializerOptions,
   paramsFilter,
   recordTypeName,
+  filterParamsName,
 }: GenerateAxiosOptions) {
   const isRequestOptions = requestOptions !== false;
   // Object-serialization strategies (issue #3705) are only meaningful when
@@ -1038,7 +1051,7 @@ export function generateAxiosOptions({
           recordTypeName,
         });
         value += paramsSerializer
-          ? `\n        params: ${paramsSerializer.name}(${iifeExpr}),`
+          ? `\n        params: ${paramsSerializer.localAlias ?? paramsSerializer.name}(${iifeExpr}),`
           : `\n        params: ${iifeExpr},`;
       } else {
         value += '\n        params,';
@@ -1118,8 +1131,9 @@ export function generateAxiosOptions({
           objectParamStrategies: angularObjectParamStrategies,
           paramsFilter,
           useSharedHelper: true,
+          filterParamsName,
         });
-        value += `\n        params: ${paramsSerializer.name}(${callExpr}),`;
+        value += `\n        params: ${paramsSerializer.localAlias ?? paramsSerializer.name}(${callExpr}),`;
       } else if (isAngular) {
         const callExpr = buildAngularParamsFilterExpression({
           paramsExpression: '{...params, ...options?.params}',
@@ -1127,6 +1141,7 @@ export function generateAxiosOptions({
           objectParamStrategies: angularObjectParamStrategies,
           paramsFilter,
           useSharedHelper: true,
+          filterParamsName,
         });
         value += `\n        params: ${callExpr},`;
       } else {
@@ -1197,7 +1212,7 @@ export function generateAxiosOptions({
   ) {
     const qsOptions = paramsSerializerOptions?.qs;
     value += paramsSerializer
-      ? `\n        paramsSerializer: ${paramsSerializer.name},`
+      ? `\n        paramsSerializer: ${paramsSerializer.localAlias ?? paramsSerializer.name},`
       : `\n        paramsSerializer: (params) => qs.stringify(params, ${JSON.stringify(
           qsOptions,
         )}),`;
@@ -1247,6 +1262,8 @@ interface GenerateOptionsOptions {
   paramsFilter?: GeneratorMutator;
   /** See `getGlobalTypeNames`. */
   recordTypeName?: string;
+  /** Local name of the shared Angular `filterParams` helper. */
+  filterParamsName?: string;
 }
 
 export function generateOptions({
@@ -1273,6 +1290,7 @@ export function generateOptions({
   paramsSerializerOptions,
   paramsFilter,
   recordTypeName,
+  filterParamsName,
 }: GenerateOptionsOptions) {
   const bodyIdentifier = getIsBodyVerb(verb)
     ? generateBodyOptions(body, isFormData, isFormUrlEncoded)
@@ -1340,6 +1358,7 @@ export function generateOptions({
     paramsSerializerOptions,
     paramsFilter,
     recordTypeName,
+    filterParamsName,
   });
 
   const trimmedAxiosOptions = axiosOptions.trim();
@@ -1481,6 +1500,7 @@ export function generateQueryParamsAxiosConfig(
   paramsFilter?: GeneratorMutator,
   paramsExpression = 'params ?? {}',
   responseTypeExpression?: string,
+  filterParamsName?: string,
 ) {
   const responseType = responseTypeExpression
     ? undefined
@@ -1504,6 +1524,7 @@ export function generateQueryParamsAxiosConfig(
         nonPrimitiveKeys: queryParams.nonPrimitiveKeys,
         paramsFilter,
         useSharedHelper: true,
+        filterParamsName,
       });
       value += `,\n        params: ${paramsExpr}`;
     } else {
@@ -1539,6 +1560,8 @@ interface GenerateMutatorConfigOptions {
   paramsExpression?: string;
   /** Optional JS expression overriding the inferred `responseType` option. */
   responseType?: string;
+  /** Local name of the shared Angular `filterParams` helper. */
+  filterParamsName?: string;
 }
 
 /**
@@ -1602,6 +1625,7 @@ export function generateMutatorConfig({
   accept,
   paramsExpression,
   responseType,
+  filterParamsName,
 }: GenerateMutatorConfigOptions) {
   const bodyOptions = getIsBodyVerb(verb)
     ? generateBodyMutatorConfig(body, isFormData, isFormUrlEncoded)
@@ -1615,6 +1639,7 @@ export function generateMutatorConfig({
     paramsFilter,
     paramsExpression,
     responseType,
+    filterParamsName,
   );
 
   const configHeaders = getMutatorConfigHeaders({
@@ -1933,7 +1958,7 @@ export function generateFormDataAndUrlEncodedFunction({
 
   if (isFormData && body.formData) {
     if (formData) {
-      return `const formData = ${guard}${formData.name}(${body.implementation})`;
+      return `const formData = ${guard}${formData.localAlias ?? formData.name}(${body.implementation})`;
     }
 
     if (body.formatTypeError) throw new Error(body.formatTypeError);
@@ -1943,7 +1968,7 @@ export function generateFormDataAndUrlEncodedFunction({
 
   if (isFormUrlEncoded && body.formUrlEncoded) {
     if (formUrlEncoded) {
-      return `const formUrlEncoded = ${guard}${formUrlEncoded.name}(${body.implementation})`;
+      return `const formUrlEncoded = ${guard}${formUrlEncoded.localAlias ?? formUrlEncoded.name}(${body.implementation})`;
     }
 
     if (body.formatTypeError) throw new Error(body.formatTypeError);

@@ -3005,6 +3005,17 @@ export interface GeneratorClient {
   implementation: string;
   imports: GeneratorImport[];
   mutators?: GeneratorMutator[];
+  /** Optional replacements for the operation's mutator bindings (e.g. local aliases). */
+  mutatorOverrides?: Partial<
+    Record<
+      | 'mutator'
+      | 'formData'
+      | 'formUrlEncoded'
+      | 'paramsSerializer'
+      | 'paramsFilter',
+      GeneratorMutator
+    >
+  >;
   /** When set, overrides the default verbOption.doc prepended to the implementation */
   docComment?: string;
   returnType?: (title?: string) => string;
@@ -3027,6 +3038,7 @@ export interface GeneratorMutatorParsingInfo {
 }
 export interface GeneratorMutator {
   name: string;
+  localAlias?: string;
   path: string;
   default: boolean;
   hasErrorType: boolean;

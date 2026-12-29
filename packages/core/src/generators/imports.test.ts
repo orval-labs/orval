@@ -533,5 +533,40 @@ export type MyError = Error;
         }),
       ).toBe('');
     });
+
+    it('emits an aliased import and matches the alias in implementation', () => {
+      const named = {
+        ...makeMutator('./helpers'),
+        name: 'applyOrvalRequestExtension',
+        localAlias: 'applyOrvalRequestExtension2',
+      };
+      const defaultMutator = {
+        ...makeMutator('./default-helper'),
+        name: 'applyOrvalRequestExtension',
+        localAlias: 'applyOrvalRequestExtension2',
+        default: true,
+      };
+
+      expect(
+        generateMutatorImports({
+          mutators: [named],
+          implementation: 'applyOrvalRequestExtension2(req);',
+        }),
+      ).toBe(
+        "import { applyOrvalRequestExtension as applyOrvalRequestExtension2 } from './helpers';\n",
+      );
+      expect(
+        generateMutatorImports({
+          mutators: [defaultMutator],
+          implementation: 'applyOrvalRequestExtension2(req);',
+        }),
+      ).toBe("import applyOrvalRequestExtension2 from './default-helper';\n");
+      expect(
+        generateMutatorImports({
+          mutators: [named],
+          implementation: 'applyOrvalRequestExtension(req);',
+        }),
+      ).toBe('');
+    });
   });
 });

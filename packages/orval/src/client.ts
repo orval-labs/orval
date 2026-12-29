@@ -593,12 +593,16 @@ export const generateOperations = (
         ],
         mockOutputs,
         tags: verbOption.tags,
-        mutator: verbOption.mutator,
+        mutator: client.mutatorOverrides?.mutator ?? verbOption.mutator,
         clientMutators: client.mutators,
-        formData: verbOption.formData,
-        formUrlEncoded: verbOption.formUrlEncoded,
-        paramsSerializer: verbOption.paramsSerializer,
-        paramsFilter: verbOption.paramsFilter,
+        formData: client.mutatorOverrides?.formData ?? verbOption.formData,
+        formUrlEncoded:
+          client.mutatorOverrides?.formUrlEncoded ?? verbOption.formUrlEncoded,
+        paramsSerializer:
+          client.mutatorOverrides?.paramsSerializer ??
+          verbOption.paramsSerializer,
+        paramsFilter:
+          client.mutatorOverrides?.paramsFilter ?? verbOption.paramsFilter,
         operationName: verbOption.operationName,
         urlHelperName: verbOption.urlHelperName,
         fetchReviver: verbOption.fetchReviver,

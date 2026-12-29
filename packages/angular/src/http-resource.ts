@@ -30,7 +30,9 @@ import {
   generateResponseDateDeserializer,
   generateVerbImports,
   type GeneratorDependency,
+  type GeneratorClient,
   type GeneratorImport,
+  type GeneratorMutator,
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
   getAngularContentTypeMember,
@@ -120,6 +122,7 @@ import {
   type ClientOverride,
   createRouteRegistry,
   getAcceptExpression,
+  getOverrideMutatorNames,
   getReservedNames,
   getDefaultSuccessType,
   getRelevantVerbOptionsForTag,
@@ -416,6 +419,68 @@ const HTTP_RESOURCE_SHARED_EXPORTS: SharedExports = {
   ],
 };
 
+const HTTP_RESOURCE_EXPORTED_VALUE_HELPERS = new Set<string>(
+  HTTP_RESOURCE_SHARED_EXPORTS.values,
+);
+
+const MUTATOR_KEYS = [
+  'mutator',
+  'formData',
+  'formUrlEncoded',
+  'paramsSerializer',
+  'paramsFilter',
+] as const;
+
+const aliasCollidingMutator = (
+  mutator: GeneratorMutator | undefined,
+  reservedNames: ReadonlySet<string>,
+): GeneratorMutator | undefined => {
+  if (!mutator || !HTTP_RESOURCE_EXPORTED_VALUE_HELPERS.has(mutator.name)) {
+    return mutator;
+  }
+  return {
+    ...mutator,
+    localAlias: getUniqueName(mutator.name, reservedNames),
+  };
+};
+
+// Keep exported shared helpers under their public names (for tags-split
+// barrels) and alias colliding user mutator imports locally instead.
+const getExportedHelperMutatorOverrides = (
+  verbOption: GeneratorVerbOptions,
+  override: NormalizedOutputOptions['override'],
+  route: string,
+): NonNullable<GeneratorClient['mutatorOverrides']> => {
+  const reserved = new Set([
+    ...getReservedNames(verbOption, route),
+    ...getOverrideMutatorNames(override),
+    ...HTTP_RESOURCE_EXPORTED_VALUE_HELPERS,
+  ]);
+  const overrides: NonNullable<GeneratorClient['mutatorOverrides']> = {};
+  for (const key of MUTATOR_KEYS) {
+    const aliased = aliasCollidingMutator(verbOption[key], reserved);
+    if (aliased && aliased !== verbOption[key]) {
+      overrides[key] = aliased;
+    }
+  }
+  return overrides;
+};
+
+const withExportedHelperMutatorAliases = (
+  verbOption: GeneratorVerbOptions,
+  override: NormalizedOutputOptions['override'],
+  route: string,
+): GeneratorVerbOptions => {
+  const overrides = getExportedHelperMutatorOverrides(
+    verbOption,
+    override,
+    route,
+  );
+  return Object.keys(overrides).length > 0
+    ? { ...verbOption, ...overrides }
+    : verbOption;
+};
+
 const getHttpResourceFactory = (
   response: { readonly isBlob: boolean },
   contentType: string | undefined,
@@ -697,24 +762,31 @@ const getResourceDateHelpers = (
 interface HeaderHelperNames {
   readonly setAccept: string;
   readonly merge: string;
+  readonly copyOptions: string;
+  readonly filterParams: string;
+  readonly paramsToObject: string;
 }
 
 // One helper serves the whole file, so its name must be free in every operation.
 const getHeaderHelperNames = (
   verbOptions: readonly GeneratorVerbOptions[],
   getRoute: (verbOption: GeneratorVerbOptions) => string,
+  override: NormalizedOutputOptions['override'],
 ): HeaderHelperNames => {
-  const reservedNames = new Set(
-    verbOptions.flatMap((verbOption) => [
+  const reservedNames = new Set([
+    ...getOverrideMutatorNames(override),
+    ...verbOptions.flatMap((verbOption) => [
       ...getReservedNames(verbOption, getRoute(verbOption)),
     ]),
-  );
+  ]);
   return {
     setAccept: getUniqueName('setOrvalAcceptHeader', reservedNames),
-    // Only a request with static headers calls this helper next to the inputs.
-    merge: verbOptions.some(hasStaticHeaders)
-      ? getUniqueName('mergeOrvalResourceHeaders', reservedNames)
-      : 'mergeOrvalResourceHeaders',
+    // Emitted unconditionally in buildHttpResourceOptionsUtilities and called by
+    // applyOrvalRequestExtension, so always pick a collision-free name.
+    merge: getUniqueName('mergeOrvalResourceHeaders', reservedNames),
+    copyOptions: getUniqueName('copyOrvalResourceOptions', reservedNames),
+    filterParams: getUniqueName('filterParams', reservedNames),
+    paramsToObject: getUniqueName('paramsToObject', reservedNames),
   };
 };
 
@@ -979,6 +1051,7 @@ const buildResourceRequest = (
   { serializer }: DateHelperNames,
   contextName: string,
   mergeHeadersName: string,
+  filterParamsName: string,
   isExactOptionalPropertyTypes: boolean,
 ): ResourceRequest => {
   const isFormData = !override.formData.disabled;
@@ -1095,6 +1168,7 @@ const buildResourceRequest = (
         objectParamStrategies,
         paramsFilter,
         useSharedHelper: true,
+        filterParamsName,
       })
     : undefined;
   // With `exactOptionalPropertyTypes`, Angular rejects a `params` key that holds
@@ -1103,7 +1177,7 @@ const buildResourceRequest = (
     isExactOptionalPropertyTypes && (!mutator || mutator.hasSecondArg);
   let paramsLine: string | undefined;
   if (paramsAccess && paramsSerializer) {
-    const serialized = `${paramsSerializer.name}(${filteredParamsValue})`;
+    const serialized = `${paramsSerializer.localAlias ?? paramsSerializer.name}(${filteredParamsValue})`;
     paramsLine = omitsMissingParams
       ? `...(${paramsAccess} ? { params: ${serialized} } : {})`
       : `params: ${paramsAccess} ? ${serialized} : undefined`;
@@ -1550,7 +1624,7 @@ const buildHttpResourceFunction = (
       ...(defaultName === undefined
         ? []
         : [`debugName: ${JSON.stringify(defaultName)}`]),
-      '...copyOrvalResourceOptions(options)',
+      `...${headerHelperNames.copyOptions}(options)`,
       ...entries,
       ...(configuredName === undefined
         ? []
@@ -1642,6 +1716,7 @@ const buildHttpResourceFunction = (
     dateHelpers,
     contextName,
     headerHelperNames.merge,
+    headerHelperNames.filterParams,
     !!output.tsconfig?.compilerOptions?.exactOptionalPropertyTypes,
   );
 
@@ -1665,7 +1740,7 @@ const buildHttpResourceFunction = (
 
   const requestName = getUniqueName('request', reservedNames);
   const baseRequest = isResourceCompatibleMutator
-    ? `${mutator.name}(${requestName})`
+    ? `${mutator.localAlias ?? mutator.name}(${requestName})`
     : requestName;
 
   if (branches) {
@@ -1963,8 +2038,8 @@ export function ${resourceName}(${implementationArgs}): HttpResourceRef<${resour
   };
 };
 
-const copyResourceOptionsHelper = `
-function copyOrvalResourceOptions<T extends object>(options: T | undefined) {
+const getCopyResourceOptionsHelper = (name: string) => `
+function ${name}<T extends object>(options: T | undefined) {
   if (!options) return options;
   const copy: Record<string, unknown> = {};
   // Copy own enumerable data properties without invoking getters, so a caller's
@@ -2049,7 +2124,7 @@ export type ${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<TValue, TRaw = unknown, TOmitPars
     ? Omit<HttpResourceOptions<TValue, TRaw>, 'parse'>
     : HttpResourceOptions<TValue, TRaw>) &
   ${HTTP_RESOURCE_REQUEST_EXTENSION_TYPE_NAME};
-${resources.includes('copyOrvalResourceOptions(') ? qualifyTemplate(copyResourceOptionsHelper, context) : ''}
+${resources.includes(`${headerHelperNames.copyOptions}(`) ? qualifyTemplate(getCopyResourceOptionsHelper(headerHelperNames.copyOptions), context) : ''}
 function ${headerHelperNames.merge}(
   base: HttpResourceRequest['headers'],
   extra: NonNullable<HttpResourceRequest['headers']>,
@@ -2282,11 +2357,15 @@ export const generateHttpResourceHeader = ({
   );
   const getRoute = ({ operationName, route }: GeneratorVerbOptions) =>
     routeRegistry.get(operationName, route);
-  const headerHelperNames = getHeaderHelperNames(relevantVerbOptions, getRoute);
+  const headerHelperNames = getHeaderHelperNames(
+    relevantVerbOptions,
+    getRoute,
+    output.override,
+  );
   const builtResources = retrievals.map((verbOption) => {
     const route = getRoute(verbOption);
     return buildHttpResourceFunction(
-      verbOption,
+      withExportedHelperMutatorAliases(verbOption, output.override, route),
       route,
       output,
       headerHelperNames,
@@ -2329,7 +2408,14 @@ export const generateHttpResourceHeader = ({
     hasGatedObjectQueryParamStrategies,
   );
   const filterParamsHelper = hasBuiltInFilteredQueryParams
-    ? `\n${qualifyTemplate(getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt: output.override.useBigInt }), context)}\n`
+    ? `\n${qualifyTemplate(
+        getAngularFilteredParamsHelperBody({
+          hasObjectParams,
+          useBigInt: output.override.useBigInt,
+          name: headerHelperNames.filterParams,
+        }),
+        context,
+      )}\n`
     : '';
 
   const mutationImplementation = mutations
@@ -2349,9 +2435,20 @@ export const generateHttpResourceHeader = ({
           clientImplementation,
           fullRoute,
         ),
+        fileHelperNames: {
+          filterParams: headerHelperNames.filterParams,
+          paramsToObject: headerHelperNames.paramsToObject,
+        },
       };
 
-      return generateHttpClientImplementation(verbOption, generatorOptions);
+      return generateHttpClientImplementation(
+        withExportedHelperMutatorAliases(
+          verbOption,
+          output.override,
+          fullRoute,
+        ),
+        generatorOptions,
+      );
     })
     .join('\n');
 
@@ -2372,6 +2469,8 @@ ${buildServiceClassOpen({
     : undefined,
   hasObjectParams: mutations.some(hasGatedObjectQueryParamStrategies),
   useBigInt: output.override.useBigInt,
+  filterParamsName: headerHelperNames.filterParams,
+  paramsToObjectName: headerHelperNames.paramsToObject,
   ...getHttpClientObserveOptions(mutations),
   packageJson: output.packageJson,
 })}
@@ -2508,6 +2607,11 @@ export const generateHttpResourceClient: ClientBuilder = (
       : []),
   ];
 
+  const mutatorOverrides = getExportedHelperMutatorOverrides(
+    verbOptions,
+    options.context.output.override,
+    options.route,
+  );
   // The header calls the date helpers declared here, see
   // `getDeclaredDateHelpers`. They are not the operation, so they don't take
   // its doc comment.
@@ -2516,6 +2620,7 @@ export const generateHttpResourceClient: ClientBuilder = (
     docComment: '',
     imports,
     returnType,
+    ...(Object.keys(mutatorOverrides).length > 0 ? { mutatorOverrides } : {}),
   };
 };
 
@@ -2542,9 +2647,6 @@ const buildHttpResourceFile = (
       !verbOption.paramsSerializer,
   );
   const hasObjectParams = retrievals.some(hasGatedObjectQueryParamStrategies);
-  const filterParamsHelper = hasBuiltInFilteredQueryParams
-    ? `\n${qualifyTemplate(getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt: output.override.useBigInt }), context)}\n`
-    : '';
 
   const getRoute = (verbOption: GeneratorVerbOptions) =>
     getFullRoute(
@@ -2552,14 +2654,28 @@ const buildHttpResourceFile = (
       getOperationServers(verbOption, context),
       output.baseUrl,
     );
-  const headerHelperNames = getHeaderHelperNames(retrievals, getRoute);
+  const headerHelperNames = getHeaderHelperNames(
+    retrievals,
+    getRoute,
+    output.override,
+  );
+  const filterParamsHelper = hasBuiltInFilteredQueryParams
+    ? `\n${qualifyTemplate(
+        getAngularFilteredParamsHelperBody({
+          hasObjectParams,
+          useBigInt: output.override.useBigInt,
+          name: headerHelperNames.filterParams,
+        }),
+        context,
+      )}\n`
+    : '';
   const builtResources = retrievals.map((verbOption) => {
     const route = getRoute(verbOption);
     const errorAlias = getHttpResourceErrorAlias(verbOption, route, context);
     const dateHelpers = getResourceDateHelpers(verbOption, context, route);
     return {
       ...buildHttpResourceFunction(
-        verbOption,
+        withExportedHelperMutatorAliases(verbOption, output.override, route),
         route,
         output,
         headerHelperNames,
@@ -2891,19 +3007,29 @@ const buildHttpResourceExtraFile = (
       ),
     )
     .flatMap((verbOption) => {
+      const route = getFullRoute(
+        verbOption.route,
+        getOperationServers(verbOption, context),
+        output.baseUrl,
+      );
+      const aliasedVerbOption = withExportedHelperMutatorAliases(
+        verbOption,
+        output.override,
+        route,
+      );
       // Only include mutators that are compatible with httpResource (single-arg).
       // HttpClient mutators that require (config, httpClient) are skipped.
       const resourceMutator =
-        verbOption.mutator && !verbOption.mutator.hasSecondArg
-          ? verbOption.mutator
+        aliasedVerbOption.mutator && !aliasedVerbOption.mutator.hasSecondArg
+          ? aliasedVerbOption.mutator
           : undefined;
 
       return [
         resourceMutator,
-        verbOption.formData,
-        verbOption.formUrlEncoded,
-        verbOption.paramsSerializer,
-        verbOption.paramsFilter,
+        aliasedVerbOption.formData,
+        aliasedVerbOption.formUrlEncoded,
+        aliasedVerbOption.paramsSerializer,
+        aliasedVerbOption.paramsFilter,
       ].filter(
         (value): value is NonNullable<typeof value> => value !== undefined,
       );

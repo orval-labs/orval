@@ -75,8 +75,10 @@ import {
 import { HTTP_CLIENT_BODY_OPTIONS_TEMPLATE } from './types';
 import { dropUnusedExports } from './unused-exports';
 import {
+  type AngularFileHelperNames,
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
+  getAngularFileHelperNames,
   getReservedNames,
   buildServiceClassOpen,
   getRelevantVerbOptionsForTag,
@@ -101,6 +103,8 @@ export interface HttpClientGeneratorContext {
   context: GlobalTypeContext & Pick<ContextSpec, 'reservedSchemaNames'>;
   /** The `useDatesTransform` helpers the method calls, see `getDateHelpers`. */
   dateHelpers?: DateHelperNames;
+  /** Collision-free names for file-level helpers (`filterParams`, `paramsToObject`). */
+  fileHelperNames?: AngularFileHelperNames;
 }
 
 /** The `useDatesTransform` helpers generated code calls, by name. */
@@ -656,6 +660,7 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
     hasGatedObjectQueryParamStrategies,
   );
   const acceptHelpers = buildAcceptHelpers(relevantVerbs, output);
+  const fileHelperNames = getAngularFileHelperNames(output.override);
 
   return buildServiceClassOpen({
     context: { spec, output },
@@ -671,6 +676,8 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
     hasObjectParams,
     useBigInt: output.override.useBigInt,
     ...getHttpClientObserveOptions(relevantVerbs),
+    filterParamsName: fileHelperNames.filterParams,
+    paramsToObjectName: fileHelperNames.paramsToObject,
     acceptHelpers: `${acceptHelpers}\n\n`,
     packageJson: output.packageJson,
   });
@@ -736,8 +743,16 @@ export const generateHttpClientImplementation = (
     paramsFilter,
     params,
   }: GeneratorVerbOptions,
-  { route: _route, context, dateHelpers = {} }: HttpClientGeneratorContext,
+  {
+    route: _route,
+    context,
+    dateHelpers = {},
+    fileHelperNames: providedFileHelperNames,
+  }: HttpClientGeneratorContext,
 ) => {
+  const fileHelperNames =
+    providedFileHelperNames ??
+    getAngularFileHelperNames(context.output.override);
   // Class-local spelling for Angular tag-scoped classes; see
   // GeneratorVerbOptions.methodName.
   const operationName = methodName ?? reservedOperationName;
@@ -920,6 +935,7 @@ export const generateHttpClientImplementation = (
       accept: mutatorAcceptTypeName ? acceptName : undefined,
       paramsExpression: paramsEncoding ? 'encodedParams' : undefined,
       responseType: mutatorResponseType,
+      filterParamsName: fileHelperNames.filterParams,
     });
 
     const requestOptions = isRequestOptions
@@ -954,7 +970,9 @@ export const generateHttpClientImplementation = (
           ]
         : []),
       ...(isRequestOptions && mutator.hasThirdArg
-        ? [`options?: ThirdParameter<typeof ${mutator.name}>`]
+        ? [
+            `options?: ThirdParameter<typeof ${mutator.localAlias ?? mutator.name}>`,
+          ]
         : []),
     ];
 
@@ -972,7 +990,7 @@ export const generateHttpClientImplementation = (
       : '';
 
     return ` ${operationName}<TData = ${dataType}>(\n    ${implementationParams}\n    ) {${bodyForm}${paramsEncoding ? `\n      ${paramsEncoding}` : ''}
-      return ${mutator.name}<TData>(
+      return ${mutator.localAlias ?? mutator.name}<TData>(
       ${mutatorConfig},
       this.http,
       ${requestOptions})${datesPipe};
@@ -1021,7 +1039,9 @@ export const generateHttpClientImplementation = (
     requestHeadersName,
     acceptName,
     filteredParamsName,
-    ...(paramsSerializer ? [paramsSerializer.name] : []),
+    ...(paramsSerializer
+      ? [paramsSerializer.localAlias ?? paramsSerializer.name]
+      : []),
   ]);
   const baseParsedBodyName = `parsed${pascal(body.implementation)}`;
   let parsedBodyName = baseParsedBodyName;
@@ -1137,22 +1157,24 @@ export const generateHttpClientImplementation = (
         : '';
     const filterExpr = buildAngularParamsFilterExpression({
       paramsExpression: isRequestOptions
-        ? `{${staticParams}...${operationParams}, ...paramsToObject(options?.params)}`
+        ? `{${staticParams}...${operationParams}, ...${fileHelperNames.paramsToObject}(options?.params)}`
         : operationParams,
       requiredNullableParamKeys: queryParams.requiredNullableKeys ?? [],
       preserveRequiredNullables: !!paramsSerializer,
       objectParamStrategies,
       paramsFilter,
       useSharedHelper: true,
+      filterParamsName: fileHelperNames.filterParams,
     });
     paramsDeclaration = paramsSerializer
-      ? `const ${angularParamsRef} = ${paramsSerializer.name}(${filterExpr});\n\n    `
+      ? `const ${angularParamsRef} = ${paramsSerializer.localAlias ?? paramsSerializer.name}(${filterExpr});\n\n    `
       : `${paramsEncoding ? `${paramsEncoding}\n    ` : ''}const ${angularParamsRef} = ${filterExpr};\n\n    `;
   }
 
   const optionsInput = {
     ...optionsBase,
     recordTypeName,
+    filterParamsName: fileHelperNames.filterParams,
     ...(angularParamsRef ? { angularParamsRef } : {}),
   } as const;
 
