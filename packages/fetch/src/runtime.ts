@@ -138,7 +138,9 @@ export const NDJSON_STREAM_HELPER = `  const toNdJsonStream = <T>(
 // emitted helper compiling in non-DOM runtimes (Bun, Node, Workers) as well as
 // under strict and exactOptionalPropertyTypes settings. An empty `data:` field
 // dispatches `''` when the event type admits a string (`text` / `auto`); typed
-// JSON streams skip it, since an empty string is not a JSON value. `parseMode`
+// JSON streams skip it, since an empty string is not a JSON value. With
+// `isFullEvent` (`sseEvent: 'full'`) every event is yielded with its name and
+// the last event ID, and such an empty one with `data: undefined`. `parseModes`
 // may map status keys to modes when success statuses declare different event
 // types. A dropped POST or PATCH stream is replayed only when the caller passes
 // `reconnect: true`, since resending it can repeat a non-idempotent request.
@@ -164,7 +166,7 @@ export const NDJSON_STREAM_HELPER = `  const toNdJsonStream = <T>(
 // attempt count stays consecutive until the first event.
 export const SSE_STREAM_HELPER = `  const createEventStream = (() => {
     const failedAttempts = new globalThis.WeakMap<object, number>();
-    return globalThis.Object.assign(<T>(
+    return globalThis.Object.assign(<T, TEvent = T>(
     initialResponse: Response,
     fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
     url: string,
@@ -186,7 +188,8 @@ export const SSE_STREAM_HELPER = `  const createEventStream = (() => {
       | 'auto'
       | Partial<Record<string, 'json' | 'text' | 'auto'>> = 'json',
     transformEvent?: (data: T) => T,
-  ): AsyncIterable<T> => ({
+    isFullEvent?: boolean,
+  ): AsyncIterable<TEvent> => ({
     async *[Symbol.asyncIterator]() {
       const g = globalThis as unknown as {
         TextDecoder: new () => {
@@ -438,7 +441,7 @@ export const SSE_STREAM_HELPER = `  const createEventStream = (() => {
           const data = dataLines.join('\\n');
           dataLines = [];
           dataLength = 0;
-          if (data === '' && parseMode === 'json') return undefined;
+          if (data === '' && parseMode === 'json' && !isFullEvent) return undefined;
           return { data, event: type };
         };
 
@@ -532,10 +535,11 @@ export const SSE_STREAM_HELPER = `  const createEventStream = (() => {
                   receivedEvent = true;
                   currentDelay = Math.min(baseDelay, maxDelay);
                   attempt = 0;
-                  let parsed: T;
+                  const hasData = event.data !== '' || parseMode !== 'json';
+                  let parsed: T | undefined;
                   if (parseMode === 'text') {
                     parsed = event.data as T;
-                  } else {
+                  } else if (hasData) {
                     // The reviver only runs once the text is valid JSON, so
                     // an error after it was called is fatal even in auto mode.
                     let reviverCalled = false;
@@ -558,15 +562,23 @@ export const SSE_STREAM_HELPER = `  const createEventStream = (() => {
                       }
                     }
                   }
-                  if (transformEvent) {
+                  if (transformEvent && hasData) {
                     try {
-                      parsed = transformEvent(parsed);
+                      parsed = transformEvent(parsed as T);
                     } catch (err) {
                       isFatal = true;
                       throw err;
                     }
                   }
-                  yield parsed;
+                  yield (
+                    isFullEvent
+                      ? {
+                          event: event.event,
+                          data: parsed,
+                          ...(hasServerEventId ? { id: lastEventId } : {}),
+                        }
+                      : parsed
+                  ) as TEvent;
                   if (signal?.aborted) return;
                 }
               }
@@ -833,6 +845,7 @@ export interface ExecuteArgs<Options extends object = CallOptions> {
     | 'text'
     | 'auto'
     | Partial<Record<string, 'json' | 'text' | 'auto'>>;
+  isFullSseEvent?: boolean;
   noContentStatuses?: number[];
   isNoContentStatus?: (status: number) => boolean;
   isJsonResponse?: (res: Response) => boolean;
@@ -1366,6 +1379,7 @@ export const execute = async <R>(
       transformEvent
         ? (data: unknown) => transformEvent(data, res.status)
         : undefined,
+      args.isFullSseEvent,
     );
     return (
       args.returnData ? stream : { status: res.status, stream, headers }

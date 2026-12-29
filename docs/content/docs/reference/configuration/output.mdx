@@ -4103,6 +4103,21 @@ Limits:
 - Inline array responses use `zod.array`, `valibot.array` with `schemas: { type: 'valibot' }`, or `S.Array` with `schemas: { type: 'effect' }`, so that library stays a runtime dependency there.
 - Angular `requestBodies` encodes a body with [`formatType`](#formattype) codecs back through `zod.encode`.
 
+### sseEvent
+
+**Type:** `'data' | 'full'`
+**Default:** `'data'`
+
+What the stream of a `text/event-stream` operation yields for each event. `'data'` yields only its decoded `data`. `'full'` yields `{ event, data, id }`, so named events can be told apart. See [Event name and ID](/docs/guides/stream-sse#event-name-and-id).
+
+```ts
+override: {
+  fetch: {
+    sseEvent: 'full',
+  },
+}
+```
+
 ### arrayFormat
 
 **Type:** `'repeat' | 'brackets' | 'comma'`

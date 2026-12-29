@@ -279,6 +279,30 @@ export const formatSseDataParseMode = (
         )
         .join(', ')} }`;
 
+/**
+ * The type an SSE stream yields for an event with `dataType` as its data: the
+ * data alone, or with `sseEvent: 'full'` the whole event. An empty `data` is no
+ * JSON value, so there it is `undefined`. Without a `status` the type covers
+ * the events of every success status.
+ */
+export const getSseYieldType = (
+  dataType: string,
+  { response, override }: Pick<GeneratorVerbOptions, 'response' | 'override'>,
+  context: ContextSpec,
+  status?: string,
+): string => {
+  if (override.fetch.sseEvent !== 'full') return dataType;
+  const parseMode = getSseDataParseMode(response, context);
+  const isJson =
+    typeof parseMode === 'string'
+      ? parseMode === 'json'
+      : status
+        ? parseMode[status.toUpperCase()] === 'json'
+        : Object.values(parseMode).includes('json');
+  const readonly = override.useReadonly ? 'readonly ' : '';
+  return `{ ${readonly}event: string; ${readonly}data: ${dataType}${isJson ? ' | undefined' : ''}; ${readonly}id?: string }`;
+};
+
 const isBodylessNoContentEntry = ({
   key,
   value,

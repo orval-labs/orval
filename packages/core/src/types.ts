@@ -2359,6 +2359,8 @@ export interface NormalizedFetchOptions {
   serializeResponseHeaders: boolean;
   jsonReviver?: Mutator;
   runtimeValidation: NormalizedRuntimeValidation;
+  /** Set only when configured, so default normalized values are unchanged. */
+  sseEvent?: FetchSseEvent;
   useRuntimeFetcher: boolean;
   httpClientInjection?: 'factory';
   /**
@@ -2376,6 +2378,8 @@ export interface NormalizedFetchOptions {
 }
 
 export type FetchRuntimeImplementationStyle = 'inline' | 'shared';
+
+export type FetchSseEvent = 'data' | 'full';
 
 export interface FetchOptions {
   /** Make inferred Promise-returning mutator operations async. @default false */
@@ -2411,6 +2415,13 @@ export interface FetchOptions {
   serializeResponseHeaders?: boolean;
   jsonReviver?: Mutator;
   runtimeValidation?: RuntimeValidation;
+  /**
+   * What a `text/event-stream` response yields for each event: its decoded
+   * `data`, or with `'full'` an `{ event, data, id }` object.
+   *
+   * @default 'data'
+   */
+  sseEvent?: FetchSseEvent;
   useRuntimeFetcher?: boolean;
   /**
    * When `'factory'`, wraps all generated functions inside a factory closure
