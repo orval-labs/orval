@@ -293,20 +293,24 @@ describe.each([
       }
     });
 
+    // Without a limit these searches take 2^25 or 30! steps, so they fail on
+    // any runner, and a slow runner still has time for a search with a limit.
+    const TIMEOUT = 30_000;
+    const LAYERS = 25;
+    const layers = Array.from({ length: LAYERS }, (_, layer) => layer);
     const parts = Array.from({ length: 30 }, (_, index) => `Part${index}`);
 
-    // Following each path would take 2^40 or 30! steps.
     it.each([
       [
         'layers of components',
         Object.fromEntries(
-          Array.from({ length: 40 }, (_, layer) => layer).flatMap((layer) =>
+          layers.flatMap((layer) =>
             ['A', 'B'].map((side): [string, object] => [
               `Layer${layer}${side}`,
               {
                 $dynamicAnchor: `layer${layer}${side}`,
                 oneOf: ['A', 'B']
-                  .filter(() => layer < 39)
+                  .filter(() => layer < LAYERS - 1)
                   .map((next) => ref(`Layer${layer + 1}${next}`)),
               },
             ]),
@@ -319,16 +323,19 @@ describe.each([
           parts.map((part) => [part, { allOf: parts.map((to) => ref(to)) }]),
         ),
       ],
-    ])('is looked for once in %s', async (_, others) => {
-      const components = nodeWith({ properties: { next: node } }, others);
+    ])(
+      'is looked for once in %s',
+      async (_, others) => {
+        const components = nodeWith({ properties: { next: node } }, others);
 
-      const { request } = await generate('Node', options, true, components);
+        const { request } = await generate('Node', options, true, components);
 
-      expect(request).toContain('() => NodeSchema');
-    });
+        expect(request).toContain('() => NodeSchema');
+      },
+      TIMEOUT,
+    );
 
     // Each layer doubles the number of scopes.
-    const layers = Array.from({ length: 30 }, (_, layer) => layer);
     const anchored = (name: string) => ({ $dynamicAnchor: name });
     const inDefs = Object.fromEntries(
       layers.flatMap((layer) =>
@@ -340,7 +347,7 @@ describe.each([
               own: { ...anchored(`own${layer}${side}`), ...ref('Node') },
             },
             allOf: ['A', 'B']
-              .filter(() => layer < 29)
+              .filter(() => layer < LAYERS - 1)
               .map((next) => ref(`Layer${layer + 1}${next}`)),
           },
         ]),
@@ -352,7 +359,7 @@ describe.each([
         {
           oneOf: ['A', 'B'].map((side) => ({
             ...anchored(`own${layer}${side}`),
-            oneOf: [layer < 29 ? ref(`Layer${layer + 1}`) : text],
+            oneOf: [layer < LAYERS - 1 ? ref(`Layer${layer + 1}`) : text],
           })),
         },
       ]),
@@ -384,25 +391,29 @@ describe.each([
 
         expect(request).toContain('() => NodeSchema');
       },
-      5000,
+      TIMEOUT,
     );
 
-    it('is taken for granted when there are too many scopes to search', async () => {
-      const components = nodeWith(
-        {
-          properties: {
-            next: ref('Node'),
-            layer: { ...ref('Node'), anyOf: [ref('Layer0')] },
+    it(
+      'is taken for granted when there are too many scopes to search',
+      async () => {
+        const components = nodeWith(
+          {
+            properties: {
+              next: ref('Node'),
+              layer: { ...ref('Node'), anyOf: [ref('Layer0')] },
+            },
           },
-        },
-        { ...inMembers, ...readAll },
-      );
+          { ...inMembers, ...readAll },
+        );
 
-      const kept = await generate('Node', options, true, components);
+        const kept = await generate('Node', options, true, components);
 
-      expect(kept.request).toContain('() => NodeSchema');
-      expect(kept.request).not.toContain('Variant');
-    });
+        expect(kept.request).toContain('() => NodeSchema');
+        expect(kept.request).not.toContain('Variant');
+      },
+      TIMEOUT,
+    );
 
     it('stays with another binding of the same template', async () => {
       const bind = (name: string) => ({

@@ -187,11 +187,11 @@ const getUsedAnchors = (context: ContextSpec): ReadonlySet<string> => {
 /**
  * How many refs `getReads` follows under a dynamic scope. It follows a ref once
  * for each scope, and each layer of components with anchors of their own can
- * double the number of scopes. The specs of the tests and samples need 1, and 40
- * layers whose scopes do not add up need 154. A ref without a scope is followed
+ * double the number of scopes. The specs of the tests and samples need 1, and 25
+ * layers whose scopes do not add up need 94. A ref without a scope is followed
  * once, so it does not count.
  */
-const MAX_SCOPED_READS = 1000;
+const MAX_SCOPED_READS = 250;
 
 /**
  * The components a schema reads without a property or item in between, also

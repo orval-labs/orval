@@ -25,31 +25,44 @@ function hasDynamicAnchors(schema: Record<string, unknown>): boolean {
   );
 }
 
+// Asked for each ref under a scope, so walking the `allOf`s each time is slow.
+const basesBySpec = new WeakMap<object, Map<string, ReadonlySet<string>>>();
+
+/** The components that a component refers to through `allOf`, at any depth. */
+function getBases(name: string, context: ContextSpec): ReadonlySet<string> {
+  const known =
+    basesBySpec.get(context.spec) ?? new Map<string, ReadonlySet<string>>();
+  basesBySpec.set(context.spec, known);
+  const cached = known.get(name);
+  if (cached) return cached;
+
+  const bases = new Set<string>();
+  const addBasesOf = (component: string) => {
+    const schema = context.spec.components?.schemas?.[component];
+    const members: unknown = isObject(schema) ? schema.allOf : undefined;
+    if (!Array.isArray(members)) return;
+    for (const member of members) {
+      const base =
+        isObject(member) && isString(member.$ref)
+          ? extractSchemaNameFromRef(member.$ref)
+          : undefined;
+      if (base !== undefined) bases.add(base);
+    }
+  };
+  addBasesOf(name);
+  // Grows while it is read.
+  for (const base of bases) addBasesOf(base);
+  known.set(name, bases);
+  return bases;
+}
+
 /** Whether a component refers to another one through its `allOf`. */
 export function extendsComponent(
   name: string,
   baseName: string,
   context: ContextSpec,
-  seen = new Set<string>(),
 ): boolean {
-  if (seen.has(name)) return false;
-  seen.add(name);
-  const schema = context.spec.components?.schemas?.[name];
-  const members: unknown = isObject(schema) ? schema.allOf : undefined;
-  return (
-    Array.isArray(members) &&
-    members.some((member) => {
-      const parent =
-        isObject(member) && isString(member.$ref)
-          ? extractSchemaNameFromRef(member.$ref)
-          : undefined;
-      return (
-        parent !== undefined &&
-        (parent === baseName ||
-          extendsComponent(parent, baseName, context, seen))
-      );
-    })
-  );
+  return getBases(name, context).has(baseName);
 }
 
 /**
