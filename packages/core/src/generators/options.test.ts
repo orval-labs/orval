@@ -544,6 +544,23 @@ describe('generateAxiosOptions', () => {
       originalSchema: {},
     };
 
+    it.each([false, true])(
+      'keeps caller replacement when no query is declared (Angular: %s)',
+      (isAngular) => {
+        const result = generateAxiosOptions({
+          response: minimalResponse,
+          isExactOptionalPropertyTypes: false,
+          requestOptions: { params: { lang: 'en' } },
+          hasSignal: false,
+          isAngular,
+        });
+        const code = toScript(`({${result}}).params`);
+        expect(runInNewContext(code, { options: {} })).toEqual({ lang: 'en' });
+        const params = { page: 2 };
+        expect(runInNewContext(code, { options: { params } })).toBe(params);
+      },
+    );
+
     it('puts static Axios params below declared and caller params', () => {
       const result = generateAxiosOptions({
         response: minimalResponse,

@@ -272,6 +272,7 @@ export const buildServiceClassOpen = ({
   title,
   isRequestOptions,
   isMutator,
+  hasMutatorOptions = isRequestOptions && isMutator,
   isGlobalMutator,
   provideIn,
   hasQueryParams,
@@ -287,6 +288,7 @@ export const buildServiceClassOpen = ({
   title: string;
   isRequestOptions: boolean;
   isMutator: boolean;
+  hasMutatorOptions?: boolean;
   isGlobalMutator: boolean;
   provideIn: string | boolean | undefined;
   hasQueryParams: boolean;
@@ -338,7 +340,7 @@ ${hasQueryParams ? getAngularFilteredParamsHelperBody({ hasObjectParams, useBigI
 
 ${isRequestOptions && hasRequestOptionsQueryParams ? PARAMS_TO_OBJECT_TEMPLATE : ''}
 
-${isRequestOptions && isMutator ? THIRD_PARAMETER_TEMPLATE : ''}
+${hasMutatorOptions ? THIRD_PARAMETER_TEMPLATE : ''}
 
 ${acceptHelpers ?? ''}@Injectable(${provideInValue})
 export class ${title} {

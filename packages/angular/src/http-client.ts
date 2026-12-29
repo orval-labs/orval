@@ -564,7 +564,6 @@ type Observe = (typeof separateObserveMethods)[number]['observe'];
 
 export const getHttpClientObserveOptions = (
   verbs: readonly GeneratorVerbOptions[],
-  isRequestOptions = true,
 ) => {
   const operationNames = new Set(
     verbs.map((v) => v.methodName ?? v.operationName),
@@ -584,11 +583,12 @@ export const getHttpClientObserveOptions = (
     }
   }
 
-  // An operation can override the file's requestOptions in either direction.
+  // Mutators take their own options type, even in a mixed service.
   const withOptions = verbs.filter((v) => v.override.requestOptions !== false);
+  const clientVerbs = withOptions.filter((v) => !v.mutator);
   // Methods with several response content types take `HttpClientOptions` instead.
-  const observeVerbs = withOptions.filter(
-    (verb) => !verb.mutator && getUniqueContentTypes(verb.response).length <= 1,
+  const observeVerbs = clientVerbs.filter(
+    (verb) => getUniqueContentTypes(verb.response).length <= 1,
   );
   const hasObserveOverloads = observeVerbs.some(
     ({ override }) =>
@@ -603,10 +603,11 @@ export const getHttpClientObserveOptions = (
   );
 
   return {
-    isRequestOptions: verbs.length ? withOptions.length > 0 : isRequestOptions,
-    hasRequestOptionsQueryParams: withOptions.some(
-      (v) => v.queryParams && !v.mutator,
-    ),
+    ...(verbs.length > 0 && {
+      isRequestOptions: clientVerbs.length > 0,
+      hasMutatorOptions: withOptions.some((v) => v.mutator?.hasThirdArg),
+    }),
+    hasRequestOptionsQueryParams: clientVerbs.some((v) => v.queryParams),
     hasObserveOverloads,
     ...(!verbs.length || hasLegacyObserveOptions
       ? {}
@@ -659,6 +660,7 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
 
   return buildServiceClassOpen({
     title,
+    isRequestOptions,
     isMutator,
     isGlobalMutator,
     provideIn,
@@ -668,7 +670,7 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
       : undefined,
     hasObjectParams,
     useBigInt: output.override.useBigInt,
-    ...getHttpClientObserveOptions(relevantVerbs, isRequestOptions),
+    ...getHttpClientObserveOptions(relevantVerbs),
     acceptHelpers: `${acceptHelpers}\n\n`,
     packageJson: output.packageJson,
   });

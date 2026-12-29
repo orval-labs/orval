@@ -618,6 +618,40 @@ describe('angular HttpClient generator', () => {
       expect(header).not.toContain('type ThirdParameter');
     });
 
+    it.each([true, false])(
+      'emits only the option types used by each method (mutator options: %s)',
+      (enabled) => {
+        const custom = createVerbOption({
+          mutator: {
+            name: 'send',
+            path: './send',
+            default: false,
+            hasErrorType: false,
+            errorTypeName: '',
+            hasSecondArg: true,
+            hasThirdArg: true,
+            isHook: false,
+          },
+        });
+        const regular = createVerbOption({ operationName: 'listPets' });
+        custom.override.requestOptions = enabled;
+        regular.override.requestOptions = !enabled;
+        const header = generateAngularHeader(
+          createHeaderParams({
+            isMutator: true,
+            isRequestOptions: !enabled,
+            verbOptions: { custom, regular },
+          }),
+        );
+        expect(header).toContain(
+          enabled ? 'type ThirdParameter' : 'HttpClientOptions',
+        );
+        expect(header).not.toContain(
+          enabled ? 'HttpClientOptions' : 'type ThirdParameter',
+        );
+      },
+    );
+
     it('emits filterParams helper for untagged operations in tags-split default file (#3103)', () => {
       const verbOptionWithQueryParams = createVerbOption({
         tags: [],

@@ -2411,6 +2411,7 @@ export const generateHttpResourceHeader = ({
     ? `
 ${buildServiceClassOpen({
   title,
+  isRequestOptions,
   isMutator,
   isGlobalMutator,
   provideIn,
@@ -2421,7 +2422,7 @@ ${buildServiceClassOpen({
     : undefined,
   hasObjectParams: mutations.some(hasGatedObjectQueryParamStrategies),
   useBigInt: output.override.useBigInt,
-  ...getHttpClientObserveOptions(mutations, isRequestOptions),
+  ...getHttpClientObserveOptions(mutations),
   packageJson: output.packageJson,
 })}
 ${mutationImplementation}

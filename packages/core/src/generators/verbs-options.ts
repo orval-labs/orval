@@ -51,6 +51,7 @@ import {
   warnOncePerOutput,
 } from '../utils';
 import { getQueryParamsFormatTypeEncoding } from './date-transform';
+import { getReferencedIdentifiers } from './imports';
 import { filteredVerbs } from './input-filters';
 import { generateMutator } from './mutator';
 import {
@@ -282,6 +283,18 @@ async function buildVerbOption({
       camelPathParamName(parameter.name),
     );
     const taken = new Set([...names, operationName, rawBody.implementation]);
+    // A suffix must not turn a runtime URL expression into a path argument.
+    const { baseUrl } = output;
+    if (baseUrl && !isString(baseUrl)) {
+      const values =
+        'runtime' in baseUrl
+          ? [baseUrl]
+          : Object.values(baseUrl.variables ?? {});
+      for (const value of values) {
+        if (isString(value)) continue;
+        for (const id of getReferencedIdentifiers(value.runtime)) taken.add(id);
+      }
+    }
     for (const name of names) {
       if (bindings.has(name)) {
         renamedParams.set(name, getUniqueName(name, taken));

@@ -424,6 +424,10 @@ it.each([
             client: 'angular',
             target: './api.ts',
             mode: 'split',
+            baseUrl: {
+              runtime: 'filterParams2',
+              imports: [{ name: 'filterParams2', importPath: './config' }],
+            },
             headers: true,
             override: {
               angular: { retrievalClient },
@@ -448,6 +452,7 @@ it.each([
       const service = read('api.service.ts');
       const resource =
         retrievalClient === 'both' ? read('api.resource.ts') : service;
+      expect(resource).toContain('${filterParams2}/prices/');
       if (retrievalClient === 'both') {
         expect(resource).toMatch(/import \{\s*Money\s*\} from '\.\/money'/);
         expect(service).toContain(
@@ -455,11 +460,11 @@ it.each([
         );
         expect(service).toContain(
           useNamedParameters
-            ? '{ headers: headers3, headers2, encodedParams: encodedParams2, filterParams: filterParams2 }: ReadPricePathParameters'
-            : 'filterParams2: string',
+            ? '{ headers: headers3, headers2, encodedParams: encodedParams2, filterParams: filterParams3 }: ReadPricePathParameters'
+            : 'filterParams3: string',
         );
         expect(service).toContain(
-          '/prices/${headers3}/${headers2}/${Money.encode(encodedParams2)}/${filterParams2}',
+          '${filterParams2}/prices/${headers3}/${headers2}/${Money.encode(encodedParams2)}/${filterParams3}',
         );
       }
       if (useNamedParameters) {
