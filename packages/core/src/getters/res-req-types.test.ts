@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { createTestContextSpec, type TestOverride } from '../test-utils';
 import { toScript } from '../test-utils/typescript';
 import type {
+  OpenApiMediaTypeObject,
   ContextSpec,
   GetterResponse,
   OpenApiReferenceObject,
@@ -162,6 +163,88 @@ describe('getSuccessResponseType', () => {
     'requests text for "%s"',
     (contentType) => {
       expect(getSuccessResponseType(responseWith(contentType))).toBe('text');
+    },
+  );
+
+  // A parameter does not make a text body JSON.
+  it.each([
+    ['alone', {}],
+    ['next to a 204', { '204': { description: 'empty' } }],
+  ])('requests text for text/plain; profile=json %s', (_, empty) => {
+    const response = getResponse({
+      responses: {
+        '200': {
+          description: 'ok',
+          content: {
+            'text/plain; profile=json': { schema: { type: 'string' } },
+          },
+        },
+        ...empty,
+      },
+      operationName: 'readX',
+      context,
+    });
+
+    expect(getSuccessResponseType(response)).toBe('text');
+  });
+
+  // The first media type of a `$ref` response decides how to read the body.
+  it.each(['text/plain', 'text/plain; profile=json'])(
+    'requests text for a $ref response with %s before JSON',
+    (textType) => {
+      const schema = { type: 'string' } as const;
+      const response = getResponse({
+        responses: { '200': { $ref: '#/components/responses/Name' } },
+        operationName: 'readX',
+        context: extendContext({
+          spec: {
+            components: {
+              responses: {
+                Name: {
+                  description: 'ok',
+                  content: {
+                    [textType]: { schema },
+                    'application/json': { schema },
+                  },
+                },
+              },
+            },
+          },
+        }),
+      });
+
+      expect(getSuccessResponseType(response)).toBe('text');
+    },
+  );
+
+  // NDJSON listed after text does not make the response JSON.
+  it.each<[string, OpenApiMediaTypeObject]>([
+    ['with', { schema: { type: 'string' } }],
+    ['without', {}],
+  ])(
+    'requests text for a $ref response with text before NDJSON %s a schema',
+    (_, ndjson) => {
+      const response = getResponse({
+        responses: { '200': { $ref: '#/components/responses/Name' } },
+        operationName: 'readX',
+        context: extendContext({
+          spec: {
+            components: {
+              responses: {
+                Name: {
+                  description: 'ok',
+                  content: {
+                    'text/plain': { schema: { type: 'string' } },
+                    'application/x-ndjson': ndjson,
+                  },
+                },
+              },
+            },
+          },
+        }),
+      });
+
+      expect(getSuccessResponseType(response)).toBe('text');
     },
   );
 
@@ -1590,6 +1673,86 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
       const importNames = result.imports.map((i) => i.name);
       expect(importNames).toContain('UploadDtoV1');
       expect(importNames).toContain('UploadDtoV2');
+    });
+
+    it('allOf with sibling properties appends each field once (#5020)', () => {
+      const ctx = extendContext({
+        spec: {
+          components: {
+            schemas: {
+              Base: {
+                type: 'object',
+                properties: { name: { type: 'string' } },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  allOf: [{ $ref: '#/components/schemas/Base' }],
+                  properties: { photo: { type: 'string' } },
+                },
+              },
+            },
+          },
+        ],
+      ];
+
+      const formData = getResReqTypes(reqBody, 'Upload', ctx)[0].formData;
+      if (!formData || !isString(formData)) {
+        throw new Error('Expected formData to be a defined string');
+      }
+
+      expect(formData.match(/formData\.append\(`name`/g)).toHaveLength(1);
+      expect(formData.match(/formData\.append\(`photo`/g)).toHaveLength(1);
+    });
+
+    it('allOf inline members share the camelCase collision scope of own properties (#5020)', () => {
+      const ctx = extendContext({
+        override: { namingConvention: { properties: 'camelCase' } },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  allOf: [
+                    {
+                      type: 'object',
+                      properties: { first_name: { type: 'string' } },
+                    },
+                  ],
+                  properties: { 'first-name': { type: 'string' } },
+                },
+              },
+            },
+          },
+        ],
+      ];
+
+      const formData = getResReqTypes(reqBody, 'Upload', ctx)[0].formData;
+      if (!formData || !isString(formData)) {
+        throw new Error('Expected formData to be a defined string');
+      }
+
+      expect(formData).toContain(
+        'formData.append(`first_name`, uploadRequestBody.first_name)',
+      );
+      expect(formData).toContain(
+        "formData.append(`first-name`, uploadRequestBody['first-name'])",
+      );
     });
 
     it('allOf: FormData still emits per-field appends (no regression)', () => {

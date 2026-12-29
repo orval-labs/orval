@@ -376,6 +376,113 @@ const createTempWorkspace = async () => {
   return mkdtemp(path.join(os.tmpdir(), 'orval-gen-spec-'));
 };
 
+it.each([
+  ['both', true],
+  ['both', false],
+  ['httpResource', true],
+] as const)(
+  'avoids path argument collisions in the %s client (named: %s)',
+  async (retrievalClient, useNamedParameters) => {
+    const workspace = await createTempWorkspace();
+    const money = { name: 'Money', importPath: './money' };
+    const amount = { type: 'string', format: 'decimal' } as const;
+    const text = { type: 'string' } as const;
+    const responses = { 200: { description: 'OK' } };
+    const spec: OpenApiDocument = {
+      openapi: '3.0.3',
+      info: { title: 'Prices', version: '1' },
+      paths: {
+        '/prices/{headers}/{headers2}/{encodedParams}/{filterParams}': {
+          parameters: [
+            { in: 'path', name: 'headers', required: true, schema: text },
+            { in: 'path', name: 'headers2', required: true, schema: text },
+            { in: 'path', name: 'filterParams', required: true, schema: text },
+            {
+              in: 'path',
+              name: 'encodedParams',
+              required: true,
+              schema: amount,
+            },
+          ],
+          get: {
+            operationId: 'readPrice',
+            parameters: [
+              { in: 'header', name: 'X-Tenant', schema: text },
+              { in: 'query', name: 'min', schema: amount },
+            ],
+            responses,
+          },
+          post: { operationId: 'savePrice', responses },
+        },
+      },
+    };
+    try {
+      const options = await normalizeOptions(
+        {
+          input: { target: spec },
+          output: {
+            client: 'angular',
+            target: './api.ts',
+            mode: 'split',
+            baseUrl: {
+              runtime: 'filterParams2',
+              imports: [{ name: 'filterParams2', importPath: './config' }],
+            },
+            headers: true,
+            override: {
+              angular: { retrievalClient },
+              useNamedParameters,
+              requestOptions: false,
+              formatType: {
+                decimal: {
+                  type: 'Money',
+                  import: money,
+                  encode: 'Money.encode',
+                  encodeImport: money,
+                },
+              },
+            },
+          },
+        },
+        workspace,
+      );
+      await generateSpec(workspace, options);
+      const read = (file: string) =>
+        fs.readFileSync(path.join(workspace, file), 'utf8');
+      const service = read('api.service.ts');
+      const resource =
+        retrievalClient === 'both' ? read('api.resource.ts') : service;
+      expect(resource).toContain('${filterParams2}/prices/');
+      if (retrievalClient === 'both') {
+        expect(resource).toMatch(/import \{\s*Money\s*\} from '\.\/money'/);
+        expect(service).toContain(
+          'const filteredParams = filterParams(encodedParams,',
+        );
+        expect(service).toContain(
+          useNamedParameters
+            ? '{ headers: headers3, headers2, encodedParams: encodedParams2, filterParams: filterParams3 }: ReadPricePathParameters'
+            : 'filterParams3: string',
+        );
+        expect(service).toContain(
+          '${filterParams2}/prices/${headers3}/${headers2}/${Money.encode(encodedParams2)}/${filterParams3}',
+        );
+      }
+      if (useNamedParameters) {
+        expect(resource).toMatch(/pathParams\(\w*\)\?\.headers\}/);
+        expect(resource).toMatch(
+          /Money\.encode\(pathParams\(\w*\)!\.encodedParams\)/,
+        );
+        expect(resource).toMatch(/pathParams\(\w*\)\?\.filterParams\}/);
+        expect(service).toContain(
+          '{ headers, headers2, encodedParams, filterParams }: SavePricePathParameters',
+        );
+      }
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  },
+);
+
 it('imports a formatType used only by inline models in single mode (#4739)', async () => {
   const workspace = await createTempWorkspace();
   try {
@@ -4239,6 +4346,258 @@ describe('generateSpec - zod schemas with a custom fileExtension', () => {
 });
 
 describe('generateSpec - zod schemas for shared responses and request bodies (#4316)', () => {
+  it.each(['inline', 'directory', 'collision'])(
+    'distinguishes reusable component aliases from duplicate declarations (%s)',
+    async (mode) => {
+      const workspace = await createTempWorkspace();
+      const json = (name: string) => ({
+        content: {
+          'application/json': {
+            schema: { $ref: `#/components/schemas/${name}` },
+          },
+        },
+      });
+      try {
+        const options = await normalizeOptions(
+          {
+            input: {
+              target: {
+                ...PETSTORE_SPEC,
+                components: {
+                  schemas: {
+                    ...PETSTORE_SPEC.components?.schemas,
+                    PetResponse: { type: 'string' },
+                    DataBody: { $ref: '#/components/schemas/Pet' },
+                    Bytes: { type: 'string', format: 'binary' },
+                  },
+                  responses: {
+                    Pet: {
+                      description: 'Pet',
+                      ...json(mode === 'collision' ? 'Pet' : 'PetResponse'),
+                    },
+                  },
+                  requestBodies: {
+                    Data: { $ref: '#/components/requestBodies/Shared' },
+                    Shared: json('DataBody'),
+                    Upload: { $ref: '#/components/requestBodies/Mixed' },
+                    Mixed: {
+                      content: {
+                        ...json('Pet').content,
+                        'application/octet-stream': {
+                          schema: { $ref: '#/components/schemas/Bytes' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            output: {
+              client: 'zod',
+              target: './api.ts',
+              schemas: mode === 'inline' ? undefined : './model',
+              override: { zod: { generateReusableSchemas: true } },
+            },
+          },
+          workspace,
+        );
+        if (mode === 'collision') {
+          await expect(generateSpec(workspace, options)).rejects.toThrow(
+            'both resolve to the export name "PetResponse"',
+          );
+          return;
+        }
+        await generateSpec(workspace, options);
+        const files = Object.values(await readFilesRecursively(workspace)).join(
+          '\n',
+        );
+        expect(
+          files.match(/export const PetResponse = zod\.string\(/g),
+        ).toHaveLength(1);
+        expect(files.match(/export const DataBody = Pet\b/g)).toHaveLength(1);
+        expect(files).toContain('UploadBody = zod.union([Bytes,Pet])');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each([
+    { generateReusableSchemas: false, schema: undefined, binary: false },
+    { generateReusableSchemas: true, schema: undefined, binary: false },
+    { generateReusableSchemas: true, schema: {}, binary: false },
+    { generateReusableSchemas: false, schema: undefined, binary: true },
+    { generateReusableSchemas: true, schema: {}, binary: true },
+    { generateReusableSchemas: true, schema: { title: 'File' }, binary: true },
+  ])(
+    'matches component exports and MSW body types (binary: $binary, reusable: $generateReusableSchemas, schema: $schema)',
+    async ({ generateReusableSchemas, schema, binary }) => {
+      const workspace = await createTempWorkspace();
+      const contentType = binary
+        ? 'application/octet-stream'
+        : 'application/json';
+      try {
+        const options = await normalizeOptions(
+          {
+            input: {
+              target: {
+                ...PETSTORE_SPEC,
+                paths: {
+                  '/pets': {
+                    get: {
+                      operationId: 'downloadPets',
+                      responses: {
+                        '200': { $ref: '#/components/responses/Download' },
+                      },
+                    },
+                    post: {
+                      operationId: 'createPet',
+                      requestBody: { $ref: '#/components/requestBodies/Data' },
+                      responses: {
+                        '204': { $ref: '#/components/responses/Empty' },
+                      },
+                    },
+                    put: {
+                      operationId: 'uploadFile',
+                      requestBody: { $ref: '#/components/requestBodies/File' },
+                      responses: { '204': { description: 'Uploaded' } },
+                    },
+                    patch: {
+                      operationId: 'uploadTemplate',
+                      requestBody: {
+                        $ref: '#/components/requestBodies/Template',
+                      },
+                      responses: { '204': { description: 'Uploaded' } },
+                    },
+                  },
+                },
+                components: {
+                  schemas: {
+                    FileBody: {},
+                    Bytes: { type: 'string', format: 'binary' },
+                    Attachment: {
+                      $ref: '#/components/schemas/FileBody',
+                      description: 'Attachment',
+                    },
+                  },
+                  requestBodies: {
+                    Data: { content: { [contentType]: { schema } } },
+                    File: {
+                      content: {
+                        'image/png': {},
+                        'application/octet-stream': {
+                          schema: { $ref: '#/components/schemas/FileBody' },
+                        },
+                        'application/pdf': {
+                          schema: { $ref: '#/components/schemas/Bytes' },
+                        },
+                      },
+                    },
+                    Template: {
+                      required: true,
+                      content: {
+                        'image/png': {},
+                        'application/octet-stream': {
+                          schema: {
+                            $ref: '#/components/schemas/Attachment',
+                            default: 'sample',
+                          },
+                        },
+                        'application/pdf': { schema: { default: 'alternate' } },
+                      },
+                    },
+                    Upload: { $ref: '#/components/requestBodies/Mixed' },
+                    Mixed: {
+                      content: {
+                        'application/json': { schema: { type: 'object' } },
+                        'image/png': {},
+                      },
+                    },
+                  },
+                  responses: {
+                    Empty: { description: 'No content' },
+                    Download: {
+                      description: 'File',
+                      content: { 'application/octet-stream': { schema } },
+                    },
+                    Fallback: {
+                      description: 'File with a default value',
+                      content: {
+                        'application/octet-stream': {
+                          schema: { default: 'sample' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            output: {
+              client: 'fetch',
+              target: './api.ts',
+              mode: 'tags-operations-split',
+              schemas: { type: 'zod', path: './model' },
+              mock: true,
+              override: {
+                fetch: { runtimeValidation: true },
+                zod: { generateReusableSchemas },
+              },
+            },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        const files = await readFilesRecursively(workspace);
+        for (const [file, name, validator] of [
+          ['emptyResponse', 'EmptyResponse', 'unknown()'],
+          ['downloadResponse', 'DownloadResponse', 'instanceof(Blob)'],
+          [
+            'fallbackResponse',
+            'FallbackResponse',
+            'union([zod.instanceof(Blob),zod.undefined().transform(',
+          ],
+          ['dataBody', 'DataBody', binary ? 'instanceof(Blob)' : 'unknown()'],
+        ]) {
+          const model = files[`model/${file}.zod.ts`];
+          expect(model).toContain(`export const ${name} = zod.${validator}`);
+          expect(model).toContain(
+            `export type ${name}Output = zod.output<typeof ${name}>`,
+          );
+        }
+        const template = files['model/templateBody.zod.ts'];
+        // The first matching union member supplies the default.
+        expect(template).toMatch(/`sample`.*`alternate`/s);
+        expect(template).toContain('zod.undefined().transform(');
+        expect(template).toContain(".describe('Attachment')");
+        expect(files['default/upload-template.msw.ts']).toContain(
+          "http.patch<PathParams, Blob>('*/pets'",
+        );
+        expect(files['model/uploadBody.zod.ts']).toContain(
+          'zod.union([zod.instanceof(Blob),',
+        );
+        const operation = files['default/create-pet.ts'];
+        expect(operation).toContain('EmptyResponse.parse(');
+        expect(operation).toMatch(
+          /import \{\s*EmptyResponse\s*\} from '\.\.\/model'/,
+        );
+        expect(files['default/create-pet.msw.ts']).toContain(
+          binary
+            ? "http.post<PathParams, DataBody>('*/pets'"
+            : "http.post('*/pets'",
+        );
+        expect(files['default/download-pets.faker.ts']).toContain('new Blob(');
+        const fileBody = files['model/fileBody.zod.ts'];
+        expect(fileBody.match(/export const FileBody =/g)).toHaveLength(1);
+        expect(fileBody).toContain('FileBody = zod.unknown()');
+        expect(files['default/upload-file.msw.ts']).toContain(
+          "http.put<PathParams, Blob>('*/pets'",
+        );
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('writes a zod schema for every shared component the client imports', async () => {
     const workspace = await createTempWorkspace();
     try {
@@ -4384,11 +4743,12 @@ describe('generateSpec - zod schemas for false content schemas (#4323)', () => {
   } as unknown as OpenApiDocument;
 
   it.each([
-    { mode: 'split' as const, schemasPath: './model' },
-    { mode: 'single' as const, schemasPath: './model.zod.ts' },
+    { mode: 'split' as const, schemasPath: './model', reusable: false },
+    { mode: 'single' as const, schemasPath: './model.zod.ts', reusable: false },
+    { mode: 'single' as const, schemasPath: './model.zod.ts', reusable: true },
   ])(
-    'writes zod.never() schemas in $mode mode',
-    async ({ mode, schemasPath }) => {
+    'writes zod.never() schemas in $mode mode (reusable: $reusable)',
+    async ({ mode, schemasPath, reusable }) => {
       const workspace = await createTempWorkspace();
       try {
         const options = await normalizeOptions(
@@ -4398,6 +4758,7 @@ describe('generateSpec - zod schemas for false content schemas (#4323)', () => {
               target: './endpoints.ts',
               client: 'fetch',
               schemas: { path: schemasPath, type: 'zod', mode },
+              override: { zod: { generateReusableSchemas: reusable } },
             },
           },
           workspace,

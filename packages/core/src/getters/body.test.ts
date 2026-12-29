@@ -1142,3 +1142,145 @@ describe('getBodiesByContentType', () => {
     expect(body.formUrlEncoded).toContain('$toFormValue(toFormValue.field)');
   });
 });
+
+describe('jsonScalar', () => {
+  const pet: OpenApiSchemaObject = { type: 'object', properties: {} };
+  const getJsonScalar = (
+    schema: OpenApiSchemaObject,
+    contentType = 'application/json',
+  ) => {
+    const context = createContext();
+    context.spec.components = {
+      schemas: { Pet: pet, Name: { type: 'string' } },
+    };
+    return getBody({
+      requestBody: { content: { [contentType]: { schema } } },
+      operationName: 'createPet',
+      context,
+    }).jsonScalar;
+  };
+
+  it.each<[string, OpenApiSchemaObject]>([
+    ['a string', { type: 'string' }],
+    ['a nullable number', { type: ['number', 'null'] }],
+    ['a $ref to a string', { $ref: '#/components/schemas/Name' }],
+    ['an untyped enum', { enum: ['a', 1, null] }],
+    ['an untyped const', { const: true }],
+    ['a file const', { type: 'string', format: 'binary', const: 'Rex' }],
+    [
+      'a nullable file const',
+      { type: ['string', 'null'], format: 'binary', const: 'Rex' },
+    ],
+    ['a described string', { allOf: [{ type: 'string' }, { minLength: 1 }] }],
+    ['a union of scalars', { anyOf: [{ type: 'string' }, { type: 'null' }] }],
+  ])('is always for %s', (_name, schema) => {
+    expect(getJsonScalar(schema)).toBe('always');
+  });
+
+  it.each<[string, OpenApiSchemaObject]>([
+    ['an untyped schema', {}],
+    ['untyped prefixItems', { prefixItems: [{ type: 'string' }] }],
+    ['a nullable object', { type: ['object', 'null'] }],
+    [
+      'an object or a string',
+      { oneOf: [{ $ref: '#/components/schemas/Pet' }, { type: 'string' }] },
+    ],
+    [
+      'a composition next to type null',
+      { type: 'null', allOf: [{ $ref: '#/components/schemas/Pet' }] },
+    ],
+    // An inline member of a composition is a `Blob`, any other a string.
+    ['a file enum', { type: 'string', format: 'binary', enum: ['Rex'] }],
+    [
+      'a nullable file enum',
+      { type: ['string', 'null'], format: 'binary', enum: ['Rex', null] },
+    ],
+    ['a nullable file', { type: ['string', 'null'], format: 'binary' }],
+    [
+      'a nullable object const',
+      { type: ['object', 'null'], const: { name: 'Rex' } },
+    ],
+  ])('is sometimes for %s', (_name, schema) => {
+    expect(getJsonScalar(schema)).toBe('sometimes');
+  });
+
+  it.each<[string, OpenApiSchemaObject]>([
+    ['an object', pet],
+    ['an array', { type: 'array', items: { type: 'string' } }],
+    ['untyped properties', { properties: { name: { type: 'string' } } }],
+    ['a file', { type: 'string', format: 'binary' }],
+    [
+      'an allOf with an untyped member',
+      { allOf: [{ $ref: '#/components/schemas/Pet' }, { description: 'New' }] },
+    ],
+  ])('is not set for %s', (_name, schema) => {
+    expect(getJsonScalar(schema)).toBeUndefined();
+  });
+
+  it('is set for JSON media types only', () => {
+    expect(getJsonScalar({ type: 'string' }, 'application/a+json')).toBe(
+      'always',
+    );
+    expect(getJsonScalar({ type: 'string' }, 'text/plain')).toBeUndefined();
+  });
+
+  it('visits a schema once however many paths lead to it', () => {
+    const context = createContext();
+    const ref = (index: number) => ({
+      $ref: `#/components/schemas/Node${index}`,
+    });
+    const depth = 25;
+    let reads = 0;
+    const schemas: Record<string, OpenApiSchemaObject> = {
+      [`Node${depth}`]: { type: 'string' },
+      [`Node${depth + 1}`]: { type: 'string' },
+    };
+    for (let index = 0; index < depth; index++) {
+      schemas[`Node${index}`] = {
+        get anyOf() {
+          reads++;
+          return [ref(index + 1), ref(index + 2)];
+        },
+      };
+    }
+    context.spec.components = { schemas };
+
+    const body = getBody({
+      requestBody: { content: { 'application/json': { schema: ref(0) } } },
+      operationName: 'createPet',
+      context,
+    });
+    expect(body.jsonScalar).toBe('always');
+    // One path at a time reads it more than 100,000 times.
+    expect(reads).toBeLessThan(depth * 20);
+  });
+
+  it('follows a composition that refers back to itself', () => {
+    const context = createContext();
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    context.spec.components = {
+      schemas: {
+        Base: { oneOf: [ref('Child'), { type: 'string' }] },
+        Child: { anyOf: [ref('Base'), { type: 'object' }] },
+        // `resolveRef` copies the target of a `$ref` with a `type` list.
+        Copied: {
+          anyOf: [
+            { ...ref('Copied'), type: ['object', 'null'] },
+            { type: 'object' },
+          ],
+        },
+      },
+    };
+    for (const name of ['Base', 'Child', 'Copied']) {
+      expect(
+        getBody({
+          requestBody: {
+            content: { 'application/json': { schema: ref(name) } },
+          },
+          operationName: 'createPet',
+          context,
+        }).jsonScalar,
+      ).toBe('sometimes');
+    }
+  });
+});

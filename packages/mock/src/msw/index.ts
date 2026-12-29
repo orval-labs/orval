@@ -9,12 +9,18 @@ import {
   type GeneratorImport,
   type GeneratorOptions,
   type GeneratorVerbOptions,
+  type GetterBody,
   type GlobalMockOptions,
+  hasZodSchemaTypes,
+  isBinaryContentType,
+  isEmptySchemaObject,
   isFunction,
+  isInlineSchema,
   isMswMock,
   isObject,
   jsStringLiteralEscape,
   type OpenApiReferenceObject,
+  type OpenApiRequestBodyObject,
   type OpenApiSchemaObject,
   parseRoutePath,
   pascal,
@@ -23,6 +29,7 @@ import {
   type StrictMockSchemaKind,
   isOctetStreamContentType,
   toObjectSchema,
+  withoutOuterAnnotations,
 } from '@orval/core';
 
 import { getDelay } from '../delay';
@@ -141,6 +148,44 @@ export const generateMSWImports: GenerateMockImports = ({
     isAllowSyntheticDefaultImports,
   );
 };
+
+// An untyped request component exports `unknown`, which does not satisfy
+// MSW's DefaultBodyType. A missing schema contributes no union member, but
+// an explicit unconstrained schema makes the entire union unknown.
+function getMSWBodyType(
+  { definition, originalSchema }: GetterBody,
+  context: ContextSpec,
+): string {
+  if (!definition || isInlineSchema(originalSchema)) return definition;
+
+  const { content } = resolveRef<Partial<OpenApiRequestBodyObject>>(
+    originalSchema,
+    context,
+  ).schema;
+  let hasType = false;
+  for (const [contentType, { schema }] of Object.entries(content ?? {})) {
+    // Binary media contribute Blob even without a schema.
+    if (isBinaryContentType(contentType)) {
+      hasType = true;
+      continue;
+    }
+    if (schema === undefined) continue;
+    const inline = isInlineSchema(schema);
+    const resolved = inline
+      ? schema
+      : resolveRef<OpenApiSchemaObject>(schema, context).schema;
+    // TypeScript keeps a referenced empty object as a named interface.
+    if (
+      resolved === true ||
+      ((inline || hasZodSchemaTypes(context)) &&
+        isEmptySchemaObject(withoutOuterAnnotations(toObjectSchema(resolved))))
+    ) {
+      return '';
+    }
+    hasType = true;
+  }
+  return hasType ? definition : '';
+}
 
 /**
  * Builds the type arguments passed to `http.<verb>` and `HttpResponseResolver`
@@ -586,7 +631,10 @@ function generateDefinition(
       })`;
   }
 
-  const typeArguments = getMSWTypeArguments(pathRoute, body.definition);
+  const typeArguments = getMSWTypeArguments(
+    pathRoute,
+    getMSWBodyType(body, context),
+  );
   const infoType = `Parameters<HttpResponseResolver${typeArguments}>[0]`;
   // The `HttpHandler` constructor takes no type arguments, so only the
   // annotation on `info` types those resolvers.

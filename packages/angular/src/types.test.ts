@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
+import { typeCheck } from '../../core/src/test-utils/typescript';
 import {
   HTTP_CLIENT_OBSERVE_OPTIONS_TEMPLATE,
   HTTP_CLIENT_OPTIONS_TEMPLATE,
@@ -195,18 +196,24 @@ describe('Angular API conformance', () => {
   });
 
   describe('THIRD_PARAMETER_TEMPLATE', () => {
-    it('defines a ThirdParameter utility type', () => {
-      expect(THIRD_PARAMETER_TEMPLATE).toContain('type ThirdParameter<T');
-    });
-
-    it('extracts the third parameter from a function type', () => {
-      expect(THIRD_PARAMETER_TEMPLATE).toContain('args: infer P');
-      expect(THIRD_PARAMETER_TEMPLATE).toContain('config: unknown');
-      expect(THIRD_PARAMETER_TEMPLATE).toContain('httpClient: unknown');
-    });
-
-    it('returns never when function has fewer than 3 params', () => {
-      expect(THIRD_PARAMETER_TEMPLATE).toContain(': never');
+    it('infers options from a mutator with typed config and client arguments', () => {
+      const usage = `
+        export interface Parameters { url: string }
+        declare function send<T>(config: Parameters, http: object, options?: { timeout: number }): T;
+        declare function call(options?: ThirdParameter<typeof send>): void;
+        call({ timeout: 100 });
+        // @ts-expect-error timeout must be a number
+        call({ timeout: '100' });
+        declare function simple(config: Parameters, http: object): void;
+        // @ts-expect-error no options argument
+        const options: ThirdParameter<typeof simple> = {};
+      `;
+      expect(
+        typeCheck(
+          { 'mutator.ts': THIRD_PARAMETER_TEMPLATE + usage },
+          { compilerOptions: { strict: true, lib: ['es2020'], types: [] } },
+        ),
+      ).toEqual([]);
     });
   });
 

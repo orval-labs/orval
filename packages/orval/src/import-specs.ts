@@ -400,14 +400,17 @@ function replaceSseItemSchemas(
       : node;
   };
 
-  Object.assign(spec, rewrite(spec, { kind: 'oas' }));
-  if (names.size === 0) return;
+  const rewritten = rewrite(spec, { kind: 'oas' }) as Record<string, unknown>;
 
-  // Rewriting a kept schema may keep another, which this loop then reaches too.
+  // `retarget` reads `spec`, so keep it unchanged until retained schemas are
+  // rewritten. Rewriting a kept schema may keep another, which this loop then
+  // reaches too.
   const kept: Record<string, unknown> = {};
   for (const [schema, name] of names) {
     kept[name] = structuredClone(rewrite(schema, { kind: 'schema' }));
   }
+  Object.assign(spec, rewritten);
+  if (names.size === 0) return;
   const components = isObject(spec.components) ? spec.components : {};
   const schemas = isObject(components.schemas) ? components.schemas : {};
   spec.components = { ...components, schemas: { ...schemas, ...kept } };
