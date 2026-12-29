@@ -286,7 +286,12 @@ describe('schemas named like the built-ins (#5001)', () => {
       }
       const files: string[] = [];
       for (const [name] of CLIENTS) {
-        for (const file of ['client.ts', 'server.ts', 'client.msw.ts']) {
+        for (const file of [
+          'client.ts',
+          'server.ts',
+          'client.msw.ts',
+          'client.faker.ts',
+        ]) {
           const exists = await access(path.join(workspace, name, file)).then(
             () => true,
             () => false,
