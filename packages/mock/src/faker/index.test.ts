@@ -452,6 +452,35 @@ describe('generateFakerForSchemas strict mock types (#3525)', () => {
     expect(result.strictMockSchemaKinds).toEqual({ Alias: 'alias' });
   });
 
+  it('keeps binary schemas that formatType maps to another type as aliases', () => {
+    const payload: OpenApiSchemaObject = { type: 'string', format: 'binary' };
+    const { implementation, strictMockSchemaKinds } = generateFakerForSchemas(
+      [
+        { name: 'Payload', model: 'Payload', imports: [], schema: payload },
+        {
+          name: 'Avatar',
+          model: 'Avatar',
+          imports: [],
+          schema: { $ref: '#/components/schemas/Payload' },
+        },
+      ],
+      createTestContextSpec({
+        spec: { components: { schemas: { Payload: payload } } },
+        override: {
+          ...context.output.override,
+          formatType: { binary: { type: 'string' } },
+        },
+      }),
+      { type: OutputMockType.FAKER, schemas: true },
+    );
+
+    expect(strictMockSchemaKinds).toEqual({
+      Payload: 'alias',
+      Avatar: 'alias',
+    });
+    expect(implementation).not.toContain('Blob');
+  });
+
   it('does not emit null for nullable object schemas under strict nonNullable', () => {
     const result = generateFakerForSchemas(
       [

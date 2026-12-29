@@ -2,6 +2,7 @@ import {
   escapeRegExp,
   type ContextSpec,
   type FinalizeMockImplementationOptions,
+  getCustomFormatType,
   getGlobalTypeNames,
   type GlobalTypeContext,
   type MockOptions,
@@ -60,6 +61,11 @@ export function classifyStrictMockSchemaType(
   const objectSchema = asObjectSchema(schema);
   if (!objectSchema) {
     return 'object';
+  }
+
+  // A mapped `binary` format has the type of its `formatType` entry.
+  if (context && getCustomFormatType(objectSchema, context.output.override)) {
+    return 'alias';
   }
 
   if (
