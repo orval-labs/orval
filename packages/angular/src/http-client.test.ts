@@ -4843,10 +4843,16 @@ describe('text responses without parameters (#5099)', () => {
   type Schema = OpenApiSchemaObject | OpenApiReferenceObject;
   const generate = (
     content: NonNullable<OpenApiResponseObject['content']>,
-    isRef: boolean,
-    others: OpenApiResponsesObject = {},
+    {
+      isRef = false,
+      extraResponses = {},
+      output = createOutput(),
+    }: {
+      isRef?: boolean;
+      extraResponses?: OpenApiResponsesObject;
+      output?: NormalizedOutputOptions;
+    } = {},
   ) => {
-    const output = createOutput();
     output.override.formatType = { count: { type: 'number' } };
     const context = createContextSpec(output);
     const response = { description: 'ok', content };
@@ -4855,6 +4861,7 @@ describe('text responses without parameters (#5099)', () => {
         Name: { type: 'string' },
         Status: { type: 'string', enum: ['open', 'closed'] },
         Count: { type: 'integer' },
+        Pet: { type: 'object', properties: { id: { type: 'integer' } } },
       },
       responses: { Report: response },
     };
@@ -4862,16 +4869,17 @@ describe('text responses without parameters (#5099)', () => {
       createVerbOption({
         operationName: 'readX',
         typeName: 'readX',
+        override: output.override,
         response: getResponse({
           responses: {
             '200': isRef ? { $ref: '#/components/responses/Report' } : response,
-            ...others,
+            ...extraResponses,
           },
           operationName: 'readX',
           context,
         }),
       }),
-      createGeneratorOptions(),
+      { ...createGeneratorOptions(), context },
     );
   };
   const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -4881,7 +4889,7 @@ describe('text responses without parameters (#5099)', () => {
   ] as const;
 
   describe.each(places)('%s', (_, isRef) => {
-    it.each<[string, string, Schema]>([
+    it.each<[string, string, Schema | undefined]>([
       ['a string', 'text/plain', { type: 'string' }],
       ['a named string', 'text/plain', ref('Name')],
       ['a named enum', 'text/plain', ref('Status')],
@@ -4898,8 +4906,10 @@ describe('text responses without parameters (#5099)', () => {
       ['an HTML string', 'text/html', { type: 'string' }],
       ['an XML object', 'application/xml', { type: 'object' }],
       ['a vendor XML object', 'application/atom+xml', { type: 'object' }],
+      ['an event stream', 'text/event-stream', { type: 'object' }],
+      ['an event stream without a schema', 'text/event-stream', undefined],
     ])('requests text for %s', (_name, mediaType, schema) => {
-      expect(generate({ [mediaType]: { schema } }, isRef)).toContain(
+      expect(generate({ [mediaType]: { schema } }, { isRef })).toContain(
         "responseType: 'text'",
       );
     });
@@ -4922,7 +4932,7 @@ describe('text responses without parameters (#5099)', () => {
         { type: 'string', format: 'count' },
       ],
     ])('still parses %s', (_name, mediaType, schema) => {
-      expect(generate({ [mediaType]: { schema } }, isRef)).not.toContain(
+      expect(generate({ [mediaType]: { schema } }, { isRef })).not.toContain(
         'responseType',
       );
     });
@@ -4933,24 +4943,53 @@ describe('text responses without parameters (#5099)', () => {
       'text/plain': { schema: { type: 'string' } },
       'application/json': { schema: { type: 'object' } },
     } as const;
-    expect(generate(content, true)).not.toContain('responseType');
+    expect(generate(content, { isRef: true })).not.toContain('responseType');
   });
 
   it('still parses text next to JSON without a schema', () => {
-    const others = {
+    const extraResponses = {
       '201': { description: 'ok', content: { 'application/json': {} } },
     };
     expect(
-      generate({ 'text/plain': { schema: ref('Status') } }, false, others),
+      generate({ 'text/plain': { schema: ref('Status') } }, { extraResponses }),
     ).not.toContain('responseType');
   });
 
   it('requests text for a $ref response that can also be ndjson', () => {
     const content = {
       'text/plain': { schema: { type: 'string' } },
-      'application/x-ndjson': { schema: { type: 'object' } },
+      'application/x-ndjson': {},
     } as const;
-    expect(generate(content, true)).toContain("responseType: 'text'");
+    expect(generate(content, { isRef: true })).toContain(
+      "responseType: 'text'",
+    );
+  });
+
+  it('still parses a $ref response whose other text is an integer', () => {
+    const content = {
+      'application/xml': { schema: { type: 'object' } },
+      'text/plain': { schema: { type: 'integer' } },
+    } as const;
+    expect(generate(content, { isRef: true })).not.toContain('responseType');
+  });
+
+  it('casts validated XML through unknown', () => {
+    const output = createOutput({
+      schemas: {
+        type: 'zod',
+        path: '/tmp/schemas',
+      } as NormalizedOutputOptions['schemas'],
+    });
+    output.override.angular = {
+      ...angularOverride('httpClient', false),
+      runtimeValidation: { enabled: true, strategy: 'throw' },
+    };
+    const xml = { 'application/xml': { schema: ref('Pet') } };
+    expect(generate(xml, { output })).toContain(
+      'as unknown as Observable<PetSchemaOutput>).pipe(map(data => PetSchema.parse(data)))',
+    );
+    const text = { 'text/plain': { schema: { type: 'string' } } } as const;
+    expect(generate(text, { output })).not.toContain('unknown as');
   });
 });
 

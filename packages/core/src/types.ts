@@ -3345,6 +3345,7 @@ export type ResReqTypesValue = ScalarValue & {
   additionalRepresentations?: {
     contentType: string;
     originalSchema?: OpenApiSchemaObject;
+    isRawText?: boolean;
   }[];
   /**
    * The type of each media type that the alias of a referenced response joins.

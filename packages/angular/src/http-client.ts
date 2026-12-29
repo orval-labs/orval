@@ -1459,7 +1459,15 @@ export const generateHttpClientImplementation = (
             optionsArgument.includes("responseType: 'blob'")))
       )
         return callExpression + pipes;
-      const call = `${callExpression} as Observable<${wrapObserveType(observeKind, observableDataType)}>`;
+      // XML that has an object schema arrives as a string, which does not overlap
+      // the validated type.
+      const cast =
+        shouldValidateResponse &&
+        observableDataType !== 'string' &&
+        optionsArgument.includes("responseType: 'text'")
+          ? 'as unknown as'
+          : 'as';
+      const call = `${callExpression} ${cast} Observable<${wrapObserveType(observeKind, observableDataType)}>`;
       // Parenthesized, the pipes apply to the call rather than to the type.
       return pipes ? `(${call})${pipes}` : call;
     }

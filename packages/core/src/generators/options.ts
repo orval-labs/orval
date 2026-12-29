@@ -969,6 +969,11 @@ export function generateAxiosOptions({
     isObject(requestOptions) &&
     Object.keys(requestOptions).some((key) => !generatedKeys.has(key));
 
+  const isStringResponse =
+    response.definition.success === 'string' ||
+    isStringNextToBodyless(response) ||
+    hasOnlyRawText(response);
+
   if (
     !hasStaticOptions &&
     !locked &&
@@ -979,9 +984,7 @@ export function generateAxiosOptions({
     !angularJsonBody &&
     !angularDispatch &&
     !response.isBlob &&
-    response.definition.success !== 'string' &&
-    !isStringNextToBodyless(response) &&
-    !hasOnlyRawText(response)
+    !isStringResponse
   ) {
     if (isRequestOptions) {
       return isAngular
