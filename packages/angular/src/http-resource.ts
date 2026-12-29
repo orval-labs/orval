@@ -965,6 +965,7 @@ const buildResourceRequest = (
     body,
     headers,
     queryParams,
+    mutator,
     paramsSerializer,
     paramsFilter,
     override,
@@ -976,6 +977,7 @@ const buildResourceRequest = (
   { serializer }: DateHelperNames,
   contextName: string,
   mergeHeadersName: string,
+  isExactOptionalPropertyTypes: boolean,
 ): ResourceRequest => {
   const isFormData = !override.formData.disabled;
   const isFormUrlEncoded = override.formUrlEncoded !== false;
@@ -1093,17 +1095,25 @@ const buildResourceRequest = (
         useSharedHelper: true,
       })
     : undefined;
-  const paramsValue = paramsAccess
-    ? paramsSerializer
-      ? `${paramsAccess} ? ${paramsSerializer.name}(${filteredParamsValue}) : undefined`
-      : filteredParamsValue
-    : undefined;
+  // With `exactOptionalPropertyTypes`, Angular rejects a `params` key that holds
+  // `undefined`. The parameter of a one-argument mutator can require the key.
+  const omitsMissingParams =
+    isExactOptionalPropertyTypes && (!mutator || mutator.hasSecondArg);
+  let paramsLine: string | undefined;
+  if (paramsAccess && paramsSerializer) {
+    const serialized = `${paramsSerializer.name}(${filteredParamsValue})`;
+    paramsLine = omitsMissingParams
+      ? `...(${paramsAccess} ? { params: ${serialized} } : {})`
+      : `params: ${paramsAccess} ? ${serialized} : undefined`;
+  } else if (paramsAccess) {
+    paramsLine = `params: ${filteredParamsValue}`;
+  }
 
   const isGet = verb === 'get';
   const hasExtras =
     !isGet ||
     !!bodyValue ||
-    !!paramsValue ||
+    !!paramsLine ||
     !!headersValue ||
     staticLines.length > 0;
   const isUrlOnly = !hasExtras && !bodyForm;
@@ -1112,7 +1122,7 @@ const buildResourceRequest = (
     `url: \`${route}\``,
     isGet ? undefined : `method: '${verb.toUpperCase()}'`,
     bodyValue ? `body: ${bodyValue}` : undefined,
-    paramsValue ? `params: ${paramsValue}` : undefined,
+    paramsLine,
     headersValue ? `headers: ${headersValue}` : undefined,
     ...staticLines,
   ].filter(Boolean);
@@ -1715,6 +1725,7 @@ const buildHttpResourceFunction = (
     dateHelpers,
     contextName,
     headerHelperNames.merge,
+    !!output.tsconfig?.compilerOptions?.exactOptionalPropertyTypes,
   );
 
   // Statements emitted at the top of the request factory, before the request
