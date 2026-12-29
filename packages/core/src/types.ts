@@ -1987,6 +1987,11 @@ export type RuntimeValidation =
        * their status code. A status without a schema is returned as parsed.
        */
       errorResponses?: boolean;
+      /**
+       * Also validate each event of a `text/event-stream` response and each line
+       * of an ndjson one before it is yielded. An invalid one ends the stream.
+       */
+      streamEvents?: boolean;
     };
 
 /**
@@ -2000,6 +2005,8 @@ export interface NormalizedRuntimeValidation {
   standardSchema?: boolean;
   /** Set only when configured, so default normalized values are unchanged. */
   errorResponses?: boolean;
+  /** Set only when configured, so default normalized values are unchanged. */
+  streamEvents?: boolean;
 }
 
 /**
@@ -2247,9 +2254,14 @@ export interface AngularOptions {
 
 export interface NormalizedAngularOptions {
   provideIn: 'root' | 'any' | boolean;
-  client: 'httpClient' | 'httpResource' | 'both';
+  /**
+   * Always set at the output level. A tag or operation override that sets
+   * `httpResource.mutator` can omit it, which keeps the default for the HTTP
+   * method.
+   */
+  client?: 'httpClient' | 'httpResource' | 'both';
   runtimeValidation: NormalizedAngularRuntimeValidation;
-  httpResource?: AngularHttpResourceOptions;
+  httpResource?: NormalizedAngularHttpResourceOptions;
   baseUrl?: AngularBaseUrlOptions;
   queryObjectSerialization: 'spec' | 'legacy';
   /**
@@ -2283,6 +2295,19 @@ export interface AngularHttpResourceOptions {
    * Example: `(a, b) => a.id === b.id`.
    */
   equal?: string;
+  /**
+   * Changes the request of the generated `httpResource` functions. Takes the
+   * request as its only argument. Replaces `override.mutator` for these
+   * functions, while `HttpClient` service methods keep `override.mutator`.
+   */
+  mutator?: Mutator;
+}
+
+export interface NormalizedAngularHttpResourceOptions extends Omit<
+  AngularHttpResourceOptions,
+  'mutator'
+> {
+  mutator?: NormalizedMutator;
 }
 
 export interface SwrOptions {
@@ -2534,11 +2559,46 @@ export interface ContextSpec {
    */
   arrayItemMockFactories?: Map<string, Set<string>>;
   /**
+   * Set by `@orval/zod` when it generates each component that is part of a
+   * cycle as a schema of its own, instead of as an unknown value.
+   */
+  circularRefs?: {
+    /** The schemas belong to a request body, without readOnly properties. */
+    isBody?: boolean;
+    /** The members of a composition around the current schema are inlined. */
+    isInlined?: boolean;
+    /**
+     * Renders a reference to a component, together with the keywords next to
+     * the ref and the keys that an `allOf` around it requires.
+     */
+    render?: (
+      target: {
+        readonly ref: string;
+        readonly siblings: Readonly<Record<string, unknown>>;
+        readonly hasSiblings: boolean;
+        readonly key: string;
+        /** Set when the target is the value of a property, not the component. */
+        readonly property?: {
+          /** Left out for the additional properties. */
+          readonly name?: string;
+          readonly schema: OpenApiNonBooleanSchemaObject;
+        };
+      },
+      required: readonly string[],
+    ) => string;
+  };
+  /**
    * Set by `@orval/mock` while generating per-operation mock output so
    * file-scoped helpers (e.g. array-item factory dedup) can distinguish
    * separate mock generator files.
    */
   activeMockOutputType?: OutputMockType;
+  /**
+   * Names of all schemas and operations in the current output, used to pick a
+   * collision-free value alias for a schema named `Error` during runtime
+   * validation.
+   */
+  reservedSchemaNames?: ReadonlySet<string>;
 }
 
 /**
@@ -2899,6 +2959,12 @@ export interface GeneratorVerbOptions {
   methodName?: string;
   /** Resolved Axios URL-helper name when the output client emits one. */
   urlHelperName?: string;
+  /**
+   * Output-wide reserved schema and operation names, used to pick a
+   * collision-free value alias for a schema named `Error` during runtime
+   * validation.
+   */
+  reservedSchemaNames?: ReadonlySet<string>;
   typeName: string;
   response: GetterResponse;
   body: GetterBody;
@@ -2909,6 +2975,11 @@ export interface GeneratorVerbOptions {
   params: GetterParams;
   props: GetterProps;
   mutator?: GeneratorMutator;
+  /**
+   * Resolved `override.angular.httpResource.mutator`, set by the Angular client
+   * for `retrievalClient: 'both'`.
+   */
+  httpResourceMutator?: GeneratorMutator;
   formData?: GeneratorMutator;
   formUrlEncoded?: GeneratorMutator;
   paramsSerializer?: GeneratorMutator;
@@ -2958,6 +3029,12 @@ export interface GeneratorMutatorParsingInfo {
    * re-export), so `numberOfParams` is the axios-style single-arg default.
    */
   isArityUnknown?: true;
+  /**
+   * A second argument is a type error: the TypeScript source declares one
+   * parameter that is not a rest parameter, and no overloads or type
+   * annotation that could allow more.
+   */
+  rejectsSecondArg?: true;
 }
 export interface GeneratorMutator {
   name: string;
@@ -2968,6 +3045,10 @@ export interface GeneratorMutator {
   errorTypeName: string;
   hasSecondArg: boolean;
   hasThirdArg: boolean;
+  /** See {@link GeneratorMutatorParsingInfo.rejectsSecondArg}. */
+  rejectsSecondArg?: true;
+  /** Export that `name` renames in the file that imports it. */
+  exportName?: string;
   isHook: boolean;
   bodyTypeName?: string;
   useHooks?: boolean;
@@ -3099,8 +3180,16 @@ export type ClientMockBuilder = (
   generatorOptions: GeneratorOptions,
 ) => ClientMockGeneratorBuilder;
 
+/** Completes the operations of an output, in place, before they are rendered. */
+export type ClientVerbOptionsResolver = (
+  verbOptions: readonly GeneratorVerbOptions[],
+  output: NormalizedOutputOptions,
+  context: ContextSpec,
+) => Promise<void>;
+
 export interface ClientGeneratorsBuilder {
   client: ClientBuilder;
+  resolveVerbOptions?: ClientVerbOptionsResolver;
   header?: ClientHeaderBuilder;
   dependencies?: ClientDependenciesBuilder;
   footer?: ClientFooterBuilder;
@@ -3129,6 +3218,12 @@ export interface GetterResponse {
   contentTypes: string[];
   /** A success response declares JSON without a schema, which `types` omits. */
   hasUntypedJson?: boolean;
+  /**
+   * Every success body is text that a client must not parse as JSON: a string,
+   * XML, an event stream or ndjson. Other text with another schema, such as an
+   * integer, gets its declared type from the parse.
+   */
+  hasOnlyRawText?: boolean;
   schemas: GeneratorSchema[];
 
   originalSchema?: OpenApiResponsesObject;
@@ -3159,6 +3254,15 @@ export interface GetterBody {
   contentType: string;
   isOptional: boolean;
   isBlob: boolean;
+  /**
+   * The rest of a body that is binary for only some of its media types, such
+   * as `Pet | Blob`. `contentType` is empty for a form and for several types.
+   * With `rawString`, one of several types is not JSON, so a string is sent as
+   * it is and any other value as JSON.
+   */
+  nonBlobBody?: Pick<GetterBody, 'contentType' | 'definition'> & {
+    rawString?: boolean;
+  };
   /**
    * Set for a JSON body that may be a string, number, boolean or `null`.
    * `sometimes` means that the schema also admits an object or an array.

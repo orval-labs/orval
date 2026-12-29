@@ -271,7 +271,7 @@ describe('angular httpResource generator', () => {
       );
     });
 
-    it('imports HttpResponse for mutation verbs, which render through the HttpClient generator', async () => {
+    it('leaves the HttpResponse type of a mutation to the dependencies', async () => {
       const postVerb = createVerbOption({
         operationId: 'createPet',
         operationName: 'createPet',
@@ -290,11 +290,15 @@ describe('angular httpResource generator', () => {
         createOutput(),
       );
 
-      expect(imports).toContainEqual(
+      expect(imports.map(({ name }) => name)).not.toContain('HttpResponse');
+      expect(
+        getAngularHttpResourceDependencies(false, false).flatMap((d) => [
+          ...d.exports,
+        ]),
+      ).toContainEqual(
         expect.objectContaining({
           name: 'HttpResponse',
           alias: 'AngularHttpResponse',
-          importPath: '@angular/common/http',
         }),
       );
     });
@@ -441,12 +445,11 @@ describe('angular httpResource generator', () => {
           schema: { type: 'string', format: 'money', default: '100' },
           imported: true,
         },
-        // A named mutation declares the schema default itself.
         {
           verb: 'put',
           useNamedParameters: true,
           schema: { type: 'string', format: 'money', default: '100' },
-          imported: false,
+          imported: true,
         },
         // A plain string that reads like the decoder call.
         {

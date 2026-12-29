@@ -1560,6 +1560,86 @@ describe('shared runtime options', () => {
         options: { fetch: respond(body, status, contentType) },
       });
 
+    it.each([
+      [
+        'an object as JSON',
+        'application/json',
+        { image: 'a' },
+        '{"image":"a"}',
+      ],
+      ['a text unencoded', 'text/plain', 'hello', 'hello'],
+      [
+        'an object of another media type as JSON',
+        'application/csp-report',
+        { image: 'a' },
+        '{"image":"a"}',
+      ],
+      ['a string of that type unencoded', 'application/xml', '<a/>', '<a/>'],
+      ['a text beside JSON unencoded', '', 'hello', 'hello'],
+      ['an object beside text as JSON', '', { image: 'a' }, '{"image":"a"}'],
+      [
+        'a Blob as it is with its own type',
+        'application/json',
+        new Blob(['file'], { type: 'image/png' }),
+        undefined,
+      ],
+    ])(
+      'sends %s for a body that is binary for some media types (#5000)',
+      async (_name, contentType, body, expected) => {
+        const implementation = generateSharedRequestFunction(
+          makeVerbOptions({
+            verb: Verbs.POST,
+            operationName: 'upload',
+            body: {
+              definition: 'UploadBodyOne | Blob',
+              implementation: 'uploadBody',
+              contentType: '',
+              isBlob: true,
+              nonBlobBody: {
+                contentType,
+                definition: 'UploadBodyOne',
+                rawString: !contentType,
+              },
+            },
+            props: [
+              {
+                name: 'uploadBody',
+                definition: 'uploadBody: UploadBodyOne | Blob',
+                implementation: 'uploadBody: UploadBodyOne | Blob',
+                default: undefined,
+                required: true,
+                type: GetterPropType.BODY,
+              },
+            ],
+          }),
+          makeSharedOptions(),
+        );
+        const fetch = vi.fn((_url: string, _init: RequestInit) =>
+          Promise.resolve(new Response('[]')),
+        );
+        const upload = runInNewContext(
+          `${toCommonJsScript(implementation)}; upload`,
+          {
+            exports: {},
+            Blob,
+            execute: (args: Record<string, unknown>) =>
+              execute({ ...args, options: { fetch } }),
+          },
+        ) as (body: unknown) => Promise<unknown>;
+
+        await upload(body);
+
+        const init = fetch.mock.calls[0]?.[1];
+        const request = new Request('https://example.test/upload', init);
+        expect(init.body).toBe(expected ?? body);
+        expect(request.headers.get('content-type')).toBe(
+          body instanceof Blob
+            ? 'image/png'
+            : contentType || 'text/plain;charset=UTF-8',
+        );
+      },
+    );
+
     it('merges automatic, operation and call headers without case-sensitive duplicates', async () => {
       const fetch = vi.fn((_url: string, _init: RequestInit) =>
         Promise.resolve(new Response(null, { status: 204 })),

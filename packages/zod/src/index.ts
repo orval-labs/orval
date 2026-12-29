@@ -11,6 +11,8 @@ import {
   type ClientGeneratorsBuilder,
   type ContextSpec,
   type DereferenceOptions,
+  allocateConstName,
+  buildDynamicScope,
   findCustomFormatType,
   findMediaType,
   generateMutator,
@@ -20,6 +22,7 @@ import {
   type GeneratorOptions,
   type GeneratorVerbOptions,
   getAtPath,
+  getModuleIdentifiers,
   getDynamicAnchorName,
   getCustomFormatType,
   getFormatTypeError,
@@ -83,6 +86,14 @@ import jsesc from 'jsesc';
 
 import { getRefinementImports } from './callable-serializer';
 import {
+  type CircularRef,
+  getCircularRef,
+  isCircularRefKey,
+  keepCircularRef,
+  resolveCircularRef,
+  toPropertyRef,
+} from './circular-refs';
+import {
   getLooseObjectFunctionName,
   getObjectFunctionName,
   getZodImportSource,
@@ -90,6 +101,7 @@ import {
   getZodDateFormat,
   getZodDateTimeFormat,
   getZodTimeFormat,
+  getZodTypeName,
   assertZodTarget,
   resolveIsZodV4,
   supportsZodXor,
@@ -652,6 +664,198 @@ const isRequiredBySibling = (
   );
 };
 
+/** One level of a component that is part of a cycle. */
+const dereferenceCircular = (
+  target: CircularRef,
+  context: ContextSpec,
+  path?: string,
+): OpenApiNonBooleanSchemaObject => {
+  const { ref, property } = target;
+  if (property) return property.schema;
+  const merged = target.hasSiblings
+    ? resolveCircularRef(target, context)
+    : undefined;
+  const schema = merged
+    ? dereference(
+        // The scope below has the anchors, as those of the component.
+        { ...merged, $dynamicAnchor: undefined, $defs: undefined },
+        {
+          ...context,
+          parents: [ref],
+          dynamicScope: buildDynamicScope(
+            getRefInfo(ref, context).originalName,
+            merged,
+            context,
+          ),
+        },
+        path,
+      )
+    : dereference(
+        { $ref: ref },
+        { ...context, parents: [], dynamicScope: undefined },
+        path,
+      );
+  return context.circularRefs?.isBody
+    ? removeReadOnlyProperties(schema)
+    : schema;
+};
+
+// The keys that the `allOf` around a circular ref requires and the component
+// itself leaves optional.
+const getRequiredByMember = (
+  circularRef: CircularRef,
+  additionalRequired: string[],
+  context: ContextSpec,
+): string[] => {
+  if (additionalRequired.length === 0) return [];
+  const schema = resolveCircularRef(circularRef, context);
+  const resolved =
+    schema !== undefined && context.circularRefs?.isBody
+      ? removeReadOnlyProperties(schema)
+      : schema;
+  // A union does not apply its own `required` to its branches.
+  const target =
+    resolved && !resolved.allOf && (resolved.oneOf || resolved.anyOf)
+      ? { ...resolved, required: undefined }
+      : resolved;
+  return [...new Set(additionalRequired)]
+    .filter((key) =>
+      isRequiredBySibling(target, circularRef.ref, [key], context),
+    )
+    .toSorted();
+};
+
+const UNION_KEYS = ['oneOf', 'anyOf'] as const;
+
+// Whether the members under `key` need the properties of a circular ref.
+const needsMemberProperties = (
+  node: OpenApiNonBooleanSchemaObject,
+  key: 'allOf' | 'oneOf' | 'anyOf',
+): boolean =>
+  key === 'allOf'
+    ? (node.allOf?.length ?? 0) > 1 || isObject(node.properties)
+    : node.discriminator !== undefined ||
+      isObject(node.properties) ||
+      Array.isArray(node.required);
+
+/** Whether a value holds a composition that inlines a circular ref. */
+const inlinesCircularMember = (value: unknown): boolean => {
+  if (Array.isArray(value)) return value.some(inlinesCircularMember);
+  if (!isObject(value) || getCircularRef(value)) return false;
+  const node = value as OpenApiNonBooleanSchemaObject;
+  return (
+    (['allOf', ...UNION_KEYS] as const).some((key) => {
+      const members: unknown[] = node[key] ?? [];
+      return (
+        members.some(inlinesCircularMember) ||
+        (needsMemberProperties(node, key) &&
+          members.some((member) => getCircularRef(member)))
+      );
+    }) ||
+    [
+      node.items,
+      node.prefixItems,
+      node.additionalProperties,
+      ...Object.values(node.properties ?? {}),
+    ].some(inlinesCircularMember)
+  );
+};
+
+/**
+ * Inlines the circular refs that are members of an `allOf`, or of a union with
+ * a discriminator, `properties` or `required` next to it. Those need the
+ * properties of their members. A ref is inlined once on each path, so that a
+ * composition that contains itself ends.
+ *
+ * `mergesNested` does the same for the compositions in nested values. Those of
+ * an inlined component get a schema of their own, as inlining them too would
+ * repeat them on every path. Without the option nested compositions keep their
+ * refs, which validates the same unless the members have to merge.
+ */
+const inlineCircularMembers = (
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+  path: string,
+  mergesNested: boolean,
+): OpenApiNonBooleanSchemaObject => {
+  if (
+    !context.circularRefs ||
+    context.circularRefs.isInlined ||
+    !(schema.allOf || schema.oneOf || schema.anyOf)
+  ) {
+    return schema;
+  }
+
+  // `inlined` are the refs around the node, the closest one last.
+  const inlineItems = (
+    value: unknown,
+    inlined: readonly CircularRef[],
+  ): unknown => {
+    if (!inlinesCircularMember(value)) return value;
+    return Array.isArray(value)
+      ? value.map((item: unknown) => inlineItems(item, inlined))
+      : inline(value as OpenApiNonBooleanSchemaObject, inlined);
+  };
+
+  const inlineProperty = (
+    value: unknown,
+    inlined: readonly CircularRef[],
+    name?: string,
+  ): unknown => {
+    const owner = inlined.at(-1);
+    return owner && inlinesCircularMember(value)
+      ? toPropertyRef(owner, name, value as OpenApiNonBooleanSchemaObject)
+      : inlineItems(value, inlined);
+  };
+
+  const inline = (
+    node: OpenApiNonBooleanSchemaObject,
+    inlined: readonly CircularRef[],
+  ): OpenApiNonBooleanSchemaObject => {
+    const result: Record<string, unknown> = { ...node };
+    for (const key of ['allOf', ...UNION_KEYS] as const) {
+      const members = node[key];
+      if (!Array.isArray(members)) continue;
+      const needsProperties = needsMemberProperties(node, key);
+      result[key] = members.map((member: OpenApiSchemaObject) => {
+        if (!isObject(member)) return member;
+        const ref = getCircularRef(member);
+        if (ref === undefined) return inline(member, inlined);
+        return needsProperties && !inlined.some(({ key }) => key === ref.key)
+          ? inline(dereferenceCircular(ref, context, path), [...inlined, ref])
+          : member;
+      });
+    }
+    if (mergesNested) {
+      for (const key of ['items', 'prefixItems']) {
+        if (key in node) result[key] = inlineItems(node[key], inlined);
+      }
+      if (node.additionalProperties) {
+        result.additionalProperties = inlineProperty(
+          node.additionalProperties,
+          inlined,
+        );
+      }
+      if (isObject(node.properties)) {
+        result.properties = Object.fromEntries(
+          Object.entries(node.properties).map(([name, value]) => [
+            name,
+            inlineProperty(value, inlined, name),
+          ]),
+        );
+      }
+    }
+    return result as OpenApiNonBooleanSchemaObject;
+  };
+
+  if (!inlinesCircularMember(schema)) return schema;
+  const result = inline(schema, []);
+  // A member can require a key that is readOnly in an inlined one.
+  return context.circularRefs.isBody
+    ? removeReadOnlyProperties(result)
+    : result;
+};
+
 // Whether a referenced schema has to be inlined one level to merge with strict
 // siblings. Zod 3 rejects every key that one side of an intersection lacks, and
 // `namingConvention.properties` wraps objects in a `.transform(...)` pipe that
@@ -677,6 +881,8 @@ const resolveUnionMemberSchema = (
   if (typeof member !== 'object') {
     return toObjectSchema(member);
   }
+  const circularRef = getCircularRef(member);
+  if (circularRef) return resolveCircularRef(circularRef, context);
   if ('$ref' in member && typeof member.$ref === 'string') {
     const resolved = tryResolveRefSchema(member.$ref, context);
     return resolved ? toObjectSchema(resolved) : undefined;
@@ -924,15 +1130,18 @@ const canBeUnionMember = (
 
 /**
  * Writes a default with its date strings as `Date`s, which is what `zod.date()`
- * takes. Returns `undefined` when the schema reads none of them as a date.
+ * takes, and with `renamesKeys` its keys as the model names them. A default
+ * that Zod parses, as `.prefault()` and all of Zod 3 do, keeps its keys. Returns
+ * `undefined` when neither changes the default.
  */
-const formatDefaultWithDates = (
+const formatModelDefault = (
   defaultValue: unknown,
   defaultSchema: OpenApiSchemaObject | OpenApiReferenceObject,
   name: string,
   context: ContextSpec,
+  renamesKeys = false,
 ): string | undefined => {
-  let dates = 0;
+  let changes = 0;
 
   const format = (value: unknown, node: unknown): string => {
     const container = resolveDefaultSchema(node, context);
@@ -944,7 +1153,7 @@ const formatDefaultWithDates = (
 
     if (isString(value)) {
       if (schema && isDateSchema(schema, context)) {
-        dates += 1;
+        changes += 1;
         return `new Date(${JSON.stringify(value)})`;
       }
       return `${JSON.stringify(value)} as const`;
@@ -960,10 +1169,16 @@ const formatDefaultWithDates = (
         ...(container && getObjectLevel(container, name, context).properties),
         ...(schema && getObjectLevel(schema, name, context).properties),
       };
+      const renames = [schema, container].map((level) =>
+        renamesKeys && level ? getModelRenames(level, context) : undefined,
+      );
       const entries = Object.entries(value).map(([key, entry]) => {
+        const [modelKey = key] =
+          renames.find((names) => names?.has(key))?.get(key) ?? [];
+        if (modelKey !== key) changes += 1;
         // A plain `__proto__` key would set the prototype of the literal.
         const safeKey =
-          key === '__proto__' ? '["__proto__"]' : JSON.stringify(key);
+          modelKey === '__proto__' ? '["__proto__"]' : JSON.stringify(modelKey);
         const property = Object.hasOwn(properties, key)
           ? properties[key]
           : schema?.additionalProperties;
@@ -975,7 +1190,7 @@ const formatDefaultWithDates = (
   };
 
   const formatted = format(defaultValue, defaultSchema);
-  return dates > 0 ? formatted : undefined;
+  return changes > 0 ? formatted : undefined;
 };
 
 // A schema that renders to a single `zod.object({...})` — i.e. not a union,
@@ -1624,13 +1839,6 @@ export const generateZodValidationSchemaDefinition = (
       registry[name] = counter;
       const suffix = counter ? pascal(getNumberWord(counter)) : '';
       const defaultVarName = `${name}Default${suffix}`;
-      const defaultLiteral =
-        formatDefaultWithDates(
-          siblingSchema.default,
-          siblingSchema,
-          name,
-          context,
-        ) ?? stringify(siblingSchema.default);
       const brandedTarget =
         context.output.override.useBrandedTypes &&
         namedRef &&
@@ -1648,6 +1856,14 @@ export const generateZodValidationSchemaDefinition = (
           brandedTarget)
           ? 'prefault'
           : 'default';
+      const defaultLiteral =
+        formatModelDefault(
+          siblingSchema.default,
+          siblingSchema,
+          name,
+          context,
+          isZodV4 && defaultFn === 'default',
+        ) ?? stringify(siblingSchema.default);
       if (defaultLiteral !== undefined) {
         if (
           isObject(siblingSchema.default) ||
@@ -1872,6 +2088,41 @@ export const generateZodValidationSchemaDefinition = (
         context,
         path,
       );
+  }
+
+  const circularRef = getCircularRef(schema);
+  if (circularRef) {
+    const functions: [string, unknown][] = [
+      [
+        'namedRef',
+        {
+          name: getRefInfo(circularRef.ref, context).name,
+          sourceRef: circularRef.ref,
+          circularRef,
+          required: getRequiredByMember(
+            circularRef,
+            rules?.additionalRequired ?? [],
+            context,
+          ),
+        },
+      ],
+    ];
+    const consts: string[] = [];
+    applyChainableSiblings(functions, consts, schema);
+    return { functions, consts };
+  }
+  const withMembers = inlineCircularMembers(
+    schema,
+    context,
+    path,
+    strict && (!isZodV4 || !!getPropertyNamingConvention(context.output)),
+  );
+  if (withMembers !== schema) {
+    schema = withMembers;
+    context = {
+      ...context,
+      circularRefs: { ...context.circularRefs, isInlined: true },
+    };
   }
 
   const useReusableSchemas = rules?.useReusableSchemas ?? false;
@@ -2551,16 +2802,27 @@ export const generateZodValidationSchemaDefinition = (
     skipSwitchStatement = true;
   }
 
+  // The spec default is wire-shaped (original keys, mapped formats as
+  // strings). Zod v4 `.default()` short-circuits with an OUTPUT value, which
+  // would skip the key renaming or the formats' conversion and not
+  // type-check; `.prefault()` feeds the value through them as input
+  // instead. Zod v3 `.default()` already behaves that way.
+  const isWireDefault =
+    hasDefault &&
+    (!isZodV4 ||
+      schemaRenamesKeys(schema, context) ||
+      !!findCustomFormatType(schema, context));
   let defaultVarName: string | undefined;
   if (hasDefault) {
     defaultVarName = `${name}Default${constsCounterValue}`;
     let defaultValue: string | undefined;
 
-    const datedDefault = formatDefaultWithDates(
+    const datedDefault = formatModelDefault(
       schema.default,
       schema,
       name,
       context,
+      !isWireDefault,
     );
 
     if (datedDefault && isString(schema.default)) {
@@ -2786,16 +3048,8 @@ export const generateZodValidationSchemaDefinition = (
       ]);
       return;
     }
-    // The spec default is wire-shaped (original keys, mapped formats as
-    // strings). Zod v4 `.default()` short-circuits with an OUTPUT value, which
-    // would skip the key renaming or the formats' conversion and not
-    // type-check; `.prefault()` feeds the value through them as input
-    // instead. Zod v3 `.default()` already behaves that way.
-    const isWireDefault =
-      schemaRenamesKeys(schema, context) ||
-      !!findCustomFormatType(schema, context);
     const entry: [string, unknown] = [
-      isWireDefault && isZodV4 ? 'prefault' : 'default',
+      isZodV4 && isWireDefault ? 'prefault' : 'default',
       defaultVarName,
     ];
     if (isObject(schema.default)) {
@@ -5137,6 +5391,14 @@ export const mergeRefinementImports = (
   return [...byLocal.values()];
 };
 
+interface NamedRefArgs {
+  name: string;
+  sourceRef: string;
+  circularRef?: CircularRef;
+  /** Keys that a circular ref has to have on top of its own. */
+  required?: string[];
+}
+
 export const parseZodValidationSchemaDefinition = (
   input: ZodValidationSchemaDefinition,
   context: ContextSpec,
@@ -5177,6 +5439,16 @@ export const parseZodValidationSchemaDefinition = (
   // Shorter tuple alternatives reuse validators from the same prefix.
   const appendedConsts = new Set<string>();
   const usedRefs = new Set<string>();
+  const renderNamedRef = ({
+    name,
+    circularRef,
+    required = [],
+  }: NamedRefArgs) => {
+    const render = context.circularRefs?.render;
+    if (render && circularRef) return render(circularRef, required);
+    usedRefs.add(name);
+    return `__REF_${name}__`;
+  };
   const imports = mergeRefinementImports(collectRefinementImports(input));
 
   // Deduplicated per declaration, as merged `allOf` parts and their combined
@@ -5513,9 +5785,7 @@ ${Object.entries(objectArgs)
       }
 
       if (fn === 'namedRef') {
-        const refArgs = args as { name: string; sourceRef: string };
-        usedRefs.add(refArgs.name);
-        current = { expr: `__REF_${refArgs.name}__`, kind: 'ref' };
+        current = { expr: renderNamedRef(args as NamedRefArgs), kind: 'ref' };
         continue;
       }
 
@@ -6021,9 +6291,7 @@ ${Object.entries(mergedProperties)
     }
 
     if (fn === 'namedRef') {
-      const refArgs = args as { name: string; sourceRef: string };
-      usedRefs.add(refArgs.name);
-      return `__REF_${refArgs.name}__`;
+      return renderNamedRef(args as NamedRefArgs);
     }
 
     if (fn === 'enumObject' || fn === 'numberEnumObject') {
@@ -6438,6 +6706,18 @@ const inlineDereferenceOptions: DereferenceOptions = {
   },
 };
 
+const withCircularRefs = (options: DereferenceOptions): DereferenceOptions => ({
+  ...options,
+  keepExtendingAnchor: true,
+  replaceRef: keepCircularRef,
+  isVerbatimKey: (key) =>
+    isCircularRefKey(key) || (options.isVerbatimKey?.(key) ?? false),
+});
+const circularDereferenceOptions = withCircularRefs(dereferenceOptions);
+const strictCircularDereferenceOptions = withCircularRefs(
+  strictDereferenceOptions,
+);
+
 /**
  * Attempts to resolve a `$ref` to its target schema. Returns `undefined`
  * instead of throwing when the ref cannot be found (e.g. external refs
@@ -6482,7 +6762,8 @@ const resolveNamedSchema = (
  * schema tree, producing a fully-resolved schema suitable for Zod code generation.
  *
  * Tracks visited `$ref` paths via `context.parents` to break circular
- * references (returning `{}` for cycles).
+ * references (returning `{}` for cycles). With `context.circularRefs`, a
+ * component that is part of a cycle is left in place, see `keepCircularRef`.
  *
  * `$dynamicRef` is resolved using the dynamic scope attached to `context`:
  *  1. Look up the anchor name in `context.dynamicScope`.
@@ -6500,9 +6781,16 @@ export const dereference = (
   { quiet = false }: { quiet?: boolean } = {},
 ): OpenApiNonBooleanSchemaObject => {
   if (quiet || !isUnsupportedError(context)) {
-    return coreDereference(schema, context, dereferenceOptions);
+    return coreDereference(
+      schema,
+      context,
+      context.circularRefs ? circularDereferenceOptions : dereferenceOptions,
+    );
   }
   expandingPath = path ?? 'schema';
+  if (context.circularRefs) {
+    return coreDereference(schema, context, strictCircularDereferenceOptions);
+  }
   return coreDereference(
     schema,
     context,
@@ -6671,6 +6959,7 @@ const parseBodyAndResponse = ({
     min?: number;
     max?: number;
   };
+  urlEncoded?: boolean;
 } => {
   if (!data || !generate) {
     return {
@@ -6832,6 +7121,7 @@ const parseBodyAndResponse = ({
         },
       ),
       isArray: true,
+      urlEncoded: isFormUrlEncoded,
       rules: {
         ...(min === undefined ? {} : { min }),
         ...(max === undefined ? {} : { max }),
@@ -6879,6 +7169,7 @@ const parseBodyAndResponse = ({
           },
         ),
     isArray: false,
+    urlEncoded: isFormUrlEncoded,
   };
 };
 
@@ -6931,7 +7222,7 @@ const parseResponseSchema = (
     isZodV4,
     ...parseBodyAndResponse({
       data: getSingleResponse(pathItem?.[verb]?.responses),
-      context,
+      context: { ...context, circularRefs: {} },
       name: 'response',
       strict: override.zod.strict.response,
       generate: override.zod.generate.response,
@@ -6981,7 +7272,7 @@ export const hasResponseSchema = (
   // Per-status mode emits `<Operation><Status>Response` names instead.
   if (context.output.override.zod.generateEachHttpStatus) return false;
 
-  const { input, isArray } = parseResponseSchema(verbOptions, context);
+  const { input, isArray, isZodV4 } = parseResponseSchema(verbOptions, context);
   // No schema is emitted as `zod.void()` / `zod.unknown()`, and `void` cannot
   // even be converted to JSON Schema.
   if (!isArray && input.functions.length === 0) return false;
@@ -6993,11 +7284,28 @@ export const hasResponseSchema = (
   // make the conversion throw. Only the first function is the type: a later
   // `date` is the string `.date()` format validator.
   const unsupportedTypes = new Set(['allOf', 'date', 'instanceof']);
+  const seenRefs = new Set<string>();
   const containsUnsupported = (value: unknown): boolean => {
     if (Array.isArray(value)) return value.some(containsUnsupported);
     if (!isObject(value)) return false;
     if (Array.isArray(value.functions)) {
       const functions = value.functions as [string, unknown][];
+      if (functions[0]?.[0] === 'namedRef') {
+        const { circularRef } = functions[0][1] as NamedRefArgs;
+        if (!circularRef || seenRefs.has(circularRef.key)) return false;
+        seenRefs.add(circularRef.key);
+        const circularContext = { ...context, circularRefs: {} };
+        return containsUnsupported(
+          generateZodValidationSchemaDefinition(
+            dereferenceCircular(circularRef, circularContext),
+            circularContext,
+            'response',
+            verbOptions.override.zod.strict.response,
+            isZodV4,
+            { required: true },
+          ),
+        );
+      }
       return (
         // oxlint-disable-next-line typescript/no-unnecessary-condition
         (functions[0] !== undefined && unsupportedTypes.has(functions[0][0])) ||
@@ -7297,6 +7605,83 @@ export type RequestSchemaNames = Partial<
   Record<'params' | 'queryParams' | 'headers' | 'body', string>
 >;
 
+/** Names the model of a component in the generated code of a request. */
+type GetModelType = (name: string, isBody: boolean) => string;
+
+// The names each key has in the model of a schema. Every object converts its own
+// keys, so the parts of a composition can name the same key differently.
+const getModelRenames = (
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  context: ContextSpec,
+  renames = new Map<string, Set<string>>(),
+  seen = new Set<object>(),
+): ReadonlyMap<string, ReadonlySet<string>> => {
+  const convention = getPropertyNamingConvention(context.output);
+  const resolved = resolveUnionMemberSchema(schema, context);
+  if (!resolved || seen.has(resolved)) return renames;
+  seen.add(resolved);
+
+  const keys = Object.keys(resolved.properties ?? {});
+  const converted = new Map(
+    (convention ? getRenamedPropertyKeys(keys, convention) : []).map(
+      ({ from, to }) => [from, to],
+    ),
+  );
+  for (const key of keys) {
+    const names = renames.get(key) ?? new Set();
+    renames.set(key, names.add(converted.get(key) ?? key));
+  }
+  for (const member of [
+    ...(resolved.allOf ?? []),
+    ...(resolved.oneOf ?? []),
+    ...(resolved.anyOf ?? []),
+  ]) {
+    getModelRenames(member, context, renames, seen);
+  }
+  return renames;
+};
+
+// Keywords next to a ref that can add properties to those of the component.
+const PROPERTY_KEYWORDS = ['properties', 'allOf', 'oneOf', 'anyOf'];
+
+const getCircularModelType = (
+  { ref, siblings, property }: CircularRef,
+  required: readonly string[],
+  context: ContextSpec,
+  getModelType: GetModelType,
+): string => {
+  const model = getModelType(
+    getRefInfo(ref, context).name,
+    !!context.circularRefs?.isBody,
+  );
+  const renames = getModelRenames({ $ref: ref }, context);
+  if (property) {
+    const { name } = property;
+    if (name === undefined) return `(${model})[string]`;
+    // The model lacks a property that is next to the ref.
+    const names = renames.get(name);
+    if (!names) return 'unknown';
+    const [key] = names;
+    const literal = JSON.stringify(key);
+    // Not every member of a union has to have the property.
+    return `Exclude<Extract<${model}, { ${literal}?: unknown }>[${literal}], undefined>`;
+  }
+  const orNull =
+    Array.isArray(siblings.type) && siblings.type.includes('null')
+      ? ' | null'
+      : '';
+  // A default may set only added properties. TypeScript rejects a value that
+  // shares no property with a model of optional ones.
+  const type = PROPERTY_KEYWORDS.some((keyword) => keyword in siblings)
+    ? `(${model} | (${model} & Record<string, unknown>))`
+    : model;
+  if (required.length === 0) return `${type}${orNull}`;
+  const keys = [
+    ...new Set(required.flatMap((key) => [...(renames.get(key) ?? [key])])),
+  ].map((key) => JSON.stringify(key));
+  return `${type} & Required<Pick<${model}, (${keys.join(' | ')}) & keyof (${model})>>${orNull}`;
+};
+
 const generateZodRoute = async (
   {
     operationId,
@@ -7305,8 +7690,15 @@ const generateZodRoute = async (
     verb,
     override,
   }: GeneratorVerbOptions,
-  { pathRoute, context, output }: GeneratorOptions,
+  { pathRoute, context: baseContext, output }: GeneratorOptions,
+  getModelType?: GetModelType,
 ) => {
+  const context: ContextSpec = getModelType
+    ? { ...baseContext, circularRefs: {} }
+    : baseContext;
+  const bodyContext: ContextSpec = getModelType
+    ? { ...baseContext, circularRefs: { isBody: true } }
+    : baseContext;
   const zodVariant = context.output.override.zod.variant;
   const isZodV4 = resolveIsZodV4(
     context.output.override.zod.version,
@@ -7344,7 +7736,7 @@ const generateZodRoute = async (
   const requestBody = operation?.requestBody;
   const parsedBody = parseBodyAndResponse({
     data: requestBody,
-    context,
+    context: bodyContext,
     name: camel(`${operationName}-body`),
     strict: override.zod.strict.body,
     generate: override.zod.generate.body,
@@ -7407,17 +7799,158 @@ const generateZodRoute = async (
         }
       : undefined;
 
-  let inputParams = parseZodValidationSchemaDefinition(
+  const recursiveModels = new Set<string>();
+  // The circular components that a part refers to are local to that part, as
+  // its settings apply to them. The scope also keeps their names from clashing
+  // with those of other operations.
+  const parsePart = (
+    input: ZodValidationSchemaDefinition,
+    partContext: ContextSpec,
+    coerce: boolean | ZodCoerceType[],
+    strict: boolean,
+    preprocess: GeneratorMutator | undefined,
+    injection: ZodParamsInjection | undefined,
+    circular: { getModelType?: GetModelType; urlEncoded?: boolean },
+  ): ReturnType<typeof parseZodValidationSchemaDefinition> => {
+    const parse = (
+      definition: ZodValidationSchemaDefinition,
+      parseContext: ContextSpec,
+      mutator?: GeneratorMutator,
+    ) =>
+      parseZodValidationSchemaDefinition(
+        definition,
+        parseContext,
+        coerce,
+        strict,
+        isZodV4,
+        mutator,
+        injection,
+        zodVariant,
+        override.zod.exactOptional,
+        hasZodXor,
+      );
+    if (!partContext.circularRefs) return parse(input, partContext, preprocess);
+
+    const render = (suffix: string) => {
+      const components = new Map<
+        string,
+        {
+          target: CircularRef;
+          required: readonly string[];
+          constName: string;
+        }
+      >();
+      const taken = new Set<string>();
+      const renderContext: ContextSpec = {
+        ...partContext,
+        circularRefs: {
+          ...partContext.circularRefs,
+          render: (target, required) => {
+            const key = JSON.stringify([target.key, required]);
+            let component = components.get(key);
+            if (!component) {
+              const name = [
+                getRefInfo(target.ref, context).name,
+                ...(target.hasSiblings ? ['variant'] : []),
+                ...(target.property
+                  ? [target.property.name ?? 'additionalProperties']
+                  : []),
+                ...required,
+              ]
+                .map((part) => pascal(part))
+                .join('');
+              component = {
+                target,
+                required,
+                constName: allocateConstName(`${name}Schema${suffix}`, taken),
+              };
+              components.set(key, component);
+            }
+            const getter = `() => ${component.constName}`;
+            return zodVariant === 'mini'
+              ? zodMiniCall('lazy', getter)
+              : `zod.lazy(${getter})`;
+          },
+        },
+      };
+
+      const main = parse(input, renderContext, preprocess);
+      if (components.size === 0) return { parsed: main, clashes: false };
+
+      const constNameRegistry: Record<string, number> = {};
+      const imports = [...main.imports];
+      const lines: string[] = [];
+      // Grows while it is read, as a component can refer to others.
+      for (const { target, required, constName } of components.values()) {
+        const component = parse(
+          generateZodValidationSchemaDefinition(
+            dereferenceCircular(target, partContext, constName),
+            partContext,
+            camel(constName),
+            strict,
+            isZodV4,
+            {
+              required: true,
+              additionalRequired: [...required],
+              constNameRegistry,
+              schemaExtension,
+              urlEncoded: circular.urlEncoded,
+            },
+          ),
+          renderContext,
+        );
+        imports.push(...component.imports);
+        if (component.consts) {
+          lines.push(component.consts.replaceAll(/^export /gm, ''));
+        }
+        // TypeScript cannot infer the type of a recursive schema. Only a
+        // request has to match its model, as the handler passes it on.
+        const type = circular.getModelType
+          ? getCircularModelType(
+              target,
+              required,
+              partContext,
+              circular.getModelType,
+            )
+          : 'unknown';
+        if (circular.getModelType) {
+          recursiveModels.add(getRefInfo(target.ref, context).name);
+        }
+        lines.push(
+          `const ${constName}: zod.${getZodTypeName(zodVariant)}<${type}> = ${component.zod};`,
+        );
+      }
+      const body = [...lines, `return ${main.zod};`].join('\n');
+      const local = getModuleIdentifiers(lines.join('\n'));
+      const outer = [
+        ...getModuleIdentifiers(main.consts),
+        ...[
+          ...imports,
+          ...getFormatTypeZodImports(body, context.output.override),
+        ].map(({ name, alias }) => alias ?? name),
+        ...[preprocess, injection?.mutator].map((mutator) => mutator?.name),
+      ];
+      return {
+        parsed: { ...main, imports, zod: `(() => {\n${body}\n})()` },
+        clashes: outer.some((name) => name !== undefined && local.has(name)),
+      };
+    };
+
+    let { parsed, clashes } = render('');
+    for (let attempt = 2; clashes; attempt++) {
+      ({ parsed, clashes } = render(String(attempt)));
+    }
+    return parsed;
+  };
+
+  let inputParams = parsePart(
     parsedParameters.params,
     context,
     override.zod.coerce.param,
     override.zod.strict.param,
-    isZodV4,
     preprocessParams,
     makeParamsInjection('param', 'Params'),
-    zodVariant,
-    override.zod.exactOptional,
-    hasZodXor,
+    { getModelType },
   );
 
   const preprocessQueryParams = override.zod.preprocess?.query
@@ -7430,17 +7963,14 @@ const generateZodRoute = async (
       })
     : undefined;
 
-  let inputQueryParams = parseZodValidationSchemaDefinition(
+  let inputQueryParams = parsePart(
     parsedParameters.queryParams,
     context,
     override.zod.coerce.query,
     override.zod.strict.query,
-    isZodV4,
     preprocessQueryParams,
     makeParamsInjection('query', 'QueryParams'),
-    zodVariant,
-    override.zod.exactOptional,
-    hasZodXor,
+    { getModelType },
   );
 
   const preprocessHeader = override.zod.preprocess?.header
@@ -7453,17 +7983,14 @@ const generateZodRoute = async (
       })
     : undefined;
 
-  let inputHeaders = parseZodValidationSchemaDefinition(
+  let inputHeaders = parsePart(
     parsedParameters.headers,
     context,
     override.zod.coerce.header,
     override.zod.strict.header,
-    isZodV4,
     preprocessHeader,
     makeParamsInjection('header', 'Header'),
-    zodVariant,
-    override.zod.exactOptional,
-    hasZodXor,
+    { getModelType },
   );
 
   const preprocessBody = override.zod.preprocess?.body
@@ -7476,17 +8003,14 @@ const generateZodRoute = async (
       })
     : undefined;
 
-  let inputBody = parseZodValidationSchemaDefinition(
+  let inputBody = parsePart(
     parsedBody.input,
-    context,
+    bodyContext,
     override.zod.coerce.body,
     override.zod.strict.body,
-    isZodV4,
     preprocessBody,
     makeParamsInjection('body', 'Body'),
-    zodVariant,
-    override.zod.exactOptional,
-    hasZodXor,
+    { getModelType, urlEncoded: parsedBody.urlEncoded },
   );
 
   const preprocessResponse = override.zod.preprocess?.response
@@ -7500,20 +8024,17 @@ const generateZodRoute = async (
     : undefined;
 
   const inputResponses = parsedResponses.map((parsedResponse, index) =>
-    parseZodValidationSchemaDefinition(
+    parsePart(
       parsedResponse.input,
       context,
       override.zod.coerce.response,
       override.zod.strict.response,
-      isZodV4,
       preprocessResponse,
       makeParamsInjection(
         'response',
         responses[index][0] ? `${responses[index][0]}Response` : 'Response',
       ),
-      zodVariant,
-      override.zod.exactOptional,
-      hasZodXor,
+      { urlEncoded: parsedResponse.urlEncoded },
     ),
   );
 
@@ -7566,6 +8087,7 @@ const generateZodRoute = async (
     return {
       implementation: '',
       requestSchemas: {} as RequestSchemaNames,
+      recursiveModels: [],
       decodedQueryParams: [],
       mutators: [],
       usedRefs: new Set<string>(),
@@ -7745,6 +8267,7 @@ const generateZodRoute = async (
       ...(paramsMutator ? [paramsMutator] : []),
     ],
     usedRefs: useReusableSchemas ? allUsedRefs : new Set<string>(),
+    recursiveModels: [...recursiveModels],
     refinementImports,
   };
 };
@@ -7768,15 +8291,18 @@ export const getFormatTypeZodImports = (
 export const generateZodSections = async (
   verbOptions: GeneratorVerbOptions,
   options: GeneratorOptions,
+  /** Generates circular schemas, typed as these models. Without it each cycle is cut to an unknown value. */
+  getModelType?: GetModelType,
 ) => {
   const {
     request,
     response,
     requestSchemas,
+    recursiveModels,
     decodedQueryParams,
     mutators,
     refinementImports = [],
-  } = await generateZodRoute(verbOptions, options);
+  } = await generateZodRoute(verbOptions, options, getModelType);
   const imports = getFormatTypeZodImports(
     [request, response].join('\n'),
     options.context.output.override,
@@ -7787,6 +8313,8 @@ export const generateZodSections = async (
     response,
     requestSchemas,
     decodedQueryParams,
+    /** The models that circular request schemas are typed as. */
+    recursiveModels,
     mutators,
     imports: [...imports, ...refinementImports],
   };

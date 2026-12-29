@@ -40,21 +40,28 @@ export function isBinaryContentType(contentType: string): boolean {
   return binaryApplicationTypes.has(baseType);
 }
 
-/**
- * Whether a content type is read as text: `text/*` or any XML type. Media type
- * names are case-insensitive (RFC 9110 §8.3.1), so `TEXT/PLAIN` counts.
- */
-export function isTextContentType(contentType: string): boolean {
+/** Whether a content type is an XML type, such as `application/atom+xml`. */
+export function isXmlContentType(contentType: string): boolean {
   const baseType = getBaseMediaType(contentType);
   const subtype = baseType.slice(baseType.indexOf('/') + 1);
   // xml-dtd and xml-external-parsed-entity are the other registered XML
   // subtypes, which the old substring check also classified as text.
   return (
-    baseType.startsWith('text/') ||
     subtype === 'xml' ||
     subtype === 'xml-dtd' ||
     subtype === 'xml-external-parsed-entity' ||
     subtype.endsWith('+xml')
+  );
+}
+
+/**
+ * Whether a content type is read as text: `text/*` or any XML type. Media type
+ * names are case-insensitive (RFC 9110 §8.3.1), so `TEXT/PLAIN` counts.
+ */
+export function isTextContentType(contentType: string): boolean {
+  return (
+    getBaseMediaType(contentType).startsWith('text/') ||
+    isXmlContentType(contentType)
   );
 }
 

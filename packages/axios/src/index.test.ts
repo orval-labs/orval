@@ -897,6 +897,24 @@ describe('generateAxiosFunctions with text responses (#4974)', () => {
     expect(implementation).toContain('AxiosResponse<string | void>');
   });
 
+  // `responseType: 'text'` would also stop axios from parsing the JSON error.
+  it('sets no responseType for an enum next to a JSON error', async () => {
+    const { implementation } = await generate({
+      '200': {
+        description: 'ok',
+        content: {
+          'text/plain': { schema: { type: 'string', enum: ['open'] } },
+        },
+      },
+      '400': {
+        description: 'error',
+        content: { 'application/json': { schema: { type: 'object' } } },
+      },
+    });
+
+    expect(implementation).not.toContain('responseType');
+  });
+
   // axios parses the text `42` into the declared number.
   it.each<[string, OpenApiResponsesObject]>([
     ['a string', { '200': text('string'), '201': text('integer') }],

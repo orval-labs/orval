@@ -80,6 +80,16 @@ const REGEX_AFTER_KEYWORD = new Set([
   'yield',
 ]);
 
+// Keywords whose parentheses a statement, and so a regex literal, can follow.
+const PAREN_KEYWORD = new Set([
+  'catch',
+  'for',
+  'if',
+  'switch',
+  'while',
+  'with',
+]);
+
 const IDENTIFIER_START = /[\p{L}_$]/u;
 const IDENTIFIER_PART = /[\p{L}\p{N}_$]/u;
 
@@ -114,7 +124,10 @@ const scanString = (content: string, start: number): number => {
 // The end of the regex literal starting at `start`, exclusive, flags
 // included. The first unescaped `]` closes a class, even an empty one
 // such as `[]`, `[^]` or `[\d]`.
-const scanRegex = (content: string, start: number): number => {
+const scanRegex = (
+  content: string,
+  start: number,
+): { stop: number; closed: boolean } => {
   let i = start + 1;
   let inClass = false;
   while (i < content.length && !LINE_TERMINATORS.has(content[i])) {
@@ -125,15 +138,20 @@ const scanRegex = (content: string, start: number): number => {
     else if (c === '/' && !inClass) break;
     i++;
   }
-  if (content[i] !== '/') return i;
+  if (content[i] !== '/') return { stop: i, closed: false };
   i++;
   while (i < content.length && /[a-z]/i.test(content[i])) i++;
-  return i;
+  return { stop: i, closed: true };
 };
 
 type Frame = { kind: 'template' } | { kind: 'expression'; depth: number };
 
-/** Blank comments and literal contents when looking for generated code references. */
+/**
+ * Blank comments and literal contents when looking for generated code
+ * references. With `keepTemplateExpressions`, code that ends in an open literal
+ * is returned as it is: the scan lost track, and a name it blanked by mistake
+ * would look unused.
+ */
 export const stripComments = (
   content: string,
   { keepTemplateExpressions = false } = {},
@@ -150,6 +168,7 @@ export const stripComments = (
   let regexAllowed = true;
   let afterDot = false;
   let prev: string | undefined;
+  let hasOpenLiteral = false;
   const ternary: number[] = [];
   const classifyBrace = (): 'object' | 'block' => {
     if (
@@ -211,6 +230,7 @@ export const stripComments = (
       const stop = scanString(content, i);
       const segment = content.slice(i, stop);
       const closed = segment.length > 1 && segment.endsWith(c);
+      if (!closed) hasOpenLiteral = true;
       emit(
         closed
           ? c +
@@ -239,7 +259,8 @@ export const stripComments = (
       out += blank(content.slice(i, stop));
       i = stop - 1;
     } else if (c === '/' && regexAllowed) {
-      const stop = scanRegex(content, i);
+      const { stop, closed } = scanRegex(content, i);
+      if (!closed) hasOpenLiteral = true;
       emit(content.slice(i, stop));
       i = stop - 1;
       regexAllowed = false;
@@ -254,8 +275,11 @@ export const stripComments = (
       emit(word);
       i = stop - 1;
       regexAllowed = !afterDot && REGEX_AFTER_KEYWORD.has(word);
+      // A method can have the name of a statement (`list.with(0, 1) / 2`).
+      if (afterDot && PAREN_KEYWORD.has(word)) prev = 'value';
+      // `for await (...)` heads a statement as `for (...)` does.
+      else if (word !== 'await' || prev !== 'for') prev = word;
       afterDot = false;
-      prev = word;
     } else if (/[0-9]/.test(c)) {
       let stop = i + 1;
       while (stop < content.length && /[\w$.]/.test(content[stop])) stop++;
@@ -289,14 +313,7 @@ export const stripComments = (
       } else if (/\s/.test(c)) {
         // Whitespace changes nothing about what can follow.
       } else if (c === '(') {
-        parens.push(
-          prev === 'if' ||
-            prev === 'for' ||
-            prev === 'while' ||
-            prev === 'with' ||
-            prev === 'switch' ||
-            prev === 'catch',
-        );
+        parens.push(prev !== undefined && PAREN_KEYWORD.has(prev));
         regexAllowed = true;
         afterDot = false;
         prev = '(';
@@ -332,6 +349,17 @@ export const stripComments = (
         regexAllowed = false;
         afterDot = false;
         prev = 'value';
+      } else if (
+        c === '!' &&
+        next !== '=' &&
+        !regexAllowed &&
+        prev !== 'of' &&
+        /[\p{L}\p{N}_$)\]!]/u.test(content[i - 1])
+      ) {
+        // A `!` right after a value asserts that it is not null. After the
+        // `of` of a loop it negates.
+        afterDot = false;
+        prev = 'value';
       } else {
         regexAllowed = c !== ']';
         afterDot = false;
@@ -339,7 +367,9 @@ export const stripComments = (
       }
     }
   }
-  return out;
+  return keepTemplateExpressions && (hasOpenLiteral || stack.length > 0)
+    ? content
+    : out;
 };
 
 /**

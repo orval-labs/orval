@@ -38,6 +38,7 @@ import {
   qualifyTemplate,
   upath,
   type Verbs,
+  allocateConstName,
 } from '@orval/core';
 import {
   builder as fetchBuilder,
@@ -520,15 +521,33 @@ const generateToolSchemas = async (
   verbOption: GeneratorVerbOptions,
   output: NormalizedOutputOptions,
   context: ContextSpec,
+  /** The namespace the models are imported under, if they are in another file. */
+  modelsNamespace?: string,
 ) => {
-  const { request, response, requestSchemas, mutators, imports } =
-    await generateZodSections(verbOption, {
+  const {
+    request,
+    response,
+    requestSchemas,
+    recursiveModels,
+    mutators,
+    imports,
+  } = await generateZodSections(
+    verbOption,
+    {
       route: verbOption.route,
       pathRoute: verbOption.pathRoute,
       override: output.override,
       context,
       output: output.target,
-    });
+    },
+    (name, isBody) => {
+      const model = modelsNamespace ? `${modelsNamespace}.${name}` : name;
+      // As the client declares the body, without its readonly properties.
+      return isBody && verbOption.body.definition.startsWith('NonReadonly<')
+        ? `NonReadonly<${model}>`
+        : model;
+    },
+  );
   const name = pascal(verbOption.typeName);
   const shape = getInputShape(
     verbOption,
@@ -552,6 +571,7 @@ const generateToolSchemas = async (
     implementation: [request, inputSchema, response, outputSchema]
       .filter(Boolean)
       .join('\n\n'),
+    recursiveModels,
     mutators,
     imports,
   };
@@ -594,6 +614,7 @@ const generateSingleModuleOperation: ClientBuilder = async (
     imports: [
       ...client.imports,
       ...schemas.imports,
+      ...schemas.recursiveModels.map((name) => ({ name })),
       {
         name: 'zod',
         namespaceImport: true,
@@ -931,21 +952,62 @@ import { skillFiles } from '${upath.getRelativeImportPath(mcpServerPath, skillsP
   ];
 };
 
+/** Where a generated file next to the handlers imports the models from. */
+const getModelsImportPath = (
+  output: NormalizedOutputOptions,
+  targetPath: string,
+  outputPath: string,
+) => {
+  const { schemas } = output;
+  const schemasPath = (isObject(schemas) ? schemas.path : schemas) as
+    | string
+    | undefined;
+  if (!schemasPath) {
+    return (
+      getContentMapperSchemasImportPath(output, outputPath) ??
+      upath.getRelativeImportPath(outputPath, targetPath)
+    );
+  }
+  const isZodSchemaOutput = isObject(schemas) && schemas.type === 'zod';
+  return upath.getRelativeImportPath(
+    targetPath,
+    getFileInfo(schemasPath).dirname,
+    isZodSchemaOutput && output.indexFiles,
+  );
+};
+
 const generateZodFiles = async (
   verbOptions: Record<string, GeneratorVerbOptions>,
   output: NormalizedOutputOptions,
   context: ContextSpec,
 ) => {
   const info = getSpecInfo(context);
-  const { extension, dirname } = getMcpTargetInfo(output, info);
+  const {
+    path: targetPath,
+    extension,
+    dirname,
+  } = getMcpTargetInfo(output, info);
+  const outputPath = path.join(dirname, `tool-schemas.zod${extension}`);
 
   const header = getHeader(output.override.header, info);
 
-  const tools = await Promise.all(
-    Object.values(verbOptions).map((verbOption) =>
-      generateToolSchemas(verbOption, output, context),
-    ),
+  const generateTools = (modelsNamespace: string) =>
+    Promise.all(
+      Object.values(verbOptions).map((verbOption) =>
+        generateToolSchemas(verbOption, output, context, modelsNamespace),
+      ),
+    );
+  let modelsNamespace = 'models';
+  let tools = await generateTools(modelsNamespace);
+  const importedNames = new Set(
+    tools
+      .flatMap((tool) => [...tool.mutators, ...tool.imports])
+      .map(({ name }) => name),
   );
+  if (importedNames.has(modelsNamespace)) {
+    modelsNamespace = allocateConstName(modelsNamespace, importedNames);
+    tools = await generateTools(modelsNamespace);
+  }
 
   const allMutators = new Map(
     tools.flatMap((tool) => tool.mutators).map((m) => [m.name, m]),
@@ -961,15 +1023,23 @@ const generateZodFiles = async (
     imports: tools.flatMap((tool) => tool.imports),
   });
 
-  const content = `${header}${getZodSchemaImportStatement(output.override.zod.variant)}\n${mutatorsImports}${formatTypeImports ? `${formatTypeImports}\n` : ''}\n${tools
+  const modelsImport = tools.some((tool) => tool.recursiveModels.length > 0)
+    ? `import type * as ${modelsNamespace} from '${getModelsImportPath(output, targetPath, outputPath)}';\n`
+    : '';
+  const implementation = tools
     .map((tool) => tool.implementation)
     .filter(Boolean)
-    .join('\n\n')}\n`;
+    .join('\n\n');
+  const helperTypes = implementation.includes('NonReadonly<')
+    ? `${getOrvalGeneratedTypes(output.override.useReadonlyArrays)}\n`
+    : '';
+
+  const content = `${header}${getZodSchemaImportStatement(output.override.zod.variant)}\n${modelsImport}${mutatorsImports}${formatTypeImports ? `${formatTypeImports}\n` : ''}\n${helperTypes}${implementation}\n`;
 
   return [
     {
       content,
-      path: path.join(dirname, `tool-schemas.zod${extension}`),
+      path: outputPath,
     },
   ];
 };
@@ -1013,23 +1083,6 @@ const generateHttpClientFiles = async (
     .map((client) => client.implementation)
     .join('\n');
 
-  const isZodSchemaOutput =
-    isObject(output.schemas) && output.schemas.type === 'zod';
-  const schemasPath = (
-    isObject(output.schemas)
-      ? output.schemas.path
-      : isString(output.schemas)
-        ? output.schemas
-        : undefined
-  ) as string | undefined;
-  const basePath = schemasPath ? getFileInfo(schemasPath).dirname : undefined;
-  const relativeSchemasPath = basePath
-    ? isZodSchemaOutput && output.indexFiles
-      ? upath.getRelativeImportPath(targetPath, basePath, true)
-      : upath.getRelativeImportPath(targetPath, basePath)
-    : (getContentMapperSchemasImportPath(output, outputPath) ??
-      upath.getRelativeImportPath(outputPath, targetPath));
-
   const importNames = clients
     .flatMap((client) => client.imports)
     .map((imp) => imp.name);
@@ -1040,7 +1093,7 @@ const generateHttpClientFiles = async (
   // import is type-only.
   const importImplementation = `import type { ${uniqueImportNames.join(
     ',\n',
-  )} } from '${relativeSchemasPath}';`;
+  )} } from '${getModelsImportPath(output, targetPath, outputPath)}';`;
 
   // Mutator paths are resolved against the target directory, which is also
   // where http-client lives.

@@ -992,6 +992,15 @@ export function generateAxiosOptions({
     isObject(requestOptions) &&
     Object.keys(requestOptions).some((key) => !generatedKeys.has(key));
 
+  const isStringResponse =
+    response.definition.success === 'string' ||
+    isStringNextToBodyless(response) ||
+    // Angular fails when it parses text as JSON. Axios then returns the text,
+    // and `responseType: 'text'` would also stop it from parsing JSON errors.
+    (isAngular &&
+      !!response.hasOnlyRawText &&
+      getSuccessResponseType(response) === 'text');
+
   if (
     !hasStaticOptions &&
     !locked &&
@@ -1002,8 +1011,7 @@ export function generateAxiosOptions({
     !angularJsonBody &&
     !angularDispatch &&
     !response.isBlob &&
-    response.definition.success !== 'string' &&
-    !isStringNextToBodyless(response)
+    !isStringResponse
   ) {
     if (isRequestOptions) {
       return isAngular

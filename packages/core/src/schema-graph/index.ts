@@ -58,7 +58,12 @@ export {
   getRef,
   toComponentRef,
 } from './refs';
-export { type CompositionKey, requiresDeclaredProperty } from './schema-keys';
+export {
+  type CompositionKey,
+  isCompositionKey,
+  isDataKey,
+  requiresDeclaredProperty,
+} from './schema-keys';
 export { createSharedRefPolicy } from './shared-ref-policy';
 export {
   getCompositionKeys,

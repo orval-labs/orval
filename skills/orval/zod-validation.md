@@ -70,7 +70,7 @@ export default defineConfig({
 });
 ```
 
-`runtimeValidation` also accepts `true` (shorthand for `{ strategy: 'throw' }`), `standardSchema`, and `errorResponses` (`errorResponses` validates JSON error bodies on `fetch` and Fetch-backed query/SWR clients via `override.fetch.runtimeValidation`, and is skipped when a custom `mutator`, `forceSuccessResponse: true`, `includeHttpResponseReturnType: false`, `useDatesTransform`, or binary/non-JSON response handling is active; Angular and Angular Query warn and return error bodies unvalidated).
+`runtimeValidation` also accepts `true` (shorthand for `{ strategy: 'throw' }`), `standardSchema`, `streamEvents` (validates each SSE event and NDJSON line, `override.fetch` only), and `errorResponses` (`errorResponses` validates JSON error bodies on `fetch` and Fetch-backed query/SWR clients via `override.fetch.runtimeValidation`, and is skipped when a custom `mutator`, `forceSuccessResponse: true`, `includeHttpResponseReturnType: false`, `useDatesTransform`, or binary/non-JSON response handling is active; Angular and Angular Query warn and return error bodies unvalidated).
 
 ## Zod Options (`override.zod`)
 

@@ -21,6 +21,7 @@ import {
   getSchemaValueRef,
   type GlobalTypeContext,
   qualifyTemplate,
+  resolveErrorSchemaAlias,
   resolveStandardSchema,
   escapeRegExp,
   generateDependencyImports,
@@ -45,7 +46,6 @@ import {
   getFormatTypeFunctionImports,
   getImportExtension,
   getFullRoute,
-  getRefInfo,
   getOperationServers,
   GetterPropType,
   getOperationTagKey,
@@ -114,6 +114,7 @@ import {
   resolveValidatableSchema,
   withDefaultSuccess,
 } from './response';
+import { dropUnusedExports } from './unused-exports';
 import {
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
@@ -185,7 +186,8 @@ const isAngularOperationOverride = (
   (!('httpResource' in value) ||
     isAngularHttpResourceOptions(value.httpResource));
 
-const getClientOverride = (
+/** @internal */
+export const getClientOverride = (
   verbOption: GeneratorVerbOptions,
 ): ClientOverride | undefined => {
   const angular =
@@ -232,34 +234,38 @@ const getHttpResourceOverride = (
 /** @internal Exported for testing only */
 export const routeRegistry = createRouteRegistry();
 
-/**
- * The value alias of a parsed schema named `Error`, by operation name. Like
- * `routeRegistry`, it carries what needs a `ContextSpec` to the header.
- */
-const errorAliasRegistry = createRouteRegistry();
-
-const getErrorAlias = (operationName: string): string =>
-  errorAliasRegistry.get(operationName, getSchemaValueRef('Error'));
-
-/** Picks an alias that no component schema and no name of the operation has. */
-const registerErrorAlias = (
-  verbOption: GeneratorVerbOptions,
-  context: ContextSpec,
-  route: string,
-): void => {
-  const takenNames = getReservedNames(verbOption, route);
-  for (const key of Object.keys(context.spec.components?.schemas ?? {})) {
-    const pointer = key.replaceAll('~', '~0').replaceAll('/', '~1');
-    takenNames.add(
-      getRefInfo(`#/components/schemas/${encodeURIComponent(pointer)}`, context)
-        .name,
-    );
+const collectVerbSchemaNames = (
+  verbOptions: readonly GeneratorVerbOptions[],
+): string[] => {
+  const names: string[] = [];
+  for (const verbOption of verbOptions) {
+    names.push(verbOption.operationName);
+    for (const imp of verbOption.response.imports) names.push(imp.name);
+    for (const imp of verbOption.body.imports) names.push(imp.name);
+    if (verbOption.queryParams) names.push(verbOption.queryParams.schema.name);
+    if (verbOption.headers) names.push(verbOption.headers.schema.name);
+    for (const prop of verbOption.props) {
+      if (prop.type === GetterPropType.NAMED_PATH_PARAMS) {
+        names.push(prop.schema.name);
+      }
+    }
   }
-  errorAliasRegistry.set(
-    verbOption.operationName,
-    getUniqueName(getSchemaValueRef('Error'), takenNames),
-  );
+  return names;
 };
+
+const getHttpResourceErrorAlias = (
+  verbOption: GeneratorVerbOptions,
+  route: string,
+  context?: ContextSpec,
+  siblingVerbOptions: readonly GeneratorVerbOptions[] = [verbOption],
+): string =>
+  resolveErrorSchemaAlias(
+    context ?? { reservedSchemaNames: verbOption.reservedSchemaNames },
+    [
+      ...getReservedNames(verbOption, route),
+      ...collectVerbSchemaNames(siblingVerbOptions),
+    ],
+  );
 
 const getVerbOptionsRecord = (
   verbOptions: readonly GeneratorVerbOptions[],
@@ -322,12 +328,22 @@ const cloneDependencies = (
  *
  * @returns The de-duplicated dependency descriptors for Angular resource generation.
  */
-export const getAngularHttpResourceDependencies: ClientDependenciesBuilder =
-  () =>
+export const getAngularHttpResourceDependencies: ClientDependenciesBuilder = (
+  _hasGlobalMutator,
+  _hasParamsSerializerOptions,
+  _packageJson,
+  _httpClient,
+  _hasTagsMutator,
+  _override,
+  implementation,
+) =>
+  dropUnusedExports(
     mergeDependencies([
       ...ANGULAR_HTTP_CLIENT_DEPENDENCIES,
       ...ANGULAR_HTTP_RESOURCE_DEPENDENCIES,
-    ]);
+    ]),
+    implementation,
+  );
 
 /**
  * Returns only the dependencies required by standalone generated resource
@@ -637,10 +653,7 @@ const getCalledFormatTypeFunctions = (
         ? [config.encode]
         : [];
     }),
-    // A named mutation declares the schema default itself, without the call.
-    ...(isMutation && override.useNamedParameters
-      ? []
-      : params.flatMap(({ defaultDecode }) => defaultDecode ?? [])),
+    ...params.flatMap(({ defaultDecode }) => defaultDecode ?? []),
   ];
 };
 
@@ -1305,6 +1318,7 @@ const getHttpResourceVerbImports = (
   verbOptions: GeneratorVerbOptions,
   output: NormalizedOutputOptions,
   dateHelpers: string,
+  errorAlias = getSchemaValueRef('Error'),
 ): GeneratorImport[] => {
   const response = {
     ...verbOptions.response,
@@ -1342,7 +1356,7 @@ const getHttpResourceVerbImports = (
     ...withValueImports(
       imports,
       (name) => parsedNames.has(name),
-      isRetrieval ? getErrorAlias(verbOptions.operationName) : undefined,
+      errorAlias,
     ).filter(
       (imp) =>
         imp.values ||
@@ -1373,13 +1387,14 @@ const getParseExpression = (
   operationName: string,
   responseTypeOverride?: string,
   deserializer?: DateHelperNames['deserializer'],
+  errorAlias = getSchemaValueRef('Error'),
 ): string | undefined => {
   const resolved = resolveParseSchema(
     response,
     factory,
     output,
     responseTypeOverride,
-    getErrorAlias(operationName),
+    errorAlias,
   );
   const validate = (
     schemaRef: string,
@@ -1430,6 +1445,7 @@ const buildHttpResourceOptionsLiteral = (
   output: NormalizedOutputOptions,
   responseTypeOverride?: string,
   deserializer?: DateHelperNames['deserializer'],
+  errorAlias = getSchemaValueRef('Error'),
 ): {
   entries: string[];
   hasDefaultValue: boolean;
@@ -1442,6 +1458,7 @@ const buildHttpResourceOptionsLiteral = (
     verbOption.operationName,
     responseTypeOverride,
     deserializer,
+    errorAlias,
   );
 
   const defaultValueLiteral =
@@ -1584,6 +1601,7 @@ const buildHttpResourceFunction = (
   output: NormalizedOutputOptions,
   headerHelperNames: HeaderHelperNames,
   dateHelpers: ResourceDateHelperNames = {},
+  errorAlias = getSchemaValueRef('Error'),
 ): { implementation: string; resourceAlias: string } => {
   const { typeName, response, props, params, mutator } = verbOption;
 
@@ -1714,7 +1732,7 @@ const buildHttpResourceFunction = (
   // Only apply mutators that accept a single argument (request config only).
   if (mutator?.hasSecondArg) {
     logger.warn(
-      `${verbOption.operationName}: httpResource skipped the two-argument mutator ${mutator.name}; httpResource has no HttpClient instance to pass to it.`,
+      `${verbOption.operationName}: httpResource skipped the two-argument mutator ${mutator.exportName ?? mutator.name}; httpResource has no HttpClient instance to pass to it.`,
     );
   }
   const isResourceCompatibleMutator =
@@ -1827,6 +1845,7 @@ const buildHttpResourceFunction = (
         output,
         type.value,
         getBranchDeserializer(type),
+        errorAlias,
       );
       const branchOptionsExpression = buildOptionsExpression(
         branchOptions.entries,
@@ -1956,6 +1975,7 @@ export function ${resourceName}(
     output,
     undefined,
     dateHelpers.deserializer,
+    errorAlias,
   );
   const rawType = getHttpResourceRawType(
     resourceFactory,
@@ -2220,8 +2240,6 @@ const buildBranchOptionsType = (
 ) =>
   `${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<${valueType}, ${rawType}${omitParse ? ', true' : omitsParseByDefault ? ', false' : ''}>`;
 
-// Without the name `httpResource`: the filter for unused imports counts names
-// in comments, so a file with only mutations would import it.
 const buildResourceStateUtilities = (): string => `
 /**
  * Utility type for resource results with status tracking.
@@ -2352,6 +2370,12 @@ export const generateHttpResourceHeader = ({
       output,
       headerHelperNames,
       getDeclaredDateHelpers(verbOption, clientImplementation, route),
+      getHttpResourceErrorAlias(
+        verbOption,
+        route,
+        undefined,
+        relevantVerbOptions,
+      ),
     );
   });
   const resources = builtResources.map((r) => r.implementation).join('\n');
@@ -2402,7 +2426,10 @@ export const generateHttpResourceHeader = ({
       );
       const generatorOptions: HttpClientGeneratorContext = {
         route: fullRoute,
-        context,
+        context: {
+          ...context,
+          reservedSchemaNames: verbOption.reservedSchemaNames,
+        },
         dateHelpers: getDeclaredDateHelpers(
           verbOption,
           clientImplementation,
@@ -2498,12 +2525,11 @@ export const generateHttpResourceClient: ClientBuilder = (
   options,
 ) => {
   routeRegistry.set(verbOptions.operationName, options.route);
-  registerErrorAlias(verbOptions, options.context, options.route);
   const baseUrlOption = options.context.output.override.angular.baseUrl;
   // Mutation verbs render through the HttpClient generator (see
-  // `generateHttpResourceHeader`), so they need its `HttpResponse` import;
-  // whether as a value or a type depends on the method body. `HttpHeaders`
-  // is already a value import in `ANGULAR_HTTP_RESOURCE_DEPENDENCIES`.
+  // `generateHttpResourceHeader`), so one that narrows events needs
+  // `HttpResponse` as a value. `HttpHeaders` is already a value import in
+  // `ANGULAR_HTTP_RESOURCE_DEPENDENCIES`.
   const isMutation = isMutationVerb(
     verbOptions.verb,
     verbOptions.operationName,
@@ -2525,17 +2551,11 @@ export const generateHttpResourceClient: ClientBuilder = (
         parsesBody: !!validatedBody,
       })
     : getResourceDateHelpers(verbOptions, options.context, options.route);
-  const mutationImports = isMutation
-    ? [
-        getAngularHttpResponseImport(
-          narrowsResponseEvents(
-            verbOptions,
-            options.context.output,
-            dateHelpers,
-          ),
-        ),
-      ]
-    : [];
+  const mutationImports =
+    isMutation &&
+    narrowsResponseEvents(verbOptions, options.context.output, dateHelpers)
+      ? [getAngularHttpResponseImport(true)]
+      : [];
   const bodyValidationImports = validatedBody
     ? [
         DEFER_IMPORT,
@@ -2547,13 +2567,21 @@ export const generateHttpResourceClient: ClientBuilder = (
           : []),
       ]
     : [];
+  const errorAlias = isMutation
+    ? resolveErrorSchemaAlias(options.context)
+    : getHttpResourceErrorAlias(verbOptions, options.route, options.context);
   const imports = [
     ...getHttpResourceVerbImports(
       validatedBody
-        ? withValueBodyImport(verbOptions, validatedBody.importNames)
+        ? withValueBodyImport(
+            verbOptions,
+            validatedBody.importNames,
+            errorAlias,
+          )
         : verbOptions,
       options.context.output,
       dateHelpers.implementation,
+      errorAlias,
     ),
     ...bodyValidationImports,
     ...mutationImports,
@@ -2643,7 +2671,7 @@ const buildHttpResourceFile = (
     : '';
   const builtResources = retrievals.map((verbOption) => {
     const route = getRoute(verbOption);
-    registerErrorAlias(verbOption, context, route);
+    const errorAlias = getHttpResourceErrorAlias(verbOption, route, context);
     const dateHelpers = getResourceDateHelpers(verbOption, context, route);
     return {
       ...buildHttpResourceFunction(
@@ -2652,6 +2680,7 @@ const buildHttpResourceFile = (
         output,
         headerHelperNames,
         dateHelpers,
+        errorAlias,
       ),
       dateHelpers: dateHelpers.implementation,
     };
@@ -2859,7 +2888,20 @@ const buildHttpResourceExtraFile = (
   );
   const verbImports = [
     ...retrievals.flatMap((verbOption) =>
-      getHttpResourceVerbImports(verbOption, output, dateHelpers),
+      getHttpResourceVerbImports(
+        verbOption,
+        output,
+        dateHelpers,
+        getHttpResourceErrorAlias(
+          verbOption,
+          getFullRoute(
+            verbOption.route,
+            getOperationServers(verbOption, context),
+            output.baseUrl,
+          ),
+          context,
+        ),
+      ),
     ),
     // `useDatesTransform` calls these.
     ...getFormatTypeFunctionImports(implementation, output.override),
@@ -2920,7 +2962,10 @@ const buildHttpResourceExtraFile = (
     schemaOutputPlan,
   );
 
-  const dependencies = getAngularHttpResourceOnlyDependencies(false, false);
+  const dependencies = dropUnusedExports(
+    getAngularHttpResourceOnlyDependencies(false, false),
+    implementation,
+  );
   const baseUrlOption = output.override.angular.baseUrl;
   const baseUrlDependency = baseUrlOption
     ? [
@@ -3030,13 +3075,22 @@ const buildHttpResourceExtraFile = (
  * @returns One or more extra file descriptors representing generated resource files.
  */
 export const generateHttpResourceExtraFiles: ClientExtraFilesBuilder = (
-  verbOptions,
+  serviceVerbOptions,
   output,
   context,
   schemaTagMap,
   schemaOutputPlan,
 ) => {
   const header = getHeader(output.override.header, context.spec.info);
+  const verbOptions = Object.fromEntries(
+    Object.entries(serviceVerbOptions).map(([operationId, verbOption]) => [
+      operationId,
+      {
+        ...verbOption,
+        mutator: verbOption.httpResourceMutator ?? verbOption.mutator,
+      },
+    ]),
+  );
 
   if (!hasRetrievalOperations(verbOptions)) {
     return Promise.resolve([]);

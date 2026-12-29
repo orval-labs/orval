@@ -122,6 +122,7 @@ export default defineConfig({
 Key v8 `override.angular` options:
 
 - **`retrievalClient`:** `'httpClient'` (default service methods), `'httpResource'` (Angular `httpResource` helpers for reads; mutations stay on `HttpClient`), or `'both'`. Configure `httpResource` options under `override.angular.httpResource`.
+- **`httpResource.mutator`:** A one-argument function that changes the request of `httpResource` helpers. `override.mutator` takes `(config, http)` and sends the requests of the service. With `'both'`, set each one separately: a one-argument `override.mutator` is an error with `'httpClient'` and `'both'`. For auth headers, base URLs and logging, use an `HttpInterceptorFn` instead of a mutator.
 - **`observeMode`:** Separate `HttpClient` methods use the original operation name for the body and add `Event` and `Response` suffixes. This setting applies to service methods, including mutations when retrievals use `httpResource`. If omitted, the legacy `observeOverloads` setting applies.
 - **`baseUrl`:** Configure a runtime DI `InjectionToken` base URL (cannot be combined with `output.baseUrl`).
 - **`runtimeValidation`:** Supports response validation and `requestBodies` validation.

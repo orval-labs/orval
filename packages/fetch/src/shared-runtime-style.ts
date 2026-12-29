@@ -3,6 +3,7 @@ import {
   camel,
   type ClientExtraFilesBuilder,
   type ClientFileBuilder,
+  type ContextSpec,
   emitResponseValidation,
   type ErrorResponseSchema,
   encodeRouteParameters,
@@ -26,9 +27,12 @@ import {
   getJsonParameters,
   getExplodeParameters,
   getOperationParameters,
+  getRawBodyCheck,
+  getJsonReplacerArgument,
   getQueryParamsEncoding,
   getSchemaOutputTypeRef,
   getSchemaValueRef,
+  resolveErrorSchemaAlias,
   getSchemaLibrary,
   getSchemaNamespaceImport,
   getStandardSchemaLibrary,
@@ -47,6 +51,7 @@ import {
   toJsLiteral,
   toObjectString,
   upath,
+  type GetterBody,
 } from '@orval/core';
 
 import pkg from '../package.json' with { type: 'json' };
@@ -70,6 +75,7 @@ import {
   getEnvelopeContentTypeArgument,
   getEnvelopeDataTarget,
   getResponseDateDeserializer,
+  getStreamEventValidation,
   getSuccessBodyCondition,
   getNdJsonBareType,
   getNdJsonEntryType,
@@ -87,6 +93,7 @@ import {
   parsesJsonBody,
   passesZodSchemaToMutator,
   validatesSuccessBody,
+  withValidatedEventType,
   wrapSchemaWithDateDeserializer,
 } from './response-helpers';
 import { clientConfigTemplate, RUNTIME_TEMPLATE } from './runtime';
@@ -231,14 +238,32 @@ const getResponseValidation = (
   const responseType = response.definition.success;
   const hasClientMutator = usesClientConfig(context.output, mutator);
   const effectiveMutator = hasClientMutator ? mutator : undefined;
+  const streamEvents = getStreamEventValidation(
+    { response, mutator: effectiveMutator, override },
+    context,
+  );
+  if (streamEvents) {
+    return {
+      schemaRef: streamEvents.schemaRef,
+      // The events are typed through `streamEvents`, not the whole response.
+      outputTypeRef: undefined,
+      errorSchemas: [],
+      imports: rewriteImportsForResponseValidation(
+        response.imports,
+        streamEvents.schemaImportNames,
+      ),
+      composesZod: streamEvents.composesZod,
+      streamEvents,
+    };
+  }
   if (
     !override.fetch.runtimeValidation.enabled ||
     !getSchemaLibrary(context.output) ||
     (hasClientMutator && !passesZodSchemaToMutator(mutator, context)) ||
     isPrimitiveResponseType(responseType) ||
     getNdJsonMode(response) === 'stream' ||
-    // An SSE stream yields events, which are not validated against the schema,
-    // and a mutator streaming them receives none.
+    // Without `streamEvents`, an SSE stream's events are not validated against
+    // the schema, and a mutator streaming them receives none.
     isStreamingEventStream(
       { response, mutator: effectiveMutator, override },
       context,
@@ -247,12 +272,14 @@ const getResponseValidation = (
     return undefined;
   }
 
+  const errorAlias = resolveErrorSchemaAlias(context);
+  const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
   const arraySchema = hasSchemaImport(response.imports, responseType)
     ? undefined
     : getArrayResponseSchema(
         response.imports,
         responseType,
-        getSchemaValueRef,
+        toValueRef,
         context.output,
       );
   if (!hasSchemaImport(response.imports, responseType) && !arraySchema) {
@@ -290,7 +317,7 @@ const getResponseValidation = (
   const errorSchemaNames = new Set(errorSchemas.map(({ name }) => name));
 
   return {
-    schemaRef: arraySchema?.schemaRef ?? getSchemaValueRef(responseType),
+    schemaRef: arraySchema?.schemaRef ?? toValueRef(responseType),
     outputTypeRef: hasOutputType
       ? (arraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(responseType))
       : undefined,
@@ -311,6 +338,7 @@ const getResponseValidation = (
         })),
     ],
     composesZod: arraySchema !== undefined,
+    streamEvents: undefined,
   };
 };
 
@@ -490,6 +518,41 @@ const getResponseType = (
   return undefined;
 };
 
+// A JSON body is encoded, a text/plain or string body is sent as it is, and a
+// body of another media type with a named schema (which may be a string, such
+// as an XML payload, or an object) is encoded only when it isn't a string
+export const getRequestBodyEncoding = ({
+  contentType,
+  definition,
+}: Pick<GetterBody, 'contentType' | 'definition'>) => {
+  const mediaType = contentType.split(';')[0].trim().toLowerCase();
+  if (!mediaType || mediaType.includes('json')) return 'json';
+  if (mediaType === 'text/plain' || definition === 'string') return 'raw';
+  return 'stringOrJson';
+};
+
+// The runtime encodes only JSON, and a `Blob` brings its own type
+const getMixedBodyOptions = (
+  implementation: string,
+  nonBlobBody: NonNullable<GetterBody['nonBlobBody']>,
+  jsonReplacer: string,
+  context: ContextSpec,
+) => {
+  const { blob } = getGlobalTypeNames(context);
+  const { contentType, definition, rawString } = nonBlobBody;
+  const options = [
+    ...(contentType
+      ? [`contentType: '${jsStringLiteralEscape(contentType)}'`]
+      : []),
+    ...(getRequestBodyEncoding(nonBlobBody) === 'stringOrJson'
+      ? [
+          `encodeBody: (body: ${definition}) => typeof body === 'string' ? body : JSON.stringify(body${jsonReplacer})`,
+        ]
+      : []),
+  ];
+  return `...(${getRawBodyCheck(implementation, nonBlobBody, context)} ? { encodeBody: (body: ${blob}${rawString ? ' | string' : ''}) => body } : {${options.length > 0 ? ` ${options.join(', ')} ` : ''}})`;
+};
+
 /**
  * Emits an operation using shared request preparation. Inferred mutators receive
  * a concrete response type here rather than an unconstrained executor generic.
@@ -646,7 +709,10 @@ export const generateSharedRequestFunction = (
     : body.contentType;
   const validation = getResponseValidation(verbOptions, options);
   const { declarations, resultType } = getResponseTypes(
-    verbOptions,
+    {
+      ...verbOptions,
+      response: withValidatedEventType(response, validation?.streamEvents),
+    },
     validation?.outputTypeRef,
     validation?.errorSchemas,
     isEventStream,
@@ -667,22 +733,29 @@ export const generateSharedRequestFunction = (
   // Like inline, dates are converted in a non-empty JSON body, before the
   // body is validated, and validation runs whenever the response is JSON. An
   // SSE stream converts each event; only its stream's status yields events.
-  const deserializeResponseDates = !dateDeserializer
-    ? undefined
-    : isEventStream
-      ? `(data) => ${dateDeserializer.name}(data as Parameters<typeof ${dateDeserializer.name}>[0])`
-      : !hasClientMutator
-        ? `(data, status${dateDeserializer.takesContentType ? ', contentType' : ''}) => ${getSuccessBodyCondition(response, 'status')} ? ${dateDeserializer.name}(data as ${successType}${dateDeserializer.takesContentType ? ', contentType' : ''}) : data`
-        : undefined;
+  const deserializeResponseDates =
+    !dateDeserializer || validation?.streamEvents
+      ? undefined
+      : isEventStream
+        ? `(data) => ${dateDeserializer.name}(data as Parameters<typeof ${dateDeserializer.name}>[0])`
+        : !hasClientMutator
+          ? `(data, status${dateDeserializer.takesContentType ? ', contentType' : ''}) => ${getSuccessBodyCondition(response, 'status')} ? ${dateDeserializer.name}(data as ${successType}${dateDeserializer.takesContentType ? ', contentType' : ''}) : data`
+          : undefined;
   const validateResponse = (() => {
-    if (hasClientMutator || !validation) return undefined;
+    if (!validation || (hasClientMutator && !validation.streamEvents)) {
+      return undefined;
+    }
     const parse = (schemaRef: string) =>
       emitResponseValidation({
         schemaRef,
         operationName,
         strategy: override.fetch.runtimeValidation.strategy,
         context: 'fetch-assign',
-        inputExpression: 'data',
+        // The runtime validates each event, so its dates are converted here.
+        inputExpression:
+          validation.streamEvents && dateDeserializer
+            ? `${dateDeserializer.name}(data as ${validation.streamEvents.eventType})`
+            : 'data',
         standardSchema: resolveStandardSchema(
           context.output,
           override.fetch.runtimeValidation,
@@ -698,10 +771,11 @@ export const generateSharedRequestFunction = (
         status,
       ]);
     }
+    const errorAlias = resolveErrorSchemaAlias(context);
     const errorBranches = [...statusesBySchema]
       .map(
         ([name, statuses]) =>
-          `${statuses.map((status) => `status === ${status}`).join(' || ')} ? ${parse(getSchemaValueRef(name))} : `,
+          `${statuses.map((status) => `status === ${status}`).join(' || ')} ? ${parse(getSchemaValueRef(name, errorAlias))} : `,
       )
       .join('');
     return `(data, status) => status >= 200 && status < 300 ? ${parse(validation.schemaRef)} : ${errorBranches}data`;
@@ -785,6 +859,16 @@ export const generateSharedRequestFunction = (
     ...(body.implementation ? [`body: ${bodyArgument}`] : []),
     ...(body.implementation && body.contentType
       ? [`contentType: '${jsStringLiteralEscape(runtimeContentType)}'`]
+      : []),
+    ...(body.nonBlobBody
+      ? [
+          getMixedBodyOptions(
+            body.implementation,
+            body.nonBlobBody,
+            getJsonReplacerArgument(override.useBigInt),
+            context,
+          ),
+        ]
       : []),
     ...(accept ? [`accept: '${jsStringLiteralEscape(accept)}'`] : []),
     ...(headers ? ['headers'] : []),
@@ -905,7 +989,8 @@ export const generateSharedClient = (
   const composesZod =
     validation !== undefined &&
     (validation.composesZod ||
-      (usesClientConfig(options.context.output, verbOptions.mutator) &&
+      (!validation.streamEvents &&
+        usesClientConfig(options.context.output, verbOptions.mutator) &&
         getResponseDateDeserializer(verbOptions, options.context) !==
           undefined));
   // fetch, and pinia-colada on top of it, import zod through
@@ -913,10 +998,11 @@ export const generateSharedClient = (
   const { client } = options.context.output;
   const importsZodAsDependency =
     client === OutputClient.FETCH || client === OutputClient.PINIA_COLADA;
+  const errorAlias = resolveErrorSchemaAlias(options.context);
   return {
     implementation: generateSharedRequestFunction(verbOptions, options),
     imports: [
-      ...generateVerbImports(importVerbOptions),
+      ...generateVerbImports(importVerbOptions, errorAlias),
       ...getSharedRuntimeImports(verbOptions, options),
       ...(composesZod &&
       (!importsZodAsDependency ||

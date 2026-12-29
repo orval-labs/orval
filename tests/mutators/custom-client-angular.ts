@@ -26,37 +26,32 @@ const responseType = <Result>(
   },
   http: HttpClient,
 ): Observable<Result> => {
-  const normalizedHeaders = headers as
-    | Record<string, string | string[]>
-    | undefined;
+  // `HttpClient` rejects `undefined` here under `exactOptionalPropertyTypes`.
+  const options = {
+    body: data,
+    ...(params && { params }),
+    ...(headers && { headers: headers as Record<string, string | string[]> }),
+  };
   if (responseType === 'text') {
     return http.request(method, url, {
-      params,
-      body: data,
-      headers: normalizedHeaders,
+      ...options,
       responseType: 'text',
     }) as Observable<Result>;
   }
   if (responseType === 'blob') {
     return http.request(method, url, {
-      params,
-      body: data,
-      headers: normalizedHeaders,
+      ...options,
       responseType: 'blob',
     }) as Observable<Result>;
   }
   if (responseType === 'arraybuffer') {
     return http.request(method, url, {
-      params,
-      body: data,
-      headers: normalizedHeaders,
+      ...options,
       responseType: 'arraybuffer',
     }) as Observable<Result>;
   }
   return http.request<Result>(method, url, {
-    params,
-    body: data,
-    headers: normalizedHeaders,
+    ...options,
     responseType: 'json',
   });
 };

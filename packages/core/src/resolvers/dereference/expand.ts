@@ -34,8 +34,13 @@ const leaf = <TValue>(value: TValue): Expansion<TValue> => ({
 });
 
 // A cut or unresolved ref still counts as met: whether it is cut decides the value.
-const emptyFor = (ref: string, run: Run, wantsRefs: boolean): Expansion => ({
-  value: {},
+const emptyFor = (
+  ref: string,
+  run: Run,
+  wantsRefs: boolean,
+  value: OpenApiNonBooleanSchemaObject = {},
+): Expansion => ({
+  value,
   refs: wantsRefs ? singleRef(run.cache, ref) : NO_REFS,
   reusable: true,
 });
@@ -170,7 +175,9 @@ function openFrame(
 
   for (const key of Object.keys(schema)) {
     const value = schema[key];
-    if (key === 'properties' && isObject(value)) {
+    if (isVerbatimKey(key, options)) {
+      setOwn(result, key, value, options);
+    } else if (key === 'properties' && isObject(value)) {
       const properties: Record<string, unknown> = {};
       for (const name of Object.keys(value)) {
         const property = value[name];
@@ -182,8 +189,6 @@ function openFrame(
         }
       }
       setOwn(result, key, properties, options);
-    } else if (isVerbatimKey(key, options)) {
-      setOwn(result, key, value, options);
     } else {
       planValue(value, result, key, jobs, options);
     }
@@ -309,9 +314,15 @@ function begin(
     isString(schema.$ref) && !(options.ignoreEmptyRef && schema.$ref === '')
       ? schema.$ref
       : undefined;
-  if (ref && context.parents?.includes(ref)) {
-    options.onCircularRef?.(ref, context.parents ?? []);
-    return done(emptyFor(ref, run, wantsRefs));
+  if (ref) {
+    const replacement = options.replaceRef?.(ref, context, schema);
+    if (replacement) {
+      return done(emptyFor(ref, run, wantsRefs, replacement));
+    }
+    if (context.parents?.includes(ref)) {
+      options.onCircularRef?.(ref, context.parents);
+      return done(emptyFor(ref, run, wantsRefs));
+    }
   }
 
   if (options.dynamicRefs && isDynamicReference(schema)) {
@@ -367,6 +378,7 @@ function begin(
     childContext,
     ref,
     resolved as OpenApiNonBooleanSchemaObject,
+    options,
   );
   if (isDynamicReference(resolved)) {
     return beginDynamicRef(
@@ -395,19 +407,35 @@ function begin(
 }
 
 function beginDynamicRef(
-  schema: object & { $dynamicRef: string },
+  schema: Record<string, unknown> & { $dynamicRef: string },
   context: ContextSpec,
   options: DereferenceOptions,
   run: Run,
   ownRef: string | undefined,
   wantsRefs: boolean,
 ): Started {
-  const plan = planDynamicRef(schema, context);
+  const plan = planDynamicRef(schema, context, options);
+  const { componentRef } = plan;
+  const parents = context.parents ?? [];
+  const replacement =
+    componentRef === undefined
+      ? undefined
+      : options.replaceRef?.(
+          componentRef,
+          {
+            ...context,
+            parents:
+              plan.kind === 'empty' ? [...parents, componentRef] : parents,
+          },
+          schema,
+        );
   // Dynamic resolution depends on the scope, so it is never reused.
-  if (plan.kind === 'empty') {
-    options.onUnresolvedDynamicRef?.(schema.$dynamicRef, context.parents ?? []);
+  if (replacement || plan.kind === 'empty') {
+    if (!replacement) {
+      options.onUnresolvedDynamicRef?.(schema.$dynamicRef, parents);
+    }
     return done({
-      value: {},
+      value: replacement ?? {},
       refs:
         ownRef !== undefined && wantsRefs
           ? singleRef(run.cache, ownRef)

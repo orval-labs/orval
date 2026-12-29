@@ -154,6 +154,36 @@ describe('getFixtureRoutes', () => {
 });
 
 describe('buildFixtures', () => {
+  it.each([
+    ['NonReadonly<Pet>', 1],
+    ['', 0],
+  ])('emits helpers for body definition %j', (definition, count) => {
+    const { output } = createTestContextSpec({ spec });
+    const showPet = verbOptions();
+    const content = buildFixtures(
+      {
+        ...builder,
+        operationVerbOptions: [
+          {
+            ...showPet,
+            verb: 'post',
+            body: { ...showPet.body, definition, imports: [{ name: 'Pet' }] },
+          },
+          removePet,
+        ],
+      },
+      output,
+      {
+        header: '',
+        filePath: '/out/index.fixtures.ts',
+        fakerImportPath: './index.faker',
+        relativeSchemasPath: './model',
+      },
+    );
+
+    expect(content.match(/type NonReadonly</g) ?? []).toHaveLength(count);
+  });
+
   it('imports the mock factories and schema types it references', () => {
     const { output } = createTestContextSpec({ spec });
     const content = buildFixtures(builder, output, {

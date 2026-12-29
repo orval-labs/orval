@@ -932,9 +932,14 @@ const createEventStream = (() => {
 const toNdJsonStream = <T>(
   response: Response,
   reviver?: (key: string, value: unknown) => unknown,
+  transformEntry?: (entry: T) => T,
 ): Response & AsyncIterable<T> =>
   globalThis.Object.assign(response, {
     async *[Symbol.asyncIterator](): AsyncGenerator<T, void, undefined> {
+      const parseLine = (line: string): T => {
+        const entry = JSON.parse(line, reviver) as T;
+        return transformEntry ? transformEntry(entry) : entry;
+      };
       if (!response.ok) {
         const text = await response.text();
         let info: unknown = text;
@@ -980,12 +985,12 @@ const toNdJsonStream = <T>(
           for (const end of lines) {
             const line = [...pending, end].join('');
             pending = [];
-            if (line.trim()) yield JSON.parse(line, reviver) as T;
+            if (line.trim()) yield parseLine(line);
           }
           if (rest) pending.push(rest);
         }
         const line = pending.join('');
-        if (line.trim()) yield JSON.parse(line, reviver) as T;
+        if (line.trim()) yield parseLine(line);
       } finally {
         // Not awaited: a cloned body settles its cancel only once the
         // sibling is cancelled too.
@@ -1272,14 +1277,26 @@ export const execute = async <R>(
         res.headers.get('content-type') ?? '',
       ))
   ) {
-    const stream = toNdJsonStream(res, args.reviver);
+    // An operation that also returns JSON validates that body, not its lines.
+    const validateResponse = args.streamsNdJson
+      ? undefined
+      : args.validateResponse;
+    const stream = toNdJsonStream(
+      res,
+      args.reviver,
+      validateResponse
+        ? (entry: unknown) => validateResponse(entry, res.status)
+        : undefined,
+    );
     return (
       args.returnData ? stream : { status: res.status, stream, headers }
     ) as R;
   }
 
   if (args.responseType === 'sse') {
-    const { deserializeResponseDates } = args;
+    // Validation converts the dates of an event itself.
+    const transformEvent =
+      args.validateResponse ?? args.deserializeResponseDates;
     if (!res.ok) {
       const data = await decodeSseErrorBody(res, args.reviver);
       if (args.returnData) {
@@ -1317,8 +1334,8 @@ export const execute = async <R>(
       args.reviver,
       isSseNoContent,
       args.sseDataParseMode,
-      deserializeResponseDates
-        ? (data: unknown) => deserializeResponseDates(data, res.status)
+      transformEvent
+        ? (data: unknown) => transformEvent(data, res.status)
         : undefined,
     );
     return (

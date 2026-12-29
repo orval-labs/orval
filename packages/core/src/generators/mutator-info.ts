@@ -16,11 +16,10 @@ import {
 import type { GeneratorMutatorParsingInfo } from '../types';
 import { type MutatorSource, readMutatorSource } from './mutator-source';
 
+const TYPESCRIPT_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts']);
+
 const DIRECT_PARSE_EXTENSIONS = new Set([
-  '.ts',
-  '.tsx',
-  '.mts',
-  '.cts',
+  ...TYPESCRIPT_EXTENSIONS,
   '.js',
   '.jsx',
   '.mjs',
@@ -250,7 +249,15 @@ function tryParseDirectSource(
     }
   }
 
-  return { handled: true, info: extractExportInfo(program, name) };
+  const info = extractExportInfo(program, name);
+  // The types of a JavaScript file come from elsewhere, such as a `.d.ts` file.
+  const isTypeScript = TYPESCRIPT_EXTENSIONS.has(
+    path.extname(filePath).toLowerCase(),
+  );
+  return {
+    handled: true,
+    info: isTypeScript ? info : withUnknownSignature(info),
+  };
 }
 
 function extractExportInfo(
@@ -261,7 +268,7 @@ function extractExportInfo(
     if (name === 'default' && statement.type === 'ExportDefaultDeclaration') {
       const { declaration } = statement;
       if (declaration.type === 'FunctionDeclaration') {
-        return inspectFunctionLike(declaration);
+        return inspectFunctionDeclaration(ast, declaration);
       }
       if (
         declaration.type === 'TSDeclareFunction' ||
@@ -379,7 +386,52 @@ function countParams(params: ParamPattern[]): number {
   return params.length;
 }
 
+/** Drops the claim that a second argument is a type error. */
+function withUnknownSignature(
+  info: GeneratorMutatorParsingInfo | undefined,
+): GeneratorMutatorParsingInfo | undefined {
+  if (!info) return undefined;
+  const { rejectsSecondArg: _, ...rest } = info;
+  return rest;
+}
+
+function inspectFunctionDeclaration(
+  ast: Program,
+  fn: FunctionNode,
+): GeneratorMutatorParsingInfo | undefined {
+  const info = inspectFunctionLike(fn);
+  // The overloads of a default export can have another name than `fn`, or none.
+  const isDefault = ast.body.some(
+    (statement) =>
+      statement.type === 'ExportDefaultDeclaration' &&
+      statement.declaration === fn,
+  );
+  const isOverloaded = ast.body.some((statement) => {
+    const declaration =
+      statement.type === 'ExportNamedDeclaration' ||
+      statement.type === 'ExportDefaultDeclaration'
+        ? statement.declaration
+        : statement;
+    return (
+      declaration?.type === 'TSDeclareFunction' &&
+      (declaration.id?.name === fn.id?.name ||
+        (isDefault && statement.type === 'ExportDefaultDeclaration'))
+    );
+  });
+  // Callers see the overloads, not the parameters of the implementation.
+  return isOverloaded ? withUnknownSignature(info) : info;
+}
+
 function inspectFunctionLike(
+  fn: FunctionNode | ArrowFunctionExpression,
+): GeneratorMutatorParsingInfo {
+  const info = inspectArity(fn);
+  return info.numberOfParams === 1 && fn.params.at(-1)?.type !== 'RestElement'
+    ? { ...info, rejectsSecondArg: true }
+    : info;
+}
+
+function inspectArity(
   fn: FunctionNode | ArrowFunctionExpression,
 ): GeneratorMutatorParsingInfo {
   const numberOfParams = countParams(fn.params);
@@ -440,6 +492,11 @@ function inspectExpression(
 ): GeneratorMutatorParsingInfo | undefined {
   const unwrapped = unwrapExpression(expression);
 
+  // An assertion can give the function a type that takes more arguments.
+  if (unwrapped !== expression) {
+    return withUnknownSignature(inspectExpression(ast, unwrapped, visited));
+  }
+
   if (unwrapped.type === 'Identifier') {
     return parseFunction(ast, unwrapped.name, visited);
   }
@@ -483,7 +540,7 @@ function parseFunction(
     }
 
     if (decl.type === 'FunctionDeclaration' && decl.id?.name === funcName) {
-      return inspectFunctionLike(decl);
+      return inspectFunctionDeclaration(ast, decl);
     }
 
     if (decl.type === 'VariableDeclaration' && !decl.declare) {
@@ -491,9 +548,10 @@ function parseFunction(
         (d) => d.id.type === 'Identifier' && d.id.name === funcName,
       );
       if (declarator) {
-        return declarator.init
+        const info = declarator.init
           ? inspectExpression(ast, declarator.init, visited)
           : undefined;
+        return declarator.id.typeAnnotation ? withUnknownSignature(info) : info;
       }
     }
   }
