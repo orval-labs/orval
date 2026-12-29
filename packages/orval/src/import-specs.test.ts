@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -1752,6 +1753,80 @@ describe('externalRefs', () => {
       expect(warnings).toContain('External $ref documents being resolved');
       expect(warnings).toContain('external.yaml');
     } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('should resolve an external $ref over HTTP', async () => {
+    const pointSchema = {
+      type: 'object',
+      required: ['type'],
+      properties: { type: { type: 'string', enum: ['Point'] } },
+    };
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'orval-http-ref-'));
+    const specPath = path.join(workspace, 'spec.json');
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(pointSchema));
+    });
+
+    try {
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const { port } = server.address() as AddressInfo;
+      await writeFile(
+        specPath,
+        JSON.stringify({
+          openapi: '3.0.2',
+          info: { title: 'main', version: '1.0' },
+          paths: {
+            '/points': {
+              get: {
+                operationId: 'getPoints',
+                responses: {
+                  '200': {
+                    description: 'ok',
+                    content: {
+                      'application/json': {
+                        schema: {
+                          type: 'array',
+                          items: {
+                            $ref: `http://127.0.0.1:${port}/Point.json`,
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        'utf8',
+      );
+      const normalizedOptions = await normalizeOptions(
+        {
+          output: { target: '' },
+          input: {
+            target: specPath,
+            parserOptions: { externalRefs: { allow: ['*'] } },
+          },
+        },
+        workspace,
+        {},
+      );
+
+      const { spec } = await withReporter(noopReporter, () =>
+        importSpecs(workspace, normalizedOptions),
+      );
+
+      expect(
+        responseContent(spec.paths?.['/points']?.get?.responses?.['200']),
+      ).toEqual({
+        'application/json': { schema: { type: 'array', items: pointSchema } },
+      });
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
       await rm(workspace, { recursive: true, force: true });
     }
   });
