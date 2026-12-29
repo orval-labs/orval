@@ -41,6 +41,7 @@ import {
   isBinaryContentType,
   isFormDataContentType,
   isFormUrlEncodedContentType,
+  isStreamingContentType,
   isTextContentType,
 } from '../utils/content-type';
 import { getNumberWord, jsStringLiteralEscape } from '../utils/string';
@@ -115,7 +116,7 @@ const getMediaTypeSchema = (
   mediaType: OpenApiMediaTypeObject,
   contentType: string,
 ): OpenApiSchemaObject | OpenApiReferenceObject | undefined => {
-  if (isEventStreamMediaType(contentType)) {
+  if (isStreamingContentType(contentType)) {
     const withItemSchema = mediaType as OpenApiMediaTypeObject & {
       itemSchema?: OpenApiSchemaObject | OpenApiReferenceObject;
     };

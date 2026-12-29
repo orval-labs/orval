@@ -9,6 +9,7 @@ import {
   isJsonValueContentType,
   isNullOnlyEnum,
   isObject,
+  isStreamingContentType,
   isString,
   isUrl,
   OPERATION_METHODS,
@@ -292,7 +293,7 @@ function collectSseItemSchemas(
     if (holdsData(context.kind, key)) continue;
     if (
       isContent &&
-      isEventStreamMediaType(key) &&
+      isStreamingContentType(key) &&
       isObject(value) &&
       (isObject(value.itemSchema) || isBoolean(value.itemSchema))
     ) {
@@ -387,7 +388,10 @@ function replaceSseItemSchemas(
         isObject(child)
       ) {
         const { itemSchema, ...media } = child;
-        return [key, { ...media, ...getSsePayload(itemSchema) }] as const;
+        const payload = isEventStreamMediaType(key)
+          ? getSsePayload(itemSchema)
+          : { schema: itemSchema };
+        return [key, { ...media, ...payload }] as const;
       }
       return [key, child] as const;
     });

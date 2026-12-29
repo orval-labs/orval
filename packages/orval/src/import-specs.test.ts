@@ -558,6 +558,25 @@ describe('normalizeSseItemSchemas', () => {
     ).toEqual({ schema: pet });
   });
 
+  it.each(['application/x-ndjson', 'application/ndjson'])(
+    'moves itemSchema to schema for %s without SSE event unwrapping (#5080)',
+    (mediaType) => {
+      const record = {
+        type: 'object',
+        properties: {
+          data: {
+            type: 'string',
+            contentMediaType: 'application/json',
+            contentSchema: pet,
+          },
+        },
+      };
+      expect(normalize({ itemSchema: record }, mediaType)).toEqual({
+        schema: record,
+      });
+    },
+  );
+
   it('leaves other media types alone', () => {
     expect(normalize({ itemSchema: pet }, 'application/jsonl')).toEqual({
       itemSchema: pet,
