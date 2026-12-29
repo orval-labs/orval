@@ -133,7 +133,7 @@ describe('built CLI', () => {
     );
 
   const runCli = async (...args: string[]) => {
-    const { exitCode, all } = await execa(process.execPath, [CLI, ...args], {
+    const result = await execa(process.execPath, [CLI, ...args], {
       cwd: workspace,
       env: { NO_COLOR: '1', FORCE_COLOR: undefined, CI: undefined },
       stdin: 'ignore',
@@ -141,7 +141,9 @@ describe('built CLI', () => {
       reject: false,
       timeout: RUN_TIMEOUT,
     });
-    return { exitCode, output: all };
+    // A run that timed out or was killed has no exit code.
+    if (result.exitCode === undefined) throw result;
+    return { exitCode: result.exitCode, output: result.all };
   };
 
   /** Every path in the workspace, with the content and mtime of each file. */
@@ -234,18 +236,22 @@ describe('built CLI', () => {
     },
   );
 
-  // `generate-spec.test.ts` runs the CLI without and with `--fail-on-warnings`.
-  it(
-    'exits with 1 for unsupported features when the config sets failOnWarnings',
+  // `generate-spec.test.ts` checks that these warnings alone do not fail a run.
+  it.each([
+    { name: '--fail-on-warnings', args: ['--fail-on-warnings'], config: {} },
+    {
+      name: 'failOnWarnings in the config',
+      args: [],
+      config: { failOnWarnings: true },
+    },
+  ])(
+    'exits with 1 for unsupported features with $name',
     { timeout: 2 * RUN_TIMEOUT },
-    async () => {
+    async ({ args, config }) => {
       await writeJson('spec.json', UNSUPPORTED_SPEC);
-      await writeConfig(CONFIG, {
-        failOnWarnings: true,
-        pets: project('./spec.json'),
-      });
+      await writeConfig(CONFIG, { ...config, pets: project('./spec.json') });
 
-      const { exitCode, output } = await runCli();
+      const { exitCode, output } = await runCli(...args);
 
       expect(output).toContain('in: cookie');
       expect(output).toContain('in: querystring');
@@ -257,7 +263,7 @@ describe('built CLI', () => {
 
   it(
     '--outdated reports changed, missing and obsolete files and writes nothing',
-    { timeout: 5 * RUN_TIMEOUT },
+    { timeout: 6 * RUN_TIMEOUT },
     async () => {
       const check = async (...args: string[]) => {
         const before = await snapshot();
@@ -268,11 +274,22 @@ describe('built CLI', () => {
 
       expect(await runCli()).toMatchObject({ exitCode: 0 });
 
-      expect(await check('--clean')).toMatchObject({ exitCode: 0 });
+      const current = await check('--clean');
+      expect(current.output).toContain('All generated files are up to date');
+      expect(current.exitCode).toBe(0);
 
       // Only `clean` would remove the stale file, so only `clean` reports it.
       await writeFile(path.join(workspace, STALE), '// stale\n');
-      expect(await check()).toMatchObject({ exitCode: 0 });
+      const withoutClean = await check();
+      expect(withoutClean.output).toContain(
+        'All generated files are up to date',
+      );
+      expect(withoutClean.exitCode).toBe(0);
+
+      const obsolete = await check('--clean');
+      expect(obsolete.output).toContain(`obsolete: ${STALE}`);
+      expect(obsolete.output).not.toMatch(/outdated: |missing: /);
+      expect(obsolete.exitCode).toBe(1);
 
       await appendFile(path.join(workspace, CLIENT), '// edited\n');
       await rm(path.join(workspace, MODEL));
