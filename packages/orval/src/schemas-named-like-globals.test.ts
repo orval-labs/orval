@@ -459,6 +459,88 @@ describe('schemas named like the built-ins (#5001)', () => {
     expect(await generateModels('Blob')).toBe(await generateModels('Kind'));
   });
 
+  describe('binary response component named Blob', () => {
+    const generateDownload = (
+      directory: string,
+      output: TestOutput,
+      media: object = { schema: binary },
+    ) => {
+      const download = { $ref: '#/components/responses/Blob' };
+      const spec = createSpec(
+        {
+          '/file': {
+            get: {
+              operationId: 'getFile',
+              responses: { 200: download, 204: { description: 'No file' } },
+            },
+          },
+          '/copy': {
+            get: { operationId: 'getCopy', responses: { 200: download } },
+          },
+        },
+        {},
+        {
+          responses: {
+            Blob: {
+              description: 'OK',
+              content: { 'application/octet-stream': media },
+            },
+          },
+        },
+      );
+      return generate(directory, spec, {
+        ...output,
+        override: {
+          ...output.override,
+          components: { responses: { suffix: '' } },
+        },
+      });
+    };
+
+    it.each(['httpClient', 'httpResource', 'both'] as const)(
+      'keeps the angular %s methods without an accept parameter',
+      async (retrievalClient) => {
+        const name = `download-${retrievalClient}`;
+        const client = await generateDownload(name, {
+          client: 'angular',
+          override: { angular: { retrievalClient } },
+        });
+        const files = [`${name}/client.ts`];
+        let resource = client;
+        if (retrievalClient === 'both') {
+          files.push(`${name}/client.resource.ts`);
+          resource = await readFile(path.join(workspace, files[1]), 'utf8');
+        }
+
+        expect(client).not.toContain('GetFileAccept');
+        if (retrievalClient !== 'httpResource') {
+          expect(client).toContain('getCopy( options?');
+        }
+        if (retrievalClient !== 'httpClient') {
+          expect(resource).not.toContain('GetFileAccept');
+          expect(resource).toContain(
+            'httpResource.arrayBuffer<ArrayBuffer | void>',
+          );
+        }
+        expect(check(...files)).toEqual([]);
+      },
+    );
+
+    it('mocks the file when the component has no schema', async () => {
+      await generateDownload(
+        'download-mock',
+        { client: 'fetch', mock: true },
+        {},
+      );
+      const file = 'download-mock/client.msw.ts';
+
+      expect(await readFile(path.join(workspace, file), 'utf8')).toContain(
+        'new globalThis.Blob([',
+      );
+      expect(check(file)).toEqual([]);
+    });
+  });
+
   it('qualifies Blob in the url-encoded body of a shared schema', async () => {
     const value = {
       anyOf: [binary, { type: 'string', format: 'date-time' }],

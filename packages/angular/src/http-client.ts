@@ -404,6 +404,18 @@ export const getAcceptHelperName = (typeName: string) =>
   `${pascal(typeName)}Accept`;
 
 /**
+ * Whether a response type is the built-in `Blob`. A binary response component
+ * named `Blob` is an alias of it, while a JSON schema of that name is not.
+ */
+const isBlobType = (
+  value: string,
+  {
+    blobTypeName = 'Blob',
+    isBlob,
+  }: Pick<GeneratorVerbOptions['response'], 'blobTypeName' | 'isBlob'>,
+) => value === blobTypeName || (isBlob && value === 'Blob');
+
+/**
  * Collects the distinct successful response content types for a single
  * operation.
  *
@@ -433,7 +445,7 @@ export const getUniqueContentTypes = (
     (!response.isBlob && isStringNextToBodyless(response)) ||
     bodies.every(
       (type) =>
-        type.value === (response.blobTypeName ?? 'Blob') &&
+        isBlobType(type.value, response) &&
         isBinaryResponseType(type) &&
         !isJsonContentType(type.contentType) &&
         !isTextContentType(type.contentType),
@@ -1194,7 +1206,7 @@ export const generateHttpClientImplementation = (
       : undefined;
 
   const isModelType =
-    dataType !== blobTypeName &&
+    !isBlobType(dataType, response) &&
     dataType !== 'string' &&
     dataType !== 'ArrayBuffer';
   // When the response goes through a Zod runtime validation pipe the runtime
@@ -1466,7 +1478,7 @@ export const generateHttpClientImplementation = (
         fixedObserve &&
         ((observableDataType === 'string' &&
           optionsArgument.includes("responseType: 'text'")) ||
-          (observableDataType === blobTypeName &&
+          (isBlobType(observableDataType, response) &&
             optionsArgument.includes("responseType: 'blob'")))
       )
         return callExpression + pipes;
