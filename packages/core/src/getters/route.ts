@@ -140,11 +140,13 @@ export const sanitizePathParamName = (name: string): string =>
 /**
  * Names of the arguments every client declares itself: the query parameters
  * and the request options. A parameter named after the spec must not reuse
- * them, so it gets a `_` prefix, like a keyword does (#4855).
+ * them, so it gets a `_` prefix, like a keyword does (#4855). The same goes for
+ * `globalThis`, which leads to a built-in that a schema of its name hides.
  */
 export const RESERVED_PARAM_NAMES: ReadonlySet<string> = new Set([
   'options',
   'params',
+  'globalThis',
 ]);
 
 /** Locals the shared form code declares in the function of any client. */

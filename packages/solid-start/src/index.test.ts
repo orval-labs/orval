@@ -1324,6 +1324,22 @@ describe('generateSolidStart — form bodies', () => {
     );
   });
 
+  it('names the JSON type of a body that is binary for some media types', async () => {
+    const implementation = await generateCreatePet({
+      contentType: '',
+      definition: 'CreatePetBodyOne | Blob',
+      isBlob: true,
+      nonBlobBody: {
+        contentType: 'application/vnd.api+json',
+        definition: 'CreatePetBodyOne',
+      },
+    });
+
+    expect(implementation).toContain(
+      "headers: createPetBody instanceof Blob ? {} : { 'Content-Type': 'application/vnd.api+json' }",
+    );
+  });
+
   it('sends a text as it is when a body can be text, JSON or binary', async () => {
     const implementation = await generateCreatePet({
       contentType: '',

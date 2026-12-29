@@ -522,7 +522,9 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
         ? 'raw'
         : 'stringOrJson';
   const defaultContentType = jsStringLiteralEscape(
-    bodyEncoding === 'json' ? 'application/json' : contentType,
+    bodyEncoding === 'json' && !nonBlobBody?.contentType
+      ? 'application/json'
+      : contentType,
   );
   // In a body that is only sometimes binary, a `Blob` brings its own type
   const blobCheck = nonBlobBody

@@ -124,9 +124,19 @@ const SPEC = createSpec(
         },
         responses: ok(json('Totals')),
       },
+    },
+    '/covers/{globalThis}': {
       put: {
         operationId: 'replaceCover',
         tags: ['file'],
+        parameters: [
+          {
+            name: 'globalThis',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
         requestBody: {
           required: true,
           content: {
