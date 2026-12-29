@@ -16,6 +16,7 @@ import {
 } from '../utils';
 import { writeGeneratedFile } from './file';
 import { generateImportsForBuilder } from './generate-imports-for-builder';
+import { generateOrvalHelperTypes } from './implementation-parts';
 import { getFakerEntry, getMockDir } from './mock-utils';
 import {
   getManifestOperations,
@@ -730,7 +731,9 @@ export function buildFixtures(
 
   const context = { spec: builder.spec, output };
   const { record } = getGlobalTypeNames(context);
-  const implementation = `${renderRoutes(routes, record)}\n${renderTypes(routes, record)}${qualifyTemplate(HELPERS, context)}`;
+  const renderedTypes = renderTypes(routes, record);
+  const helperTypes = generateOrvalHelperTypes(renderedTypes, context);
+  const implementation = `${renderRoutes(routes, record)}\n${helperTypes ? `\n${helperTypes.trimEnd()}\n` : ''}${renderedTypes}${qualifyTemplate(HELPERS, context)}`;
   const typeImports = generateDependencyImports(
     implementation,
     generateImportsForBuilder(
