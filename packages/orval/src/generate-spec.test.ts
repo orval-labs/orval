@@ -4310,6 +4310,7 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
     { generateReusableSchemas: true, schema: {}, binary: false },
     { generateReusableSchemas: false, schema: undefined, binary: true },
     { generateReusableSchemas: true, schema: {}, binary: true },
+    { generateReusableSchemas: true, schema: { title: 'File' }, binary: true },
   ])(
     'matches component exports and MSW body types (binary: $binary, reusable: $generateReusableSchemas, schema: $schema)',
     async ({ generateReusableSchemas, schema, binary }) => {
@@ -4357,6 +4358,14 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
                       description: 'File',
                       content: { 'application/octet-stream': { schema } },
                     },
+                    Fallback: {
+                      description: 'File with a default value',
+                      content: {
+                        'application/octet-stream': {
+                          schema: { default: 'sample' },
+                        },
+                      },
+                    },
                   },
                 },
               },
@@ -4380,6 +4389,7 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
         for (const [file, name, validator] of [
           ['emptyResponse', 'EmptyResponse', 'unknown()'],
           ['downloadResponse', 'DownloadResponse', 'instanceof(Blob)'],
+          ['fallbackResponse', 'FallbackResponse', 'unknown().default('],
           ['dataBody', 'DataBody', binary ? 'instanceof(Blob)' : 'unknown()'],
         ]) {
           const model = files[`model/${file}.zod.ts`];

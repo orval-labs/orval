@@ -11,7 +11,7 @@ import { resolveObject } from '../resolvers/object';
 import { resolveExampleRefs, resolveRef } from '../resolvers/ref';
 import { resolveValue } from '../resolvers/value';
 import { getOriginalRequestSchemaName } from '../schema-graph/request-projection';
-import { withoutOuterAnnotations } from '../schema-graph/schema-type';
+import { hasOnlyAnnotations } from '../schema-graph/schema-keys';
 import {
   type ContextSpec,
   FormDataArrayHandling,
@@ -30,7 +30,6 @@ import { uniqueBy } from '../utils';
 import {
   camel,
   getComponentBaseName,
-  isEmptySchemaObject,
   isInlineSchema,
   isSchemaNullable,
   sanitize,
@@ -132,8 +131,8 @@ const getMediaTypeSchema = (
       return withItemSchema.itemSchema;
     }
   }
-  // Binary media alone give the client a Blob. Give its Zod model and
-  // mock the same schema when the spec leaves the payload unconstrained.
+  // Binary media alone give the client a Blob. Keep explicit schemas and
+  // defaults: a JSON default cannot be passed to zod.instanceof(Blob).
   if (hasZodSchemaTypes(context) && isBinaryContentType(contentType)) {
     const schema = mediaType.schema ?? true;
     const resolved = toObjectSchema(
@@ -141,7 +140,7 @@ const getMediaTypeSchema = (
         ? schema
         : resolveSchemaRef(schema, context).schema,
     );
-    if (isEmptySchemaObject(withoutOuterAnnotations(resolved))) {
+    if (hasOnlyAnnotations(resolved)) {
       return { ...resolved, type: 'string', format: 'binary' };
     }
   }
