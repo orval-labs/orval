@@ -4433,31 +4433,18 @@ describe('getResReqTypes (url-encoded mixed binary union guards, issue #4989)', 
   });
 });
 
-describe('getResReqTypes (form body schema without a type, issue #5102)', () => {
-  it.each([
-    ['application/x-www-form-urlencoded', 'formUrlEncoded'],
-    ['multipart/form-data', 'formData'],
-  ] as const)(
-    'sends each property as its own field in %s',
-    (contentType, form) => {
+describe.each([
+  ['application/x-www-form-urlencoded', 'formUrlEncoded'],
+  ['multipart/form-data', 'formData'],
+] as const)(
+  'getResReqTypes (form body schema without a type in %s, issue #5102)',
+  (contentType, form) => {
+    const getFields = (schema: OpenApiSchemaObject, body: unknown) => {
       const [result] = getResReqTypes(
         [
           [
             'requestBody',
-            {
-              content: {
-                [contentType]: {
-                  schema: {
-                    properties: {
-                      topic: { type: 'string' },
-                      private: { type: 'boolean' },
-                    },
-                    required: ['topic'],
-                  },
-                },
-              },
-              required: true,
-            },
+            { content: { [contentType]: { schema } }, required: true },
           ],
         ],
         'Body',
@@ -4467,11 +4454,31 @@ describe('getResReqTypes (form body schema without a type, issue #5102)', () => 
         toScript(`(bodyRequestBody) => {\n${result[form]}\nreturn ${form};\n}`),
         { FormData, URLSearchParams },
       ) as (body: unknown) => FormData | URLSearchParams;
+      return [...build(body)];
+    };
 
-      expect([...build({ topic: 'news', private: true })]).toEqual([
+    it('sends each property as its own field', () => {
+      const schema: OpenApiSchemaObject = {
+        properties: {
+          topic: { type: 'string' },
+          private: { type: 'boolean' },
+        },
+        required: ['topic'],
+      };
+
+      expect(getFields(schema, { topic: 'news', private: true })).toEqual([
         ['topic', 'news'],
         ['private', 'true'],
       ]);
-    },
-  );
-});
+    });
+
+    it('sends the value of an enum, which decides the type of the body', () => {
+      const schema: OpenApiSchemaObject = {
+        properties: { topic: { type: 'string' } },
+        enum: ['news'],
+      };
+
+      expect(getFields(schema, 'news')).toEqual([['data', 'news']]);
+    });
+  },
+);

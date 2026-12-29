@@ -937,10 +937,12 @@ function getSchemaFormDataAndUrlEncoded({
     !getSchemaAnyOf(schema) &&
     !!schema.allOf &&
     !!getSchemaProperties(schema);
+  // Without a type, an `enum` decides the TypeScript type, not the `properties`.
+  const hasEnum = !isBooleanJsonSchema(schema) && schema.enum !== undefined;
   if (
     schemaType === 'object' ||
     (schemaType === undefined &&
-      (combinedSchemas || getSchemaProperties(schema)))
+      (combinedSchemas || (getSchemaProperties(schema) && !hasEnum)))
   ) {
     if (combinedSchemas) {
       const shouldCast = !!getSchemaOneOf(schema) || !!getSchemaAnyOf(schema);
