@@ -644,6 +644,70 @@ describe.each([
     });
   });
 
+  it('gives each constant of a circular schema a type', async () => {
+    const strings = { type: 'array', items: { type: 'string' } };
+    const components = {
+      Tree: {
+        type: 'object',
+        properties: {
+          tags: { ...strings, default: [] },
+          names: { ...strings, default: ['a'] },
+          children: { type: 'array', items: ref('Tree'), default: [] },
+        },
+      },
+    } as unknown as typeof schemas;
+
+    const { request } = await generate('Tree', options, true, components);
+
+    expect(request).toContain('\nconst treeSchemaTagsDefault: never[] = [];');
+    expect(request).toContain(
+      '\nconst treeSchemaChildrenDefault: never[] = [];',
+    );
+    expect(request).toContain('\nconst treeSchemaNamesDefault = [');
+    // Exported constants have a type already.
+    expect(request).toContain('export const saveBodyTagsDefault = [];');
+    for (const schema of await load('Tree', true, components)) {
+      expect(schema.safeParse({ children: [{}] }).data).toEqual({
+        tags: [],
+        names: ['a'],
+        children: [{ tags: [], names: ['a'], children: [] }],
+      });
+    }
+  });
+
+  it.each([
+    ['inline when it holds an enum', { type: 'string', enum: ['a'] }, false],
+    ['in a constant when it does not', { type: 'string' }, true],
+  ])('keeps the default of a circular list %s', async (_, kind, isConstant) => {
+    const components = {
+      Tree: {
+        type: 'object',
+        properties: {
+          kind,
+          list: {
+            type: 'array',
+            items: ref('Tree'),
+            default: [{ kind: 'a', list: [] }],
+          },
+        },
+      },
+    } as unknown as typeof schemas;
+
+    const { request } = await generate('Tree', options, true, components);
+
+    expect(request?.includes('export const saveBodyListDefault = ')).toBe(
+      isConstant,
+    );
+    expect(request?.includes('\nconst treeSchemaListDefault = ')).toBe(
+      isConstant,
+    );
+    for (const schema of await load('Tree', true, components)) {
+      expect(schema.safeParse({}).data).toEqual({
+        list: [{ kind: 'a', list: [] }],
+      });
+    }
+  });
+
   it('leaves readOnly properties out of the body at every level', async () => {
     const [body, response] = await load('Node');
     const value = {

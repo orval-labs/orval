@@ -43,6 +43,7 @@ import {
   isDateFormatType,
   isDynamicReference,
   isNumber,
+  isDataKey,
   isObject,
   isSchemaNullable,
   isString,
@@ -345,6 +346,43 @@ const withOwnBounds = (schema: OpenApiSchemaObject, type: string) =>
 const INT32_MIN = -2_147_483_648;
 const INT32_MAX = 2_147_483_647;
 
+/** Whether a schema holds a type that a default in a named const widens. */
+const holdsNarrowType = (
+  value: unknown,
+  context: ContextSpec,
+  seen = new Set<string>(),
+): boolean => {
+  if (Array.isArray(value)) {
+    return value.some((item) => holdsNarrowType(item, context, seen));
+  }
+  if (!isObject(value)) return false;
+  const circularRef = getCircularRef(value);
+  if (circularRef) {
+    const { ref, siblings, property } = circularRef;
+    return holdsNarrowType(
+      property?.schema ?? { ...siblings, $ref: ref },
+      context,
+      seen,
+    );
+  }
+  if ('enum' in value || 'const' in value || 'prefixItems' in value) {
+    return true;
+  }
+  const { $ref } = value;
+  if (isString($ref) && !seen.has($ref)) {
+    seen.add($ref);
+    if (holdsNarrowType(tryResolveRefSchema($ref, context), context, seen)) {
+      return true;
+    }
+  }
+  return Object.entries(value).some(([key, child]) =>
+    // A property can have the name of a keyword.
+    key === 'properties' && isObject(child)
+      ? holdsNarrowType(Object.values(child), context, seen)
+      : !isDataKey(key) && holdsNarrowType(child, context, seen),
+  );
+};
+
 /**
  * Whether a schema's default has to be emitted inline rather than hoisted into
  * a named const.
@@ -359,10 +397,12 @@ const INT32_MAX = 2_147_483_647;
  * still found.
  *
  * @param schema Schema node to inspect, from anywhere in the document
+ * @param context Finds the component of a circular ref
  * @param seen Nodes already visited, guarding against a self-referential schema
  */
 function needsInlineDefault(
   schema: unknown,
+  context: ContextSpec,
   seen = new Set<object>(),
 ): boolean {
   if (!schema || typeof schema !== 'object') {
@@ -372,6 +412,8 @@ function needsInlineDefault(
     return false;
   }
   seen.add(schema);
+
+  if (getCircularRef(schema)) return holdsNarrowType(schema, context);
 
   const node = schema as Record<string, unknown>;
 
@@ -387,7 +429,7 @@ function needsInlineDefault(
     if ('$ref' in (items as Record<string, unknown>)) {
       return true;
     }
-    if (needsInlineDefault(items, seen)) {
+    if (needsInlineDefault(items, context, seen)) {
       return true;
     }
   }
@@ -395,7 +437,7 @@ function needsInlineDefault(
   const properties = node.properties;
   if (properties && typeof properties === 'object') {
     return Object.values(properties as Record<string, unknown>).some((child) =>
-      needsInlineDefault(child, seen),
+      needsInlineDefault(child, context, seen),
     );
   }
 
@@ -2968,7 +3010,9 @@ export const generateZodValidationSchemaDefinition = (
       // hoisting it into a named const. A named const loses TypeScript's
       // contextual type information, widening tuple arrays to `T[]` and
       // enum-literal properties to their base type (#4023, #4024).
-      if (Object.values(properties).some((p) => needsInlineDefault(p))) {
+      if (
+        Object.values(properties).some((p) => needsInlineDefault(p, context))
+      ) {
         defaultVarName = defaultValue;
         defaultValue = undefined;
       }
@@ -2989,7 +3033,7 @@ export const generateZodValidationSchemaDefinition = (
         ('enum' in schema.items ||
           schema.items.type === 'object' ||
           '$ref' in schema.items ||
-          needsInlineDefault(schema.items));
+          needsInlineDefault(schema.items, context));
       const isArrayWithEnumItems =
         Array.isArray(schema.default) &&
         typeList.includes('array') &&
@@ -7901,7 +7945,16 @@ const generateZodRoute = async (
         );
         imports.push(...component.imports);
         if (component.consts) {
-          lines.push(component.consts.replaceAll(/^export /gm, ''));
+          // An exported `[]` is a `never[]`. A local one has no type of its own,
+          // which `noImplicitAny` rejects.
+          lines.push(
+            component.consts
+              .replaceAll(
+                /^export const (\S+) = \[\];$/gm,
+                'const $1: never[] = [];',
+              )
+              .replaceAll(/^export /gm, ''),
+          );
         }
         // TypeScript cannot infer the type of a recursive schema. Only a
         // request has to match its model, as the handler passes it on.
@@ -7916,8 +7969,13 @@ const generateZodRoute = async (
         if (circular.getModelType) {
           recursiveModels.add(getRefInfo(target.ref, context).name);
         }
+        // The input type of Zod 3 is the output type by default, which does not
+        // fit a required property with a default.
+        const typeArguments = isZodV4
+          ? type
+          : `${type}, zod.ZodTypeDef, unknown`;
         lines.push(
-          `const ${constName}: zod.${getZodTypeName(zodVariant)}<${type}> = ${component.zod};`,
+          `const ${constName}: zod.${getZodTypeName(zodVariant)}<${typeArguments}> = ${component.zod};`,
         );
       }
       const body = [...lines, `return ${main.zod};`].join('\n');

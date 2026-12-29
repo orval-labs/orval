@@ -47,6 +47,7 @@ const spec = {
     '/nodes': operation('saveNodes', { type: 'array', items: ref('Node') }),
     '/mutual': operation('saveMutual', ref('A')),
     '/nullable': operation('saveNullable', ref('Linked')),
+    '/defaults': operation('saveDefaults', ref('Defaults')),
     '/sibling-part': operation('saveSiblingPart', ref('SiblingPart')),
     '/extended': operation('saveExtended', ref('Extended')),
     '/json': operation('saveJson', ref('Json')),
@@ -443,6 +444,30 @@ const spec = {
           { type: 'object', properties: { page: { type: 'number' } } },
         ],
       },
+      Defaults: {
+        type: 'object',
+        required: ['tags'],
+        properties: {
+          kind: { type: 'string', enum: ['a', 'b'] },
+          pair: {
+            type: 'array',
+            prefixItems: [{ type: 'string' }, { type: 'number' }],
+          },
+          tags: { type: 'array', items: { type: 'string' }, default: [] },
+          children: { type: 'array', items: ref('Defaults'), default: [] },
+          next: { ...ref('Defaults'), default: { tags: [] } },
+          nested: {
+            type: 'object',
+            properties: { tags: { type: 'array', items: { type: 'string' } } },
+            default: { tags: [] },
+          },
+          list: {
+            type: 'array',
+            items: ref('Defaults'),
+            default: [{ kind: 'a', pair: ['c', 1], tags: [] }],
+          },
+        },
+      },
       SiblingPart: {
         type: 'object',
         properties: {
@@ -541,7 +566,7 @@ export const NodeSchema = models;
     );
   };
 
-  const check = (files: string[]) =>
+  const check = (files: string[], zod = 'zod') =>
     typeCheck(Object.fromEntries(files.map((file) => [file, undefined])), {
       cwd: root,
       compilerOptions: {
@@ -554,7 +579,7 @@ export const NodeSchema = models;
         target: 'ES2022',
         lib: ['ES2022', 'DOM'],
         // The SDK nests its own Zod.
-        paths: { zod: ['../node_modules/zod'] },
+        paths: { zod: [`../node_modules/${zod}`] },
       },
     });
 
@@ -602,6 +627,16 @@ export const NodeSchema = models;
           .map((file) => `${name}/${file}`),
       ),
     ).toEqual([]);
+  });
+
+  // The MCP SDK does not take these schemas, so only their own module compiles.
+  it.each<[string, OutputOptions['override'], string]>([
+    ['zod-3', { zod: { version: 3 } }, 'zod/v3'],
+    ['zod-mini', { zod: { version: 4, variant: 'mini' } }, 'zod'],
+  ])('compiles the schemas of %s', async (name, override, zod) => {
+    await generateServer(name, { override, schemas: `./${name}/models` });
+
+    expect(check([`${name}/tool-schemas.zod.ts`], zod)).toEqual([]);
   });
 
   it.each<[string, OutputOptions]>([
