@@ -1128,15 +1128,18 @@ const canBeUnionMember = (
 
 /**
  * Writes a default with its date strings as `Date`s, which is what `zod.date()`
- * takes. Returns `undefined` when the schema reads none of them as a date.
+ * takes, and with `renamesKeys` its keys as the model names them. A default
+ * that Zod parses, as `.prefault()` and all of Zod 3 do, keeps its keys. Returns
+ * `undefined` when neither changes the default.
  */
 const formatDefaultWithDates = (
   defaultValue: unknown,
   defaultSchema: OpenApiSchemaObject | OpenApiReferenceObject,
   name: string,
   context: ContextSpec,
+  renamesKeys = false,
 ): string | undefined => {
-  let dates = 0;
+  let changes = 0;
 
   const format = (value: unknown, node: unknown): string => {
     const container = resolveDefaultSchema(node, context);
@@ -1148,7 +1151,7 @@ const formatDefaultWithDates = (
 
     if (isString(value)) {
       if (schema && isDateSchema(schema, context)) {
-        dates += 1;
+        changes += 1;
         return `new Date(${JSON.stringify(value)})`;
       }
       return `${JSON.stringify(value)} as const`;
@@ -1164,10 +1167,16 @@ const formatDefaultWithDates = (
         ...(container && getObjectLevel(container, name, context).properties),
         ...(schema && getObjectLevel(schema, name, context).properties),
       };
+      const renames = [schema, container].map((level) =>
+        renamesKeys && level ? getModelRenames(level, context) : undefined,
+      );
       const entries = Object.entries(value).map(([key, entry]) => {
+        const [modelKey = key] =
+          renames.find((names) => names?.has(key))?.get(key) ?? [];
+        if (modelKey !== key) changes += 1;
         // A plain `__proto__` key would set the prototype of the literal.
         const safeKey =
-          key === '__proto__' ? '["__proto__"]' : JSON.stringify(key);
+          modelKey === '__proto__' ? '["__proto__"]' : JSON.stringify(modelKey);
         const property = Object.hasOwn(properties, key)
           ? properties[key]
           : schema?.additionalProperties;
@@ -1179,7 +1188,7 @@ const formatDefaultWithDates = (
   };
 
   const formatted = format(defaultValue, defaultSchema);
-  return dates > 0 ? formatted : undefined;
+  return changes > 0 ? formatted : undefined;
 };
 
 // A schema that renders to a single `zod.object({...})` — i.e. not a union,
@@ -1828,13 +1837,6 @@ export const generateZodValidationSchemaDefinition = (
       registry[name] = counter;
       const suffix = counter ? pascal(getNumberWord(counter)) : '';
       const defaultVarName = `${name}Default${suffix}`;
-      const defaultLiteral =
-        formatDefaultWithDates(
-          siblingSchema.default,
-          siblingSchema,
-          name,
-          context,
-        ) ?? stringify(siblingSchema.default);
       const brandedTarget =
         context.output.override.useBrandedTypes &&
         namedRef &&
@@ -1852,6 +1854,14 @@ export const generateZodValidationSchemaDefinition = (
           brandedTarget)
           ? 'prefault'
           : 'default';
+      const defaultLiteral =
+        formatDefaultWithDates(
+          siblingSchema.default,
+          siblingSchema,
+          name,
+          context,
+          isZodV4 && defaultFn === 'default',
+        ) ?? stringify(siblingSchema.default);
       if (defaultLiteral !== undefined) {
         if (
           isObject(siblingSchema.default) ||
@@ -2790,6 +2800,16 @@ export const generateZodValidationSchemaDefinition = (
     skipSwitchStatement = true;
   }
 
+  // The spec default is wire-shaped (original keys, mapped formats as
+  // strings). Zod v4 `.default()` short-circuits with an OUTPUT value, which
+  // would skip the key renaming or the formats' conversion and not
+  // type-check; `.prefault()` feeds the value through them as input
+  // instead. Zod v3 `.default()` already behaves that way.
+  const isWireDefault =
+    hasDefault &&
+    (!isZodV4 ||
+      schemaRenamesKeys(schema, context) ||
+      !!findCustomFormatType(schema, context));
   let defaultVarName: string | undefined;
   if (hasDefault) {
     defaultVarName = `${name}Default${constsCounterValue}`;
@@ -2800,6 +2820,7 @@ export const generateZodValidationSchemaDefinition = (
       schema,
       name,
       context,
+      !isWireDefault,
     );
 
     if (datedDefault && isString(schema.default)) {
@@ -3004,16 +3025,8 @@ export const generateZodValidationSchemaDefinition = (
 
   const pushDefault = () => {
     if (!hasDefault) return;
-    // The spec default is wire-shaped (original keys, mapped formats as
-    // strings). Zod v4 `.default()` short-circuits with an OUTPUT value, which
-    // would skip the key renaming or the formats' conversion and not
-    // type-check; `.prefault()` feeds the value through them as input
-    // instead. Zod v3 `.default()` already behaves that way.
-    const isWireDefault =
-      schemaRenamesKeys(schema, context) ||
-      !!findCustomFormatType(schema, context);
     const entry: [string, unknown] = [
-      isWireDefault && isZodV4 ? 'prefault' : 'default',
+      isZodV4 && isWireDefault ? 'prefault' : 'default',
       defaultVarName,
     ];
     if (isObject(schema.default)) {

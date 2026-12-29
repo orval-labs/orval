@@ -52,6 +52,10 @@ const spec = {
     '/child-required': operation('saveChildRequired', ref('ChildRequired')),
     '/child-default': operation('saveChildDefault', ref('ChildDefault')),
     '/child-renamed': operation('saveChildRenamed', ref('ChildRenamed')),
+    '/child-renamed-default': operation(
+      'saveChildRenamedDefault',
+      ref('ChildRenamedDefault'),
+    ),
     '/tree': operation('saveTree', {
       allOf: [
         ref('Tree'),
@@ -191,6 +195,36 @@ const spec = {
           child: { allOf: [ref('Renamed')], required: ['foo-bar'] },
         },
       },
+      Item: {
+        type: 'object',
+        properties: {
+          'item-name': { type: 'string' },
+          'foo-bar': { type: 'string' },
+          fooBar: { type: 'string' },
+          'sub-items': { type: 'array', items: ref('Item') },
+          'next-item': ref('Item'),
+        },
+      },
+      ChildRenamedDefault: {
+        type: 'object',
+        properties: {
+          child: {
+            ...ref('Item'),
+            default: {
+              'item-name': 'a',
+              'foo-bar': 'b',
+              'other-key': 'c',
+              'next-item': { 'item-name': 'd' },
+              'sub-items': [{ 'item-name': 'e' }],
+            },
+          },
+          list: {
+            type: 'array',
+            items: ref('Item'),
+            default: [{ 'item-name': 'f', 'next-item': { 'item-name': 'g' } }],
+          },
+        },
+      },
       Tree: {
         type: 'object',
         required: ['id'],
@@ -292,6 +326,7 @@ interface Reply {
     isError?: boolean;
   };
 }
+type Request = (method: string, params: object) => Promise<Reply>;
 interface Transport {
   onmessage?: (message: Reply) => void;
   start: () => Promise<void>;
@@ -431,12 +466,12 @@ export const NodeSchema = models;
   });
 
   describe('a running server', () => {
-    let request: (method: string, params: object) => Promise<Reply>;
+    let request: Request;
     const fetchMock = vi.fn<typeof fetch>();
 
-    beforeAll(async () => {
-      await generateServer('running', {});
-      const directory = path.join(root, 'running');
+    const startServer = async (name: string, output: OutputOptions = {}) => {
+      await generateServer(name, output);
+      const directory = path.join(root, name);
       const { createMcpServer } = (await import(
         /* @vite-ignore */ pathToFileURL(path.join(directory, 'mcp-server.ts'))
           .href
@@ -465,7 +500,7 @@ export const NodeSchema = models;
       await client.start();
 
       let id = 0;
-      request = (method, params) =>
+      const request: Request = (method, params) =>
         new Promise((resolve, reject) => {
           pending.set(++id, resolve);
           client.send({ jsonrpc: '2.0', id, method, params }).catch(reject);
@@ -479,6 +514,11 @@ export const NodeSchema = models;
         jsonrpc: '2.0',
         method: 'notifications/initialized',
       });
+      return request;
+    };
+
+    beforeAll(async () => {
+      request = await startServer('running');
       vi.stubGlobal('fetch', fetchMock);
     });
 
@@ -490,11 +530,16 @@ export const NodeSchema = models;
       vi.unstubAllGlobals();
     });
 
-    const call = async (name: string, body: unknown, answer = body) => {
+    const call = async (
+      name: string,
+      body: unknown,
+      answer = body,
+      send = request,
+    ) => {
       fetchMock.mockImplementation(() =>
         Promise.resolve(Response.json(answer)),
       );
-      return request('tools/call', { name, arguments: { bodyParams: body } });
+      return send('tools/call', { name, arguments: { bodyParams: body } });
     };
 
     it('lists the recursion in the JSON Schemas', async () => {
@@ -602,6 +647,38 @@ export const NodeSchema = models;
 
         expect(sent()).toBe(JSON.stringify({ child }));
         expect(result?.structuredContent).toEqual({ child });
+      });
+
+      it('renames the keys of a default at every level', async () => {
+        const name = 'running-camel-case';
+        const send = await startServer(name, {
+          override: { namingConvention: { properties: 'camelCase' } },
+        });
+        const value = {
+          child: {
+            itemName: 'a',
+            'foo-bar': 'b',
+            'other-key': 'c',
+            nextItem: { itemName: 'd' },
+            subItems: [{ itemName: 'e' }],
+          },
+          list: [{ itemName: 'f', nextItem: { itemName: 'g' } }],
+        };
+
+        await call('saveChildRenamedDefault', {}, {}, send);
+        expect(sent()).toBe(JSON.stringify(value));
+
+        // A tool with renamed keys has no structured content to look at.
+        const { SaveChildRenamedDefaultResponse } = (await import(
+          /* @vite-ignore */ pathToFileURL(
+            path.join(root, name, 'tool-schemas.zod.ts'),
+          ).href
+        )) as {
+          SaveChildRenamedDefaultResponse: {
+            parse: (data: unknown) => unknown;
+          };
+        };
+        expect(SaveChildRenamedDefaultResponse.parse({})).toEqual(value);
       });
 
       it('applies `readOnly` to the request only', async () => {
