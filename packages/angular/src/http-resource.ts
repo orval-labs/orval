@@ -305,12 +305,15 @@ const mergeDependencies = (
     }
 
     for (const exp of dep.exports) {
-      if (
-        !existing.exports.some(
-          (current) => current.name === exp.name && current.alias === exp.alias,
-        )
-      ) {
+      const index = existing.exports.findIndex(
+        (current) => current.name === exp.name && current.alias === exp.alias,
+      );
+      if (index === -1) {
         existing.exports.push(exp);
+      } else if (exp.values && !existing.exports[index].values) {
+        // A value import also serves as a type. The constants and the user's
+        // options share these objects, so replace the export with a copy.
+        existing.exports[index] = { ...existing.exports[index], values: true };
       }
     }
   }

@@ -48,7 +48,14 @@ describe('generated files compile with noUnusedLocals', () => {
     );
     await writeFile(
       path.join(workspace, 'helpers.ts'),
-      `export const encodeDate = (date: { iso: string }): string => date.iso;\n`,
+      `export const encodeDate = (date: { iso: string }): string => date.iso;
+export class MoneyBox {
+  static baseUrl = 'https://prices.test';
+  constructor(readonly value: string) {}
+  static decode(value: string) { return new MoneyBox(value); }
+  static encode(box: MoneyBox) { return box.value; }
+}
+`,
     );
   });
 
@@ -197,5 +204,58 @@ describe('generated files compile with noUnusedLocals', () => {
         expect(check(files)).toEqual([]);
       },
     );
+  });
+
+  describe('a formatType class that Angular `both` mode uses as a type and a value', () => {
+    const money = { type: 'string', format: 'decimal' } as const;
+    const target = spec({
+      '/prices/{amount}': {
+        get: operation('getPrice', 'prices', {
+          parameters: [
+            { name: 'amount', in: 'path', required: true, schema: money },
+            { name: 'min', in: 'query', schema: money },
+          ],
+        }),
+      },
+    });
+    const box = { name: 'MoneyBox', importPath: '../helpers' };
+
+    it.each([
+      [
+        'encode and decode',
+        {
+          override: {
+            formatType: {
+              decimal: {
+                type: 'MoneyBox',
+                import: box,
+                decode: 'MoneyBox.decode',
+                decodeImport: box,
+                encode: 'MoneyBox.encode',
+                encodeImport: box,
+              },
+            },
+          },
+        },
+      ],
+      [
+        'the runtime baseUrl',
+        {
+          baseUrl: { runtime: 'MoneyBox.baseUrl', imports: [box] },
+          override: {
+            formatType: { decimal: { type: 'MoneyBox', import: box } },
+          },
+        },
+      ],
+    ] satisfies [string, OutputOptions][])('%s', async (_, output) => {
+      const files = await generate(target, {
+        client: 'angular',
+        mode: 'tags-split',
+        ...output,
+        override: { ...output.override, angular: { retrievalClient: 'both' } },
+      });
+
+      expect(check(files)).toEqual([]);
+    });
   });
 });
