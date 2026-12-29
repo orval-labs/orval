@@ -1014,6 +1014,99 @@ bodyRequestBody.photos.forEach(value => formData.append(\`photos\`, value));
         'formUrlEncoded.append(`title`, uploadPhotoRequestBody.title);',
       );
     });
+
+    it('preserves formatType.binary encoder on nullable binary fields in referenced schemas (#4989)', () => {
+      const refContext = extendContext({
+        override: {
+          formatType: {
+            binary: {
+              type: 'Uint8Array',
+              encode: 'encodeBinary',
+            },
+          },
+        },
+        spec: {
+          ...context.spec,
+          components: {
+            schemas: {
+              Photo: {
+                type: 'object',
+                properties: {
+                  file: {
+                    anyOf: [
+                      { type: 'string', format: 'binary' },
+                      { type: 'null' },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: { $ref: '#/components/schemas/Photo' },
+              },
+            },
+            required: true,
+          },
+        ],
+      ];
+
+      const result = getResReqTypes(reqBody, 'UploadPhoto', refContext)[0];
+
+      expect(result.formUrlEncoded).toContain(
+        'formUrlEncoded.append(`file`, encodeBinary(photo.file));',
+      );
+      expect(result.formUrlEncoded).not.toContain(
+        "typeof photo.file === 'string'",
+      );
+    });
+
+    it('guards binary array items when an inline url-encoded body refs an array schema (#4989)', () => {
+      const refContext = extendContext({
+        spec: {
+          ...context.spec,
+          components: {
+            schemas: {
+              Files: {
+                type: 'array',
+                items: { type: 'string', format: 'binary' },
+              },
+            },
+          },
+        },
+      });
+      const reqBody: [string, OpenApiRequestBodyObject][] = [
+        [
+          'requestBody',
+          {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    files: { $ref: '#/components/schemas/Files' },
+                  },
+                },
+              },
+            },
+            required: true,
+          },
+        ],
+      ];
+
+      const result = getResReqTypes(reqBody, 'UploadFiles', refContext)[0];
+
+      expect(result.formUrlEncoded).toContain(
+        "uploadFilesRequestBody.files.forEach(value => { if (typeof value === 'string') { formUrlEncoded.append(`files`, value); } });",
+      );
+    });
   });
 
   describe('date fields with useDates', () => {

@@ -1883,6 +1883,7 @@ function resolveSchemaPropertiesToFormData({
 }\n`;
     } else if (
       isUrlEncoded &&
+      !encode &&
       (fileType ||
         property.format === 'binary' ||
         (fromComponentSchema &&
@@ -2028,7 +2029,7 @@ function resolveSchemaPropertiesToFormData({
             skipNullItems = isItemNullable(resolvedItem, context);
           } else if (
             isUrlEncoded &&
-            fromComponentSchema &&
+            (fromComponentSchema || !isInlineSchema(value)) &&
             (getFormDataFieldFileType(itemSchema, undefined) ||
               isBinaryScalarSchema(itemSchema))
           ) {
