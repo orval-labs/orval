@@ -1,0 +1,116 @@
+openapi: 3.1.0
+info:
+  title: Schemas named like globals
+  version: 1.0.0
+paths:
+  /promises/{id}:
+    get:
+      operationId: getPromise
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: labels
+          in: query
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Promise'
+  /records:
+    post:
+      operationId: createRecord
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Record'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+  /blobs/{sha}:
+    get:
+      operationId: getBlob
+      parameters:
+        - name: sha
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Blob'
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+  /files:
+    get:
+      operationId: downloadFile
+      responses:
+        '200':
+          description: OK
+          content:
+            application/octet-stream:
+              schema:
+                $ref: '#/components/schemas/Payload'
+    put:
+      operationId: uploadFile
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: No content
+components:
+  schemas:
+    Promise:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+    Record:
+      type: object
+      required: [title, totals]
+      properties:
+        title:
+          type: string
+        totals:
+          type: object
+          propertyNames:
+            enum: [open, closed]
+          additionalProperties:
+            type: integer
+    Blob:
+      type: object
+      required: [sha, content]
+      properties:
+        sha:
+          type: string
+        content:
+          type: string
+    Payload:
+      type: string
+      format: binary

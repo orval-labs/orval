@@ -167,7 +167,7 @@ export async function generateSingleMode({
         (g) => !isFunction(g) && g.type === mockOutput.type,
       );
       const finalizeMockOptions = getFinalizeMockImplementationOptions(
-        output,
+        { spec: builder.spec, output },
         mockOutput,
       );
       const finalizedMockImplementation = builder.finalizeMockImplementation
@@ -239,10 +239,10 @@ export async function generateSingleMode({
     });
   }
 
-  data += generateOrvalHelperTypes(
-    implementation,
-    output.override.useReadonlyArrays,
-  );
+  data += generateOrvalHelperTypes(implementation, {
+    spec: builder.spec,
+    output,
+  });
 
   if (!output.schemas && needSchema) {
     data += generateSchemasInline

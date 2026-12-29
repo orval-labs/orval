@@ -200,7 +200,10 @@ export function generateFakerForSchemas(
 
     if (isStrictMock(mockOptions)) {
       strictMockTypeNames.add(typeName);
-      strictMockSchemaKinds[typeName] = classifyStrictMockSchemaType(schema);
+      strictMockSchemaKinds[typeName] = classifyStrictMockSchemaType(
+        schema,
+        context,
+      );
     }
 
     factories.push(factory);

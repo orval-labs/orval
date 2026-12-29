@@ -391,6 +391,7 @@ async function writeFakerSchemaMocks(
         mockOptions: output.override.mock,
         strictSchemaTypeNames: strictMockSchemaTypeNames,
         strictMockSchemaKinds,
+        context,
       })
     : implementation;
 

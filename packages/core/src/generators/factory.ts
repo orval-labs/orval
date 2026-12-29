@@ -2,8 +2,8 @@ import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
 import {
   callFormatTypeFunction,
+  getGlobalTypeNames,
   getModelFormatType,
-  getBinaryTypeNames,
   getFormatTypeError,
   isDateFormatType,
 } from '../getters/scalar';
@@ -805,7 +805,7 @@ function resolveMember(
 }
 
 function buildBlobPayload(context: ContextSpec): string {
-  return `new ${getBinaryTypeNames(context).blob}([])`;
+  return `new ${getGlobalTypeNames(context).blob}([])`;
 }
 
 // A component merging inline enums becomes a TS `enum`, which drops `null`.
@@ -1089,7 +1089,7 @@ function isPlainValue(
         !isTsEnum(node, context) &&
         !node.properties &&
         node.default !== null &&
-        (!isBinary(node) || payload.startsWith('new Blob')) &&
+        (!isBinary(node) || payload === buildBlobPayload(context)) &&
         !getExtendedProps(node).prefixItems,
     ) &&
     items.every((item) => item && items[0] && isSameSchema(item, items[0])) &&

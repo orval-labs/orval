@@ -2,10 +2,14 @@ import {
   escapeRegExp,
   type ContextSpec,
   type FinalizeMockImplementationOptions,
+  getCustomFormatType,
+  getGlobalTypeNames,
+  type GlobalTypeContext,
   type MockOptions,
   type OpenApiNonBooleanSchemaObject,
   type OpenApiReferenceObject,
   type OpenApiSchemaObject,
+  qualifyTemplate,
   resolveRef,
   type ResReqTypesValue,
   type StrictMockSchemaKind,
@@ -57,6 +61,11 @@ export function classifyStrictMockSchemaType(
   const objectSchema = asObjectSchema(schema);
   if (!objectSchema) {
     return 'object';
+  }
+
+  // A mapped `binary` format has the type of its `formatType` entry.
+  if (context && getCustomFormatType(objectSchema, context.output.override)) {
+    return 'alias';
   }
 
   if (
@@ -121,7 +130,7 @@ function isComposedObjectSchema(
 export function getStrictMockTypeDeclaration(
   typeName: string,
   kind: StrictMockSchemaKind = 'object',
-  options?: { schemaNullableAtRoot?: boolean },
+  options?: { schemaNullableAtRoot?: boolean; blobTypeName?: string },
 ): string {
   const mockTypeName = getStrictMockTypeName(typeName);
 
@@ -130,7 +139,7 @@ export function getStrictMockTypeDeclaration(
   }
 
   if (kind === 'binary') {
-    return `export type ${mockTypeName} = Blob;`;
+    return `export type ${mockTypeName} = ${options?.blobTypeName ?? 'Blob'};`;
   }
 
   const mappedType = `{\n  [K in keyof Required<NonNullable<${typeName}>>]: NonNullable<Required<NonNullable<${typeName}>>[K]>;\n}`;
@@ -145,6 +154,7 @@ export function getStrictMockTypeDeclarations(
   typeNames: Iterable<string>,
   kinds?: Readonly<Record<string, StrictMockSchemaKind>>,
   nullableAtRoot?: Readonly<Record<string, boolean>>,
+  blobTypeName?: string,
 ): string {
   const unique = [...new Set(typeNames)];
   if (unique.length === 0) {
@@ -155,6 +165,7 @@ export function getStrictMockTypeDeclarations(
     .map((typeName) =>
       getStrictMockTypeDeclaration(typeName, kinds?.[typeName] ?? 'object', {
         schemaNullableAtRoot: nullableAtRoot?.[typeName],
+        blobTypeName,
       }),
     )
     .join('\n\n');
@@ -436,11 +447,18 @@ export function getStrictMockSchemaKindsFromResponses(
 export function buildStrictMockTypeFileHeader(
   schemaTypeNames: Iterable<string>,
   kinds?: Readonly<Record<string, StrictMockSchemaKind>>,
+  context?: GlobalTypeContext,
 ): string {
   const uniqueSchemaNames = [...new Set(schemaTypeNames)];
-  const schemaBlock = getStrictMockTypeDeclarations(uniqueSchemaNames, kinds);
+  const schemaBlock = getStrictMockTypeDeclarations(
+    uniqueSchemaNames,
+    kinds,
+    undefined,
+    context && getGlobalTypeNames(context).blob,
+  );
+  const helpers = getStrictMockHelperTypeDeclarations();
 
-  return [getStrictMockHelperTypeDeclarations(), schemaBlock]
+  return [context ? qualifyTemplate(helpers, context) : helpers, schemaBlock]
     .filter(Boolean)
     .join('\n\n');
 }
@@ -470,6 +488,7 @@ export function dedupeStrictMockTypeDeclarations(
   const header = buildStrictMockTypeFileHeader(
     schemaTypeNames,
     options.strictMockSchemaKinds,
+    options.context,
   );
 
   return `${header}\n\n${implementation.trimStart()}`;
@@ -488,7 +507,8 @@ export function applyStrictMockReturnType(
 
   for (const name of sorted) {
     result = result.replaceAll(
-      new RegExp(String.raw`\b${escapeRegExp(name)}\b`, 'g'),
+      // `globalThis.Blob` is the built-in next to a schema named `Blob`.
+      new RegExp(String.raw`(?<!globalThis\.)\b${escapeRegExp(name)}\b`, 'g'),
       getStrictMockTypeName(name),
     );
   }

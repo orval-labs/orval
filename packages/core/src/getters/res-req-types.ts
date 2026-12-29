@@ -56,6 +56,7 @@ import {
   callFormatTypeFunction,
   findModelFormatType,
   getFormatTypeError,
+  getGlobalTypeNames,
   getModelFormatType,
   getNamedValueContext,
   getUnnamedValueContext,
@@ -189,7 +190,7 @@ function getResReqContentTypes({
   if (!isFormData && isBinaryContentType(contentType)) {
     return {
       ...resolvedObject,
-      value: 'Blob',
+      value: getGlobalTypeNames(context).blob,
     };
   }
 
@@ -197,7 +198,7 @@ function getResReqContentTypes({
     generatePrimitiveSchema &&
     propName &&
     isPrimitiveResponseSchema(mediaSchema) &&
-    resolvedObject.value !== 'Blob'
+    resolvedObject.value !== getGlobalTypeNames(context).blob
   ) {
     // Use the normal schema writers, so Zod version/variant, integer checks,
     // formats, enums and nullability follow the same rules as components.
@@ -340,7 +341,7 @@ export function getResReqTypes(
             getZodComponentInfo(bodySchema, name, context)?.inlineBlob;
           return [
             {
-              value: inlineBlob ? 'Blob' : name,
+              value: inlineBlob ? getGlobalTypeNames(context).blob : name,
               imports: inlineBlob ? [] : [{ name, schemaName }],
               schemas: [],
               type: inlineBlob ? 'Blob' : 'unknown',
@@ -509,7 +510,7 @@ export function getResReqTypes(
               // openapi spec 3.1 allows describing binary responses with only a content type
               if (isBinaryContentType(contentType)) {
                 return {
-                  value: 'Blob',
+                  value: getGlobalTypeNames(context).blob,
                   imports: [],
                   schemas: [],
                   type: 'Blob',
@@ -911,6 +912,7 @@ function getSchemaFormDataAndUrlEncoded({
   // Only the body's own value and its items can be unnamed, see
   // `getUnnamedValueContext`.
   const context = getNamedValueContext(bodyContext);
+  const { blob, file } = getGlobalTypeNames(context);
   const valueContext = isInlineSchema(schemaObject) ? bodyContext : context;
   const { schema, imports } = resolveSchemaRef(schemaObject, context);
   const bodyName = camel(
@@ -993,8 +995,8 @@ function getSchemaFormDataAndUrlEncoded({
             ) {
               continue;
             }
-            form += `    if (key === ${JSON.stringify(key)} && typeof value === 'object' && !(value instanceof Blob)) {\n`;
-            form += `      ${appendJsonPart(variableName, 'key', 'value', contentType)}\n`;
+            form += `    if (key === ${JSON.stringify(key)} && typeof value === 'object' && !(value instanceof ${blob})) {\n`;
+            form += `      ${appendJsonPart(variableName, 'key', 'value', contentType, blob)}\n`;
             form += `      return;\n`;
             form += `    }\n`;
           }
@@ -1010,10 +1012,10 @@ function getSchemaFormDataAndUrlEncoded({
           form += `    if (Array.isArray(value)) {\n`;
           form += `      value.forEach(v => {\n`;
           if (!isUrlEncoded) {
-            form += `        if ((typeof File !== 'undefined' && v instanceof File) || v instanceof Blob) {\n`;
+            form += `        if ((typeof ${file} !== 'undefined' && v instanceof ${file}) || v instanceof ${blob}) {\n`;
             form += `          ${variableName}.append(key, v);\n`;
             form += `        } else if (typeof Buffer !== 'undefined' && Buffer.isBuffer(v)) {\n`;
-            form += `          ${variableName}.append(key, new Blob([Uint8Array.from(v)]));\n`;
+            form += `          ${variableName}.append(key, new ${blob}([Uint8Array.from(v)]));\n`;
             form += `        } else {\n`;
           }
           form += `        ${variableName}.append(key, ${value('v')});\n`;
@@ -1022,10 +1024,10 @@ function getSchemaFormDataAndUrlEncoded({
           }
           form += `      });\n`;
           if (!isUrlEncoded) {
-            form += `    } else if ((typeof File !== 'undefined' && value instanceof File) || value instanceof Blob) {\n`;
+            form += `    } else if ((typeof ${file} !== 'undefined' && value instanceof ${file}) || value instanceof ${blob}) {\n`;
             form += `      ${variableName}.append(key, value);\n`;
             form += `    } else if (typeof Buffer !== 'undefined' && Buffer.isBuffer(value)) {\n`;
-            form += `      ${variableName}.append(key, new Blob([Uint8Array.from(value)]));\n`;
+            form += `      ${variableName}.append(key, new ${blob}([Uint8Array.from(value)]));\n`;
           }
           form += `    } else {\n`;
           form += `      ${variableName}.append(key, ${value('value')});\n`;
@@ -1043,16 +1045,16 @@ function getSchemaFormDataAndUrlEncoded({
           form += `      ${variableName}.append(key, String(value));\n`;
           form += `    }\n`;
         } else {
-          form += `    if ((typeof File !== 'undefined' && value instanceof File) || value instanceof Blob) {\n`;
+          form += `    if ((typeof ${file} !== 'undefined' && value instanceof ${file}) || value instanceof ${blob}) {\n`;
           form += `      ${variableName}.append(key, value);\n`;
           form += `    } else if (typeof Buffer !== 'undefined' && Buffer.isBuffer(value)) {\n`;
-          form += `      ${variableName}.append(key, new Blob([Uint8Array.from(value)]));\n`;
+          form += `      ${variableName}.append(key, new ${blob}([Uint8Array.from(value)]));\n`;
           form += `    } else if (Array.isArray(value)) {\n`;
           form += `      value.forEach(v => {\n`;
-          form += `        if ((typeof File !== 'undefined' && v instanceof File) || v instanceof Blob) {\n`;
+          form += `        if ((typeof ${file} !== 'undefined' && v instanceof ${file}) || v instanceof ${blob}) {\n`;
           form += `          ${variableName}.append(key, v);\n`;
           form += `        } else if (typeof Buffer !== 'undefined' && Buffer.isBuffer(v)) {\n`;
-          form += `          ${variableName}.append(key, new Blob([Uint8Array.from(v)]));\n`;
+          form += `          ${variableName}.append(key, new ${blob}([Uint8Array.from(v)]));\n`;
           form += `        } else {\n`;
           form += `          ${variableName}.append(key, typeof v === 'object' ? JSON.stringify(v) : String(v));\n`;
           form += `        }\n`;
@@ -1189,7 +1191,7 @@ function getSchemaFormDataAndUrlEncoded({
 
     const append = `${variableName}.append('data', ${valueStr})`;
     const body = skipBlobDateItems
-      ? `{ if (value !== null && value !== undefined && !(typeof value === 'object' && (value as unknown) instanceof Blob)) { ${append}; } }`
+      ? `{ if (value !== null && value !== undefined && !(typeof value === 'object' && (value as unknown) instanceof ${blob})) { ${append}; } }`
       : scalarOnlyItems
         ? `{ if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') { ${append}; } }`
         : stringOnlyItems
@@ -1372,8 +1374,9 @@ const appendJsonPart = (
   key: string,
   value: string,
   contentType: string,
+  blob: string,
 ) =>
-  `${variableName}.append(${key}, new Blob([JSON.stringify(${value})], { type: '${jsStringLiteralEscape(
+  `${variableName}.append(${key}, new ${blob}([JSON.stringify(${value})], { type: '${jsStringLiteralEscape(
     contentType,
   )}' }));`;
 
@@ -1783,6 +1786,7 @@ function resolveSchemaPropertiesToFormData({
   fromComponentSchema = false,
 }: ResolveSchemaPropertiesToFormDataOptions): string {
   let formDataValues = '';
+  const { blob } = getGlobalTypeNames(context);
   const nestedAncestors = new Set(ancestors).add(schema);
   // url-encoded bodies use URLSearchParams (string values only), so file/binary
   // fields are appended as plain strings rather than wrapped in a Blob (#1624).
@@ -1996,7 +2000,7 @@ function resolveSchemaPropertiesToFormData({
       // valid non-binary union members (Date, number, integer, boolean).
       if (fromComponentSchema && isDateValue) {
         const append = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${formValue(nonOptionalValueKey, property, context)});\n`;
-        formDataValue = `if (${nonOptionalValueKey} !== null && ${nonOptionalValueKey} !== undefined && !(typeof ${nonOptionalValueKey} === 'object' && (${nonOptionalValueKey} as unknown) instanceof Blob)) {\n ${append} }\n`;
+        formDataValue = `if (${nonOptionalValueKey} !== null && ${nonOptionalValueKey} !== undefined && !(typeof ${nonOptionalValueKey} === 'object' && (${nonOptionalValueKey} as unknown) instanceof ${blob})) {\n ${append} }\n`;
       } else if (
         fromComponentSchema &&
         unionMembersForBinary.some(isNonStringScalarMember)
@@ -2014,7 +2018,7 @@ function resolveSchemaPropertiesToFormData({
       formDataValue = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${nonOptionalValueKey});\n`;
     } else if (fileType === 'text') {
       // Text file: value is Blob | string, check at runtime
-      formDataValue = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${nonOptionalValueKey} instanceof Blob ? ${nonOptionalValueKey} : new Blob([${nonOptionalValueKey}], { type: '${jsStringLiteralEscape(
+      formDataValue = `${variableName}.append(\`${keyPrefix}${escapedKey}\`, ${nonOptionalValueKey} instanceof ${blob} ? ${nonOptionalValueKey} : new ${blob}([${nonOptionalValueKey}], { type: '${jsStringLiteralEscape(
         effectiveContentType ?? '',
       )}' }));\n`;
     } else if (
@@ -2033,6 +2037,7 @@ function resolveSchemaPropertiesToFormData({
         `\`${keyPrefix}${escapedKey}\``,
         nonOptionalValueKey,
         partContentType,
+        blob,
       )}\n`;
     } else if (isEffectivelyObjectSchema(valueSchema, context)) {
       // `style: deepObject` + `explode: true` encodes each property as a
@@ -2174,7 +2179,7 @@ function resolveSchemaPropertiesToFormData({
       }
       const appendItem = (append: string) =>
         skipBlobDateItems
-          ? `{ if (value !== null && value !== undefined && !(typeof value === 'object' && (value as unknown) instanceof Blob)) { ${append}; } }`
+          ? `{ if (value !== null && value !== undefined && !(typeof value === 'object' && (value as unknown) instanceof ${blob})) { ${append}; } }`
           : skipNullItems
             ? `{ if (value !== null && value !== undefined) { ${append}; } }`
             : scalarOnlyItems

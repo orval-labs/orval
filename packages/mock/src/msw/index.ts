@@ -9,6 +9,7 @@ import {
   type GeneratorImport,
   type GeneratorOptions,
   type GeneratorVerbOptions,
+  getGlobalTypeNames,
   type GetterBody,
   type GlobalMockOptions,
   hasZodSchemaTypes,
@@ -643,7 +644,7 @@ function generateDefinition(
     : `new HttpHandler('${verb.toUpperCase()}', `;
 
   const handlerImplementation = `
-export const ${handlerName} = (overrideResponse?: ${returnType} | ((${infoParam}: ${infoType}) => Promise<${returnType}> | ${returnType}), options?: RequestHandlerOptions) => {
+export const ${handlerName} = (overrideResponse?: ${returnType} | ((${infoParam}: ${infoType}) => ${getGlobalTypeNames(context).promise}<${returnType}> | ${returnType}), options?: RequestHandlerOptions) => {
   return ${handlerCall}'${route}', async (${infoParam}: ${infoType}) => {${
     delay === false
       ? ''

@@ -98,6 +98,7 @@ export const getAngularFilteredParamsExpression = (
     Record<string, AngularObjectParamStrategy>
   > = {},
   useBigInt = false,
+  recordTypeName = 'Record',
 ): string => {
   const bigIntCheck = (name: string) =>
     useBigInt ? `typeof ${name} === 'bigint' || ` : '';
@@ -133,7 +134,7 @@ export const getAngularFilteredParamsExpression = (
       Object.prototype.hasOwnProperty.call(objectParamStrategies, key)
     ) {
       const objectStrategy = objectParamStrategies[key];
-      const entries = Object.entries(value as Record<string, unknown>);
+      const entries = Object.entries(value as ${recordTypeName}<string, unknown>);
       if (objectStrategy === 'comma') {
         const commaParts: string[] = [];
         for (const [prop, propValue] of entries) {
@@ -236,12 +237,12 @@ export const getAngularFilteredParamsExpression = (
     ? `  const passthroughKeys = new Set<string>(${JSON.stringify(nonPrimitiveKeys)});\n`
     : '';
   const objectStrategiesDecl = hasObjectStrategies
-    ? `  const objectParamStrategies: Readonly<Record<string, 'flatten' | 'comma' | 'deepObject'>> = ${JSON.stringify(objectParamStrategies)};\n`
+    ? `  const objectParamStrategies: Readonly<${recordTypeName}<string, 'flatten' | 'comma' | 'deepObject'>> = ${JSON.stringify(objectParamStrategies)};\n`
     : '';
 
   return `(() => {
 ${passthroughDecl}${objectStrategiesDecl}  ${requiredNullableParamKeysBranch}
-  const filteredParams: Record<string, ${filteredParamValueType}> = {};
+  const filteredParams: ${recordTypeName}<string, ${filteredParamValueType}> = {};
   for (const [key, value] of Object.entries(${paramsExpression})) {
 ${passthroughBranch}${objectStrategyBranch}    if (Array.isArray(value)) {
       const filtered = value
@@ -564,6 +565,7 @@ export const buildAngularParamsFilterExpression = ({
   paramsFilter,
   useSharedHelper,
   useBigInt,
+  recordTypeName,
 }: {
   paramsExpression: string;
   requiredNullableParamKeys?: string[];
@@ -574,6 +576,8 @@ export const buildAngularParamsFilterExpression = ({
   useSharedHelper: boolean;
   /** For the inline filter. The shared helper is emitted once per file. */
   useBigInt?: boolean;
+  /** For the inline filter, see `getGlobalTypeNames`. */
+  recordTypeName?: string;
 }): string => {
   if (paramsFilter) {
     return `${paramsFilter.name}(${paramsExpression})`;
@@ -598,6 +602,7 @@ export const buildAngularParamsFilterExpression = ({
     nonPrimitiveKeys,
     objectParamStrategies,
     useBigInt,
+    recordTypeName,
   );
 };
 
@@ -747,6 +752,7 @@ export const getAngularHttpHeadersExpression = ({
   staticHeaders,
   callerHeaders = 'options?.headers',
   hasOptions = true,
+  recordTypeName = 'Record',
 }: {
   jsonBody?: Omit<AngularJsonBody, 'implementation'>;
   declaredHeaders?: string;
@@ -756,6 +762,8 @@ export const getAngularHttpHeadersExpression = ({
   callerHeaders?: string;
   /** Whether the method has an `options` parameter. */
   hasOptions?: boolean;
+  /** See `getGlobalTypeNames`. */
+  recordTypeName?: string;
 }): string => {
   const defaults = [
     declaredHeaders,
@@ -775,7 +783,7 @@ export const getAngularHttpHeadersExpression = ({
     // as `undefined`, which `Object.entries` rejects. `Array.of` checks each
     // object by itself. A cast would let a static `null` or number through.
     entries = staticHeaders
-      ? `Array.of<Record<string, ${valueType}>>(${defaults.join(', ')}).flatMap(Object.entries)`
+      ? `Array.of<${recordTypeName}<string, ${valueType}>>(${defaults.join(', ')}).flatMap(Object.entries)`
       : `[${defaults.join(', ')}].flatMap((values) => Object.entries<${valueType}>(values))`;
   }
   return `${entries}.reduce((merged, [key, value]) => (merged.has(key) ? merged : merged.set(key, value)), ${base})`;
@@ -851,6 +859,8 @@ interface GenerateAxiosOptions {
   paramsSerializer?: GeneratorMutator;
   paramsSerializerOptions?: ParamsSerializerOptions;
   paramsFilter?: GeneratorMutator;
+  /** See `getGlobalTypeNames`. */
+  recordTypeName?: string;
 }
 
 interface GenerateAxiosUrlOptions {
@@ -930,6 +940,7 @@ export function generateAxiosOptions({
   paramsSerializer,
   paramsSerializerOptions,
   paramsFilter,
+  recordTypeName,
 }: GenerateAxiosOptions) {
   const isRequestOptions = requestOptions !== false;
   // Object-serialization strategies (issue #3705) are only meaningful when
@@ -1016,6 +1027,7 @@ export function generateAxiosOptions({
           objectParamStrategies: angularObjectParamStrategies,
           paramsFilter,
           useSharedHelper: false,
+          recordTypeName,
         });
         value += paramsSerializer
           ? `\n        params: ${paramsSerializer.name}(${iifeExpr}),`
@@ -1135,6 +1147,7 @@ export function generateAxiosOptions({
         staticHeaders: headers ? defaults : undefined,
         callerHeaders:
           !headers && defaults ? `options?.headers ?? ${defaults}` : undefined,
+        recordTypeName,
       })},`;
     } else if (headers && isAngular) {
       const headersExpression = getAngularHeadersExpression(
@@ -1224,6 +1237,8 @@ interface GenerateOptionsOptions {
   paramsSerializer?: GeneratorMutator;
   paramsSerializerOptions?: ParamsSerializerOptions;
   paramsFilter?: GeneratorMutator;
+  /** See `getGlobalTypeNames`. */
+  recordTypeName?: string;
 }
 
 export function generateOptions({
@@ -1249,6 +1264,7 @@ export function generateOptions({
   paramsSerializer,
   paramsSerializerOptions,
   paramsFilter,
+  recordTypeName,
 }: GenerateOptionsOptions) {
   const bodyIdentifier = getIsBodyVerb(verb)
     ? generateBodyOptions(body, isFormData, isFormUrlEncoded)
@@ -1315,6 +1331,7 @@ export function generateOptions({
     paramsSerializer,
     paramsSerializerOptions,
     paramsFilter,
+    recordTypeName,
   });
 
   const trimmedAxiosOptions = axiosOptions.trim();

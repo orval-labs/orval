@@ -287,6 +287,7 @@ export async function generateTargetForTags(
           hasAwaitedType,
           titles,
           output: options,
+          spec: builder.spec,
           verbOptions: builder.verbOptions,
           tag,
           isDefaultTagBucket:

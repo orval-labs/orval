@@ -327,10 +327,10 @@ export async function writeTagsOperations(
               true,
             );
             data += '\n\n';
-            data += generateOrvalHelperTypes(
-              operation.implementation,
-              output.override.useReadonlyArrays,
-            );
+            data += generateOrvalHelperTypes(operation.implementation, {
+              spec: builder.spec,
+              output,
+            });
             data += operation.implementation;
 
             await writeGeneratedFile(implementationPath, data);

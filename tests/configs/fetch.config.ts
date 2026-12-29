@@ -1859,4 +1859,18 @@ export default defineConfig({
       target: '../specifications/issue-4855-reserved-param-names.yaml',
     },
   },
+  // Schemas named `Promise`, `Record` and `Blob` next to the built-ins (#5001).
+  schemasNamedLikeGlobals: {
+    output: {
+      target: '../generated/fetch/schemas-named-like-globals/endpoints.ts',
+      client: 'fetch',
+      mock: { generators: [{ type: 'msw' }] },
+      override: { mock: { required: true, nonNullable: true } },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/schemas-named-like-globals.yaml',
+    },
+  },
 });

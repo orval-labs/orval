@@ -349,6 +349,7 @@ export const createAngularAdapter = ({
       queryProperties,
       isRequestOptions,
       hasQueryV5WithQueryMethod,
+      promiseTypeName,
     }: PrefetchContext): string {
       const shouldGeneratePrefetch =
         usePrefetch &&
@@ -377,7 +378,7 @@ export const createAngularAdapter = ({
       // Angular: plain async function with http param (no React hooks like useQueryClient/useCallback)
       const httpParam =
         !mutator || mutator.hasSecondArg ? 'http: HttpClient, ' : '';
-      return `${doc}export const ${prefetchVarName} = async <TData = Awaited<ReturnType<${dataType}>>, TError = ${errorType}>(\n queryClient: QueryClient, ${httpParam}${queryProps} ${queryArguments}\n  ): Promise<QueryClient> => {
+      return `${doc}export const ${prefetchVarName} = async <TData = Awaited<ReturnType<${dataType}>>, TError = ${errorType}>(\n queryClient: QueryClient, ${httpParam}${queryProps} ${queryArguments}\n  ): ${promiseTypeName}<QueryClient> => {
 
   const ${queryOptionsVarName} = ${queryOptionsFnName}(${!mutator || mutator.hasSecondArg ? 'http, ' : ''}${queryProperties}${
     queryProperties ? ',' : ''
