@@ -261,6 +261,38 @@ describe.each([
       }
     });
 
+    // `List` has an end, but not with a composition next to it that reads `Node`.
+    it.each([
+      ['a `$ref`', ref('Node'), 'anyOf'],
+      ['a `$dynamicRef`', node, 'anyOf'],
+      ['a `$dynamicRef` in `allOf`', node, 'allOf'],
+    ])('is cut in %s next to another ref', async (_, member, keyword) => {
+      const next = { ...ref('List'), [keyword]: [member] };
+      const components = nodeWith(
+        { anyOf: [next, text] },
+        { List: { type: 'object', properties: { next: ref('List') } } },
+      );
+
+      for (const schema of await load('Node', true, components)) {
+        expect(schema.safeParse('a').success).toBe(true);
+      }
+    });
+
+    it('is cut where its own component gives it another scope', async () => {
+      const inline = {
+        $dynamicAnchor: 'node',
+        anyOf: [{ ...ref('Holder'), allOf: [node] }],
+      };
+      const components = nodeWith(
+        { allOf: [inline, text] },
+        { Holder: { type: 'object', properties: { next: ref('Node') } } },
+      );
+
+      for (const schema of await load('Node', true, components)) {
+        expect(schema.safeParse(1).success).toBe(false);
+      }
+    });
+
     const parts = Array.from({ length: 30 }, (_, index) => `Part${index}`);
 
     // Following each path would take 2^40 or 30! steps.

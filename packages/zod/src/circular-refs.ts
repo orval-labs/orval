@@ -145,52 +145,80 @@ const cycles: CycleCache = new WeakMap();
 const getCycleKeys = (context: ContextSpec) =>
   findCycleKeys(context, cycles, (schema) => collectRefs(schema, new Set()));
 
+/**
+ * The components a schema reads without a property or item in between, also
+ * through a `$dynamicRef`. `dereference` knows what that points at.
+ */
+const getReads = (
+  start: OpenApiSchemaObject,
+  startScope: ContextSpec['dynamicScope'],
+  context: ContextSpec,
+): Set<string> => {
+  const reads = new Set<string>();
+  const seen = new Map<object, Set<string>>();
+  const todo = [{ node: start, scope: startScope }];
+  // Grows while it is read. Each call reads one ref and puts the refs behind
+  // it on the list, so what is around a ref cannot cut the search.
+  for (const { node, scope } of todo) {
+    dereference(
+      node,
+      { ...context, parents: [], dynamicScope: scope },
+      {
+        dynamicRefs: true,
+        keepExtendingAnchor: true,
+        isVerbatimKey: (name) => !isCompositionKey(name),
+        replaceRef: (ref, { parents = [], dynamicScope = {} }, next) => {
+          if (next === node && parents.length === 0) return undefined;
+          const target = getComponentKey(ref);
+          if (target !== undefined) reads.add(target);
+          const isLone = '$ref' in next && Object.keys(next).length === 1;
+          const scopes = seen.get(next) ?? new Set();
+          seen.set(next, scopes);
+          // A ref that stays is rendered on its own, so without this scope.
+          for (const nextScope of [dynamicScope, {}]) {
+            const scopeKey = JSON.stringify(nextScope);
+            // The search of the target itself starts at a lone ref.
+            const isStart = target !== undefined && isLone && scopeKey === '{}';
+            if (isStart || scopes.has(scopeKey)) continue;
+            scopes.add(scopeKey);
+            todo.push({ node: next, scope: nextScope });
+          }
+          return {};
+        },
+      },
+    );
+  }
+  return reads;
+};
+
 const unguardedCycles: CycleCache = new WeakMap();
 
-/**
- * The components that read themselves without a property or item in between,
- * also through a `$dynamicRef`. `dereference` knows what that points at.
- */
+/** The components that read themselves without a property or item in between. */
 const getUnguardedKeys = (context: ContextSpec) =>
-  findCycleKeys(context, unguardedCycles, (_, key) => {
-    const reads = new Set<string>();
-    const seen = new Map<object, Set<string>>();
-    const todo: (Pick<ContextSpec, 'dynamicScope'> & {
-      node: OpenApiSchemaObject;
-    })[] = [{ node: { $ref: toComponentRef(key) } }];
-    // Grows while it is read. Each call reads one ref and puts the refs behind
-    // it on the list, so what is around a ref cannot cut the search.
-    for (const { node, dynamicScope } of todo) {
-      dereference(
-        node,
-        { ...context, parents: [], dynamicScope },
-        {
-          dynamicRefs: true,
-          keepExtendingAnchor: true,
-          isVerbatimKey: (name) => !isCompositionKey(name),
-          replaceRef: (ref, { parents = [], dynamicScope = {} }, next) => {
-            if (parents.length === 0) return undefined;
-            const target = getComponentKey(ref);
-            if (target !== undefined) reads.add(target);
-            const scope = JSON.stringify(dynamicScope);
-            const scopes = seen.get(next) ?? new Set();
-            // The search of the target itself starts at the same point.
-            const isStart =
-              target !== undefined &&
-              scope === '{}' &&
-              '$ref' in next &&
-              Object.keys(next).length === 1;
-            if (!isStart && !scopes.has(scope)) {
-              seen.set(next, scopes.add(scope));
-              todo.push({ node: next, dynamicScope });
-            }
-            return {};
-          },
-        },
-      );
-    }
-    return reads;
-  });
+  findCycleKeys(context, unguardedCycles, (_, key) =>
+    getReads({ $ref: toComponentRef(key) }, undefined, context),
+  );
+
+/**
+ * Whether a ref would read itself without end. The compositions next to it can
+ * do that too, in the scope of the component that they are merged with.
+ */
+const readsItself = (
+  key: string,
+  schema: Record<string, unknown>,
+  node: Record<string, unknown>,
+  context: ContextSpec,
+): boolean => {
+  const unguarded = getUnguardedKeys(context);
+  if (unguarded.size === 0 || unguarded.has(key)) return unguarded.has(key);
+  const members = Object.fromEntries(
+    Object.entries(node).filter(([name]) => isCompositionKey(name)),
+  );
+  const scope = buildDynamicScope(key, { ...schema, ...node }, context);
+  return [...getReads(members, scope, context)].some((read) =>
+    unguarded.has(read),
+  );
+};
 
 /**
  * Leaves a component that is part of a cycle in place, wherever another
@@ -226,10 +254,9 @@ export const keepCircularRef: DereferenceOptions['replaceRef'] = (
   if (!closesCycle && !(isNested && getCycleKeys(context).has(key))) {
     return undefined;
   }
-  // A schema that reads itself without a property or item in between would
-  // never end. A model with type parameters has no name without arguments.
+  // A model with type parameters has no name without arguments.
   if (
-    getUnguardedKeys(context).has(key) ||
+    readsItself(key, schema, node, context) ||
     Object.values(buildDynamicScope(key, schema, context)).some(
       ({ isParameter }) => isParameter,
     )
