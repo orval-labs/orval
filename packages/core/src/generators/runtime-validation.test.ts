@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
+import { createTestContextSpec } from '../test-utils';
 import { parseTypeScript } from '../test-utils/typescript';
 import type { OpenApiSchemaObject } from '../types';
 import { mergeDeep } from '../utils/merge-deep';
@@ -11,6 +12,7 @@ import {
   getSchemaLibrary,
   getSchemaNamespaceImport,
   getStandardSchemaLibrary,
+  resolveErrorSchemaAlias,
   resolveStandardSchema,
   getSchemaOutputTypeRef,
   getSchemaValueRef,
@@ -546,9 +548,66 @@ describe('hasSchemaImport', () => {
 });
 
 describe('getSchemaValueRef', () => {
-  it('renames Error to ErrorSchema, leaves other names untouched', () => {
+  it('renames Error to ErrorSchema by default, respects a custom alias, and leaves other names untouched', () => {
     expect(getSchemaValueRef('Error')).toBe('ErrorSchema');
-    expect(getSchemaValueRef('Pets')).toBe('Pets');
+    expect(getSchemaValueRef('Error', 'ErrorSchema2')).toBe('ErrorSchema2');
+    expect(getSchemaValueRef('Pets', 'ErrorSchema2')).toBe('Pets');
+  });
+});
+
+describe('resolveErrorSchemaAlias', () => {
+  it('returns ErrorSchema when no schema or reserved name collides', () => {
+    const context = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: { Error: { type: 'object' }, Pet: { type: 'object' } },
+        },
+      },
+    });
+    expect(resolveErrorSchemaAlias(context)).toBe('ErrorSchema');
+  });
+
+  it('picks ErrorSchema2 when components.schemas defines ErrorSchema', () => {
+    const context = createTestContextSpec({
+      spec: {
+        components: {
+          schemas: {
+            Error: { type: 'object' },
+            ErrorSchema: { type: 'object' },
+          },
+        },
+      },
+    });
+    expect(resolveErrorSchemaAlias(context)).toBe('ErrorSchema2');
+  });
+
+  it('avoids collisions with reservedSchemaNames and extra local identifiers', () => {
+    const context = {
+      ...createTestContextSpec(),
+      reservedSchemaNames: new Set(['ErrorSchema']),
+    };
+    expect(resolveErrorSchemaAlias(context, ['ErrorSchema2'])).toBe(
+      'ErrorSchema3',
+    );
+  });
+
+  it('recomputes when caller-owned reservedSchemaNames or spec schemas are mutated', () => {
+    const reservedSchemaNames = new Set(['ErrorSchema']);
+    const context = { ...createTestContextSpec(), reservedSchemaNames };
+    expect(resolveErrorSchemaAlias(context)).toBe('ErrorSchema2');
+
+    reservedSchemaNames.add('ErrorSchema2');
+    expect(resolveErrorSchemaAlias(context)).toBe('ErrorSchema3');
+
+    const schemas: Record<string, { type: 'object' }> = {
+      Error: { type: 'object' },
+    };
+    const mutableSpecContext = createTestContextSpec({
+      spec: { components: { schemas } },
+    });
+    expect(resolveErrorSchemaAlias(mutableSpecContext)).toBe('ErrorSchema');
+    schemas.ErrorSchema = { type: 'object' };
+    expect(resolveErrorSchemaAlias(mutableSpecContext)).toBe('ErrorSchema2');
   });
 });
 

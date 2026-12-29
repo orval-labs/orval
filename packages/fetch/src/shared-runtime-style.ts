@@ -29,6 +29,7 @@ import {
   getQueryParamsEncoding,
   getSchemaOutputTypeRef,
   getSchemaValueRef,
+  resolveErrorSchemaAlias,
   getSchemaLibrary,
   getSchemaNamespaceImport,
   getStandardSchemaLibrary,
@@ -247,12 +248,14 @@ const getResponseValidation = (
     return undefined;
   }
 
+  const errorAlias = resolveErrorSchemaAlias(context);
+  const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
   const arraySchema = hasSchemaImport(response.imports, responseType)
     ? undefined
     : getArrayResponseSchema(
         response.imports,
         responseType,
-        getSchemaValueRef,
+        toValueRef,
         context.output,
       );
   if (!hasSchemaImport(response.imports, responseType) && !arraySchema) {
@@ -290,7 +293,7 @@ const getResponseValidation = (
   const errorSchemaNames = new Set(errorSchemas.map(({ name }) => name));
 
   return {
-    schemaRef: arraySchema?.schemaRef ?? getSchemaValueRef(responseType),
+    schemaRef: arraySchema?.schemaRef ?? toValueRef(responseType),
     outputTypeRef: hasOutputType
       ? (arraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(responseType))
       : undefined,
@@ -698,10 +701,11 @@ export const generateSharedRequestFunction = (
         status,
       ]);
     }
+    const errorAlias = resolveErrorSchemaAlias(context);
     const errorBranches = [...statusesBySchema]
       .map(
         ([name, statuses]) =>
-          `${statuses.map((status) => `status === ${status}`).join(' || ')} ? ${parse(getSchemaValueRef(name))} : `,
+          `${statuses.map((status) => `status === ${status}`).join(' || ')} ? ${parse(getSchemaValueRef(name, errorAlias))} : `,
       )
       .join('');
     return `(data, status) => status >= 200 && status < 300 ? ${parse(validation.schemaRef)} : ${errorBranches}data`;
@@ -913,10 +917,11 @@ export const generateSharedClient = (
   const { client } = options.context.output;
   const importsZodAsDependency =
     client === OutputClient.FETCH || client === OutputClient.PINIA_COLADA;
+  const errorAlias = resolveErrorSchemaAlias(options.context);
   return {
     implementation: generateSharedRequestFunction(verbOptions, options),
     imports: [
-      ...generateVerbImports(importVerbOptions),
+      ...generateVerbImports(importVerbOptions, errorAlias),
       ...getSharedRuntimeImports(verbOptions, options),
       ...(composesZod &&
       (!importsZodAsDependency ||

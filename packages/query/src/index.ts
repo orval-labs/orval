@@ -16,6 +16,7 @@ import {
   OutputHttpClient,
   qualifyTemplate,
   type QueryOptions,
+  resolveErrorSchemaAlias,
   rewriteImportsForResponseValidation,
   STREAMED_QUERY_HELPER_NAME,
   stripComments,
@@ -265,6 +266,7 @@ export const generateQuery: ClientBuilder = async (
           response: omitSuccessImports(normalizedVerbOptions.response),
         }
       : normalizedVerbOptions,
+    resolveErrorSchemaAlias(options.context),
   );
   const functionImplementation = adapter.generateRequestFunction(
     normalizedVerbOptions,

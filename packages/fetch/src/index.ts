@@ -36,6 +36,7 @@ import {
   getSchemaOutputTypeRef,
   getErrorResponseSchemas,
   getSchemaValueRef,
+  resolveErrorSchemaAlias,
   getStatusCodeType,
   getSchemaLibrary,
   getSchemaNamespaceImport,
@@ -692,6 +693,8 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     typeName,
   );
 
+  const errorAlias = resolveErrorSchemaAlias(context);
+  const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
   const responseType = response.definition.success;
   const isVoidResponse = responseType === 'void';
 
@@ -703,7 +706,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const responseArraySchema = getArrayResponseSchema(
     response.imports,
     responseType,
-    getSchemaValueRef,
+    toValueRef,
     context.output,
   );
   const hasSchema =
@@ -1074,7 +1077,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
           : `body: ${requestBodyParams}`
       : '';
   const schemaValueRef =
-    responseArraySchema?.schemaRef ?? getSchemaValueRef(responseType);
+    responseArraySchema?.schemaRef ?? toValueRef(responseType);
   const responseValidationExpression = emitResponseValidation({
     schemaRef: schemaValueRef,
     operationName,
@@ -1090,7 +1093,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const errorValidationBranches = errorResponseSchemas.map(
     ({ status, name }) =>
       `body && res.status === ${status} ? ${emitResponseValidation({
-        schemaRef: getSchemaValueRef(name),
+        schemaRef: toValueRef(name),
         operationName,
         strategy: override.fetch.runtimeValidation.strategy,
         context: 'fetch-assign',
@@ -1874,7 +1877,10 @@ const generateFetchOperation = (
     : verbOptions;
 
   const imports = [
-    ...generateVerbImports(normalizedVerbOptions),
+    ...generateVerbImports(
+      normalizedVerbOptions,
+      resolveErrorSchemaAlias(options.context),
+    ),
     // Zod reaches a composed schema through `getFetchDependencies`.
     ...(responseValidationImports?.composesZod &&
     getStandardSchemaLibrary(options.context.output)

@@ -1,5 +1,7 @@
+import { getRefInfo } from '../getters/ref';
 import type {
   AngularRuntimeValidation,
+  ContextSpec,
   GeneratorImport,
   NormalizedAngularRuntimeValidation,
   NormalizedEffectOptions,
@@ -448,13 +450,81 @@ export const getErrorResponseSchemas = (
     .map(([status, names]) => ({ status, name: [...names][0] }));
 };
 
+const getComponentSchemaNames = (
+  spec: ContextSpec['spec'],
+  output: ContextSpec['output'],
+): ReadonlySet<string> => {
+  const names = new Set<string>();
+  const refContext = { spec, output } as ContextSpec;
+  for (const key of Object.keys(spec.components?.schemas ?? {})) {
+    const pointer = key.replaceAll('~', '~0').replaceAll('/', '~1');
+    names.add(
+      getRefInfo(
+        `#/components/schemas/${encodeURIComponent(pointer)}`,
+        refContext,
+      ).name,
+    );
+  }
+  return names;
+};
+
+const pickFreeErrorAlias = (
+  baseTakenNames?: ReadonlySet<string>,
+  extraTakenNames?: ReadonlySet<string>,
+): string => {
+  const isTaken = (name: string) =>
+    (baseTakenNames?.has(name) ?? false) ||
+    (extraTakenNames?.has(name) ?? false);
+  let candidate = 'ErrorSchema';
+  let suffix = 2;
+  while (isTaken(candidate)) {
+    candidate = `ErrorSchema${suffix++}`;
+  }
+  return candidate;
+};
+
+/**
+ * Resolves a collision-free value alias for a schema named `Error` so runtime
+ * validation does not shadow `globalThis.Error` or collide with a schema or
+ * local identifier named `ErrorSchema`.
+ */
+export const resolveErrorSchemaAlias = (
+  context?: {
+    spec?: ContextSpec['spec'];
+    output?: ContextSpec['output'];
+    reservedSchemaNames?: ReadonlySet<string>;
+  },
+  extraTakenNames?: Iterable<string>,
+): string => {
+  // When `reservedSchemaNames` is pre-populated by the pipeline it already
+  // includes every component schema, so avoid rescanning `components.schemas`.
+  const baseTakenNames =
+    context?.reservedSchemaNames ??
+    (context?.spec && context.output
+      ? getComponentSchemaNames(context.spec, context.output)
+      : undefined);
+
+  if (!extraTakenNames) {
+    return pickFreeErrorAlias(baseTakenNames);
+  }
+
+  const extraSet =
+    extraTakenNames instanceof Set
+      ? extraTakenNames
+      : new Set<string>(extraTakenNames);
+
+  return pickFreeErrorAlias(baseTakenNames, extraSet);
+};
+
 /**
  * Maps a response type name to the identifier its Zod schema value is bound to
  * at the call site. `Error` collides with the global constructor, so validated
- * call sites reference that schema as `ErrorSchema`.
+ * call sites reference that schema via `errorAlias` (default `'ErrorSchema'`).
  */
-export const getSchemaValueRef = (typeName: string): string =>
-  typeName === 'Error' ? 'ErrorSchema' : typeName;
+export const getSchemaValueRef = (
+  typeName: string,
+  errorAlias = 'ErrorSchema',
+): string => (typeName === 'Error' ? errorAlias : typeName);
 
 /**
  * Maps a schema type name to its Zod output-type alias (`${typeName}Output`),

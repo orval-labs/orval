@@ -7,6 +7,7 @@ import {
   DATE_STRUCTURAL_SHARING_HELPER_NAME,
   generateVerbImports,
   generateVerbsOptions,
+  getBaseUrlRuntimeImports,
   getOperationUrlHelperNames,
   getParameters,
   getQueryParams,
@@ -458,12 +459,101 @@ export async function getApiBuilder({
     helperOptions.map((verbOption, index) => [verbOption, helperNames[index]]),
   );
 
+  // Collect every component, inline, operation-derived schema, and custom
+  // helper binding up front so runtime validation picks a collision-free value
+  // alias for `Error`.
+  const reservedSchemaNames = new Set<string>([
+    ...componentSchemas.map(({ name }) => name),
+    ...allOperationNames,
+  ]);
+  const reserveImport = (imp?: { name?: string; alias?: string }) => {
+    if (!imp) return;
+    if (imp.name) reservedSchemaNames.add(imp.name);
+    if (imp.alias) reservedSchemaNames.add(imp.alias);
+  };
+  const reserveHelper = (helper?: {
+    name?: string;
+    hasErrorType?: boolean;
+    errorTypeName?: string;
+    bodyTypeName?: string;
+  }) => {
+    if (!helper) return;
+    if (helper.name) reservedSchemaNames.add(helper.name);
+    if (helper.hasErrorType && helper.errorTypeName) {
+      reservedSchemaNames.add(helper.errorTypeName);
+    }
+    if (helper.bodyTypeName) reservedSchemaNames.add(helper.bodyTypeName);
+  };
+  for (const imp of getBaseUrlRuntimeImports(output.baseUrl)) {
+    reserveImport(imp);
+  }
+  for (const fmt of Object.values(output.override.formatType ?? {})) {
+    reserveImport(fmt?.import);
+    reserveImport(fmt?.encodeImport);
+    reserveImport(fmt?.decodeImport);
+    reserveImport(fmt?.zod?.transformImport);
+    reserveImport(fmt?.zod?.codecImport);
+  }
+  reserveHelper(output.override.query.queryKey);
+  reserveHelper(output.override.query.queryOptions);
+  reserveHelper(output.override.query.mutationOptions);
+  for (const { verbsOptions } of resolvedPathEntries) {
+    for (const {
+      queryParams,
+      headers,
+      body,
+      response,
+      props,
+      mutator,
+      paramsSerializer,
+      paramsFilter,
+      formData,
+      formUrlEncoded,
+      fetchReviver,
+      override,
+    } of verbsOptions) {
+      for (const param of props) {
+        if (param.type === GetterPropType.NAMED_PATH_PARAMS) {
+          reservedSchemaNames.add(param.schema.name);
+        }
+      }
+      if (queryParams) {
+        reservedSchemaNames.add(queryParams.schema.name);
+        for (const dep of queryParams.deps) reservedSchemaNames.add(dep.name);
+      }
+      if (headers) {
+        reservedSchemaNames.add(headers.schema.name);
+        for (const dep of headers.deps) reservedSchemaNames.add(dep.name);
+      }
+      for (const schema of [...body.schemas, ...response.schemas]) {
+        reservedSchemaNames.add(schema.name);
+      }
+      for (const imp of [...body.imports, ...response.imports]) {
+        reserveImport(imp);
+      }
+      reserveHelper(mutator);
+      reserveHelper(paramsSerializer);
+      reserveHelper(paramsFilter);
+      reserveHelper(formData);
+      reserveHelper(formUrlEncoded);
+      reserveHelper(fetchReviver);
+      reserveHelper(override.query.queryKey);
+      reserveHelper(override.query.queryOptions);
+      reserveHelper(override.query.mutationOptions);
+    }
+  }
+  context.reservedSchemaNames = reservedSchemaNames;
+
   const api = await asyncReduce(
     resolvedPathEntries,
     async (acc, { pathRoute, verbsOptions }) => {
       const resolvedVerbOptions = verbsOptions.map((verbOption) => {
         const urlHelperName = helperNamesByOption.get(verbOption);
-        return urlHelperName ? { ...verbOption, urlHelperName } : verbOption;
+        return {
+          ...verbOption,
+          ...(urlHelperName ? { urlHelperName } : {}),
+          reservedSchemaNames,
+        };
       });
       const schemas: GeneratorSchema[] = [];
       for (const {
