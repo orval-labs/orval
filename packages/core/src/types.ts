@@ -3112,12 +3112,11 @@ export interface GetterResponse {
   /** A success response declares JSON without a schema, which `types` omits. */
   hasUntypedJson?: boolean;
   /**
-   * Set when every success body is text that a client must not parse as JSON: a
-   * string, or a media type such as XML. Other text with another schema, such
-   * as an integer, gets its declared type from the parse. `'stream'` when one
-   * of the bodies is an event stream or ndjson.
+   * Every success body is text that a client must not parse as JSON: a string,
+   * XML, an event stream or ndjson. Other text with another schema, such as an
+   * integer, gets its declared type from the parse.
    */
-  rawText?: 'text' | 'stream';
+  hasOnlyRawText?: boolean;
   schemas: GeneratorSchema[];
 
   originalSchema?: OpenApiResponsesObject;

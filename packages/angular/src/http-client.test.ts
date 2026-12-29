@@ -4973,6 +4973,23 @@ describe('text responses without parameters (#5099)', () => {
     expect(generate(content, { isRef: true })).not.toContain('responseType');
   });
 
+  it.each(['*/*', 'application/*'])(
+    'still parses text next to %s without a schema',
+    (range) => {
+      const content = { 'text/plain': { schema: ref('Status') }, [range]: {} };
+      expect(generate(content)).not.toContain('responseType');
+    },
+  );
+
+  it('sets no responseType for a $ref response with binary XML', () => {
+    const content = {
+      'application/xml': { schema: { type: 'string', format: 'binary' } },
+    } as const;
+    expect(generate(content, { isRef: true })).not.toContain(
+      "responseType: 'text'",
+    );
+  });
+
   it('sets no responseType for a $ref response that can also be binary', () => {
     const content = {
       'text/plain': { schema: { type: 'string' } },

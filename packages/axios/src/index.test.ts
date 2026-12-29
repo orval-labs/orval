@@ -897,47 +897,18 @@ describe('generateAxiosFunctions with text responses (#4974)', () => {
     expect(implementation).toContain('AxiosResponse<string | void>');
   });
 
-  it('reads an enum as text when the operation has no parameters', async () => {
+  // `responseType: 'text'` would also stop axios from parsing the JSON error.
+  it('sets no responseType for an enum next to a JSON error', async () => {
     const { implementation } = await generate({
       '200': {
         description: 'ok',
         content: {
-          'text/plain': { schema: { type: 'string', enum: ['1', '2'] } },
+          'text/plain': { schema: { type: 'string', enum: ['open'] } },
         },
       },
-    });
-
-    expect(implementation).toContain("responseType: 'text'");
-  });
-
-  // An axios instance can ask for `responseType: 'stream'`.
-  it.each([
-    'text/event-stream',
-    'application/x-ndjson',
-    'application/nd-json',
-    'application/vnd.item+ndjson',
-  ])('sets no responseType for text that can also be %s', async (mediaType) => {
-    const { implementation } = await generate({
-      '200': {
-        description: 'ok',
-        content: {
-          'text/plain': { schema: { type: 'string', enum: ['1', '2'] } },
-          [mediaType]: {},
-        },
-      },
-    });
-
-    expect(implementation).not.toContain('responseType');
-  });
-
-  it('sets no responseType for text next to any media type', async () => {
-    const { implementation } = await generate({
-      '200': {
-        description: 'ok',
-        content: {
-          'text/plain': { schema: { type: 'string', enum: ['1', '2'] } },
-          '*/*': {},
-        },
+      '400': {
+        description: 'error',
+        content: { 'application/json': { schema: { type: 'object' } } },
       },
     });
 

@@ -971,9 +971,10 @@ export function generateAxiosOptions({
   const isStringResponse =
     response.definition.success === 'string' ||
     isStringNextToBodyless(response) ||
-    // Axios returns a stream as text by default, and an instance may ask for
-    // `responseType: 'stream'`. Angular fails when it parses one as JSON.
-    ((isAngular ? !!response.rawText : response.rawText === 'text') &&
+    // Angular fails when it parses text as JSON. Axios then returns the text,
+    // and `responseType: 'text'` would also stop it from parsing JSON errors.
+    (isAngular &&
+      !!response.hasOnlyRawText &&
       getSuccessResponseType(response) === 'text');
 
   if (

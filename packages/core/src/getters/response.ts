@@ -78,31 +78,21 @@ function normalizeNoContentResponse(
 }
 
 /**
- * See {@link GetterResponse.rawText}. HTML needs a string schema, because some
- * servers send JSON with their default `text/html`.
+ * Whether a body is text that is never JSON. HTML needs a string schema,
+ * because some servers send JSON with their default `text/html`.
  */
-function getRawText(
-  mediaTypes: {
-    contentType: string;
-    schema?: OpenApiSchemaObject | OpenApiReferenceObject;
-  }[],
+function isRawText(
+  contentType: string,
+  schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
   context: ContextSpec,
-): GetterResponse['rawText'] {
-  const kinds = mediaTypes.map(({ contentType, schema }) => {
-    const kind = getMediaTypeKind(contentType);
-    const isParsed =
-      kind === 'text' &&
-      !isXmlContentType(contentType) &&
-      getSchemaKind(schema, context) !== 'string';
-    return isParsed ? 'other' : kind;
-  });
-  if (
-    kinds.length === 0 ||
-    !kinds.every((kind) => ['text', 'event-stream', 'ndjson'].includes(kind))
-  ) {
-    return;
-  }
-  return kinds.every((kind) => kind === 'text') ? 'text' : 'stream';
+): boolean {
+  const kind = getMediaTypeKind(contentType);
+  if (kind !== 'text') return kind === 'event-stream' || kind === 'ndjson';
+  const schemaKind = getSchemaKind(schema, context);
+  return (
+    schemaKind === 'string' ||
+    (isXmlContentType(contentType) && schemaKind !== 'binary')
+  );
 }
 
 export function getResponse({
@@ -173,9 +163,12 @@ export function getResponse({
   const hasBodyless = successContents.some(
     (content) => Object.keys(content).length === 0,
   );
-  const rawText = hasBodyless
-    ? undefined
-    : getRawText(successMediaTypes, context);
+  const hasOnlyRawText =
+    !hasBodyless &&
+    successMediaTypes.length > 0 &&
+    successMediaTypes.every(({ contentType, schema }) =>
+      isRawText(contentType, schema, context),
+    );
 
   const imports = filteredTypes.flatMap(({ imports, representations = [] }) => [
     ...imports,
@@ -220,7 +213,7 @@ export function getResponse({
     types: groupedByStatus,
     contentTypes,
     ...(hasUntypedJson && { hasUntypedJson }),
-    ...(rawText && { rawText }),
+    ...(hasOnlyRawText && { hasOnlyRawText }),
     schemas,
     originalSchema: responses,
   };
