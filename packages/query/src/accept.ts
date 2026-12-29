@@ -4,8 +4,10 @@ import {
   type GeneratorVerbOptions,
   getComponentBaseNameSet,
   getComponentModelName,
+  getSuccessResponseType,
   getUniqueName,
   isBinaryResponseType,
+  isBodylessResponse,
   isInlineSchema,
   isStringLikeSchema,
   isTextContentType,
@@ -37,11 +39,26 @@ export interface ResponseAccept extends MediaTypes {
   typeName: string;
 }
 
-const isNdjsonContentType = (contentType: string) =>
-  /nd-?json/i.test(contentType);
+/** The media type in lower case, without its parameters. */
+export const getBaseMediaType = (contentType: string) =>
+  contentType.split(';', 1)[0].trim().toLowerCase();
+
+/**
+ * Whether the type is newline-delimited JSON. A `+json` suffix makes it plain
+ * JSON, as in `application/vnd.ndjson-service+json`. `nd-json` needs a
+ * separator before it, so `application/vnd.command-json` doesn't count.
+ */
+const isNdjsonContentType = (contentType: string) => {
+  const baseType = getBaseMediaType(contentType);
+  return (
+    !baseType.endsWith('+json') &&
+    /ndjson|(?:^|[^a-z0-9])nd-json/.test(baseType)
+  );
+};
 
 const isJsonContentType = (contentType: string) =>
-  /json/i.test(contentType) && !isNdjsonContentType(contentType);
+  getBaseMediaType(contentType).includes('json') &&
+  !isNdjsonContentType(contentType);
 
 type OpenApiSchema = NonNullable<ResReqTypesValue['originalSchema']>;
 
@@ -179,6 +196,36 @@ const getAcceptTypeName = (
   return getUniqueName(`${pascal(typeName)}Accept`, new Set(modelNames));
 };
 
+// A `$ref` response lists its further media types on the first one.
+const getRepresentations = (types: ResReqTypesValue[]) =>
+  types
+    .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
+    .filter(({ contentType }) => contentType);
+
+const countContentTypes = (types: { contentType: string }[]) =>
+  new Set(types.map(({ contentType }) => contentType)).size;
+
+/**
+ * The media types of the success responses. Core records a response without
+ * `content` as `application/json`. That counts only next to declared JSON, or
+ * next to a single media type that core doesn't read as text or binary, such as
+ * text with an `enum`.
+ */
+const getSuccessRepresentations = (
+  response: GeneratorVerbOptions['response'],
+) => {
+  const { success } = response.types;
+  const bodies = getRepresentations(
+    success.filter((type) => !isBodylessResponse(type)),
+  );
+  const hasOnlyRawBodies =
+    !response.hasUntypedJson &&
+    (countContentTypes(bodies) === 1
+      ? !!getSuccessResponseType(response)
+      : !bodies.some(({ contentType }) => isJsonContentType(contentType)));
+  return hasOnlyRawBodies ? bodies : getRepresentations(success);
+};
+
 /**
  * `undefined` when the operation declares one success media type, or when a
  * custom mutator or another `httpClient` sends the request.
@@ -191,12 +238,10 @@ const getMediaTypes = (
     return;
   }
 
-  // A `$ref` response lists its further media types on the first one.
-  const representations = response.types.success
-    .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
-    .filter(({ contentType }) => contentType);
-  if (new Set(representations.map(({ contentType }) => contentType)).size <= 1)
+  const representations = getSuccessRepresentations(response);
+  if (countContentTypes(representations) <= 1) {
     return;
+  }
 
   const responseTypes = new Map<string, HttpResponseType>();
   const mistyped = new Set<string>();
@@ -266,9 +311,10 @@ export interface JsonResponse {
 }
 
 /**
- * The JSON part of a response that declares several media types. `undefined`
- * when the operation declares one media type, or when a `$ref` response names
- * one type for all of them.
+ * The JSON part of a response that declares several media types, which is empty
+ * when the request reads none of them as JSON. `undefined` when the operation
+ * declares one media type, or when a `$ref` response names one type for all of
+ * them.
  */
 export const getJsonResponses = (
   verbOptions: GeneratorVerbOptions,
@@ -277,8 +323,10 @@ export const getJsonResponses = (
   const { response } = verbOptions;
   const { success } = response.types;
   const mediaTypes = getMediaTypes(verbOptions, context);
+  if (!mediaTypes) return;
+  const hasJson = [...mediaTypes.responseTypes.values()].includes('json');
   if (
-    !mediaTypes ||
+    hasJson &&
     success.some((type) => type.additionalRepresentations?.length)
   ) {
     return;

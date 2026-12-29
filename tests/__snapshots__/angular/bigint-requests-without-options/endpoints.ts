@@ -4,7 +4,7 @@
  * BigInt requests
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
 
@@ -189,6 +189,14 @@ export type ExportItemsAccept =
   (typeof ExportItemsAccept)[keyof typeof ExportItemsAccept];
 
 export const ExportItemsAccept = {
+  application_json: 'application/json',
+  text_csv: 'text/csv',
+} as const;
+
+export type ImportItemsAccept =
+  (typeof ImportItemsAccept)[keyof typeof ImportItemsAccept];
+
+export const ImportItemsAccept = {
   application_json: 'application/json',
   text_csv: 'text/csv',
 } as const;
@@ -507,10 +515,15 @@ export class BigIntRequestsService {
     item?: Item,
     accept: ExportItemsAccept = 'application/json',
   ): Observable<string[] | string> {
-    const requestHeaders = {
+    const requestHeaders = Object.entries<string>({
       ...(item === undefined ? {} : { 'Content-Type': 'application/json' }),
-      Accept: accept,
-    };
+    })
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        new HttpHeaders(),
+      )
+      .set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.post<string[]>(
@@ -548,6 +561,71 @@ export class BigIntRequestsService {
 
     return this.http.post<string[]>(
       `/items/export`,
+      globalThis.JSON.stringify(item, (_key, v: unknown) =>
+        typeof v === 'bigint'
+          ? ((
+              globalThis.JSON as { rawJSON?: (text: string) => unknown }
+            ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+          : v,
+      ),
+      {
+        observe: 'body',
+        responseType: 'json',
+        headers: requestHeaders,
+      },
+    );
+  }
+
+  importItems(
+    item: Item,
+    accept: ImportItemsAccept = 'application/json',
+  ): Observable<string[] | string> {
+    const requestHeaders = Object.entries<string>({
+      'Content-Type': 'application/json',
+    })
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        new HttpHeaders(),
+      )
+      .set('Accept', accept);
+
+    if (accept.includes('json') || accept.includes('+json')) {
+      return this.http.post<string[]>(
+        `/items/import`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          observe: 'body',
+          responseType: 'json',
+          headers: requestHeaders,
+        },
+      );
+    } else if (accept.startsWith('text/') || accept.includes('xml')) {
+      return this.http.post(
+        `/items/import`,
+        globalThis.JSON.stringify(item, (_key, v: unknown) =>
+          typeof v === 'bigint'
+            ? ((
+                globalThis.JSON as { rawJSON?: (text: string) => unknown }
+              ).rawJSON?.(v.toString()) ?? globalThis.Number(v))
+            : v,
+        ),
+        {
+          observe: 'body',
+          responseType: 'text',
+          headers: requestHeaders,
+        },
+      );
+    }
+
+    return this.http.post<string[]>(
+      `/items/import`,
       globalThis.JSON.stringify(item, (_key, v: unknown) =>
         typeof v === 'bigint'
           ? ((
@@ -605,9 +683,8 @@ export class BigIntRequestsService {
     accept: ExportTypedItemsAccept = 'application/json',
     headers?: ExportTypedItemsHeaders,
   ): Observable<string> {
-    const requestHeaders = {
-      'Content-Type': 'application/json',
-      ...Object.fromEntries(
+    const requestHeaders = [
+      Object.fromEntries(
         Object.entries(headers ?? {}).flatMap(([key, value]) => {
           const values = ([value] as unknown[])
             .flat()
@@ -622,8 +699,15 @@ export class BigIntRequestsService {
             : [];
         }),
       ),
-      Accept: accept,
-    };
+      { 'Content-Type': 'application/json' },
+    ]
+      .flatMap((values) => Object.entries<string | string[]>(values))
+      .reduce(
+        (merged, [key, value]) =>
+          merged.has(key) ? merged : merged.set(key, value),
+        new HttpHeaders(),
+      )
+      .set('Accept', accept);
 
     if (accept.includes('json') || accept.includes('+json')) {
       return this.http.post<string>(
@@ -870,6 +954,7 @@ export type ReplaceItemClientResult = NonNullable<void>;
 export type PatchLatestItemClientResult = NonNullable<void>;
 export type SearchItemsClientResult = NonNullable<string[]>;
 export type ExportItemsClientResult = NonNullable<string[] | string>;
+export type ImportItemsClientResult = NonNullable<string[] | string>;
 export type SearchTypedItemsClientResult = NonNullable<string[]>;
 export type ExportTypedItemsClientResult = NonNullable<string>;
 export type SearchItemsByDayClientResult = NonNullable<string[]>;

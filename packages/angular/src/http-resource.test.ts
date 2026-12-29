@@ -6,11 +6,16 @@ import type {
   GeneratorOptions,
   GeneratorVerbOptions,
   NormalizedOutputOptions,
+  OpenApiResponseObject,
   OpenApiSchemaObject,
   ResReqTypesValue,
 } from '@orval/core';
 import {
   getAngularHeadersExpression,
+  getParams,
+  getProps,
+  getReferencedIdentifiers,
+  getResponse,
   GetterPropType,
   Verbs,
 } from '@orval/core';
@@ -294,7 +299,7 @@ describe('angular httpResource generator', () => {
       );
     });
 
-    describe('formatType encoder imports', () => {
+    describe('formatType function imports', () => {
       const custom = {
         name: 'custom',
         path: './custom',
@@ -407,6 +412,113 @@ describe('angular httpResource generator', () => {
           ).toEqual(
             expected
               ? [{ name: 'encodeDate', importPath: '../helpers', values: true }]
+              : [],
+          );
+        },
+      );
+
+      it.each<{
+        verb: 'get' | 'put';
+        useNamedParameters: boolean;
+        schema: OpenApiSchemaObject;
+        imported: boolean;
+      }>([
+        {
+          verb: 'get',
+          useNamedParameters: false,
+          schema: { type: 'string', format: 'money', default: '100' },
+          imported: true,
+        },
+        {
+          verb: 'put',
+          useNamedParameters: false,
+          schema: { type: 'string', format: 'money', default: '100' },
+          imported: true,
+        },
+        {
+          verb: 'get',
+          useNamedParameters: true,
+          schema: { type: 'string', format: 'money', default: '100' },
+          imported: true,
+        },
+        // A named mutation declares the schema default itself.
+        {
+          verb: 'put',
+          useNamedParameters: true,
+          schema: { type: 'string', format: 'money', default: '100' },
+          imported: false,
+        },
+        // A plain string that reads like the decoder call.
+        {
+          verb: 'get',
+          useNamedParameters: false,
+          schema: { type: 'string', default: 'decodeMoney(100)' },
+          imported: false,
+        },
+        {
+          verb: 'put',
+          useNamedParameters: false,
+          schema: { type: 'string', default: 'decodeMoney(100)' },
+          imported: false,
+        },
+      ])(
+        'imports the decoder of a path param default only where it is called: $verb, named: $useNamedParameters, $schema',
+        async ({ verb, useNamedParameters, schema, imported }) => {
+          const output = createOutput();
+          output.override.useNamedParameters = useNamedParameters;
+          output.override.formatType = {
+            money: {
+              type: 'Money',
+              decode: 'decodeMoney',
+              decodeImport: { name: 'decodeMoney', importPath: '../helpers' },
+            },
+          };
+          const context = createContextSpec(output);
+          const params = getParams({
+            pathRoute: '/pets/{petId}',
+            pathParams: [
+              {
+                parameter: {
+                  name: 'petId',
+                  in: 'path',
+                  required: true,
+                  schema,
+                },
+                imports: [],
+              },
+            ],
+            operationId: 'getPetById',
+            context,
+            output,
+          });
+          const { imports } = await generateHttpResourceClient(
+            createVerbOption({
+              verb,
+              override: { ...base.override, useNamedParameters },
+              params,
+              props: getProps({
+                body: base.body,
+                params,
+                operationName: 'getPetById',
+                context,
+              }),
+            }),
+            createGeneratorOptions({ context }),
+            'angular',
+            output,
+          );
+
+          expect(
+            imports.filter(({ importPath }) => importPath === '../helpers'),
+          ).toEqual(
+            imported
+              ? [
+                  {
+                    name: 'decodeMoney',
+                    importPath: '../helpers',
+                    values: true,
+                  },
+                ]
               : [],
           );
         },
@@ -3820,6 +3932,40 @@ describe('angular httpResource generator', () => {
       expect(header).not.toContain('petId() === undefined');
     });
 
+    it.each([
+      ['formData', false, 'const formData = 1;', 'searchBody()'],
+      ['formUrlEncoded', false, 'const formUrlEncoded = 1;', 'searchBody()'],
+      ['formData', true, 'const formData = 1;', 'searchBody?.()'],
+    ])(
+      'builds the %s of a body from the value of its signal, optional: %s (#5042)',
+      (name, isOptional, form, value) => {
+        routeRegistry.set('getPetById', '/api/pets/search');
+        const header = generate(
+          createVerbOption({
+            verb: Verbs.POST,
+            params: [],
+            props: [],
+            body: {
+              ...createVerbOption().body,
+              definition: 'SearchBody',
+              implementation: 'searchBody',
+              isOptional,
+              [name]: form,
+            },
+            override: {
+              ...createVerbOption().override,
+              formData: { disabled: false, arrayHandling: 'serialize' },
+            },
+          }),
+        );
+
+        const code = header.replaceAll(/\s+/g, ' ');
+        expect(code).toContain(`const ${name} = ((searchBody) => {`);
+        expect(code).toContain(`return ${name}; })(${value});`);
+        expect(code).toContain(`body: ${name} `);
+      },
+    );
+
     it('keeps multi-content resources idle before it builds a form or calls the mutator', () => {
       routeRegistry.set('getPetById', '/api/pets/${petId}');
       const header = generate(
@@ -5331,6 +5477,23 @@ describe('angular httpResource generator', () => {
         },
       );
 
+      it('reads the signal of a form body without the context (#5042)', () => {
+        const header = generateHeader(
+          createVerbOption({
+            verb: Verbs.POST,
+            body: { ...jsonBody(false), formData: 'const formData = 1;' },
+            override: {
+              ...createVerbOption().override,
+              formData: { disabled: false, arrayHandling: 'serialize' },
+            },
+          }),
+          angular22,
+        );
+
+        expect(header).toContain('petId(ctx) === undefined');
+        expect(header).toContain('return formData; })(searchBody())');
+      });
+
       it.each(inputKinds)(
         'keeps the signal type before Angular 22: $kind',
         ({ overrides, route, narrow }) => {
@@ -5668,6 +5831,48 @@ describe('angular httpResource generator', () => {
       );
     });
 
+    it.each(['put', 'get'] as const)(
+      'names httpResource in a %s file only when it calls it',
+      (verb) => {
+        const output = createOutput();
+        const verbOption = createVerbOption(
+          verb === 'put'
+            ? { verb, operationName: 'updateThing', params: [], props: [] }
+            : { verb },
+        );
+        routeRegistry.set(
+          verbOption.operationName,
+          verb === 'put' ? '/api/things' : '/api/pets/${petId}',
+        );
+
+        const header = generateHttpResourceHeader({
+          title: 'PetService',
+          isRequestOptions: true,
+          isMutator: false,
+          isGlobalMutator: false,
+          provideIn: 'root',
+          hasAwaitedType: false,
+          output,
+          verbOptions: { [verbOption.operationName]: verbOption },
+          clientImplementation: '',
+        } as never);
+        const footer = generateHttpResourceFooter({
+          operationNames: [verbOption.operationName],
+          operations: [],
+          title: 'PetService',
+          hasMutator: false,
+          hasAwaitedType: false,
+          output,
+          outputClient: 'angular',
+          titles: { implementation: 'PetService', implementationMock: '' },
+        } as never);
+
+        expect(
+          getReferencedIdentifiers(header + footer).has('httpResource'),
+        ).toBe(verb === 'get');
+      },
+    );
+
     it('emits ResourceResult type aliases after header generation', () => {
       const verbOption = createVerbOption();
       routeRegistry.set('getPetById', '/api/pets/${petId}');
@@ -5825,6 +6030,50 @@ describe('angular httpResource generator', () => {
       expect(extraFiles[0].content).not.toContain('createPet');
       expect(extraFiles[0].content).toContain('ResourceState');
     });
+
+    it.each([
+      ['/tmp/pets.ts', './pets'],
+      ['/tmp/pets.gen.ts', './pets.gen'],
+    ])(
+      'imports from the single mode target %s with a custom fileExtension (#5041)',
+      async (target, module) => {
+        const output = createOutput({
+          target,
+          schemas: undefined,
+          fileExtension: '.gen.ts',
+          override: {
+            ...createOutput().override,
+            angular: angularOverride('both'),
+          },
+        });
+
+        const [file] = await generateHttpResourceExtraFiles(
+          {
+            getPetById: createVerbOption({
+              response: baseResponse({
+                imports: [{ name: 'Pet' }],
+                contentTypes: ['application/json', 'text/plain'],
+                types: {
+                  success: [
+                    createSuccessType('Pet', 'application/json'),
+                    createSuccessType('string', 'text/plain'),
+                  ],
+                  errors: [],
+                },
+              }),
+            }),
+          },
+          output,
+          createContextSpec(output, { workspace: '/tmp', target }),
+        );
+
+        const content = file.content.replaceAll(/\s+/g, ' ');
+        expect(content).toContain(`import type { Pet } from '${module}';`);
+        expect(content).toContain(
+          `import type { GetPetByIdAccept } from '${module}.ts';`,
+        );
+      },
+    );
 
     it('does not import rxjs map into the resource file (#4143)', async () => {
       // The resource emits response validation through httpResource's own
@@ -7419,7 +7668,9 @@ describe('useDatesTransform', () => {
       );
 
       expect(clientImplementation.match(/const deserialize/g)).toHaveLength(1);
-      expect(header).toContain("if (accept.split(';')[0].includes('json')) {");
+      expect(header).toContain(
+        "if ((accept.split(';')[0] ?? '').includes('json')) {",
+      );
       expect(header).toMatch(
         /startsWith\('text\/'\)[^{]*\{\s*return httpResource\.text<string>/,
       );
@@ -7664,5 +7915,148 @@ describe('useDatesTransform', () => {
     expect(file.content).toMatch(
       /import \{\s*toDayjs\s*\} from '\.\.\/\.\.\/lib\/dates';/,
     );
+  });
+});
+
+describe('responses without content (#4974)', () => {
+  const generate = (
+    content: NonNullable<OpenApiResponseObject['content']>,
+    output = createOutput(),
+  ) =>
+    asHeaderString(
+      generateHttpResourceHeader(
+        createHeaderParams({
+          output,
+          verbOptions: {
+            readX: createVerbOption({
+              operationName: 'readX',
+              params: [],
+              props: [],
+              response: getResponse({
+                responses: {
+                  '200': { description: 'ok', content },
+                  '204': { description: 'empty' },
+                },
+                operationName: 'readX',
+                context: createTestContextSpec({
+                  spec: {
+                    components: { schemas: { Name: { type: 'string' } } },
+                  },
+                  override: { formatType: { raw: { type: 'string' } } },
+                }),
+              }),
+            }),
+          },
+        }),
+      ),
+    );
+
+  it.each<
+    [string, NonNullable<OpenApiResponseObject['content']>[string], string]
+  >([
+    [
+      'text/plain',
+      { schema: { type: 'string' } },
+      'httpResource.text<string | void>(',
+    ],
+    ['image/png', {}, 'httpResource.blob<Blob | void>('],
+    ['application/zip', {}, 'httpResource.blob<Blob | void>('],
+    ['application/pdf', {}, 'httpResource.arrayBuffer<ArrayBuffer | void>('],
+    [
+      'application/octet-stream',
+      {},
+      'httpResource.arrayBuffer<ArrayBuffer | void>(',
+    ],
+  ])('generates no accept for %s and a 204', (mediaType, content, call) => {
+    const header = generate({ [mediaType]: content });
+
+    expect(header).not.toContain('ReadXAccept');
+    expect(header).not.toContain('accept:');
+    expect(header).toContain(call);
+  });
+
+  // Orval parses no text or binary body, so the caller can.
+  it.each([
+    ['text/plain', { schema: { type: 'string' } }, 'string | void, string'],
+    ['application/pdf', {}, 'ArrayBuffer | void, ArrayBuffer'],
+  ] as const)(
+    'accepts a parse option for %s and a 204 with Zod schemas',
+    (mediaType, content, types) => {
+      const output = createOutput({
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      });
+      const header = generate({ [mediaType]: content }, output);
+
+      expect(header).toContain(
+        `options?: OrvalHttpResourceOptions<${types}, false>)`,
+      );
+      expect(header).not.toContain(`<${types}, true>`);
+    },
+  );
+
+  // `httpResource.text` returns a string, which is not assignable to a branded
+  // type.
+  it.each([
+    [false, 'Name | void'],
+    [true, 'string | void'],
+  ])(
+    'types a named string with useBrandedTypes %s as %s',
+    (useBrandedTypes, valueType) => {
+      const output = createOutput();
+      output.override.useBrandedTypes = useBrandedTypes;
+      const header = generate(
+        { 'text/plain': { schema: { $ref: '#/components/schemas/Name' } } },
+        output,
+      );
+
+      expect(header).toContain(`httpResource.text<${valueType}>(`);
+      expect(header).toContain(
+        `options?: OrvalHttpResourceOptions<${valueType}, string>)`,
+      );
+    },
+  );
+
+  it('keeps the accept of binary text with a format mapped to string', () => {
+    const header = generate({
+      'text/plain': {
+        schema: {
+          type: 'string',
+          format: 'raw',
+          contentMediaType: 'application/octet-stream',
+        },
+      },
+    });
+
+    expect(header).toContain("accept: ReadXAccept = 'application/json'");
+    expect(header).toContain('httpResource.text<string>(');
+  });
+
+  it('keeps the application/json fallback for text, an image and a 204', () => {
+    const header = generate({
+      'text/plain': { schema: { type: 'string' } },
+      'image/png': {},
+    });
+
+    expect(header).toContain("accept: ReadXAccept = 'application/json'");
+    expect(header).toContain(
+      '): HttpResourceRef<string | Blob | void | undefined> {',
+    );
+    expect(header).toContain('return httpResource<void>(buildRequest,');
+  });
+
+  it('keeps the application/json accept for vendor JSON, text and a 204', () => {
+    const header = generate({
+      'application/vnd.test+json': { schema: { type: 'integer' } },
+      'text/plain': { schema: { type: 'string' } },
+    });
+
+    expect(header).toContain(
+      "accept: ReadXAccept = 'application/vnd.test+json'",
+    );
+    expect(header).toContain('return httpResource<number>(buildRequest,');
+    expect(header).toContain('return httpResource<void>(buildRequest,');
   });
 });

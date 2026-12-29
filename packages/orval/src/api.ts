@@ -87,6 +87,11 @@ function addManifestHeaderSchemas(
         ...(verb.originalOperation.parameters ?? []),
       ],
       context,
+      operationContext: {
+        route: verb.pathRoute,
+        verb: verb.verb,
+        operationId: verb.originalOperation.operationId,
+      },
     });
     // Allocate these models after the regular schemas so an opt-in cannot
     // take a name already used by a component or another operation parameter.

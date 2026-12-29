@@ -1465,4 +1465,40 @@ export default defineConfig({
       target: '../specifications/angular-request-options.yaml',
     },
   },
+  // A method with several response media types sends what the single-content
+  // method sends, and the chosen `Accept` (#4968).
+  multiContentRequestOptions: {
+    output: {
+      target: '../generated/angular/multi-content-request-options/endpoints.ts',
+      schemas: '../generated/angular/multi-content-request-options/model',
+      client: 'angular',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        angular: { retrievalClient: 'both' },
+        requestOptions: { withCredentials: true, timeout: 5000 },
+        operations: {
+          getExport: {
+            requestOptions: {
+              headers: { 'x-tenant': 'static', 'X-App': 'orval' },
+              observe: 'response',
+              responseType: 'arraybuffer',
+            },
+          },
+          putReport: { angular: { observeMode: 'body' } },
+          deleteReport: { angular: { observeMode: 'separate' } },
+          getReport: { requestOptions: { params: { format: 'full' } } },
+          getArchive: {
+            requestOptions: { params: { format: 'full' } },
+            angular: { observeMode: 'overloads' },
+          },
+          getPublicReport: { requestOptions: false },
+        },
+      },
+    },
+    input: {
+      target: '../specifications/angular-multi-content-request-options.yaml',
+    },
+  },
 });

@@ -67,7 +67,7 @@ export const getListPetsInfiniteKeyLoader = (params: ListPetsParams) => {
         return null;
     }
 
-    return [`/pets`, ...(params ? [{ ...params, page }] : [{ page }])] as const;
+    return [`/pets`, params ? { ...params, page } : { page }] as const;
   };
 };
 

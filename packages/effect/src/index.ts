@@ -30,6 +30,7 @@ import {
   jsStringLiteralEscape,
   type NormalizedOverrideOutput,
   type OpenApiParameterObject,
+  type OpenApiPathItemObject,
   type OpenApiReferenceObject,
   type OpenApiRequestBodyObject,
   type OpenApiResponseObject,
@@ -3213,13 +3214,14 @@ const generateEffectRoute = (
   { pathRoute, context }: GeneratorOptions,
 ) => {
   startRun(context.spec);
-  const spec = context.spec.paths?.[pathRoute];
+  const spec: OpenApiPathItemObject | undefined =
+    context.spec.paths?.[pathRoute];
 
   if (spec == undefined) {
     throw new Error(`No such path ${pathRoute} in ${context.projectName}`);
   }
 
-  const operation = verb === 'query' ? undefined : spec[verb];
+  const operation = spec[verb];
   const parameters = [
     ...(spec.parameters ?? []),
     ...(operation?.parameters ?? []),

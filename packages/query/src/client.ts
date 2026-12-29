@@ -35,7 +35,9 @@ import {
   getSuccessResponseType,
   getUniqueName,
   hasSchemaImport,
+  isBodylessResponse,
   isPrimitiveResponseType,
+  isStringNextToBodyless,
   type GetterResponse,
   GetterPropType,
   getSchemaLibrary,
@@ -47,6 +49,7 @@ import {
   OutputHttpClient,
   pascal,
   toObjectString,
+  Verbs,
 } from '@orval/core';
 import { generateFetchHeader } from '@orval/fetch';
 
@@ -55,6 +58,7 @@ import {
   getAcceptExpression,
   getAcceptResponseType,
   getAcceptTypeDefinition,
+  getBaseMediaType,
   getJsonResponses,
   getOnlyAccept,
   getResponseAccept,
@@ -112,26 +116,35 @@ const getSuccessMediaTypes = (response: GetterResponse) =>
   response.types.success
     // A `$ref` response lists its further media types on the first one.
     .flatMap((type) => [type, ...(type.additionalRepresentations ?? [])])
-    .map(({ contentType }) =>
-      contentType.split(';', 1)[0].trim().toLowerCase(),
-    );
+    .map(({ contentType }) => getBaseMediaType(contentType));
 
 /**
  * The type of a success body that `HttpClient` returns unparsed, or `undefined`
  * when the body keeps its schema type. A response that also declares JSON keeps
- * its union.
+ * its union. A string that is the only media type next to a response without a
+ * body keeps its name, except with `useBrandedTypes`, where the type is
+ * `string | void`.
  */
 export const getRawResponseType = (
   response: GetterResponse,
   accept?: ResponseAccept,
+  useBrandedTypes = false,
 ): string | undefined => {
   if (accept) {
     const responseTypes = new Set(accept.responseTypes.values());
-    return responseTypes.has('json')
-      ? undefined
-      : [...responseTypes]
-          .map((type) => (type === 'text' ? 'string' : 'Blob'))
-          .join(' | ');
+    if (responseTypes.has('json')) return;
+    return [
+      ...[...responseTypes].map((type) =>
+        type === 'text' ? 'string' : 'Blob',
+      ),
+      ...(response.types.success.some(isBodylessResponse) ? ['void'] : []),
+    ].join(' | ');
+  }
+  if (isStringNextToBodyless(response)) {
+    // `formatType` can type a binary body as a string.
+    if (response.isBlob) return 'Blob | void';
+    // The string that `HttpClient` returns is not assignable to a branded type.
+    return useBrandedTypes ? 'string | void' : response.definition.success;
   }
   const responseType = getSuccessResponseType(response);
   if (
@@ -283,7 +296,11 @@ export const generateAngularHttpRequestFunction = (
   const accept = getResponseAccept(verbOptions, context);
   // `HttpClient` returns a text or blob body unparsed, so it has no schema to
   // go through.
-  const rawResponseType = getRawResponseType(response, accept);
+  const rawResponseType = getRawResponseType(
+    response,
+    accept,
+    context.output.override.useBrandedTypes,
+  );
   const shouldValidateResponse =
     !rawResponseType &&
     override.query.runtimeValidation?.enabled &&
@@ -852,7 +869,7 @@ export const generateAxiosRequestFunction = (
     ${bodyForm}
     return axios${
       isSyntheticDefaultImportsAllowed ? '' : '.default'
-    }.${verb}(${options})${
+    }.${verb === Verbs.QUERY ? 'request' : verb}(${options})${
       dateDeserializer
         ? // An adapter can leave out the headers or spell them in any casing.
           `.then((res) => { res.data = ${dateDeserializer.name}(res.data${dateDeserializer.takesContentType ? `, ${getContentTypeExpression('res.headers')}` : ''}); return res; })`

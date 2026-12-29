@@ -1,3 +1,5 @@
+import nodePath from 'node:path';
+
 import {
   buildAngularParamsFilterExpression,
   callFormatTypeFunction,
@@ -51,6 +53,7 @@ import {
   getTargetFileInfo,
   filterUsedMutators,
   hasPackageVersionAtLeast,
+  isBodylessResponse,
   isObject,
   isSyntheticDefaultImportsAllow,
   isTextContentType,
@@ -93,6 +96,7 @@ import {
   withValueImports,
   narrowsResponseEvents,
   getAcceptHelperName,
+  getSuccessDataType,
   getUniqueContentTypes,
   type HttpClientGeneratorContext,
   buildClientResultAlias,
@@ -461,10 +465,7 @@ const getSuccessTypeFactory = (
   response: GeneratorVerbOptions['response'],
   successType: ResReqTypesValue,
 ): HttpResourceFactoryName => {
-  if (
-    !successType.contentType ||
-    getUniqueContentTypes(response.types.success).length <= 1
-  ) {
+  if (!successType.contentType || getUniqueContentTypes(response).length <= 1) {
     return getHttpResourceFactory(
       response,
       successType.contentType,
@@ -473,6 +474,27 @@ const getSuccessTypeFactory = (
   }
   return getDispatchFactory(successType.contentType) ?? 'httpResource.blob';
 };
+
+/**
+ * Whether `getUniqueContentTypes` left out a bodyless 204, so the only body is
+ * text or binary.
+ */
+const omitsBodyless204 = (response: GeneratorVerbOptions['response']) => {
+  const contentTypes = getUniqueContentTypes(response);
+  return response.types.success.some(
+    (type) =>
+      isBodylessResponse(type) && !contentTypes.includes(type.contentType),
+  );
+};
+
+/**
+ * A PDF or octet stream next to a bodyless 204 stays an `ArrayBuffer`, as in a
+ * multi-content resource. Without the 204 it is a `Blob`.
+ */
+const isArrayBufferNextTo204 = (response: GeneratorVerbOptions['response']) =>
+  omitsBodyless204(response) &&
+  getDispatchFactory(getUniqueContentTypes(response)[0]) ===
+    'httpResource.arrayBuffer';
 
 const getHttpResourceRawType = (factory: HttpResourceFactoryName): string => {
   switch (factory) {
@@ -514,10 +536,10 @@ const supportsResourceContext = (output: NormalizedOutputOptions): boolean =>
   false;
 
 /**
- * The `formatType` encoders that the request code of an operation calls. A
+ * The `formatType` functions that the request code of an operation calls. A
  * custom serializer, filter or form function takes the values as they are.
  */
-const getCalledEncoders = (
+const getCalledFormatTypeFunctions = (
   {
     params,
     queryParams,
@@ -562,11 +584,15 @@ const getCalledEncoders = (
         ? [config.encode]
         : [];
     }),
+    // A named mutation declares the schema default itself, without the call.
+    ...(isMutation && override.useNamedParameters
+      ? []
+      : params.flatMap(({ defaultDecode }) => defaultDecode ?? [])),
   ];
 };
 
 const hasSeveralContentTypes = ({ response }: GeneratorVerbOptions): boolean =>
-  getUniqueContentTypes(response.types.success).length > 1;
+  getUniqueContentTypes(response).length > 1;
 
 /** The `useDatesTransform` helpers a resource helper calls, by name. */
 interface ResourceDateHelperNames extends DateHelperNames {
@@ -596,7 +622,7 @@ const getJsonDeserializerGroups = (
     string,
     { name: string; contentTypes: string[]; successTypes: ResReqTypesValue[] }
   >();
-  for (const contentType of getUniqueContentTypes(success)) {
+  for (const contentType of getUniqueContentTypes(verbOption.response)) {
     if (!isJsonContentType(contentType)) continue;
 
     const successTypes = success.filter(
@@ -959,21 +985,26 @@ const buildResourceRequest = (
     paramsFilter || paramsSerializer
       ? undefined
       : getQueryParamsEncoding(queryParams, `params?.(${contextName})`);
+  const hasFormData = isFormData && body.formData;
+  const hasFormUrlEncoded = isFormUrlEncoded && body.formUrlEncoded;
+
+  const form = generateFormDataAndUrlEncodedFunction({
+    formData,
+    formUrlEncoded,
+    body,
+    isFormData,
+    isFormUrlEncoded,
+  });
+  const formName = hasFormData ? 'formData' : 'formUrlEncoded';
   const bodyForm = [
     paramsEncoding,
-    generateFormDataAndUrlEncodedFunction({
-      formData,
-      formUrlEncoded,
-      body,
-      isFormData,
-      isFormUrlEncoded,
-    }),
+    // The form code reads a plain value, so a parameter with the name of the
+    // body signal gives it the value.
+    form &&
+      `const ${formName} = ((${body.implementation}) => {\n${form}\nreturn ${formName};\n})(${body.implementation}${body.isOptional ? '?.' : ''}())`,
   ]
     .filter(Boolean)
     .join('\n');
-
-  const hasFormData = isFormData && body.formData;
-  const hasFormUrlEncoded = isFormUrlEncoded && body.formUrlEncoded;
 
   const idleGuards = idleInputs.map(
     (input) =>
@@ -1180,7 +1211,7 @@ const getResourceValueTypes = (
   response: GeneratorVerbOptions['response'],
   output: NormalizedOutputOptions,
 ): { parsed: string; overall: string } => {
-  const dataType = response.definition.success || 'unknown';
+  const dataType = getSuccessDataType({ response }, output);
   const responseSchemaImports = getHttpResourceResponseImports(response);
   const hasResponseSchemaImport = responseSchemaImports.some(
     (imp) => imp.name === dataType,
@@ -1198,8 +1229,12 @@ const getResourceValueTypes = (
     (hasResponseSchemaImport || !!dataArraySchema)
       ? (dataArraySchema?.outputTypeRef ?? getSchemaOutputTypeRef(dataType))
       : dataType;
+  if (isArrayBufferNextTo204(response)) {
+    const arrayBuffer = parsed.replace('Blob', 'ArrayBuffer');
+    return { parsed: arrayBuffer, overall: arrayBuffer };
+  }
   const successTypes = response.types.success;
-  if (getUniqueContentTypes(successTypes).length <= 1) {
+  if (getUniqueContentTypes(response).length <= 1) {
     return { parsed, overall: parsed };
   }
 
@@ -1468,9 +1503,15 @@ const buildHttpResourceOptionsArgument = (
   valueType: string,
   rawType: string,
   options: { readonly requiresDefaultValue: boolean },
-  omitParse = false,
+  omitParse: boolean,
+  omitsParseByDefault: boolean,
 ): string => {
-  const baseType = `${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<${valueType}, ${rawType}${omitParse ? ', true' : ''}>`;
+  const baseType = buildBranchOptionsType(
+    valueType,
+    rawType,
+    omitParse,
+    omitsParseByDefault,
+  );
   return options.requiresDefaultValue
     ? `options: ${baseType} & { defaultValue: NoInfer<${valueType}> }`
     : `options?: ${baseType}`;
@@ -1482,7 +1523,8 @@ const buildHttpResourceFunctionSignatures = (
   valueType: string,
   rawType: string,
   hasConfiguredDefaultValue: boolean,
-  omitParse = false,
+  omitParse: boolean,
+  omitsParseByDefault: boolean,
 ): string => {
   const args = toObjectString(props, 'implementation');
   if (hasConfiguredDefaultValue) {
@@ -1495,6 +1537,7 @@ const buildHttpResourceFunctionSignatures = (
           requiresDefaultValue: false,
         },
         omitParse,
+        omitsParseByDefault,
       ),
     )}): HttpResourceRef<${valueType}>`;
   }
@@ -1508,6 +1551,7 @@ const buildHttpResourceFunctionSignatures = (
         requiresDefaultValue: true,
       },
       omitParse,
+      omitsParseByDefault,
     ),
   );
   const implementationArgs = appendArgument(
@@ -1519,6 +1563,7 @@ const buildHttpResourceFunctionSignatures = (
         requiresDefaultValue: false,
       },
       omitParse,
+      omitsParseByDefault,
     ),
   );
 
@@ -1579,11 +1624,14 @@ const buildHttpResourceFunction = (
   }`;
   };
 
-  const dataType = response.definition.success || 'unknown';
+  const dataType = getSuccessDataType({ response }, output);
   const isZodOutput = isZodSchemaOutput(output);
   // The `parse` converting dates would replace the caller's, so the options
   // type leaves it out, as it does for schema output.
-  const omitParse = isZodOutput || !!dateHelpers.deserializer;
+  // A text or binary body next to a bodyless 204 isn't parsed, so the caller can
+  // pass `parse`, as for that branch of a multi-content resource.
+  const omitParse =
+    (isZodOutput && !omitsBodyless204(response)) || !!dateHelpers.deserializer;
   const responseSchemaImports = getHttpResourceResponseImports(response);
   // A module-level export, so it takes the globally unique `typeName` (like its
   // `ResourceResult` alias) rather than the class-local method name (#4424).
@@ -1591,20 +1639,23 @@ const buildHttpResourceFunction = (
   const { parsed: parsedDataType, overall: overallReturnType } =
     getResourceValueTypes(response, output);
   const successTypes = response.types.success;
-  const uniqueContentTypes = getUniqueContentTypes(successTypes);
+  const uniqueContentTypes = getUniqueContentTypes(response);
   const resourceAlias = `export type ${pascal(
     typeName,
   )}ResourceResult = NonNullable<${overallReturnType}>`;
-  const defaultSuccess = getDefaultSuccessType(successTypes, dataType);
-  const jsonContentType = successTypes.find((type) =>
-    isJsonContentType(type.contentType),
-  )?.contentType;
-  const preferredContentType = jsonContentType ?? defaultSuccess.contentType;
-  const resourceFactory = getHttpResourceFactory(
-    response,
-    preferredContentType,
+  const defaultSuccess = getDefaultSuccessType(
+    successTypes.filter((type) =>
+      uniqueContentTypes.includes(type.contentType),
+    ),
     dataType,
   );
+  const jsonContentType = uniqueContentTypes.find((contentType) =>
+    isJsonContentType(contentType),
+  );
+  const preferredContentType = jsonContentType ?? defaultSuccess.contentType;
+  const resourceFactory = isArrayBufferNextTo204(response)
+    ? 'httpResource.arrayBuffer'
+    : getHttpResourceFactory(response, preferredContentType, dataType);
 
   const hasNamedParams = props.some(
     (prop) => prop.type === GetterPropType.NAMED_PATH_PARAMS,
@@ -1613,8 +1664,7 @@ const buildHttpResourceFunction = (
     // Helpers with several media types send the request without the body.
     idleWithoutBody: uniqueContentTypes.length <= 1,
   });
-  // A form is built from the body input without calling it, so that input has
-  // no use for the context.
+  // A form body stays a `Signal`, which is read without the context.
   const receivesContext = (prop: GeneratorVerbOptions['props'][number]) =>
     supportsResourceContext(output) &&
     (prop.type !== GetterPropType.BODY || isDirectRequestBody(verbOption));
@@ -1945,6 +1995,7 @@ export function ${resourceName}(
     rawType,
     resourceOptions.hasDefaultValue,
     omitParse,
+    isZodOutput,
   );
   const implementationArgs = appendArgument(
     args,
@@ -1955,6 +2006,7 @@ export function ${resourceName}(
         requiresDefaultValue: false,
       },
       omitParse,
+      isZodOutput,
     ),
   );
   const optionsExpression = buildOptionsExpression(resourceOptions.entries);
@@ -2191,9 +2243,11 @@ const buildBranchOptionsType = (
 ) =>
   `${HTTP_RESOURCE_OPTIONS_TYPE_NAME}<${valueType}, ${rawType}${omitParse ? ', true' : omitsParseByDefault ? ', false' : ''}>`;
 
+// Without the name `httpResource`: the filter for unused imports counts names
+// in comments, so a file with only mutations would import it.
 const buildResourceStateUtilities = (): string => `
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses \`globalThis.Error\` to avoid collision with API model types named \`Error\`.
  */
@@ -2507,7 +2561,7 @@ export const generateHttpResourceClient: ClientBuilder = (
     ...mutationImports,
     // The header calls these, so `generateOperations` doesn't see the calls.
     ...getFormatTypeFunctionImports(
-      getCalledEncoders(
+      getCalledFormatTypeFunctions(
         verbOptions,
         isMutation,
         options.context.output.override.formatType,
@@ -2693,7 +2747,7 @@ const getHttpResourceServiceFilePath = (
   output: NormalizedOutputOptions,
   tag?: string,
 ): string => {
-  const { extension, dirname, filename } = getFileInfo(output.target, {
+  const { extension, dirname, filename, path } = getFileInfo(output.target, {
     extension: output.fileExtension,
   });
 
@@ -2713,7 +2767,8 @@ const getHttpResourceServiceFilePath = (
       return upath.joinSafe(dirname, `${filename}.service${extension}`);
     }
     default: {
-      return upath.joinSafe(dirname, `${filename}${extension}`);
+      // Single mode writes the target as given, also without `fileExtension`.
+      return path;
     }
   }
 };
@@ -2746,17 +2801,20 @@ const getHttpResourceSchemasModule = (
     return upath.getRelativeImportPath(outputPath, schemasPath, true);
   }
 
-  const { dirname, filename } = getTargetFileInfo(spec, output);
-  // Single mode writes the models into the service file itself.
-  const extension =
-    output.mode === OutputMode.SINGLE
-      ? output.fileExtension
-      : `.schemas${output.schemaFileExtension}`;
+  const { dirname, filename, path } = getTargetFileInfo(spec, output);
+  if (output.mode === OutputMode.SINGLE) {
+    // Single mode writes the models into the service file itself, whose name
+    // is the target as given, also without `fileExtension`.
+    return (
+      upath.getRelativeImportPath(outputPath, path) +
+      getImportExtension(nodePath.extname(path), output.tsconfig)
+    );
+  }
   return upath.getRelativeImportPath(
     outputPath,
     upath.joinSafe(
       dirname,
-      filename + getImportExtension(extension, output.tsconfig),
+      `${filename}.schemas${getImportExtension(output.schemaFileExtension, output.tsconfig)}`,
     ),
     true,
   );

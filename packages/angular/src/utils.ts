@@ -157,7 +157,7 @@ export const buildAcceptJsonCondition = (
       isJsonContentType(contentType),
   );
   if (misrouted) {
-    return `${getAcceptExpression(contentTypes, accept)}.split(';')[0].includes('json')`;
+    return `(${getAcceptExpression(contentTypes, accept)}.split(';')[0] ?? '').includes('json')`;
   }
   return hasUppercaseMediaType(contentTypes)
     ? `${accept}.toLowerCase().includes('json')`
@@ -193,7 +193,7 @@ export const buildAcceptTextCondition = (
   if (!misrouted) {
     return `${accept}.startsWith('text/') || ${accept}.includes('xml')`;
   }
-  const baseType = `${accept}.split(';')[0].trim()`;
+  const baseType = `(${accept}.split(';')[0] ?? '').trim()`;
   return (
     `${baseType}.startsWith('text/') || ` +
     `/^(?:[^/]*\\/)?(xml|xml-dtd|xml-external-parsed-entity)$/.test(${baseType}) || ` +

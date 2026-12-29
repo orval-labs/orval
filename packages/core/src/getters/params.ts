@@ -259,6 +259,9 @@ export function getParams({
         operationId,
         context,
       ),
+      ...(defaultFormatType?.decode && {
+        defaultDecode: defaultFormatType.decode,
+      }),
       imports: resolvedValue.imports,
       originalSchema,
     };

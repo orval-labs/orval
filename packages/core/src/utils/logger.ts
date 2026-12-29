@@ -226,9 +226,20 @@ export function createLogger(packageName: string): OrvalLogger {
 
 export const logger = createLogger('@orval/core');
 
+let warnedMessagesPerOutput = new WeakMap<object, Set<string>>();
+
+export function warnOncePerOutput(output: object, message: string): void {
+  const warned = warnedMessagesPerOutput.get(output) ?? new Set<string>();
+  warnedMessagesPerOutput.set(output, warned);
+  if (warned.has(message)) return;
+  warned.add(message);
+  logger.warn(message);
+}
+
 export const getWarningCount = () => warningCount;
 export const resetWarnings = () => {
   warningCount = 0;
+  warnedMessagesPerOutput = new WeakMap<object, Set<string>>();
 };
 
 export function startMessage({

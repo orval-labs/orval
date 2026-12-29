@@ -3109,6 +3109,8 @@ export interface GetterResponse {
     errors: ResReqTypesValue[];
   };
   contentTypes: string[];
+  /** A success response declares JSON without a schema, which `types` omits. */
+  hasUntypedJson?: boolean;
   schemas: GeneratorSchema[];
 
   originalSchema?: OpenApiResponsesObject;
@@ -3184,6 +3186,8 @@ export interface GetterParam {
     | { encode: string; nullable?: boolean }
     | { warning: string }
     | { error: string };
+  /** The `formatType` `decode` that `implementation` calls for the default. */
+  defaultDecode?: string;
   imports: GeneratorImport[];
 }
 
@@ -3323,6 +3327,8 @@ export type ResReqTypesValue = ScalarValue & {
   formatTypeError?: string;
   formatTypeWarnings?: string[];
   isRef?: boolean;
+  /** The schema is a `$ref` to a component typed `string`. */
+  isStringAlias?: boolean;
   hasReadonlyProps?: boolean;
   key: string;
   contentType: string;
@@ -3537,7 +3543,10 @@ export type OpenApiSchemasObject = Record<string, OpenApiSchemaObject>;
 export type OpenApiReferenceObject = ReferenceObject;
 export type OpenApiComponentsObject = ComponentsObject;
 export type OpenApiPathsObject = PathsObject;
-export type OpenApiPathItemObject = PathItemObject;
+/** Adds the `query` operation of OpenAPI 3.2, which the 3.1 types lack. */
+export type OpenApiPathItemObject = PathItemObject & {
+  query?: OperationObject;
+};
 export type OpenApiResponsesObject = ResponsesObject;
 export type OpenApiResponseObject = ResponseObject;
 export type OpenApiParameterObject = ParameterObject;

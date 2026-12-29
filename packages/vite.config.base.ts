@@ -51,10 +51,12 @@ export const definePackage = (
         },
         test: {
           command: 'vp test',
-          cache:
-            extraTestCacheInputs.length > 0
-              ? { input: [{ auto: true }, ...extraTestCacheInputs] }
-              : true,
+          cache: {
+            // Cached tasks run without TMPDIR. `os.tmpdir()` then falls back to
+            // /tmp, which some sandboxes make read-only.
+            untrackedEnv: ['TMPDIR'],
+            input: [{ auto: true }, ...extraTestCacheInputs],
+          },
           dependsOn: ['build:release'],
         },
         clean: {

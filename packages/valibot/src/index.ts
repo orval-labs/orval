@@ -6,6 +6,7 @@ import {
   type GeneratorOptions,
   type GeneratorVerbOptions,
   getReferencedFormatTypeImports,
+  type OpenApiPathItemObject,
   pascal,
 } from '@orval/core';
 
@@ -63,14 +64,15 @@ const generateValibotRoute = (
   { typeName, verb, override, operationName }: GeneratorVerbOptions,
   { pathRoute, context }: GeneratorOptions,
 ) => {
-  const spec = context.spec.paths?.[pathRoute];
+  const spec: OpenApiPathItemObject | undefined =
+    context.spec.paths?.[pathRoute];
   if (spec == undefined) {
     throw new Error(`No such path ${pathRoute} in ${context.projectName}`);
   }
 
   startRun(context.spec);
 
-  const operation = verb === 'query' ? undefined : spec[verb];
+  const operation = spec[verb];
   const options = override.valibot;
   setUnsupportedMode(options.unsupported);
 

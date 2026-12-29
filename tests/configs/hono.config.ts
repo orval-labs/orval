@@ -192,4 +192,17 @@ export default defineConfig({
       },
     },
   },
+  queryMethod: {
+    output: {
+      target: '../generated/hono/query-method/endpoints.ts',
+      schemas: '../generated/hono/query-method/model',
+      mode: 'split',
+      client: 'hono',
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/query-method.yaml',
+    },
+  },
 });

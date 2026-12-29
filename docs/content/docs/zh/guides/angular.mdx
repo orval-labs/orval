@@ -492,6 +492,118 @@ const petName = computed(() => {
 当 `hasValue()` 为 false 时，推荐在 `computed()` 中返回一个兜底值，而不是无条件读取 `value()`。这样无论在模板还是组件逻辑中，都能安全处理加载中和错误状态。
 </Callout>
 
+### 用快照保留上一次的搜索结果
+
+用 `linkedSignal` 组合当前请求的快照和上一次返回的快照，就能在新请求加载期间或失败后继续显示上一次的搜索结果。下面的写法扩展了 Angular 文档中的[快照组合示例](https://angular.dev/guide/signals/resource#composing-resources-with-snapshots)。
+
+```ts title="keep-previous-value.ts"
+import {
+  linkedSignal,
+  type Resource,
+  resourceFromSnapshots,
+  type ResourceSnapshot,
+} from '@angular/core';
+
+export function keepPreviousValue<T>(source: Resource<T>): Resource<T> {
+  return resourceFromSnapshots(
+    linkedSignal<ResourceSnapshot<T>, ResourceSnapshot<T>>({
+      source: source.snapshot,
+      computation: (current, previous) => {
+        const last = previous?.value;
+        if (!last || last.status === 'error' || last.value === undefined) {
+          return current;
+        }
+
+        if (
+          current.status === 'loading' ||
+          (current.status === 'reloading' && current.value === undefined)
+        ) {
+          return { status: current.status, value: last.value };
+        }
+        if (current.status === 'error') {
+          return { status: 'resolved', value: last.value };
+        }
+        return current;
+      },
+    }),
+  );
+}
+```
+
+Angular 的 `error` 快照不能包含 `value`。如果已有结果，`keepPreviousValue` 会在请求失败时返回带有旧值的 `resolved` 快照，错误仍可从原请求的 `error()` 读取。重试失败的请求时，如果 `reloading` 快照没有值，函数会用上一次的结果补上，并保留 `reloading` 状态。
+
+`last.value === undefined` 判断让首次失败的请求保持在 `error` 状态，此时读取 `value()` 会抛出异常。`idle` 快照会原样返回，但由于 `linkedSignal` 会在读取时惰性更新上一次的缓存值，消费方需要在 `idle` 期间继续读取该组合资源（如下方模板中的 `pets.hasValue()`），清空输入才会重置保留的结果并清空列表。
+
+### 选择 `asReadonly()` 或 `toResourceState()`
+
+两种视图共享同一个请求，可以根据使用场景选择。
+
+- 组合快照时，用 Angular 的 `ref.asReadonly()` 获取 `Resource<T>`。它提供 `snapshot`，但没有 `reload()`。
+- 子组件需要显示请求状态并支持重试时，用 Orval 生成的 `toResourceState(ref)`。它返回的 `ResourceState<T>` 提供 `reload()`，但没有 `snapshot`。
+
+```ts title="pets.page.ts"
+private readonly ref = listPetsResource('application/json');
+readonly pets = this.ref.asReadonly();
+readonly state = toResourceState(this.ref);
+```
+
+### 为搜索输入添加防抖（Angular v22+）
+
+`samples/angular-app` 的 `http-resource` 页面用 `debounced` 等待用户停止输入 300 毫秒，再把搜索词传给 `searchPetsResource`。示例 API 的两个查询参数都是必填项，因此未使用的参数也要传 `null`。输入为空或只有空白字符时，让 `params` 返回 `undefined`，资源就会回到 `idle` 状态并清空列表。
+
+```ts title="pets.page.ts"
+import { Component, computed, debounced, signal } from '@angular/core';
+
+import {
+  searchPetsResource,
+  toResourceState,
+} from '../api/http-resource/pets/pets.service';
+import { keepPreviousValue } from './keep-previous-value';
+
+@Component({
+  selector: 'app-pets',
+  templateUrl: './pets.page.html',
+})
+export class PetsPage {
+  protected readonly term = signal('');
+  private readonly delayed = debounced(this.term, 300);
+  private readonly params = computed(() => {
+    const text = this.delayed.value()?.trim();
+    return text
+      ? { requirednullableString: text, requirednullableStringTwo: null }
+      : undefined;
+  });
+  private readonly request = searchPetsResource(this.params);
+  protected readonly pets = keepPreviousValue(this.request.asReadonly());
+  protected readonly search = toResourceState(this.request);
+}
+```
+
+`search.error()` 和 `request.error()` 读取同一个信号。用独立的 `@if` 块渲染列表，这样在显示加载或错误提示时，仍能看到上一次的搜索结果。
+
+```html title="pets.page.html"
+<label>
+  Search pets
+  <input type="search" (input)="term.set($event.target.value)" />
+</label>
+@if (search.isLoading()) {
+  <p>Searching…</p>
+}
+@if (search.error(); as error) {
+  <p role="alert">Search failed: {{ error.message }}</p>
+  <button type="button" [disabled]="search.isLoading()" (click)="search.reload()">
+    Retry
+  </button>
+}
+@if (pets.hasValue()) {
+  @for (pet of pets.value(); track pet.id) {
+    <p>{{ pet.name }}</p>
+  }
+}
+```
+
+Angular 将 `resourceFromSnapshots` 和 `debounced` 标记为实验性 API。它们只用于示例，Orval 生成的代码不依赖这两个 API。
+
 ### 多种内容类型
 
 当某个 operation 可能返回多种响应内容类型时，生成的 resource 可能会暴露 `accept` 参数，并针对不同的 `Accept` 值返回不同的结果类型。
@@ -719,9 +831,9 @@ const pet = showPetByIdResource(petId, 'application/json', undefined, {
 如果值会读取 signal，请使用函数形式，例如 `headers: () => ...`、`context: () => ...` 或 `request: (req) => ...`。Orval 会在 `httpResource` 的响应式 factory **内部** 调用这些函数，因此当其中读取的 signal 发生变化时，resource 会自动重新加载。普通对象或 `HttpContext` 实例只会在每次请求计算时读取一次，本身不会触发重新加载。
 </Callout>
 
-**所有请求的默认值。** 生成的 `httpResource` helper 会读取 [`override.requestOptions`](/zh/docs/reference/configuration/output#requestoptions)，这个选项同时也配置 Service，可以按 output、tag 或 operation 设置。Orval 会把以下键写入 `HttpResourceRequest`：`withCredentials`、`timeout`、`reportProgress`、`keepalive`、`cache`、`credentials`、`priority`、`mode`、`redirect`、`referrer`、`referrerPolicy`、`integrity`、`transferCache`、`context` 和 `headers`。其他键（例如 `observe`、`responseType` 和 `params`）只对 Service 生效。配置值无法表示 `HttpContext` 实例，因此请在调用处传入 `context`。
+**所有请求的默认值。** 生成的 `httpResource` helper 会读取 [`override.requestOptions`](/zh/docs/reference/configuration/output#requestoptions)，这个选项同时也配置 Service，可以按 output、tag 或 operation 设置。Orval 会把以下键写入 `HttpResourceRequest`：`withCredentials`、`timeout`、`reportProgress`、`keepalive`、`cache`、`credentials`、`priority`、`mode`、`redirect`、`referrer`、`referrerPolicy`、`integrity`、`transferCache`、`context` 和 `headers`。其他键（例如 `observe`、`responseType` 和 `params`）不会传给 resource。配置值无法表示 `HttpContext` 实例，因此请在调用处传入 `context`。
 
-两种 client 有两处不同。当 operation 带有 header 参数或调用时传入 `headers` 时，Service 会替换静态 `headers`，而 resource 会合并它们。对于具有多个成功内容类型的 operation，Service 方法不会应用静态 `requestOptions`，而对应的 resource 会应用。
+两种 client 对静态 `headers` 的处理不同。resource 会把 header 参数和调用时传入的 `headers` 合并到静态 header 之上。Service 在调用传入 `headers` 时会丢弃静态 `headers`。对于具有多个成功内容类型的 operation，Service 会把 header 参数合并到静态 header 之上，自行设置 `observe` 和 `responseType`，并在 operation 带有 query 参数时忽略静态 `params`。
 
 ```ts
 override: {

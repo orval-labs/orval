@@ -5,6 +5,7 @@ import type {
   GeneratorOptions,
   GeneratorVerbOptions,
   OpenApiParameterObject,
+  OpenApiPathItemObject,
   OpenApiReferenceObject,
   OpenApiSchemaObject,
 } from '@orval/core';
@@ -204,6 +205,35 @@ describe('generateSolidStart — query string serialization', () => {
     );
     expect(implementation).toContain('value.forEach((v) => {');
     expect(implementation).toContain('normalizedParams.append(key,');
+  });
+
+  it('reads the parameters of a QUERY operation', async () => {
+    const context = createTestContextSpec({
+      spec: {
+        paths: {
+          '/pets': {
+            query: {
+              parameters: [
+                {
+                  name: 'country',
+                  in: 'query',
+                  explode: true,
+                  schema: { type: 'array', items: { type: 'string' } },
+                },
+              ],
+              responses: { '200': { description: 'OK' } },
+            },
+          } as OpenApiPathItemObject,
+        },
+      },
+    });
+
+    const implementation = await generateImplementation(
+      makeVerbOptions({ verb: Verbs.QUERY, queryParams: STUB_QUERY_PARAMS }),
+      makeOptions(context),
+    );
+
+    expect(implementation).toContain('const explodeParameters = ["country"]');
   });
 
   it('does NOT generate explode logic for an array param with explode:false', async () => {

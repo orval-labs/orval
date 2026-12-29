@@ -285,7 +285,7 @@ export type GetItemResourceResult = NonNullable<ItemOutput>;
 export type ListMultiContentResourceResult = NonNullable<ItemOutput[] | string>;
 
 /**
- * Utility type for httpResource results with status tracking.
+ * Utility type for resource results with status tracking.
  *
  * Uses `globalThis.Error` to avoid collision with API model types named `Error`.
  */

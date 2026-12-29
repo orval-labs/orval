@@ -1849,6 +1849,71 @@ describe('generateMutatorConfig', () => {
       expect(result).not.toContain('headers');
       expect(result).not.toContain('Content-Type');
     });
+
+    it('should emit responseType text for Angular text-only success responses even with JSON errors', () => {
+      const response = {
+        ...minimalResponse,
+        types: {
+          success: [
+            {
+              value: 'string',
+              imports: [],
+              schemas: [],
+              type: 'string' as const,
+              key: '200',
+              isRef: false,
+              isEnum: false,
+              dependencies: [],
+              hasReadonlyProps: false,
+              contentType: 'text/plain',
+            },
+          ],
+          errors: [
+            {
+              value: 'ErrorResponse',
+              imports: [],
+              schemas: [],
+              type: 'object' as const,
+              key: '400',
+              isRef: false,
+              isEnum: false,
+              dependencies: [],
+              hasReadonlyProps: false,
+              contentType: 'application/json',
+            },
+          ],
+        },
+        contentTypes: ['text/plain', 'application/json'],
+      };
+      const angularResult = generateMutatorConfig({
+        route: '/health',
+        body: { ...minimalBody, contentType: '' },
+        headers: undefined,
+        queryParams: undefined,
+        response,
+        verb: Verbs.GET,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        hasSignal: false,
+        isExactOptionalPropertyTypes: false,
+        isAngular: true,
+      });
+      const nonAngularResult = generateMutatorConfig({
+        route: '/health',
+        body: { ...minimalBody, contentType: '' },
+        headers: undefined,
+        queryParams: undefined,
+        response,
+        verb: Verbs.GET,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        hasSignal: false,
+        isExactOptionalPropertyTypes: false,
+        isAngular: false,
+      });
+      expect(angularResult).toContain("responseType: 'text'");
+      expect(nonAngularResult).not.toContain('responseType');
+    });
   });
 });
 
@@ -1951,6 +2016,131 @@ describe('generateOptions', () => {
       );
       expect(result).toContain(`${key}: 'fallback'`);
     });
+  });
+
+  describe('QUERY through axios.request()', () => {
+    const generate = (
+      overrides: Partial<Parameters<typeof generateOptions>[0]> = {},
+    ) =>
+      generateOptions({
+        route: '/pets',
+        body: minimalBody,
+        response: {
+          imports: [],
+          definition: { success: 'Pet', errors: 'unknown' },
+          isBlob: false,
+          types: { success: [], errors: [] },
+          contentTypes: ['application/json'],
+          schemas: [],
+          originalSchema: {},
+        },
+        verb: Verbs.QUERY,
+        requestOptions: true,
+        isFormData: false,
+        isFormUrlEncoded: false,
+        isExactOptionalPropertyTypes: false,
+        hasSignal: false,
+        ...overrides,
+      });
+    // Evaluates the generated config the way the emitted client would.
+    const evaluate = (config: string, options?: object): unknown =>
+      runInNewContext(`(${config})`, {
+        data: { name: 'Rex' },
+        params: { limit: 1 },
+        options,
+      });
+
+    it('builds one config that the caller options cannot redirect', () => {
+      expect(
+        evaluate(generate({ queryParams: minimalQueryParam }), {
+          timeout: 500,
+          method: 'GET',
+          url: '/stray',
+          data: 'stray',
+          params: { page: 2 },
+        }),
+      ).toEqual({
+        timeout: 500,
+        method: 'QUERY',
+        url: '/pets',
+        data: { name: 'Rex' },
+        params: { limit: 1, page: 2 },
+      });
+    });
+
+    it('leaves out the options and the body that the operation does not have', () => {
+      expect(
+        evaluate(
+          generate({
+            body: { ...minimalBody, implementation: '' },
+            requestOptions: false,
+          }),
+        ),
+      ).toEqual({ method: 'QUERY', url: '/pets' });
+    });
+
+    it('leaves out a static method and url', () => {
+      expect(
+        evaluate(
+          generate({
+            requestOptions: { method: 'POST', url: '/stray', timeout: 500 },
+          }),
+        ),
+      ).toEqual({
+        timeout: 500,
+        method: 'QUERY',
+        url: '/pets',
+        data: { name: 'Rex' },
+      });
+      expect(
+        generate({ requestOptions: { method: 'POST' } }).match(/method:/g),
+      ).toHaveLength(1);
+    });
+  });
+
+  it('puts the response type and headers of an Angular dispatch last', () => {
+    const result = generateOptions({
+      route: '/pets',
+      body: minimalBody,
+      headers: {
+        schema: { name: 'GetPetsHeaders', model: '', imports: [] },
+        deps: [],
+        isOptional: false,
+        originalSchema: {},
+      },
+      response: {
+        imports: [],
+        definition: { success: 'string', errors: 'unknown' },
+        isBlob: false,
+        types: { success: [], errors: [] },
+        contentTypes: ['text/plain'],
+        schemas: [],
+        originalSchema: {},
+      },
+      verb: Verbs.GET,
+      requestOptions: {
+        withCredentials: true,
+        headers: { 'X-Static': 'yes' },
+        responseType: 'text',
+      },
+      isFormData: false,
+      isFormUrlEncoded: false,
+      isAngular: true,
+      angularObserve: 'body',
+      angularDispatch: { responseType: 'blob', headersRef: 'requestHeaders' },
+      isExactOptionalPropertyTypes: false,
+      hasSignal: false,
+    });
+
+    expect(result.match(/withCredentials|\.\.\.|\w+(?=: )/g)).toEqual([
+      'withCredentials',
+      '...',
+      'observe',
+      'responseType',
+      'headers',
+    ]);
+    expect(result).toContain("responseType: 'blob'");
+    expect(result).toContain('headers: requestHeaders');
   });
 
   describe('Angular static observe option', () => {

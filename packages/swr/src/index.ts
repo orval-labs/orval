@@ -671,7 +671,7 @@ export const ${swrKeyFnName} = (${queryKeyProps}) => [\`${route}\`${
       if (!Array.isArray(responseData) && !(typeof responseData === 'object' && 'data' in responseData)) return null
     }
 
-    return [\`${route}\`${queryParams ? ', ...(params ? [{...params,page}]: [{page}])' : ''}${
+    return [\`${route}\`${queryParams ? ', params ? {...params,page} : {page}' : ''}${
       body.implementation ? `, ${body.implementation}` : ''
     }] as const;
   }

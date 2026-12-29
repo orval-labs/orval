@@ -3,11 +3,14 @@ import type {
   GeneratorOptions,
   GeneratorVerbOptions,
   NormalizedOutputOptions,
+  OpenApiResponseObject,
+  OpenApiResponsesObject,
   OpenApiSchemaObject,
   ResReqTypesValue,
 } from '@orval/core';
 import {
   generateDependencyImports,
+  getResponse,
   GetterPropType,
   logger as coreLogger,
   Verbs,
@@ -2028,11 +2031,12 @@ describe('angular HttpClient generator', () => {
 
       const impl = generateHttpClientImplementation(verbOption, options);
 
-      expect(impl).toContain(
-        'this.http.put<Pet>(`/api/pets/${petId}`, updatePetBody, {',
+      const call = impl.replaceAll(/\s+/g, ' ');
+      expect(call).toContain(
+        'this.http.put<Pet>( `/api/pets/${petId}`, updatePetBody,{',
       );
-      expect(impl).toContain(
-        'this.http.put(`/api/pets/${petId}`, updatePetBody, {',
+      expect(call).toContain(
+        'this.http.put( `/api/pets/${petId}`, updatePetBody,{',
       );
     });
 
@@ -2118,8 +2122,8 @@ describe('angular HttpClient generator', () => {
       );
 
       // The HTTP call itself must still pass the body as the positional argument
-      expect(impl).toContain(
-        'this.http.post<Pet>(`/api/reservations/${token}/confirm`, confirmReservationBody, {',
+      expect(impl.replaceAll(/\s+/g, ' ')).toContain(
+        'this.http.post<Pet>( `/api/reservations/${token}/confirm`, confirmReservationBody,{',
       );
     });
 
@@ -2271,7 +2275,9 @@ describe('angular HttpClient generator', () => {
       expect(impl).not.toContain('Pet | undefined');
 
       // The HTTP call must pass the body as the positional argument.
-      expect(impl).toContain('this.http.put<Pet>(`/api/pets/${petId}`, pet, {');
+      expect(impl.replaceAll(/\s+/g, ' ')).toContain(
+        'this.http.put<Pet>( `/api/pets/${petId}`, pet,{',
+      );
     });
 
     it('preserves query params for multi-content responses', () => {
@@ -3120,6 +3126,155 @@ describe('angular HttpClient generator', () => {
       expect(impl).toMatch(
         /headers: \{\.\.\.Object\.fromEntries\(.*\) as NonNullable<typeof headers>, Accept: accept\}/,
       );
+      expect(impl).toMatch(
+        /responseType: .*'text'.*'json'|responseType: .*'json'.*'text'/,
+      );
+    });
+
+    it.each<[string, string[], string]>([
+      [
+        'JSON, text and blob',
+        ['application/json', 'text/plain', 'application/pdf'],
+        "responseType: accept2.includes('json') || accept2.includes('+json') ? 'json' : accept2.startsWith('text/') || accept2.includes('xml') ? 'text' : 'blob'",
+      ],
+      [
+        'a JSON media type parameter',
+        ['application/foo;profile=json', 'text/plain'],
+        "responseType: accept2.split(';')[0].trim().toLowerCase().includes('json') ? 'json' : accept2.startsWith('text/') || accept2.includes('xml') ? 'text' : 'blob'",
+      ],
+    ])(
+      'tests the renamed accept argument in the responseType for %s',
+      (_, contentTypes, expected) => {
+        const valueFor = (contentType: string) => {
+          if (contentType === 'text/plain') return 'string';
+          if (contentType === 'application/pdf') return 'Blob';
+          return 'Report';
+        };
+        const success = contentTypes.map((contentType) =>
+          createSuccessType(valueFor(contentType), contentType),
+        );
+        const verbOption = createVerbOption({
+          operationId: 'getReport',
+          operationName: 'getReport',
+          typeName: 'getReport',
+          props: [
+            {
+              name: 'accept',
+              definition: 'accept: string',
+              implementation: 'accept: string',
+              default: false,
+              required: true,
+              type: GetterPropType.PARAM,
+            },
+          ],
+          response: baseResponse({
+            definition: {
+              success: success.map(({ value }) => value).join(' | '),
+              errors: 'Error',
+            },
+            types: { success, errors: [] },
+            contentTypes,
+          }),
+          mutator: {
+            name: 'customHttpRequest',
+            path: './custom-instance.ts',
+            default: false,
+            hasSecondArg: true,
+            hasThirdArg: false,
+            isHook: false,
+          } as GeneratorVerbOptions['mutator'],
+        });
+
+        const implementation = generateHttpClientImplementation(
+          verbOption,
+          createGeneratorOptions({ route: '/reports/${accept}' }),
+        );
+
+        expect(implementation).toContain(expected);
+      },
+    );
+
+    it('passes responseType text to custom mutators for text/plain operations with JSON errors', () => {
+      const verbOption = createVerbOption({
+        operationId: 'health',
+        operationName: 'health',
+        typeName: 'health',
+        response: baseResponse({
+          definition: { success: 'string', errors: 'ErrorResponse' },
+          types: {
+            success: [createSuccessType('string', 'text/plain')],
+            errors: [
+              {
+                ...createSuccessType('ErrorResponse', 'application/json'),
+                key: '400',
+                type: 'object' as const,
+              },
+            ],
+          },
+          contentTypes: ['text/plain', 'application/json'],
+        }),
+        mutator: {
+          name: 'customHttpRequest',
+          path: './custom-instance.ts',
+          default: false,
+          hasSecondArg: true,
+          hasThirdArg: false,
+          isHook: false,
+        } as GeneratorVerbOptions['mutator'],
+      });
+
+      const impl = generateHttpClientImplementation(
+        verbOption,
+        createGeneratorOptions(),
+      );
+
+      expect(impl).toContain("responseType: 'text'");
+    });
+
+    it('passes responseType blob when a binary success content type has a json parameter', () => {
+      const verbOption = createVerbOption({
+        operationId: 'downloadMixed',
+        operationName: 'downloadMixed',
+        typeName: 'downloadMixed',
+        response: baseResponse({
+          definition: { success: 'Pet | string | Blob', errors: 'Error' },
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              createSuccessType('string', 'text/plain'),
+              createSuccessType(
+                'Blob',
+                'application/octet-stream; profile="json"',
+              ),
+            ],
+            errors: [],
+          },
+          contentTypes: [
+            'application/json',
+            'text/plain',
+            'application/octet-stream; profile="json"',
+          ],
+        }),
+        mutator: {
+          name: 'customHttpRequest',
+          path: './custom-instance.ts',
+          default: false,
+          hasSecondArg: true,
+          hasThirdArg: false,
+          isHook: false,
+        } as GeneratorVerbOptions['mutator'],
+      });
+
+      const impl = generateHttpClientImplementation(
+        verbOption,
+        createGeneratorOptions(),
+      );
+
+      expect(impl).toContain(
+        "accept.split(';')[0].trim().toLowerCase().includes('json') ? 'json'",
+      );
+      expect(impl).toContain(": 'blob'");
+      expect(impl).toContain('downloadMixed<TData = Pet | string | Blob>');
     });
 
     it('uses the shared query filter helper for mutator configs', () => {
@@ -4565,5 +4720,489 @@ describe('useDatesTransform', () => {
     expect(implementation).toContain('petBody: BodyType<Pet>');
     expect(implementation).toContain('data: petBody');
     expect(returnType?.()).not.toContain('serializeCreatePetRequest');
+  });
+});
+
+describe('responses without content (#4974)', () => {
+  const string = { schema: { type: 'string' } } as const;
+  const image = {};
+  const vendorJson = { schema: { type: 'integer' } } as const;
+  const empty = { description: 'empty' };
+  const output = createOutput();
+  output.override.formatType = {
+    blob: { type: 'Blob' },
+    nothing: { type: 'void' },
+    raw: { type: 'string' },
+  };
+  const readX = (responses: OpenApiResponsesObject) =>
+    createVerbOption({
+      operationName: 'readX',
+      typeName: 'readX',
+      response: getResponse({
+        responses,
+        operationName: 'readX',
+        context: createContextSpec(output),
+      }),
+    });
+  const ok = (content: NonNullable<OpenApiResponseObject['content']>) => ({
+    description: 'ok',
+    content,
+  });
+
+  it.each([
+    ['text/plain', string, 'text', 'string | void'],
+    ['image/png', image, 'blob', 'Blob | void'],
+  ])(
+    'generates no accept for %s and a 204',
+    (mediaType, content, responseType, dataType) => {
+      const verb = readX({ '200': ok({ [mediaType]: content }), '204': empty });
+      const header = generateAngularHeader(
+        createHeaderParams({ verbOptions: { readX: verb } }),
+      );
+      const implementation = generateHttpClientImplementation(
+        verb,
+        createGeneratorOptions(),
+      );
+
+      expect(header).not.toContain('ReadXAccept');
+      expect(implementation).not.toContain('accept');
+      expect(implementation).toContain(`responseType: '${responseType}'`);
+      expect(implementation).toContain(`readX<TData = ${dataType}>(`);
+    },
+  );
+
+  // Removing `accept` breaks callers, so only the shapes above lose it.
+  it.each<[string, OpenApiResponsesObject]>([
+    [
+      'vendor JSON and a 204',
+      { '200': ok({ 'application/vnd.test+json': vendorJson }), '204': empty },
+    ],
+    [
+      'two media types and a 204',
+      {
+        '200': ok({ 'text/plain': string, 'image/png': image }),
+        '204': empty,
+      },
+    ],
+    [
+      'text and a bodyless 201',
+      { '200': ok({ 'text/plain': string }), '201': empty },
+    ],
+    [
+      'text that is not a string and a 204',
+      { '200': ok({ 'text/plain': vendorJson }), '204': empty },
+    ],
+    [
+      'text, JSON without a schema and a 204',
+      {
+        '200': ok({ 'text/plain': string, 'application/json': {} }),
+        '204': empty,
+      },
+    ],
+    [
+      'an image, JSON without a schema and a 204',
+      {
+        '200': ok({ 'image/png': image, 'application/json': {} }),
+        '204': empty,
+      },
+    ],
+    [
+      'text/json and a 204',
+      { '200': ok({ 'text/json': string }), '204': empty },
+    ],
+    [
+      'text with a format mapped to Blob and a 204',
+      {
+        '200': ok({
+          'text/plain': { schema: { type: 'string', format: 'blob' } },
+        }),
+        '204': empty,
+      },
+    ],
+    [
+      'binary text with a format mapped to string and a 204',
+      {
+        '200': ok({
+          'text/plain': {
+            schema: {
+              type: 'string',
+              format: 'raw',
+              contentMediaType: 'application/octet-stream',
+            },
+          },
+        }),
+        '204': empty,
+      },
+    ],
+  ])('keeps the application/json accept for %s', (_, responses) => {
+    const implementation = generateHttpClientImplementation(
+      readX(responses),
+      createGeneratorOptions(),
+    );
+
+    expect(implementation).toContain(
+      "accept: 'application/json', options?: HttpClientOptions): Observable<void>;",
+    );
+  });
+
+  // `HttpClient` returns a string, which is not assignable to a branded type.
+  it.each([
+    [false, 'NameSchema | void'],
+    [true, 'string | void'],
+  ])(
+    'types a named string with useBrandedTypes %s as %s',
+    (useBrandedTypes, dataType) => {
+      const brandedOutput = createOutput();
+      brandedOutput.override.useBrandedTypes = useBrandedTypes;
+      const context = createContextSpec(brandedOutput);
+      context.spec.components = { schemas: { Name: { type: 'string' } } };
+      const verb = createVerbOption({
+        operationName: 'readX',
+        typeName: 'readX',
+        response: getResponse({
+          responses: {
+            '200': ok({
+              'text/plain': { schema: { $ref: '#/components/schemas/Name' } },
+            }),
+            '204': empty,
+          },
+          operationName: 'readX',
+          context,
+        }),
+      });
+
+      expect(
+        generateHttpClientImplementation(verb, {
+          ...createGeneratorOptions(),
+          context,
+        }),
+      ).toContain(`readX<TData = ${dataType}>(`);
+    },
+  );
+
+  // The import would be unused, which `noUnusedLocals` reports.
+  it.each<[string, OpenApiSchemaObject, boolean, string[]]>([
+    ['with a branded type', { type: 'string' }, true, []],
+    [
+      'for a binary body',
+      {
+        type: 'string',
+        format: 'raw',
+        contentMediaType: 'application/octet-stream',
+      },
+      false,
+      [],
+    ],
+    ['that the type names', { type: 'string' }, false, ['NameSchema']],
+  ])(
+    'imports a named string %s only when the file uses it',
+    async (name, Name, useBrandedTypes, expected) => {
+      const context = createContextSpec(
+        createOutput({
+          override: { ...output.override, useBrandedTypes },
+        }),
+      );
+      context.spec.components = { schemas: { Name } };
+      // Core caches a resolved `$ref` by project name.
+      context.projectName = name;
+      const { imports } = await generateAngular(
+        createVerbOption({
+          operationName: 'readX',
+          typeName: 'readX',
+          response: getResponse({
+            responses: {
+              '200': ok({
+                'text/plain': { schema: { $ref: '#/components/schemas/Name' } },
+              }),
+              '204': empty,
+            },
+            operationName: 'readX',
+            context,
+          }),
+        }),
+        { ...createGeneratorOptions(), context },
+        'angular',
+      );
+
+      expect(
+        imports.flatMap(({ name }) => (name === 'NameSchema' ? [name] : [])),
+      ).toEqual(expected);
+    },
+  );
+
+  it('keeps the accept of a 204 body whose format maps to void', () => {
+    const implementation = generateHttpClientImplementation(
+      readX({
+        '200': ok({ 'text/plain': string }),
+        '204': ok({
+          'application/vnd.test+json': {
+            schema: { type: 'string', format: 'nothing' },
+          },
+        }),
+      }),
+      createGeneratorOptions(),
+    );
+
+    expect(implementation).toContain(
+      "accept: 'application/vnd.test+json', options?: HttpClientOptions): Observable<void>;",
+    );
+  });
+});
+
+describe('request options with several response media types (#4968)', () => {
+  const headers = {
+    schema: { name: 'ReadXHeaders', model: '', imports: [] },
+    deps: [],
+    isOptional: false,
+    originalSchema: {},
+  } satisfies NonNullable<GeneratorVerbOptions['headers']>;
+  const prop = (name: string) => ({
+    name,
+    definition: `${name}: string`,
+    implementation: `${name}: string`,
+    default: undefined,
+    required: true,
+  });
+  const generate = ({
+    observeMode,
+    requestOptions = true,
+    pathParam = 'id',
+    useBigInt = false,
+    ...overrides
+  }: Partial<GeneratorVerbOptions> & {
+    observeMode?: 'body' | 'separate' | 'overloads';
+    requestOptions?: Record<string, unknown> | boolean;
+    pathParam?: string;
+    useBigInt?: boolean;
+  }) => {
+    const { override } = createVerbOption();
+    return generateHttpClientImplementation(
+      createVerbOption({
+        operationName: 'readX',
+        typeName: 'readX',
+        params: [],
+        response: baseResponse({
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              createSuccessType('string', 'text/plain'),
+            ],
+            errors: [],
+          },
+        }),
+        ...overrides,
+        props: [
+          { ...prop(pathParam), type: GetterPropType.PARAM },
+          ...(overrides.headers
+            ? [{ ...prop('headers'), type: GetterPropType.HEADER }]
+            : []),
+        ],
+        override: {
+          ...override,
+          requestOptions,
+          useBigInt,
+          angular: { ...override.angular, observeMode },
+        },
+      }),
+      createGeneratorOptions({ route: `/x/\${${pathParam}}` }),
+    );
+  };
+  /** The names that the methods declare with `const`, once per method. */
+  const constants = (implementation: string) => [
+    ...new Set(
+      [...implementation.matchAll(/^ *const (\w+) = /gm)]
+        .map(([, name]) => name)
+        // A callback in the header expression declares it.
+        .filter((name) => name !== 'values'),
+    ),
+  ];
+
+  describe.each([undefined, 'overloads', 'body', 'separate'] as const)(
+    'observeMode %s',
+    (observeMode) => {
+      it('does not redeclare the headers parameter', () => {
+        const implementation = generate({ observeMode, headers });
+
+        expect(constants(implementation)).toEqual(['requestHeaders']);
+        expect(implementation).toContain('Object.entries(headers ?? {})');
+      });
+
+      it.each([
+        'requestHeaders',
+        'declaredHeaders',
+        'filteredParams',
+        'accept',
+      ])('declares no variable with the name of the parameter %s', (name) => {
+        const implementation = generate({
+          observeMode,
+          headers,
+          pathParam: name,
+          queryParams: createQueryParams(),
+        });
+
+        expect(constants(implementation)).toHaveLength(2);
+        expect(constants(implementation)).not.toContain(name);
+        expect(implementation).toContain(`\`/x/\${${name}}\``);
+      });
+
+      it('applies the static options before the ones of the caller', () => {
+        const implementation = generate({
+          observeMode,
+          requestOptions: {
+            withCredentials: true,
+            headers: { 'X-Static': 'yes' },
+            observe: 'response',
+            responseType: 'blob',
+          },
+        });
+
+        expect(implementation).toMatch(
+          /withCredentials: true,\s*\.\.\.\(options as/,
+        );
+        expect(implementation).toContain(
+          "Object.entries<string | string[]>({ ...(options?.headers ? {} : { 'X-Static': 'yes', }) })",
+        );
+        expect(implementation).not.toContain("responseType: 'blob'");
+        for (const [call] of implementation.matchAll(/this\.http\.get[^;]+/g)) {
+          expect(call.match(/headers:|observe:|responseType:/g)).toEqual([
+            'observe:',
+            'responseType:',
+            'headers:',
+          ]);
+        }
+      });
+
+      it.each([undefined, headers])(
+        'reads no options with requestOptions off (header parameters: %o)',
+        (declared) => {
+          const implementation = generate({
+            observeMode,
+            requestOptions: false,
+            headers: declared,
+          });
+
+          expect(implementation).not.toMatch(/\boptions\b/);
+          expect(implementation).toContain('new HttpHeaders()');
+          expect(implementation.includes('headers ?? {}')).toBe(!!declared);
+        },
+      );
+
+      // `HttpHeaders` ignores the case of a name, a plain object does not.
+      it.each([undefined, headers])(
+        'sets Accept on an HttpHeaders (header parameters: %o)',
+        (declared) => {
+          const implementation = generate({ observeMode, headers: declared });
+
+          expect(implementation).toContain(
+            'options?.headers instanceof HttpHeaders ? options.headers : new HttpHeaders(options?.headers)',
+          );
+          expect(implementation).toContain(".set('Accept', accept);");
+          expect(implementation).not.toContain('Accept: accept');
+        },
+      );
+    },
+  );
+
+  const jsonBody = {
+    ...createVerbOption().body,
+    implementation: 'item',
+    definition: 'Item',
+    contentType: 'application/json',
+  };
+
+  it.each([
+    ['header parameters', { headers }],
+    ['a generated Content-Type', { useBigInt: true, body: jsonBody }],
+    ['both', { headers, useBigInt: true, body: jsonBody }],
+  ] as const)(
+    'has the compiler check the static headers next to %s',
+    (_, overrides) => {
+      const implementation = generate({
+        verb: 'put',
+        requestOptions: { headers: { 'X-Null': null } },
+        ...overrides,
+      });
+
+      expect(implementation).toMatch(
+        /Array\.of<Record<string, string \| string\[\]>>\([\s\S]+'X-Null': null[\s\S]+\)\.flatMap\(Object\.entries\)/,
+      );
+      expect(implementation).not.toContain('as Record<string,');
+    },
+  );
+
+  it('keeps the generated Content-Type below declared and static headers', () => {
+    const implementation = generate({
+      useBigInt: true,
+      verb: 'put',
+      headers,
+      requestOptions: { headers: { 'content-type': 'application/x-static' } },
+      body: jsonBody,
+    });
+
+    expect(implementation).toMatch(
+      /headers \?\? \{\}[\s\S]+'content-type': 'application\/x-static'[\s\S]+'Content-Type': 'application\/json'/,
+    );
+  });
+
+  it('writes params once, and keeps static params without query parameters', () => {
+    const requestOptions = { params: { staticParam: '1' } };
+    const calls = (implementation: string) =>
+      [...implementation.matchAll(/this\.http\.get[^;]+/g)].map(([call]) =>
+        call.match(/params: \S+/g),
+      );
+
+    expect(
+      calls(generate({ requestOptions, queryParams: createQueryParams() })),
+    ).toEqual(Array.from({ length: 3 }, () => ['params: filteredParams,']));
+    expect(calls(generate({ requestOptions }))).toEqual(
+      Array.from({ length: 3 }, () => ['params: {']),
+    );
+  });
+
+  it.each([
+    ['get', false],
+    ['post', false],
+    ['delete', true],
+    ['query', true],
+  ] as const)(
+    'leaves static options out of a %s that cannot take them',
+    (verb, takesBody) => {
+      const implementation = generate({
+        verb,
+        requestOptions: { context: {}, body: 'static', timeout: 1 },
+      });
+
+      expect(implementation).toContain('timeout: 1');
+      expect(implementation).not.toContain('context:');
+      expect(implementation.includes("body: 'static'")).toBe(takesBody);
+    },
+  );
+
+  it('imports HttpHeaders as a value with requestOptions off', async () => {
+    const { override } = createVerbOption();
+    const { imports } = await generateAngular(
+      createVerbOption({
+        response: baseResponse({
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              createSuccessType('string', 'text/plain'),
+            ],
+            errors: [],
+          },
+        }),
+        override: {
+          ...override,
+          requestOptions: false,
+          angular: { ...override.angular, observeMode: 'body' },
+        },
+      }),
+      createGeneratorOptions(),
+      'angular',
+    );
+
+    expect(imports.find(({ name }) => name === 'HttpHeaders')?.values).toBe(
+      true,
+    );
   });
 });
