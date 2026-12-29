@@ -998,4 +998,24 @@ describe('getFormatTypeFunctionImports', () => {
       getFormatTypeFunctionImports('$date(x); Schema.parse(y)', imports),
     ).toEqual([{ ...$date, values: true }]);
   });
+
+  it('skips a name in a string or a comment', () => {
+    expect(
+      getFormatTypeFunctionImports(
+        '// dayjs\nconst url = `/dayjs/${toIso(at)}`;',
+        override,
+      ),
+    ).toEqual([{ ...toIso, values: true }]);
+  });
+
+  it('finds the object of a member function', () => {
+    const box = { name: 'Box', importPath: './box' };
+    expect(
+      getFormatTypeFunctionImports('/* Box */ const at = Box.decode(value);', {
+        formatType: {
+          date: { type: 'Box', decode: 'Box.decode', decodeImport: box },
+        },
+      }),
+    ).toEqual([{ ...box, values: true }]);
+  });
 });

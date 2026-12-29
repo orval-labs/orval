@@ -2,6 +2,7 @@ export * from './assertion';
 export * from './async-reduce';
 export * from './barrel-re-exports';
 export * from './case';
+export * from './code-text';
 export * from './collection';
 export * from './compare-version';
 export * from './content-mapper';
