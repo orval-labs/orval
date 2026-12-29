@@ -4268,7 +4268,10 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
                       ...json(mode === 'collision' ? 'Pet' : 'PetResponse'),
                     },
                   },
-                  requestBodies: { Data: json('DataBody') },
+                  requestBodies: {
+                    Data: { $ref: '#/components/requestBodies/Shared' },
+                    Shared: json('DataBody'),
+                  },
                 },
               },
             },

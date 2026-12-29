@@ -29,6 +29,7 @@ import {
   type OpenApiParameterWithSchemaObject,
   type OpenApiReferenceObject,
   type OpenApiRequestBodyObject,
+  type OpenApiResponseObject,
   type OpenApiSchemaObject,
   pascal,
   resolveRef,
@@ -1166,12 +1167,12 @@ function getReusableSchemaRoots(
         const name = resolveSchemaName(ref, context);
         const schema = byName.get(name);
         if (schema === undefined) continue;
-        // A response named Pet can point straight to schemas.PetResponse.
-        // Its target already owns that export, even when it is itself an alias.
-        const component = components[key];
-        const media = isInlineSchema(component)
-          ? Object.values(component.content ?? {}).filter(hasSchemaDefinition)
-          : [];
+        // A response named Pet can point to schemas.PetResponse through
+        // another response. The schema already owns that export.
+        const { content } = resolveRef<
+          OpenApiRequestBodyObject | OpenApiResponseObject
+        >(components[key], context).schema;
+        const media = Object.values(content ?? {}).filter(hasSchemaDefinition);
         if (
           media.length > 0 &&
           media.every((entry) => {
