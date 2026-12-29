@@ -2,7 +2,6 @@ import {
   type GeneratorVerbOptions,
   getAngularFilteredParamsHelperBody,
   getAngularObjectParamStrategies,
-  camel,
   getDefaultContentType,
   getReferencedIdentifiers,
   getUniqueName,
@@ -197,54 +196,6 @@ export const getOverrideMutatorNames = (
   }
   for (const tagOverride of Object.values(override.tags)) {
     if (tagOverride) collect(tagOverride);
-  }
-  return names;
-};
-
-/**
- * Collects raw and camel-cased parameter names across an OpenAPI document so
- * file-level helper names cannot be shadowed by operation parameters (even
- * across tag-split files where header and method builders only see their own
- * subset of operations).
- */
-export const getSpecParameterNames = (
-  spec: GlobalTypeContext['spec'] | undefined,
-): string[] => {
-  const names: string[] = [];
-  if (!spec) return names;
-  const collectParams = (params: unknown) => {
-    if (!Array.isArray(params)) return;
-    for (const param of params as unknown[]) {
-      if (
-        param &&
-        typeof param === 'object' &&
-        'name' in param &&
-        typeof param.name === 'string'
-      ) {
-        names.push(param.name);
-        const sanitized = sanitize(param.name);
-        if (sanitized && sanitized !== param.name) {
-          names.push(sanitized);
-        }
-        const camelName = camel(param.name);
-        if (camelName && camelName !== param.name) {
-          names.push(camelName);
-        }
-      }
-    }
-  };
-  for (const pathItem of Object.values(spec.paths ?? {})) {
-    if (typeof pathItem !== 'object') continue;
-    collectParams((pathItem as { parameters?: unknown }).parameters);
-    for (const operation of Object.values(pathItem)) {
-      if (
-        operation &&
-        typeof operation === 'object' &&
-        'parameters' in operation
-      ) {
-        collectParams((operation as { parameters?: unknown }).parameters);
-      }
-    }
   }
   return names;
 };

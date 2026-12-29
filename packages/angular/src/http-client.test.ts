@@ -816,7 +816,7 @@ describe('angular HttpClient generator', () => {
       expect(readYImpl).toContain('paramsToObject2(options?.params)');
     });
 
-    it('reserves spec parameter names and nested formData.mutator.name (#5105)', () => {
+    it('reserves nested formData.mutator.name when selecting helper names (#5105)', () => {
       const output = createOutput({
         override: {
           ...createOutput().override,
@@ -843,20 +843,7 @@ describe('angular HttpClient generator', () => {
       const spec = {
         openapi: '3.1.0',
         info: { title: 'Test', version: '1.0.0' },
-        paths: {
-          '/items/{filterParams3}': {
-            get: {
-              parameters: [
-                {
-                  name: 'filterParams3',
-                  in: 'path' as const,
-                  required: true,
-                  schema: { type: 'string' as const },
-                },
-              ],
-            },
-          },
-        },
+        paths: {},
       };
       const readY = createVerbOption({
         operationId: 'readY',
@@ -878,76 +865,8 @@ describe('angular HttpClient generator', () => {
         context: { spec, output },
       });
 
-      expect(header).toContain('function filterParams4(');
-      expect(readYImpl).toContain('filterParams4(');
-    });
-
-    it('matches helper name when another operation uses a kebab-case path param {filter-params} (#5105)', () => {
-      const output = createOutput();
-      const spec = {
-        openapi: '3.1.0',
-        info: { title: 'Test', version: '1.0.0' },
-        paths: {
-          '/b/{filter-params}': {
-            get: {
-              parameters: [
-                {
-                  name: 'filter-params',
-                  in: 'path' as const,
-                  required: true,
-                  schema: { type: 'string' as const },
-                },
-              ],
-            },
-          },
-        },
-      };
-      const readA = createVerbOption({
-        operationId: 'readA',
-        operationName: 'readA',
-        queryParams: createQueryParams({
-          schema: { name: 'ReadAParams', model: '', imports: [] },
-        }),
-      });
-      const readB = createVerbOption({
-        operationId: 'readB',
-        operationName: 'readB',
-        params: [
-          {
-            name: 'filterParams',
-            definition: 'filterParams: string',
-            implementation: 'filterParams: string',
-            default: undefined,
-            required: true,
-            imports: [],
-          },
-        ],
-        props: [
-          {
-            name: 'filterParams',
-            definition: 'filterParams: string',
-            implementation: 'filterParams: string',
-            default: undefined,
-            required: true,
-            type: GetterPropType.PARAM,
-          },
-        ],
-      });
-
-      const header = generateAngularHeader(
-        createHeaderParams({
-          output,
-          spec,
-          verbOptions: { readA, readB },
-        }),
-      );
-      const readAImpl = generateHttpClientImplementation(readA, {
-        route: '/a',
-        context: { spec, output },
-      });
-
-      expect(header).toContain('function filterParams2(');
-      expect(readAImpl).toContain('filterParams2(');
+      expect(header).toContain('function filterParams3(');
+      expect(readYImpl).toContain('filterParams3(');
     });
 
     it('includes both explicit default-tagged and untagged operations in the default bucket', () => {

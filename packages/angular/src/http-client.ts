@@ -77,7 +77,6 @@ import {
   buildAcceptTextCondition,
   getAngularFileHelperNames,
   getReservedNames,
-  getSpecParameterNames,
   buildServiceClassOpen,
   getRelevantVerbOptionsForTag,
   hasGatedObjectQueryParamStrategies,
@@ -643,10 +642,7 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
     hasGatedObjectQueryParamStrategies,
   );
   const acceptHelpers = buildAcceptHelpers(relevantVerbs, output);
-  const fileHelperNames = getAngularFileHelperNames(output.override, [
-    ...getSpecParameterNames(spec),
-    ...relevantVerbs.flatMap((verb) => [...getReservedNames(verb, verb.route)]),
-  ]);
+  const fileHelperNames = getAngularFileHelperNames(output.override);
 
   return buildServiceClassOpen({
     context: { spec, output },
@@ -738,23 +734,7 @@ export const generateHttpClientImplementation = (
 ) => {
   const fileHelperNames =
     providedFileHelperNames ??
-    getAngularFileHelperNames(context.output.override, [
-      ...getSpecParameterNames(context.spec),
-      ...getReservedNames(
-        {
-          props,
-          params,
-          queryParams,
-          body,
-          mutator,
-          formData,
-          formUrlEncoded,
-          paramsSerializer,
-          paramsFilter,
-        },
-        _route,
-      ),
-    ]);
+    getAngularFileHelperNames(context.output.override);
   // Class-local spelling for Angular tag-scoped classes; see
   // GeneratorVerbOptions.methodName.
   const operationName = methodName ?? reservedOperationName;
