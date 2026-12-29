@@ -867,7 +867,9 @@ const applySignalRoute = (
   useNamedParams: boolean,
   contextName: string,
 ): string => {
-  const paramsByName = new Map(params.map((param) => [param.name, param]));
+  const paramsByName = new Map(
+    params.map((param) => [param.localName ?? param.name, param]),
+  );
   // Rewrite the route's interpolations only. A plain `replaceAll('${x}', ...)`
   // would also hit escaped static text such as `\${x}` coming from a spec path
   // like `/foo${x}` (#3703).

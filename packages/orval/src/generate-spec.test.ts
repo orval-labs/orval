@@ -376,9 +376,13 @@ const createTempWorkspace = async () => {
   return mkdtemp(path.join(os.tmpdir(), 'orval-gen-spec-'));
 };
 
-it.each(['both', 'httpResource'] as const)(
-  'renames only path arguments that collide in the %s client',
-  async (retrievalClient) => {
+it.each([
+  ['both', true],
+  ['both', false],
+  ['httpResource', true],
+] as const)(
+  'avoids path argument collisions in the %s client (named: %s)',
+  async (retrievalClient, useNamedParameters) => {
     const workspace = await createTempWorkspace();
     const money = { name: 'Money', importPath: './money' };
     const amount = { type: 'string', format: 'decimal' } as const;
@@ -388,10 +392,11 @@ it.each(['both', 'httpResource'] as const)(
       openapi: '3.0.3',
       info: { title: 'Prices', version: '1' },
       paths: {
-        '/prices/{headers}/{headers2}/{encodedParams}': {
+        '/prices/{headers}/{headers2}/{encodedParams}/{filterParams}': {
           parameters: [
             { in: 'path', name: 'headers', required: true, schema: text },
             { in: 'path', name: 'headers2', required: true, schema: text },
+            { in: 'path', name: 'filterParams', required: true, schema: text },
             {
               in: 'path',
               name: 'encodedParams',
@@ -422,7 +427,8 @@ it.each(['both', 'httpResource'] as const)(
             headers: true,
             override: {
               angular: { retrievalClient },
-              useNamedParameters: true,
+              useNamedParameters,
+              requestOptions: false,
               formatType: {
                 decimal: {
                   type: 'Money',
@@ -440,24 +446,32 @@ it.each(['both', 'httpResource'] as const)(
       const read = (file: string) =>
         fs.readFileSync(path.join(workspace, file), 'utf8');
       const service = read('api.service.ts');
+      const resource =
+        retrievalClient === 'both' ? read('api.resource.ts') : service;
       if (retrievalClient === 'both') {
-        const resource = read('api.resource.ts');
         expect(resource).toMatch(/import \{\s*Money\s*\} from '\.\/money'/);
         expect(service).toContain(
-          '{ headers3, headers2, encodedParams2 }: ReadPricePathParameters',
+          'const filteredParams = filterParams(encodedParams,',
         );
         expect(service).toContain(
-          '/prices/${headers3}/${headers2}/${Money.encode(encodedParams2)}',
+          useNamedParameters
+            ? '{ headers: headers3, headers2, encodedParams: encodedParams2, filterParams: filterParams2 }: ReadPricePathParameters'
+            : 'filterParams2: string',
         );
-      } else {
-        expect(service).toMatch(/pathParams\(\w*\)\?\.headers\}/);
-        expect(service).toMatch(
-          /Money\.encode\(pathParams\(\w*\)!\.encodedParams\)/,
+        expect(service).toContain(
+          '/prices/${headers3}/${headers2}/${Money.encode(encodedParams2)}/${filterParams2}',
         );
       }
-      expect(service).toContain(
-        '{ headers, headers2, encodedParams }: SavePricePathParameters',
-      );
+      if (useNamedParameters) {
+        expect(resource).toMatch(/pathParams\(\w*\)\?\.headers\}/);
+        expect(resource).toMatch(
+          /Money\.encode\(pathParams\(\w*\)!\.encodedParams\)/,
+        );
+        expect(resource).toMatch(/pathParams\(\w*\)\?\.filterParams\}/);
+        expect(service).toContain(
+          '{ headers, headers2, encodedParams, filterParams }: SavePricePathParameters',
+        );
+      }
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }

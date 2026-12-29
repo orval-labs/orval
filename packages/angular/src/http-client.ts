@@ -746,7 +746,9 @@ export const generateHttpClientImplementation = (
   // here exactly once and nowhere downstream.
   let route = encodeRouteParameters(
     _route,
-    params,
+    params.map((param) =>
+      param.localName ? { ...param, name: param.localName } : param,
+    ),
     context.output.urlEncodeParameters,
   );
   // MUST run after the urlEncodeParameters/makeRouteSafe step above:

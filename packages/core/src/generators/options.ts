@@ -9,7 +9,6 @@ import {
   type GetterBody,
   type GetterQueryParam,
   type GetterResponse,
-  type NormalizedAngularOptions,
   type NormalizedOutputOptions,
   OutputClient,
   OutputHttpClient,
@@ -33,26 +32,6 @@ import {
  * {@link GetterQueryParam.objectQueryParams}. See issue #3705.
  */
 export type AngularObjectParamStrategy = 'flatten' | 'comma' | 'deepObject';
-
-/** In httpResource mode, mutations still generate service methods. */
-export function isAngularRetrievalVerb(
-  verb: Verbs,
-  operationName?: string,
-  clientOverride?: NormalizedAngularOptions['client'],
-): boolean {
-  if (clientOverride === 'httpResource') return true;
-  if (clientOverride === 'httpClient') return false;
-  if (verb === 'get' || verb === 'query') return true;
-
-  if (verb === 'post' && operationName) {
-    const prefix = /^(?:search|list|find|query|get|fetch|lookup|filter)/i.exec(
-      operationName,
-    )?.[0];
-    // A lowercase letter after the prefix means it is part of a longer word.
-    return !!prefix && !/^[a-z]/.test(operationName.slice(prefix.length));
-  }
-  return false;
-}
 
 const getRequiredNullCondition = (requiredNullableKeys: string[]) =>
   requiredNullableKeys.length > 0

@@ -171,11 +171,20 @@ export function getParams({
     const allowReserved =
       'allowReserved' in parameter ? parameter.allowReserved : false;
 
-    const name = renamedParams?.get(identifier) ?? identifier;
+    // The Angular service destructures the named argument, but httpResource
+    // reads its properties directly. Only the local binding needs a suffix.
+    const renamed = renamedParams?.get(identifier);
+    const binding =
+      renamed &&
+      output.client === 'angular' &&
+      output.override.useNamedParameters
+        ? { name: identifier, localName: renamed }
+        : { name: renamed ?? identifier };
+    const { name } = binding;
 
     if (!schema) {
       return {
-        name,
+        ...binding,
         ...(description && { description }),
         definition: `${name}${required ? '' : '?'}: unknown`,
         implementation: `${name}${required ? '' : '?'}: unknown`,
@@ -243,7 +252,7 @@ export function getParams({
     }`; // FIXME: in Vue if we have `version: MaybeRef<number | undefined | null> = 1` and we don't pass version, the unref(version) will be `undefined` and not `1`, so we need to handle default value somewhere in implementation and not in the definition
 
     return {
-      name,
+      ...binding,
       ...(description && { description }),
       definition,
       implementation,
