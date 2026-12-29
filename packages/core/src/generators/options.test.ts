@@ -1582,6 +1582,37 @@ describe('generateFormDataAndUrlEncodedFunction', () => {
     ).toBe('const formData = new FormData();\n');
   });
 
+  it('calls form handlers through localAlias when set (#5105)', () => {
+    const handler = {
+      name: 'applyOrvalRequestExtension',
+      localAlias: 'applyOrvalRequestExtension2',
+      path: './helpers.ts',
+      default: false,
+      hasErrorType: false,
+      errorTypeName: '',
+      hasSecondArg: false,
+      hasThirdArg: false,
+      isHook: false,
+    };
+
+    expect(
+      generateFormDataAndUrlEncodedFunction({
+        body: formBody,
+        formData: handler,
+        isFormData: true,
+        isFormUrlEncoded: false,
+      }),
+    ).toBe('const formData = applyOrvalRequestExtension2(pet)');
+    expect(
+      generateFormDataAndUrlEncodedFunction({
+        body: formBody,
+        formUrlEncoded: handler,
+        isFormData: false,
+        isFormUrlEncoded: true,
+      }),
+    ).toBe('const formUrlEncoded = applyOrvalRequestExtension2(pet)');
+  });
+
   it('builds no form for an omitted optional body', () => {
     const body = { ...formBody, isOptional: true };
 

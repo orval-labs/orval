@@ -768,10 +768,9 @@ const getHeaderHelperNames = (
   ]);
   return {
     setAccept: getUniqueName('setOrvalAcceptHeader', reservedNames),
-    // Only a request with static headers calls this helper next to the inputs.
-    merge: verbOptions.some(hasStaticHeaders)
-      ? getUniqueName('mergeOrvalResourceHeaders', reservedNames)
-      : 'mergeOrvalResourceHeaders',
+    // Emitted unconditionally in buildHttpResourceOptionsUtilities and called by
+    // applyOrvalRequestExtension, so always pick a collision-free name.
+    merge: getUniqueName('mergeOrvalResourceHeaders', reservedNames),
     copyOptions: getUniqueName('copyOrvalResourceOptions', reservedNames),
     filterParams: getUniqueName('filterParams', reservedNames),
     paramsToObject: getUniqueName('paramsToObject', reservedNames),

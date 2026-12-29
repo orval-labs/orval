@@ -1950,7 +1950,7 @@ export function generateFormDataAndUrlEncodedFunction({
 
   if (isFormData && body.formData) {
     if (formData) {
-      return `const formData = ${guard}${formData.name}(${body.implementation})`;
+      return `const formData = ${guard}${formData.localAlias ?? formData.name}(${body.implementation})`;
     }
 
     if (body.formatTypeError) throw new Error(body.formatTypeError);
@@ -1960,7 +1960,7 @@ export function generateFormDataAndUrlEncodedFunction({
 
   if (isFormUrlEncoded && body.formUrlEncoded) {
     if (formUrlEncoded) {
-      return `const formUrlEncoded = ${guard}${formUrlEncoded.name}(${body.implementation})`;
+      return `const formUrlEncoded = ${guard}${formUrlEncoded.localAlias ?? formUrlEncoded.name}(${body.implementation})`;
     }
 
     if (body.formatTypeError) throw new Error(body.formatTypeError);

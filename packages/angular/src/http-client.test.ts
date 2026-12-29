@@ -816,6 +816,72 @@ describe('angular HttpClient generator', () => {
       expect(readYImpl).toContain('paramsToObject2(options?.params)');
     });
 
+    it('reserves spec parameter names and nested formData.mutator.name (#5105)', () => {
+      const output = createOutput({
+        override: {
+          ...createOutput().override,
+          formData: {
+            disabled: false,
+            arrayHandling: 'serialize' as never,
+            mutator: {
+              path: './form-data.ts',
+              name: 'filterParams2',
+              default: false,
+            },
+          },
+          operations: {
+            tagAOp: {
+              paramsFilter: {
+                path: './helpers.ts',
+                name: 'filterParams',
+                default: false,
+              },
+            },
+          },
+        },
+      });
+      const spec = {
+        openapi: '3.1.0',
+        info: { title: 'Test', version: '1.0.0' },
+        paths: {
+          '/items/{filterParams3}': {
+            get: {
+              parameters: [
+                {
+                  name: 'filterParams3',
+                  in: 'path' as const,
+                  required: true,
+                  schema: { type: 'string' as const },
+                },
+              ],
+            },
+          },
+        },
+      };
+      const readY = createVerbOption({
+        operationId: 'readY',
+        operationName: 'readY',
+        queryParams: createQueryParams({
+          schema: { name: 'ReadYParams', model: '', imports: [] },
+        }),
+      });
+
+      const header = generateAngularHeader(
+        createHeaderParams({
+          output,
+          spec,
+          verbOptions: { readY },
+        }),
+      );
+      const readYImpl = generateHttpClientImplementation(readY, {
+        route: '/api/y',
+        context: { spec, output },
+      });
+
+      expect(header).toContain('function filterParams4(');
+      expect(readYImpl).toContain('filterParams4(');
+    });
+
     it('includes both explicit default-tagged and untagged operations in the default bucket', () => {
       const untaggedVerb = createVerbOption({
         operationId: 'getUntaggedProduct',

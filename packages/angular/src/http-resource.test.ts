@@ -3865,7 +3865,7 @@ describe('angular httpResource generator', () => {
       // Every use of the plain name reads the input.
       expect(header.match(/mergeOrvalResourceHeaders\((?!\))/g)).toBeNull();
       expect(generateWithInput({ timeout: 5000 })).toContain(
-        'function mergeOrvalResourceHeaders(',
+        'function mergeOrvalResourceHeaders2(',
       );
     });
 
