@@ -1686,7 +1686,9 @@ describe('writeZodSchemas with generateReusableSchemas', () => {
 
     // The recursive TS type is generated and the const is pinned to it.
     expect(nodeContent).toContain('export type Node = ');
-    expect(nodeContent).toContain('export const Node: zod.ZodType<Node> = ');
+    expect(nodeContent).toContain(
+      'export const Node: zod.ZodType<Node, Node> = ',
+    );
     // Cross-file reference to Edge is imported (so the generated type resolves).
     expect(nodeContent).toMatch(/from '\.\/Edge'/);
     // The acyclic `zod.input<typeof Node>` alias would be circular here.
@@ -1888,7 +1890,9 @@ describe('writeZodSchemas with generateReusableSchemas', () => {
         'utf8',
       );
 
-      expect(nodeContent).toContain('export const Node: zod.ZodType<Node> = ');
+      expect(nodeContent).toContain(
+        'export const Node: zod.ZodType<Node, Node> = ',
+      );
       expect(nodeContent).toMatch(/id\?: number;/);
       expect(nodeContent).not.toContain('bigint');
     } finally {
@@ -1948,7 +1952,7 @@ describe('writeZodSchemas with generateReusableSchemas', () => {
     // The recursive path is taken (so the hand-written body is in play) and
     // references the hoisted sub-model.
     expect(actionContent).toContain(
-      'export const Action: zod.ZodType<Action> = ',
+      'export const Action: zod.ZodType<Action, Action> = ',
     );
     expect(actionContent).toMatch(/meta\??: ActionMeta/);
     // The sub-model is declared locally in the same file — not a dangling
@@ -1960,6 +1964,90 @@ describe('writeZodSchemas with generateReusableSchemas', () => {
     expect(actionContent).not.toContain('__REF_');
 
     await fs.promises.rm(root, { recursive: true, force: true });
+  });
+
+  it('pins Zod 4 recursive schemas to ZodType<T, T> when input equals output (#5045)', async () => {
+    const root = await fs.promises.mkdtemp(
+      path.join(tmpdir(), 'orval-zod-5045-'),
+    );
+    const schemasPath = path.join(root, 'schemas');
+
+    const builder = {
+      spec: {
+        openapi: '3.1.0',
+        info: { title: 'test', version: '1.0.0' },
+        components: {
+          schemas: {
+            Node: {
+              type: 'object',
+              required: ['name'],
+              properties: {
+                name: { type: 'string' },
+                children: {
+                  type: 'array',
+                  items: { $ref: '#/components/schemas/Node' },
+                },
+              },
+            },
+            DefaultNode: {
+              type: 'object',
+              required: ['name'],
+              properties: {
+                name: { type: 'string', default: 'root' },
+                child: { $ref: '#/components/schemas/DefaultNode' },
+              },
+            },
+          },
+        },
+      },
+      target: '',
+      schemas: [
+        { name: 'Node', schema: { $ref: '#/components/schemas/Node' } },
+        {
+          name: 'DefaultNode',
+          schema: { $ref: '#/components/schemas/DefaultNode' },
+        },
+      ],
+    } satisfies Parameters<typeof writeZodSchemas>[0];
+
+    const options = createOutputOptions();
+    options.override.zod.generateReusableSchemas = true;
+    options.override.zod.version = 4;
+
+    try {
+      await writeZodSchemas(builder, schemasPath, '.ts', '', options);
+      const nodeContent = await fs.promises.readFile(
+        path.join(schemasPath, 'Node.ts'),
+        'utf8',
+      );
+      const defaultNodeContent = await fs.promises.readFile(
+        path.join(schemasPath, 'DefaultNode.ts'),
+        'utf8',
+      );
+
+      expect(nodeContent).toContain(
+        'export const Node: zod.ZodType<Node, Node> = ',
+      );
+      expect(defaultNodeContent).toContain(
+        'export const DefaultNode: zod.ZodType<DefaultNode> = ',
+      );
+
+      // Zod 3 defaults Input = Output; its second type parameter is Def.
+      const v3Dir = path.join(root, 'schemas-v3');
+      const v3Options = createOutputOptions();
+      v3Options.override.zod.generateReusableSchemas = true;
+      v3Options.override.zod.version = 3;
+      await writeZodSchemas(builder, v3Dir, '.ts', '', v3Options);
+      const v3NodeContent = await fs.promises.readFile(
+        path.join(v3Dir, 'Node.ts'),
+        'utf8',
+      );
+      expect(v3NodeContent).toContain(
+        'export const Node: zod.ZodType<Node> = ',
+      );
+    } finally {
+      await fs.promises.rm(root, { recursive: true, force: true });
+    }
   });
 });
 

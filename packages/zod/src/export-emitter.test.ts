@@ -241,6 +241,24 @@ describe('renderZodExport', () => {
           'export type CategoryOutput = zod.output<typeof Category>;',
       );
     });
+
+    it('emits both Output and Input type parameters when inputEqualsOutput is true', () => {
+      expect(
+        renderZodExport({
+          name: 'Category',
+          expression: 'zod.lazy(() => CategorySchema)',
+          variant: 'classic',
+          recursivePin: {
+            tsBody: '{ name: string; parent?: Category }',
+            inputEqualsOutput: true,
+          },
+        }),
+      ).toBe(
+        'export type Category = { name: string; parent?: Category };\n\n' +
+          'export const Category: zod.ZodType<Category, Category> = zod.lazy(() => CategorySchema);\n\n' +
+          'export type CategoryOutput = zod.output<typeof Category>;',
+      );
+    });
   });
 });
 

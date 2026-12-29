@@ -530,10 +530,46 @@ interface RenderedReusableSchemaEntry {
   extraImports: ExtraImport[];
 }
 
+const INPUT_OUTPUT_DIVERGENCE_REGEX =
+  /\.default\(|\.prefault\(|\.catch\(|\.transform\(|\.pipe\(|\.decode\(|\bzod\.coerce\b/;
+
+/**
+ * Returns true when `entry` and every reusable schema it transitively
+ * references have no Zod transforms/defaults/coercions that cause Input and
+ * Output types to diverge (safe for `zod.ZodType<T, T>` in Zod 4).
+ */
+function hasIdenticalInputAndOutput(
+  entry: ReusableSchemaEntry,
+  entriesByName: Map<string, ReusableSchemaEntry>,
+): boolean {
+  const visited = new Set<string>();
+  const stack: ReusableSchemaEntry[] = [entry];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || visited.has(current.name)) continue;
+    visited.add(current.name);
+    if (
+      INPUT_OUTPUT_DIVERGENCE_REGEX.test(current.zod) ||
+      (current.consts && INPUT_OUTPUT_DIVERGENCE_REGEX.test(current.consts))
+    ) {
+      return false;
+    }
+    for (const refName of current.usedRefs) {
+      if (visited.has(refName)) continue;
+      const target = entriesByName.get(refName);
+      if (!target) return false;
+      stack.push(target);
+    }
+  }
+  return true;
+}
+
 function renderReusableSchemaEntry(
   entry: ReusableSchemaEntry,
   context: ContextSpec,
   zodVariant: ZodVariantOption,
+  isZodV4 = false,
+  entriesByName?: Map<string, ReusableSchemaEntry>,
 ): RenderedReusableSchemaEntry {
   const consts = entry.consts ? `${entry.consts}\n\n` : '';
   // Resolve the lookup key through `getRefInfo` (the same util every other
@@ -618,6 +654,11 @@ function renderReusableSchemaEntry(
       });
     }
 
+    const inputEqualsOutput =
+      isZodV4 &&
+      entriesByName !== undefined &&
+      hasIdenticalInputAndOutput(entry, entriesByName);
+
     return {
       content:
         consts +
@@ -626,7 +667,10 @@ function renderReusableSchemaEntry(
           name: entry.name,
           expression: entry.zod,
           variant: zodVariant,
-          recursivePin: { tsBody: typeBody },
+          recursivePin: {
+            tsBody: typeBody,
+            ...(inputEqualsOutput ? { inputEqualsOutput: true } : {}),
+          },
         }),
       extraImports,
     };
@@ -1206,11 +1250,17 @@ function generateZodSchemasInlineReusable(
   // Single-file inline mode emits every component schema in one file, so
   // recursive entries' TS-type references resolve in-file with no extra
   // imports — discard `extraImports` here.
+  const entriesByName = new Map(rewritten.map((entry) => [entry.name, entry]));
   const components = rewritten
     .map(
       (entry) =>
-        renderReusableSchemaEntry(entry, context, output.override.zod.variant)
-          .content,
+        renderReusableSchemaEntry(
+          entry,
+          context,
+          output.override.zod.variant,
+          isZodV4,
+          entriesByName,
+        ).content,
     )
     .join('\n\n');
   // In split modes (`split` / `tags-split`) the inline schemas are written to
@@ -1507,6 +1557,7 @@ async function writeZodSchemasReusable(
     new Set(rewritten.map((entry) => entry.name)),
   );
   const aliasNames = new Set([...aliasesByCanonical.values()].flat());
+  const entriesByName = new Map(rewritten.map((entry) => [entry.name, entry]));
   const entriesToWrite = rewritten.filter(
     (entry) => !aliasNames.has(entry.name),
   );
@@ -1532,6 +1583,8 @@ async function writeZodSchemasReusable(
       entry,
       context,
       output.override.zod.variant,
+      isZodV4,
+      entriesByName,
     );
     const refImports = buildSiblingImports({
       usedRefs: entry.usedRefs,

@@ -80,7 +80,7 @@ export interface ZodExportBlock {
   /** Split into an `<name>Item` schema plus a bounded array wrapper. */
   arrayItem?: { rules?: { min?: number; max?: number } };
   /** Pin a recursive schema to a hand-written TS type instead of inferring it. */
-  recursivePin?: { tsBody: string };
+  recursivePin?: { tsBody: string; inputEqualsOutput?: boolean };
 }
 
 const renderArrayWithBounds = (
@@ -122,9 +122,12 @@ const renderBrand = (block: ZodExportBlock) =>
 export const renderZodExport = (block: ZodExportBlock): string => {
   if (block.recursivePin) {
     const typeName = getZodTypeName(block.variant);
+    const typeArgs = block.recursivePin.inputEqualsOutput
+      ? `${block.name}, ${block.name}`
+      : block.name;
     return (
       `export type ${block.name} = ${block.recursivePin.tsBody};\n\n` +
-      `export const ${block.name}: zod.${typeName}<${block.name}> = ${block.expression};\n\n` +
+      `export const ${block.name}: zod.${typeName}<${typeArgs}> = ${block.expression};\n\n` +
       `export type ${block.name}Output = zod.output<typeof ${block.name}>;`
     );
   }
