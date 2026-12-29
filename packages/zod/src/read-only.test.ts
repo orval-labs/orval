@@ -244,3 +244,60 @@ describe('readOnly properties in request bodies', () => {
     });
   });
 });
+
+const account: OpenApiSchemaObject = {
+  type: 'object',
+  required: ['name', 'password'],
+  properties: {
+    name: { type: 'string' },
+    password: { type: 'string', writeOnly: true },
+  },
+};
+
+describe('writeOnly properties in responses', () => {
+  it('omits writeOnly properties from responses but keeps them in request bodies', async () => {
+    const { implementation } = await generate(account);
+    const [body, response] = validators(implementation);
+
+    expect(response.safeParse({ name: 'Ann' }).success).toBe(true);
+    expect(body.safeParse({ name: 'Ann' }).success).toBe(false);
+    expect(body.safeParse({ name: 'Ann', password: 's3cret' }).success).toBe(
+      true,
+    );
+  });
+
+  it('omits writeOnly properties of allOf members', async () => {
+    const { implementation } = await generate({
+      allOf: [
+        account,
+        {
+          type: 'object',
+          required: ['role'],
+          properties: { role: { type: 'string' } },
+        },
+      ],
+    });
+    const [body, response] = validators(implementation);
+
+    expect(response.safeParse({ name: 'Ann', role: 'admin' }).success).toBe(
+      true,
+    );
+    expect(body.safeParse({ name: 'Ann', role: 'admin' }).success).toBe(false);
+  });
+
+  it('omits writeOnly properties of nested objects and array items', async () => {
+    const { implementation } = await generate({
+      type: 'object',
+      required: ['owner', 'members'],
+      properties: {
+        owner: account,
+        members: { type: 'array', items: account },
+      },
+    });
+    const [body, response] = validators(implementation);
+    const team = { owner: { name: 'Ann' }, members: [{ name: 'Bob' }] };
+
+    expect(response.safeParse(team).success).toBe(true);
+    expect(body.safeParse(team).success).toBe(false);
+  });
+});
