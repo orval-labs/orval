@@ -307,6 +307,24 @@ if (
   hasFailure = true;
 }
 
+console.log(
+  `\nTypechecking pinia-colada client with exactOptionalPropertyTypes...\n`,
+);
+
+if (
+  !typecheck(
+    'exact-optional-pinia-colada',
+    {
+      extends: './tsconfig.json',
+      compilerOptions: { exactOptionalPropertyTypes: true },
+      include: ['generated/pinia-colada/exact-optional-infinite'],
+    },
+    'pinia-colada (exactOptionalPropertyTypes)',
+  )
+) {
+  hasFailure = true;
+}
+
 // Mocks only compile under the flag with `override.mock.exactOptional`, which
 // leaves an optional key out instead of setting it to `undefined` (#3912).
 const mockExactOptionalFolders = [

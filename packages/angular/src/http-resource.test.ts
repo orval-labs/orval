@@ -1573,6 +1573,79 @@ describe('angular httpResource generator', () => {
         },
       );
 
+      it.each([
+        { exactOptionalPropertyTypes: true, omitsKey: true },
+        {
+          exactOptionalPropertyTypes: true,
+          hasSecondArg: true,
+          omitsKey: true,
+        },
+        {
+          exactOptionalPropertyTypes: true,
+          hasSecondArg: false,
+          omitsKey: false,
+        },
+        { exactOptionalPropertyTypes: false, omitsKey: false },
+      ])(
+        'writes the params of a paramsSerializer: %j',
+        ({ exactOptionalPropertyTypes, hasSecondArg, omitsKey }) => {
+          const mutator = {
+            default: false,
+            hasErrorType: false,
+            errorTypeName: '',
+            hasSecondArg: false,
+            hasThirdArg: false,
+            isHook: false,
+          };
+          const verbOption = createVerbOption({
+            queryParams: {
+              schema: { name: 'GetPetByIdParams', model: '', imports: [] },
+              deps: [],
+              isOptional: true,
+              originalSchema: {} as never,
+              requiredNullableKeys: [],
+            },
+            paramsSerializer: {
+              ...mutator,
+              name: 'mySerializer',
+              path: './my-serializer',
+            },
+            mutator:
+              hasSecondArg === undefined
+                ? undefined
+                : {
+                    ...mutator,
+                    name: 'customRequest',
+                    path: './custom-request',
+                    hasSecondArg,
+                  },
+          });
+          routeRegistry.set('getPetById', '/api/pets/${petId}');
+
+          const header = generateHttpResourceHeader({
+            title: 'PetService',
+            isRequestOptions: true,
+            isMutator: false,
+            isGlobalMutator: false,
+            provideIn: 'root',
+            hasAwaitedType: false,
+            output: createOutput({
+              tsconfig: {
+                compilerOptions: { exactOptionalPropertyTypes },
+              },
+            }),
+            verbOptions: { getPetById: verbOption },
+            clientImplementation: '',
+          } as never);
+
+          expect(header).toContain(
+            omitsKey
+              ? '...(params?.() ? { params: mySerializer('
+              : 'params: params?.() ? mySerializer(',
+          );
+        },
+      );
+
       it('replaces the built-in filter with the user-supplied paramsFilter', () => {
         const verbOption = createVerbOption({
           queryParams: {
@@ -3643,6 +3716,7 @@ describe('angular httpResource generator', () => {
         url: '/other',
         method: 'POST',
         body: {},
+        context: { a: 1 },
         params: { a: 1 },
         custom: true,
         timeout: undefined,

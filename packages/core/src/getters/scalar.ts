@@ -2,6 +2,7 @@ import { isBooleanJsonSchema } from '@scalar/openapi-types/helpers';
 
 import { getStandardSchemaLibrary } from '../generators/runtime-validation';
 import { resolveExampleRefs, resolveRef } from '../resolvers';
+import { getReferencedFormatTypeImports } from '../schema-graph/inline-module';
 import type {
   ContextSpec,
   GeneratorImport,
@@ -16,7 +17,6 @@ import type {
   ScalarValue,
 } from '../types';
 import {
-  escapeRegExp,
   getComponentBaseNames,
   isObject,
   sanitize,
@@ -301,25 +301,7 @@ export const hasNonLiteralModelFormat = (
   );
 };
 
-/**
- * The `formatType` imports, picked from each entry by `pick`, that generated
- * `code` references, as value imports.
- */
-export const getReferencedFormatTypeImports = (
-  code: string,
-  override: Pick<NormalizedOverrideOutput, 'formatType'>,
-  pick: (config: NormalizedFormatTypeConfig) => (GeneratorImport | undefined)[],
-): GeneratorImport[] =>
-  Object.values(override.formatType ?? {})
-    .flatMap((config) => (config ? pick(config) : []))
-    .filter(
-      (imp): imp is GeneratorImport =>
-        !!imp &&
-        new RegExp(
-          String.raw`(?<![\w$.])${escapeRegExp(imp.name)}(?![\w$])`,
-        ).test(code),
-    )
-    .map((imp) => ({ ...imp, values: true }));
+export { getReferencedFormatTypeImports };
 
 /** The `decode` and `encode` imports that generated `code` references. */
 export const getFormatTypeFunctionImports = (

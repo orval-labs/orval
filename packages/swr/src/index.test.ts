@@ -1,9 +1,14 @@
 import {
   type GeneratorVerbOptions,
+  type GetterParam,
+  type GetterProp,
+  GetterPropType,
+  type GetterQueryParam,
   isFunction,
   OutputClient,
   OutputHttpClient,
   type ResReqTypesValue,
+  Verbs,
 } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
 
@@ -321,4 +326,171 @@ describe('generateSwr — streaming responses', () => {
 
     expect(implementation).toContain('useStreamEvents');
   });
+});
+
+describe('generateSwr: query parameter types', () => {
+  const compact = (code: string) => code.replaceAll(/\s/g, '');
+
+  const cases: {
+    name: string;
+    route: string;
+    pathRoute: string;
+    props: GetterProp[];
+    params?: GetterParam[];
+    queryParams?: GetterQueryParam;
+    expectedParam: string;
+    expectedKeyBody: string;
+    expectedInfiniteFetcher: string;
+    hasQueryParams: boolean;
+  }[] = [
+    {
+      name: 'required query params',
+      route: '/pets',
+      pathRoute: '/pets',
+      props: [
+        {
+          name: 'params',
+          definition: 'params: ListPetsParams',
+          implementation: 'params: ListPetsParams',
+          default: false,
+          required: true,
+          type: GetterPropType.QUERY_PARAM,
+        },
+      ],
+      queryParams: {
+        schema: {
+          name: 'ListPetsParams',
+          model: 'export type ListPetsParams = { limit: number };',
+          imports: [],
+        },
+        deps: [],
+        isOptional: false,
+      },
+      expectedParam: 'params: ListPetsParams',
+      expectedKeyBody: '[`/pets`, ...(params ? [params]: [])] as const;',
+      expectedInfiniteFetcher:
+        'const swrFn = ([_url, pageParams]: [string, ListPetsParams & { page: number }]) => listPets(pageParams, axiosOptions)',
+      hasQueryParams: true,
+    },
+    {
+      name: 'optional query params',
+      route: '/pets',
+      pathRoute: '/pets',
+      props: [
+        {
+          name: 'params',
+          definition: 'params?: ListPetsParams',
+          implementation: 'params?: ListPetsParams',
+          default: false,
+          required: false,
+          type: GetterPropType.QUERY_PARAM,
+        },
+      ],
+      queryParams: {
+        schema: {
+          name: 'ListPetsParams',
+          model: 'export type ListPetsParams = { limit?: number };',
+          imports: [],
+        },
+        deps: [],
+        isOptional: true,
+      },
+      expectedParam: 'params?: ListPetsParams',
+      expectedKeyBody: '[`/pets`, ...(params ? [params]: [])] as const;',
+      expectedInfiniteFetcher:
+        'const swrFn = ([_url, pageParams]: [string, ListPetsParams & { page: number }]) => listPets(pageParams, axiosOptions)',
+      hasQueryParams: true,
+    },
+    {
+      name: 'absent query params',
+      route: '/pets/${petId}',
+      pathRoute: '/pets/{petId}',
+      params: [
+        {
+          name: 'petId',
+          definition: 'petId: string',
+          implementation: 'petId: string',
+          default: false,
+          required: true,
+          imports: [],
+        },
+      ],
+      props: [
+        {
+          name: 'petId',
+          definition: 'petId: string',
+          implementation: 'petId: string',
+          default: false,
+          required: true,
+          type: GetterPropType.PARAM,
+        },
+      ],
+      expectedParam: 'petId: string',
+      expectedKeyBody: '[`/pets/${petId}`] as const;',
+      expectedInfiniteFetcher:
+        'const swrFn = ([_url]: [string]) => listPets(petId, axiosOptions)',
+      hasQueryParams: false,
+    },
+  ];
+
+  it.each(cases)(
+    'generates request, key, hook and infinite fetcher types for $name',
+    async ({
+      route,
+      pathRoute,
+      props,
+      params,
+      queryParams,
+      expectedParam,
+      expectedKeyBody,
+      expectedInfiniteFetcher,
+      hasQueryParams,
+    }) => {
+      const verbOptions = createTestGeneratorVerbOptions({
+        verb: Verbs.GET,
+        route,
+        pathRoute,
+        operationId: 'listPets',
+        operationName: 'listPets',
+        typeName: 'listPets',
+        response: {
+          definition: { success: 'Pet[]', errors: 'Error' },
+        },
+        params,
+        props,
+        queryParams,
+        override: {
+          swr: { useInfinite: true },
+        },
+      });
+      const options = createTestGeneratorOptions({
+        route,
+        pathRoute,
+        context: {
+          output: {
+            client: OutputClient.SWR,
+            httpClient: OutputHttpClient.AXIOS,
+          },
+        },
+      });
+
+      const { implementation } = await generateSwr(verbOptions, options, 'swr');
+      const code = compact(implementation);
+
+      for (const fragment of [
+        `export const listPets = (${expectedParam}, options?: AxiosRequestConfig): Promise<AxiosResponse<Pet[]>> => {`,
+        `export const getListPetsKey = (${expectedParam},) => ${expectedKeyBody}`,
+        `export const useListPets = <TError = AxiosError<Error>>(${expectedParam}, options?: {`,
+        `export const useListPetsInfinite = <TError = AxiosError<Error>>(${expectedParam}, options?: {`,
+        expectedInfiniteFetcher,
+      ]) {
+        expect(code).toContain(compact(fragment));
+      }
+
+      if (!hasQueryParams) {
+        expect(implementation).not.toContain('pageParams');
+        expect(implementation).not.toContain('ListPetsParams');
+      }
+    },
+  );
 });

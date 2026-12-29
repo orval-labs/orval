@@ -1,4 +1,5 @@
 import {
+  camelPathParamName,
   getBodiesByContentType,
   getBody,
   getOperationId,
@@ -43,12 +44,14 @@ import {
   isObject,
   isString,
   isVerb,
+  mapTemplateExpressions,
   operationJsDoc,
   mergeDeep,
   sanitize,
   warnOncePerOutput,
 } from '../utils';
 import { getQueryParamsFormatTypeEncoding } from './date-transform';
+import { getReferencedIdentifiers } from './imports';
 import { filteredVerbs } from './input-filters';
 import { generateMutator } from './mutator';
 import {
@@ -113,9 +116,11 @@ const resolveBodyNameShadowing = (
   body: GetterBody,
   operationName: string,
   params: GetterParams,
+  bindings?: ReadonlySet<string>,
 ): GetterBody => {
   if (
     RESERVED_PARAM_NAMES.has(body.implementation) ||
+    bindings?.has(body.implementation) ||
     params.some(({ name }) => name === body.implementation)
   ) {
     const takenNames = new Set([
@@ -245,9 +250,61 @@ async function buildVerbOption({
       })
     : undefined;
 
+  // Reserve only names this operation declares. Renaming a named path
+  // parameter also changes the key its callers pass (#5051).
+  const bindings = new Set<string>();
+  if (
+    output.target &&
+    isString(output.client) &&
+    !['hono', 'zod', 'valibot', 'effect'].includes(output.client)
+  ) {
+    if (headers) bindings.add('headers');
+    // A custom serializer or filter can replace the built-in query encoding.
+    const angularFilter =
+      queryParams &&
+      (output.client === 'angular' ||
+        (output.client === 'angular-query' &&
+          output.httpClient === 'angular')) &&
+      !override.paramsFilter &&
+      (!override.paramsSerializer || override.mutator);
+    if (angularFilter) bindings.add('filterParams');
+    if (
+      formatTypeEncoding &&
+      ((output.client === 'solid-start' && !override.mutator) ||
+        (usesFetchRequestBuilder(output) && !override.paramsSerializer) ||
+        angularFilter)
+    ) {
+      bindings.add('encodedParams');
+    }
+  }
+  const renamedParams = new Map<string, string>();
+  if (bindings.size && parameters.path.length) {
+    const names = parameters.path.map(({ parameter }) =>
+      camelPathParamName(parameter.name),
+    );
+    const taken = new Set([...names, operationName, rawBody.implementation]);
+    // A suffix must not turn a runtime URL expression into a path argument.
+    const { baseUrl } = output;
+    if (baseUrl && !isString(baseUrl)) {
+      const values =
+        'runtime' in baseUrl
+          ? [baseUrl]
+          : Object.values(baseUrl.variables ?? {});
+      for (const value of values) {
+        if (isString(value)) continue;
+        for (const id of getReferencedIdentifiers(value.runtime)) taken.add(id);
+      }
+    }
+    for (const name of names) {
+      if (bindings.has(name)) {
+        renamedParams.set(name, getUniqueName(name, taken));
+      }
+    }
+  }
   const params = getParams({
     pathRoute,
     pathParams: parameters.path,
+    renamedParams,
     includeDescriptions: output.client === 'react-query',
     operationId,
     context,
@@ -262,6 +319,7 @@ async function buildVerbOption({
     rawBody,
     methodName ?? operationName,
     params,
+    bindings,
   );
 
   const props = getProps({
@@ -355,7 +413,9 @@ async function buildVerbOption({
   const verbOption: GeneratorVerbOptions = {
     verb,
     tags,
-    route,
+    route: renamedParams.size
+      ? mapTemplateExpressions(route, (name) => renamedParams.get(name) ?? name)
+      : route,
     pathRoute,
     summary,
     description,

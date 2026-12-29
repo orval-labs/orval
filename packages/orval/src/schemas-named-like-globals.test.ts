@@ -179,6 +179,14 @@ const CLIENTS: [name: string, output: TestOutput, tags?: string[]][] = [
   withQuery('vue-query', 'fetch'),
   withQuery('svelte-query', 'fetch'),
   withQuery('solid-query', 'fetch'),
+  [
+    'angular-static-headers',
+    {
+      client: 'angular',
+      headers: true,
+      override: { requestOptions: { headers: { 'X-App': 'web' } } },
+    },
+  ],
   ['angular-query', { client: 'angular-query', override: { query } }],
   ['swr-fetch', { client: 'swr' }],
   ['swr-axios', { client: 'swr', httpClient: 'axios' }],
