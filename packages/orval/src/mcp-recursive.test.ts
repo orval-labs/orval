@@ -751,6 +751,11 @@ export const NodeSchema = models;
         { name: 'a', next: { name: 'b', next: {} } },
       ],
       [
+        'saveSiblingPart',
+        { label: 'a', next: { tag: 'x' } },
+        { label: 'a', next: { label: 'b' } },
+      ],
+      [
         'saveRequired',
         { next: { name: 'a', next: { name: 'b' } } },
         { next: { name: 'a', next: { name: 'b', next: {} } } },

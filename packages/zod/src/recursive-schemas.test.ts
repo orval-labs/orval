@@ -531,6 +531,8 @@ describe.each([
         });
         expect(schema.safeParse(nest('d')).success).toBe(true);
         expect(schema.safeParse(nest(1)).success).toBe(false);
+        const untagged = { next: { tag: 'a', next: { label: 'b' } } };
+        expect(schema.safeParse(untagged).success).toBe(false);
       }
     });
 
