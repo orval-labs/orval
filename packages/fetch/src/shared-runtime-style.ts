@@ -3,6 +3,7 @@ import {
   camel,
   type ClientExtraFilesBuilder,
   type ClientFileBuilder,
+  type ContextSpec,
   emitResponseValidation,
   type ErrorResponseSchema,
   encodeRouteParameters,
@@ -511,7 +512,9 @@ const getMixedBodyOptions = (
   implementation: string,
   nonBlobBody: NonNullable<GetterBody['nonBlobBody']>,
   jsonReplacer: string,
+  context: ContextSpec,
 ) => {
+  const { blob } = getGlobalTypeNames(context);
   const { contentType, definition, rawString } = nonBlobBody;
   const options = [
     ...(contentType
@@ -523,7 +526,7 @@ const getMixedBodyOptions = (
         ]
       : []),
   ];
-  return `...(${getRawBodyCheck(implementation, nonBlobBody)} ? { encodeBody: (body: Blob${rawString ? ' | string' : ''}) => body } : {${options.length > 0 ? ` ${options.join(', ')} ` : ''}})`;
+  return `...(${getRawBodyCheck(implementation, nonBlobBody, context)} ? { encodeBody: (body: ${blob}${rawString ? ' | string' : ''}) => body } : {${options.length > 0 ? ` ${options.join(', ')} ` : ''}})`;
 };
 
 /**
@@ -828,6 +831,7 @@ export const generateSharedRequestFunction = (
             body.implementation,
             body.nonBlobBody,
             getJsonReplacerArgument(override.useBigInt),
+            context,
           ),
         ]
       : []),

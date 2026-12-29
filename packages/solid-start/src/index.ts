@@ -526,7 +526,7 @@ ${delimitedParameters.length > 0 ? `    const delimitedParameters = new Map<stri
   );
   // In a body that is only sometimes binary, a `Blob` brings its own type
   const blobCheck = nonBlobBody
-    ? `${getRawBodyCheck(body.implementation, nonBlobBody)} ? `
+    ? `${getRawBodyCheck(body.implementation, nonBlobBody, context)} ? `
     : '';
   const defaultHeaders = `${blobCheck && `${blobCheck}{} : `}{ 'Content-Type': '${defaultContentType}' }`;
   const headersCode = isFormDataBody

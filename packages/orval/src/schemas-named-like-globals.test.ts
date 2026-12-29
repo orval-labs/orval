@@ -114,6 +114,30 @@ const SPEC = createSpec(
         responses: ok(json('Totals')),
       },
     },
+    '/covers': {
+      post: {
+        operationId: 'uploadCover',
+        tags: ['file'],
+        requestBody: {
+          required: true,
+          content: { ...json('Totals'), 'image/png': { schema: binary } },
+        },
+        responses: ok(json('Totals')),
+      },
+      put: {
+        operationId: 'replaceCover',
+        tags: ['file'],
+        requestBody: {
+          required: true,
+          content: {
+            ...json('Totals'),
+            'text/plain': { schema: { type: 'string' } },
+            'image/png': { schema: binary },
+          },
+        },
+        responses: ok(json('Totals')),
+      },
+    },
     '/archive': {
       get: {
         operationId: 'getArchive',

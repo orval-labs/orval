@@ -923,7 +923,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     // A `Blob` brings its own type
     ...(nonBlobBody?.contentType
       ? [
-          `${body.implementation} instanceof Blob ? {} : { 'Content-Type': '${jsStringLiteralEscape(nonBlobBody.contentType)}' }`,
+          `${getRawBodyCheck(body.implementation, nonBlobBody, context)} ? {} : { 'Content-Type': '${jsStringLiteralEscape(nonBlobBody.contentType)}' }`,
         ]
       : []),
     ...(overrideHeaders.length > 0 ? [`{ ${overrideHeaders.join(',')} }`] : []),
@@ -1067,7 +1067,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : getRequestBodyEncoding(nonBlobBody ?? body);
   const blobCheck =
     requestBodyParams && nonBlobBody && bodyEncoding !== 'raw'
-      ? `${getRawBodyCheck(requestBodyParams, nonBlobBody)} ? ${requestBodyParams} : `
+      ? `${getRawBodyCheck(requestBodyParams, nonBlobBody, context)} ? ${requestBodyParams} : `
       : '';
   const fetchBodyOption =
     requestBodyParams && !isOptionalFormBody

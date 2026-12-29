@@ -29,7 +29,11 @@ import {
 import { schemaRenamesKeys } from './property-renames';
 import { getResReqTypes } from './res-req-types';
 import { avoidFormLocalName } from './route';
-import { findCustomFormatType, isBinaryScalarSchema } from './scalar';
+import {
+  findCustomFormatType,
+  getGlobalTypeNames,
+  isBinaryScalarSchema,
+} from './scalar';
 
 interface GetBodyOptions {
   requestBody: OpenApiReferenceObject | OpenApiRequestBodyObject;
@@ -90,8 +94,9 @@ const isBlobBodyType = (type: ResReqTypesValue) =>
 export const getRawBodyCheck = (
   implementation: string,
   nonBlobBody: NonNullable<GetterBody['nonBlobBody']>,
+  context: ContextSpec,
 ) =>
-  `${implementation} instanceof Blob${nonBlobBody.rawString ? ` || typeof ${implementation} === 'string'` : ''}`;
+  `${implementation} instanceof ${getGlobalTypeNames(context).blob}${nonBlobBody.rawString ? ` || typeof ${implementation} === 'string'` : ''}`;
 
 type JsonKind = 'object' | 'scalar';
 
