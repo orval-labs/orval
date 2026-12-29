@@ -6,6 +6,7 @@ import {
   type OpenApiSchemaObject,
   type SchemaExtension,
   type ZodVariantOption,
+  encodeJsonPointerSegment,
   getRefInfo,
   isBrandablePrimitiveSchema,
   buildDynamicScope,
@@ -16,7 +17,7 @@ import {
 } from '@orval/zod';
 
 /**
- * Resolve the export identifier for a `#/components/schemas/X` ref. We reuse
+ * Resolve the export identifier for a named component ref. We reuse
  * `@orval/core`'s `getRefInfo(...).name` (`pascal` + sanitize + component
  * suffix) so reusable zod schema exports match the operation wrappers and the
  * TS model types exactly. `namingConvention` deliberately does NOT influence
@@ -84,6 +85,8 @@ export interface ReusableSchemaEntry {
 export interface GenerateReusableSchemaSetOptions {
   strict: boolean;
   isZodV4: boolean;
+  /** Schemas derived from response and request body components, keyed by ref. */
+  contentSchemas?: ReadonlyMap<string, OpenApiSchemaObject>;
   variant?: ZodVariantOption;
   coerce?: boolean | ZodCoerceType[];
   /** Emit `.meta({ id, ... })` on each schema (zod v4). See `ZodOptions.generateMeta`. */
@@ -121,14 +124,15 @@ export const generateReusableSchemaSet = (
   context: ContextSpec,
   options: GenerateReusableSchemaSetOptions,
 ): ReusableSchemaEntry[] => {
-  const componentSchemas = context.spec.components?.schemas ?? {};
+  const componentSchemas: Partial<Record<string, OpenApiSchemaObject>> =
+    context.spec.components?.schemas ?? {};
 
   // Map convention-applied export name → source ref, so when a generated
   // schema references another component schema via its `usedRefs` name we
   // can find which `$ref` to add to the work queue.
   const nameToRef = new Map<string, string>();
   for (const schemaName of Object.keys(componentSchemas)) {
-    const ref = `#/components/schemas/${schemaName}`;
+    const ref = `#/components/schemas/${encodeJsonPointerSegment(schemaName)}`;
     nameToRef.set(resolveSchemaName(ref, context), ref);
   }
 
@@ -144,18 +148,13 @@ export const generateReusableSchemaSet = (
   const constNameRegistry = options.constNameRegistry ?? {};
 
   for (const ref of queue) {
-    const schemaName = ref.slice('#/components/schemas/'.length);
-    const schema = componentSchemas[schemaName];
-    if (!schema) continue;
-
-    const name = resolveSchemaName(ref, context);
+    const { originalName: schemaName, name } = getRefInfo(ref, context);
+    const schema =
+      options.contentSchemas?.get(ref) ?? componentSchemas[schemaName];
+    if (schema === undefined) continue;
     const scopedContext: ContextSpec = {
       ...context,
-      dynamicScope: buildDynamicScope(
-        schemaName,
-        schema as OpenApiSchemaObject,
-        context,
-      ),
+      dynamicScope: buildDynamicScope(schemaName, schema, context),
     };
 
     const definition = generateZodValidationSchemaDefinition(

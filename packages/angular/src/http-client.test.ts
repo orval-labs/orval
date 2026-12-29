@@ -2686,6 +2686,49 @@ describe('angular HttpClient generator', () => {
       expect(impl).not.toContain('getPetById<TData');
     });
 
+    it('imports every output used by a multi-status result, including array elements', async () => {
+      const output = createOutput({
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      });
+      const verb = createVerbOption({
+        override: {
+          ...createVerbOption().override,
+          angular: angularOverride('httpClient', true),
+        },
+        response: baseResponse({
+          definition: { success: 'Pet | Cat[] | void', errors: 'unknown' },
+          imports: [{ name: 'Pet' }, { name: 'Cat' }],
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              { ...createSuccessType('Cat[]', 'application/json'), key: '201' },
+              { ...createSuccessType('void', 'application/json'), key: '204' },
+            ],
+            errors: [],
+          },
+        }),
+      });
+      const result = await generateAngular(
+        verb,
+        createGeneratorOptions({ context: createContextSpec(output) }),
+        'angular',
+        output,
+      );
+      expect(result.returnType?.()).toContain(
+        'NonNullable<PetOutput | CatOutput[] | void>',
+      );
+      for (const name of ['Pet', 'Cat']) {
+        expect(result.imports).toContainEqual({ name });
+        expect(result.imports).toContainEqual({
+          name: `${name}Output`,
+          zodBaseName: name,
+        });
+      }
+    });
+
     it('drops the TData generic on validated mutation (POST) methods', () => {
       const output = createOutput({
         schemas: {
