@@ -26,6 +26,7 @@ Update `<ORVAL OUTPUT DIR>`
     "generate-api": "vp exec orval",
     "test:snapshots": "vp test run --config vitest.snapshots.ts",
     "test:snapshots:update": "vp run test:snapshots --update",
+    "test": "tsc --noEmit",
   },
   "devDependencies": {
     "orval": "workspace:*",
@@ -34,6 +35,8 @@ Update `<ORVAL OUTPUT DIR>`
   },
 }
 ```
+
+`test` must type-check every source file of the sample, including the generated client. `vp run -w test:samples` fails when a file is left out. If the root `tsconfig.json` has `"files": []`, name the app project: `tsc --noEmit -p tsconfig.app.json`. Use `vue-tsc` for Vue components.
 
 > [!IMPORTANT]
 > Remember to run `vp install` to link `orval@workspace`.
