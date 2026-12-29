@@ -13,6 +13,7 @@
     "generate:axios": "orval --config ./configs/axios.config.ts",
     "generate:angular": "orval --config ./configs/angular.config.ts",
     "generate:angular-query": "orval --config ./configs/angular-query.config.ts",
+    "generate:pinia-colada": "orval --config ./configs/pinia-colada.config.ts",
     "generate:react-query": "orval --config ./configs/react-query.config.ts",
     "generate:solid-query": "orval --config ./configs/solid-query.config.ts",
     "generate:solid-start": "orval --config ./configs/solid-start.config.ts",

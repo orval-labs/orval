@@ -4,13 +4,14 @@ This directory contains sample projects demonstrating orval with various framewo
 
 ## Adding a Sample
 
-Create a directory under `samples/` with the four files described below, then run `vp install` to link `orval@workspace`. The sample does not need to be directly under `samples/` and can be under `samples/<GROUP NAME>/`.
+Create a directory under `samples/` with the five files described below, then run `vp install` to link `orval@workspace`. The sample does not need to be directly under `samples/` and can be under `samples/<GROUP NAME>/`.
 
 ```text
 samples/
 └── <sample-name>/
     ├── package.json
     ├── orval.config.ts
+    ├── tsconfig.json
     ├── vitest.snapshots.ts
     └── api-generation.spec.ts
 ```
@@ -26,6 +27,7 @@ Update `<ORVAL OUTPUT DIR>`
     "generate-api": "vp exec orval",
     "test:snapshots": "vp test run --config vitest.snapshots.ts",
     "test:snapshots:update": "vp run test:snapshots --update",
+    "test": "tsc --noEmit",
   },
   "devDependencies": {
     "orval": "workspace:*",
@@ -34,6 +36,8 @@ Update `<ORVAL OUTPUT DIR>`
   },
 }
 ```
+
+`test` must type-check the generated client and the code that uses it. At the end of `vp run -w test:samples`, after the clients are generated, a script fails if a `.ts`, `.tsx` or `.vue` file is left out. It ignores `*.config.ts`, `vitest.*.ts`, `*.spec.ts` and `*.test-d.ts`. If the root `tsconfig.json` has `"files": []`, name the app project: `tsc --noEmit -p tsconfig.app.json`. Use `vue-tsc` for Vue components.
 
 > [!IMPORTANT]
 > Remember to run `vp install` to link `orval@workspace`.
@@ -58,6 +62,24 @@ export default defineConfig({
     },
   },
 });
+```
+
+### `tsconfig.json`
+
+Update `<OUTPUT DIR>`, and add the directories of the code that uses the client. A sample under `samples/<GROUP NAME>/` needs one more `../` in `extends`.
+
+```jsonc
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["esnext", "dom"],
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "emitDeclarationOnly": false,
+  },
+  "include": ["<OUTPUT DIR>"],
+}
 ```
 
 ### `vitest.snapshots.ts`

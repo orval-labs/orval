@@ -456,9 +456,11 @@ describe('angular HttpClient generator', () => {
       it.each([{ isRequestOptions: false }, { isGlobalMutator: true }])(
         'does not import the type when no options type is emitted: %j',
         (overrides) => {
+          const verb = createVerbOption();
+          verb.override.requestOptions = overrides.isRequestOptions ?? true;
           const { header, imports } = generate(
             { dependencies: { '@angular/core': '22.0.0' } },
-            overrides,
+            { ...overrides, verbOptions: { getPetById: verb } },
           );
 
           expect(header).not.toContain('HttpClientCommonOptions');
@@ -616,6 +618,40 @@ describe('angular HttpClient generator', () => {
 
       expect(header).not.toContain('type ThirdParameter');
     });
+
+    it.each([true, false])(
+      'emits only the option types used by each method (mutator options: %s)',
+      (enabled) => {
+        const custom = createVerbOption({
+          mutator: {
+            name: 'send',
+            path: './send',
+            default: false,
+            hasErrorType: false,
+            errorTypeName: '',
+            hasSecondArg: true,
+            hasThirdArg: true,
+            isHook: false,
+          },
+        });
+        const regular = createVerbOption({ operationName: 'listPets' });
+        custom.override.requestOptions = enabled;
+        regular.override.requestOptions = !enabled;
+        const header = generateAngularHeader(
+          createHeaderParams({
+            isMutator: true,
+            isRequestOptions: !enabled,
+            verbOptions: { custom, regular },
+          }),
+        );
+        expect(header).toContain(
+          enabled ? 'type ThirdParameter' : 'HttpClientOptions',
+        );
+        expect(header).not.toContain(
+          enabled ? 'HttpClientOptions' : 'type ThirdParameter',
+        );
+      },
+    );
 
     it('emits filterParams helper for untagged operations in tags-split default file (#3103)', () => {
       const verbOptionWithQueryParams = createVerbOption({
@@ -1056,6 +1092,43 @@ describe('angular HttpClient generator', () => {
       expect(impl).toContain(
         'filterParams({...encodedParams, ...paramsToObject(options?.params)}',
       );
+    });
+
+    it('uses the same bigint filter without a caller options argument', () => {
+      const output = createOutput();
+      output.override.useBigInt = true;
+      const verb = createVerbOption({ queryParams: createQueryParams() });
+      verb.override.requestOptions = false;
+      verb.override.useBigInt = true;
+      const impl = generateHttpClientImplementation(
+        verb,
+        createGeneratorOptions(),
+      );
+
+      expect(impl).toContain(
+        'const filteredParams = filterParams(params ?? {}',
+      );
+      expect(impl).toContain('params: filteredParams');
+      expect(impl).not.toContain('options?.params');
+      const header = generateAngularHeader(
+        createHeaderParams({ output, verbOptions: { getPetById: verb } }),
+      );
+      expect(header).toContain('function filterParams(');
+      expect(header).toContain("typeof value === 'bigint'");
+      expect(header).not.toContain('function paramsToObject(');
+      expect(header).not.toContain('HttpClientOptions');
+    });
+
+    it('emits the query helpers when an operation enables request options', () => {
+      const verb = createVerbOption({ queryParams: createQueryParams() });
+      const header = generateAngularHeader(
+        createHeaderParams({
+          isRequestOptions: false,
+          verbOptions: { getPetById: verb },
+        }),
+      );
+      expect(header).toContain('function paramsToObject(');
+      expect(header).toContain('HttpClientOptions');
     });
 
     describe('useBigInt', () => {
@@ -2446,11 +2519,10 @@ describe('angular HttpClient generator', () => {
 
       const impl = generateHttpClientImplementation(verbOption, options);
 
-      // Should include inline IIFE-based param filtering (not filterParams helper)
-      expect(impl).toContain('filteredParams');
-      expect(impl).toContain('params:');
-      // Should NOT use filterParams helper (not available when isRequestOptions=false)
-      expect(impl).not.toContain('filterParams(');
+      expect(impl).toContain(
+        'const filteredParams = filterParams(params ?? {}',
+      );
+      expect(impl).toContain('params: filteredParams');
     });
 
     it('validates Zod responses for response and event observe modes', () => {
@@ -2610,6 +2682,49 @@ describe('angular HttpClient generator', () => {
       // Multi-content signatures use per-branch accept overloads and never
       // expose a shared `<TData>` generic, regardless of validation.
       expect(impl).not.toContain('getPetById<TData');
+    });
+
+    it('imports every output used by a multi-status result, including array elements', async () => {
+      const output = createOutput({
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      });
+      const verb = createVerbOption({
+        override: {
+          ...createVerbOption().override,
+          angular: angularOverride('httpClient', true),
+        },
+        response: baseResponse({
+          definition: { success: 'Pet | Cat[] | void', errors: 'unknown' },
+          imports: [{ name: 'Pet' }, { name: 'Cat' }],
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              { ...createSuccessType('Cat[]', 'application/json'), key: '201' },
+              { ...createSuccessType('void', 'application/json'), key: '204' },
+            ],
+            errors: [],
+          },
+        }),
+      });
+      const result = await generateAngular(
+        verb,
+        createGeneratorOptions({ context: createContextSpec(output) }),
+        'angular',
+        output,
+      );
+      expect(result.returnType?.()).toContain(
+        'NonNullable<PetOutput | CatOutput[] | void>',
+      );
+      for (const name of ['Pet', 'Cat']) {
+        expect(result.imports).toContainEqual({ name });
+        expect(result.imports).toContainEqual({
+          name: `${name}Output`,
+          zodBaseName: name,
+        });
+      }
     });
 
     it('drops the TData generic on validated mutation (POST) methods', () => {
@@ -4887,6 +5002,82 @@ describe('responses without content (#4974)', () => {
     },
   );
 
+  // A parameter or a newline-delimited type does not make a response JSON.
+  it.each<[string, NonNullable<OpenApiResponseObject['content']>, string]>([
+    [
+      'text with a JSON profile',
+      { 'text/plain; profile=json': string },
+      'text',
+    ],
+    [
+      'ndjson without a schema and text',
+      { 'application/x-ndjson': {}, 'text/plain': string },
+      'text',
+    ],
+    [
+      'ndjson without a schema and an image',
+      { 'application/x-ndjson': {}, 'image/png': image },
+      'blob',
+    ],
+    [
+      'text with a JSON profile without a schema and text',
+      { 'text/plain; profile=json': {}, 'text/plain': string },
+      'text',
+    ],
+    [
+      'an image with a JSON profile',
+      { 'image/png; profile=json': image },
+      'blob',
+    ],
+    [
+      'another type with a JSON profile without a schema and text',
+      { 'application/foo; profile=json': {}, 'text/plain': string },
+      'text',
+    ],
+  ])('generates no accept for %s and a 204', (_, content, responseType) => {
+    const verb = readX({ '200': ok(content), '204': empty });
+    const header = generateAngularHeader(
+      createHeaderParams({ verbOptions: { readX: verb } }),
+    );
+    const implementation = generateHttpClientImplementation(
+      verb,
+      createGeneratorOptions(),
+    );
+
+    expect(header).not.toContain('ReadXAccept');
+    expect(implementation).not.toContain('accept');
+    expect(implementation).toContain(`responseType: '${responseType}'`);
+  });
+
+  // Only the first media type of a `$ref` response reaches the request.
+  it('requests text for a $ref response with text before NDJSON', () => {
+    const context = createContextSpec(output);
+    context.spec.components = {
+      responses: {
+        Report: ok({ 'text/plain': string, 'application/x-ndjson': {} }),
+      },
+    };
+    const verb = createVerbOption({
+      operationName: 'readX',
+      typeName: 'readX',
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readX',
+        context,
+      }),
+      // Without options to merge, the call gets no `responseType` at all.
+      headers: {
+        schema: { name: 'ReadXHeaders', model: '', imports: [] },
+        deps: [],
+        isOptional: true,
+      },
+    });
+
+    expect(
+      generateHttpClientImplementation(verb, createGeneratorOptions()),
+    ).toContain("responseType: 'text'");
+  });
+
   // Removing `accept` breaks callers, so only the shapes above lose it.
   it.each<[string, OpenApiResponsesObject]>([
     [
@@ -5065,7 +5256,7 @@ describe('responses without content (#4974)', () => {
   });
 });
 
-describe('request options with several response media types (#4968)', () => {
+describe('request options with one or several response media types', () => {
   const headers = {
     schema: { name: 'ReadXHeaders', model: '', imports: [] },
     deps: [],
@@ -5243,6 +5434,31 @@ describe('request options with several response media types (#4968)', () => {
         /Array\.of<Record<string, string \| string\[\]>>\([\s\S]+'X-Null': null[\s\S]+\)\.flatMap\(Object\.entries\)/,
       );
       expect(implementation).not.toContain('as Record<string,');
+    },
+  );
+
+  it.each([false, true])(
+    'merges static options once for a single response media type (bigint body: %s)',
+    (useBigInt) => {
+      const implementation = generate({
+        response: baseResponse(),
+        headers,
+        queryParams: createQueryParams(),
+        ...(useBigInt && { verb: 'put', body: jsonBody, useBigInt }),
+        requestOptions: {
+          headers: { 'X-App': 'web' },
+          params: { lang: 'en' },
+          context: {},
+          body: 'unused',
+        },
+      });
+
+      expect(implementation).toMatch(
+        /lang: 'en'.*\.\.\.params, \.\.\.paramsToObject/,
+      );
+      expect(implementation).not.toMatch(/context:|body: 'unused'/);
+      expect(implementation.match(/'X-App': 'web'/g)).toHaveLength(3);
+      expect(implementation).toMatch(/headers \?\? \{\}[\s\S]*'X-App': 'web'/);
     },
   );
 

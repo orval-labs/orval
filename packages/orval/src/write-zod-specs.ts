@@ -6,6 +6,7 @@ import {
   type ContextSpec,
   conventionName,
   DefaultTag,
+  encodeJsonPointerSegment,
   escapeRegExp,
   findMediaType,
   generateImports,
@@ -313,6 +314,7 @@ interface WriteZodSchemasInput {
   target: string;
   schemas: {
     name: string;
+    componentName?: string;
     schema?: OpenApiSchemaObject | OpenApiReferenceObject;
   }[];
 }
@@ -1142,6 +1144,40 @@ export function generateZodSchemasInline(
   );
 }
 
+// Schema roots use raw component keys: a sanitized model name may not exist
+// in the spec. Responses and request bodies instead get their schema from
+// generateComponentDefinition, which combines their media types.
+function getReusableSchemaRoots(
+  { spec, schemas }: WriteZodSchemasInput,
+  context: ContextSpec,
+) {
+  const refs = Object.keys(spec.components?.schemas ?? {}).map(
+    (name) => `#/components/schemas/${encodeJsonPointerSegment(name)}`,
+  );
+  const contentSchemas = new Map<string, OpenApiSchemaObject>();
+  if (spec.components?.responses || spec.components?.requestBodies) {
+    const byName = new Map(
+      schemas
+        .filter(({ componentName }) => componentName === undefined)
+        .map(({ name, schema }) => [name, schema]),
+    );
+    for (const section of ['responses', 'requestBodies'] as const) {
+      const components = spec.components[section];
+      if (!components) continue;
+      for (const key of Object.keys(components)) {
+        const ref = `#/components/${section}/${encodeJsonPointerSegment(key)}`;
+        const name = resolveSchemaName(ref, context);
+        const schema = byName.get(name);
+        if (schema === undefined) continue;
+        refs.push(ref);
+        contentSchemas.set(ref, schema);
+      }
+    }
+  }
+  resolveSchemaNames(refs, context);
+  return { refs, contentSchemas };
+}
+
 function generateZodSchemasInlineReusable(
   builder: WriteZodSchemasInput,
   output: WriteZodOutputOptions,
@@ -1167,25 +1203,11 @@ function generateZodSchemasInlineReusable(
     output: output as ContextSpec['output'],
   };
 
-  // Seed from the RAW `components.schemas` keys, NOT `builder.schemas` (whose
-  // `name` is the *sanitized* model identifier, e.g. `__schema0` -> `_Schema0`).
-  // Building a ref from a sanitized name yields `#/components/schemas/_Schema0`,
-  // which doesn't exist in `components.schemas`, so the schema was silently
-  // dropped whenever it was reachable only from operations (when referenced by
-  // another component schema it survived via transitive expansion, masking the
-  // bug). Mirrors `writeZodSchemasReusable`, which already seeds from raw keys.
-  const componentSchemas = (builder.spec.components?.schemas ?? {}) as Record<
-    string,
-    unknown
-  >;
-  const refs = Object.keys(componentSchemas).map(
-    (schemaName) => `#/components/schemas/${schemaName}`,
-  );
+  const { refs, contentSchemas } = getReusableSchemaRoots(builder, context);
   if (refs.length === 0) return '';
 
-  resolveSchemaNames(refs, context);
-
   const entries = generateReusableSchemaSet(refs, context, {
+    contentSchemas,
     strict,
     isZodV4,
     coerce,
@@ -1449,27 +1471,9 @@ async function writeZodSchemasReusable(
     output: output as ContextSpec['output'],
   };
 
-  // Roots = every component schema, keyed by its RAW OpenAPI name taken
-  // straight from `spec.components.schemas`. We must NOT derive these from
-  // `builder.schemas`, whose `name` is the sanitized model identifier (e.g.
-  // `PaginatedResponse_Asset_` becomes `PaginatedResponseAsset`): operation
-  // files reference component schemas by `resolveSchemaName(<raw $ref>)`, so
-  // building roots from sanitized names and then filtering them against the
-  // raw-keyed `components.schemas` silently dropped every schema whose name
-  // needs sanitizing. Those schemas were never emitted, yet the operation
-  // files still imported them — producing dangling imports that don't compile.
-  const componentSchemas = (builder.spec.components?.schemas ?? {}) as Record<
-    string,
-    unknown
-  >;
-  const refs = Object.keys(componentSchemas).map(
-    (schemaName) => `#/components/schemas/${schemaName}`,
-  );
-
-  // Conflict guard.
-  resolveSchemaNames(refs, context);
-
+  const { refs, contentSchemas } = getReusableSchemaRoots(builder, context);
   const entries = generateReusableSchemaSet(refs, context, {
+    contentSchemas,
     strict,
     isZodV4,
     coerce,
@@ -1490,11 +1494,7 @@ async function writeZodSchemasReusable(
   // by the recursive TS type body, e.g. an `AssetRelationType` used as a
   // `Record<>` key the zod runtime collapses to `zod.string()`) can be merged
   // into the per-file import list before assembling the file content.
-  const componentNames = new Set(
-    Object.keys(builder.spec.components?.schemas ?? {}).map((schemaName) =>
-      resolveSchemaName(`#/components/schemas/${schemaName}`, context),
-    ),
-  );
+  const componentNames = new Set(entries.map(({ name }) => name));
 
   // When `override.zod.params` is set, each component schema may reference
   // the user-provided mutator (e.g. `zodParams`). In non-split mode every

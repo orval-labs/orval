@@ -81,6 +81,18 @@ jobs:
         # it has run.
         run: vp run -w test:samples
 
+      # Linux only: the browser runs the same generated code on every system.
+      # Must stay after "Verify snapshot", which regenerates the client that the
+      # sample runs.
+      - name: Install the browser of the Pinia Colada sample
+        if: runner.os == 'Linux'
+        working-directory: samples/pinia-colada
+        run: vp exec playwright install --with-deps --only-shell chromium
+
+      - name: Test the Pinia Colada sample in a browser
+        if: runner.os == 'Linux'
+        run: vp run -F pinia-colada-sample test:browser
+
       - name: Verify generated code can build
         run: vp run -F orval-tests build
 

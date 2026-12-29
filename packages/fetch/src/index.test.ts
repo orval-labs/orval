@@ -2234,6 +2234,19 @@ describe('generateRequestFunction — useDatesTransform', () => {
     );
   });
 
+  // fetch parses this body with `JSON.parse`, so it has to convert its dates.
+  it('converts a text response with a JSON parameter', () => {
+    const verbOptions = datedVerbOptions();
+    verbOptions.response.types.success[0].contentType =
+      'text/plain; profile=json';
+    const implementation = generate(verbOptions);
+
+    expect(implementation).toContain('JSON.parse(body)');
+    expect(implementation).toContain(
+      'data = deserializeUpdateAppointmentResponse(data as Appointment);',
+    );
+  });
+
   it('assigns the conversion back through a mutable binding', () => {
     // The deserializer both mutates in place and returns the value, and only
     // the return value carries a root-scalar date (`data = new Date(data)`

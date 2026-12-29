@@ -39,10 +39,12 @@ import {
   type ContentTypeFilter,
   filterByContentType,
   getFormDataFieldFileType,
+  getMediaTypeKind,
   isBinaryContentType,
   isFormDataContentType,
   isFormUrlEncodedContentType,
   isJsonValueContentType,
+  isJsonOrNdjsonContentType,
   isTextContentType,
 } from '../utils/content-type';
 import { getNumberWord, jsStringLiteralEscape } from '../utils/string';
@@ -59,8 +61,15 @@ import {
   getNamedValueContext,
   getUnnamedValueContext,
   hasZodSchemaTypes,
+  isBinaryScalarSchema,
   isPlainStringFormatType,
 } from './scalar';
+import {
+  getZodComponentInfo,
+  hasZodComponents,
+  isUntypedMediaSchema,
+  resolveMediaSchema,
+} from './zod-media';
 
 const getSchemaType = (s: OpenApiSchemaObject) =>
   isBooleanJsonSchema(s)
@@ -97,6 +106,7 @@ const resolveResponseOrRequestRef = (
 
 interface GetResReqContentTypesOptions {
   mediaType: OpenApiMediaTypeObject;
+  mediaSchema: OpenApiSchemaObject | OpenApiReferenceObject | undefined;
   propName?: string;
   context: ContextSpec;
   isFormData?: boolean;
@@ -111,11 +121,12 @@ interface GetResReqContentTypesOptions {
 export const SSE_JSON_MARKER = 'x-orval-sse-json';
 
 export const isEventStreamMediaType = (contentType: string) =>
-  contentType.split(';', 1)[0].trim().toLowerCase() === 'text/event-stream';
+  getMediaTypeKind(contentType) === 'event-stream';
 
 const getMediaTypeSchema = (
   mediaType: OpenApiMediaTypeObject,
   contentType: string,
+  context: ContextSpec,
 ): OpenApiSchemaObject | OpenApiReferenceObject | undefined => {
   if (isEventStreamMediaType(contentType)) {
     const withItemSchema = mediaType as OpenApiMediaTypeObject & {
@@ -129,22 +140,28 @@ const getMediaTypeSchema = (
       return withItemSchema.itemSchema;
     }
   }
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
-  if (mediaType.schema !== undefined && mediaType.schema !== null) {
-    return mediaType.schema;
+  // A binary media type implies a Blob unless the schema specifies a type.
+  if (hasZodComponents(context) && isBinaryContentType(contentType)) {
+    const resolved = resolveMediaSchema(mediaType.schema ?? true, context);
+    if (isUntypedMediaSchema(resolved)) {
+      return { ...resolved, type: 'string', format: 'binary' };
+    }
+    if (resolved.default !== undefined && isBinaryScalarSchema(resolved)) {
+      return resolved;
+    }
   }
-  return undefined;
+  return mediaType.schema ?? undefined;
 };
 
 function getResReqContentTypes({
   mediaType,
+  mediaSchema,
   propName,
   context,
   isFormData,
   contentType,
   generatePrimitiveSchema,
 }: GetResReqContentTypesOptions) {
-  const mediaSchema = getMediaTypeSchema(mediaType, contentType);
   // `false` is a JSON Schema that admits nothing (`never`). Only a missing
   // schema means this media type has no type to emit.
   if (mediaSchema === undefined) {
@@ -214,7 +231,7 @@ function getResReqContentTypes({
 
 /** Whether the media type is text whose body is not parsed as JSON. */
 const isPlainTextContentType = (contentType: string) =>
-  isTextContentType(contentType) && !contentType.toLowerCase().includes('json');
+  isTextContentType(contentType) && !isJsonOrNdjsonContentType(contentType);
 
 /** Whether the `$ref` points to a schema whose type is `string`. */
 function isStringRef(ref: OpenApiReferenceObject, context: ContextSpec) {
@@ -365,7 +382,7 @@ export function getResReqTypes(
           .slice(1)
           .map(({ contentType, mediaType }) => ({
             contentType,
-            originalSchema: getMediaTypeSchema(mediaType, contentType),
+            originalSchema: getMediaTypeSchema(mediaType, contentType, context),
           }));
         const representationMetadata =
           additionalRepresentations.length > 0
@@ -383,17 +400,24 @@ export function getResReqTypes(
             !additionalRepresentations.some((it) =>
               isJsonValueContentType(it.contentType),
             );
+          const inlineBlob =
+            isBinaryContentType(contentType) &&
+            getZodComponentInfo(bodySchema, name, context)?.inlineBlob;
           return [
             {
-              value: name,
-              imports: [{ name, schemaName }],
+              value: inlineBlob ? 'Blob' : name,
+              imports: inlineBlob ? [] : [{ name, schemaName }],
               schemas: [],
-              type: 'unknown',
+              type: inlineBlob ? 'Blob' : 'unknown',
               isEnum: false,
-              isRef: true,
+              isRef: !inlineBlob,
               hasReadonlyProps: false,
-              dependencies: [name],
-              originalSchema: getMediaTypeSchema(mediaType, contentType),
+              dependencies: inlineBlob ? [] : [name],
+              originalSchema: getMediaTypeSchema(
+                mediaType,
+                contentType,
+                context,
+              ),
               example: mediaType.example,
               examples: resolveExampleRefs(
                 mediaType.examples as
@@ -493,7 +517,11 @@ export function getResReqTypes(
 
             // When schema is a $ref, use schema name for consistent param naming
             let effectivePropName = propName;
-            const mediaSchema = getMediaTypeSchema(mediaType, contentType);
+            const mediaSchema = getMediaTypeSchema(
+              mediaType,
+              contentType,
+              context,
+            );
             if (mediaSchema && !isInlineSchema(mediaSchema)) {
               const { imports } = resolveSchemaRef(mediaSchema, context);
               if (imports[0]?.name) {
@@ -532,6 +560,7 @@ export function getResReqTypes(
 
             const resolvedValue = getResReqContentTypes({
               mediaType,
+              mediaSchema,
               propName: effectivePropName,
               context,
               isFormData,
@@ -539,7 +568,7 @@ export function getResReqTypes(
               generatePrimitiveSchema:
                 generatePrimitiveSchemas &&
                 key.startsWith('2') &&
-                isNonStreamingJson(contentType),
+                getMediaTypeKind(contentType) === 'json',
             });
 
             if (!resolvedValue) {
@@ -751,15 +780,6 @@ export function getReferencedResponseTypes(
   );
 }
 
-const isNonStreamingJson = (contentType: string): boolean => {
-  const lowerContentType = contentType.toLowerCase();
-  return (
-    lowerContentType.includes('json') &&
-    !lowerContentType.includes('ndjson') &&
-    !lowerContentType.includes('nd-json')
-  );
-};
-
 /**
  * Whether an inline response declares no `content`. It is typed `void` and
  * recorded as `application/json`. A schema whose format maps to `void` gives
@@ -841,7 +861,7 @@ export function getSuccessResponseType(
   }
 
   const hasJsonResponse = successContentTypes.some((contentType) =>
-    contentType.toLowerCase().includes('json'),
+    isJsonOrNdjsonContentType(contentType),
   );
   const hasTextResponse = successContentTypes.some((contentType) =>
     isTextContentType(contentType),
@@ -984,6 +1004,15 @@ function getSchemaFormDataAndUrlEncoded({
 
   const combinedSchemas = getSchemaCombined(schema);
   const schemaType = getSchemaType(schema);
+  // A plain `allOf` with own `properties`: inline members are merged into the
+  // parent's TS type, so they are serialized together with the own properties.
+  // Only `$ref` members are serialized one by one.
+  const splitAllOf =
+    !isBooleanJsonSchema(schema) &&
+    !getSchemaOneOf(schema) &&
+    !getSchemaAnyOf(schema) &&
+    !!schema.allOf &&
+    !!getSchemaProperties(schema);
   if (
     schemaType === 'object' ||
     (schemaType === undefined && combinedSchemas)
@@ -1116,6 +1145,7 @@ function getSchemaFormDataAndUrlEncoded({
         form += `});\n`;
       } else {
         const combinedSchemasFormData = combinedSchemas
+          .filter((subSchema) => !splitAllOf || !isInlineSchema(subSchema))
           .map((subSchema) => {
             const { schema: combinedSchema } = resolveSchemaRef(
               subSchema,
@@ -1140,7 +1170,13 @@ function getSchemaFormDataAndUrlEncoded({
 
     if (getSchemaProperties(schema)) {
       const formDataValues = resolveSchemaPropertiesToFormData({
-        schema,
+        schema:
+          splitAllOf && !isBooleanJsonSchema(schema)
+            ? {
+                ...schema,
+                allOf: schema.allOf?.filter((member) => isInlineSchema(member)),
+              }
+            : schema,
         variableName,
         propName,
         context,
