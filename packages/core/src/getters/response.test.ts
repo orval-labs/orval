@@ -767,5 +767,23 @@ describe('getResponse', () => {
         'Pet',
       ]);
     });
+
+    // A `default`-only response is read as the success one, so its date
+    // deserializer needs the same representations (#5053).
+    it('resolves the representations of a default response', () => {
+      const resolved = getResponse({
+        responses: {
+          default: { $ref: '#/components/responses/PetResponse' },
+        },
+        operationName: 'getPet',
+        context: refContext,
+        resolveRepresentations: true,
+      });
+
+      expect(resolved.types.errors[0].representations).toMatchObject([
+        { contentType: 'application/json', value: 'Pet' },
+        { contentType: 'application/xml', value: 'Pet' },
+      ]);
+    });
   });
 });

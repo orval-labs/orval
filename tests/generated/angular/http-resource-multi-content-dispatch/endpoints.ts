@@ -222,6 +222,14 @@ export const GetItemReportAccept = {
   application_x_pdf: 'application/x-pdf',
 } as const;
 
+export type GetItemSummaryAccept =
+  (typeof GetItemSummaryAccept)[keyof typeof GetItemSummaryAccept];
+
+export const GetItemSummaryAccept = {
+  application_json: 'application/json',
+  text_plain: 'text/plain',
+} as const;
+
 export function getItemResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
@@ -716,6 +724,54 @@ export function getLatestItemResource(
   );
 }
 
+export function getItemSummaryResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept: 'application/json',
+  options?: OrvalHttpResourceOptions<Item, unknown>,
+): HttpResourceRef<Item | undefined>;
+export function getItemSummaryResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept: 'text/plain',
+  options?: OrvalHttpResourceOptions<string, string>,
+): HttpResourceRef<string | undefined>;
+export function getItemSummaryResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept: GetItemSummaryAccept = 'application/json',
+  options?:
+    | OrvalHttpResourceOptions<Item, unknown>
+    | OrvalHttpResourceOptions<string, string>,
+): HttpResourceRef<Item | string | undefined> {
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
+    const request = `/items/${id(ctx)}/summary`;
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
+    );
+  };
+
+  if (accept.includes('json') || accept.includes('+json')) {
+    return httpResource<Item>(buildRequest, {
+      debugName: 'getItemSummary',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<Item, unknown>);
+  }
+
+  if (accept.startsWith('text/') || accept.includes('xml')) {
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'getItemSummary',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
+  }
+
+  return httpResource<Item>(buildRequest, {
+    debugName: 'getItemSummary',
+    ...copyOrvalResourceOptions(options),
+  } as unknown as OrvalHttpResourceOptions<Item, unknown>);
+}
+
 export type GetItemResourceResult = NonNullable<Item>;
 export type GetItemImageResourceResult = NonNullable<ImageMetadata | Blob>;
 export type GetItemFileResourceResult = NonNullable<Item | ArrayBuffer>;
@@ -728,6 +784,7 @@ export type GetItemReportResourceResult = NonNullable<Item | ArrayBuffer>;
 export type GetItemScanResourceResult = NonNullable<Blob>;
 export type GetItemSettingsResourceResult = NonNullable<Item>;
 export type GetLatestItemResourceResult = NonNullable<Item | void>;
+export type GetItemSummaryResourceResult = NonNullable<Item | string>;
 
 /**
  * Utility type for resource results with status tracking.

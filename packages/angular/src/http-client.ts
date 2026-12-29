@@ -67,6 +67,8 @@ import { logger } from './logger';
 import {
   getHttpClientResponseSchemas,
   getJsonSuccessValues,
+  aliasAddsType,
+  getSuccessTypes,
   resolveValidatableSchema,
   withDefaultSuccess,
 } from './response';
@@ -148,7 +150,7 @@ const getClientResultType = (
   const dataType = response.definition.success || 'unknown';
   if (mutator) return dataType;
 
-  const successTypes = response.types.success;
+  const successTypes = getSuccessTypes(response);
   if (successTypes.length <= 1) {
     const schema =
       override.angular.runtimeValidation.enabled && isZodSchemaOutput(output)
@@ -264,7 +266,11 @@ export const getDateHelpers = (
   verbOptions: GeneratorVerbOptions,
   context: ContextSpec,
   { parsesBody }: { parsesBody: boolean },
-): DateHelperNames & { implementation: string } => {
+): DateHelperNames & {
+  implementation: string;
+  deserializer?: GeneratedDateDeserializer;
+  serializer?: GeneratedDateSerializer;
+} => {
   const { operationName, response, body, verb, props, mutator } = verbOptions;
   if (!convertsDates(verbOptions, context.output)) {
     return { implementation: '' };
@@ -275,6 +281,8 @@ export const getDateHelpers = (
     response: withDefaultSuccess(response),
     context,
     props,
+    // The `accept` dispatch parses the JSON branch as JSON, in any order.
+    parsesJsonBranch: true,
   });
   const serializer =
     getIsBodyVerb(verb) && !parsesBody && !mutator?.bodyTypeName
@@ -437,7 +445,7 @@ const isBlobType = (
 export const getUniqueContentTypes = (
   response: GeneratorVerbOptions['response'],
 ) => {
-  const successTypes = response.types.success;
+  const successTypes = getSuccessTypes(response);
   const getContentTypes = (types: typeof successTypes) => [
     ...new Set(types.map((t) => t.contentType).filter(Boolean)),
   ];
@@ -851,12 +859,12 @@ export const generateHttpClientImplementation = (
       : getQueryParamsEncoding(queryParams, 'params');
     let mutatorResponseType: string | undefined;
     if (mutatorAcceptTypeName) {
-      const hasMutatorTextSuccess = response.types.success.some(
+      const hasMutatorTextSuccess = getSuccessTypes(response).some(
         ({ contentType, value }) =>
           !!contentType &&
           (isTextContentType(contentType) || value === 'string'),
       );
-      const hasMutatorBlobSuccess = response.types.success.some(
+      const hasMutatorBlobSuccess = getSuccessTypes(response).some(
         ({ contentType }) =>
           !!contentType &&
           !isJsonContentType((contentType.split(';')[0] ?? '').trim()) &&
@@ -943,7 +951,11 @@ export const generateHttpClientImplementation = (
 
     // An Angular mutator returns the `Observable` of the body.
     const datesPipe = deserializer
-      ? `.pipe(map((data) => ${deserializer.name}(data as ${dataType}) as TData))`
+      ? `.pipe(map((data) => ${deserializer.name}(data as ${dataType}${
+          deserializer.takesContentType && mutatorAcceptTypeName
+            ? `, ${acceptName}`
+            : ''
+        }) as TData))`
       : '';
 
     return ` ${operationName}<TData = ${dataType}>(\n    ${implementationParams}\n    ) {${bodyForm}${paramsEncoding ? `\n      ${paramsEncoding}` : ''}
@@ -1071,7 +1083,7 @@ export const generateHttpClientImplementation = (
 
   const propsDefinition = toObjectString(props, 'definition');
 
-  const successTypes = response.types.success;
+  const successTypes = getSuccessTypes(response);
   const blobTypeName = response.blobTypeName ?? 'Blob';
   const uniqueContentTypes = getUniqueContentTypes(response);
   const hasMultipleContentTypes = uniqueContentTypes.length > 1;
@@ -1157,24 +1169,27 @@ export const generateHttpClientImplementation = (
       : undefined;
   const parsedJsonReturnType = jsonSchema?.outputTypeRef ?? jsonReturnType;
 
-  let jsonValidationPipe = shouldValidateResponse
+  // Two JSON schemas have no single parser; the alias union would strip
+  // the second branch's fields, so neither branch is parsed (#5053).
+  const jsonSchemaRef = !hasMultipleContentTypes
+    ? shouldValidateResponse
+      ? schemaValueRef
+      : undefined
+    : jsonSuccessValues.length === 1
+      ? (jsonSchema?.schemaRef ??
+        (shouldValidateResponse && !aliasAddsType(response)
+          ? schemaValueRef
+          : undefined))
+      : undefined;
+  const jsonValidationPipe = jsonSchemaRef
     ? emitResponseValidation({
-        schemaRef: schemaValueRef,
+        schemaRef: jsonSchemaRef,
         operationName,
         strategy: validationStrategy,
         context: 'rxjs-map',
         standardSchema,
       })
     : '';
-  if (hasMultipleContentTypes && !shouldValidateResponse && jsonSchema) {
-    jsonValidationPipe = emitResponseValidation({
-      schemaRef: jsonSchema.schemaRef,
-      operationName,
-      strategy: validationStrategy,
-      context: 'rxjs-map',
-      standardSchema,
-    });
-  }
 
   const textSuccessTypes = successTypes.filter(
     ({ contentType, value }) =>
@@ -1397,13 +1412,26 @@ export const generateHttpClientImplementation = (
       .filter(Boolean)
       .join(',\n    ');
 
-    const jsonSchemaRef = shouldValidateResponse
-      ? schemaValueRef
-      : jsonSchema?.schemaRef;
     const jsonPipeFor = (observe: Observe) =>
       observe !== 'body' && jsonSchemaRef
         ? wrappedValidation(jsonSchemaRef, observe)
         : jsonValidationPipe;
+    // The deserializer of a referenced response converts its JSON media
+    // types; `accept` tells it which one arrived.
+    const jsonDatesPipeFor = (observe: Observe) => {
+      if (!deserializer) return '';
+      const decodeBody = (input: string, response?: string) =>
+        `${deserializer.name}(${input} as ${shouldValidateResponse ? 'unknown as ' : ''}${dataType}${
+          deserializer.takesContentType
+            ? `, ${response ? `${response}.headers.get('content-type')` : acceptName}`
+            : ''
+        })${jsonSchemaRef ? '' : ` as ${parsedJsonReturnType}`}`;
+      return observe === 'events'
+        ? `.pipe(map(event => event instanceof AngularHttpResponse ? event.clone({ body: ${decodeBody('event.body', 'event')} }) : event))`
+        : observe === 'response'
+          ? `.pipe(map(response => response.clone({ body: ${decodeBody('response.body', 'response')} })))`
+          : `.pipe(map(data => ${decodeBody('data')}))`;
+    };
     const requestHeaders = getAngularHttpHeadersExpression({
       recordTypeName,
       jsonBody,
@@ -1425,7 +1453,7 @@ export const generateHttpClientImplementation = (
     ) => `${paramsDeclaration}const ${requestHeadersName} = ${requestHeaders}.set('Accept', ${acceptName});
 
     if (${buildAcceptJsonCondition(uniqueContentTypes, acceptName)}) {
-      return ${buildHttpClientCall(`<${parsedJsonReturnType}>`, 'json', observe)}${jsonPipeFor(observe)};
+      return ${buildHttpClientCall(`<${parsedJsonReturnType}>`, 'json', observe)}${jsonDatesPipeFor(observe)}${jsonPipeFor(observe)};
     }${
       textSuccessTypes.length > 0
         ? ` else if (${buildAcceptTextCondition(uniqueContentTypes, acceptName)}) {
@@ -1439,7 +1467,7 @@ export const generateHttpClientImplementation = (
     }`
         : `
 
-    return ${buildHttpClientCall(`<${parsedJsonReturnType}>`, 'json', observe)}${jsonPipeFor(observe)};`
+    return ${buildHttpClientCall(`<${parsedJsonReturnType}>`, 'json', observe)}${jsonDatesPipeFor(observe)}${jsonPipeFor(observe)};`
     }`;
 
     if (observeMode === 'separate') {
@@ -1566,11 +1594,13 @@ export const narrowsResponseEvents = (
     );
   }
 
-  if (observeMode !== 'separate' || !validate) return false;
+  if (observeMode !== 'separate') return false;
+  if (deserializer) return true;
+  if (!validate) return false;
   const jsonValues = getJsonSuccessValues(response);
   return (
-    validatesResponse ||
-    (jsonValues.length === 1 &&
+    jsonValues.length === 1 &&
+    ((validatesResponse && !aliasAddsType(response)) ||
       !!resolveValidatableSchema(response.imports, jsonValues[0], output))
   );
 };

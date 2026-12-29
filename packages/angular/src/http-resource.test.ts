@@ -2563,6 +2563,116 @@ describe('angular httpResource generator', () => {
       );
     });
 
+    // A `$ref` response lists its further media types on the first one, so
+    // it gets the same `accept` overloads as the inline response (#5053).
+    it('generates accept-aware signatures for a referenced response', () => {
+      const output = createOutput();
+      const context = createContextSpec(output);
+      context.spec.components = {
+        responses: {
+          Report: {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { name: { type: 'string' } },
+                },
+              },
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+        },
+      };
+      const verbOption = createVerbOption({
+        operationId: 'readRef',
+        operationName: 'readRef',
+        params: [],
+        props: [],
+        response: getResponse({
+          responses: { '200': { $ref: '#/components/responses/Report' } },
+          operationName: 'readRef',
+          context,
+          resolveRepresentations: true,
+        }),
+      });
+      routeRegistry.set('readRef', '/api/ref');
+
+      const header = generateHttpResourceHeader({
+        title: 'PetService',
+        isRequestOptions: true,
+        isMutator: false,
+        isGlobalMutator: false,
+        provideIn: 'root',
+        hasAwaitedType: false,
+        output,
+        verbOptions: { readRef: verbOption },
+        clientImplementation: '',
+      } as never);
+
+      expect(header).toContain('export type ReadRefAccept');
+      expect(header).toContain("accept: 'application/json'");
+      expect(header).toContain("accept: 'text/plain'");
+      expect(header).toContain('httpResource<ReportResponseOne>');
+      expect(header).toContain('httpResource.text<string>');
+      expect(header).toContain('Accept: accept');
+    });
+
+    // A `default`-only response is read through its first media type, as
+    // inline, so it gets no `accept` overloads (#5053).
+    it('generates no accept argument for a default-only referenced response', () => {
+      const output = createOutput();
+      const context = createContextSpec(output);
+      context.spec.components = {
+        responses: {
+          Report: {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { name: { type: 'string' } },
+                },
+              },
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+        },
+      };
+      const verbOption = createVerbOption({
+        operationId: 'readRef',
+        operationName: 'readRef',
+        params: [],
+        props: [],
+        response: getResponse({
+          responses: { default: { $ref: '#/components/responses/Report' } },
+          operationName: 'readRef',
+          context,
+          resolveRepresentations: true,
+        }),
+      });
+      routeRegistry.set('readRef', '/api/ref');
+
+      const header = generateHttpResourceHeader({
+        title: 'PetService',
+        isRequestOptions: true,
+        isMutator: false,
+        isGlobalMutator: false,
+        provideIn: 'root',
+        hasAwaitedType: false,
+        output,
+        verbOptions: { readRef: verbOption },
+        clientImplementation: '',
+      } as never);
+
+      expect(header).not.toContain('ReadRefAccept');
+      expect(header).not.toContain('accept:');
+      expect(header).toContain(
+        'options?: OrvalHttpResourceOptions<ReportResponse, unknown>',
+      );
+      expect(header).toContain('httpResource<ReportResponse>');
+    });
+
     // Media type names are case-insensitive (RFC 9110 §8.3.1). A spec that
     // declares `application/JSON` has to get a JSON resource, not a Blob
     // one (#4365).
@@ -7518,7 +7628,10 @@ describe('useDatesTransform', () => {
       type: 'object',
       required: ['pets'],
       properties: {
-        pets: { type: 'array', items: { $ref: '#/components/schemas/Pet' } },
+        pets: {
+          type: 'array',
+          items: { $ref: '#/components/schemas/Pet' },
+        } as const,
       },
     },
     Tag: { type: 'object', properties: { name: { type: 'string' } } },
@@ -7696,6 +7809,301 @@ describe('useDatesTransform', () => {
       'options?: OrvalHttpResourceOptions<Pet, unknown, true>',
     );
   });
+
+  // The JSON branch of a referenced multi-media response gets its own
+  // deserializer; the alias-wide one would redeclare the same name (#5053).
+  it('declares one deserializer for a referenced multi-media response', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+            'text/plain': { schema: { type: 'string' } },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      route: '/ref',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { clientImplementation, header } = await generateFile([verb], output);
+
+    expect(
+      clientImplementation.match(/const deserializeReadRefResponse = /g),
+    ).toHaveLength(1);
+    expect(header).toContain(
+      'parse: (raw: unknown) => deserializeReadRefResponse(raw as PetSchema)',
+    );
+    expect(header).toContain("accept: 'text/plain'");
+  });
+
+  // The schema is named only by the referenced response, so its value
+  // import has to come from the JSON branch, not the alias (#5053).
+  it.each([
+    ['a named schema', { $ref: '#/components/schemas/Pet' }, 'PetSchema.parse'],
+    [
+      'an array of a named schema',
+      { type: 'array', items: { $ref: '#/components/schemas/Pet' } } as const,
+      'zod.array(PetSchema).parse',
+    ],
+  ])(
+    'imports the branch schema of a referenced response with %s under Zod',
+    async (_label, schema, parse) => {
+      const output = zodOutput();
+      const context = createContextSpec(output);
+      context.spec.components = {
+        schemas,
+        responses: {
+          Report: {
+            description: 'ok',
+            content: {
+              'application/json': { schema },
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+        },
+      };
+      const verb = datedVerb({
+        operationId: 'readRef',
+        operationName: 'readRef',
+        typeName: 'readRef',
+        route: '/ref',
+        params: [],
+        props: [],
+        response: getResponse({
+          responses: { '200': { $ref: '#/components/responses/Report' } },
+          operationName: 'readRef',
+          context,
+          resolveRepresentations: true,
+        }),
+      });
+
+      const { clients, header } = await generateFile([verb], output);
+
+      expect(header).toContain(parse);
+      expect(clients[0].imports).toContainEqual(
+        expect.objectContaining({ name: 'PetSchema', values: true }),
+      );
+      if (parse.startsWith('zod.')) {
+        expect(clients[0].imports).toContainEqual(
+          expect.objectContaining({ name: 'zod', values: true }),
+        );
+      }
+    },
+  );
+
+  // The alias union would strip the inline branch's fields (#5053).
+  it('does not parse an inline JSON branch beside a named one', () => {
+    const output = zodOutput();
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+            'application/vnd.full+json': {
+              schema: {
+                type: 'object',
+                properties: { name: { type: 'string' } },
+              },
+            },
+            'text/plain': { schema: { type: 'string' } },
+          },
+        },
+      },
+    };
+    const verb = createVerbOption({
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+      override: {
+        ...createVerbOption().override,
+        angular: output.override.angular,
+      } as GeneratorVerbOptions['override'],
+    });
+    const header = generateHttpResourceHeader({
+      title: 'PetService',
+      isRequestOptions: true,
+      isMutator: false,
+      isGlobalMutator: false,
+      provideIn: 'root',
+      hasAwaitedType: false,
+      output,
+      verbOptions: { readRef: verb },
+      clientImplementation: '',
+    } as never);
+    expect(header).toContain('parse: PetSchema.parse');
+    expect(header).not.toContain('ReportResponse.parse');
+  });
+
+  // A mutation in httpResource mode dispatches on accept too (#5053).
+  it('passes accept to the deserializer in a mutation', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+            'application/vnd.full+json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  seenAt: { type: 'string', format: 'date-time' },
+                },
+              },
+            },
+            'text/plain': { schema: { type: 'string' } },
+          },
+        },
+      },
+    };
+    const verb = {
+      ...postVerb('createReport'),
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'createReport',
+        context,
+        resolveRepresentations: true,
+      }),
+    };
+    const { header } = await generateFile([verb], output);
+    expect(header).toContain(
+      'deserializeCreateReportResponse(data as ReportResponse, accept)',
+    );
+  });
+
+  it('parses an inline JSON branch beside a binary type with the alias', () => {
+    const output = zodOutput();
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: { name: { type: 'string' } },
+              },
+            },
+            'image/png': { schema: { type: 'string', format: 'binary' } },
+          },
+        },
+      },
+    };
+    const verb = createVerbOption({
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+      override: {
+        ...createVerbOption().override,
+        angular: output.override.angular,
+      } as GeneratorVerbOptions['override'],
+    });
+    const header = generateHttpResourceHeader({
+      title: 'PetService',
+      isRequestOptions: true,
+      isMutator: false,
+      isGlobalMutator: false,
+      provideIn: 'root',
+      hasAwaitedType: false,
+      output,
+      verbOptions: { readRef: verb },
+      clientImplementation: '',
+    } as never);
+    expect(header).toContain('parse: ReportResponse.parse');
+  });
+
+  // Without a JSON media type the fallback serves the declared branches,
+  // so it is typed with their union, not the unimported alias (#5053).
+  it.each([
+    ['without a bodyless status', {}, 'Blob | string'],
+    ['next to a bodyless status', { '204': { description: 'empty' } }, 'void'],
+  ])(
+    'types the fallback of a JSON-less referenced response %s',
+    async (_label, extra, overall) => {
+      const output = datesOutput();
+      const context = createContextSpec(output);
+      context.spec.components = {
+        schemas,
+        responses: {
+          Report: {
+            description: 'ok',
+            content: {
+              'image/png': { schema: { type: 'string', format: 'binary' } },
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+        },
+      };
+      const verb = datedVerb({
+        operationId: 'readRef',
+        operationName: 'readRef',
+        typeName: 'readRef',
+        route: '/ref',
+        params: [],
+        props: [],
+        response: getResponse({
+          responses: {
+            '200': { $ref: '#/components/responses/Report' },
+            ...extra,
+          },
+          operationName: 'readRef',
+          context,
+          resolveRepresentations: true,
+        }),
+      });
+
+      const { header } = await generateFile([verb], output);
+
+      expect(header).not.toContain('httpResource<ReportResponse>');
+      expect(header).toContain(`httpResource<${overall}>`);
+    },
+  );
 
   it('generates nothing for a response without dates', async () => {
     const { clients, header } = await generateFile([

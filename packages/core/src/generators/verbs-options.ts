@@ -208,12 +208,15 @@ async function buildVerbOption({
           : (output.client === 'fetch' ||
               isFetchBasedHttpClient(output.httpClient)) &&
             override.fetch.runtimeValidation.enabled),
-    // Only a date deserializer uses them. MCP and a Valibot or Effect schema
-    // output have none, and MCP imports all of `response.imports`.
+    // A date deserializer and the Angular `accept` branches use them. MCP
+    // and a Valibot or Effect schema output have no deserializer, and MCP
+    // imports all of `response.imports`.
+    // A Valibot or Effect schema output has no type for a single
+    // representation, so its branches keep the alias type.
     resolveRepresentations:
-      !!override.useDatesTransform &&
-      output.client !== 'mcp' &&
-      !getStandardSchemaLibrary(output),
+      !getStandardSchemaLibrary(output) &&
+      (output.client === 'angular' ||
+        (!!override.useDatesTransform && output.client !== 'mcp')),
   });
 
   const parameters = getParameters({

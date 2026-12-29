@@ -3898,6 +3898,7 @@ export const generateResponseDateDeserializer = ({
   name = getDateHelperNames(operationName, props).deserializer,
   eventStream = false,
   parsesJsonParameters = false,
+  parsesJsonBranch = false,
 }: {
   operationName: string;
   response: GetterResponse;
@@ -3917,8 +3918,25 @@ export const generateResponseDateDeserializer = ({
    * parameter of its media type names JSON, as in `text/plain; profile=json`.
    */
   parsesJsonParameters?: boolean;
+  /**
+   * For a client that dispatches on `Accept` and parses the JSON branch of a
+   * referenced response as JSON even when another media type is listed
+   * first. Other clients read the body as the first media type.
+   */
+  parsesJsonBranch?: boolean;
 }): GeneratedDateDeserializer | undefined => {
-  if (response.isBlob && !eventStream) return undefined;
+  // A binary media type listed first makes the whole response `isBlob`, but
+  // a client that dispatches on `Accept` still parses the JSON branch of a
+  // referenced response. A `default`-only response has no further media
+  // types left here and is read as the Blob it starts with (#5053).
+  const parsesReferencedJsonBranch =
+    parsesJsonBranch &&
+    response.types.success.some(
+      (type) => type.representations && type.additionalRepresentations?.length,
+    );
+  if (response.isBlob && !eventStream && !parsesReferencedJsonBranch) {
+    return undefined;
+  }
 
   // A bodyless success status yields no value and no events, so only the
   // entries with a body count.
@@ -3936,10 +3954,17 @@ export const generateResponseDateDeserializer = ({
   const isParsed = parsesJsonParameters
     ? mentionsJson
     : isJsonOrNdjsonContentType;
+  // A client that parses the JSON branch converts a referenced response by
+  // representation below, whatever media type is listed first (#5053).
+  const byRepresentation =
+    !eventStream &&
+    parsesJsonBranch &&
+    !!successType.representations &&
+    !!successType.additionalRepresentations?.length;
   if (
-    !originalSchema ||
+    (!originalSchema && !byRepresentation) ||
     (eventStream && successTypes.length > 1) ||
-    (!eventStream && !isParsed(contentType)) ||
+    (!eventStream && !isParsed(contentType) && !byRepresentation) ||
     // The client reads each media type its own way, and ndjson as text.
     (isShared &&
       (getMediaTypeKind(contentType) === 'ndjson' ||
@@ -3973,7 +3998,7 @@ export const generateResponseDateDeserializer = ({
   const isUnion = schemas.size > 1;
   const schema: SchemaOrRef = isUnion
     ? { anyOf: [...schemas.values()] }
-    : originalSchema;
+    : (originalSchema ?? {});
   const dataType = eventStream
     ? successType.value || 'unknown'
     : response.definition.success || 'unknown';

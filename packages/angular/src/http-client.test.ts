@@ -1921,6 +1921,61 @@ describe('angular HttpClient generator', () => {
       );
     });
 
+    // A `$ref` response lists its further media types on the first one, so
+    // it gets the same `accept` overloads as the inline response (#5053).
+    it('generates accept-aware signatures for a referenced response', () => {
+      const context = createContextSpec(createOutput());
+      context.spec.components = {
+        responses: {
+          Report: {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { name: { type: 'string' } },
+                },
+              },
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+        },
+      };
+      const verbOption = createVerbOption({
+        operationId: 'readRef',
+        operationName: 'readRef',
+        typeName: 'readRef',
+        params: [],
+        props: [],
+        response: getResponse({
+          responses: { '200': { $ref: '#/components/responses/Report' } },
+          operationName: 'readRef',
+          context,
+          resolveRepresentations: true,
+        }),
+      });
+
+      const header = generateAngularHeader(
+        createHeaderParams({ verbOptions: { readRef: verbOption } }),
+      );
+      const impl = generateHttpClientImplementation(
+        verbOption,
+        createGeneratorOptions(),
+      );
+
+      expect(header).toContain('export type ReadRefAccept');
+      expect(impl).toContain(
+        "readRef(accept: 'application/json', options?: HttpClientOptions): Observable<ReportResponseOne>;",
+      );
+      expect(impl).toContain(
+        "readRef(accept: 'text/plain', options?: HttpClientOptions): Observable<string>;",
+      );
+      expect(impl).toContain('accept?: ReadRefAccept');
+      expect(impl).toContain('Observable<ReportResponseOne | string>');
+      expect(impl).toContain(".set('Accept', accept)");
+      expect(impl).toContain("responseType: 'text'");
+    });
+
     // Media type names are case-insensitive (RFC 9110 §8.3.1). A spec that
     // declares `application/JSON` has to get a method that is typed and
     // requested as JSON, not as a Blob (#4365).
@@ -4478,6 +4533,457 @@ describe('useDatesTransform', () => {
     );
   });
 
+  // A referenced multi-media response converts its JSON branch (#5053).
+  it('converts the JSON branch of a referenced multi-media response', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+            'text/plain': { schema: { type: 'string' } },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { implementation } = await generate(verb, output);
+
+    expect(implementation).toContain("accept: 'text/plain'");
+    expect(implementation).toContain(
+      '.pipe(map(data => deserializeReadRefResponse(data as ReportResponse) as PetSchema))',
+    );
+  });
+
+  // The order of the media types does not decide whether the JSON branch
+  // converts its dates (#5053).
+  it('converts the JSON branch of a text-first referenced response', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'text/plain': { schema: { type: 'string' } },
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { implementation } = await generate(verb, output);
+
+    expect(implementation).toContain("accept: 'text/plain'");
+    expect(implementation).toContain(
+      '.pipe(map(data => deserializeReadRefResponse(data as ReportResponse) as PetSchema))',
+    );
+  });
+
+  // Binary first makes the response `isBlob`, but the JSON branch of a
+  // referenced response is still parsed and converted (#5053).
+  it('converts the JSON branch of a binary-first referenced response', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'image/png': { schema: { type: 'string', format: 'binary' } },
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { implementation } = await generate(verb, output);
+
+    expect(implementation).toContain(
+      '.pipe(map(data => deserializeReadRefResponse(data as ReportResponse) as PetSchema))',
+    );
+  });
+
+  // A `default`-only response is read through its first media type, so a
+  // binary-first one stays a Blob and gets no deserializer (#5053).
+  it('does not convert a binary-first default-only referenced response', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'image/png': { schema: { type: 'string', format: 'binary' } },
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { default: { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { implementation, returnType } = await generate(verb, output);
+
+    expect(implementation).not.toContain('deserializeReadRefResponse');
+    expect(returnType?.()).not.toContain('deserializeReadRefResponse');
+  });
+
+  // The event method narrows with `instanceof`, so `HttpResponse` has to
+  // be a value import even without Zod validation (#5053).
+  it('imports HttpResponse as a value for a dated referenced response with separate observe', async () => {
+    const output = datesOutput({
+      angular: { ...angularOverride('httpClient'), observeMode: 'separate' },
+    });
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+            'text/plain': { schema: { type: 'string' } },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { implementation, imports } = await generate(verb, output);
+
+    expect(implementation).toContain('event instanceof AngularHttpResponse');
+    expect(imports).toContainEqual(
+      expect.objectContaining({ name: 'HttpResponse', values: true }),
+    );
+  });
+
+  // A `default`-only response is read through its first media type, so a
+  // text-first one gets no JSON deserializer (#5053).
+  it('does not convert a text-first default-only referenced response', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'text/plain': { schema: { type: 'string' } },
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { default: { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { implementation, returnType } = await generate(verb, output);
+
+    expect(implementation).not.toContain('deserializeReadRefResponse');
+    expect(returnType?.()).not.toContain('deserializeReadRefResponse');
+  });
+
+  it('passes accept to the deserializer in a mutator method', async () => {
+    const output = datesOutput();
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Tag' },
+            },
+            'application/vnd.full+json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+            'text/plain': { schema: { type: 'string' } },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      mutator: {
+        name: 'customHttpRequest',
+        path: './custom-instance.ts',
+        default: false,
+        hasSecondArg: true,
+        hasThirdArg: true,
+        isHook: false,
+      } as GeneratorVerbOptions['mutator'],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+    const { implementation } = await generate(verb, output);
+    expect(implementation).toContain(
+      'deserializeReadRefResponse(data as ReportResponse, accept)',
+    );
+  });
+
+  // No JSON branch means nothing to parse, and no value import (#5053).
+  it('does not parse a JSON-less referenced response with separate observe', async () => {
+    const output = datesOutput(
+      {
+        angular: {
+          ...angularOverride('httpClient'),
+          observeMode: 'separate',
+          runtimeValidation: { enabled: true, strategy: 'throw' },
+        },
+      },
+      {
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      },
+    );
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'text/csv': { schema: { type: 'string' } },
+            'text/plain': { schema: { type: 'string' } },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+    const { implementation, imports } = await generate(verb, output);
+    expect(implementation).not.toContain('ReportResponse.parse');
+    expect(implementation).not.toContain(
+      'event instanceof AngularHttpResponse',
+    );
+    expect(imports).not.toContainEqual(
+      expect.objectContaining({ name: 'HttpResponse', values: true }),
+    );
+  });
+
+  it('casts the JSON branch in separate observe beside an XML schema', async () => {
+    const output = datesOutput({
+      angular: { ...angularOverride('httpClient'), observeMode: 'separate' },
+    });
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+            'application/xml': {
+              schema: {
+                type: 'object',
+                properties: { label: { type: 'string' } },
+              },
+            },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+    const { implementation } = await generate(verb, output);
+    expect(implementation).toContain(
+      'deserializeReadRefResponse(event.body as ReportResponse) as Pet',
+    );
+    expect(implementation).not.toContain(
+      'deserializeReadRefResponse(event.body as ReportResponse) as ReportResponse',
+    );
+  });
+
+  it('does not parse an inline JSON branch beside an XML schema', async () => {
+    const output = datesOutput(
+      {
+        angular: {
+          ...angularOverride('httpClient'),
+          runtimeValidation: { enabled: true, strategy: 'throw' },
+        },
+      },
+      {
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      },
+    );
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['label'],
+                properties: { label: { type: 'string' } },
+              },
+            },
+            'application/xml': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+    const { implementation } = await generate(verb, output);
+    expect(implementation).not.toContain('ReportResponse.parse');
+  });
+
   it('declares the deserializer after the ClientResult alias, outside the class', async () => {
     const { implementation, returnType } = await generate(datedVerb());
     const footer = returnType?.() ?? '';
@@ -4758,6 +5264,103 @@ describe('useDatesTransform', () => {
         /\) as Observable<PetOutput>\)\.pipe\(map\(data => deserializeGetPetByIdResponse\(data as unknown as Pet\)\)\)\.pipe\(map\(data => Pet\.parse\(data\)\)\)/,
       );
       expect(implementation).not.toMatch(/as Observable<[^;]*>\.pipe/);
+    });
+
+    // The schema is named only by the referenced response, so its value
+    // and output imports have to come from the JSON branch (#5053).
+    it('imports the branch schema of a referenced multi-media response', async () => {
+      const output = zodOutput();
+      const context = createContextSpec(output);
+      context.spec.components = {
+        schemas,
+        responses: {
+          Report: {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Pet' },
+              },
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+        },
+      };
+      const verb = datedVerb({
+        output,
+        operationId: 'readRef',
+        operationName: 'readRef',
+        typeName: 'readRef',
+        params: [],
+        props: [],
+        response: getResponse({
+          responses: { '200': { $ref: '#/components/responses/Report' } },
+          operationName: 'readRef',
+          context,
+          resolveRepresentations: true,
+        }),
+      });
+
+      const { implementation, imports } = await generate(verb, output);
+
+      expect(implementation).toContain('PetSchema.parse');
+      expect(implementation).toContain('PetSchemaOutput');
+      expect(imports).toContainEqual(
+        expect.objectContaining({ name: 'PetSchema', values: true }),
+      );
+      expect(imports).toContainEqual(
+        expect.objectContaining({ name: 'PetSchemaOutput' }),
+      );
+    });
+
+    // Two JSON schemas have no single parser; the alias union would strip
+    // the second branch's fields, so neither branch is parsed (#5053).
+    it('does not parse a referenced response with two JSON schemas', async () => {
+      const output = zodOutput();
+      const context = createContextSpec(output);
+      context.spec.components = {
+        schemas,
+        responses: {
+          Report: {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Pet' },
+              },
+              'application/vnd.full+json': {
+                schema: { $ref: '#/components/schemas/Tag' },
+              },
+              'text/plain': { schema: { type: 'string' } },
+            },
+          },
+        },
+      };
+      const verb = datedVerb({
+        output,
+        operationId: 'readRef',
+        operationName: 'readRef',
+        typeName: 'readRef',
+        params: [],
+        props: [],
+        response: getResponse({
+          responses: { '200': { $ref: '#/components/responses/Report' } },
+          operationName: 'readRef',
+          context,
+          resolveRepresentations: true,
+        }),
+      });
+
+      const { implementation, imports } = await generate(verb, output);
+
+      expect(implementation).not.toContain('.parse(');
+      expect(imports).toContainEqual(
+        expect.objectContaining({ name: 'PetSchemaOutput' }),
+      );
+      expect(imports).toContainEqual(
+        expect.objectContaining({ name: 'TagSchemaOutput' }),
+      );
+      expect(imports).not.toContainEqual(
+        expect.objectContaining({ name: 'ReportResponse', values: true }),
+      );
     });
 
     it('sends a parsed request body as the schema returns it', async () => {

@@ -5142,7 +5142,12 @@ describe('generateResponseDateDeserializer — referenced responses with several
     {
       alias = false,
       parsesJsonParameters,
-    }: { alias?: boolean; parsesJsonParameters?: boolean } = {},
+      parsesJsonBranch,
+    }: {
+      alias?: boolean;
+      parsesJsonParameters?: boolean;
+      parsesJsonBranch?: boolean;
+    } = {},
   ) => {
     const mixed = {
       description: 'ok',
@@ -5184,6 +5189,7 @@ describe('generateResponseDateDeserializer — referenced responses with several
       response,
       context,
       parsesJsonParameters,
+      parsesJsonBranch,
     });
     if (!result) return { response };
     const models = [
@@ -5609,6 +5615,47 @@ describe('generateResponseDateDeserializer — referenced responses with several
 
   it('returns undefined when the response does not start with JSON', () => {
     expect(build({ ...text, [JSON_TYPE]: dated }).result).toBeUndefined();
+  });
+
+  // A client that dispatches on `Accept` parses the JSON branch anyway.
+  it('converts the JSON branch after text when the client parses it', () => {
+    const { run } = build(
+      { ...text, [JSON_TYPE]: dated },
+      { parsesJsonBranch: true },
+    );
+
+    expect(run?.({ createdAt: iso })).toEqual({ createdAt: date });
+    expect(run?.(iso)).toBe(iso);
+  });
+
+  // A binary media type listed first makes the whole response `isBlob`,
+  // but the JSON branch is still parsed as JSON (#5053).
+  it('converts the JSON branch after binary when the client parses it', () => {
+    const { run } = build(
+      { 'image/png': { type: 'string', format: 'binary' }, [JSON_TYPE]: dated },
+      { parsesJsonBranch: true },
+    );
+
+    expect(run?.({ createdAt: iso })).toEqual({ createdAt: date });
+    expect(run?.(blob)).toBe(blob);
+  });
+
+  it('converts the JSON branch after a text type without a schema', () => {
+    const { run } = build(
+      { 'text/plain': undefined as never, [JSON_TYPE]: dated },
+      { parsesJsonBranch: true },
+    );
+
+    expect(run?.({ createdAt: iso })).toEqual({ createdAt: date });
+  });
+
+  it('returns undefined without a JSON media type', () => {
+    const { run } = build(
+      { 'application/xml': dated, 'text/plain': { type: 'string' } },
+      { parsesJsonBranch: true },
+    );
+
+    expect(run).toBeUndefined();
   });
 
   it('returns undefined when the JSON media type holds a file', () => {

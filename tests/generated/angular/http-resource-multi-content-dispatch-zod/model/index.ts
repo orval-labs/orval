@@ -10,3 +10,4 @@ export * from './getItemLabel200One.zod';
 export * from './getItemName200One.zod';
 export * from './imageMetadata.zod';
 export * from './item.zod';
+export * from './itemSummaryResponse.zod';
