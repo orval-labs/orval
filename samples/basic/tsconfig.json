@@ -7,5 +7,5 @@
     "declarationMap": false,
     "emitDeclarationOnly": false
   },
-  "include": ["orval.config.ts", "api/transformer/add-version.js"]
+  "include": ["orval.config.ts", "api"]
 }
