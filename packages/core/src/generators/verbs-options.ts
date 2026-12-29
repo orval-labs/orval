@@ -341,6 +341,14 @@ async function buildVerbOption({
     contractNumberOfParams: usesFetchRequestBuilder(output) ? 2 : undefined,
   });
 
+  const httpResourceMutator = await generateMutator({
+    output: output.target,
+    name: typeName,
+    mutator: override.angular.httpResource?.mutator,
+    workspace: context.workspace,
+    tsconfig: context.output.tsconfig,
+  });
+
   if (override.lockedRequestOptions && mutator && !mutator.hasSecondArg) {
     warnOncePerOutput(
       output,
@@ -430,6 +438,7 @@ async function buildVerbOption({
     params,
     props,
     mutator,
+    httpResourceMutator,
     formData,
     formUrlEncoded,
     paramsSerializer,

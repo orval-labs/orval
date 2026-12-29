@@ -6,6 +6,7 @@ import { styleText } from 'node:util';
 
 import {
   type AngularBaseUrlOptions,
+  type AngularHttpResourceOptions,
   type AngularOptions,
   type EffectOptions,
   type FormatTypeImport,
@@ -43,6 +44,7 @@ import {
   type OperationManifestOptions,
   type Mutator,
   NamingConvention,
+  type NormalizedAngularHttpResourceOptions,
   type NormalizedEffectOptions,
   type NormalizedValibotOptions,
   type UnsupportedSchemaMode,
@@ -1765,7 +1767,13 @@ export async function normalizeOptions(
           observeOverloads:
             outputOptions.override?.angular?.observeOverloads ?? true,
           ...(outputOptions.override?.angular?.httpResource
-            ? { httpResource: outputOptions.override.angular.httpResource }
+            ? {
+                httpResource: normalizeAngularHttpResource(
+                  outputOptions.override.angular.httpResource,
+                  outputWorkspace,
+                  resolveTsconfigPath,
+                ),
+              }
             : {}),
           ...(outputOptions.override?.angular?.baseUrl
             ? {
@@ -2155,6 +2163,19 @@ function normalizeMutator(
   }
 
   return undefined;
+}
+
+function normalizeAngularHttpResource(
+  { mutator, ...options }: AngularHttpResourceOptions,
+  workspace: string,
+  resolveTsconfigPath?: TsconfigPathsResolver,
+): NormalizedAngularHttpResourceOptions {
+  return {
+    ...options,
+    ...(mutator
+      ? { mutator: normalizeMutator(workspace, mutator, resolveTsconfigPath) }
+      : {}),
+  };
 }
 
 async function resolveFirstValidTarget(
@@ -2554,7 +2575,13 @@ function normalizeOperationsAndTags(
                       ? {}
                       : { observeMode: angular.observeMode }),
                     ...(angular.httpResource
-                      ? { httpResource: angular.httpResource }
+                      ? {
+                          httpResource: normalizeAngularHttpResource(
+                            angular.httpResource,
+                            workspace,
+                            resolveTsconfigPath,
+                          ),
+                        }
                       : {}),
                   },
                 }

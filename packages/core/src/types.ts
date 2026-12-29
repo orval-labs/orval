@@ -2249,7 +2249,7 @@ export interface NormalizedAngularOptions {
   provideIn: 'root' | 'any' | boolean;
   client: 'httpClient' | 'httpResource' | 'both';
   runtimeValidation: NormalizedAngularRuntimeValidation;
-  httpResource?: AngularHttpResourceOptions;
+  httpResource?: NormalizedAngularHttpResourceOptions;
   baseUrl?: AngularBaseUrlOptions;
   queryObjectSerialization: 'spec' | 'legacy';
   /**
@@ -2283,6 +2283,19 @@ export interface AngularHttpResourceOptions {
    * Example: `(a, b) => a.id === b.id`.
    */
   equal?: string;
+  /**
+   * Changes the request of the generated `httpResource` functions. Takes the
+   * request as its only argument. Replaces `override.mutator` for these
+   * functions, while `HttpClient` service methods keep `override.mutator`.
+   */
+  mutator?: Mutator;
+}
+
+export interface NormalizedAngularHttpResourceOptions extends Omit<
+  AngularHttpResourceOptions,
+  'mutator'
+> {
+  mutator?: NormalizedMutator;
 }
 
 export interface SwrOptions {
@@ -2909,6 +2922,8 @@ export interface GeneratorVerbOptions {
   params: GetterParams;
   props: GetterProps;
   mutator?: GeneratorMutator;
+  /** Resolved `override.angular.httpResource.mutator`. */
+  httpResourceMutator?: GeneratorMutator;
   formData?: GeneratorMutator;
   formUrlEncoded?: GeneratorMutator;
   paramsSerializer?: GeneratorMutator;
@@ -2956,6 +2971,8 @@ export interface GeneratorMutator {
   errorTypeName: string;
   hasSecondArg: boolean;
   hasThirdArg: boolean;
+  /** Export that `name` renames in the file that imports it. */
+  exportName?: string;
   isHook: boolean;
   bodyTypeName?: string;
   useHooks?: boolean;
