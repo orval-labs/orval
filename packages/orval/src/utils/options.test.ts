@@ -5618,6 +5618,20 @@ describe('normalizeOptions', () => {
       );
     });
 
+    it('warns that angular-query does not validate streamed events', async () => {
+      await normalizeRuntimeValidation({
+        client: 'angular-query',
+        schemas: zod,
+        override: { query: { runtimeValidation: { streamEvents: true } } },
+      });
+
+      expect(logWarningSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          '`override.query.runtimeValidation.streamEvents` is only supported by the fetch client.',
+        ),
+      );
+    });
+
     it('warns that the fetch setting is ignored by angular-query', async () => {
       await normalizeRuntimeValidation({
         client: 'angular-query',

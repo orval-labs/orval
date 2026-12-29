@@ -10028,6 +10028,11 @@ describe('generateSpec - runtimeValidation Error/ErrorSchema alias collision (#4
         },
       },
     },
+    {
+      label: 'swr',
+      client: 'swr' as const,
+      override: { fetch: { runtimeValidation: true } },
+    },
   ])(
     'aliases Error as ErrorSchema2 for $label when ErrorSchema also exists',
     async ({ client, override }) => {
