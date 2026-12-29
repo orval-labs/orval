@@ -862,6 +862,9 @@ export const reconcileHandlerFile = async (
     edits.push({ start: declaration.start, end, text: '' });
   };
 
+  // Schemas to take out of the imports that bind them now.
+  const staleZodNames = new Set<string>();
+
   // Whether `name` is already bound as a bare identifier by some import (a named
   // import's local name, or a default import). Namespace imports do NOT bind
   // their members bare. Used to avoid duplicate imports when augmenting.
@@ -870,7 +873,8 @@ export const reconcileHandlerFile = async (
       declaration.specifiers.some(
         (specifier) =>
           specifier.type !== 'ImportNamespaceSpecifier' &&
-          specifier.local.name === name,
+          specifier.local.name === name &&
+          !staleZodNames.has(name),
       ),
     );
 
@@ -931,6 +935,7 @@ export const reconcileHandlerFile = async (
 
     if (
       setEquals(importedNames(existing), names) &&
+      !names.some((name) => staleZodNames.has(name)) &&
       moduleText(existing) === module &&
       (existing.importKind === 'type') === Boolean(typeOnly)
     ) {
@@ -1198,22 +1203,27 @@ export const reconcileHandlerFile = async (
       : [];
   const preservedZodSet = new Set(preservedZodNames);
   const zodNames = [...activeZodNames, ...preservedZodNames];
-  // Schemas that only a removed validator used. The zod file may no longer
-  // export them.
   const zodImports = importDeclarations.filter(
     (declaration) => zodModule !== '' && moduleText(declaration) === zodModule,
   );
-  const staleZodNames = new Set(
-    zodImports
-      .flatMap((declaration) => importedNames(declaration))
-      .filter(
-        (name) =>
-          !activeZodLower.has(name.toLowerCase()) &&
-          !skippedSchemaLower.has(name.toLowerCase()) &&
-          !referencedBare(name) &&
-          removedNames.has(name),
-      ),
-  );
+  for (const declaration of zodImports) {
+    for (const specifier of namedSpecifiers(declaration)) {
+      const { name } = specifier.local;
+      const isTypeOnly =
+        declaration.importKind === 'type' || specifier.importKind === 'type';
+      // The zod file may no longer export a schema that only a removed
+      // validator used.
+      const isDropped =
+        !activeZodLower.has(name.toLowerCase()) &&
+        !skippedSchemaLower.has(name.toLowerCase()) &&
+        !referencedBare(name) &&
+        removedNames.has(name);
+      // A new validator needs a value import, which also serves `typeof X`.
+      if (isDropped || (isTypeOnly && requiredSchemas.has(name))) {
+        staleZodNames.add(name);
+      }
+    }
+  }
   const isOrvalZodName = (name: string): boolean =>
     activeZodLower.has(name.toLowerCase()) ||
     preservedZodSet.has(name) ||
@@ -1223,7 +1233,9 @@ export const reconcileHandlerFile = async (
   const otherZodNames = new Set<string>();
   for (const declaration of zodImports) {
     if (declaration === existingZodImport) continue;
-    const existing = importedNames(declaration);
+    const existing = importedNames(declaration).filter(
+      (name) => !staleZodNames.has(name),
+    );
     const existingLower = new Set(existing.map((name) => name.toLowerCase()));
     reconcileImport(
       declaration,

@@ -1,5 +1,8 @@
+import path from 'node:path';
+
 import { describe, expect, it } from 'vite-plus/test';
 
+import { typeCheck } from '../../core/src/test-utils/typescript';
 import {
   type DesiredHandler,
   type DesiredImports,
@@ -507,6 +510,127 @@ export const renameHandlers = factory.createHandlers(
         ),
       ).toEqual(expected);
       expect(result).toContain("zValidator('json', RenameBody)");
+      expect(await reconcileHandlerFile(result, desired)).toBe(result);
+    },
+  );
+
+  it.each([
+    {
+      imports: ['{ UploadBody, RenameBody }', '{ type RenameQueryParams }'],
+      expected: ['{ UploadBody, RenameBody, RenameQueryParams }'],
+    },
+    {
+      imports: [
+        '{ UploadBody, RenameBody }',
+        'type { RenameQueryParams, Mine }',
+      ],
+      expected: [
+        '{ UploadBody, RenameBody, RenameQueryParams }',
+        'type { Mine }',
+      ],
+    },
+    {
+      imports: [
+        'type { RenameQueryParams, Mine }',
+        '{ UploadBody, RenameBody }',
+      ],
+      expected: [
+        'type { Mine }',
+        '{ UploadBody, RenameBody }',
+        '{ RenameQueryParams }',
+      ],
+    },
+    {
+      imports: ['{ UploadBody, RenameBody, type RenameQueryParams }'],
+      expected: ['{ UploadBody, RenameBody, RenameQueryParams }'],
+    },
+    {
+      imports: ['{ UploadBody, RenameBody }', 'type { RenameQueryParams }'],
+      expected: ['{ UploadBody, RenameBody, RenameQueryParams }'],
+    },
+  ])(
+    'imports the schema of a new validator as a value: $imports',
+    async ({ imports, expected }) => {
+      const mine = imports.join().includes('Mine') ? 'Mine' : 'string';
+      const source = `import { createFactory } from 'hono/factory';
+import { zValidator } from './endpoints.validator';
+${imports.map((names) => `import ${names} from './endpoints.zod';`).join('\n')}
+
+export type Query = typeof RenameQueryParams;
+export type Other = ${mine};
+const factory = createFactory();
+
+export const uploadHandlers = factory.createHandlers(
+  zValidator('json', UploadBody),
+  async (c) => c.json({}),
+);
+export const renameHandlers = factory.createHandlers(
+  zValidator('json', RenameBody),
+  async (c) => c.json({}),
+);
+`;
+      const desired: Parameters<typeof reconcileHandlerFile>[1] = {
+        imports: {
+          factory: factoryImport,
+          validator: { names: ['zValidator'], module: './endpoints.validator' },
+          context: { names: ['UploadContext'], module: './endpoints.context' },
+          zod: {
+            names: ['UploadBody', 'RenameBody', 'RenameQueryParams'],
+            module: './endpoints.zod',
+          },
+        },
+        handlers: [
+          {
+            handlerName: 'uploadHandlers',
+            validators: [{ target: 'json', schema: 'UploadBody' }],
+            stub: '',
+          },
+          {
+            handlerName: 'renameHandlers',
+            validators: [
+              { target: 'query', schema: 'RenameQueryParams' },
+              { target: 'json', schema: 'RenameBody' },
+            ],
+            stub: '',
+          },
+        ],
+      };
+
+      const result = await reconcileHandlerFile(source, desired);
+
+      expect(
+        typeCheck(
+          {
+            'handlers.ts': result,
+            'endpoints.zod.ts': `
+export const UploadBody = {};
+export const RenameBody = {};
+export const RenameQueryParams = {};
+export type Mine = string;
+`,
+            'endpoints.validator.ts': `
+import type { MiddlewareHandler } from 'hono';
+export declare const zValidator: (target: string, schema: object) => MiddlewareHandler;
+`,
+          },
+          {
+            tempParent: path.resolve(import.meta.dirname, '..'),
+            compilerOptions: {
+              strict: true,
+              skipLibCheck: true,
+              types: [],
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              target: 'ES2022',
+            },
+          },
+        ),
+      ).toEqual([]);
+      expect(
+        [...result.matchAll(/import ([^;]*) from '\.\/endpoints\.zod'/g)].map(
+          ([, names]) => names.replaceAll(/\s+/g, ' ').replace(', }', ' }'),
+        ),
+      ).toEqual(expected);
       expect(await reconcileHandlerFile(result, desired)).toBe(result);
     },
   );
