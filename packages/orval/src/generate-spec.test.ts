@@ -4305,13 +4305,18 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
   );
 
   it.each([
-    { generateReusableSchemas: false, schema: undefined },
-    { generateReusableSchemas: true, schema: undefined },
-    { generateReusableSchemas: true, schema: {} },
+    { generateReusableSchemas: false, schema: undefined, binary: false },
+    { generateReusableSchemas: true, schema: undefined, binary: false },
+    { generateReusableSchemas: true, schema: {}, binary: false },
+    { generateReusableSchemas: false, schema: undefined, binary: true },
+    { generateReusableSchemas: true, schema: {}, binary: true },
   ])(
-    'exports untyped components and uses the MSW body default (%o)',
-    async ({ generateReusableSchemas, schema }) => {
+    'matches component exports and MSW body types (binary: $binary, reusable: $generateReusableSchemas, schema: $schema)',
+    async ({ generateReusableSchemas, schema, binary }) => {
       const workspace = await createTempWorkspace();
+      const contentType = binary
+        ? 'application/octet-stream'
+        : 'application/json';
       try {
         const options = await normalizeOptions(
           {
@@ -4320,6 +4325,12 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
                 ...PETSTORE_SPEC,
                 paths: {
                   '/pets': {
+                    get: {
+                      operationId: 'downloadPets',
+                      responses: {
+                        '200': { $ref: '#/components/responses/Download' },
+                      },
+                    },
                     post: {
                       operationId: 'createPet',
                       requestBody: { $ref: '#/components/requestBodies/Data' },
@@ -4331,9 +4342,22 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
                 },
                 components: {
                   requestBodies: {
-                    Data: { content: { 'application/json': { schema } } },
+                    Data: { content: { [contentType]: { schema } } },
+                    Upload: { $ref: '#/components/requestBodies/Mixed' },
+                    Mixed: {
+                      content: {
+                        'application/json': { schema: { type: 'object' } },
+                        'image/png': {},
+                      },
+                    },
                   },
-                  responses: { Empty: { description: 'No content' } },
+                  responses: {
+                    Empty: { description: 'No content' },
+                    Download: {
+                      description: 'File',
+                      content: { 'application/octet-stream': { schema } },
+                    },
+                  },
                 },
               },
             },
@@ -4352,33 +4376,32 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
           workspace,
         );
         await generateSpec(workspace, options);
-        for (const [file, name] of [
-          ['emptyResponse', 'EmptyResponse'],
-          ['dataBody', 'DataBody'],
+        const files = await readFilesRecursively(workspace);
+        for (const [file, name, validator] of [
+          ['emptyResponse', 'EmptyResponse', 'unknown()'],
+          ['downloadResponse', 'DownloadResponse', 'instanceof(Blob)'],
+          ['dataBody', 'DataBody', binary ? 'instanceof(Blob)' : 'unknown()'],
         ]) {
-          const schema = await fs.promises.readFile(
-            path.join(workspace, `model/${file}.zod.ts`),
-            'utf8',
-          );
-          expect(schema).toContain(`export const ${name} = zod.unknown()`);
-          expect(schema).toContain(
+          const model = files[`model/${file}.zod.ts`];
+          expect(model).toContain(`export const ${name} = zod.${validator}`);
+          expect(model).toContain(
             `export type ${name}Output = zod.output<typeof ${name}>`,
           );
         }
-        const operation = await fs.promises.readFile(
-          path.join(workspace, 'default/create-pet.ts'),
-          'utf8',
+        expect(files['model/uploadBody.zod.ts']).toContain(
+          'zod.union([zod.instanceof(Blob),',
         );
+        const operation = files['default/create-pet.ts'];
         expect(operation).toContain('EmptyResponse.parse(');
         expect(operation).toMatch(
           /import \{\s*EmptyResponse\s*\} from '\.\.\/model'/,
         );
-        const mock = await fs.promises.readFile(
-          path.join(workspace, 'default/create-pet.msw.ts'),
-          'utf8',
+        expect(files['default/create-pet.msw.ts']).toContain(
+          binary
+            ? "http.post<PathParams, DataBody>('*/pets'"
+            : "http.post('*/pets'",
         );
-        expect(mock).toContain("http.post('*/pets'");
-        expect(mock).not.toContain('DataBody');
+        expect(files['default/download-pets.faker.ts']).toContain('new Blob(');
       } finally {
         await rm(workspace, { recursive: true, force: true });
       }

@@ -11,6 +11,7 @@ import { resolveObject } from '../resolvers/object';
 import { resolveExampleRefs, resolveRef } from '../resolvers/ref';
 import { resolveValue } from '../resolvers/value';
 import { getOriginalRequestSchemaName } from '../schema-graph/request-projection';
+import { withoutOuterAnnotations } from '../schema-graph/schema-type';
 import {
   type ContextSpec,
   FormDataArrayHandling,
@@ -29,9 +30,11 @@ import { uniqueBy } from '../utils';
 import {
   camel,
   getComponentBaseName,
+  isEmptySchemaObject,
   isInlineSchema,
   isSchemaNullable,
   sanitize,
+  toObjectSchema,
 } from '../utils';
 import { pascal, conventionName } from '../utils/case';
 import {
@@ -95,6 +98,7 @@ const resolveResponseOrRequestRef = (
 
 interface GetResReqContentTypesOptions {
   mediaType: OpenApiMediaTypeObject;
+  mediaSchema: OpenApiSchemaObject | OpenApiReferenceObject | undefined;
   propName?: string;
   context: ContextSpec;
   isFormData?: boolean;
@@ -114,6 +118,7 @@ export const isEventStreamMediaType = (contentType: string) =>
 const getMediaTypeSchema = (
   mediaType: OpenApiMediaTypeObject,
   contentType: string,
+  context: ContextSpec,
 ): OpenApiSchemaObject | OpenApiReferenceObject | undefined => {
   if (isEventStreamMediaType(contentType)) {
     const withItemSchema = mediaType as OpenApiMediaTypeObject & {
@@ -127,22 +132,31 @@ const getMediaTypeSchema = (
       return withItemSchema.itemSchema;
     }
   }
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
-  if (mediaType.schema !== undefined && mediaType.schema !== null) {
-    return mediaType.schema;
+  // Binary media alone give the client a Blob. Give its Zod model and
+  // mock the same schema when the spec leaves the payload unconstrained.
+  if (hasZodSchemaTypes(context) && isBinaryContentType(contentType)) {
+    const schema = mediaType.schema ?? true;
+    const resolved = toObjectSchema(
+      isInlineSchema(schema)
+        ? schema
+        : resolveSchemaRef(schema, context).schema,
+    );
+    if (isEmptySchemaObject(withoutOuterAnnotations(resolved))) {
+      return { ...resolved, type: 'string', format: 'binary' };
+    }
   }
-  return undefined;
+  return mediaType.schema ?? undefined;
 };
 
 function getResReqContentTypes({
   mediaType,
+  mediaSchema,
   propName,
   context,
   isFormData,
   contentType,
   generatePrimitiveSchema,
 }: GetResReqContentTypesOptions) {
-  const mediaSchema = getMediaTypeSchema(mediaType, contentType);
   // `false` is a JSON Schema that admits nothing (`never`). Only a missing
   // schema means this media type has no type to emit.
   if (mediaSchema === undefined) {
@@ -306,7 +320,7 @@ export function getResReqTypes(
           .slice(1)
           .map(({ contentType, mediaType }) => ({
             contentType,
-            originalSchema: getMediaTypeSchema(mediaType, contentType),
+            originalSchema: getMediaTypeSchema(mediaType, contentType, context),
           }));
         const representationMetadata =
           additionalRepresentations.length > 0
@@ -327,7 +341,11 @@ export function getResReqTypes(
               isRef: true,
               hasReadonlyProps: false,
               dependencies: [name],
-              originalSchema: getMediaTypeSchema(mediaType, contentType),
+              originalSchema: getMediaTypeSchema(
+                mediaType,
+                contentType,
+                context,
+              ),
               example: mediaType.example,
               examples: resolveExampleRefs(
                 mediaType.examples as
@@ -426,7 +444,11 @@ export function getResReqTypes(
 
             // When schema is a $ref, use schema name for consistent param naming
             let effectivePropName = propName;
-            const mediaSchema = getMediaTypeSchema(mediaType, contentType);
+            const mediaSchema = getMediaTypeSchema(
+              mediaType,
+              contentType,
+              context,
+            );
             if (mediaSchema && !isInlineSchema(mediaSchema)) {
               const { imports } = resolveSchemaRef(mediaSchema, context);
               if (imports[0]?.name) {
@@ -465,6 +487,7 @@ export function getResReqTypes(
 
             const resolvedValue = getResReqContentTypes({
               mediaType,
+              mediaSchema,
               propName: effectivePropName,
               context,
               isFormData,

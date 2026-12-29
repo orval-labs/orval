@@ -11,8 +11,8 @@ import {
   type GeneratorVerbOptions,
   type GetterBody,
   type GlobalMockOptions,
-  hasSchemaDefinition,
   hasZodSchemaTypes,
+  isBinaryContentType,
   isEmptySchemaObject,
   isFunction,
   isInlineSchema,
@@ -162,17 +162,29 @@ function getMSWBodyType(
     originalSchema,
     context,
   ).schema;
-  const media = Object.values(content).filter(hasSchemaDefinition);
-  const untyped = media.some(({ schema }) => {
-    if (!isInlineSchema(schema)) {
-      const resolved = resolveRef<OpenApiSchemaObject>(schema, context).schema;
-      // TypeScript keeps a referenced empty object as a named interface.
-      if (!hasZodSchemaTypes(context)) return resolved === true;
-      schema = resolved;
+  let hasType = false;
+  for (const [contentType, { schema }] of Object.entries(content)) {
+    // Binary media contribute Blob even without a schema.
+    if (isBinaryContentType(contentType)) {
+      hasType = true;
+      continue;
     }
-    return isEmptySchemaObject(withoutOuterAnnotations(toObjectSchema(schema)));
-  });
-  return media.length && !untyped ? definition : '';
+    if (schema === undefined) continue;
+    const inline = isInlineSchema(schema);
+    const resolved = inline
+      ? schema
+      : resolveRef<OpenApiSchemaObject>(schema, context).schema;
+    // TypeScript keeps a referenced empty object as a named interface.
+    if (
+      resolved === true ||
+      ((inline || hasZodSchemaTypes(context)) &&
+        isEmptySchemaObject(withoutOuterAnnotations(toObjectSchema(resolved))))
+    ) {
+      return '';
+    }
+    hasType = true;
+  }
+  return hasType ? definition : '';
 }
 
 /**

@@ -836,22 +836,40 @@ describe('generateMSW', () => {
       );
     });
 
+    const jsonAndText = {
+      'application/json': { schema: { $ref: '#/components/schemas/Value' } },
+      'text/plain': { schema: { type: 'string' } },
+    } as const;
     it.each([
-      { schema: true, zod: false, type: '{ id: string }' },
-      { schema: {}, zod: false, type: '{ id: string }, DataBody' },
+      { schema: true, zod: false, content: jsonAndText, typed: false },
+      { schema: {}, zod: false, content: jsonAndText, typed: true },
       {
         schema: { description: 'Any JSON value' },
         zod: true,
-        type: '{ id: string }',
+        content: jsonAndText,
+        typed: false,
       },
       {
         schema: { type: 'string' },
         zod: true,
-        type: '{ id: string }, DataBody',
+        content: jsonAndText,
+        typed: true,
+      },
+      {
+        schema: {},
+        zod: false,
+        content: { 'application/octet-stream': {} },
+        typed: true,
+      },
+      {
+        schema: {},
+        zod: false,
+        content: { 'application/octet-stream': { schema: {} } },
+        typed: true,
       },
     ] as const)(
-      'types a referenced request body with $schema (Zod: $zod)',
-      ({ schema, zod, type }) => {
+      'types a referenced request body with %o',
+      ({ schema, zod, content, typed }) => {
         const verb = createTestGeneratorVerbOptions({
           ...mockVerbOptions,
           verb: 'post',
@@ -869,16 +887,7 @@ describe('generateMSW', () => {
           spec: {
             components: {
               schemas: { Value: schema },
-              requestBodies: {
-                Data: {
-                  content: {
-                    'application/json': {
-                      schema: { $ref: '#/components/schemas/Value' },
-                    },
-                    'text/plain': { schema: { type: 'string' } },
-                  },
-                },
-              },
+              requestBodies: { Data: { content } },
             },
           },
         });
@@ -886,7 +895,11 @@ describe('generateMSW', () => {
           ...baseOptions,
           context,
         });
+        const type = typed ? '{ id: string }, DataBody' : '{ id: string }';
         expect(implementation.handler).toContain(`http.post<${type}>`);
+        expect(implementation.handler).toContain(
+          `HttpResponseResolver<${type}>`,
+        );
       },
     );
 

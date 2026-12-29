@@ -1,8 +1,13 @@
-import { getResReqTypes, hasZodSchemaTypes } from '../getters';
+import {
+  getResReqTypes,
+  hasZodSchemaTypes,
+  isBinaryScalarSchema,
+} from '../getters';
 import type {
   ContextSpec,
   GeneratorSchema,
   OpenApiComponentsObject,
+  OpenApiSchemaObject,
 } from '../types';
 import { getComponentBaseName, getComponentModelName, jsDoc } from '../utils';
 
@@ -19,6 +24,7 @@ export function generateComponentDefinition(
   }
 
   const generatorSchemas: GeneratorSchema[] = [];
+  const zod = hasZodSchemaTypes(context);
   for (const [name, response] of Object.entries(responses)) {
     // Inline content types are named after the component too, so they must use
     // the collision-aware name (`Error` / `error` → `Error` / `Error2`).
@@ -33,9 +39,23 @@ export function generateComponentDefinition(
 
     const imports = allResponseTypes.flatMap(({ imports }) => imports);
     const schemas = allResponseTypes.flatMap(({ schemas }) => schemas);
-    const contentSchemas = allResponseTypes.flatMap(({ originalSchema }) =>
-      originalSchema === undefined ? [] : [originalSchema],
-    );
+    // A component alias has one type but can have several media schemas.
+    const media = zod
+      ? allResponseTypes.flatMap((type) => [
+          type,
+          ...(type.additionalRepresentations ?? []),
+        ])
+      : allResponseTypes;
+    const contentSchemas: OpenApiSchemaObject[] = [];
+    for (const { originalSchema } of media) {
+      if (originalSchema === undefined) continue;
+      // Check Blob before an object with optional fields can strip it to {}.
+      if (zod && isBinaryScalarSchema(originalSchema)) {
+        contentSchemas.unshift(originalSchema);
+      } else {
+        contentSchemas.push(originalSchema);
+      }
+    }
     const unionMembers = contentSchemas.filter((member) => member !== false);
     // `false` adds nothing to a union but is a real schema on its own.
     // Only a missing schema needs an unconstrained Zod export for the client.
@@ -44,7 +64,7 @@ export function generateComponentDefinition(
         ? { anyOf: unionMembers }
         : (unionMembers.at(0) ??
           contentSchemas.at(0) ??
-          (hasZodSchemaTypes(context) ? true : undefined));
+          (zod ? true : undefined));
 
     const type = allResponseTypes.map(({ value }) => value).join(' | ');
 
