@@ -18,3 +18,4 @@ export * from './res-req-types';
 export * from './response';
 export * from './route';
 export * from './scalar';
+export * from './schema-kind';
