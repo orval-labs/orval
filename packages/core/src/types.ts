@@ -3158,6 +3158,12 @@ export interface GetterResponse {
   contentTypes: string[];
   /** A success response declares JSON without a schema, which `types` omits. */
   hasUntypedJson?: boolean;
+  /**
+   * Every success body is text that a client must not parse as JSON: a string,
+   * XML, an event stream or ndjson. Other text with another schema, such as an
+   * integer, gets its declared type from the parse.
+   */
+  hasOnlyRawText?: boolean;
   schemas: GeneratorSchema[];
 
   originalSchema?: OpenApiResponsesObject;
