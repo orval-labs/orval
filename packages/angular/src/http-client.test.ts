@@ -4903,6 +4903,16 @@ describe('text responses without parameters (#5099)', () => {
         { oneOf: [ref('Status'), { type: 'null' }] },
       ],
       ['a wrapped $ref', 'text/plain', { allOf: [ref('Status')] }],
+      [
+        'a string that a wider union narrows',
+        'text/plain',
+        { allOf: [ref('Status'), { anyOf: [ref('Status'), ref('Count')] }] },
+      ],
+      [
+        'a string next to a wider union',
+        'text/plain',
+        { oneOf: [ref('Status')], anyOf: [ref('Status'), ref('Count')] },
+      ],
       ['an HTML string', 'text/html', { type: 'string' }],
       ['an XML object', 'application/xml', { type: 'object' }],
       ['a vendor XML object', 'application/atom+xml', { type: 'object' }],
@@ -4969,6 +4979,14 @@ describe('text responses without parameters (#5099)', () => {
     const content = {
       'application/xml': { schema: { type: 'object' } },
       'text/plain': { schema: { type: 'integer' } },
+    } as const;
+    expect(generate(content, { isRef: true })).not.toContain('responseType');
+  });
+
+  it('sets no responseType for a $ref response that can also be binary', () => {
+    const content = {
+      'text/plain': { schema: { type: 'string' } },
+      'application/pdf': {},
     } as const;
     expect(generate(content, { isRef: true })).not.toContain('responseType');
   });

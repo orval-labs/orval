@@ -10,7 +10,8 @@ import { isBinaryResponseType } from './response';
 
 type OpenApiSchema = NonNullable<ResReqTypesValue['originalSchema']>;
 
-export type SchemaKind = 'string' | 'binary' | 'other';
+/** `'mixed'` is a union of a string and something else. */
+export type SchemaKind = 'string' | 'binary' | 'mixed' | 'other';
 
 const isBinarySchema = (schema: OpenApiSchemaObject) =>
   isBinaryResponseType({ contentType: '', originalSchema: schema });
@@ -95,7 +96,8 @@ export const getSchemaKind = (
         ),
       ),
     );
-    return kinds.size > 1 ? 'other' : [...kinds][0];
+    if (kinds.size <= 1) return [...kinds][0];
+    return kinds.has('string') || kinds.has('mixed') ? 'mixed' : 'other';
   };
   visits.open.add(schema);
   const kinds = new Set(
@@ -107,6 +109,8 @@ export const getSchemaKind = (
   );
   visits.open.delete(schema);
 
+  // The value matches every part, so a string part narrows a mixed union.
+  if (kinds.has('string')) kinds.delete('mixed');
   const kind = kinds.size > 1 ? 'other' : [...kinds][0];
   // A schema that left itself out keeps that in `leftOut`: its result holds
   // for this visit only, not inside another schema of the same cycle.

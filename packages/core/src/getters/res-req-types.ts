@@ -777,8 +777,8 @@ export function isStringNextToBodyless({
 
 /**
  * Whether every success response is text that must not be parsed as JSON. A
- * `$ref` response counts when none of its other media types needs the parse:
- * ndjson and binary bodies never arrive as one JSON value.
+ * `$ref` response counts when its other media types are raw text or ndjson,
+ * which is read as text too. Reading a binary body as text would corrupt it.
  */
 export const hasOnlyRawText = ({
   types: { success },
@@ -790,9 +790,7 @@ export const hasOnlyRawText = ({
     ({ isRawText, additionalRepresentations = [] }) =>
       isRawText &&
       additionalRepresentations.every(
-        (it) =>
-          it.isRawText ||
-          ['ndjson', 'binary'].includes(getMediaTypeKind(it.contentType)),
+        (it) => it.isRawText || getMediaTypeKind(it.contentType) === 'ndjson',
       ),
   );
 
