@@ -5,6 +5,7 @@ import {
   emitResponseValidation,
   encodeRouteParameters,
   generateFormDataAndUrlEncodedFunction,
+  generateJsonScalarBody,
   generateMutatorConfig,
   generateMutatorRequestOptions,
   getMutatorConfigHeaders,
@@ -817,9 +818,15 @@ export const generateAxiosRequestFunction = (
     context.output.tsconfig,
   );
 
+  const jsonScalarBody = generateJsonScalarBody({
+    body,
+    source: bodyForRequest.implementation,
+    props,
+    verb,
+  });
   const options = generateOptions({
     route,
-    body: bodyForRequest,
+    body: jsonScalarBody.body,
     headers,
     queryParams,
     response,
@@ -866,7 +873,7 @@ export const generateAxiosRequestFunction = (
     response.definition.success || 'unknown'
   }>> => {
     ${unrefStatements}
-    ${bodyForm}
+    ${bodyForm}${jsonScalarBody.statements}
     return axios${
       isSyntheticDefaultImportsAllowed ? '' : '.default'
     }.${verb === Verbs.QUERY ? 'request' : verb}(${options})${
