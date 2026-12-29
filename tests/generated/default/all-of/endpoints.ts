@@ -31,6 +31,7 @@ export const createPets = (
   }
   formData.append(`id`, allOfPet.id.toString());
   formData.append(`name`, allOfPet.name);
+
   formData.append(`tag`, allOfPet.tag);
 
   return axios.post(`/pets`, formData, options);
