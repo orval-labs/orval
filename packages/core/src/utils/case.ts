@@ -1,7 +1,8 @@
 import { NamingConvention } from '../types';
 
 const SYMBOLS = String.raw`\u0020-\u0026\u0028-\u002F\u003A-\u0040\u005B-\u0060\u007B-\u007E\u00A0-\u00BF\u00D7\u00F7`;
-const UPPERS = String.raw`A-Z\u00C0-\u00D6\u00D8-\u00DE`;
+// Unicode uppercase letters, so camelCase boundaries split in every cased script.
+const UPPERS = String.raw`\p{Lu}`;
 
 // A string without lowercase letters is treated as all uppercase, so
 // "UPPER_CASE" becomes "UpperCase". \p{Ll} covers every script, which keeps
@@ -13,7 +14,7 @@ const fillRe = new RegExp(`[${SYMBOLS}]+(.|$)`, 'g');
 // no separator characters at all.
 const acronymRe = new RegExp(
   `([^${UPPERS}])([${UPPERS}]*)([${UPPERS}])(?=[^${UPPERS}]|$)`,
-  'g',
+  'gu',
 );
 
 const lower = (s: string, fillWith: string) => {
