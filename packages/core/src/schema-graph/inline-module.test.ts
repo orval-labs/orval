@@ -303,4 +303,49 @@ describe('stripComments with template expressions', () => {
   ])('keeps the expression in %s', (_, code) => {
     expect(holdsName(code)).toBe(true);
   });
+
+  // Each slash divides. Read as the start of a regular expression, it would
+  // take the closing brace of the template expression with it.
+  it.each([
+    ['a non-null assertion', 'v! / 2'],
+    ['a non-null assertion on a call', 'f(v)! / 2'],
+    ['a non-null assertion on a member', 'v.return! / 2'],
+    ['a parenthesis', '(v) / 2'],
+    ['a method named like a keyword', 'v.with(0, 1) / 2'],
+    ['an increment', 'v++ / 2'],
+    ['a decrement', 'v-- / 2'],
+    ['a type assertion', 'v as number / 2'],
+    ['a type argument', 'v as Box<number> / 2'],
+    ['a nested type argument', 'v satisfies Box<Box<number>> / 2'],
+    ['an array type', 'v as number[] / 2'],
+    ['an object type', 'v as { a: number } / 2'],
+  ])('reads a slash after %s as a division', (_, expression) => {
+    const code = `const url = \`/a/\${${expression}}/encode/b\`; use(Signal);`;
+    const stripped = stripComments(code, { keepTemplateExpressions: true });
+    expect(stripped).toContain('Signal');
+    expect(stripped).not.toContain('encode');
+  });
+
+  it.each([
+    ['a negation', '!/[`]/.test(v)'],
+    ['a negation on a new line', 'v\n!/[`]/.test(v)'],
+    ['a condition', 'if (v) /[`]/.test(v)'],
+    ['a negation after a condition', 'if (v) !/[`]/.test(v)'],
+    ['an inequality', 'v !== /[`]/'],
+    ['return', '() => { return /[`]/.test(v); }'],
+    ['an arrow', '() => /[`]/.test(v)'],
+  ])('reads a slash after %s as a regular expression', (_, expression) => {
+    const code = `${expression}; use('encode', Signal);`;
+    const stripped = stripComments(code, { keepTemplateExpressions: true });
+    expect(stripped).toContain('Signal');
+    expect(stripped).not.toContain('encode');
+  });
+
+  it.each([
+    ['template', 'const a = `encode'],
+    ['template expression', 'const a = `${b; encode'],
+    ['string', "const a = 'encode\n;"],
+  ])('keeps all the code when it ends in an open %s', (_, code) => {
+    expect(stripComments(code, { keepTemplateExpressions: true })).toBe(code);
+  });
 });

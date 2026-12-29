@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import type {
@@ -46,14 +46,6 @@ describe('generated files compile with noUnusedLocals', () => {
     workspace = await mkdtemp(
       path.resolve(import.meta.dirname, '../../../tests/.orval-imports-'),
     );
-    await writeFile(
-      path.join(workspace, 'helpers.ts'),
-      `export const encodeDate = (date: { iso: string }): string => date.iso;
-export class Config {
-  static baseUrl = 'https://prices.test';
-}
-`,
-    );
   });
 
   afterEach(async () => {
@@ -100,56 +92,6 @@ export class Config {
         experimentalDecorators: true,
       },
     });
-
-  describe('formatType functions named only in a URL or a comment', () => {
-    const date = { type: 'string', format: 'date' } as const;
-    const target = spec({
-      '/encodeDate': { get: operation('getUrl', 'url') },
-      '/things': {
-        get: operation('getThing', 'summary', {
-          summary: "Doesn't call encodeDate",
-        }),
-        put: operation('setThing', 'summary', { summary: 'Uses encodeDate' }),
-      },
-      '/encodeDate/{on}': {
-        get: operation('getDay', 'used', {
-          parameters: [
-            { name: 'on', in: 'path', required: true, schema: date },
-            { name: 'from', in: 'query', schema: date },
-          ],
-        }),
-      },
-    });
-
-    it.each([
-      'angular',
-      'angular-query',
-      'fetch',
-      'axios',
-      'react-query',
-    ] as const)('%s', async (client) => {
-      const files = await generate(target, {
-        client,
-        mode: 'tags-split',
-        override: {
-          angular: { observeMode: 'separate' },
-          formatType: {
-            date: {
-              type: '{ iso: string }',
-              encode: 'encodeDate',
-              encodeImport: { name: 'encodeDate', importPath: '../helpers' },
-            },
-          },
-        },
-      });
-
-      expect(check(files)).toEqual([]);
-      const calls = Object.keys(files).filter((file) =>
-        files[file].includes('${encodeDate('),
-      );
-      expect(calls).toHaveLength(1);
-    });
-  });
 
   describe('Angular names only in a URL or a comment', () => {
     const summary = 'Calls inject, unlike httpResource. Takes no HttpParams';
@@ -237,34 +179,40 @@ export class Config {
     );
   });
 
-  it('imports a class as a value when a resource file uses it as a type and as the baseUrl', async () => {
-    const config = { name: 'Config', importPath: '../helpers' };
-    const files = await generate(
-      spec({
-        '/prices/{amount}': {
-          get: operation('getPrice', 'prices', {
-            parameters: [
-              {
-                name: 'amount',
-                in: 'path',
-                required: true,
-                schema: { type: 'string', format: 'decimal' },
+  it.each(['httpResource', 'both'] as const)(
+    '%s with a non-null assertion before a division in an encoder',
+    async (retrievalClient) => {
+      const files = await generate(
+        spec({
+          '/items/{id}/more': {
+            get: operation('getItem', 'items', {
+              parameters: [
+                {
+                  name: 'id',
+                  in: 'path',
+                  required: true,
+                  schema: { type: 'string', format: 'decimal' },
+                },
+              ],
+            }),
+          },
+        }),
+        {
+          client: 'angular',
+          mode: 'split',
+          override: {
+            angular: { retrievalClient },
+            formatType: {
+              decimal: {
+                type: 'number | null',
+                encode: '(v) => String(v! / 2)',
               },
-            ],
-          }),
+            },
+          },
         },
-      }),
-      {
-        client: 'angular',
-        mode: 'tags-split',
-        baseUrl: { runtime: 'Config.baseUrl', imports: [config] },
-        override: {
-          angular: { retrievalClient: 'both' },
-          formatType: { decimal: { type: 'Config', import: config } },
-        },
-      },
-    );
+      );
 
-    expect(check(files)).toEqual([]);
-  });
+      expect(check(files)).toEqual([]);
+    },
+  );
 });

@@ -131,9 +131,18 @@ const scanRegex = (content: string, start: number): number => {
   return i;
 };
 
+// A type assertion that ends in a type argument or an object type. A slash
+// after it divides (`value as Box<number> / 2`).
+const TYPE_ASSERTION_END = /\b(?:as|satisfies)\s[^;()]*[>}]\s*$/;
+
 type Frame = { kind: 'template' } | { kind: 'expression'; depth: number };
 
-/** Blank comments and literal contents when looking for generated code references. */
+/**
+ * Blank comments and literal contents when looking for generated code
+ * references. With `keepTemplateExpressions`, code that ends in an open literal
+ * is returned as it is: the scan lost track, and a name it blanked by mistake
+ * would look unused.
+ */
 export const stripComments = (
   content: string,
   { keepTemplateExpressions = false } = {},
@@ -150,6 +159,7 @@ export const stripComments = (
   let regexAllowed = true;
   let afterDot = false;
   let prev: string | undefined;
+  let hasOpenLiteral = false;
   const ternary: number[] = [];
   const classifyBrace = (): 'object' | 'block' => {
     if (
@@ -211,6 +221,7 @@ export const stripComments = (
       const stop = scanString(content, i);
       const segment = content.slice(i, stop);
       const closed = segment.length > 1 && segment.endsWith(c);
+      if (!closed) hasOpenLiteral = true;
       emit(
         closed
           ? c +
@@ -238,9 +249,20 @@ export const stripComments = (
       }
       out += blank(content.slice(i, stop));
       i = stop - 1;
-    } else if (c === '/' && regexAllowed) {
+    } else if (
+      c === '/' &&
+      regexAllowed &&
+      !(
+        (prev === '>' || prev === '}') &&
+        TYPE_ASSERTION_END.test(
+          content.slice(content.lastIndexOf('\n', i) + 1, i),
+        )
+      )
+    ) {
       const stop = scanRegex(content, i);
-      emit(content.slice(i, stop));
+      const segment = content.slice(i, stop);
+      if (!/.\/[a-z]*$/i.test(segment)) hasOpenLiteral = true;
+      emit(segment);
       i = stop - 1;
       regexAllowed = false;
       afterDot = false;
@@ -254,8 +276,9 @@ export const stripComments = (
       emit(word);
       i = stop - 1;
       regexAllowed = !afterDot && REGEX_AFTER_KEYWORD.has(word);
+      // A member can have the name of a keyword (`list.with(0, 1) / 2`).
+      prev = afterDot ? 'value' : word;
       afterDot = false;
-      prev = word;
     } else if (/[0-9]/.test(c)) {
       let stop = i + 1;
       while (stop < content.length && /[\w$.]/.test(content[stop])) stop++;
@@ -332,6 +355,16 @@ export const stripComments = (
         regexAllowed = false;
         afterDot = false;
         prev = 'value';
+      } else if (
+        c === '!' &&
+        next !== '=' &&
+        !regexAllowed &&
+        !/[\n\r]\s*$/.test(content.slice(Math.max(0, i - 200), i))
+      ) {
+        // A non-null assertion ends a value on the same line. On a new line
+        // the `!` negates.
+        afterDot = false;
+        prev = 'value';
       } else {
         regexAllowed = c !== ']';
         afterDot = false;
@@ -339,7 +372,9 @@ export const stripComments = (
       }
     }
   }
-  return out;
+  return keepTemplateExpressions && (hasOpenLiteral || stack.length > 0)
+    ? content
+    : out;
 };
 
 /**
