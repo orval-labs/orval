@@ -4355,12 +4355,23 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
                       requestBody: { $ref: '#/components/requestBodies/File' },
                       responses: { '204': { description: 'Uploaded' } },
                     },
+                    patch: {
+                      operationId: 'uploadTemplate',
+                      requestBody: {
+                        $ref: '#/components/requestBodies/Template',
+                      },
+                      responses: { '204': { description: 'Uploaded' } },
+                    },
                   },
                 },
                 components: {
                   schemas: {
                     FileBody: {},
                     Bytes: { type: 'string', format: 'binary' },
+                    Attachment: {
+                      $ref: '#/components/schemas/FileBody',
+                      description: 'Attachment',
+                    },
                   },
                   requestBodies: {
                     Data: { content: { [contentType]: { schema } } },
@@ -4372,6 +4383,18 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
                         },
                         'application/pdf': {
                           schema: { $ref: '#/components/schemas/Bytes' },
+                        },
+                      },
+                    },
+                    Template: {
+                      required: true,
+                      content: {
+                        'image/png': {},
+                        'application/octet-stream': {
+                          schema: {
+                            $ref: '#/components/schemas/Attachment',
+                            default: 'sample',
+                          },
                         },
                       },
                     },
@@ -4420,7 +4443,11 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
         for (const [file, name, validator] of [
           ['emptyResponse', 'EmptyResponse', 'unknown()'],
           ['downloadResponse', 'DownloadResponse', 'instanceof(Blob)'],
-          ['fallbackResponse', 'FallbackResponse', 'unknown().default('],
+          [
+            'fallbackResponse',
+            'FallbackResponse',
+            'union([zod.instanceof(Blob),zod.undefined().transform(',
+          ],
           ['dataBody', 'DataBody', binary ? 'instanceof(Blob)' : 'unknown()'],
         ]) {
           const model = files[`model/${file}.zod.ts`];
@@ -4429,6 +4456,12 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
             `export type ${name}Output = zod.output<typeof ${name}>`,
           );
         }
+        const template = files['model/templateBody.zod.ts'];
+        expect(template).toContain('zod.undefined().transform(');
+        expect(template).toContain(".describe('Attachment')");
+        expect(files['default/upload-template.msw.ts']).toContain(
+          "http.patch<PathParams, Blob>('*/pets'",
+        );
         expect(files['model/uploadBody.zod.ts']).toContain(
           'zod.union([zod.instanceof(Blob),',
         );

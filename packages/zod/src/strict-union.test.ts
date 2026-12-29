@@ -98,7 +98,7 @@ const build = (
     );
     return runInNewContext(
       `${consts.replaceAll('export const', 'const').replaceAll(' as const', '')}\n(${code})`,
-      { zod: library, ...refs },
+      { zod: library, Blob, ...refs },
     ) as zod.ZodType;
   };
 
@@ -171,6 +171,27 @@ const petOf = (separator: 'oneOf' | 'anyOf'): OpenApiSchemaObject => ({
 });
 
 const targets = Object.keys(TARGETS) as Target[];
+
+it.each(targets)(
+  'defaults only the missing binary member in a union (%s)',
+  (target) => {
+    const { parse, accepts } = build(
+      {
+        anyOf: [
+          { type: 'string', format: 'binary', default: 'sample' },
+          { type: 'object', properties: { id: { type: 'string' } } },
+        ],
+      },
+      { target },
+    );
+    const file = new Blob(['file']);
+    expect(parse(file).data).toBe(file);
+    expect(parse(undefined).data).toBe('sample');
+    expect(accepts({ id: 'file' })).toBe(true);
+    expect(accepts({ id: 1 })).toBe(false);
+    expect(accepts('sample')).toBe(false);
+  },
+);
 
 describe.each(
   targets.flatMap((target) => [

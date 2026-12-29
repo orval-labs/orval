@@ -1,14 +1,23 @@
 import { resolveRef } from '../resolvers/ref';
+import { withoutRef } from '../schema-graph/alias';
+import { resolveSelf } from '../schema-graph/ref-policy';
 import { getComponentSchema, getRef } from '../schema-graph/refs';
 import { hasOnlyAnnotations } from '../schema-graph/schema-keys';
+import { withoutOuterAnnotations } from '../schema-graph/schema-type';
 import type {
   ContextSpec,
+  OpenApiNonBooleanSchemaObject,
   OpenApiReferenceObject,
   OpenApiRequestBodyObject,
   OpenApiResponseObject,
   OpenApiSchemaObject,
 } from '../types';
-import { hasSchemaDefinition, isInlineSchema, toObjectSchema } from '../utils';
+import {
+  hasSchemaDefinition,
+  isInlineSchema,
+  isObject,
+  toObjectSchema,
+} from '../utils';
 import { isBinaryContentType } from '../utils/content-type';
 import { getRefInfo } from './ref';
 import { hasZodSchemaTypes, isBinaryScalarSchema } from './scalar';
@@ -20,20 +29,33 @@ export const hasZodComponents = (context: ContextSpec) =>
     context.output.client === 'zod' &&
     context.output.override.zod.generateReusableSchemas);
 
-export const resolveMediaSchema = (
+export const isUntypedMediaSchema = (schema: OpenApiNonBooleanSchemaObject) =>
+  hasOnlyAnnotations(withoutOuterAnnotations(schema));
+
+const acceptsBlob = (schema: OpenApiNonBooleanSchemaObject) =>
+  isBinaryScalarSchema(schema) || isUntypedMediaSchema(schema);
+
+export function resolveMediaSchema(
   schema: OpenApiSchemaObject | OpenApiReferenceObject,
   context: ContextSpec,
-) =>
-  isInlineSchema(schema)
-    ? schema
-    : resolveRef<OpenApiSchemaObject>(schema, context).schema;
+): OpenApiNonBooleanSchemaObject {
+  if (isInlineSchema(schema)) return toObjectSchema(schema);
+  const target = toObjectSchema(
+    resolveRef<OpenApiSchemaObject>(schema, context).schema,
+  );
+  if (!acceptsBlob(target)) return target;
+  // resolveRef follows the type. Keep defaults and descriptions beside a
+  // $ref anywhere in the chain, including a final reference to `true`.
+  const { schema: merged } = resolveSelf(schema, context, new Set());
+  return isObject(merged) && acceptsBlob(merged) ? withoutRef(merged) : target;
+}
 
 /**
  * A schema can already own a response or body component's export name.
- * Reuse it, except when only the media type tells us the value is a Blob:
- * the original schema can still describe unrelated JSON fields.
+ * Keep the shared schema usable by JSON fields. A binary operation still
+ * takes a Blob when the schema accepts anything or defaults a missing file.
  */
-export function getZodComponentAlias(
+export function getZodComponentInfo(
   component:
     | OpenApiResponseObject
     | OpenApiRequestBodyObject
@@ -59,20 +81,16 @@ export function getZodComponentAlias(
       getRefInfo(ref, context).name === name
     );
   });
-  if (aliases.length === 0) return;
-  if (
-    Object.entries(content).every(([type, { schema }]) => {
-      if (!isBinaryContentType(type)) return false;
-      const resolved = resolveMediaSchema(schema ?? true, context);
-      return (
-        isBinaryScalarSchema(resolved) ||
-        hasOnlyAnnotations(toObjectSchema(resolved))
-      );
-    })
-  ) {
-    return isBinaryScalarSchema(resolveMediaSchema(aliases[0].schema, context))
-      ? 'schema'
-      : 'blob';
+  const alias = aliases.length > 0 && aliases.length === schemas.length;
+  if (!Object.keys(content).every(isBinaryContentType)) return { alias };
+
+  let inlineBlob = false;
+  for (const media of schemas) {
+    const resolved = resolveMediaSchema(media.schema, context);
+    if (!acceptsBlob(resolved)) return { alias };
+    inlineBlob ||=
+      resolved.default !== undefined ||
+      (aliases.includes(media) && isUntypedMediaSchema(resolved));
   }
-  if (aliases.length === schemas.length) return 'schema';
+  return { alias: aliases.length > 0, inlineBlob };
 }

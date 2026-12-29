@@ -1,6 +1,6 @@
 import { getResReqTypes, isBinaryScalarSchema } from '../getters';
 import {
-  getZodComponentAlias,
+  getZodComponentInfo,
   hasZodComponents,
   resolveMediaSchema,
 } from '../getters/zod-media';
@@ -28,12 +28,20 @@ export function generateComponentDefinition(
     // the collision-aware name (`Error` / `error` → `Error` / `Error2`).
     const baseName = getComponentBaseName(responses, name);
     const modelName = getComponentModelName(baseName, prefix, suffix);
-    if (getZodComponentAlias(response, modelName, context)) continue;
+    if (getZodComponentInfo(response, modelName, context)?.alias) continue;
     const allResponseTypes = getResReqTypes(
       [[suffix, response]],
       baseName,
       context,
       'void',
+      // Binary representations share a type but can have distinct defaults.
+      ({ value, originalSchema }) =>
+        zod &&
+        value === 'Blob' &&
+        typeof originalSchema === 'object' &&
+        originalSchema.default !== undefined
+          ? originalSchema
+          : value,
     );
 
     const imports = allResponseTypes.flatMap(({ imports }) => imports);

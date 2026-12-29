@@ -11,7 +11,6 @@ import { resolveObject } from '../resolvers/object';
 import { resolveExampleRefs, resolveRef } from '../resolvers/ref';
 import { resolveValue } from '../resolvers/value';
 import { getOriginalRequestSchemaName } from '../schema-graph/request-projection';
-import { hasOnlyAnnotations } from '../schema-graph/schema-keys';
 import {
   type ContextSpec,
   FormDataArrayHandling,
@@ -33,7 +32,6 @@ import {
   isInlineSchema,
   isSchemaNullable,
   sanitize,
-  toObjectSchema,
 } from '../utils';
 import { pascal, conventionName } from '../utils/case';
 import {
@@ -59,11 +57,13 @@ import {
   getNamedValueContext,
   getUnnamedValueContext,
   hasZodSchemaTypes,
+  isBinaryScalarSchema,
   isPlainStringFormatType,
 } from './scalar';
 import {
-  getZodComponentAlias,
+  getZodComponentInfo,
   hasZodComponents,
+  isUntypedMediaSchema,
   resolveMediaSchema,
 } from './zod-media';
 
@@ -136,14 +136,14 @@ const getMediaTypeSchema = (
       return withItemSchema.itemSchema;
     }
   }
-  // Binary media alone give the client a Blob. Keep explicit schemas and
-  // defaults: a JSON default cannot be passed to zod.instanceof(Blob).
+  // A binary media type implies a Blob unless the schema specifies a type.
   if (hasZodComponents(context) && isBinaryContentType(contentType)) {
-    const resolved = toObjectSchema(
-      resolveMediaSchema(mediaType.schema ?? true, context),
-    );
-    if (hasOnlyAnnotations(resolved)) {
+    const resolved = resolveMediaSchema(mediaType.schema ?? true, context);
+    if (isUntypedMediaSchema(resolved)) {
       return { ...resolved, type: 'string', format: 'binary' };
+    }
+    if (resolved.default !== undefined && isBinaryScalarSchema(resolved)) {
+      return resolved;
     }
   }
   return mediaType.schema ?? undefined;
@@ -334,7 +334,7 @@ export function getResReqTypes(
         if ((!isFormData && !isFormUrlEncoded) || !mediaType.schema) {
           const inlineBlob =
             isBinaryContentType(contentType) &&
-            getZodComponentAlias(bodySchema, name, context) === 'blob';
+            getZodComponentInfo(bodySchema, name, context)?.inlineBlob;
           return [
             {
               value: inlineBlob ? 'Blob' : name,
