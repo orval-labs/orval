@@ -67,6 +67,13 @@ const spec = {
       'application/x-ndjson',
       progressOrDone,
     ),
+    '/sse-list': stream('watchList', 'text/event-stream', {
+      type: 'array',
+      items: progress,
+    }),
+    '/sse-error': stream('watchErrors', 'text/event-stream', {
+      $ref: '#/components/schemas/Error',
+    }),
     '/sse-text': stream('watchText', 'text/event-stream', { type: 'string' }),
   },
   components: {
@@ -84,6 +91,12 @@ const spec = {
         required: ['result'],
         properties: { result: { type: 'string' } },
       },
+      Error: {
+        type: 'object',
+        required: ['code'],
+        properties: { code: { type: 'integer' } },
+      },
+      ErrorSchema: { type: 'object', properties: { id: { type: 'string' } } },
     },
   },
 } as unknown as OpenApiDocument;
@@ -94,6 +107,8 @@ type Client = Record<
   | 'watchStatuses'
   | 'watchUnion'
   | 'listUnion'
+  | 'watchList'
+  | 'watchErrors'
   | 'watchText'
   | 'watchIds',
   () => Promise<{ stream: AsyncIterable<unknown> }>
@@ -245,14 +260,40 @@ describe.each([
       });
     });
 
+    it('validates events that are arrays of a schema', async () => {
+      const { watchList } = await generate(schemaType, style, {
+        streamEvents: true,
+      });
+      respond('text/event-stream', sse(`[${VALID}]`, `[${VALID},${INVALID}]`));
+      await expect(read(watchList(), 1)).resolves.toEqual([[{ percent: 10 }]]);
+      await expect(read(watchList(), 2)).rejects.toMatchObject({
+        name: errorName,
+      });
+    });
+
+    it('validates events of a schema named Error next to an ErrorSchema', async () => {
+      const { watchErrors } = await generate(schemaType, style, {
+        streamEvents: true,
+      });
+      respond('text/event-stream', sse('{"code":1}', '{"code":"one"}'));
+      await expect(read(watchErrors(), 1)).resolves.toEqual([{ code: 1 }]);
+      await expect(read(watchErrors(), 2)).rejects.toMatchObject({
+        name: errorName,
+      });
+    });
+
     it('types the events as the schema output', async () => {
       await generate(schemaType, style, { streamEvents: true });
       const client = await readFile(path.join(workspace, 'client.ts'), 'utf8');
-      expect(client).toMatch(
+      const [sseType, ndJsonType] =
         style === 'inline'
-          ? /stream: AsyncIterable<ProgressOutput>/
-          : /EventStream<ProgressOutput>/,
-      );
+          ? [
+              'stream: AsyncIterable<ProgressOutput>',
+              'stream: TypedResponse<ProgressOutput> & AsyncIterable<ProgressOutput>',
+            ]
+          : ['EventStream<ProgressOutput>', 'NdJsonStream<ProgressOutput>'];
+      expect(client).toContain(sseType);
+      expect(client).toContain(ndJsonType);
       expect(client).not.toMatch(/import type \{[^}]*\bProgress\b/);
     });
   },
@@ -328,7 +369,7 @@ describe.each(['inline', 'shared'] as const)(
       });
     });
 
-    it('yields the events of a stream declared for several statuses', async () => {
+    it('leaves a stream declared for several statuses unvalidated', async () => {
       const { watchStatuses } = await generate(
         'zod',
         style,
@@ -337,9 +378,11 @@ describe.each(['inline', 'shared'] as const)(
       );
       respond(
         'text/event-stream',
-        sse('{"percent":10,"at":"2026-01-02T03:04:05Z"}'),
+        sse('{"percent":"ten","at":"2026-01-02T03:04:05Z"}'),
       );
-      await expect(read(watchStatuses(), 1)).resolves.toHaveLength(1);
+      await expect(read(watchStatuses(), 1)).resolves.toMatchObject([
+        { percent: 'ten' },
+      ]);
     });
 
     it('does not take the type of a formatType for a schema', async () => {

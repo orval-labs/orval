@@ -20,6 +20,7 @@ import {
   type OpenApiReferenceObject,
   type OpenApiResponseObject,
   OutputClient,
+  resolveErrorSchemaAlias,
   resolveRef,
   type ResReqTypesValue,
   SSE_JSON_MARKER,
@@ -712,10 +713,12 @@ export const getStreamEventValidation = (
   const eventType = streamed[0].value;
   // The type of a `formatType` has an `importPath`, and no generated schema.
   const imports = response.imports.filter(({ importPath }) => !importPath);
+  const errorAlias = resolveErrorSchemaAlias(context);
+  const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
   if (hasSchemaImport(imports, eventType)) {
     return {
       eventType,
-      schemaRef: getSchemaValueRef(eventType),
+      schemaRef: toValueRef(eventType),
       outputTypeRef: getSchemaOutputTypeRef(eventType),
       schemaImportNames: [eventType],
       composesZod: false,
@@ -724,7 +727,7 @@ export const getStreamEventValidation = (
   const arraySchema = getArrayResponseSchema(
     imports,
     eventType,
-    getSchemaValueRef,
+    toValueRef,
     context.output,
   );
   if (arraySchema) {
@@ -740,7 +743,7 @@ export const getStreamEventValidation = (
   const unionSchema = getUnionSchema(
     imports,
     eventType,
-    getSchemaValueRef,
+    toValueRef,
     context.output,
   );
   return (

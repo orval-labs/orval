@@ -20,6 +20,7 @@ import {
   jsDoc,
   OutputHttpClient,
   pascal,
+  resolveErrorSchemaAlias,
   stringify,
   type SwrOptions,
   toObjectString,
@@ -954,7 +955,10 @@ export const generateSwr: ClientBuilder = (verbOptions, options) => {
       }
     : verbOptions;
 
-  const imports = generateVerbImports(normalizedVerbOptions);
+  const imports = generateVerbImports(
+    normalizedVerbOptions,
+    resolveErrorSchemaAlias(options.context),
+  );
   const functionImplementation = generateSwrRequestFunction(
     normalizedVerbOptions,
     options,
