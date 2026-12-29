@@ -4396,6 +4396,7 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
                             default: 'sample',
                           },
                         },
+                        'application/pdf': { schema: { default: 'alternate' } },
                       },
                     },
                     Upload: { $ref: '#/components/requestBodies/Mixed' },
@@ -4457,6 +4458,8 @@ describe('generateSpec - zod schemas for shared responses and request bodies (#4
           );
         }
         const template = files['model/templateBody.zod.ts'];
+        // The first matching union member supplies the default.
+        expect(template).toMatch(/`sample`.*`alternate`/s);
         expect(template).toContain('zod.undefined().transform(');
         expect(template).toContain(".describe('Attachment')");
         expect(files['default/upload-template.msw.ts']).toContain(

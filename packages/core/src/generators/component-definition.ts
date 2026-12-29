@@ -53,20 +53,23 @@ export function generateComponentDefinition(
           ...(type.additionalRepresentations ?? []),
         ])
       : allResponseTypes;
-    const contentSchemas: OpenApiSchemaObject[] = [];
+    const binarySchemas: OpenApiSchemaObject[] = [];
+    const otherSchemas: OpenApiSchemaObject[] = [];
     for (const { originalSchema } of media) {
       if (originalSchema === undefined) continue;
       // Check Blob before an object with optional fields can strip it to {}.
+      // Keep declaration order within each group so the first default wins.
       if (
         zod &&
         media.length > 1 &&
         isBinaryScalarSchema(resolveMediaSchema(originalSchema, context))
       ) {
-        contentSchemas.unshift(originalSchema);
+        binarySchemas.push(originalSchema);
       } else {
-        contentSchemas.push(originalSchema);
+        otherSchemas.push(originalSchema);
       }
     }
+    const contentSchemas = [...binarySchemas, ...otherSchemas];
     const unionMembers = contentSchemas.filter((member) => member !== false);
     // `false` adds nothing to a union but is a real schema on its own.
     // Only a missing schema needs an unconstrained Zod export for the client.
