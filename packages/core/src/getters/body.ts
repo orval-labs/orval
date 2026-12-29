@@ -80,58 +80,95 @@ const getValueKind = (value: unknown): JsonKind =>
 
 /** The kinds of JSON value that a schema admits. An array is an `object`. */
 const getJsonKinds = (
-  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  root: OpenApiSchemaObject | OpenApiReferenceObject,
   context: ContextSpec,
-  parents: unknown[] = [],
 ): JsonKind[] => {
-  if (schema === true) return ['object', 'scalar'];
-  if (schema === false || parents.includes(schema)) return [];
+  const known = new Map<object, JsonKind[]>();
+  const unfinished = new Set<object>();
+  const readUnfinished = new Set<object>();
+  const outdated = new Set<object>();
+  let visited = new Set<object>();
 
-  const path = [...parents, schema];
-  if (!isInlineSchema(schema)) {
-    const { schema: resolved } = resolveRef<OpenApiSchemaObject>(
-      schema,
-      context,
+  const visit = (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  ): JsonKind[] => {
+    if (schema === true) return ['object', 'scalar'];
+    if (schema === false) return [];
+    // Also for a reference, which can resolve to a new copy each time.
+    const before = known.get(schema) ?? [];
+    if (visited.has(schema)) {
+      if (unfinished.has(schema)) readUnfinished.add(schema);
+      return before;
+    }
+    visited.add(schema);
+    unfinished.add(schema);
+
+    const kinds = isInlineSchema(schema)
+      ? getInlineKinds(schema)
+      : visit(resolveRef<OpenApiSchemaObject>(schema, context).schema);
+    unfinished.delete(schema);
+    if (readUnfinished.delete(schema) && kinds.length > before.length) {
+      outdated.add(schema);
+    }
+    known.set(schema, kinds);
+    return kinds;
+  };
+
+  const getInlineKinds = (
+    schema: Exclude<OpenApiSchemaObject, boolean>,
+  ): JsonKind[] => {
+    const composed = [
+      ...(schema.allOf ?? []).map((member) => visit(member)),
+      ...[schema.oneOf, schema.anyOf]
+        .filter((members) => members !== undefined)
+        .map((members) => members.flatMap((member) => visit(member))),
+    ];
+
+    let own: JsonKind[] = ['object', 'scalar'];
+    if (schema.enum) {
+      own = schema.enum.map((value) => getValueKind(value));
+    } else if (schema.const !== undefined) {
+      own = [getValueKind(schema.const)];
+    } else if (isBinaryScalarSchema(schema)) {
+      // Typed as a `Blob`, which Axios sends as it is.
+      own = ['object'];
+    } else if (
+      schema.type &&
+      !(schema.type === 'null' && composed.length > 0)
+    ) {
+      own = [schema.type]
+        .flat()
+        .map((type) =>
+          type === 'object' || type === 'array' ? 'object' : 'scalar',
+        );
+    } else if (
+      schema.properties ||
+      schema.additionalProperties !== undefined ||
+      schema.items
+    ) {
+      own = ['object'];
+    }
+
+    const kinds = new Set(
+      own.filter((kind) =>
+        composed.every((admitted) => admitted.includes(kind)),
+      ),
     );
-    return getJsonKinds(resolved, context, path);
-  }
+    // `getScalar` adds `null` to the type whatever `const` or a composition says.
+    if ([schema.type].flat().includes('null')) kinds.add('scalar');
 
-  const kindsOf = (members: OpenApiSchemaObject[] = []) =>
-    members.map((member) => getJsonKinds(member, context, path));
-  const composed = [
-    ...kindsOf(schema.allOf),
-    ...[schema.oneOf, schema.anyOf]
-      .filter((members) => members !== undefined)
-      .map((members) => kindsOf(members).flat()),
-  ];
+    return [...kinds];
+  };
 
-  let own: JsonKind[] = ['object', 'scalar'];
-  if (schema.enum) {
-    own = schema.enum.map((value) => getValueKind(value));
-  } else if (schema.const !== undefined) {
-    own = [getValueKind(schema.const)];
-  } else if (isBinaryScalarSchema(schema)) {
-    // Typed as a `Blob`, which Axios sends as it is.
-    own = ['object'];
-  } else if (schema.type && !(schema.type === 'null' && composed.length > 0)) {
-    own = [schema.type]
-      .flat()
-      .map((type) =>
-        type === 'object' || type === 'array' ? 'object' : 'scalar',
-      );
-  } else if (
-    schema.properties ||
-    schema.additionalProperties !== undefined ||
-    schema.items
-  ) {
-    own = ['object'];
-  }
-
-  const kinds = own.filter((kind) =>
-    composed.every((admitted) => admitted.includes(kind)),
-  );
-  // `getScalar` adds `null` to the type whatever `const` or a composition says.
-  return [schema.type].flat().includes('null') ? [...kinds, 'scalar'] : kinds;
+  // Each pass visits a schema once, however many paths lead to it. A schema in
+  // a cycle is read before its kinds are known, so repeat when they differ.
+  let kinds: JsonKind[];
+  do {
+    outdated.clear();
+    visited = new Set();
+    kinds = visit(root);
+  } while (outdated.size > 0);
+  return kinds;
 };
 
 const getJsonScalar = (

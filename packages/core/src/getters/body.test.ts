@@ -1212,4 +1212,64 @@ describe('jsonScalar', () => {
     );
     expect(getJsonScalar({ type: 'string' }, 'text/plain')).toBeUndefined();
   });
+
+  it('visits a schema once however many paths lead to it', () => {
+    const context = createContext();
+    const ref = (index: number) => ({
+      $ref: `#/components/schemas/Node${index}`,
+    });
+    const depth = 25;
+    let reads = 0;
+    const schemas: Record<string, OpenApiSchemaObject> = {
+      [`Node${depth}`]: { type: 'string' },
+      [`Node${depth + 1}`]: { type: 'string' },
+    };
+    for (let index = 0; index < depth; index++) {
+      schemas[`Node${index}`] = {
+        get anyOf() {
+          reads++;
+          return [ref(index + 1), ref(index + 2)];
+        },
+      };
+    }
+    context.spec.components = { schemas };
+
+    const body = getBody({
+      requestBody: { content: { 'application/json': { schema: ref(0) } } },
+      operationName: 'createPet',
+      context,
+    });
+    expect(body.jsonScalar).toBe('always');
+    // One path at a time reads it more than 100,000 times.
+    expect(reads).toBeLessThan(depth * 20);
+  });
+
+  it('follows a composition that refers back to itself', () => {
+    const context = createContext();
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    context.spec.components = {
+      schemas: {
+        Base: { oneOf: [ref('Child'), { type: 'string' }] },
+        Child: { anyOf: [ref('Base'), { type: 'object' }] },
+        // `resolveRef` copies the target of a `$ref` with a `type` list.
+        Copied: {
+          anyOf: [
+            { ...ref('Copied'), type: ['object', 'null'] },
+            { type: 'object' },
+          ],
+        },
+      },
+    };
+    for (const name of ['Base', 'Child', 'Copied']) {
+      expect(
+        getBody({
+          requestBody: {
+            content: { 'application/json': { schema: ref(name) } },
+          },
+          operationName: 'createPet',
+          context,
+        }).jsonScalar,
+      ).toBe('sometimes');
+    }
+  });
 });
