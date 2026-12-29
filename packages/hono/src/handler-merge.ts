@@ -1237,14 +1237,19 @@ export const reconcileHandlerFile = async (
       (name) => !staleZodNames.has(name),
     );
     const existingLower = new Set(existing.map((name) => name.toLowerCase()));
+    const names = activeZodNames.filter((name) =>
+      existingLower.has(name.toLowerCase()),
+    );
     reconcileImport(
       declaration,
-      activeZodNames.filter((name) => existingLower.has(name.toLowerCase())),
+      names,
       zodModule,
       isOrvalZodName,
       undefined,
       schemaRenames,
-      declaration.importKind === 'type',
+      // A new validator needs a value import.
+      declaration.importKind === 'type' &&
+        !names.some((name) => requiredSchemas.has(name)),
     );
     for (const name of existing) {
       otherZodNames.add(schemaRenames.get(name) ?? name);

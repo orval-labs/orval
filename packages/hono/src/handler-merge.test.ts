@@ -548,15 +548,20 @@ export const renameHandlers = factory.createHandlers(
       imports: ['{ UploadBody, RenameBody }', 'type { RenameQueryParams }'],
       expected: ['{ UploadBody, RenameBody, RenameQueryParams }'],
     },
+    {
+      imports: ['{ UploadBody, RenameBody }', 'type { renameQueryParams }'],
+      expected: ['{ UploadBody, RenameBody }', '{ RenameQueryParams }'],
+    },
   ])(
     'imports the schema of a new validator as a value: $imports',
     async ({ imports, expected }) => {
       const mine = imports.join().includes('Mine') ? 'Mine' : 'string';
+      const [query] = /renameQueryParams/i.exec(imports.join()) ?? [];
       const source = `import { createFactory } from 'hono/factory';
 import { zValidator } from './endpoints.validator';
 ${imports.map((names) => `import ${names} from './endpoints.zod';`).join('\n')}
 
-export type Query = typeof RenameQueryParams;
+export type Query = typeof ${query};
 export type Other = ${mine};
 const factory = createFactory();
 
