@@ -718,6 +718,17 @@ const isRequiredBySibling = (
   );
 };
 
+// The properties that a cycle leaves out: readOnly ones in a request body and
+// writeOnly ones in a response.
+const getCircularDirectionalFlag = (
+  context: ContextSpec,
+): DirectionalFlag | undefined =>
+  context.circularRefs?.isBody
+    ? 'readOnly'
+    : context.circularRefs?.isResponse
+      ? 'writeOnly'
+      : undefined;
+
 /** One level of a component that is part of a cycle. */
 const dereferenceCircular = (
   target: CircularRef,
@@ -749,9 +760,8 @@ const dereferenceCircular = (
         { ...context, parents: [], dynamicScope: undefined },
         path,
       );
-  return context.circularRefs?.isBody
-    ? removeDirectionalProperties(schema, 'readOnly')
-    : schema;
+  const flag = getCircularDirectionalFlag(context);
+  return flag ? removeDirectionalProperties(schema, flag) : schema;
 };
 
 // The keys that the `allOf` around a circular ref requires and the component
@@ -763,9 +773,10 @@ const getRequiredByMember = (
 ): string[] => {
   if (additionalRequired.length === 0) return [];
   const schema = resolveCircularRef(circularRef, context);
+  const flag = getCircularDirectionalFlag(context);
   const resolved =
-    schema !== undefined && context.circularRefs?.isBody
-      ? removeDirectionalProperties(schema, 'readOnly')
+    schema !== undefined && flag
+      ? removeDirectionalProperties(schema, flag)
       : schema;
   // A union does not apply its own `required` to its branches.
   const target =
@@ -904,10 +915,9 @@ const inlineCircularMembers = (
 
   if (!inlinesCircularMember(schema)) return schema;
   const result = inline(schema, []);
-  // A member can require a key that is readOnly in an inlined one.
-  return context.circularRefs.isBody
-    ? removeDirectionalProperties(result, 'readOnly')
-    : result;
+  // A member can require a key that is readOnly or writeOnly in an inlined one.
+  const flag = getCircularDirectionalFlag(context);
+  return flag ? removeDirectionalProperties(result, flag) : result;
 };
 
 // Whether a referenced schema has to be inlined one level to merge with strict
@@ -7274,7 +7284,7 @@ const parseResponseSchema = (
     isZodV4,
     ...parseBodyAndResponse({
       data: getSingleResponse(pathItem?.[verb]?.responses),
-      context: { ...context, circularRefs: {} },
+      context: { ...context, circularRefs: { isResponse: true } },
       name: 'response',
       strict: override.zod.strict.response,
       generate: override.zod.generate.response,
@@ -7346,7 +7356,10 @@ export const hasResponseSchema = (
         const { circularRef } = functions[0][1] as NamedRefArgs;
         if (!circularRef || seenRefs.has(circularRef.key)) return false;
         seenRefs.add(circularRef.key);
-        const circularContext = { ...context, circularRefs: {} };
+        const circularContext = {
+          ...context,
+          circularRefs: { isResponse: true },
+        };
         return containsUnsupported(
           generateZodValidationSchemaDefinition(
             dereferenceCircular(circularRef, circularContext),
@@ -7751,6 +7764,9 @@ const generateZodRoute = async (
   const bodyContext: ContextSpec = getModelType
     ? { ...baseContext, circularRefs: { isBody: true } }
     : baseContext;
+  const responseContext: ContextSpec = getModelType
+    ? { ...baseContext, circularRefs: { isResponse: true } }
+    : baseContext;
   const zodVariant = context.output.override.zod.variant;
   const isZodV4 = resolveIsZodV4(
     context.output.override.zod.version,
@@ -7806,7 +7822,7 @@ const generateZodRoute = async (
   const parsedResponses = responses.map(([code, response]) =>
     parseBodyAndResponse({
       data: response,
-      context,
+      context: responseContext,
       name: camel(`${operationName}-${code}-response`),
       strict: override.zod.strict.response,
       generate: override.zod.generate.response,
@@ -8087,7 +8103,7 @@ const generateZodRoute = async (
   const inputResponses = parsedResponses.map((parsedResponse, index) =>
     parsePart(
       parsedResponse.input,
-      context,
+      responseContext,
       override.zod.coerce.response,
       override.zod.strict.response,
       preprocessResponse,

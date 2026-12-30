@@ -691,6 +691,43 @@ describe.each([
     expect(response.safeParse({ id: '1', name: 'a' }).success).toBe(true);
   });
 
+  it('leaves writeOnly properties out of the response at every level', async () => {
+    const components = {
+      Account: {
+        type: 'object',
+        required: ['name', 'secret'],
+        properties: {
+          name: { type: 'string' },
+          secret: { type: 'string', writeOnly: true },
+          children: { type: 'array', items: ref('Account') },
+        },
+      },
+    } as unknown as Record<string, OpenApiSchemaObject>;
+    const [body, response] = await load('Account', true, components);
+    const value = { name: 'a', children: [{ name: 'b' }] };
+
+    expect(response.safeParse(value).success).toBe(true);
+    expect(body.safeParse(value).success).toBe(false);
+    expect(
+      body.safeParse({ name: 'a', secret: 's', children: [] }).success,
+    ).toBe(true);
+  });
+
+  it('leaves out a writeOnly property that refers to a cycle', async () => {
+    const components = {
+      Wrapper: {
+        type: 'object',
+        required: ['secret'],
+        properties: { secret: { ...ref('Secret'), writeOnly: true } },
+      },
+      Secret: { type: 'object', properties: { next: ref('Secret') } },
+    } as unknown as Record<string, OpenApiSchemaObject>;
+    const [body, response] = await load('Wrapper', true, components);
+
+    expect(response.safeParse({}).success).toBe(true);
+    expect(body.safeParse({}).success).toBe(false);
+  });
+
   // Without model names a cycle is cut to an unknown value, but the first
   // level is complete, so it tells what the keywords next to a ref have to do.
   it.each<[string, object]>([
