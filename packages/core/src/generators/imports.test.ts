@@ -367,6 +367,62 @@ export type MyError = Error;
       expect(result).not.toMatch(/import (type )?Foo/);
     });
 
+    it('does not import names that appear only in a URL, comment or string', () => {
+      const result = generateDependencyImports(
+        [
+          '// map computed Signal',
+          "export const get = () => fetch('/HttpParams/HttpContext/map');",
+          'export const label = "computed Signal";',
+          'export const path = `/computed/${id}`;',
+        ].join('\n'),
+        [
+          {
+            dependency: '@angular/common/http',
+            exports: [{ name: 'HttpParams' }, { name: 'HttpContext' }],
+          },
+          { dependency: 'rxjs', exports: [{ name: 'map', values: true }] },
+          {
+            dependency: 'vue',
+            exports: [{ name: 'computed', values: true }, { name: 'Signal' }],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toBe('');
+    });
+
+    it('imports a name used in a template expression', () => {
+      const result = generateDependencyImports(
+        'export const get = (id: string) => `/pets/${encode(id)}`;',
+        [
+          {
+            dependency: './encode',
+            exports: [{ name: 'encode', values: true }],
+          },
+        ],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("from './encode'");
+    });
+
+    it('imports a name used after a regex literal in a for-of head', () => {
+      const result = generateDependencyImports(
+        'for (const x of /["]/.source) { Foo(); } const re = /"/;',
+        [{ dependency: './foo', exports: [{ name: 'Foo', values: true }] }],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("from './foo'");
+    });
+
     it('binds a default import with an empty alias under its name', () => {
       const result = generateDependencyImports(
         'new Foo();',

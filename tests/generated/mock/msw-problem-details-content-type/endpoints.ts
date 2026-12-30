@@ -7,7 +7,7 @@
 import axios from 'axios';
 import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 
-import type { Pet, Problem } from './model';
+import type { Pet } from './model';
 
 export const getMSWProblemDetailsContentType = (
   axiosInstance: AxiosInstance = axios,
