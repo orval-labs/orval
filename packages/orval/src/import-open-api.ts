@@ -13,7 +13,7 @@ import {
   type OpenApiDocument,
   type WriteSpecBuilder,
 } from '@orval/core';
-import { encodeJsonPointerSegment, getRefInfo, pick } from '@orval/core';
+import { getComponentBaseName, getComponentModelName, pick } from '@orval/core';
 
 import { getApiBuilder } from './api';
 
@@ -121,9 +121,13 @@ function assertNoComponentNameCollisions(
   for (const section of COMPONENT_SECTIONS) {
     const components = context.spec.components?.[section];
     if (!components) continue;
+    const { prefix, suffix } = context.output.override.components[section];
     for (const key of Object.keys(components)) {
-      const ref = `#/components/${section}/${encodeJsonPointerSegment(key)}`;
-      const { name } = getRefInfo(ref, context);
+      const name = getComponentModelName(
+        getComponentBaseName(components, key),
+        prefix,
+        suffix,
+      );
       // A response or request body whose type is already the same name is not
       // emitted again (e.g. a content schema that references that type), so it
       // does not collide.

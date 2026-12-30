@@ -129,4 +129,40 @@ describe('importOpenApi request projection', () => {
       'components.schemas.PetResponse and components.responses.Pet both resolve to the export name "PetResponse"',
     );
   });
+
+  it('reports a collision when the suffixes contain whitespace (#5118)', async () => {
+    const spec: OpenApiDocument = {
+      openapi: '3.1.0',
+      info: { title: 'Collision', version: '1' },
+      paths: {},
+      components: {
+        schemas: { Pet: { type: 'object' } },
+        responses: { Pet: { description: 'ok' } },
+      },
+    };
+    const workspace = process.cwd();
+    const target = path.resolve(workspace, 'client.ts');
+    const { input, output } = await normalizeOptions(
+      {
+        input: { target: spec },
+        output: {
+          target,
+          client: 'fetch',
+          override: {
+            components: {
+              schemas: { suffix: ' Response' },
+              responses: { suffix: ' Response' },
+            },
+          },
+        },
+      },
+      workspace,
+    );
+
+    await expect(
+      importOpenApi({ spec, input, output, target, workspace }),
+    ).rejects.toThrow(
+      'components.schemas.Pet and components.responses.Pet both resolve to the export name "Pet_Response"',
+    );
+  });
 });
