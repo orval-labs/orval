@@ -3956,11 +3956,32 @@ export const generateResponseDateDeserializer = ({
     : isJsonOrNdjsonContentType;
   // A client that parses the JSON branch converts a referenced response by
   // representation below, whatever media type is listed first (#5053).
-  const byRepresentation =
-    !eventStream &&
-    parsesJsonBranch &&
-    !!successType.representations &&
-    !!successType.additionalRepresentations?.length;
+  const referencedType =
+    !eventStream && parsesJsonBranch
+      ? successTypes.find(
+          (type) =>
+            type.representations && type.additionalRepresentations?.length,
+        )
+      : undefined;
+  const byRepresentation = !!referencedType;
+  // Another status sharing a JSON schema with the referenced response is
+  // converted by the same representation conversion, so it does not stop
+  // it (#5053). A bodyless sibling (a 204) is filtered out above.
+  const representationSchemas = new Set(
+    (referencedType?.representations ?? [])
+      .filter((type) => isParsed(type.contentType))
+      .map((type) => JSON.stringify(type.originalSchema)),
+  );
+  const siblingsConvert =
+    byRepresentation &&
+    successTypes.every(
+      (type) =>
+        type === referencedType ||
+        (!type.additionalRepresentations?.length &&
+          isParsed(type.contentType) &&
+          getMediaTypeKind(type.contentType) !== 'ndjson' &&
+          representationSchemas.has(JSON.stringify(type.originalSchema))),
+    );
   if (
     (!originalSchema && !byRepresentation) ||
     (eventStream && successTypes.length > 1) ||
@@ -3969,7 +3990,7 @@ export const generateResponseDateDeserializer = ({
     // bodyless sibling (a 204) leaves the one referenced response to
     // convert by representation, as without it.
     (isShared &&
-      !(byRepresentation && successTypes.length === 1) &&
+      !siblingsConvert &&
       (getMediaTypeKind(contentType) === 'ndjson' ||
         successTypes.some(
           (type) =>
@@ -3980,6 +4001,16 @@ export const generateResponseDateDeserializer = ({
     return undefined;
   }
 
+  if (!eventStream && referencedType?.representations) {
+    return generateRepresentationsDeserializer({
+      operationName,
+      name,
+      response,
+      representations: referencedType.representations,
+      context,
+      isParsed,
+    });
+  }
   if (!eventStream && successType.representations) {
     return generateRepresentationsDeserializer({
       operationName,

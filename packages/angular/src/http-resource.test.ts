@@ -4924,6 +4924,54 @@ describe('angular httpResource generator', () => {
       expect(header).toContain('parse: Pet.parse');
     });
 
+    // A bodyless 204 beside a multi-media response answers with a null
+    // body, which the JSON branch schema would reject (#5053).
+    it('guards the parse against a bodyless sibling', () => {
+      const verbOption = createVerbOption({
+        response: baseResponse({
+          definition: { success: 'Pet | string | void', errors: 'Error' },
+          types: {
+            success: [
+              createSuccessType('Pet', 'application/json'),
+              createSuccessType('string', 'text/plain'),
+              {
+                ...createSuccessType('void', ''),
+                key: '204',
+              },
+            ],
+            errors: [],
+          },
+          contentTypes: ['application/json', 'text/plain'],
+          imports: [{ name: 'Pet' }],
+        }),
+      });
+      routeRegistry.set('getPetById', '/api/pets/${petId}');
+
+      const output = createOutput({
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      });
+
+      const header = generateHttpResourceHeader({
+        title: 'PetService',
+        isRequestOptions: true,
+        isMutator: false,
+        isGlobalMutator: false,
+        provideIn: 'root',
+        hasAwaitedType: false,
+        output,
+        verbOptions: { getPetById: verbOption },
+        clientImplementation: '',
+      } as never);
+
+      expect(header).toContain(
+        'parse: (raw: unknown) => (raw == null ? raw : Pet.parse(raw))',
+      );
+      expect(header).not.toContain('parse: Pet.parse');
+    });
+
     it('wraps parse in the Standard Schema helper', () => {
       const verbOption = createVerbOption({
         response: baseResponse({

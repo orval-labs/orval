@@ -5272,6 +5272,69 @@ describe('useDatesTransform', () => {
     expect(implementation).toContain('deserializeReadRefResponse');
   });
 
+  // Two statuses sharing one dated JSON schema still convert before the
+  // schema parses, or `zod.date()` rejects the wire string (#5053).
+  it('converts dates when two statuses share a dated schema', async () => {
+    const output = datesOutput(
+      {
+        angular: {
+          ...angularOverride('httpClient'),
+          runtimeValidation: { enabled: true, strategy: 'throw' },
+        },
+      },
+      {
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      },
+    );
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+            'text/plain': { schema: { type: 'string' } },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: {
+          '200': { $ref: '#/components/responses/Report' },
+          '201': {
+            description: 'created',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Pet' },
+              },
+            },
+          },
+        },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { implementation } = await generate(verb, output);
+
+    expect(implementation).toContain('deserializeReadRefResponse(data as');
+    expect(implementation).toContain('PetSchema.parse');
+  });
+
   // No JSON branch means nothing to parse, and no value import (#5053).
   it('does not parse a JSON-less referenced response with separate observe', async () => {
     const output = datesOutput(
