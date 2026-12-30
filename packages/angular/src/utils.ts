@@ -255,12 +255,15 @@ export const buildAcceptJsonCondition = (
         (contentType) => getMediaTypeKind(contentType) === 'ndjson',
       )
     ) {
+      // The suffix and sequence checks below must not see the whitespace
+      // that can surround a media type.
+      const trimmed = `${baseType}.trim()`;
       return (
-        `(${baseType}.includes('json') && (${baseType}.endsWith('+json') || ` +
-        `!(/ndjson|(?:^|[^a-z0-9])nd-json/.test(${baseType}) || ` +
-        `${baseType} === 'application/jsonl' || ` +
-        `${baseType} === 'application/json-seq' || ` +
-        `/^[^/\\s]+\\/[^/\\s]+\\+json-seq$/.test(${baseType}))))`
+        `(${trimmed}.includes('json') && (${trimmed}.endsWith('+json') || ` +
+        `!(/ndjson|(?:^|[^a-z0-9])nd-json/.test(${trimmed}) || ` +
+        `${trimmed} === 'application/jsonl' || ` +
+        `${trimmed} === 'application/json-seq' || ` +
+        `/^[^/\\s]+\\/[^/\\s]+\\+json-seq$/.test(${trimmed}))))`
       );
     }
     return `${baseType}.includes('json')`;

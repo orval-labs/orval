@@ -3726,6 +3726,7 @@ const generateRepresentationsDeserializer = ({
   name,
   response,
   representations,
+  siblingOthers = [],
   context,
   isParsed,
 }: {
@@ -3733,6 +3734,8 @@ const generateRepresentationsDeserializer = ({
   name: string;
   response: GetterResponse;
   representations: ResReqTypesValue[];
+  /** Non-JSON media types of sibling statuses, which pass through as well. */
+  siblingOthers?: ResReqTypesValue[];
   context: ContextSpec;
   /** Whether the client parses a body of this media type as JSON. */
   isParsed: (contentType: string) => boolean;
@@ -3742,7 +3745,10 @@ const generateRepresentationsDeserializer = ({
     isParsed(type.contentType) &&
     getMediaTypeKind(type.contentType) !== 'ndjson' &&
     !isBinaryResponseType(type);
-  const others = representations.filter((type) => !isJson(type));
+  const others = [
+    ...representations.filter((type) => !isJson(type)),
+    ...siblingOthers,
+  ];
   const binaryCheck = others.some((type) => isBinaryResponseType(type))
     ? ` || body instanceof ${getGlobalTypeNames(context).blob} || ArrayBuffer.isView(body) || (body as unknown) instanceof ArrayBuffer`
     : '';
@@ -3972,8 +3978,11 @@ export const generateResponseDateDeserializer = ({
   const byRepresentation = !!referencedType;
   // Another status converts by the same representation conversion only when
   // each JSON media type it answers with carries the schema that media type
-  // converts there; a text or binary sibling never reaches the deserializer
-  // (#5053). A bodyless sibling (a 204) is filtered out above.
+  // converts there, parameters included: a `profile` value the referenced
+  // response converts by another schema would dispatch to that schema. A
+  // parameter value it does not declare still converts when every type of
+  // that media type carries the sibling schema. A bodyless sibling (a 204)
+  // is filtered out above (#5053).
   const schemaKey = (schema: unknown) =>
     JSON.stringify(schema, (_key, value: unknown) =>
       value && typeof value === 'object' && !Array.isArray(value)
@@ -3982,13 +3991,27 @@ export const generateResponseDateDeserializer = ({
           )
         : value,
     );
-  const pairKey = (type: ResReqTypesValue) =>
-    `${getBaseMediaType(type.contentType).toLowerCase()}\n${schemaKey(type.originalSchema)}`;
-  const representationPairs = new Set(
-    (referencedType?.representations ?? [])
-      .filter(isJsonRepresentation)
-      .map(pairKey),
+  const pairKey = (type: ResReqTypesValue) => {
+    const [base, ...parameters] = getMediaTypeParts(type);
+    return `${[base, ...parameters.toSorted()].join(';')}\n${schemaKey(type.originalSchema)}`;
+  };
+  const jsonRepresentations = (referencedType?.representations ?? []).filter(
+    isJsonRepresentation,
   );
+  const representationPairs = new Set(jsonRepresentations.map(pairKey));
+  const baseSchemas = new Map<string, Set<string>>();
+  for (const type of jsonRepresentations) {
+    const [base] = getMediaTypeParts(type);
+    const schemas = baseSchemas.get(base) ?? new Set<string>();
+    schemas.add(schemaKey(type.originalSchema));
+    baseSchemas.set(base, schemas);
+  }
+  const convertsPair = (type: ResReqTypesValue) => {
+    if (representationPairs.has(pairKey(type))) return true;
+    const [base] = getMediaTypeParts(type);
+    const schemas = baseSchemas.get(base);
+    return schemas?.size === 1 && schemas.has(schemaKey(type.originalSchema));
+  };
   const siblingsConvert =
     byRepresentation &&
     successTypes.every((type) => {
@@ -4001,11 +4024,22 @@ export const generateResponseDateDeserializer = ({
       return (
         (type.representations?.length ||
           getMediaTypeKind(type.contentType) !== 'ndjson') &&
-        jsonTypes.every((jsonType) =>
-          representationPairs.has(pairKey(jsonType)),
-        )
+        jsonTypes.every(convertsPair)
       );
     });
+  // A non-JSON body of a sibling status reaches the same deserializer, so
+  // it passes through by its media type like a non-JSON representation: a
+  // root conversion would otherwise turn a text date string into a `Date`.
+  const isJsonMedia = (type: ResReqTypesValue) =>
+    isParsed(type.contentType) &&
+    getMediaTypeKind(type.contentType) !== 'ndjson' &&
+    !isBinaryResponseType(type);
+  const siblingOthers = successTypes
+    .filter((type) => type !== referencedType)
+    .flatMap((type) =>
+      type.representations?.length ? type.representations : [type],
+    )
+    .filter((type) => type.contentType && !isJsonMedia(type));
   if (
     (!originalSchema && !byRepresentation) ||
     (eventStream && successTypes.length > 1) ||
@@ -4032,6 +4066,7 @@ export const generateResponseDateDeserializer = ({
       name,
       response,
       representations,
+      siblingOthers: referencedType ? siblingOthers : [],
       context,
       isParsed,
     });

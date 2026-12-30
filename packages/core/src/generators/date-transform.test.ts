@@ -5144,11 +5144,13 @@ describe('generateResponseDateDeserializer — referenced responses with several
       parsesJsonParameters,
       parsesJsonBranch,
       bodyless = false,
+      siblings,
     }: {
       alias?: boolean;
       parsesJsonParameters?: boolean;
       parsesJsonBranch?: boolean;
       bodyless?: boolean;
+      siblings?: Record<string, OpenApiResponseObject>;
     } = {},
   ) => {
     const mixed = {
@@ -5182,6 +5184,7 @@ describe('generateResponseDateDeserializer — referenced responses with several
           $ref: `#/components/responses/${alias ? 'Alias' : 'Mixed'}`,
         } as never,
         ...(bodyless && { '204': { description: 'empty' } }),
+        ...siblings,
       },
       operationName: 'getMixed',
       context,
@@ -5662,6 +5665,111 @@ describe('generateResponseDateDeserializer — referenced responses with several
     expect(run?.({ createdAt: iso })).toEqual({ createdAt: date });
     expect(run?.(iso, 'text/plain')).toBe(iso);
     expect(run?.(null)).toBeNull();
+  });
+
+  // A sibling status answering with a parameter value the referenced
+  // response converts by another schema cannot share its conversion: the
+  // dispatch would apply that other schema to the sibling body.
+  it('returns undefined when a sibling profile converts by another schema', () => {
+    const { result } = build(
+      {
+        [`${JSON_TYPE};profile=a`]: object({ clash: at }),
+        [`${JSON_TYPE};profile=b`]: object({ clash: { type: 'string' } }),
+      },
+      {
+        parsesJsonBranch: true,
+        siblings: {
+          '201': {
+            description: 'created',
+            content: {
+              [`${JSON_TYPE};profile=b`]: {
+                schema: object({ clash: at }),
+              },
+            },
+          },
+        },
+      },
+    );
+
+    expect(result).toBeUndefined();
+  });
+
+  // A parameter value no referenced type declares still converts when every
+  // type of that media type carries the sibling schema.
+  it('converts a sibling profile when the media type has one schema', () => {
+    const { run } = build(
+      { [`${JSON_TYPE};profile=a`]: dated, ...text },
+      {
+        parsesJsonBranch: true,
+        siblings: {
+          '201': {
+            description: 'created',
+            content: {
+              [`${JSON_TYPE};profile=c`]: { schema: dated },
+            },
+          },
+        },
+      },
+    );
+
+    expect(run?.({ createdAt: iso }, `${JSON_TYPE};profile=c`)).toEqual({
+      createdAt: date,
+    });
+  });
+
+  // Parameter order does not tell media types apart.
+  it('converts a sibling profile written in another parameter order', () => {
+    const { run } = build(
+      {
+        [`${JSON_TYPE};version=2;profile=a`]: object({ clash: at }),
+        [`${JSON_TYPE};profile=b`]: object({ clash: { type: 'string' } }),
+      },
+      {
+        parsesJsonBranch: true,
+        siblings: {
+          '201': {
+            description: 'created',
+            content: {
+              [`${JSON_TYPE};profile=a;version=2`]: {
+                schema: object({ clash: at }),
+              },
+            },
+          },
+        },
+      },
+    );
+
+    expect(run?.({ clash: iso }, `${JSON_TYPE};profile=a;version=2`)).toEqual({
+      clash: date,
+    });
+  });
+
+  // A text body from a sibling status is not one of the referenced
+  // representations, but it must still pass through: a root date conversion
+  // would turn its date string into a `Date`.
+  it.each([
+    ['only JSON types', { [JSON_TYPE]: at, [PROBLEM]: at }],
+    [
+      'a text type of its own',
+      {
+        [JSON_TYPE]: at,
+        'text/csv': { type: 'string' } as OpenApiSchemaObject,
+      },
+    ],
+  ])('leaves a sibling text body alone beside %s', (_, content) => {
+    const { run } = build(content, {
+      parsesJsonBranch: true,
+      siblings: {
+        '201': {
+          description: 'created',
+          content: { 'text/plain': { schema: { type: 'string' } } },
+        },
+      },
+    });
+
+    expect(run?.(iso, JSON_TYPE)).toEqual(date);
+    expect(run?.(iso, 'text/plain')).toBe(iso);
+    expect(run?.(iso)).toEqual(date);
   });
 
   it('returns undefined without a JSON media type', () => {

@@ -4972,6 +4972,75 @@ describe('angular httpResource generator', () => {
       expect(header).not.toContain('parse: Pet.parse');
     });
 
+    // A nullable JSON schema beside a bodyless 204 must still receive a
+    // valid JSON `null` and return it; only an empty (undefined) body
+    // becomes the `void` of the 204.
+    it('lets a JSON null reach a nullable schema beside a bodyless sibling', () => {
+      const verbOption = createVerbOption({
+        response: baseResponse({
+          definition: { success: 'Pet | string | void', errors: 'Error' },
+          types: {
+            success: [
+              {
+                ...createSuccessType('Pet', 'application/json'),
+                originalSchema: {
+                  anyOf: [
+                    { $ref: '#/components/schemas/Pet' },
+                    { type: 'null' },
+                  ],
+                },
+              },
+              createSuccessType('string', 'text/plain'),
+              {
+                ...createSuccessType('EmptyResponseResponse', ''),
+                key: '204',
+              },
+            ],
+            errors: [],
+          },
+          contentTypes: ['application/json', 'text/plain'],
+          imports: [{ name: 'Pet' }],
+        }),
+      });
+      routeRegistry.set('getPetById', '/api/pets/${petId}');
+
+      const output = createOutput({
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      });
+
+      const header = generateHttpResourceHeader({
+        title: 'PetService',
+        isRequestOptions: true,
+        isMutator: false,
+        isGlobalMutator: false,
+        provideIn: 'root',
+        hasAwaitedType: false,
+        output,
+        verbOptions: { getPetById: verbOption },
+        clientImplementation: '',
+      } as never);
+
+      const expression =
+        '(raw: unknown) => (raw === undefined ? undefined : Pet.parse(raw))';
+      expect(header).toContain(`parse: ${expression}`);
+      const parse = runInNewContext(
+        `(${expression.replace(': unknown', '')})`,
+        {
+          Pet: {
+            parse: (raw: unknown) => {
+              if (raw === undefined) throw new Error('undefined');
+              return raw;
+            },
+          },
+        },
+      ) as (raw: unknown) => unknown;
+      expect(parse(undefined)).toBeUndefined();
+      expect(parse(null)).toBeNull();
+    });
+
     it('wraps parse in the Standard Schema helper', () => {
       const verbOption = createVerbOption({
         response: baseResponse({

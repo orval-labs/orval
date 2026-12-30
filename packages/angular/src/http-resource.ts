@@ -62,6 +62,7 @@ import {
   hasPackageVersionAtLeast,
   isBodylessResponse,
   isObject,
+  isSchemaNullable,
   isSyntheticDefaultImportsAllow,
   isTextContentType,
   jsDoc,
@@ -1458,12 +1459,25 @@ const getParseExpression = (
       ),
     });
 
-  // A bodyless sibling (a 204) answers with a null body, which the JSON
+  // A bodyless sibling (a 204) answers with an empty body, which the JSON
   // branch schema would reject; it passes through as the `void` it is
-  // typed as (#5053).
+  // typed as. A nullable schema must still receive a valid JSON `null`
+  // and return it, so only an undefined body skips it (#5053).
   const hasBodyless = response.types.success.some(
     (type) => isBodylessResponse(type) || !type.contentType,
   );
+  const nullable =
+    hasBodyless &&
+    (getSuccessTypes(response).some(
+      (type) =>
+        !!type.contentType &&
+        (!responseTypeOverride || type.value === responseTypeOverride) &&
+        ((type.originalSchema && isSchemaNullable(type.originalSchema)) ||
+          /(^|\|)\s*null\s*($|\|)/.test(type.value)),
+    ) ||
+      (!responseTypeOverride &&
+        /(^|\|)\s*null\s*($|\|)/.test(response.definition.success)));
+  const emptyGuard = nullable ? 'raw === undefined' : 'raw == null';
 
   // Dates are converted before the schema validates, since `zod.date()`
   // rejects the wire string.
@@ -1473,13 +1487,13 @@ const getParseExpression = (
       ? validate(resolved.schemaRef, 'clone-expression', decoded)
       : decoded;
     return hasBodyless
-      ? `(raw: unknown) => (raw == null ? undefined : ${inner})`
+      ? `(raw: unknown) => (${emptyGuard} ? undefined : ${inner})`
       : `(raw: unknown) => ${inner}`;
   }
 
   if (!resolved) return undefined;
   return hasBodyless
-    ? `(raw: unknown) => (raw == null ? undefined : ${validate(resolved.schemaRef, 'clone-expression', 'raw')})`
+    ? `(raw: unknown) => (${emptyGuard} ? undefined : ${validate(resolved.schemaRef, 'clone-expression', 'raw')})`
     : validate(resolved.schemaRef, 'parse-fn');
 };
 
