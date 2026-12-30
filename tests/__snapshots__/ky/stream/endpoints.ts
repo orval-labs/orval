@@ -104,7 +104,10 @@ const toNdJsonStream = <T>(
             isDone
               ? decoder.decode()
               : decoder.decode(chunk.value, { stream: true })
-          ).split('\n');
+          )
+            .split('\x1e')
+            .join('\n')
+            .split('\n');
           const rest = lines.pop() ?? '';
           for (const end of lines) {
             const line = [...pending, end].join('');

@@ -749,7 +749,10 @@ const toNdJsonStream = <T>(
             isDone
               ? decoder.decode()
               : decoder.decode(chunk.value, { stream: true })
-          ).split('\n');
+          )
+            .split('\x1e')
+            .join('\n')
+            .split('\n');
           const rest = lines.pop() ?? '';
           for (const end of lines) {
             const line = [...pending, end].join('');
@@ -838,7 +841,7 @@ export const listLogs = async (
   if (
     !stream.ok &&
     stream.status === 404 &&
-    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
       stream.headers.get('content-type') ?? '',
     )
   ) {
@@ -934,7 +937,7 @@ export const getArchive = async (
   if (
     !stream.ok &&
     (stream.status === 400 || stream.status === 404 || stream.status === 500) &&
-    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
       stream.headers.get('content-type') ?? '',
     )
   ) {
@@ -1362,14 +1365,18 @@ export const getReport = async (
 
   const data: getReportResponse['data'] = body
     ? contentType.includes('json') &&
-      !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+      !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+        contentType,
+      )
       ? JSON.parse(body)
       : body
     : body !== null &&
         contentType &&
         !(
           contentType.includes('json') &&
-          !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+          !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+            contentType,
+          )
         )
       ? body
       : {};
@@ -1582,7 +1589,7 @@ export const listContext = async (
   if (
     !stream.ok &&
     stream.status === 500 &&
-    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
       stream.headers.get('content-type') ?? '',
     )
   ) {
@@ -1654,7 +1661,7 @@ export const getMixed = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1712,7 +1719,7 @@ export const getMixedSame = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1775,7 +1782,7 @@ export const getMixedRef = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1840,7 +1847,7 @@ export const getMixedRefJson = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1916,7 +1923,7 @@ export const getMixedDefault = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1931,14 +1938,18 @@ export const getMixedDefault = async (
 
   const data: Extract<getMixedDefaultResponse, { data: unknown }>['data'] = body
     ? contentType.includes('json') &&
-      !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+      !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+        contentType,
+      )
       ? JSON.parse(body)
       : body
     : (body !== null || !(res.status === 404)) &&
         contentType &&
         !(
           contentType.includes('json') &&
-          !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+          !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+            contentType,
+          )
         )
       ? (body ?? '')
       : {};

@@ -980,7 +980,10 @@ const toNdJsonStream = <T>(
             isDone
               ? decoder.decode()
               : decoder.decode(chunk.value, { stream: true })
-          ).split('\n');
+          )
+            .split('\x1e')
+            .join('\n')
+            .split('\n');
           const rest = lines.pop() ?? '';
           for (const end of lines) {
             const line = [...pending, end].join('');
@@ -1064,7 +1067,9 @@ const decodeResponseBody = async (
     const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
     if (
       !contentType.includes('json') ||
-      /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+      /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+        contentType,
+      )
     ) {
       if (body) return body;
       // An empty body declared as non-JSON (e.g. text/plain) is a string.
@@ -1249,7 +1254,7 @@ export const execute = async <R>(
   if (
     !res.ok &&
     args.isErrorData?.(res.status) &&
-    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1273,7 +1278,7 @@ export const execute = async <R>(
     args.responseType === 'stream' ||
     (args.streamsNdJson &&
       res.ok &&
-      /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+      /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
         res.headers.get('content-type') ?? '',
       ))
   ) {
