@@ -2125,6 +2125,14 @@ export interface NormalizedQueryOptions {
   shouldFilterQueryKey?: boolean;
   queryKeyFilter?: string;
   shouldSplitQueryKey?: boolean;
+  /**
+   * Take the request body as `data` in the mutation variables, instead of
+   * naming it after its type. `pinia-colada` only: the TanStack Query clients
+   * always do.
+   *
+   * @default false
+   */
+  mutationBodyAsData?: boolean;
   useOperationIdAsQueryKey?: boolean;
   signal?: boolean;
   version?: 3 | 4 | 5;
@@ -2185,6 +2193,14 @@ export interface QueryOptions {
   shouldFilterQueryKey?: boolean;
   queryKeyFilter?: string;
   shouldSplitQueryKey?: boolean;
+  /**
+   * Take the request body as `data` in the mutation variables, instead of
+   * naming it after its type. `pinia-colada` only: the TanStack Query clients
+   * always do.
+   *
+   * @default false
+   */
+  mutationBodyAsData?: boolean;
   useOperationIdAsQueryKey?: boolean;
   signal?: boolean;
   version?: 3 | 4 | 5;
