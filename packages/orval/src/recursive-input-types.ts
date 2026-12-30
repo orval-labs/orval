@@ -17,6 +17,8 @@ type SchemaNode = Record<string, unknown>;
 
 export interface RecursiveInputOptions {
   isZodV4: boolean;
+  /** Strict objects of an `allOf` are merged, so one definition of a key wins. */
+  strict?: boolean;
   coerce?: boolean | ZodCoerceType[];
   exactOptional?: boolean;
   canonicalNameByAlias?: ReadonlyMap<string, string>;
@@ -60,6 +62,7 @@ export const createRecursiveInputs = (
   baseContext: ContextSpec,
   {
     isZodV4,
+    strict = false,
     coerce = false,
     exactOptional = false,
     canonicalNameByAlias,
@@ -202,15 +205,25 @@ export const createRecursiveInputs = (
         Object.hasOwn(properties, key) &&
         hasDefault((properties as SchemaNode)[key]),
     );
-  // Whether a referenced member requires a key that only the composition around
-  // it gives a default, so that its own type cannot leave the key out.
-  const requiresDefaultOf = (owner: SchemaNode, target: unknown) =>
+  const declares = (node: unknown, key: string) =>
+    some(
+      node,
+      ({ properties }) =>
+        isObject(properties) && Object.hasOwn(properties, key),
+    );
+  // Whether a default makes a key optional although `member` requires it. A
+  // member that declares the key without the default still rejects its absence.
+  const isRelaxed = (owner: SchemaNode, member: unknown, key: string) =>
+    hasDefaultFor(member, key) ||
+    (hasDefaultFor(owner, key) && (strict || !declares(member, key)));
+  // The type of a referenced member cannot leave out a key it requires.
+  const hasRelaxedKey = (owner: SchemaNode, target: unknown) =>
     some(target, ({ required }) =>
       asArray(required).some(
         (key) =>
           typeof key === 'string' &&
-          hasDefaultFor(owner, key) &&
-          !hasDefaultFor(target, key),
+          !hasDefaultFor(target, key) &&
+          isRelaxed(owner, target, key),
       ),
     );
 
@@ -239,7 +252,7 @@ export const createRecursiveInputs = (
       delete input.format;
     }
     const refTarget = getTarget(schema);
-    if (owner && refTarget && requiresDefaultOf(owner, refTarget)) {
+    if (owner && refTarget && hasRelaxedKey(owner, refTarget)) {
       return toInput(refTarget, false, owner);
     }
     if (typeof schema.$ref === 'string' && isComponentRef(schema.$ref)) {
@@ -276,7 +289,8 @@ export const createRecursiveInputs = (
       input.required = schema.required.filter(
         (key: string) =>
           // Zod 3 makes a key whose type is `unknown` optional.
-          (isZodV4 || !isUnknown(properties[key])) && !hasDefaultFor(root, key),
+          (isZodV4 || !isUnknown(properties[key])) &&
+          !isRelaxed(root, schema, key),
       );
     }
     return input;

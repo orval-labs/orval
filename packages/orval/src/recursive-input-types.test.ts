@@ -48,6 +48,12 @@ const nodeWith = (properties: object) => ({
   },
 });
 
+const labelled = {
+  type: 'object',
+  required: ['label'],
+  properties: { label: { type: 'string' } },
+};
+
 describe('input types of recursive schemas', () => {
   // In the package, so that the generated files resolve `zod`.
   const parent = path.resolve(import.meta.dirname, '../../zod');
@@ -338,6 +344,51 @@ export const wrong: Holder = { node: { kind: ${JSON.stringify(b)}, fixed: kind }
 
     expect(errors).toEqual([]);
   });
+
+  describe.each([
+    ['referenced', { Labelled: labelled }, ref('Labelled')],
+    ['inline', {}, labelled],
+  ])(
+    'a key that a %s allOf member declares and requires',
+    (_, schemas, member) => {
+      const node = {
+        ...schemas,
+        Node: {
+          allOf: [
+            member,
+            {
+              type: 'object',
+              properties: {
+                label: { type: 'string', default: 'a' },
+                next: ref('Node'),
+              },
+            },
+          ],
+        },
+      };
+
+      it('stays required next to a default', async () => {
+        const { errors } = await check(
+          node,
+          `export const holder: Holder = { node: { label: 'a' } };
+// @ts-expect-error the validator of the member rejects a missing label
+export const wrong: Holder = { node: {} };`,
+        );
+
+        expect(errors).toEqual([]);
+      });
+
+      it('compiles when strict objects are merged', async () => {
+        const { errors } = await check(
+          node,
+          `export const holder: Holder = { node: { label: 'a' } };`,
+          { zod: { version: 4, strict: { body: true } } },
+        );
+
+        expect(errors).toEqual([]);
+      });
+    },
+  );
 
   it('compiles defaults with exactOptionalPropertyTypes', async () => {
     const { errors } = await check(

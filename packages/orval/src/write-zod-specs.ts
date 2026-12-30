@@ -1272,6 +1272,7 @@ function generateZodSchemasInlineReusable(
   const rewritten = rewriteReusableSchemas(entries);
   const inputs = createRecursiveInputs(rewritten, context, {
     isZodV4,
+    strict,
     coerce,
     exactOptional: output.override.zod.exactOptional,
   });
@@ -1550,6 +1551,7 @@ async function writeZodSchemasReusable(
   );
   const inputs = createRecursiveInputs(rewritten, context, {
     isZodV4,
+    strict,
     coerce,
     exactOptional: output.override.zod.exactOptional,
     canonicalNameByAlias: schemaOutputPlan?.canonicalNameByAlias,
