@@ -30,6 +30,10 @@ import { getCombinedEnumValue, hasEnumMetadata, getEnumMembers } from './enum';
 import { getAliasedImports, getImportAliasForRefOrValue } from './imports';
 import { getKey, getStringLiteralTypeUnion } from './keys';
 import { type FormDataContext, isClosedEmptyObjectSchema } from './object';
+import {
+  getPropertyNamingConvention,
+  getRenamedPropertyKeys,
+} from './property-renames';
 import { getRefInfo, isComponentRef } from './ref';
 import { getScalar } from './scalar';
 
@@ -588,6 +592,58 @@ function collectDeepPropertyKeys(
   return keys;
 }
 
+/**
+ * The names that `required` keys have in the emitted types. Each composed
+ * schema renames its own properties under `namingConvention.properties`, so
+ * take the names from the schemas that declare the key.
+ */
+function getEmittedPropertyNames(
+  keys: string[],
+  schemas: (OpenApiSchemaObject | OpenApiReferenceObject | undefined)[],
+  context: ContextSpec,
+): string[] {
+  const convention = getPropertyNamingConvention(context.output);
+  if (!convention) {
+    return keys;
+  }
+  const names = new Map(keys.map((key) => [key, new Set<string>()]));
+  const seenRefs = new Set<string>();
+  const visit = (
+    schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  ): void => {
+    if (schema === undefined || isBooleanJsonSchema(schema)) {
+      return;
+    }
+    if (!isInlineSchema(schema)) {
+      visit(derefComponentSchema(schema.$ref, context, seenRefs));
+      return;
+    }
+    const declared = Object.keys(schema.properties ?? {});
+    const renamed = new Map(
+      getRenamedPropertyKeys(declared, convention).map(({ from, to }) => [
+        from,
+        to,
+      ]),
+    );
+    for (const key of declared) {
+      names.get(key)?.add(renamed.get(key) ?? key);
+    }
+    for (const member of [
+      ...(schema.allOf ?? []),
+      ...(schema.oneOf ?? []),
+      ...(schema.anyOf ?? []),
+    ]) {
+      visit(member);
+    }
+  };
+  for (const schema of schemas) {
+    visit(schema);
+  }
+  return unique(
+    [...names].flatMap(([key, found]) => (found.size > 0 ? [...found] : [key])),
+  );
+}
+
 interface CombineValuesOptions {
   resolvedData: CombinedData;
   resolvedValue?: ScalarValue;
@@ -719,15 +775,23 @@ function combineValues({
       unresolvedRequiredProperties.filter((prop) =>
         pickableNonNullParentProperties.includes(prop),
       );
+    const getRequiredKeyUnion = (keys: string[]) =>
+      getStringLiteralTypeUnion(
+        getEmittedPropertyNames(
+          keys,
+          [parentSchema, ...resolvedData.originalSchema],
+          context,
+        ),
+      );
     let result = joined;
     if (pickableRequiredProperties.length > 0) {
-      result = `${result} & Required<Pick<${joined}, ${getStringLiteralTypeUnion(pickableRequiredProperties)}>>`;
+      result = `${result} & Required<Pick<${joined}, ${getRequiredKeyUnion(pickableRequiredProperties)}>>`;
     }
     if (unresolvedRequiredProperties.length > 0) {
-      result = `${result} & Required<Pick<${joined}, Extract<keyof (${joined}), ${getStringLiteralTypeUnion(unresolvedRequiredProperties)}>>>`;
+      result = `${result} & Required<Pick<${joined}, Extract<keyof (${joined}), ${getRequiredKeyUnion(unresolvedRequiredProperties)}>>>`;
     }
     if (nullableParentRequiredProperties.length > 0) {
-      result = `${result} & (Required<Pick<NonNullable<${joined}>, ${getStringLiteralTypeUnion(nullableParentRequiredProperties)}>> | null)`;
+      result = `${result} & (Required<Pick<NonNullable<${joined}>, ${getRequiredKeyUnion(nullableParentRequiredProperties)}>> | null)`;
     }
     if (
       pickableRequiredProperties.length > 0 ||
