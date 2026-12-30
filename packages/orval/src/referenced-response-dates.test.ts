@@ -91,6 +91,7 @@ export const sendSerialized = async <T>(url: string, init: RequestInit) => {
   const { headers, ...res } = await send<{ headers: Headers }>(url, init);
   return { ...res, headers: { 'Content-Type': headers.get('content-type') } } as T;
 };
+export const useSend = () => <T>(url: string, init: RequestInit) => send<T>(url, init);
 type Schema = { parse: (data: unknown) => unknown };
 export const validate = async <T>(url: string, { schema, ...init }: RequestInit & { schema: Schema }) => {
   const res = await send<{ data: unknown }>(url, init);
@@ -516,6 +517,120 @@ export const httpResource = (_: unknown, options: unknown) => options;`,
           text: () => Promise.resolve(json),
         })),
       ).toEqual({ createdAt: date });
+    },
+  );
+
+  it.each(
+    readers.slice(0, 3).flatMap((reader) =>
+      ['application/x-ndjson', 'application/jsonl'].map((type) => ({
+        ...reader,
+        type,
+      })),
+    ),
+  )(
+    'converts a JSON body declared beside $type in $name',
+    async ({ output, send, type }) => {
+      const event = object({ createdAt: at }, ['createdAt']);
+      await generate(
+        spec({ 'application/json': event, [type]: event }),
+        output,
+      );
+      const json = JSON.stringify({ createdAt: iso });
+
+      expect(check()).toEqual([]);
+      expect(await send('application/json', json)).toStrictEqual({
+        createdAt: date,
+      });
+    },
+  );
+
+  it.each(
+    (['inline', 'shared'] as const).flatMap((style) =>
+      [undefined, 'send', 'useSend'].flatMap((name) =>
+        [true, false].flatMap((envelope) =>
+          (['typescript', 'zod'] as const).map((schemas) => ({
+            style,
+            name,
+            envelope,
+            schemas,
+          })),
+        ),
+      ),
+    ),
+  )(
+    'compiles for JSON beside JSON Lines with the $style runtime, mutator $name, envelope $envelope and $schemas schemas',
+    async ({ style, name, envelope, schemas }) => {
+      const event = object({ createdAt: at }, ['createdAt']);
+      await generate(
+        spec({ 'application/json': event, 'application/jsonl': event }),
+        {
+          client: 'fetch',
+          schemas: { path: './model', type: schemas },
+          override: {
+            ...(name ? { mutator: { path: './mutator.ts', name } } : {}),
+            fetch: {
+              runtimeImplementationStyle: style,
+              includeHttpResponseReturnType: envelope,
+            },
+          },
+        },
+      );
+
+      expect(check()).toEqual([]);
+    },
+  );
+
+  it('keeps the stream that a fetch mutator returns beside JSON', async () => {
+    const event = object({ createdAt: at }, ['createdAt']);
+    await writeFile(
+      path.join(workspace, 'stream-mutator.ts'),
+      `export const sendStream = async <T>(url: string, init: RequestInit) => {
+  const res = await fetch(url, init);
+  return { status: res.status, headers: res.headers, stream: res } as T;
+};`,
+    );
+    await generate(
+      spec({ 'application/json': event, 'application/jsonl': event }),
+      {
+        client: 'fetch',
+        override: {
+          mutator: { path: './stream-mutator.ts', name: 'sendStream' },
+        },
+      },
+    );
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('{}\n')));
+    const { readX } = await dynamicImport<{ readX: () => Promise<object> }>(
+      './client.ts',
+      workspace,
+      false,
+    );
+
+    expect(Object.keys(await readX())).toEqual(['status', 'headers', 'stream']);
+  });
+
+  it.each(readers.slice(0, 2))(
+    'leaves the lines of a stream declared beside JSON alone in $name',
+    async ({ output }) => {
+      const event = object({ createdAt: at }, ['createdAt']);
+      await generate(
+        spec({ 'application/json': event, 'application/jsonl': event }),
+        output,
+      );
+      const line = JSON.stringify({ createdAt: iso });
+      vi.stubGlobal('fetch', () =>
+        Promise.resolve(
+          new Response(`${line}\n${line}\n`, {
+            headers: { 'Content-Type': 'application/jsonl' },
+          }),
+        ),
+      );
+      const { readX } = await dynamicImport<{
+        readX: () => Promise<{ stream: AsyncIterable<unknown> }>;
+      }>('./client.ts', workspace, false);
+
+      const entries: unknown[] = [];
+      for await (const entry of (await readX()).stream) entries.push(entry);
+      expect(entries).toStrictEqual([{ createdAt: iso }, { createdAt: iso }]);
     },
   );
 

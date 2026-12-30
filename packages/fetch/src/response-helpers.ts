@@ -1137,7 +1137,8 @@ export const getResponseDateDeserializer = (
   // ndjson skips date deserialization: its media type contains `json`, but
   // the body is a stream of values. An SSE stream converts each event instead
   // of the whole body, and so does an ndjson one whose lines are validated,
-  // since the schema expects a `Date`.
+  // since the schema expects a `Date`. A JSON body declared beside ndjson is
+  // still converted.
   const isEventStream = isEventStreamResponse(response, context, override);
   const isValidatedNdJson =
     !isEventStream &&
@@ -1146,7 +1147,7 @@ export const getResponseDateDeserializer = (
   const isNdJson =
     !isEventStream &&
     !isValidatedNdJson &&
-    getNdJsonMode(response) !== undefined;
+    getNdJsonMode(response) === 'stream';
   // An inferred mutator's return type is unknown to orval — it may not even be
   // a promise — so its response cannot be converted. Skipping the deserializer
   // entirely (rather than generating it and simply never wiring it up) keeps
@@ -1182,6 +1183,18 @@ export const getSuccessBodyCondition = (
   return [...keys]
     .map((key) => getResponseStatusCondition({ key, declaredKeys, accessor }))
     .join(' || ');
+};
+
+/**
+ * The condition under which a mutator's response envelope `res` holds a body
+ * to convert. An ndjson response declared beside JSON has a `stream` instead of
+ * `data`.
+ */
+export const getEnvelopeDataCondition = (response: GetterResponse) => {
+  const condition = getSuccessBodyCondition(response, 'res.status');
+  return getNdJsonMode(response) === 'mixed'
+    ? `'data' in res && (${condition})`
+    : condition;
 };
 
 /**

@@ -73,6 +73,7 @@ import {
   getParseTimeContentTypes,
   getResponseContentTypes,
   getEnvelopeContentTypeArgument,
+  getEnvelopeDataCondition,
   getEnvelopeDataTarget,
   getResponseDateDeserializer,
   getStreamEventValidation,
@@ -945,12 +946,14 @@ export const generateSharedRequestFunction = (
     hasClientMutator && !isEventStream && dateDeserializer
       ? includeHttpResponseReturnType
         ? `.then((res) => {
-    if (${getSuccessBodyCondition(response, 'res.status')}) {
+    if (${getEnvelopeDataCondition(response)}) {
       ${getEnvelopeDataTarget(response)} = ${dateDeserializer.name}(res.data as ${successType}${getEnvelopeContentTypeArgument(dateDeserializer, override)});
     }
     return res;
   })`
-        : `.then(${dateDeserializer.name})`
+        : ndJsonMode === 'mixed'
+          ? `.then((value) => ${dateDeserializer.name}(value as ${successType}))`
+          : `.then(${dateDeserializer.name})`
       : '';
 
   // An inferred mutator is specialized per operation through the adapter's

@@ -318,6 +318,29 @@ describe('ndjson response detection', () => {
     }
   });
 
+  it.each([
+    ['a compact record', ['\x1e{"at":"1"}\n']],
+    ['a record with newlines', ['\x1e{\n"at":"1"\n}\n']],
+    ['a record split across chunks', ['\x1e{\n', '"at":"1"', '\n}', '\n']],
+  ])('yields %s while the json-seq stream stays open', async (_, chunks) => {
+    const cancel = vi.fn();
+    const entries: unknown[] = [];
+    for await (const entry of toNdJsonStream(
+      new Response(
+        streamOf(
+          chunks.map((chunk) => new TextEncoder().encode(chunk)),
+          cancel,
+        ),
+      ),
+    )) {
+      entries.push(entry);
+      break;
+    }
+
+    expect(entries).toEqual([{ at: '1' }]);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it('is iterable only without a mutator and other success types', () => {
     const context = createTestContextSpec();
     const mutator = {

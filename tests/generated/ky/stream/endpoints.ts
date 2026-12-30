@@ -115,6 +115,19 @@ const toNdJsonStream = <T>(
             if (line.trim()) yield parseLine(line);
           }
           if (rest) pending.push(rest);
+          // The next 0x1E can be long in coming, so a record that a newline
+          // completes is yielded without waiting for it.
+          if (separator === '\x1e' && rest.endsWith('\n')) {
+            const record = pending.join('');
+            let isComplete = true;
+            try {
+              JSON.parse(record);
+            } catch {
+              isComplete = false;
+            }
+            pending = isComplete ? [] : [record];
+            if (isComplete) yield parseLine(record);
+          }
         }
         const line = pending.join('');
         if (line.trim()) yield parseLine(line);

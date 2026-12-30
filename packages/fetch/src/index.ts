@@ -96,6 +96,7 @@ import {
   getParseTimeContentTypes,
   getResponseContentTypes,
   getEnvelopeContentTypeArgument,
+  getEnvelopeDataCondition,
   getEnvelopeDataTarget,
   getResponseDateDeserializer,
   getStreamEventValidation,
@@ -1640,7 +1641,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const mutatorResponseTransform = (isHook: boolean) => {
     if (!dateDeserializer) return '';
     if (!override.fetch.includeHttpResponseReturnType) {
-      return isHook
+      return isHook || ndJsonMode === 'mixed'
         ? `.then((value) => ${dateDeserializer.name}(value as ${response.definition.success}))`
         : `.then(${dateDeserializer.name})`;
     }
@@ -1649,7 +1650,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       : '.then((res) => {';
     const dataTarget = getEnvelopeDataTarget(response, override.useReadonly);
     return `${head}
-    if (${successStatusCondition}) {
+    if (${getEnvelopeDataCondition(response)}) {
       ${dataTarget} = ${dateDeserializer.name}(res.data as ${response.definition.success}${getEnvelopeContentTypeArgument(dateDeserializer, override)});
     }
     return res;
