@@ -592,6 +592,18 @@ function collectDeepPropertyKeys(
   return keys;
 }
 
+/** Whether inline `allOf` members are merged into the parent's own shape. */
+function canMergeInlineAllOf(
+  schema: OpenApiNonBooleanSchemaObject,
+  context: ContextSpec,
+): boolean {
+  return (
+    !context.output.override.aliasCombinedTypes &&
+    !schema.oneOf &&
+    !schema.anyOf
+  );
+}
+
 /**
  * The names that `required` keys have in the emitted types. Each composed
  * schema renames its own properties under `namingConvention.properties`, so
@@ -608,6 +620,10 @@ function getEmittedPropertyNames(
   }
   const names = new Map(keys.map((key) => [key, new Set<string>()]));
   const seenRefs = new Set<string>();
+  const unionMembers: (OpenApiSchemaObject | OpenApiReferenceObject)[] = [];
+  // Keys named by a declaration outside every union. A union branch may spell
+  // such a key differently, but that name is not in `keyof` of the whole type.
+  let settled = new Set<string>();
   const visit = (
     schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
   ): void => {
@@ -618,7 +634,12 @@ function getEmittedPropertyNames(
       visit(derefComponentSchema(schema.$ref, context, seenRefs));
       return;
     }
-    const declared = Object.keys(schema.properties ?? {});
+    // Read the shape the model is generated from: merged inline members can
+    // collide, and then they keep their spec names.
+    const shape = canMergeInlineAllOf(schema, context)
+      ? normalizeAllOfSchema(schema)
+      : schema;
+    const declared = Object.keys(shape.properties ?? {});
     const renamed = new Map(
       getRenamedPropertyKeys(declared, convention).map(({ from, to }) => [
         from,
@@ -626,18 +647,22 @@ function getEmittedPropertyNames(
       ]),
     );
     for (const key of declared) {
-      names.get(key)?.add(renamed.get(key) ?? key);
+      if (!settled.has(key)) {
+        names.get(key)?.add(renamed.get(key) ?? key);
+      }
     }
-    for (const member of [
-      ...(schema.allOf ?? []),
-      ...(schema.oneOf ?? []),
-      ...(schema.anyOf ?? []),
-    ]) {
+    unionMembers.push(...(shape.oneOf ?? []), ...(shape.anyOf ?? []));
+    for (const member of shape.allOf ?? []) {
       visit(member);
     }
   };
   for (const schema of schemas) {
     visit(schema);
+  }
+  settled = new Set(keys.filter((key) => names.get(key)?.size));
+  // The queue grows while it is walked when unions are nested.
+  for (const member of unionMembers) {
+    visit(member);
   }
   return unique(
     [...names].flatMap(([key, found]) => (found.size > 0 ? [...found] : [key])),
@@ -875,15 +900,10 @@ export function combineSchemas({
 
   // Normalize allOf schemas by merging inline objects into parent (fixes #2458)
   // Only applies when: using allOf, not in v7 compat mode, no sibling oneOf/anyOf
-  const canMergeInlineAllOf =
-    separator === 'allOf' &&
-    !context.output.override.aliasCombinedTypes &&
-    !schema.oneOf &&
-    !schema.anyOf;
-
-  const normalizedSchema = canMergeInlineAllOf
-    ? normalizeAllOfSchema(schema)
-    : schema;
+  const normalizedSchema =
+    separator === 'allOf' && canMergeInlineAllOf(schema, context)
+      ? normalizeAllOfSchema(schema)
+      : schema;
 
   // Bridge assertions: AnyOtherAttribute infects all schema property access
   const items = normalizedSchema[separator] ?? [];

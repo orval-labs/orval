@@ -163,6 +163,60 @@ describe('combineSchemas (allOf required handling)', () => {
     expect(value).toBe("Clash & Required<Pick<Clash, 'pet_name'>>");
   });
 
+  it('takes names from the merged allOf shape the model has', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [{ $ref: '#/components/schemas/Merged' }],
+        required: ['pet_name'],
+      },
+      {
+        Id: { type: 'object', properties: { id: { type: 'string' } } },
+        Merged: {
+          allOf: [
+            { $ref: '#/components/schemas/Id' },
+            { type: 'object', properties: { pet_name: { type: 'string' } } },
+            { type: 'object', properties: { petName: { type: 'number' } } },
+          ],
+        },
+      },
+    );
+
+    expect(value).toBe("Merged & Required<Pick<Merged, 'pet_name'>>");
+  });
+
+  it('does not take a second name from a union branch', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [
+          { $ref: '#/components/schemas/Clash' },
+          { $ref: '#/components/schemas/Choice' },
+        ],
+        required: ['pet_name'],
+      },
+      {
+        Clash: {
+          type: 'object',
+          properties: {
+            pet_name: { type: 'string' },
+            'pet-name': { type: 'string' },
+          },
+        },
+        Snake: snakeBase,
+        Other: { type: 'object', properties: { z: { type: 'string' } } },
+        Choice: {
+          oneOf: [
+            { $ref: '#/components/schemas/Snake' },
+            { $ref: '#/components/schemas/Other' },
+          ],
+        },
+      },
+    );
+
+    expect(value).toBe(
+      "Clash & Choice & Required<Pick<Clash & Choice, 'pet_name'>>",
+    );
+  });
+
   it('keeps a required key that no schema declares', () => {
     const value = combineCamelCase(
       {
