@@ -996,9 +996,9 @@ export function generateAxiosOptions({
     response.definition.success === 'string' ||
     isStringNextToBodyless(response) ||
     // Angular fails when it parses text as JSON. Axios then returns the text,
-    // and `responseType: 'text'` would also stop it from parsing JSON errors.
-    (isAngular &&
-      !!response.hasOnlyRawText &&
+    // but turns the text `123` into a number. `responseType: 'text'` also stops
+    // axios from parsing JSON errors, so it needs a response without those.
+    (!!(isAngular ? response.hasOnlyRawText : response.hasNoParsedBody) &&
       getSuccessResponseType(response) === 'text');
 
   if (
