@@ -48,6 +48,7 @@ import {
 } from '@orval/fetch';
 import {
   generateZodSections,
+  getDecodeAllOfHelper,
   getZodImportSource,
   hasResponseSchema,
   isObjectResponseSchema,
@@ -274,7 +275,19 @@ export const getMcpHeader: ClientHeaderBuilder = (params) => {
   const { verbOptions, output } = params;
   // The client functions are in the same module, so it needs their helpers
   // rather than an import of them.
-  if (output.override.mcp.singleModule) return generateFetchHeader(params);
+  if (output.override.mcp.singleModule) {
+    const fetchHeader = generateFetchHeader(params);
+    const decodeHelper = getDecodeAllOfHelper(
+      params.clientImplementation,
+      output.override.zod.variant,
+    );
+    return isString(fetchHeader)
+      ? decodeHelper + fetchHeader
+      : {
+          ...fetchHeader,
+          implementation: decodeHelper + fetchHeader.implementation,
+        };
+  }
 
   const targetInfo = getFileInfo(output.target);
   const schemasPath = (
@@ -1034,7 +1047,12 @@ const generateZodFiles = async (
     ? `${getOrvalGeneratedTypes(output.override.useReadonlyArrays)}\n`
     : '';
 
-  const content = `${header}${getZodSchemaImportStatement(output.override.zod.variant)}\n${modelsImport}${mutatorsImports}${formatTypeImports ? `${formatTypeImports}\n` : ''}\n${helperTypes}${implementation}\n`;
+  const decodeHelper = getDecodeAllOfHelper(
+    implementation,
+    output.override.zod.variant,
+  );
+
+  const content = `${header}${getZodSchemaImportStatement(output.override.zod.variant)}\n${modelsImport}${mutatorsImports}${formatTypeImports ? `${formatTypeImports}\n` : ''}\n${helperTypes}${decodeHelper}${implementation}\n`;
 
   return [
     {

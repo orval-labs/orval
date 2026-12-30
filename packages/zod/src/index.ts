@@ -4,13 +4,16 @@ import {
   assertSafeNumericConstraint,
   callFormatTypeFunction,
   camel,
+  type CircularRefTarget,
   conventionName,
   type BoundRefinement,
   type ClientBuilder,
   type ClientDependenciesBuilder,
   type ClientGeneratorsBuilder,
   type ContextSpec,
+  type DecodeStep,
   type DereferenceOptions,
+  type JsonInputContext,
   allocateConstName,
   buildDynamicScope,
   findCustomFormatType,
@@ -115,6 +118,20 @@ import {
   appendZodRefinements,
   zodMiniCall,
 } from './export-emitter';
+import {
+  childDefinitions,
+  type DecodeArgs,
+  decodesInput,
+  getBlobFunctions,
+  type GetCircularDefinition,
+  getComponentInput,
+  getPropertyContext,
+  isObjectFunction,
+  isUnionFunction,
+  type NamedRefArgs,
+  renderDecodeTransform,
+  someEntry,
+} from './json-input';
 import { logger } from './logger';
 import {
   areExclusive,
@@ -128,6 +145,12 @@ import {
   reportUncheckedFormat,
   reportUnsupported,
 } from './unsupported';
+import {
+  isWireStep,
+  renderDecodeAllOf,
+  toOpenDefinition,
+  toWireDefinition,
+} from './zod-intersection-workaround';
 
 export const getZodDependencies: ClientDependenciesBuilder = (
   _hasGlobalMutator,
@@ -666,7 +689,7 @@ const isRequiredBySibling = (
 
 /** One level of a component that is part of a cycle. */
 const dereferenceCircular = (
-  target: CircularRef,
+  target: CircularRefTarget,
   context: ContextSpec,
   path?: string,
 ): OpenApiNonBooleanSchemaObject => {
@@ -1152,7 +1175,7 @@ const formatModelDefault = (
     const schema = members?.length === 1 ? members[0] : container;
 
     if (isString(value)) {
-      if (schema && isDateSchema(schema, context)) {
+      if (schema && !context.jsonInput && isDateSchema(schema, context)) {
         changes += 1;
         return `new Date(${JSON.stringify(value)})`;
       }
@@ -1192,6 +1215,19 @@ const formatModelDefault = (
   const formatted = format(defaultValue, defaultSchema);
   return changes > 0 ? formatted : undefined;
 };
+
+// Whether a default holds date strings that the schema itself decodes.
+const hasEncodedDate = (
+  defaultValue: unknown,
+  defaultSchema: OpenApiSchemaObject | OpenApiReferenceObject,
+  name: string,
+  context: ContextSpec,
+): boolean =>
+  !!context.jsonInput &&
+  formatModelDefault(defaultValue, defaultSchema, name, {
+    ...context,
+    jsonInput: undefined,
+  }) !== undefined;
 
 // A schema that renders to a single `zod.object({...})` — i.e. not a union,
 // not an intersection (`allOf`), and shaped like an object.
@@ -1853,6 +1889,7 @@ export const generateZodValidationSchemaDefinition = (
         isZodV4 &&
         (schemaRenamesKeys(siblingSchema, context) ||
           findCustomFormatType(siblingSchema, context) ||
+          hasEncodedDate(siblingSchema.default, siblingSchema, name, context) ||
           brandedTarget)
           ? 'prefault'
           : 'default';
@@ -2104,7 +2141,10 @@ export const generateZodValidationSchemaDefinition = (
             rules?.additionalRequired ?? [],
             context,
           ),
-        },
+          ...(context.jsonInput && {
+            input: getComponentInput(circularRef, context),
+          }),
+        } satisfies NamedRefArgs,
       ],
     ];
     const consts: string[] = [];
@@ -2142,6 +2182,9 @@ export const generateZodValidationSchemaDefinition = (
   const functions: [string, unknown][] = [];
   // Set when a `formatType` entry converts this string to its mapped type.
   let formatTypeTransform: string | undefined;
+  let decodesDate = false;
+  // The bounds, pattern and default of a `Blob` are not about its base64 text.
+  let isEncodedBlob = false;
 
   // Emit the schema's trailing description/metadata. On zod v4 with `emitMeta`
   // (top-level component schemas only) this is a single `.meta({ id, ... })`
@@ -2811,7 +2854,8 @@ export const generateZodValidationSchemaDefinition = (
     hasDefault &&
     (!isZodV4 ||
       schemaRenamesKeys(schema, context) ||
-      !!findCustomFormatType(schema, context));
+      !!findCustomFormatType(schema, context) ||
+      hasEncodedDate(schema.default, schema, name, context));
   let defaultVarName: string | undefined;
   if (hasDefault) {
     defaultVarName = `${name}Default${constsCounterValue}`;
@@ -3290,15 +3334,20 @@ export const generateZodValidationSchemaDefinition = (
         }
 
         if (isDateFormatType(schema.format, context.output.override)) {
-          functions.push(['date', undefined]);
-          break;
+          if (!context.jsonInput) {
+            functions.push(['date', undefined]);
+            break;
+          }
+          // The model types a constant as its literal.
+          decodesDate = schema.const === undefined;
         }
 
         // url-encoded bodies serialize via URLSearchParams (strings only), so
         // binary fields stay `string` rather than becoming `File` (#3664). A
         // mapped binary format is a wire string its conversion decodes.
         if (!urlEncoded && schema.format === 'binary' && !formatTypeTransform) {
-          functions.push(['instanceof', getGlobalTypeNames(context).blob]);
+          functions.push(...getBlobFunctions(context));
+          isEncodedBlob = !!context.jsonInput;
           break;
         }
 
@@ -3311,7 +3360,8 @@ export const generateZodValidationSchemaDefinition = (
           isOctetStreamContentType(schema.contentMediaType) &&
           !schema.contentEncoding
         ) {
-          functions.push(['instanceof', getGlobalTypeNames(context).blob]);
+          functions.push(...getBlobFunctions(context));
+          isEncodedBlob = !!context.jsonInput;
           break;
         }
 
@@ -3449,6 +3499,7 @@ export const generateZodValidationSchemaDefinition = (
           }
         }
 
+        const propertyContext = getPropertyContext(context);
         const hasProperties = !!schema.properties;
         const properties = schema.properties ?? {};
         const hasDefinedProperties = Object.keys(properties).length > 0;
@@ -3500,7 +3551,7 @@ export const generateZodValidationSchemaDefinition = (
                   rules?.propertyOverrides?.[key] ??
                   generateZodValidationSchemaDefinition(
                     properties[key] as OpenApiSchemaObject | undefined,
-                    context,
+                    propertyContext,
                     camel(`${name}-${key}`),
                     strict,
                     isZodV4,
@@ -3526,7 +3577,7 @@ export const generateZodValidationSchemaDefinition = (
               'catchall',
               generateZodValidationSchemaDefinition(
                 additionalPropertiesSchema,
-                context,
+                propertyContext,
                 camel(`${name}-additional-properties`),
                 strict,
                 isZodV4,
@@ -3583,7 +3634,7 @@ export const generateZodValidationSchemaDefinition = (
               isBoolean(schema.additionalProperties)
                 ? {}
                 : (schema.additionalProperties as OpenApiSchemaObject),
-              context,
+              propertyContext,
               name,
               strict,
               isZodV4,
@@ -3636,7 +3687,12 @@ export const generateZodValidationSchemaDefinition = (
     ([fn]) => fn === 'int' || fn === 'number',
   );
 
-  if (!hasFixedValue && isString(type) && minAndMaxTypes.has(type)) {
+  if (
+    !hasFixedValue &&
+    !isEncodedBlob &&
+    isString(type) &&
+    minAndMaxTypes.has(type)
+  ) {
     // Handle minimum constraints: exclusiveMinimum (>.gt()) and minimum (.min()).
     // In OpenAPI 3.1 both can be set and both apply; `resolveSpec` turns the
     // 3.0 boolean form into `exclusiveMinimum` alone.
@@ -3718,6 +3774,7 @@ export const generateZodValidationSchemaDefinition = (
   if (
     matches &&
     !hasFixedValue &&
+    !isEncodedBlob &&
     type === 'string' &&
     !stringFormatAlreadyEmitted
   ) {
@@ -3840,6 +3897,16 @@ export const generateZodValidationSchemaDefinition = (
     }
   }
 
+  if (decodesDate) {
+    functions.push([
+      'decode',
+      {
+        type: 'Date',
+        transform: '(value) => new Date(value)',
+      } satisfies DecodeArgs,
+    ]);
+  }
+
   // After the wire-side checks and refinements, which validate the string.
   if (formatTypeTransform) {
     functions.push(['transform', formatTypeTransform]);
@@ -3850,6 +3917,7 @@ export const generateZodValidationSchemaDefinition = (
   // default.
   const keepsDefault =
     hasDefault &&
+    !isEncodedBlob &&
     (!isConstLiteral ||
       schema.default === schema.const ||
       (nullable && schema.default === null));
@@ -3925,14 +3993,11 @@ interface MergedDefault {
 interface MergedAllOfObject {
   properties: Record<string, ZodValidationSchemaDefinition>;
   additional: AdditionalKeys;
+  /** Whether strict mode rejects undeclared keys, see `toOpenDefinition`. */
+  closed: boolean;
   nullable: boolean;
   defaultEntry?: MergedDefault;
 }
-
-const isObjectFunction = (fn: string, args: unknown): boolean =>
-  fn === 'object' ||
-  fn === 'strictObject' ||
-  (fn === 'looseObject' && isObject(args) && Object.keys(args).length > 0);
 
 const isPlainObjectPart = (part: ZodValidationSchemaDefinition): boolean =>
   part.functions.length > 0 &&
@@ -4159,13 +4224,11 @@ const mergeAllOfObjectParts = (
   return {
     properties,
     additional: allowsAny ? 'any' : catchall,
+    closed: allOfArgs.some(({ functions: [[fn]] }) => fn !== 'openObject'),
     nullable: nullableOverride ?? allOfArgs.every(isNullablePart),
     defaultEntry,
   };
 };
-
-const isUnionFunction = (fn: string): boolean =>
-  fn === 'oneOf' || fn === 'anyOf' || !!decodeDiscriminatorSeparator(fn);
 
 // Whether a definition can render as an object. A named schema is rendered
 // elsewhere, so it counts. A bare `type: object` declares no key to share.
@@ -4401,6 +4464,50 @@ const flattenAllOf = (
     }
     return inner.with(targetIdx, updated);
   });
+
+// The object that accepts and returns the same values as an `allOf` without the
+// `strict` option. Undefined if there is none, or if the object would lose
+// something that a part has, such as a refinement or a description.
+const mergeOpenAllOf = (
+  allOfArgs: ZodValidationSchemaDefinition[],
+): ZodValidationSchemaDefinition | undefined => {
+  const parts = flattenAllOf(allOfArgs);
+  const isUnknown = ({ functions }: ZodValidationSchemaDefinition) =>
+    functions.length === 1 && functions[0][0] === 'unknown';
+  const objects = parts.filter((part) => !isUnknown(part));
+  // These have no properties to merge, but keep every key.
+  const keepsKeys = (part: ZodValidationSchemaDefinition) =>
+    isUnknown(part) ||
+    (hasFunction(part, ['looseObject', 'passthrough']) &&
+      childDefinitions(part.functions[0]).length === 0);
+  const shapes = objects.filter((part) => !keepsKeys(part));
+  const merges = objects.every(({ functions }) =>
+    functions
+      .slice(1)
+      .every(([fn]) => ['passthrough', 'catchall', 'nullable'].includes(fn)),
+  );
+  if (!merges || shapes.length === 0 || lossyAllOfMerge(shapes)) return;
+  const merged = mergeAllOfObjectParts(shapes, objects.every(isNullablePart));
+  if (!merged) return;
+
+  const { properties, additional, nullable } = merged;
+  const extraKeys = additional ?? (parts.some(keepsKeys) ? 'any' : undefined);
+  const functions: ZodValidationSchemaDefinition['functions'] = [
+    [extraKeys === 'any' ? 'looseObject' : 'object', properties],
+  ];
+  if (extraKeys && extraKeys !== 'any') functions.push(['catchall', extraKeys]);
+  if (nullable) functions.push(['nullable', undefined]);
+  const dropsNestedKeys = functions
+    .flatMap(childDefinitions)
+    .some((child) =>
+      someEntry(child, ([fn]) =>
+        ['object', 'strictObject', 'namedRef'].includes(fn),
+      ),
+    );
+  // A part that keeps every key also keeps the keys of the objects below them.
+  if (extraKeys && dropsNestedKeys) return;
+  return { functions, consts: parts.flatMap(({ consts }) => consts) };
+};
 
 // Cap the Cartesian product when an `allOf` combines multiple unions, so a
 // schema with many independent `anyOf`/`oneOf` groups cannot blow up. Single
@@ -5307,6 +5414,8 @@ export interface ZodMetaArgs {
   title?: string;
   description?: string;
   deprecated?: boolean;
+  /** The code of the default. */
+  default?: string;
 }
 
 // The object literal for a `.meta(...)` call, built explicitly rather than via
@@ -5328,6 +5437,9 @@ const buildMetaArgs = (args: ZodMetaArgs): string | undefined => {
   }
   if (args.deprecated) {
     parts.push('deprecated: true');
+  }
+  if (args.default !== undefined) {
+    parts.push(`default: ${args.default}`);
   }
   return parts.length > 0 ? `{ ${parts.join(', ')} }` : undefined;
 };
@@ -5391,14 +5503,6 @@ export const mergeRefinementImports = (
   return [...byLocal.values()];
 };
 
-interface NamedRefArgs {
-  name: string;
-  sourceRef: string;
-  circularRef?: CircularRef;
-  /** Keys that a circular ref has to have on top of its own. */
-  required?: string[];
-}
-
 export const parseZodValidationSchemaDefinition = (
   input: ZodValidationSchemaDefinition,
   context: ContextSpec,
@@ -5413,6 +5517,7 @@ export const parseZodValidationSchemaDefinition = (
   // by the caller next to `isZodV4` rather than per parse.
   hasZodXor = false,
   componentBrand?: string,
+  step?: DecodeStep,
 ): {
   zod: string;
   consts: string;
@@ -5443,9 +5548,13 @@ export const parseZodValidationSchemaDefinition = (
     name,
     circularRef,
     required = [],
+    input,
+    step,
   }: NamedRefArgs) => {
     const render = context.circularRefs?.render;
-    if (render && circularRef) return render(circularRef, required);
+    if (render && circularRef) {
+      return render(circularRef, required, input, step);
+    }
     usedRefs.add(name);
     return `__REF_${name}__`;
   };
@@ -5549,13 +5658,67 @@ export const parseZodValidationSchemaDefinition = (
     fieldPath: readonly string[],
   ) => {
     if (fn !== 'oneOf' || !useXor) return 'union';
-    if (!containsCoercion(members)) return 'xor';
+    const isCoerced = containsCoercion(members);
+    if (
+      !isCoerced &&
+      !members.some((member) => decodesInput(member, getDefinition, true))
+    ) {
+      return 'xor';
+    }
     reportUnsupported(
       context,
-      '`oneOf` with a coerced alternative is validated like `anyOf`, so a value that matches several alternatives is accepted.',
+      `\`oneOf\` with a ${isCoerced ? 'coerced' : 'decoded string'} alternative is validated like \`anyOf\`, so a value that matches several alternatives is accepted.`,
       fieldPath.length > 0 ? fieldPath.join(' > ') : 'the schema root',
     );
     return 'union';
+  };
+
+  const getDefinition = context.circularRefs?.getDefinition;
+  const toWire = (definition: ZodValidationSchemaDefinition) =>
+    toWireDefinition(definition, {
+      strict,
+      mergesDefaults: (parts) => !!mergeAllOfDefaults(parts),
+      closedDefinitions: explicitlyClosedDefinitions,
+    });
+  // Merges an intersection that decodes a value into one object, or splits it
+  // into its checks and the function that decodes the result, see `jsonInput`.
+  const splitDecodingAllOf = (
+    allOfArgs: ZodValidationSchemaDefinition[],
+    fieldPath: readonly string[],
+  ) => {
+    const allOf: ZodValidationSchemaDefinition = {
+      functions: [['allOf', allOfArgs]],
+      consts: [],
+    };
+    if (allOfArgs.length < 2 || !decodesInput(allOf, getDefinition)) return;
+    const merged = strict ? undefined : mergeOpenAllOf(allOfArgs);
+    if (merged) {
+      appendConsts(merged.consts);
+      return { definition: merged };
+    }
+    let parts = allOfArgs;
+    if (strict) {
+      // Strict mode merges the objects of an `allOf`, see below.
+      const flat = flattenAllOf(allOfArgs);
+      const objectParts = flat.filter(isPlainObjectPart);
+      if (objectParts.length > 1) {
+        parts = [
+          { functions: [['allOf', objectParts]], consts: [] },
+          ...flat.filter((part) => !isPlainObjectPart(part)),
+        ];
+      }
+      parts = parts.map(toOpenDefinition);
+    }
+    const rendered = parts.map((part) => {
+      appendConsts(part.consts);
+      if (variant === 'mini') return renderMiniDefinition(part, fieldPath).expr;
+      const value = parsePropertyChain(part.functions, fieldPath);
+      return `${value.startsWith('.') ? 'zod' : ''}${value}`;
+    });
+    return {
+      definition: toWire(allOf),
+      transform: renderDecodeAllOf(rendered),
+    };
   };
 
   const buildCombinedArgs = (
@@ -5672,6 +5835,7 @@ ${Object.entries(objectArgs)
       const {
         properties: mergedProperties,
         additional,
+        closed,
         nullable: mergedNullable,
       } = merged;
       let rendered: MiniRendered;
@@ -5690,7 +5854,7 @@ ${Object.entries(objectArgs)
       } else {
         rendered = renderObject(
           mergedProperties,
-          getObjectFunctionName(true, strict),
+          getObjectFunctionName(true, strict && closed),
         );
       }
       rendered = renameMiniKeys(
@@ -5830,6 +5994,21 @@ ${Object.entries(objectArgs)
           continue;
         }
 
+        const split = splitDecodingAllOf(allOfArgs, fieldPath);
+        if (split) {
+          current = renderMiniDefinition(split.definition, fieldPath);
+          if (split.transform) {
+            current = {
+              expr: zodMiniCall(
+                'pipe',
+                `${current.expr}, ${zodMiniCall('transform', split.transform)}`,
+              ),
+              kind: 'pipe',
+            };
+          }
+          continue;
+        }
+
         if (strict) {
           const allNullable =
             allOfArgs.length > 0 && allOfArgs.every(isNullablePart);
@@ -5936,11 +6115,11 @@ ${Object.entries(objectArgs)
         continue;
       }
 
-      if (fn === 'object' || fn === 'strictObject' || fn === 'looseObject') {
+      if (isObjectFunction(fn, args) || fn === 'looseObject') {
         const objectType =
           fn === 'looseObject'
             ? 'looseObject'
-            : getObjectFunctionName(true, strict);
+            : getObjectFunctionName(true, strict && fn !== 'openObject');
         current = renderObject(
           args as Record<string, ZodValidationSchemaDefinition>,
           objectType,
@@ -6024,6 +6203,18 @@ ${Object.entries(objectArgs)
 
       if (fn === 'codec') {
         current = { expr: args as string, kind: fn };
+        continue;
+      }
+
+      if (fn === 'decode') {
+        const transform = renderDecodeTransform(args as DecodeArgs);
+        current = {
+          expr: zodMiniCall(
+            'pipe',
+            `${requireCurrent(fn).expr}, ${zodMiniCall('transform', transform)}`,
+          ),
+          kind: 'pipe',
+        };
         continue;
       }
 
@@ -6185,6 +6376,7 @@ ${Object.entries(objectArgs)
     const {
       properties: mergedProperties,
       additional,
+      closed,
       nullable: mergedNullable,
     } = merged;
     const objectType =
@@ -6192,7 +6384,7 @@ ${Object.entries(objectArgs)
         ? 'looseObject'
         : additional
           ? 'object'
-          : getObjectFunctionName(isZodV4, strict);
+          : getObjectFunctionName(isZodV4, strict && closed);
     const mergedObjectString = `zod.${objectType}({
 ${Object.entries(mergedProperties)
   .map(([key, schema]) => {
@@ -6339,6 +6531,17 @@ ${Object.entries(mergedProperties)
           appendConsts(distributed.consts);
           return parsePropertyChain(distributed.functions, fieldPath);
         }
+      }
+
+      const split = splitDecodingAllOf(allOfArgs, fieldPath);
+      if (split) {
+        const value = parsePropertyChain(split.definition.functions, fieldPath);
+        return split.transform
+          ? `${value}.transform(${split.transform})`
+          : value;
+      }
+
+      if (strict) {
         const allNullable =
           allOfArgs.length > 0 && allOfArgs.every(isNullablePart);
         const flat = flattenAllOf(allOfArgs);
@@ -6447,14 +6650,14 @@ ${Object.entries(mergedProperties)
       return `.catchall(${value.startsWith('.') ? 'zod' : ''}${value})`;
     }
 
-    if (fn === 'object' || fn === 'strictObject' || fn === 'looseObject') {
+    if (isObjectFunction(fn, args) || fn === 'looseObject') {
       const objectArgs = args as Record<string, ZodValidationSchemaDefinition>;
       const objectType =
         fn === 'looseObject'
           ? isZodV4
             ? 'looseObject'
             : 'object'
-          : getObjectFunctionName(isZodV4, strict);
+          : getObjectFunctionName(isZodV4, strict && fn !== 'openObject');
 
       const parsedObject = `zod.${objectType}({
 ${Object.entries(objectArgs)
@@ -6491,6 +6694,10 @@ ${Object.entries(objectArgs)
       }
 
       return parsedObject;
+    }
+
+    if (fn === 'decode') {
+      return `.transform(${renderDecodeTransform(args as DecodeArgs)})`;
     }
 
     if (fn === 'passthrough') {
@@ -6611,6 +6818,8 @@ ${Object.entries(objectArgs)
     return expression;
   };
 
+  if (step === 'open' || step === 'openWire') input = toOpenDefinition(input);
+  if (isWireStep(step)) input = toWire(input);
   appendConsts(input.consts);
 
   if (variant === 'mini') {
@@ -6832,6 +7041,10 @@ export const generateFormDataZodSchema = (
     );
   }
 
+  const formContext: ContextSpec = context.jsonInput
+    ? { ...context, jsonInput: 'form' }
+    : context;
+
   // Precompute file type overrides for top-level properties only
   const propertyOverrides: Record<string, ZodValidationSchemaDefinition> = {};
 
@@ -6863,11 +7076,15 @@ export const generateFormDataZodSchema = (
         // `Blob | File | null` (#4141). Same precedence as the main path.
         const isNullable =
           !!resolvedPropSchema && isSchemaNullable(resolvedPropSchema);
-        const fileFunctions: [string, unknown][] = [
+        const fileFunctions: [string, unknown][] =
           fileType === 'binary'
-            ? ['instanceof', getGlobalTypeNames(context).blob]
-            : ['fileOrString', getGlobalTypeNames(context).blob],
-        ];
+            ? getBlobFunctions(getPropertyContext(formContext))
+            : // The client makes a text file of a string.
+              [
+                context.jsonInput
+                  ? ['string', undefined]
+                  : ['fileOrString', getGlobalTypeNames(context).blob],
+              ];
         if (!isRequired && isNullable) {
           fileFunctions.push(['nullish', undefined]);
         } else if (isNullable) {
@@ -6883,7 +7100,7 @@ export const generateFormDataZodSchema = (
   // Delegate to generic handler with file type overrides
   return generateZodValidationSchemaDefinition(
     schema,
-    context,
+    formContext,
     name,
     strict,
     isZodV4,
@@ -7645,7 +7862,7 @@ const getModelRenames = (
 const PROPERTY_KEYWORDS = ['properties', 'allOf', 'oneOf', 'anyOf'];
 
 const getCircularModelType = (
-  { ref, siblings, property }: CircularRef,
+  { ref, siblings, property }: CircularRefTarget,
   required: readonly string[],
   context: ContextSpec,
   getModelType: GetModelType,
@@ -7696,14 +7913,22 @@ const generateZodRoute = async (
   const context: ContextSpec = getModelType
     ? { ...baseContext, circularRefs: {} }
     : baseContext;
-  const bodyContext: ContextSpec = getModelType
-    ? { ...baseContext, circularRefs: { isBody: true } }
-    : baseContext;
   const zodVariant = context.output.override.zod.variant;
   const isZodV4 = resolveIsZodV4(
     context.output.override.zod.version,
     context.output.packageJson,
   );
+  // The MCP SDK takes the schemas of Zod 4.2 and later only.
+  const jsonInput =
+    isZodV4 && baseContext.output.client === OutputClient.MCP
+      ? 'json'
+      : undefined;
+  const parameterContext: ContextSpec = { ...context, jsonInput };
+  const bodyContext: ContextSpec = {
+    ...baseContext,
+    ...(getModelType && { circularRefs: { isBody: true } }),
+    jsonInput,
+  };
   const hasZodXor = supportsZodXor(context.output.packageJson);
   assertZodTarget({ variant: zodVariant, isZodV4 });
   const useReusableSchemas = usesReusableSchemas(context);
@@ -7724,7 +7949,7 @@ const generateZodRoute = async (
 
   const parsedParameters = parseParameters({
     data: parameters,
-    context,
+    context: parameterContext,
     operationName,
     isZodV4,
     strict: override.zod.strict,
@@ -7816,6 +8041,7 @@ const generateZodRoute = async (
       definition: ZodValidationSchemaDefinition,
       parseContext: ContextSpec,
       mutator?: GeneratorMutator,
+      step?: DecodeStep,
     ) =>
       parseZodValidationSchemaDefinition(
         definition,
@@ -7828,16 +8054,56 @@ const generateZodRoute = async (
         zodVariant,
         override.zod.exactOptional,
         hasZodXor,
+        undefined,
+        step,
       );
     if (!partContext.circularRefs) return parse(input, partContext, preprocess);
+
+    const generateComponent = (
+      target: CircularRefTarget,
+      required: readonly string[],
+      constName: string,
+      constNameRegistry: Record<string, number>,
+      jsonInput: JsonInputContext | undefined,
+    ) => {
+      const componentContext = { ...partContext, ...jsonInput };
+      return generateZodValidationSchemaDefinition(
+        dereferenceCircular(target, componentContext, constName),
+        componentContext,
+        camel(constName),
+        strict,
+        isZodV4,
+        {
+          required: true,
+          additionalRequired: [...required],
+          constNameRegistry,
+          schemaExtension,
+          urlEncoded: circular.urlEncoded,
+        },
+      );
+    };
+    const definitions = new Map<string, ZodValidationSchemaDefinition>();
+    const getDefinition: GetCircularDefinition = (target, jsonInput, step) => {
+      if (!jsonInput || isWireStep(step)) return undefined;
+      const key = JSON.stringify([target.key, jsonInput]);
+      let definition = definitions.get(key);
+      if (!definition) {
+        const { name } = getRefInfo(target.ref, context);
+        definition = generateComponent(target, [], name, {}, jsonInput);
+        definitions.set(key, definition);
+      }
+      return definition;
+    };
 
     const render = (suffix: string) => {
       const components = new Map<
         string,
         {
-          target: CircularRef;
+          target: CircularRefTarget;
           required: readonly string[];
           constName: string;
+          jsonInput?: JsonInputContext;
+          step?: DecodeStep;
         }
       >();
       const taken = new Set<string>();
@@ -7845,8 +8111,9 @@ const generateZodRoute = async (
         ...partContext,
         circularRefs: {
           ...partContext.circularRefs,
-          render: (target, required) => {
-            const key = JSON.stringify([target.key, required]);
+          getDefinition,
+          render: (target, required, jsonInput, step) => {
+            const key = JSON.stringify([target.key, required, jsonInput, step]);
             let component = components.get(key);
             if (!component) {
               const name = [
@@ -7856,12 +8123,15 @@ const generateZodRoute = async (
                   ? [target.property.name ?? 'additionalProperties']
                   : []),
                 ...required,
+                ...(step ? [step] : []),
               ]
                 .map((part) => pascal(part))
                 .join('');
               component = {
                 target,
                 required,
+                jsonInput,
+                step,
                 constName: allocateConstName(`${name}Schema${suffix}`, taken),
               };
               components.set(key, component);
@@ -7881,23 +8151,24 @@ const generateZodRoute = async (
       const imports = [...main.imports];
       const lines: string[] = [];
       // Grows while it is read, as a component can refer to others.
-      for (const { target, required, constName } of components.values()) {
+      for (const {
+        target,
+        required,
+        constName,
+        jsonInput,
+        step,
+      } of components.values()) {
         const component = parse(
-          generateZodValidationSchemaDefinition(
-            dereferenceCircular(target, partContext, constName),
-            partContext,
-            camel(constName),
-            strict,
-            isZodV4,
-            {
-              required: true,
-              additionalRequired: [...required],
-              constNameRegistry,
-              schemaExtension,
-              urlEncoded: circular.urlEncoded,
-            },
+          generateComponent(
+            target,
+            required,
+            constName,
+            constNameRegistry,
+            jsonInput,
           ),
           renderContext,
+          undefined,
+          step,
         );
         imports.push(...component.imports);
         if (component.consts) {
@@ -7914,14 +8185,15 @@ const generateZodRoute = async (
         }
         // TypeScript cannot infer the type of a recursive schema. Only a
         // request has to match its model, as the handler passes it on.
-        const type = circular.getModelType
-          ? getCircularModelType(
-              target,
-              required,
-              partContext,
-              circular.getModelType,
-            )
-          : 'unknown';
+        const type =
+          circular.getModelType && !isWireStep(step)
+            ? getCircularModelType(
+                target,
+                required,
+                partContext,
+                circular.getModelType,
+              )
+            : 'unknown';
         if (circular.getModelType) {
           recursiveModels.add(getRefInfo(target.ref, context).name);
         }
@@ -7954,7 +8226,7 @@ const generateZodRoute = async (
 
   let inputParams = parsePart(
     parsedParameters.params,
-    context,
+    parameterContext,
     override.zod.coerce.param,
     override.zod.strict.param,
     preprocessParams,
@@ -7974,7 +8246,7 @@ const generateZodRoute = async (
 
   let inputQueryParams = parsePart(
     parsedParameters.queryParams,
-    context,
+    parameterContext,
     override.zod.coerce.query,
     override.zod.strict.query,
     preprocessQueryParams,
@@ -7994,7 +8266,7 @@ const generateZodRoute = async (
 
   let inputHeaders = parsePart(
     parsedParameters.headers,
-    context,
+    parameterContext,
     override.zod.coerce.header,
     override.zod.strict.header,
     preprocessHeader,
@@ -8376,6 +8648,7 @@ export {
   resolveIsZodV4,
   supportsZodXor,
 } from './compatible-v4';
+export { getDecodeAllOfHelper } from './zod-intersection-workaround';
 export {
   renderZodBrand,
   renderZodExport,

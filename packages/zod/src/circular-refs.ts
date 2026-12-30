@@ -1,6 +1,7 @@
 import {
   buildDynamicScope,
   buildScopedContext,
+  type CircularRefTarget,
   type ContextSpec,
   type DependencyGraph,
   dereference,
@@ -23,6 +24,9 @@ const CIRCULAR_REF = 'x-orval-circular-ref';
 
 /** An instance, so no document can hold one. */
 export class CircularRef {
+  // Private, as it does not count when definitions are compared.
+  readonly #parents: readonly string[];
+
   constructor(
     readonly ref: string,
     /** The keywords next to the ref that change what it accepts. */
@@ -33,7 +37,18 @@ export class CircularRef {
       readonly name?: string;
       readonly schema: OpenApiNonBooleanSchemaObject;
     },
-  ) {}
+    parents: readonly string[] = [],
+  ) {
+    this.#parents = parents;
+  }
+
+  /**
+   * The components inlined around the ref. Expansions are shared, so only those
+   * on a cycle with the ref are sure to be right.
+   */
+  get parents(): readonly string[] {
+    return this.#parents;
+  }
 
   get hasSiblings(): boolean {
     return Object.keys(this.siblings).length > 0;
@@ -64,7 +79,7 @@ export const getCircularRef = (schema: unknown): CircularRef | undefined => {
  * is that of the component.
  */
 export const resolveCircularRef = (
-  { ref, siblings, property }: CircularRef,
+  { ref, siblings, property }: CircularRefTarget,
   context: ContextSpec,
 ): OpenApiNonBooleanSchemaObject | undefined => {
   if (property) return property.schema;
@@ -412,7 +427,7 @@ export const keepCircularRef: DereferenceOptions['replaceRef'] = (
   );
   const target = tryResolveRefSchema(ref, context);
   const base = isObject(target) ? target : {};
-  return createMarker(new CircularRef(ref, siblings), {
+  return createMarker(new CircularRef(ref, siblings, undefined, parents), {
     default: base.default,
     readOnly: base.readOnly,
     ...node,
@@ -440,10 +455,12 @@ export const toPropertyRef = (
   // The property applies the default, so its schema leaves it out.
   const { default: _default, ...schema } = value;
   return createMarker(
-    new CircularRef(owner.ref, owner.siblings, {
-      name,
-      schema: schema as OpenApiNonBooleanSchemaObject,
-    }),
+    new CircularRef(
+      owner.ref,
+      owner.siblings,
+      { name, schema: schema as OpenApiNonBooleanSchemaObject },
+      owner.parents,
+    ),
     value,
   );
 };

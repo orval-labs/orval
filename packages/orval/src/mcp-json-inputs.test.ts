@@ -1,0 +1,1315 @@
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { noopReporter, type OutputOptions, withReporter } from '@orval/core';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vite-plus/test';
+
+import { typeCheck } from '../../core/src/test-utils/typescript';
+import { generateContentMapperOutput } from './content-mapper/generate';
+import { generate } from './generate';
+import { normalizeOptions } from './utils/options';
+
+const testsDirectory = path.resolve(import.meta.dirname, '../../../tests');
+const HELLO = 'aGVsbG8='; // "hello"
+const BYTES = 'AP+A'; // 0x00 0xff 0x80, which is not text
+
+interface Schema {
+  parse: (input: unknown) => Record<string, Record<string, unknown>>;
+  safeParse: (input: unknown) => { success: boolean };
+}
+type Schemas = Record<string, Schema>;
+interface JsonSchema {
+  properties: Record<string, JsonSchema>;
+  items: JsonSchema;
+}
+interface Reply {
+  id?: number;
+  result?: {
+    tools?: { name: string; inputSchema: JsonSchema }[];
+    isError?: boolean;
+  };
+}
+interface Transport {
+  onmessage?: (message: Reply) => void;
+  start: () => Promise<void>;
+  send: (message: object) => Promise<void>;
+}
+
+const load = (...file: string[]): Promise<unknown> =>
+  import(/* @vite-ignore */ pathToFileURL(path.join(...file)).href);
+
+const bytes = async (value: unknown) => {
+  expect(value).toBeInstanceOf(Blob);
+  return [...new Uint8Array(await (value as Blob).arrayBuffer())];
+};
+const text = (value: string) => [...new TextEncoder().encode(value)];
+
+const DAY = { type: 'string', format: 'date' };
+const objectOf = (properties: object) => ({ type: 'object', properties });
+/** A spec with one operation for each request body. */
+const specOf = (
+  bodies: Record<string, object>,
+  schemas: Record<string, object> = {},
+  contentType = 'application/json',
+) => ({
+  openapi: '3.1.0',
+  info: { title: 'Bodies', version: '1.0.0' },
+  paths: Object.fromEntries(
+    Object.entries(bodies).map(([operationId, schema]) => [
+      `/${operationId}`,
+      {
+        post: {
+          operationId,
+          requestBody: {
+            required: true,
+            content: { [contentType]: { schema } },
+          },
+          responses: { 204: { description: 'ok' } },
+        },
+      },
+    ]),
+  ),
+  components: { schemas },
+});
+
+const day = '2024-05-06';
+const date = new Date(day);
+const OBJECT = { type: 'object' };
+const NODE = { $ref: '#/components/schemas/Node' };
+
+interface Outcome {
+  decodes: [input: object, output: object][];
+  rejects?: object[];
+}
+/** Bodies with a date in an `allOf`, and what their schemas do with an input. */
+const COMPOSITIONS: (Outcome & {
+  id: string;
+  schema: object;
+  /** Set when strict mode, as without a date, does something else. */
+  strict?: Outcome;
+})[] = [
+  {
+    id: 'list',
+    schema: {
+      allOf: [objectOf({ days: { type: 'array', items: DAY } }), OBJECT],
+    },
+    decodes: [[{ days: [day] }, { days: [date] }]],
+  },
+  {
+    id: 'tuple',
+    schema: {
+      allOf: [
+        objectOf({
+          pair: {
+            type: 'array',
+            prefixItems: [DAY, { type: 'string' }],
+            minItems: 2,
+          },
+        }),
+        OBJECT,
+      ],
+    },
+    decodes: [[{ pair: [day, day] }, { pair: [date, day] }]],
+  },
+  {
+    id: 'record',
+    schema: { allOf: [{ ...OBJECT, additionalProperties: DAY }, OBJECT] },
+    decodes: [[{ any: day }, { any: date }]],
+  },
+  {
+    id: 'nested',
+    schema: {
+      allOf: [
+        objectOf({ in: { allOf: [objectOf({ day: DAY }), OBJECT] } }),
+        OBJECT,
+      ],
+    },
+    decodes: [[{ in: { day } }, { in: { day: date } }]],
+  },
+  {
+    id: 'nestedExtraKey',
+    schema: { allOf: [objectOf({ in: objectOf({ day: DAY }) }), OBJECT] },
+    // The open part keeps the key, which one merged object would drop.
+    decodes: [[{ in: { day, id: 1 } }, { in: { day: date, id: 1 } }]],
+  },
+  {
+    id: 'recursive',
+    schema: { allOf: [NODE, OBJECT] },
+    decodes: [
+      [
+        { day, next: { day, next: { day } } },
+        { day: date, next: { day: date, next: { day: date } } },
+      ],
+    ],
+  },
+  {
+    id: 'absent',
+    schema: {
+      allOf: [
+        objectOf({
+          none: { type: ['string', 'null'], format: 'date' },
+          first: { ...DAY, default: day },
+          missing: DAY,
+        }),
+        OBJECT,
+      ],
+    },
+    decodes: [[{ none: null }, { none: null, first: date }]],
+  },
+  {
+    id: 'bothParts',
+    schema: {
+      allOf: [
+        objectOf({ when: DAY }),
+        objectOf({ when: { anyOf: [objectOf({ day: DAY }), DAY] } }),
+      ],
+    },
+    decodes: [[{ when: day }, { when: date }]],
+  },
+  {
+    id: 'siblingUnion',
+    schema: {
+      ...objectOf({ day: DAY }),
+      anyOf: [{ required: ['day'] }, { required: ['id'] }],
+    },
+    decodes: [[{ day }, { day: date }]],
+  },
+  {
+    id: 'memberByLiteral',
+    schema: {
+      allOf: [
+        {
+          anyOf: [
+            {
+              ...objectOf({ kind: { const: 'a' }, at: DAY }),
+              required: ['kind', 'at'],
+            },
+            {
+              ...objectOf({
+                kind: { const: 'b' },
+                at: { type: 'string' },
+                node: NODE,
+              }),
+              required: ['kind', 'at'],
+            },
+          ],
+        },
+        OBJECT,
+      ],
+    },
+    decodes: [
+      [
+        { kind: 'a', at: day },
+        { kind: 'a', at: date },
+      ],
+      [
+        { kind: 'b', at: day, node: { next: { day } } },
+        { kind: 'b', at: day, node: { next: { day: date } } },
+      ],
+    ],
+  },
+  {
+    id: 'memberByMinItems',
+    schema: {
+      allOf: [
+        {
+          anyOf: [
+            objectOf({ day: DAY, tags: { type: 'array', minItems: 2 } }),
+            objectOf({ day: { type: 'string' }, tags: { type: 'array' } }),
+          ],
+        },
+        OBJECT,
+      ],
+    },
+    decodes: [
+      [
+        { day, tags: ['a', 'b'] },
+        { day: date, tags: ['a', 'b'] },
+      ],
+      [
+        { day, tags: ['a'] },
+        { day, tags: ['a'] },
+      ],
+    ],
+  },
+  {
+    id: 'memberByClosedKeys',
+    schema: {
+      allOf: [
+        OBJECT,
+        {
+          oneOf: [
+            {
+              ...objectOf({ day: DAY }),
+              required: ['day'],
+              additionalProperties: false,
+            },
+            {
+              ...objectOf({ day: { type: 'string' }, tag: { type: 'string' } }),
+              required: ['day', 'tag'],
+            },
+          ],
+        },
+      ],
+    },
+    // Only strict mode rejects a key, so the first member matches here.
+    decodes: [
+      [
+        { day, tag: 'a' },
+        { day: date, tag: 'a' },
+      ],
+    ],
+    strict: {
+      decodes: [
+        [{ day }, { day: date }],
+        [
+          { day, tag: 'a' },
+          { day, tag: 'a' },
+        ],
+      ],
+    },
+  },
+  {
+    id: 'lengths',
+    schema: {
+      allOf: [
+        {
+          ...objectOf({ day: DAY, x: { type: 'string', minLength: 5 } }),
+          required: ['day', 'x'],
+        },
+        objectOf({ x: { type: 'string', maxLength: 8 } }),
+      ],
+    },
+    decodes: [
+      [
+        { day, x: 'abcde' },
+        { day: date, x: 'abcde' },
+      ],
+    ],
+    rejects: [
+      { day, x: 'a' },
+      { day, x: 'too long, this' },
+    ],
+    // It merges the parts and keeps the last declaration of a property.
+    strict: {
+      decodes: [
+        [
+          { day, x: 'a' },
+          { day: date, x: 'a' },
+        ],
+      ],
+      rejects: [{ day, x: 'too long, this' }],
+    },
+  },
+  {
+    id: 'laterString',
+    schema: {
+      allOf: [objectOf({ day: DAY }), objectOf({ day: { type: 'string' } })],
+    },
+    decodes: [[{ day }, { day: date }]],
+    rejects: [{ day: 'tomorrow' }],
+    strict: { decodes: [[{ day: 'tomorrow' }, { day: 'tomorrow' }]] },
+  },
+  {
+    id: 'additionalProperties',
+    schema: {
+      allOf: [
+        {
+          ...objectOf({ day: DAY }),
+          additionalProperties: { type: 'integer' },
+        },
+        OBJECT,
+      ],
+    },
+    decodes: [
+      [
+        { day, other: 1 },
+        { day: date, other: 1 },
+      ],
+    ],
+    rejects: [{ day, other: 'oops' }],
+  },
+  {
+    id: 'pattern',
+    schema: objectOf({
+      day: { allOf: [DAY, { type: 'string', pattern: '^2024' }] },
+    }),
+    decodes: [[{ day }, { day: date }]],
+    rejects: [{ day: '2023-05-06' }, { day: '2024' }],
+  },
+];
+
+describe('mcp inputs that JSON cannot hold (#5111)', () => {
+  let root: string;
+
+  beforeAll(async () => {
+    // Under `tests/`, so the generated code resolves the MCP SDK and Zod.
+    root = await mkdtemp(path.join(testsDirectory, '.orval-mcp-json-inputs-'));
+  });
+
+  afterAll(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const generateServer = async (
+    name: string,
+    override: OutputOptions['override'],
+    {
+      headers = false,
+      target = path.join(testsDirectory, 'specifications/mcp-json-inputs.yaml'),
+      client = 'mcp',
+    }: {
+      headers?: boolean;
+      target?: string | Record<string, unknown>;
+      client?: 'mcp' | 'zod';
+    } = {},
+  ) => {
+    await mkdir(path.join(root, name));
+    await withReporter(noopReporter, () =>
+      generate(
+        {
+          input: { target },
+          output: {
+            target: `./${name}/handlers.ts`,
+            client,
+            baseUrl: 'http://localhost',
+            headers,
+            override,
+          },
+        },
+        root,
+        { throwOnError: true },
+      ),
+    );
+  };
+
+  const check = (files: string[]) =>
+    typeCheck(Object.fromEntries(files.map((file) => [file, undefined])), {
+      cwd: root,
+      compilerOptions: {
+        strict: true,
+        skipLibCheck: true,
+        types: ['node'],
+        module: 'ESNext',
+        moduleResolution: 'Bundler',
+        target: 'ES2022',
+        lib: ['ES2022', 'DOM'],
+        // The SDK nests its own Zod.
+        paths: { zod: ['../node_modules/zod'] },
+      },
+    });
+
+  it.each<[string, OutputOptions['override']]>([
+    ['compiled', {}],
+    ['compiled-dates', { useDates: true }],
+    ['compiled-strict', { useDates: true, zod: { strict: { body: true } } }],
+    ['compiled-explode', { formData: { arrayHandling: 'explode' } }],
+  ])('compiles with %s', async (name, override) => {
+    await generateServer(name, override);
+    const files = await readdir(path.join(root, name));
+
+    expect(check(files.map((file) => `${name}/${file}`))).toEqual([]);
+  });
+
+  const generateModule = async (file: string, target: string) => {
+    const options = await normalizeOptions(
+      {
+        input: { target },
+        output: {
+          target: `./${file}`,
+          client: 'mcp',
+          contentMapper: { schemas: true, client: true },
+          override: { useDates: true },
+        },
+      },
+      root,
+    );
+    const source = await generateContentMapperOutput(root, options);
+    await writeFile(path.join(root, file), source);
+
+    expect(source).toContain('ecodeAllOf([');
+    expect(check([file])).toEqual([]);
+  };
+
+  it('compiles as the module of a spec', async () => {
+    await generateModule(
+      'module.ts',
+      path.join(testsDirectory, 'specifications/mcp-json-inputs.yaml'),
+    );
+  });
+
+  it('keeps the helper of a module apart from its operations', async () => {
+    const body = {
+      allOf: [NODE, { anyOf: [objectOf({ id: DAY }), OBJECT] }],
+    };
+    const names = [
+      'decodeAllOf',
+      'mergeDecoded',
+      'isPlainObject',
+      '__orvalDecodeAllOf',
+    ];
+    const spec = specOf(Object.fromEntries(names.map((name) => [name, body])), {
+      Node: objectOf({ day: DAY, next: NODE }),
+      AllOfOutput: NODE,
+    });
+    const target = path.join(root, 'names.json');
+    await writeFile(target, JSON.stringify(spec));
+    await generateModule('names.ts', target);
+
+    const module = (await load(root, 'names.ts')) as Schemas;
+    expect(
+      module.DecodeAllOfInput.parse({ bodyParams: { day } }).bodyParams,
+    ).toEqual({ day: date });
+  });
+
+  // The types of the MCP SDK do not take the schemas of Zod Mini, so only their
+  // own module compiles.
+  it('compiles the schemas of Zod Mini', async () => {
+    await generateServer('compiled-mini', {
+      useDates: true,
+      zod: { variant: 'mini' },
+    });
+
+    expect(check(['compiled-mini/tool-schemas.zod.ts'])).toEqual([]);
+  });
+
+  // The MCP SDK does not take the schemas of Zod 3.
+  it('does not decode with Zod 3', async () => {
+    await generateServer('zod-3', { useDates: true, zod: { version: 3 } });
+    const file = path.join(root, 'zod-3/tool-schemas.zod.ts');
+    const source = await readFile(file, 'utf8');
+
+    expect(source).toContain('zod.instanceof(Blob)');
+    expect(source).not.toMatch(/base64|\.transform\(/);
+  });
+
+  describe.each<[string, OutputOptions['override']]>([
+    ['zod-4', { useDates: true }],
+    ['zod-4-strict', { useDates: true, zod: { strict: { body: true } } }],
+    ['zod-mini', { useDates: true, zod: { variant: 'mini' } }],
+  ])('the schemas of %s', (name, override) => {
+    const loadSchemas = async (
+      directory: string,
+      options: Parameters<typeof generateServer>[2],
+    ) => {
+      await generateServer(directory, override, options);
+      return loadGenerated(directory);
+    };
+    const loadGenerated = async (directory: string) => {
+      // The fetch client of the shared spec does not take a `Date` header.
+      if (directory !== name) {
+        expect(check([`${directory}/tool-schemas.zod.ts`])).toEqual([]);
+      }
+      return (await load(root, directory, 'tool-schemas.zod.ts')) as Schemas;
+    };
+    let schemas: Schemas;
+
+    beforeAll(async () => {
+      schemas = await loadSchemas(name, { headers: true });
+    });
+
+    it('convert to JSON Schema', async () => {
+      const { toJSONSchema } = (await load(
+        testsDirectory,
+        'node_modules/zod/index.js',
+      )) as {
+        toJSONSchema: (schema: Schema, options: object) => JsonSchema;
+      };
+      const convert = (schema: string) =>
+        toJSONSchema(schemas[schema], { io: 'input' }).properties;
+
+      const base64 = { type: 'string', contentEncoding: 'base64' };
+      const upload = convert('UploadInput').bodyParams.properties;
+      expect(upload).toMatchObject({
+        file: base64,
+        optional: base64,
+        nullable: { anyOf: [base64, { type: 'null' }] },
+        files: { type: 'array', items: base64 },
+        fileOrText: { anyOf: [base64, { type: 'string' }] },
+        csv: { type: 'string' },
+        day: { type: 'string', format: 'date' },
+        details: { properties: { thumbnail: base64 } },
+      });
+      expect(upload.file).not.toHaveProperty('maxLength');
+      expect(convert('CreateDocumentInput')).toMatchObject({
+        bodyParams: { properties: { content: base64 } },
+      });
+      expect(convert('SaveEventInput')).toMatchObject({
+        queryParams: {
+          properties: { since: { type: 'string', format: 'date-time' } },
+        },
+        headerParams: {
+          properties: { 'X-Seen-At': { type: 'string', format: 'date-time' } },
+        },
+        bodyParams: {
+          properties: { reminder: { type: 'string', default: '2024-01-02' } },
+        },
+      });
+    });
+
+    it('decode base64 into a Blob', async () => {
+      const { bodyParams } = schemas.UploadInput.parse({
+        bodyParams: {
+          file: BYTES,
+          optional: '',
+          nullable: null,
+          // The `maxLength` of the items counts bytes, not base64 characters, so
+          // the schema leaves it out: `HELLO` is 8 characters.
+          files: [HELLO, BYTES],
+          fileOrText: 'not base64!',
+          csv: HELLO,
+        },
+      });
+
+      expect(await bytes(bodyParams.file)).toEqual([0, 255, 128]);
+      expect(await bytes(bodyParams.optional)).toEqual([]);
+      expect(bodyParams.nullable).toBeNull();
+      const [first, second] = bodyParams.files as unknown[];
+      expect(await bytes(first)).toEqual(text('hello'));
+      expect(await bytes(second)).toEqual([0, 255, 128]);
+      expect(bodyParams.fileOrText).toBe('not base64!');
+      expect(bodyParams.csv).toBe(HELLO);
+      expect(bodyParams).not.toHaveProperty('withDefault');
+
+      const isValid = (file: unknown) =>
+        schemas.UploadInput.safeParse({ bodyParams: { file } }).success;
+      expect(isValid('not base64!')).toBe(false);
+      expect(isValid(undefined)).toBe(false);
+    });
+
+    it('decode ISO strings into a Date', () => {
+      const at = '2024-05-06T07:08:09Z';
+      const { queryParams, headerParams, bodyParams } =
+        schemas.SaveEventInput.parse({
+          pathParams: { id: 'a1' },
+          queryParams: { since: at },
+          headerParams: { 'X-Seen-At': at },
+          bodyParams: {
+            day: '2024-05-06',
+            at,
+            end: null,
+            kind: '2024-01-05',
+            next: { day: '2024-05-07', next: { day: '2024-05-08' } },
+          },
+        });
+
+      expect(queryParams).toEqual({ since: new Date(at) });
+      expect(headerParams).toEqual({ 'X-Seen-At': new Date(at) });
+      const defaults = {
+        reminder: new Date('2024-01-02'),
+        range: { from: new Date('2024-01-03') },
+        days: [new Date('2024-01-04')],
+      };
+      expect(bodyParams).toEqual({
+        day: new Date('2024-05-06'),
+        at: new Date(at),
+        end: null,
+        kind: '2024-01-05',
+        ...defaults,
+        next: {
+          day: new Date('2024-05-07'),
+          ...defaults,
+          next: { day: new Date('2024-05-08'), ...defaults },
+        },
+      });
+
+      expect(
+        schemas.SaveEventInput.safeParse({
+          pathParams: { id: 'a1' },
+          queryParams: {},
+          bodyParams: { day: 'tomorrow' },
+        }).success,
+      ).toBe(false);
+    });
+
+    it('decode a date in the path', async () => {
+      const { GetDayInput } = await loadSchemas(`${name}-path`, {
+        target: {
+          openapi: '3.1.0',
+          info: { title: 'Path', version: '1.0.0' },
+          paths: {
+            '/days/{day}': {
+              get: {
+                operationId: 'getDay',
+                parameters: [
+                  { name: 'day', in: 'path', required: true, schema: DAY },
+                ],
+                responses: { 204: { description: 'ok' } },
+              },
+            },
+          },
+        },
+      });
+
+      expect(
+        GetDayInput.parse({ pathParams: { day: '2024-05-06' } }).pathParams,
+      ).toEqual({ day: new Date('2024-05-06') });
+      expect(
+        GetDayInput.safeParse({ pathParams: { day: 'tomorrow' } }).success,
+      ).toBe(false);
+    });
+
+    describe('decode a composition', () => {
+      let composed: Schemas;
+
+      beforeAll(async () => {
+        composed = await loadSchemas(`${name}-composed`, {
+          target: specOf(
+            Object.fromEntries(
+              COMPOSITIONS.map(({ id, schema }) => [id, schema]),
+            ),
+            { Node: objectOf({ day: DAY, next: NODE }) },
+          ),
+        });
+      });
+
+      it.each(COMPOSITIONS)('$id', ({ id, strict, ...rest }) => {
+        const { decodes, rejects = [] } =
+          name === 'zod-4-strict' && strict ? strict : rest;
+        const schema = composed[`${id[0].toUpperCase()}${id.slice(1)}Input`];
+
+        for (const [bodyParams, decoded] of decodes) {
+          // Strict, so a missing key does not equal an undefined one.
+          expect(schema.parse({ bodyParams }).bodyParams).toStrictEqual(
+            decoded,
+          );
+        }
+        for (const bodyParams of rejects) {
+          expect(schema.safeParse({ bodyParams }).success).toBe(false);
+        }
+      });
+    });
+
+    it('render an `allOf` without a date or a file as the zod client does', async () => {
+      const target = specOf({
+        undated: {
+          allOf: [
+            objectOf({ x: { type: 'string', minLength: 5 } }),
+            { type: 'object' },
+          ],
+        },
+      });
+      const bodyOf = async (client: 'mcp' | 'zod', file: string) => {
+        const directory = `${name}-undated-${client}`;
+        await generateServer(directory, override, { target, client });
+        const source = await readFile(path.join(root, directory, file), 'utf8');
+        return /export const UndatedBody = [^;]+?(?=;?\n\nexport)/.exec(
+          source,
+        )?.[0];
+      };
+
+      const body = await bodyOf('mcp', 'tool-schemas.zod.ts');
+      expect(body).toBeDefined();
+      expect(body).toBe(await bodyOf('zod', 'handlers.ts'));
+    });
+
+    it('decode a file that several `allOf` parts check', async () => {
+      const file = { type: 'string', format: 'binary' };
+      const composed = await loadSchemas(`${name}-files`, {
+        target: specOf(
+          {
+            both: { allOf: [objectOf({ file }), { type: 'object' }] },
+            lists: objectOf({
+              files: {
+                allOf: [
+                  {
+                    oneOf: [
+                      { type: 'array', minItems: 2, items: { type: 'string' } },
+                      { type: 'array', items: file },
+                    ],
+                  },
+                  { type: 'array', items: {} },
+                ],
+              },
+            }),
+            either: {
+              ...objectOf({ front: file, back: file }),
+              oneOf: [{ required: ['front'] }, { required: ['back'] }],
+            },
+          },
+          {},
+          'multipart/form-data',
+        ),
+      });
+
+      const both = composed.BothInput.parse({ bodyParams: { file: BYTES } });
+      expect(await bytes(both.bodyParams.file)).toEqual([0, 255, 128]);
+      const either = composed.EitherInput.parse({
+        bodyParams: { back: HELLO },
+      });
+      expect(await bytes(either.bodyParams.back)).toEqual(text('hello'));
+      // One file is too few for the first member.
+      const lists = composed.ListsInput.parse({
+        bodyParams: { files: [HELLO] },
+      });
+      const [listed] = lists.bodyParams.files as unknown[];
+      expect(await bytes(listed)).toEqual(text('hello'));
+      expect(
+        composed.BothInput.safeParse({ bodyParams: { file: 'no base64!' } })
+          .success,
+      ).toBe(false);
+    });
+
+    it('reject a long string that is not base64', () => {
+      const { success } = schemas.UploadInput.safeParse({
+        bodyParams: { file: `${'A'.repeat(4_194_303)}!` },
+      });
+      expect(success).toBe(false);
+      expect(
+        schemas.UploadInput.safeParse({
+          bodyParams: { file: 'A'.repeat(4_194_304) },
+        }).success,
+      ).toBe(true);
+    });
+
+    it('decode a renamed key that several `allOf` parts check', async () => {
+      const target = specOf({
+        renamed: {
+          allOf: [
+            { ...objectOf({ 'start-day': DAY }), required: ['start-day'] },
+            { type: 'object' },
+          ],
+        },
+      });
+      await generateServer(
+        `${name}-renamed`,
+        { ...override, namingConvention: { properties: 'camelCase' } },
+        { target },
+      );
+      const renamed = await loadGenerated(`${name}-renamed`);
+
+      expect(
+        renamed.RenamedInput.parse({
+          bodyParams: { 'start-day': '2024-05-06' },
+        }).bodyParams,
+      ).toMatchObject({ startDay: new Date('2024-05-06') });
+    });
+
+    it('keep the decoded value of a renamed key or a default', async () => {
+      const string = { type: 'string' };
+      const file = { type: 'string', format: 'binary' };
+      const both = (first: object, second: object) => ({
+        allOf: [objectOf({ 'my-key': first }), objectOf({ 'my-key': second })],
+      });
+      const target = specOf(
+        {
+          fileLast: both(string, file),
+          fileFirst: both(file, string),
+          dayLast: both(string, DAY),
+          dayFirst: both(DAY, string),
+          defaultLast: both(
+            { ...string, default: day },
+            { ...DAY, default: day },
+          ),
+          defaultFirst: both(
+            { ...DAY, default: day },
+            { ...string, default: day },
+          ),
+        },
+        {},
+        'multipart/form-data',
+      );
+      const parse = async (properties?: 'camelCase') => {
+        const directory = `${name}-decoded-${properties ?? 'same'}`;
+        await generateServer(
+          directory,
+          { ...override, namingConvention: { properties } },
+          { target },
+        );
+        const generated = await loadGenerated(directory);
+        return (schema: string, value?: string) =>
+          generated[`${schema}Input`].parse({
+            bodyParams: value === undefined ? {} : { 'my-key': value },
+          }).bodyParams[properties ? 'myKey' : 'my-key'];
+      };
+      // Strict mode keeps the last declaration of a property.
+      const orders = name === 'zod-4-strict' ? ['Last'] : ['Last', 'First'];
+
+      for (const parseKey of [await parse('camelCase'), await parse()]) {
+        for (const order of orders) {
+          expect(await bytes(parseKey(`File${order}`, HELLO))).toEqual(
+            text('hello'),
+          );
+          expect(parseKey(`Day${order}`, day)).toEqual(date);
+          expect(parseKey(`Default${order}`)).toEqual(date);
+        }
+      }
+    });
+  });
+
+  // At runtime the MCP SDK takes the schemas of Zod 4 and Zod Mini.
+  describe.each<[string, OutputOptions['override']]>([
+    ['zod-4', {}],
+    ['zod-mini', { zod: { variant: 'mini' } }],
+  ])('a running %s server', (name, override) => {
+    const fetchMock = vi.fn<typeof fetch>();
+    let request: (method: string, params: object) => Promise<Reply>;
+
+    beforeAll(async () => {
+      const directory = `running-${name}`;
+      await generateServer(directory, { useDates: true, ...override });
+      const { createMcpServer } = (await load(
+        root,
+        directory,
+        'mcp-server.ts',
+      )) as {
+        createMcpServer: () => {
+          server: { connect: (transport: Transport) => Promise<void> };
+        };
+      };
+      const { InMemoryTransport } = (await load(
+        testsDirectory,
+        'node_modules/@modelcontextprotocol/server/dist/index.mjs',
+      )) as {
+        InMemoryTransport: { createLinkedPair: () => [Transport, Transport] };
+      };
+
+      const [client, server] = InMemoryTransport.createLinkedPair();
+      const pending = new Map<number, (reply: Reply) => void>();
+      client.onmessage = (reply) => {
+        if (reply.id !== undefined) pending.get(reply.id)?.(reply);
+      };
+      await createMcpServer().server.connect(server);
+      await client.start();
+      let id = 0;
+      request = (method, params) =>
+        new Promise((resolve, reject) => {
+          pending.set(++id, resolve);
+          client.send({ jsonrpc: '2.0', id, method, params }).catch(reject);
+        });
+      await request('initialize', {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'test', version: '1' },
+      });
+      await client.send({
+        jsonrpc: '2.0',
+        method: 'notifications/initialized',
+      });
+
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(new Response(null, { status: 204 })),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+    });
+
+    afterEach(() => {
+      fetchMock.mockClear();
+    });
+
+    afterAll(() => {
+      vi.unstubAllGlobals();
+    });
+
+    const send = async (tool: string, bodyParams: object, rest = {}) => {
+      const { result } = await request('tools/call', {
+        name: tool,
+        arguments: { bodyParams, ...rest },
+      });
+      expect(result).toBeDefined();
+      expect(result?.isError).toBeUndefined();
+      return fetchMock.mock.calls[0]?.[1]?.body;
+    };
+
+    it('lists every tool', async () => {
+      const { result } = await request('tools/list', {});
+
+      expect(result?.tools?.map((tool) => tool.name)).toEqual([
+        'upload',
+        'createDocument',
+        'saveEvent',
+        'savePlan',
+        'getStatus',
+      ]);
+    });
+
+    it('sends the decoded bytes of a multipart body', async () => {
+      const form = (await send('upload', {
+        file: BYTES,
+        files: [HELLO],
+        fileOrText: HELLO,
+        csv: 'a,b',
+        day: '2024-05-06',
+        details: { thumbnail: HELLO },
+      })) as FormData;
+
+      expect(await bytes(form.get('file'))).toEqual([0, 255, 128]);
+      expect(await bytes(form.get('files'))).toEqual(text('hello'));
+      expect(await bytes(form.get('fileOrText'))).toEqual(text('hello'));
+      expect(await bytes(form.get('csv'))).toEqual(text('a,b'));
+      expect(form.get('day')).toBe('2024-05-06');
+      expect(form.get('details')).toBe(JSON.stringify({ thumbnail: HELLO }));
+    });
+
+    it('sends the base64 string in a JSON body', async () => {
+      expect(await send('createDocument', { content: HELLO })).toBe(
+        JSON.stringify({ content: HELLO }),
+      );
+    });
+
+    it('sends the dates of a request', async () => {
+      const at = '2024-05-06T07:08:09.000Z';
+      const body = await send(
+        'saveEvent',
+        { day: '2024-05-06', at, end: null },
+        { pathParams: { id: 'a1' }, queryParams: { since: at } },
+      );
+
+      expect(JSON.parse(body as string)).toMatchObject({ at, end: null });
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(init?.method).toBe('PUT');
+      expect(new URL(url as string).searchParams.get('since')).toBe(at);
+    });
+  });
+
+  // The client sends a component on its own parts until it repeats. From there
+  // it writes JSON, in which a `Blob` would become `{}`.
+  it('decodes the recursive parts that `explode` sends on their own', async () => {
+    const file = { type: 'string', format: 'binary' };
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    await generateServer(
+      'explode-recursive',
+      { formData: { arrayHandling: 'explode' } },
+      {
+        target: specOf(
+          { self: ref('Wrapper'), mutual: objectOf({ a: ref('A') }) },
+          {
+            Wrapper: objectOf({ node: ref('Tree') }),
+            Tree: objectOf({ file, child: ref('Tree') }),
+            A: objectOf({ file, b: ref('B') }),
+            B: objectOf({ file, a: ref('A') }),
+          },
+          'multipart/form-data',
+        ),
+      },
+    );
+    const { SelfInput, MutualInput } = (await load(
+      root,
+      'explode-recursive/tool-schemas.zod.ts',
+    )) as Schemas;
+    const client = (await load(
+      root,
+      'explode-recursive/http-client.ts',
+    )) as Record<string, (body: unknown) => Promise<unknown>>;
+    const send = async (operation: string, body: unknown) => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response(null, { status: 204 }));
+      vi.stubGlobal('fetch', fetchMock);
+      await client[operation](body);
+      vi.unstubAllGlobals();
+      return fetchMock.mock.calls[0]?.[1]?.body as FormData;
+    };
+
+    const self = SelfInput.parse({
+      bodyParams: { node: { file: BYTES, child: { file: HELLO } } },
+    });
+    const selfForm = await send('self', self.bodyParams);
+    expect(await bytes(selfForm.get('node.file'))).toEqual([0, 255, 128]);
+    expect(selfForm.get('node.child')).toBe(JSON.stringify({ file: HELLO }));
+
+    const mutual = MutualInput.parse({
+      bodyParams: { a: { b: { file: BYTES, a: { file: HELLO } } } },
+    });
+    const mutualForm = await send('mutual', mutual.bodyParams);
+    expect(await bytes(mutualForm.get('a.b.file'))).toEqual([0, 255, 128]);
+    expect(mutualForm.get('a.b.a')).toBe(JSON.stringify({ file: HELLO }));
+  });
+
+  it.each<[string, OutputOptions['override']]>([
+    ['classic', { zod: { generateXor: true } }],
+    ['mini', { zod: { generateXor: true, variant: 'mini' } }],
+  ])(
+    'accepts a string for `oneOf` with `generateXor` in %s',
+    async (name, override) => {
+      const text = { type: 'string' };
+      const oneOf = (schema: object) => ({ oneOf: [schema, text] });
+      const node = { $ref: '#/components/schemas/Node' };
+      const target = (contentType: string) =>
+        specOf(
+          {
+            choice: objectOf({
+              file: oneOf({ type: 'string', format: 'binary' }),
+              day: oneOf(DAY),
+              composed: { allOf: [oneOf(DAY), text] },
+              node: { oneOf: [node, objectOf({ day: text })] },
+              // No member decodes, so this stays exclusive.
+              exclusive: oneOf({ type: 'string', minLength: 3 }),
+            }),
+          },
+          { Node: objectOf({ day: DAY, next: node }) },
+          contentType,
+        );
+      const parse = async (contentType: string, input: object) => {
+        const directory = `xor-${name}-${contentType.replace('/', '-')}`;
+        await generateServer(
+          directory,
+          { useDates: true, ...override },
+          { target: target(contentType) },
+        );
+        const { ChoiceInput } = (await load(
+          root,
+          directory,
+          'tool-schemas.zod.ts',
+        )) as Schemas;
+        expect(
+          ChoiceInput.safeParse({ bodyParams: { exclusive: 'text' } }).success,
+        ).toBe(false);
+        return ChoiceInput.parse({ bodyParams: input }).bodyParams;
+      };
+
+      const form = await parse('multipart/form-data', { file: BYTES, day });
+      expect(await bytes(form.file)).toEqual([0, 255, 128]);
+      expect(form.day).toEqual(date);
+
+      const input = {
+        file: HELLO,
+        day,
+        composed: day,
+        node: { next: { day } },
+      };
+      expect(await parse('application/json', input)).toEqual({
+        file: HELLO,
+        day: date,
+        composed: date,
+        node: { next: { day: date } },
+      });
+    },
+  );
+
+  it.each<[string, OutputOptions['override']]>([
+    ['classic', { zod: { generateXor: true } }],
+    ['mini', { zod: { generateXor: true, variant: 'mini' } }],
+    ['strict', { zod: { generateXor: true, strict: { body: true } } }],
+  ])(
+    'accepts several matches of a `oneOf` that decodes a string in %s',
+    async (name, override) => {
+      const text = { type: 'string' };
+      const list = (items: object) => ({ type: 'array', items });
+      const having = (properties: object) => ({
+        ...objectOf(properties),
+        required: ['x'],
+      });
+      const cases: [id: string, schema: object, input: unknown][] = [
+        [
+          'Formats',
+          {
+            oneOf: [
+              DAY,
+              { anyOf: [{ type: 'string', format: 'date-time' }, text] },
+            ],
+          },
+          '2024-01-02',
+        ],
+        [
+          'Numbers',
+          { oneOf: [DAY, text, { type: 'integer' }, { type: 'number' }] },
+          42,
+        ],
+        ['Lists', { oneOf: [list(DAY), list(text)] }, []],
+        [
+          'OtherProperty',
+          { oneOf: [having({ x: text, day: DAY }), having({ x: text })] },
+          { x: 'a' },
+        ],
+        ['Recursive', { oneOf: [NODE, objectOf({ x: text })] }, { day }],
+        [
+          'BesideText',
+          {
+            allOf: [
+              objectOf({ day: text }),
+              { oneOf: [having({ x: text, day: DAY }), having({ x: text })] },
+            ],
+          },
+          { x: 'a', day },
+        ],
+      ];
+      const directory = `exclusive-${name}`;
+      await generateServer(
+        directory,
+        { useDates: true, ...override },
+        {
+          target: specOf(
+            {
+              ...Object.fromEntries(cases.map(([id, schema]) => [id, schema])),
+              Undecoded: { oneOf: [objectOf({ x: text }), objectOf({})] },
+            },
+            { Node: objectOf({ day: DAY, next: NODE }) },
+          ),
+        },
+      );
+      const schemas = (await load(
+        root,
+        directory,
+        'tool-schemas.zod.ts',
+      )) as Schemas;
+      const isValid = (id: string, bodyParams: unknown) =>
+        schemas[`${id}Input`].safeParse({ bodyParams }).success;
+
+      expect(cases.filter(([id, , input]) => !isValid(id, input))).toEqual([]);
+      expect(isValid('Undecoded', {})).toBe(false);
+    },
+  );
+
+  it.each([
+    ['a date', DAY],
+    ['a file', { type: 'string', format: 'binary' }],
+  ])(
+    'reports a `oneOf` with %s that `generateXor` cannot keep exclusive',
+    async (name, schema) => {
+      const generateChoice = (directory: string, alternative: object) =>
+        generateServer(
+          `unsupported-${name}-${directory}`,
+          {
+            useDates: true,
+            zod: { generateXor: true, unsupported: 'error' },
+          },
+          {
+            target: specOf({
+              choice: objectOf({
+                value: { oneOf: [alternative, { type: 'string' }] },
+              }),
+            }),
+          },
+        );
+
+      await expect(generateChoice('decoded', schema)).rejects.toThrow(
+        '`oneOf` with a decoded string alternative is validated like `anyOf`',
+      );
+      await generateChoice('undecoded', { type: 'string', minLength: 3 });
+    },
+  );
+
+  describe.each<[string, OutputOptions['override']]>([
+    ['classic', {}],
+    ['mini', { zod: { variant: 'mini' } }],
+  ])('the parts of an `allOf` in %s', (name, override) => {
+    const text = { type: 'string' };
+    const loadParts = async (
+      directory: string,
+      bodies: Record<string, object>,
+      contentType?: string,
+    ) => {
+      await generateServer(
+        `${directory}-${name}`,
+        { useDates: true, ...override },
+        { target: specOf(bodies, {}, contentType) },
+      );
+      const file = `${directory}-${name}/tool-schemas.zod.ts`;
+      expect(check([file])).toEqual([]);
+      return (await load(root, file)) as Schemas;
+    };
+
+    it('reject defaults that conflict', async () => {
+      const partsOf = (left: object, right: object) => [
+        objectOf({ day: DAY, status: left }),
+        objectOf({ day: text, status: right }),
+      ];
+      const texts = partsOf(
+        { ...text, default: 'OK' },
+        { type: ['string', 'null'], default: null },
+      );
+      const dates = partsOf(
+        { ...DAY, default: '2024-03-04' },
+        { ...text, default: '2024-09-09' },
+      );
+      const schemas = await loadParts('conflict', {
+        texts: { allOf: texts },
+        textsReversed: { allOf: texts.toReversed() },
+        dates: { allOf: dates },
+        datesReversed: { allOf: dates.toReversed() },
+        sameDates: {
+          allOf: partsOf(
+            { ...DAY, default: day },
+            { ...text, minLength: 1, default: day },
+          ),
+        },
+      });
+
+      for (const [name, status, output] of [
+        ['Texts', 'ok', 'ok'],
+        ['TextsReversed', 'ok', 'ok'],
+        ['Dates', day, date],
+        ['DatesReversed', day, date],
+      ] as const) {
+        const schema = schemas[`${name}Input`];
+        expect(schema.safeParse({ bodyParams: { day } })).toMatchObject({
+          success: false,
+          error: {
+            issues: [
+              {
+                message: 'Intersection results could not be merged',
+                path: ['bodyParams', 'status'],
+              },
+            ],
+          },
+        });
+        expect(
+          schema.parse({ bodyParams: { day, status } }).bodyParams,
+        ).toEqual({ day: date, status: output });
+      }
+      expect(
+        schemas.SameDatesInput.parse({ bodyParams: { day } }).bodyParams,
+      ).toEqual({ day: date, status: date });
+    });
+
+    it('merge a value that each of them decodes', async () => {
+      const file = { type: 'string', format: 'binary' };
+      // The bounds of `note` differ, so no single object replaces the parts.
+      const twice = (properties: object) => ({
+        allOf: [
+          objectOf({ ...properties, note: { ...text, minLength: 1 } }),
+          objectOf({ ...properties, note: { ...text, maxLength: 9 } }),
+        ],
+      });
+      const { DaysInput } = await loadParts('twice-json', {
+        days: twice({ day: DAY }),
+      });
+      const { FilesInput } = await loadParts(
+        'twice-form',
+        { files: twice({ file }) },
+        'multipart/form-data',
+      );
+
+      expect(
+        DaysInput.parse({ bodyParams: { day, note: 'a' } }).bodyParams,
+      ).toEqual({ day: date, note: 'a' });
+      const { bodyParams } = FilesInput.parse({
+        bodyParams: { file: BYTES, note: 'a' },
+      });
+      expect(await bytes(bodyParams.file)).toEqual([0, 255, 128]);
+    });
+  });
+
+  it('decodes nested parts that `explode` sends on their own', async () => {
+    await generateServer('explode', {
+      formData: { arrayHandling: 'explode' },
+    });
+    const { UploadInput } = (await load(
+      root,
+      'explode/tool-schemas.zod.ts',
+    )) as Schemas;
+
+    const { bodyParams } = UploadInput.parse({
+      bodyParams: { file: HELLO, details: { thumbnail: BYTES } },
+    });
+    const { thumbnail } = bodyParams.details as { thumbnail: unknown };
+    expect(await bytes(thumbnail)).toEqual([0, 255, 128]);
+  });
+});
