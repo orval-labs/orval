@@ -193,6 +193,51 @@ it.each(targets)(
   },
 );
 
+it.each(
+  targets.flatMap((target) => [
+    { target, keyword: 'oneOf' as const },
+    { target, keyword: 'anyOf' as const },
+  ]),
+)(
+  'defaults only missing input for binary + integer $keyword with string default ($target) (#5122)',
+  ({ target, keyword }) => {
+    const { parse, accepts, code } = build(
+      {
+        [keyword]: [{ type: 'string', format: 'binary' }, { type: 'integer' }],
+        default: 'sample',
+      },
+      { target },
+    );
+    const file = new Blob(['file']);
+    expect(code).toContain('transform(() =>');
+    expect(code).not.toMatch(/\.default\(|zod\._default\(/);
+    expect(parse(file).data).toBe(file);
+    expect(parse(42).data).toBe(42);
+    expect(parse(undefined).data).toBe('sample');
+    expect(accepts('sample')).toBe(false);
+  },
+);
+
+it.each(targets)(
+  'keeps string default on binary + string oneOf (%s) (#5122)',
+  (target) => {
+    const { parse, accepts, code } = build(
+      {
+        oneOf: [{ type: 'string', format: 'binary' }, { type: 'string' }],
+        default: 'sample',
+      },
+      { target },
+    );
+    const file = new Blob(['file']);
+    expect(code).toMatch(/\.default\(|zod\._default\(/);
+    expect(code).not.toContain('transform(() =>');
+    expect(parse(file).data).toBe(file);
+    expect(parse('other').data).toBe('other');
+    expect(parse(undefined).data).toBe('sample');
+    expect(accepts('sample')).toBe(true);
+  },
+);
+
 describe.each(
   targets.flatMap((target) => [
     { target, reusable: false },

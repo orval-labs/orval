@@ -3096,6 +3096,12 @@ export const generateZodValidationSchemaDefinition = (
         typeof schema.items === 'object' &&
         ('enum' in schema.items ||
           schema.items.type === 'object' ||
+          (Array.isArray(schema.items.type) &&
+            schema.items.type.includes('object')) ||
+          'properties' in schema.items ||
+          'allOf' in schema.items ||
+          'oneOf' in schema.items ||
+          'anyOf' in schema.items ||
           '$ref' in schema.items ||
           needsInlineDefault(schema.items));
       const isArrayWithEnumItems =
@@ -3135,12 +3141,23 @@ export const generateZodValidationSchemaDefinition = (
 
   const pushDefault = () => {
     if (!hasDefault) return;
+    const blobTypeName = getGlobalTypeNames(context).blob;
+    const first = functions.at(0);
+    const isBinaryDefaultMismatch =
+      (first?.[0] === 'instanceof' && first[1] === blobTypeName) ||
+      (first !== undefined &&
+        isUnionFunction(first[0]) &&
+        isString(schema.default) &&
+        hasBinaryMember(
+          first[1] as ZodValidationSchemaDefinition[],
+          blobTypeName,
+        ) &&
+        !(first[1] as ZodValidationSchemaDefinition[]).some(
+          acceptsStringDefinition,
+        ));
     // A JSON default cannot be a Blob. Apply it only to a missing input,
     // keeping the file check intact for values that were supplied.
-    if (
-      functions[0]?.[0] === 'instanceof' &&
-      functions[0][1] === getGlobalTypeNames(context).blob
-    ) {
+    if (isBinaryDefaultMismatch) {
       functions.splice(0, functions.length, [
         'anyOf',
         [
@@ -4384,6 +4401,44 @@ const acceptedValues = ({
       accepted.other ||
       rest.some(([name]) => name === 'nullable' || name === 'nullish'),
   };
+};
+
+const hasBinaryMember = (
+  definitions: ZodValidationSchemaDefinition[],
+  blobTypeName: string,
+): boolean =>
+  definitions.some(({ functions }) => {
+    const first = functions.at(0);
+    if (!first) return false;
+    const [fn, args] = first;
+    if (fn === 'instanceof' && args === blobTypeName) return true;
+    return (
+      isUnionFunction(fn) &&
+      hasBinaryMember(args as ZodValidationSchemaDefinition[], blobTypeName)
+    );
+  });
+
+const acceptsStringDefinition = ({
+  functions,
+}: ZodValidationSchemaDefinition): boolean => {
+  if (functions.length === 0) return true;
+  const [fn, args] = functions[0];
+  if (fn === 'allOf') {
+    return (args as ZodValidationSchemaDefinition[]).every(
+      acceptsStringDefinition,
+    );
+  }
+  if (isUnionFunction(fn)) {
+    return (args as ZodValidationSchemaDefinition[]).some(
+      acceptsStringDefinition,
+    );
+  }
+  return !(
+    fn === 'instanceof' ||
+    fn === 'date' ||
+    NON_STRING_FUNCTIONS.has(fn) ||
+    (fn === 'literal' && !isString(args))
+  );
 };
 
 // How hono reads a query parameter declared with `content` from the raw query
