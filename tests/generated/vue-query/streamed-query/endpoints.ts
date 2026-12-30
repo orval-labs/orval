@@ -113,7 +113,7 @@ const getHeaders = (
 const createEventStream = (() => {
   const failedAttempts = new globalThis.WeakMap<object, number>();
   return globalThis.Object.assign(
-    <T>(
+    <T, TEvent = T>(
       initialResponse: Response,
       fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
       url: string,
@@ -137,7 +137,8 @@ const createEventStream = (() => {
         | 'auto'
         | Partial<Record<string, 'json' | 'text' | 'auto'>> = 'json',
       transformEvent?: (data: T) => T,
-    ): AsyncIterable<T> => ({
+      isFullEvent?: boolean,
+    ): AsyncIterable<TEvent> => ({
       async *[Symbol.asyncIterator]() {
         const g = globalThis as unknown as {
           TextDecoder: new () => {
@@ -400,7 +401,8 @@ const createEventStream = (() => {
             const data = dataLines.join('\n');
             dataLines = [];
             dataLength = 0;
-            if (data === '' && parseMode === 'json') return undefined;
+            if (data === '' && parseMode === 'json' && !isFullEvent)
+              return undefined;
             return { data, event: type };
           };
 
@@ -498,10 +500,11 @@ const createEventStream = (() => {
                     receivedEvent = true;
                     currentDelay = Math.min(baseDelay, maxDelay);
                     attempt = 0;
-                    let parsed: T;
+                    const hasData = event.data !== '' || parseMode !== 'json';
+                    let parsed: T | undefined;
                     if (parseMode === 'text') {
                       parsed = event.data as T;
-                    } else {
+                    } else if (hasData) {
                       // The reviver only runs once the text is valid JSON, so
                       // an error after it was called is fatal even in auto mode.
                       let reviverCalled = false;
@@ -528,15 +531,23 @@ const createEventStream = (() => {
                         }
                       }
                     }
-                    if (transformEvent) {
+                    if (transformEvent && hasData) {
                       try {
-                        parsed = transformEvent(parsed);
+                        parsed = transformEvent(parsed as T);
                       } catch (err) {
                         isFatal = true;
                         throw err;
                       }
                     }
-                    yield parsed;
+                    yield (
+                      isFullEvent
+                        ? {
+                            event: event.event,
+                            data: parsed,
+                            ...(hasServerEventId ? { id: lastEventId } : {}),
+                          }
+                        : parsed
+                    ) as TEvent;
                     if (signal?.aborted) return;
                   }
                 }

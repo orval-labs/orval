@@ -70,6 +70,7 @@ import {
   formatSseDataParseMode,
   getSseDataParseMode,
   getSseNoContentMatch,
+  getSseYieldType,
   getParseTimeContentTypes,
   getResponseContentTypes,
   getEnvelopeContentTypeArgument,
@@ -359,9 +360,12 @@ const getResponseTypes = (
   outputTypeRef: string | undefined,
   errorSchemas: readonly ErrorResponseSchema[] = [],
   isEventStream = false,
-  mutator?: GeneratorVerbOptions['mutator'],
-  recordTypeName = 'Record',
+  mutator: GeneratorVerbOptions['mutator'],
+  context: ContextSpec,
 ) => {
+  const recordTypeName = getGlobalTypeNames(context).record;
+  const getYieldType = (dataType: string, status?: string) =>
+    getSseYieldType(dataType, { response, override }, context, status);
   const ndJsonEntryType = getNdJsonEntryType({ response, mutator });
   const validatedError = new Map(
     errorSchemas.map(({ status, name }) => [String(status), name]),
@@ -385,13 +389,13 @@ const getResponseTypes = (
       ];
       const parts = [
         ...(streamItemTypes.length > 0
-          ? [`AsyncIterable<${streamItemTypes.join(' | ')}>`]
+          ? [`AsyncIterable<${getYieldType(streamItemTypes.join(' | '))}>`]
           : []),
         ...nonStreamTypes,
       ];
       return parts.length > 0
         ? parts.join(' | ')
-        : `AsyncIterable<${response.definition.success || 'unknown'}>`;
+        : `AsyncIterable<${getYieldType(response.definition.success || 'unknown')}>`;
     })();
     return {
       declarations: '',
@@ -431,7 +435,7 @@ const getResponseTypes = (
         : isEventStream &&
             isSuccessEntry &&
             isContentTypeEventStream(contentType)
-          ? `EventStream<${value || 'unknown'}>`
+          ? `EventStream<${getYieldType(value || 'unknown', key)}>`
           : isValidated
             ? outputTypeRef
             : isValidatedError
@@ -717,7 +721,7 @@ export const generateSharedRequestFunction = (
     validation?.errorSchemas,
     isEventStream,
     effectiveMutator,
-    getGlobalTypeNames(options.context).record,
+    context,
   );
   const successType = response.definition.success;
 
@@ -905,6 +909,9 @@ export const generateSharedRequestFunction = (
             : []),
           ...(sseDataParseMode !== 'json'
             ? [`sseDataParseMode: ${formatSseDataParseMode(sseDataParseMode)}`]
+            : []),
+          ...(isEventStream && override.fetch.sseEvent === 'full'
+            ? ['isFullSseEvent: true']
             : []),
           ...(bodylessTextCondition
             ? [`isBodylessTextResponse: (status) => ${bodylessTextCondition}`]
