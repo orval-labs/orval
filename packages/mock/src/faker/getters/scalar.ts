@@ -102,40 +102,49 @@ const MOCK_BOUND_SPAN = 100;
 
 const MAX_BOUND_FRACTION_DIGITS = 15;
 
+// faker picks a multiple of `step` with `int({min: min * scale, max: max * scale})`,
+// which throws when no integer lies between the scaled bounds.
+const hasFakerValueBetween = (min: number, max: number, step: number) => {
+  const exponent = Math.log10(step);
+  const scale =
+    step < 1 && Number.isInteger(exponent) ? 10 ** -exponent : 1 / step;
+  return Math.ceil(min * scale) <= Math.floor(max * scale);
+};
+
 // faker's float bounds are inclusive, so an exclusive bound moves one step
 // inward. The step is the last digit faker rounds to, and the digits grow
-// until the moved bounds still leave a value between them.
+// until faker still has a value between the moved bounds.
 const getBoundsInsideExclusive = ({
   min,
   max,
   isMinExclusive,
   isMaxExclusive,
   fractionDigits,
+  multipleOf,
 }: {
   min: number | undefined;
   max: number | undefined;
   isMinExclusive: boolean;
   isMaxExclusive: boolean;
   fractionDigits: number;
+  multipleOf?: number;
 }) => {
+  const movesMin = isMinExclusive && min !== undefined;
+  const movesMax = isMaxExclusive && max !== undefined;
+  if (!movesMin && !movesMax) return { min, max, fractionDigits };
+
   for (
     let digits = fractionDigits;
     digits <= MAX_BOUND_FRACTION_DIGITS;
     digits++
   ) {
     const step = 10 ** -digits;
-    const innerMin =
-      isMinExclusive && min !== undefined
-        ? Number((min + step).toFixed(digits))
-        : min;
-    const innerMax =
-      isMaxExclusive && max !== undefined
-        ? Number((max - step).toFixed(digits))
-        : max;
+    const innerMin = movesMin ? Number((min + step).toFixed(digits)) : min;
+    const innerMax = movesMax ? Number((max - step).toFixed(digits)) : max;
     if (
       innerMin === undefined ||
       innerMax === undefined ||
-      innerMin <= innerMax
+      hasFakerValueBetween(innerMin, innerMax, multipleOf ?? step)
     )
       return { min: innerMin, max: innerMax, fractionDigits: digits };
   }
@@ -512,6 +521,9 @@ export function getMockScalar({
                 isMinExclusive,
                 isMaxExclusive,
                 fractionDigits: gridDigits,
+                multipleOf: hasMultipleOf
+                  ? safeNumericConstraint(item.multipleOf, 'multipleOf')
+                  : undefined,
               });
         const [boundMin, boundMax] = [insideBounds.min, insideBounds.max];
         const floatMin =

@@ -1,5 +1,6 @@
 import { runInNewContext } from 'node:vm';
 
+import { faker } from '@faker-js/faker';
 import type { ContextSpec, OpenApiPrimitiveSchemaType } from '@orval/core';
 import { EnumGeneration, getKey } from '@orval/core';
 import { describe, expect, it } from 'vite-plus/test';
@@ -2755,4 +2756,61 @@ describe('getMockScalar (global numberMin/numberMax)', () => {
       expect(result.value).toBe(expected);
     },
   );
+});
+
+describe('getMockScalar (exclusive bounds with real faker)', () => {
+  const baseArg = {
+    imports: [],
+    operationId: 'test-operation',
+    tags: [],
+    existingReferencedProperties: [],
+    splitMockImplementations: [],
+  };
+
+  const generate = (
+    bounds: { exclusiveMinimum: number; exclusiveMaximum: number },
+    multipleOf?: number,
+  ) => {
+    const result = getScalar({
+      ...baseArg,
+      item: {
+        type: 'number' as const,
+        ...bounds,
+        ...(multipleOf === undefined ? {} : { multipleOf }),
+        name: 'test-item',
+      },
+      mockOptions: { fractionDigits: 2 },
+      context: scalarContext(
+        {},
+        { packageJson: { dependencies: { '@faker-js/faker': '^9.0.0' } } },
+      ),
+    });
+    return () => runInNewContext(`(${result.value})`, { faker }) as number;
+  };
+
+  it.each([
+    [0.06, 0.08],
+    [0.28, 0.3],
+    [0.56, 0.58],
+    [1.09, 1.11],
+    [0, 1],
+    [100, 100.01],
+  ])('keeps the value of (%d, %d) inside the bounds', (min, max) => {
+    const mock = generate({ exclusiveMinimum: min, exclusiveMaximum: max });
+
+    for (let i = 0; i < 200; i++) {
+      const value = mock();
+      expect(value).toBeGreaterThan(min);
+      expect(value).toBeLessThan(max);
+    }
+  });
+
+  it('keeps the only multiple inside the bounds', () => {
+    const mock = generate(
+      { exclusiveMinimum: 0.12, exclusiveMaximum: 0.15 },
+      0.125,
+    );
+
+    expect(mock()).toBe(0.125);
+  });
 });
