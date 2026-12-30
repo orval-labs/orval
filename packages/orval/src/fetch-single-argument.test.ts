@@ -310,6 +310,24 @@ void getPage({ pathParams: { page: 3 } });
       ).toEqual([]);
     });
 
+    it('keeps a named default that looks like its type annotation', async () => {
+      const value = 'a: GetPagePathParameters';
+      await generate(undefined, { useNamedParameters: true }, {}, {
+        ...spec,
+        paths: {
+          '/pages/{page}': {
+            get: {
+              operationId: 'getPage',
+              parameters: [inPath('page', { type: 'string', default: value })],
+              responses,
+            },
+          },
+        },
+      } as unknown as OpenApiDocument);
+      const { getPage } = await load();
+      expect((await capture(() => getPage())).url).toBe(`/pages/${value}`);
+    });
+
     it('exports the type of the object', async () => {
       await generate();
       expect(

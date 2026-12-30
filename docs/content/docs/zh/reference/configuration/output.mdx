@@ -3149,8 +3149,8 @@ await updatePet({ petId: '1', data: { name: 'Rex' }, params: { notify: true } })
 
 - 该对象的类型会被导出，此处为 `UpdatePetVariables`。
 - 当其中所有字段都是可选时，可以省略该对象。
-- [`useNamedParameters`](#usenamedparameters) 会将路径参数归入 `pathParams`。
 - 路径参数的键与其独立参数的名称相同，例如名为 `params` 的路径参数对应 `_params`。当 operation 带有请求体时，名为 `data` 的路径参数会变为 `data_`。
+- [`useNamedParameters`](#usenamedparameters) 会将路径参数归入 `pathParams`，其中 `data` 保持原名。
 - `get<Op>Url` 辅助函数仍使用独立参数。
 
 ### useRuntimeFetcher

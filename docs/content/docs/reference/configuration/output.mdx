@@ -4179,8 +4179,8 @@ await updatePet({ petId: '1', data: { name: 'Rex' }, params: { notify: true } })
 
 - The type of the object is exported, here as `UpdatePetVariables`.
 - The object can be left out when everything in it is optional.
-- [`useNamedParameters`](#usenamedparameters) groups the path parameters under `pathParams`.
 - A path parameter has the key of its separate argument, which is `_params` for one called `params`. One called `data` becomes `data_` when the operation has a body.
+- [`useNamedParameters`](#usenamedparameters) groups the path parameters under `pathParams`, where `data` keeps its name.
 - The `get<Op>Url` helpers keep separate arguments.
 
 ### useRuntimeFetcher

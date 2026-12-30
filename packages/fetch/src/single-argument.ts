@@ -54,7 +54,11 @@ const hasDefaults = (prop: GetterProp, params: GetterParams) =>
 
 const getBinding = (key: string, prop: GetterProp, params: GetterParams) => {
   if (prop.type === GetterPropType.NAMED_PATH_PARAMS) {
-    const [pattern] = prop.implementation.split(`: ${prop.schema.name}`);
+    // The annotation comes last, after any default that contains the same text.
+    const pattern = prop.implementation.slice(
+      0,
+      prop.implementation.lastIndexOf(`: ${prop.schema.name}`),
+    );
     return `${key}: ${pattern}${hasDefaults(prop, params) ? ' = {}' : ''}`;
   }
   const binding = key === prop.name ? key : `${key}: ${prop.name}`;
