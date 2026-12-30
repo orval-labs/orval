@@ -39,6 +39,7 @@ interface Schema {
   safeParse: (input: unknown) => { success: boolean };
 }
 type Schemas = Record<string, Schema>;
+type Client = Record<string, (body: unknown) => Promise<unknown>>;
 interface JsonSchema {
   properties: Record<string, JsonSchema>;
   items: JsonSchema;
@@ -64,6 +65,17 @@ const bytes = async (value: unknown) => {
   return [...new Uint8Array(await (value as Blob).arrayBuffer())];
 };
 const text = (value: string) => [...new TextEncoder().encode(value)];
+
+/** Calls an operation of the client and gives the form that it sends. */
+const sendForm = async (operation: Client[string], body: unknown) => {
+  const fetchMock = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetchMock);
+  await operation(body);
+  vi.unstubAllGlobals();
+  return fetchMock.mock.calls[0]?.[1]?.body as FormData;
+};
 
 const DAY = { type: 'string', format: 'date' };
 const objectOf = (properties: object) => ({ type: 'object', properties });
@@ -1054,28 +1066,19 @@ describe('mcp inputs that JSON cannot hold (#5111)', () => {
     const client = (await load(
       root,
       'explode-recursive/http-client.ts',
-    )) as Record<string, (body: unknown) => Promise<unknown>>;
-    const send = async (operation: string, body: unknown) => {
-      const fetchMock = vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(new Response(null, { status: 204 }));
-      vi.stubGlobal('fetch', fetchMock);
-      await client[operation](body);
-      vi.unstubAllGlobals();
-      return fetchMock.mock.calls[0]?.[1]?.body as FormData;
-    };
+    )) as Client;
 
     const self = SelfInput.parse({
       bodyParams: { node: { file: BYTES, child: { file: HELLO } } },
     });
-    const selfForm = await send('self', self.bodyParams);
+    const selfForm = await sendForm(client.self, self.bodyParams);
     expect(await bytes(selfForm.get('node.file'))).toEqual([0, 255, 128]);
     expect(selfForm.get('node.child')).toBe(JSON.stringify({ file: HELLO }));
 
     const mutual = MutualInput.parse({
       bodyParams: { a: { b: { file: BYTES, a: { file: HELLO } } } },
     });
-    const mutualForm = await send('mutual', mutual.bodyParams);
+    const mutualForm = await sendForm(client.mutual, mutual.bodyParams);
     expect(await bytes(mutualForm.get('a.b.file'))).toEqual([0, 255, 128]);
     expect(mutualForm.get('a.b.a')).toBe(JSON.stringify({ file: HELLO }));
   });
@@ -1563,20 +1566,11 @@ describe('mcp inputs that JSON cannot hold (#5111)', () => {
         directory,
         'tool-schemas.zod.ts',
       )) as Schemas;
-      const client = (await load(root, directory, 'http-client.ts')) as Record<
-        string,
-        (body: unknown) => Promise<unknown>
-      >;
+      const client = (await load(root, directory, 'http-client.ts')) as Client;
       const send = async (operation: string, input: object) => {
-        const fetchMock = vi
-          .fn<typeof fetch>()
-          .mockResolvedValue(new Response(null, { status: 204 }));
-        vi.stubGlobal('fetch', fetchMock);
         const schema = `${operation[0].toUpperCase()}${operation.slice(1)}Input`;
         const { bodyParams } = schemas[schema].parse({ bodyParams: input });
-        await client[operation](bodyParams);
-        vi.unstubAllGlobals();
-        const form = fetchMock.mock.calls[0]?.[1]?.body as FormData;
+        const form = await sendForm(client[operation], bodyParams);
         return async (key: string) => {
           const part = form.get(key);
           return JSON.parse(
@@ -1625,6 +1619,73 @@ describe('mcp inputs that JSON cannot hold (#5111)', () => {
       expect(await bytes((bodyParams.files as unknown[])[0])).toEqual([
         0, 255, 128,
       ]);
+    },
+  );
+
+  // The client gives each value of a body that is a list a part named `data`. It
+  // writes an object or a list with `JSON.stringify`, also with `explode`.
+  it.each<[string, OutputOptions['override']]>([
+    ['classic', {}],
+    ['mini', { zod: { variant: 'mini' } }],
+    ['explode', { formData: { arrayHandling: 'explode' } }],
+  ])(
+    'decodes the files of a multipart body that is a list with %s',
+    async (name, override) => {
+      const file = { type: 'string', format: 'binary' };
+      const listOf = (items: object) => ({ type: 'array', items });
+      const ref = (id: string) => ({ $ref: `#/components/schemas/${id}` });
+      const directory = `root-list-${name}`;
+      await generateServer(directory, override, {
+        target: specOf(
+          {
+            files: listOf(file),
+            fileRefs: listOf(ref('File')),
+            choices: listOf({ oneOf: [file, { type: 'integer' }] }),
+            tuple: { type: 'array', prefixItems: [file], items: file },
+            objects: listOf(objectOf({ file })),
+            objectRefs: listOf(ref('Upload')),
+            nullables: listOf({ anyOf: [ref('Upload'), { type: 'null' }] }),
+            lists: listOf(listOf(file)),
+            listTuple: {
+              type: 'array',
+              prefixItems: [listOf(file)],
+              items: listOf(file),
+            },
+          },
+          { File: file, Upload: objectOf({ file }) },
+          'multipart/form-data',
+        ),
+      });
+      const schemas = (await load(
+        root,
+        directory,
+        'tool-schemas.zod.ts',
+      )) as Schemas;
+      const client = (await load(root, directory, 'http-client.ts')) as Client;
+      const send = async (operation: string, input: unknown[]) => {
+        const schema = `${operation[0].toUpperCase()}${operation.slice(1)}Input`;
+        const { bodyParams } = schemas[schema].parse({ bodyParams: input });
+        const form = await sendForm(client[operation], bodyParams);
+        return form.getAll('data');
+      };
+
+      for (const operation of ['files', 'fileRefs', 'choices', 'tuple']) {
+        const parts = await send(operation, [BYTES, HELLO]);
+        expect(await Promise.all(parts.map((part) => bytes(part)))).toEqual([
+          [0, 255, 128],
+          text('hello'),
+        ]);
+      }
+      for (const operation of ['objects', 'objectRefs', 'nullables']) {
+        expect(await send(operation, [{ file: BYTES }])).toEqual([
+          JSON.stringify({ file: BYTES }),
+        ]);
+      }
+      for (const operation of ['lists', 'listTuple']) {
+        expect(await send(operation, [[BYTES, HELLO]])).toEqual([
+          JSON.stringify([BYTES, HELLO]),
+        ]);
+      }
     },
   );
 

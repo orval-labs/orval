@@ -7331,6 +7331,7 @@ const parseBodyAndResponse = ({
       )
     : dereference(schema, context, name);
   const directionalFlag = parseType === 'body' ? 'readOnly' : 'writeOnly';
+  const isFormData = contentType === 'multipart/form-data';
 
   const hasPrefixItems =
     Array.isArray(resolvedJsonSchema.prefixItems) &&
@@ -7397,7 +7398,9 @@ const parseBodyAndResponse = ({
     return {
       input: generateZodValidationSchemaDefinition(
         removeDirectionalProperties(rawItems, directionalFlag),
-        context,
+        isFormData && context.jsonInput
+          ? getItemContext({ ...context, jsonInput: 'form' }, rawItems)
+          : context,
         name,
         strict,
         isZodV4,
@@ -7426,8 +7429,6 @@ const parseBodyAndResponse = ({
       useReusableSchemas ? (schema as OpenApiSchemaObject) : resolvedJsonSchema,
       directionalFlag,
     );
-
-  const isFormData = contentType === 'multipart/form-data';
 
   return {
     input: isFormData

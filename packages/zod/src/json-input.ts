@@ -114,24 +114,25 @@ export const getPropertyContext = (
 /**
  * The context for a value of an array. The client gives each value a part, which
  * is JSON for a nested array. It decides that for all values by the type of
- * `items`, so also for those of `prefixItems`.
+ * `items`, so also for those of `prefixItems`. An array can also be the form
+ * itself. Then an object is JSON too, as `explode` only splits properties.
  */
 export const getItemContext = (
   context: ContextSpec,
   items: Schema | undefined,
   item = items,
 ): ContextSpec => {
-  if (context.jsonInput !== 'part') return context;
+  const isForm = context.jsonInput === 'form';
+  if (!isForm && context.jsonInput !== 'part') return context;
   const isArray = (schema: Schema | undefined) =>
     isObject(schema) &&
     isEffectivelyArraySchema(resolvePart(schema, context), context);
   const isJsonObject =
     isObject(items) &&
-    !explodesParts(context) &&
+    (isForm || !explodesParts(context)) &&
     isEffectivelyObjectSchema(resolvePart(items, context), context);
-  return isJsonObject || isArray(items) || isArray(item)
-    ? { ...context, jsonInput: 'json' }
-    : context;
+  const isJson = isJsonObject || isArray(items) || isArray(item);
+  return { ...context, jsonInput: isJson ? 'json' : 'part' };
 };
 
 /**
