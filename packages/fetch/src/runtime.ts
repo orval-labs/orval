@@ -105,7 +105,7 @@ export const NDJSON_STREAM_HELPER = `  const toNdJsonStream = <T>(
               isDone
                 ? decoder.decode()
                 : decoder.decode(chunk.value, { stream: true })
-            ).split('\\n');
+            ).replace(/\\x1e/g, '').split('\\n');
             const rest = lines.pop() ?? '';
             for (const end of lines) {
               const line = [...pending, end].join('');

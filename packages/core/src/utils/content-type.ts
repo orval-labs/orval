@@ -86,7 +86,7 @@ export function getMediaTypeKind(contentType: string): MediaTypeKind {
   if (isBinaryContentType(baseType)) return 'binary';
   if (
     !baseType.endsWith('+json') &&
-    /ndjson|(?:^|[^a-z0-9])nd-json/.test(baseType)
+    /ndjson|(?:^|[^a-z0-9])nd-json|jsonl|json-seq/.test(baseType)
   ) {
     return 'ndjson';
   }
@@ -110,7 +110,11 @@ export function isStreamingContentType(contentType: string): boolean {
   return (
     baseType === 'text/event-stream' ||
     baseType === 'application/x-ndjson' ||
-    baseType === 'application/ndjson'
+    baseType === 'application/ndjson' ||
+    baseType === 'application/nd-json' ||
+    baseType === 'application/jsonl' ||
+    baseType === 'application/json-seq' ||
+    baseType.endsWith('+json-seq')
   );
 }
 
