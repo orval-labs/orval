@@ -15268,13 +15268,16 @@ describe('$dynamicRef / $dynamicAnchor', () => {
     },
   };
 
-  function makeApiSchema(paths: OpenApiDocument['paths']) {
+  function makeApiSchema(
+    paths: OpenApiDocument['paths'],
+    schemas = petstoreComponents,
+  ) {
     return createTestGeneratorOptions({
       pathRoute: Object.keys(paths ?? {})[0] ?? '/',
       context: {
         spec: {
           paths,
-          components: { schemas: petstoreComponents },
+          components: { schemas },
         },
         output: {
           propertySortOrder: PropertySortOrder.ALPHABETICAL,
@@ -15854,6 +15857,67 @@ describe('$dynamicRef / $dynamicAnchor', () => {
 
       expect(result.implementation).toContain('"meow"');
       expect(result.implementation).toContain('"playmates"');
+    });
+
+    it('validates array items bound by a $ref sibling in a response alias', async () => {
+      const spec = makeApiSchema(
+        {
+          '/pets': {
+            get: {
+              operationId: 'listPets',
+              responses: {
+                '200': {
+                  description: 'OK',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/PaginatedPets' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        {
+          Pet: {
+            type: 'object',
+            required: ['id'],
+            properties: { id: { type: 'integer' } },
+          },
+          Page: {
+            $defs: { itemType: { $dynamicAnchor: 'itemType', not: {} } },
+            type: 'object',
+            properties: {
+              items: { type: 'array', items: { $dynamicRef: '#itemType' } },
+            },
+          },
+          PaginatedPets: {
+            $ref: '#/components/schemas/Page',
+            $defs: {
+              itemType: {
+                $dynamicAnchor: 'itemType',
+                $ref: '#/components/schemas/Pet',
+              },
+            },
+          },
+        },
+      );
+
+      const result = await generateZod(
+        createTestGeneratorVerbOptions({
+          pathRoute: '/pets',
+          verb: 'get',
+          operationName: 'listPets',
+          typeName: 'listPets',
+          override: { zod: makeZodOverride() },
+        }),
+        spec,
+        testOutput,
+      );
+
+      expect(result.implementation).toContain(
+        '"items": zod.array(zod.object({\n  "id": zod.int()\n}))',
+      );
     });
 
     it('emits zod.unknown() for missing anchor', async () => {

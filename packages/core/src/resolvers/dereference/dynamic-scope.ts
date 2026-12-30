@@ -86,20 +86,27 @@ export function buildScopedContext(
       childContext,
     );
     const anchor: unknown = resolvedSchema.$dynamicAnchor;
-    if (keepExtendingAnchor && isString(anchor)) {
-      const outer = childContext.dynamicScope?.[anchor];
+    const outer = isString(anchor)
+      ? childContext.dynamicScope?.[anchor]
+      : undefined;
+    const outerExtendsTarget =
+      keepExtendingAnchor &&
+      outer &&
+      !outer.isParameter &&
+      !outer.inlineSchema &&
+      extendsComponent(outer.schemaName, schemaName, childContext);
+
+    for (const [name, entry] of Object.entries(
+      childContext.dynamicScope ?? {},
+    )) {
+      if (!entry || entry.isParameter) continue;
+      // A template parameter leaves the enclosing binding in scope.
       if (
-        outer &&
-        !outer.isParameter &&
-        !outer.inlineSchema &&
-        extendsComponent(outer.schemaName, schemaName, childContext)
+        outerExtendsTarget ||
+        !Object.hasOwn(dynamicScope, name) ||
+        dynamicScope[name].isParameter
       ) {
-        // Its other anchors hold too, except for the ones that it leaves open.
-        for (const [name, entry] of Object.entries(
-          childContext.dynamicScope ?? {},
-        )) {
-          if (entry && !entry.isParameter) dynamicScope[name] = entry;
-        }
+        dynamicScope[name] = entry;
       }
     }
     return { ...childContext, dynamicScope };
@@ -109,7 +116,7 @@ export function buildScopedContext(
   // $ref). Detect inline $dynamicAnchor / $defs anchors and merge them over the
   // existing scope so the inline override shadows the parent anchor while
   // non-overridden parent anchors remain reachable. See #3492.
-  const inlineScope = buildInlineDynamicScope(resolvedSchema);
+  const inlineScope = buildInlineDynamicScope(resolvedSchema, childContext);
   if (Object.keys(inlineScope).length === 0) return childContext;
 
   return {

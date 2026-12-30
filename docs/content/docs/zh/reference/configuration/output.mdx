@@ -2232,7 +2232,7 @@ export const CreateUserBody = zod.object({
 - Operation 文件会导入这些具名导出；纯 `$ref` 的 body/response 包装器（例如 `PetCreateBody`）会被跳过，这样消费者可以直接导入 component schema。
 - `$ref` 的同级字段中，`nullable`、`default`、`description` 会继续链到命名后的 ref 上（例如 `Pet.nullable().describe(...)`）。`properties`、`example` 以及其他不能链式表达的同级字段，则会在该处退回为内联。
 - `namingConvention` 必须能生成合法的 JavaScript 标识符（`camelCase`、`PascalCase` 或 `snake_case`）。`kebab-case` 会被明确拒绝，因为它会产生带连字符的导出名。
-- **权衡点：共享 component schema 上的 `readOnly`。** 不启用此选项时，由 `$ref` schema 生成的 request bodies 会去掉 `readOnly: true` 的属性，因此它们不会出现在输入 validator 中。启用后，请求与响应 endpoint 会共享同一个导出 schema，因此 `readOnly` 属性也会出现在 body validator 中。要么避免在共享于请求和响应的 component schema 上使用 `readOnly`，要么在 OpenAPI 源中拆分为独立的 request/response schema。
+- **权衡点：共享 component schema 上的 `readOnly` 和 `writeOnly`。** 不启用此选项时，由 `$ref` schema 生成的 request bodies 会去掉 `readOnly: true` 的属性，responses 会去掉 `writeOnly: true` 的属性。启用后，请求与响应 endpoint 会共享同一个导出 schema，因此 `readOnly` 属性也会出现在 body validator 中，必填的 `writeOnly` 属性在 response validator 中仍是必填。要么避免在共享于请求和响应的 component schema 上使用 `readOnly` 和 `writeOnly`，要么在 OpenAPI 源中拆分为独立的 request/response schema。
 
 ### generateMeta
 

@@ -63,6 +63,29 @@ With `includeHttpResponseReturnType: false`, the function resolves to the `Async
 - A dropped `POST` or `PATCH` stream is not replayed unless you pass `reconnect: true`, because resending the request can repeat a non-idempotent action. `reconnect: false` turns reconnects off for any method.
 - Aborting `signal`, or leaving the `for await` loop early, closes the stream and cancels any pending reconnect.
 
+### Event name and ID
+
+Only the `data` of each event is yielded by default. Set [`sseEvent: 'full'`](/docs/reference/configuration/output#sseevent) to get its name and ID too:
+
+```ts
+override: {
+  fetch: { sseEvent: 'full' },
+},
+```
+
+```ts
+for await (const { event, data, id } of stream) {
+  // event: string, data: GameState | undefined, id?: string
+  if (event === 'finished') break;
+}
+```
+
+- `event` is `'message'` when the server sends no name.
+- `id` is the last event ID the server sent, so an event without its own `id:` repeats the previous one. It is absent until the first ID arrives.
+- An event with an empty `data:`, such as a heartbeat, is yielded with `data: undefined`, or `''` when the event schema allows a string. By default a JSON stream skips it. An event without any `data:` line is never yielded.
+
+Date decoding and validation, described below, apply to `data` only.
+
 ### Retry policy
 
 ```ts

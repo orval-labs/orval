@@ -744,6 +744,170 @@ describe('dereference', () => {
           expect(result.properties?.again).toEqual(result.properties?.plain);
         });
       });
+
+      describe('generic bindings', () => {
+        const bind = (name: string) => ({
+          $defs: { item: { $dynamicAnchor: 'itemType', ...ref(name) } },
+        });
+        const wrapped = { ...bind('Pet'), allOf: [ref('Page')] };
+        const pet = { type: 'object', properties: { id: { type: 'integer' } } };
+        const context = createContext({
+          Pet: pet,
+          Owner: { type: 'string' },
+          Page: {
+            $defs: { itemType: { $dynamicAnchor: 'itemType', not: {} } },
+            type: 'array',
+            items: { $dynamicRef: '#itemType' },
+          },
+          Pets: { ...bind('Pet'), ...ref('Page') },
+          Owners: { ...bind('Owner'), ...ref('Page') },
+          WrappedPets: wrapped,
+          Section: { $dynamicAnchor: 'section', allOf: [ref('Page')] },
+          Pair: {
+            ...bind('Pet'),
+            properties: {
+              item: { $dynamicRef: '#itemType' },
+              owner: { $dynamicRef: '#ownerType' },
+            },
+          },
+          Envelope: {
+            $defs: { data: { $dynamicAnchor: 'data', ...ref('Pets') } },
+            properties: { data: { $dynamicRef: '#data' } },
+          },
+        });
+        const options = { dynamicRefs: true };
+
+        it('keeps each alias binding separate from the template', () => {
+          expect(dereference(ref('Pets'), context, options).items).toEqual(pet);
+          expect(dereference(ref('Owners'), context, options).items).toEqual({
+            type: 'string',
+          });
+          expect(dereference(ref('Page'), context, options).items).toEqual({});
+        });
+
+        it('keeps the binding of an alias reached by $dynamicRef', () => {
+          expect(dereference(ref('Envelope'), context, options)).toMatchObject({
+            properties: { data: { items: pet } },
+          });
+        });
+
+        it('keeps a binding across a component with an unrelated anchor', () => {
+          const schema = { ...bind('Pet'), allOf: [ref('Section')] };
+          expect(dereference(schema, context, options)).toMatchObject({
+            allOf: [{ allOf: [{ items: pet }] }],
+          });
+        });
+
+        it('keeps other bindings when a reference binds a second anchor', () => {
+          const pair = {
+            ...ref('Pair'),
+            $defs: { owner: { $dynamicAnchor: 'ownerType', ...ref('Owner') } },
+          };
+          expect(dereference(pair, context, options).properties).toEqual({
+            item: pet,
+            owner: { type: 'string' },
+          });
+        });
+
+        it('keeps unrelated inherited anchors when $defs keys collide', () => {
+          const collidingPair = {
+            ...ref('Pair'),
+            $defs: { item: { $dynamicAnchor: 'ownerType', ...ref('Owner') } },
+          };
+          expect(
+            dereference(collidingPair, context, options).properties,
+          ).toEqual({
+            item: pet,
+            owner: { type: 'string' },
+          });
+        });
+
+        it('preserves a __proto__ key inside merged $defs bindings', () => {
+          const protoDefs = JSON.parse(
+            '{"__proto__":{"$dynamicAnchor":"itemType","$ref":"#/components/schemas/Owner"}}',
+          ) as Record<string, unknown>;
+          const protoContext = createContext({
+            Owner: { type: 'string' },
+            Page: {
+              $defs: { itemType: { $dynamicAnchor: 'itemType', not: {} } },
+              type: 'array',
+              items: { $dynamicRef: '#itemType' },
+            },
+            ProtoAlias: {
+              ...ref('Page'),
+              $defs: protoDefs,
+            },
+          });
+          expect(
+            dereference(ref('ProtoAlias'), protoContext, options).items,
+          ).toEqual({ type: 'string' });
+        });
+
+        it.each([
+          ['named', ref('WrappedPets')],
+          ['inline', wrapped],
+        ] as const)('uses the binding on %s allOf wrappers', (_, schema) => {
+          expect(dereference(schema, context, options)).toMatchObject({
+            allOf: [{ items: pet }],
+          });
+        });
+
+        it('lets a rebound anchor win even when it uses a different $defs key', () => {
+          const reboundContext = createContext({
+            Pet: pet,
+            Owner: { type: 'string' },
+            Page: {
+              $defs: { T: { $dynamicAnchor: 'T', not: {} } },
+              type: 'array',
+              items: { $dynamicRef: '#T' },
+            },
+            Pets: {
+              ...ref('Page'),
+              $defs: { item: { $dynamicAnchor: 'T', ...ref('Pet') } },
+            },
+            Owners: {
+              ...ref('Pets'),
+              $defs: { T: { $dynamicAnchor: 'T', ...ref('Owner') } },
+            },
+          });
+          expect(
+            dereference(ref('Owners'), reboundContext, options).items,
+          ).toEqual({ type: 'string' });
+        });
+
+        it('does not traverse cycles inside unused $defs entries', () => {
+          const circularContext = createContext({
+            Node: {
+              type: 'object',
+              properties: { next: ref('Node') },
+            },
+            Page: {
+              type: 'object',
+              properties: { id: { type: 'integer' } },
+            },
+            Alias: {
+              ...ref('Page'),
+              $defs: {
+                item: { $dynamicAnchor: 'itemType', ...ref('Page') },
+                unused: ref('Node'),
+              },
+            },
+          });
+          const onCircularRef = vi.fn(() => {
+            throw new Error('circular ref');
+          });
+          expect(
+            dereference(ref('Alias'), circularContext, {
+              ...options,
+              onCircularRef,
+            }),
+          ).toMatchObject({
+            type: 'object',
+            properties: { id: { type: 'integer' } },
+          });
+          expect(onCircularRef).not.toHaveBeenCalled();
+        });
+      });
     });
   });
 

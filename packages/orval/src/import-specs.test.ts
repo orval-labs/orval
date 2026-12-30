@@ -637,7 +637,7 @@ describe('normalizeSseItemSchemas', () => {
   );
 
   it('leaves other media types alone', () => {
-    expect(normalize({ itemSchema: pet }, 'application/jsonl')).toEqual({
+    expect(normalize({ itemSchema: pet }, 'application/json')).toEqual({
       itemSchema: pet,
     });
   });
