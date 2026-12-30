@@ -69,7 +69,7 @@ export function isTextContentType(contentType: string): boolean {
 const isSequentialJsonBaseType = (baseType: string): boolean =>
   baseType === 'application/jsonl' ||
   baseType === 'application/json-seq' ||
-  baseType.endsWith('+json-seq');
+  /^[^/\s]+\/[^/\s]+\+json-seq$/.test(baseType);
 
 export type MediaTypeKind =
   | 'json'

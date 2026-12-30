@@ -971,19 +971,19 @@ const toNdJsonStream = <T>(
       const reader = body.getReader();
       const decoder = new TextDecoder();
       let pending: string[] = [];
+      let separator = '\n';
       let isDone = false;
       try {
         while (!isDone) {
           const chunk = await reader.read();
           isDone = chunk.done;
-          const lines = (
-            isDone
-              ? decoder.decode()
-              : decoder.decode(chunk.value, { stream: true })
-          )
-            .split('\x1e')
-            .join('\n')
-            .split('\n');
+          const text = isDone
+            ? decoder.decode()
+            : decoder.decode(chunk.value, { stream: true });
+          // Records of a JSON text sequence (RFC 7464) start with 0x1E and
+          // may contain newlines. JSON itself never contains a raw 0x1E.
+          if (text.includes('\x1e')) separator = '\x1e';
+          const lines = text.split(separator);
           const rest = lines.pop() ?? '';
           for (const end of lines) {
             const line = [...pending, end].join('');
@@ -1067,7 +1067,7 @@ const decodeResponseBody = async (
     const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
     if (
       !contentType.includes('json') ||
-      /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+      /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
         contentType,
       )
     ) {
@@ -1254,7 +1254,7 @@ export const execute = async <R>(
   if (
     !res.ok &&
     args.isErrorData?.(res.status) &&
-    !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+    !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1278,7 +1278,7 @@ export const execute = async <R>(
     args.responseType === 'stream' ||
     (args.streamsNdJson &&
       res.ok &&
-      /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+      /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
         res.headers.get('content-type') ?? '',
       ))
   ) {

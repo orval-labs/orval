@@ -256,6 +256,9 @@ describe('NDJSON_CONTENT_TYPE_REGEX', () => {
     'application/jsonl',
     'application/json-seq',
     'application/vnd.example+json-seq; charset=utf-8',
+    'text/vnd.example+json-seq; charset=utf-8',
+    'text/json-seq',
+    'text/plain; profile=a/b+json-seq',
     'application/+json-seq',
     'application/json; profile="https://example.test/ndjson"',
     'application/vnd.ndjson+json',
@@ -274,6 +277,8 @@ describe('ndjson response detection', () => {
     ['application/jsonl', true],
     ['application/json-seq', true],
     ['application/vnd.example+json-seq', true],
+    ['text/vnd.example+json-seq', true],
+    ['text/json-seq', false],
     ['application/+json-seq', false],
     ['application/json', false],
   ])('%s -> %s', (contentType, expected) => {
@@ -299,6 +304,18 @@ describe('ndjson response detection', () => {
     await expect(
       collect(toNdJsonStream(new Response(streamOf([rsOnly])))),
     ).resolves.toEqual([{ at: '1' }, { at: '2' }]);
+  });
+
+  it('keeps newlines inside json-seq records (#5081)', async () => {
+    const bytes = new TextEncoder().encode(
+      '\x1e{\n"at":"1"\n}\n\x1e{\r\n  "at": "2"\r\n}\n',
+    );
+
+    for (const chunks of [[bytes], [...bytes].map((b) => Uint8Array.of(b))]) {
+      await expect(
+        collect(toNdJsonStream(new Response(streamOf(chunks)))),
+      ).resolves.toEqual([{ at: '1' }, { at: '2' }]);
+    }
   });
 
   it('is iterable only without a mutator and other success types', () => {

@@ -740,19 +740,19 @@ const toNdJsonStream = <T>(
       const reader = body.getReader();
       const decoder = new TextDecoder();
       let pending: string[] = [];
+      let separator = '\n';
       let isDone = false;
       try {
         while (!isDone) {
           const chunk = await reader.read();
           isDone = chunk.done;
-          const lines = (
-            isDone
-              ? decoder.decode()
-              : decoder.decode(chunk.value, { stream: true })
-          )
-            .split('\x1e')
-            .join('\n')
-            .split('\n');
+          const text = isDone
+            ? decoder.decode()
+            : decoder.decode(chunk.value, { stream: true });
+          // Records of a JSON text sequence (RFC 7464) start with 0x1E and
+          // may contain newlines. JSON itself never contains a raw 0x1E.
+          if (text.includes('\x1e')) separator = '\x1e';
+          const lines = text.split(separator);
           const rest = lines.pop() ?? '';
           for (const end of lines) {
             const line = [...pending, end].join('');
@@ -841,7 +841,7 @@ export const listLogs = async (
   if (
     !stream.ok &&
     stream.status === 404 &&
-    !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+    !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       stream.headers.get('content-type') ?? '',
     )
   ) {
@@ -937,7 +937,7 @@ export const getArchive = async (
   if (
     !stream.ok &&
     (stream.status === 400 || stream.status === 404 || stream.status === 500) &&
-    !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+    !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       stream.headers.get('content-type') ?? '',
     )
   ) {
@@ -1365,7 +1365,7 @@ export const getReport = async (
 
   const data: getReportResponse['data'] = body
     ? contentType.includes('json') &&
-      !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+      !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
         contentType,
       )
       ? JSON.parse(body)
@@ -1374,7 +1374,7 @@ export const getReport = async (
         contentType &&
         !(
           contentType.includes('json') &&
-          !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+          !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
             contentType,
           )
         )
@@ -1589,7 +1589,7 @@ export const listContext = async (
   if (
     !stream.ok &&
     stream.status === 500 &&
-    !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+    !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       stream.headers.get('content-type') ?? '',
     )
   ) {
@@ -1661,7 +1661,7 @@ export const getMixed = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1719,7 +1719,7 @@ export const getMixedSame = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1782,7 +1782,7 @@ export const getMixedRef = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1847,7 +1847,7 @@ export const getMixedRefJson = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1923,7 +1923,7 @@ export const getMixedDefault = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -1938,7 +1938,7 @@ export const getMixedDefault = async (
 
   const data: Extract<getMixedDefaultResponse, { data: unknown }>['data'] = body
     ? contentType.includes('json') &&
-      !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+      !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
         contentType,
       )
       ? JSON.parse(body)
@@ -1947,7 +1947,7 @@ export const getMixedDefault = async (
         contentType &&
         !(
           contentType.includes('json') &&
-          !/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)\s*(;|$)/i.test(
+          !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
             contentType,
           )
         )

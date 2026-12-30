@@ -103,19 +103,19 @@ export const NDJSON_STREAM_HELPER = `  const toNdJsonStream = <T>(
         const reader = body.getReader();
         const decoder = new TextDecoder();
         let pending: string[] = [];
+        let separator = '\\n';
         let isDone = false;
         try {
           while (!isDone) {
             const chunk = await reader.read();
             isDone = chunk.done;
-            const lines = (
-              isDone
-                ? decoder.decode()
-                : decoder.decode(chunk.value, { stream: true })
-            )
-              .split('\\x1e')
-              .join('\\n')
-              .split('\\n');
+            const text = isDone
+              ? decoder.decode()
+              : decoder.decode(chunk.value, { stream: true });
+            // Records of a JSON text sequence (RFC 7464) start with 0x1E and
+            // may contain newlines. JSON itself never contains a raw 0x1E.
+            if (text.includes('\\x1e')) separator = '\\x1e';
+            const lines = text.split(separator);
             const rest = lines.pop() ?? '';
             for (const end of lines) {
               const line = [...pending, end].join('');

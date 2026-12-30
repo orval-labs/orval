@@ -36,6 +36,8 @@ describe('getMediaTypeKind', () => {
     ['ndjson', 'application/jsonl'],
     ['ndjson', 'Application/JSON-Seq; charset=utf-8'],
     ['ndjson', 'application/vnd.example+json-seq'],
+    ['ndjson', 'text/vnd.example+json-seq'],
+    ['json', 'application/+json-seq'],
     ['json', 'application/json; profile="jsonl"'],
     ['json', 'application/vnd.jsonld+json'],
     ['text', 'text/plain'],

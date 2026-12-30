@@ -30,7 +30,7 @@ import {
  * Whether a response media type is an ndjson or sequential JSON stream, in any letter case.
  */
 export const isContentTypeNdJson = (contentType: string) =>
-  /^application\/(x-ndjson|nd-?json|jsonl|json-seq|[^/;\s]+\+json-seq)$/.test(
+  /^(application\/(x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+\/[^/;\s]+\+json-seq)$/.test(
     normalizeMediaType(contentType),
   );
 
@@ -39,7 +39,7 @@ export const isContentTypeNdJson = (contentType: string) =>
  * `isContentTypeNdJson`, so a parameter naming ndjson doesn't count.
  */
 export const NDJSON_CONTENT_TYPE_REGEX =
-  '/^application[/](x-ndjson|nd-?json|jsonl|json-seq|[^/;\\s]+\\+json-seq)\\s*(;|$)/i';
+  '/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\\s]+[/][^/;\\s]+\\+json-seq)\\s*(;|$)/i';
 
 /**
  * Whether a response media type is a Server-Sent Events stream, in any letter
