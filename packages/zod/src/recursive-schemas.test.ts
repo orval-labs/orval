@@ -644,6 +644,40 @@ describe.each([
     });
   });
 
+  it('gives each empty array constant of a circular schema a type', async () => {
+    const strings = { type: 'array', items: { type: 'string' } };
+    const components = {
+      Tree: {
+        type: 'object',
+        properties: {
+          tags: { ...strings, default: [] },
+          rows: { type: 'array', items: strings, default: [[]] },
+          children: { type: 'array', items: ref('Tree'), default: [] },
+          lists: ref('List'),
+        },
+      },
+      List: { type: 'array', items: ref('List'), default: [] },
+    } as unknown as typeof schemas;
+
+    const { request } = await generate('Tree', options, true, components);
+
+    expect(request).toContain('\nconst treeSchemaTagsDefault: never[] = [];');
+    expect(request).toContain(
+      '\nconst treeSchemaChildrenDefault: never[] = [];',
+    );
+    expect(request).toContain('\nconst listSchemaDefault: never[] = [];');
+    // The other constants have a type already.
+    expect(request).toContain('\nconst treeSchemaRowsDefault = [[]];');
+    expect(request).toContain('export const saveBodyTagsDefault = [];');
+    const empty = { tags: [], rows: [[]], children: [], lists: [] };
+    for (const schema of await load('Tree', true, components)) {
+      expect(schema.safeParse({ children: [{}] }).data).toEqual({
+        ...empty,
+        children: [empty],
+      });
+    }
+  });
+
   it('leaves readOnly properties out of the body at every level', async () => {
     const [body, response] = await load('Node');
     const value = {

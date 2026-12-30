@@ -7901,7 +7901,16 @@ const generateZodRoute = async (
         );
         imports.push(...component.imports);
         if (component.consts) {
-          lines.push(component.consts.replaceAll(/^export /gm, ''));
+          // An exported `[]` is a `never[]`. A local one has no type of its own,
+          // which `noImplicitAny` rejects.
+          lines.push(
+            component.consts
+              .replaceAll(
+                /^export const (\S+) = \[\];$/gm,
+                'const $1: never[] = [];',
+              )
+              .replaceAll(/^export /gm, ''),
+          );
         }
         // TypeScript cannot infer the type of a recursive schema. Only a
         // request has to match its model, as the handler passes it on.

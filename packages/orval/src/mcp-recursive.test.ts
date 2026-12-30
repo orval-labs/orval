@@ -47,6 +47,8 @@ const spec = {
     '/nodes': operation('saveNodes', { type: 'array', items: ref('Node') }),
     '/mutual': operation('saveMutual', ref('A')),
     '/nullable': operation('saveNullable', ref('Linked')),
+    '/empty-defaults': operation('saveEmptyDefaults', ref('EmptyDefaults')),
+    '/empty-list': operation('saveEmptyList', ref('EmptyList')),
     '/sibling-part': operation('saveSiblingPart', ref('SiblingPart')),
     '/extended': operation('saveExtended', ref('Extended')),
     '/json': operation('saveJson', ref('Json')),
@@ -443,6 +445,25 @@ const spec = {
           { type: 'object', properties: { page: { type: 'number' } } },
         ],
       },
+      EmptyDefaults: {
+        type: 'object',
+        properties: {
+          tags: { type: 'array', items: { type: 'string' }, default: [] },
+          children: { type: 'array', items: ref('EmptyDefaults'), default: [] },
+          rows: {
+            type: 'array',
+            items: { type: 'array', items: { type: 'string' } },
+            default: [[]],
+          },
+          nested: {
+            type: 'object',
+            properties: { tags: { type: 'array', items: { type: 'string' } } },
+            default: { tags: [] },
+          },
+          next: { ...ref('EmptyDefaults'), default: { tags: [] } },
+        },
+      },
+      EmptyList: { type: 'array', items: ref('EmptyList'), default: [] },
       SiblingPart: {
         type: 'object',
         properties: {
@@ -522,12 +543,16 @@ export const NodeSchema = models;
     await rm(root, { recursive: true, force: true });
   });
 
-  const generateServer = async (name: string, output: OutputOptions) => {
+  const generateServer = async (
+    name: string,
+    output: OutputOptions,
+    target: Record<string, unknown> = spec,
+  ) => {
     await mkdir(path.join(root, name));
     await withReporter(noopReporter, () =>
       generate(
         {
-          input: { target: spec },
+          input: { target },
           output: {
             target: `./${name}/handlers.ts`,
             client: 'mcp',
@@ -541,7 +566,7 @@ export const NodeSchema = models;
     );
   };
 
-  const check = (files: string[]) =>
+  const check = (files: string[], zod = 'zod') =>
     typeCheck(Object.fromEntries(files.map((file) => [file, undefined])), {
       cwd: root,
       compilerOptions: {
@@ -554,7 +579,7 @@ export const NodeSchema = models;
         target: 'ES2022',
         lib: ['ES2022', 'DOM'],
         // The SDK nests its own Zod.
-        paths: { zod: ['../node_modules/zod'] },
+        paths: { zod: [`../node_modules/${zod}`] },
       },
     });
 
@@ -602,6 +627,25 @@ export const NodeSchema = models;
           .map((file) => `${name}/${file}`),
       ),
     ).toEqual([]);
+  });
+
+  // The MCP SDK does not take these schemas, so only their own module compiles.
+  it.each<[string, OutputOptions['override'], string, Record<string, unknown>]>(
+    [
+      [
+        'zod-3',
+        { zod: { version: 3 } },
+        'zod/v3',
+        // The input type of a component with a default does not fit its model.
+        { ...spec, paths: { ...spec.paths, '/empty-list': {} } },
+      ],
+      ['zod-mini', { zod: { version: 4, variant: 'mini' } }, 'zod', spec],
+    ],
+  )('compiles the schemas of %s', async (name, override, zod, target) => {
+    const output = { override, schemas: `./${name}/models` };
+    await generateServer(name, output, target);
+
+    expect(check([`${name}/tool-schemas.zod.ts`], zod)).toEqual([]);
   });
 
   it.each<[string, OutputOptions]>([
