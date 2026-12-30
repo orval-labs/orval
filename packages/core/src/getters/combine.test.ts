@@ -315,17 +315,19 @@ describe('combineSchemas (allOf required handling)', () => {
   it.each(['oneOf', 'anyOf'] as const)(
     'takes names from the object a nullable %s emits',
     (composition) => {
+      // The resolver caches by ref, so each case needs its own schema name.
+      const ref = composition === 'oneOf' ? 'NullableOne' : 'NullableAny';
       const value = combineCamelCase(
         {
           allOf: [
-            { $ref: '#/components/schemas/Nullable' },
+            { $ref: `#/components/schemas/${ref}` },
             { $ref: '#/components/schemas/Snake' },
           ],
           required: ['pet_name'],
         },
         {
           Snake: snakeBase,
-          Nullable: {
+          [ref]: {
             // Not emitted: only the object member and `null` are.
             properties: clash.properties,
             [composition]: [snakeBase, { type: 'null' }],
@@ -333,8 +335,9 @@ describe('combineSchemas (allOf required handling)', () => {
         },
       );
 
+      const type = composition === 'oneOf' ? ref : `(${ref} | null)`;
       expect(value).toBe(
-        "Nullable & Snake & Required<Pick<Nullable & Snake, 'petName'>>",
+        `${type} & Snake & Required<Pick<${type} & Snake, 'petName'>>`,
       );
     },
   );
