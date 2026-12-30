@@ -280,13 +280,17 @@ export function isStructuredResponse(
   );
 }
 
-/** Whether core types the response as `Blob` and its body is raw binary data. */
+/**
+ * Whether core types the response as `Blob` and its body is raw binary data. A
+ * referenced response has its alias as value, so its media type decides.
+ */
 export function isTypedBlobResponse(
   response: ResReqTypesValue,
   context: ContextSpec,
 ): boolean {
   return (
-    response.value === getGlobalTypeNames(context).blob &&
+    (response.value === getGlobalTypeNames(context).blob ||
+      isBinaryContentType(response.contentType)) &&
     !isStructuredResponse(response, context)
   );
 }
@@ -386,7 +390,8 @@ export function getResponsesMockDefinition({
     if (
       !originalSchema &&
       // A response component can have the name `Blob` too.
-      ['Blob', getGlobalTypeNames(context).blob].includes(definition)
+      (['Blob', getGlobalTypeNames(context).blob].includes(definition) ||
+        isTypedBlobResponse(response, context))
     ) {
       originalSchema = { type: 'string', format: 'binary' };
     } else if (!originalSchema) {

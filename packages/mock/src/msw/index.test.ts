@@ -1130,6 +1130,90 @@ describe('generateMSW', () => {
         },
       );
 
+      it.each([
+        ['application/json', ''],
+        [
+          'application/vnd.pet+json',
+          ", headers: { 'Content-Type': 'application/vnd.pet+json' }",
+        ],
+      ])(
+        'serves a %s candidate next to a binary one as JSON',
+        (contentType, headers) => {
+          const { handler } = generateFor([
+            blobResponse(contentType, pet, { value: 'Pet' }),
+            blobResponse('application/zip', undefined),
+          ]);
+
+          expect(handler).toContain(
+            'binaryBody instanceof Blob\n      ? new HttpResponse(binaryBody',
+          );
+          expect(handler).toContain(
+            "headers: { 'Content-Type': 'application/zip' }",
+          );
+          expect(handler).toContain(
+            `: HttpResponse.json(binaryBody, { status: 200${headers} })`,
+          );
+        },
+      );
+
+      it('keeps the no-content branch when JSON and binary are mixed', () => {
+        const { handler } = generateFor([
+          blobResponse('application/json', pet, { value: 'Pet' }),
+          blobResponse('application/zip', undefined),
+          blobResponse('', undefined, { key: '204', value: 'void' }),
+        ]);
+
+        expect(handler).toContain('new HttpResponse(null, { status: 204 })');
+        expect(handler).toContain('binaryBody instanceof Blob');
+        expect(handler).toContain('HttpResponse.json(binaryBody');
+      });
+
+      it('sends text next to a binary response unencoded', () => {
+        const { handler } = generateFor([
+          blobResponse('text/plain', { type: 'string' }, { value: 'string' }),
+          blobResponse('application/zip', undefined),
+        ]);
+
+        expect(handler).toContain('new HttpResponse(binaryBody');
+        expect(handler).not.toContain('HttpResponse.json');
+      });
+
+      it.each([
+        ['a string schema', { type: 'string' as const }, undefined],
+        ['a string schema', { type: 'string' as const }, 'application/zip'],
+        ['no schema', undefined, undefined],
+        ['no schema', undefined, 'application/zip'],
+      ])(
+        'mocks a referenced binary response with %s as Blob (%s, preference %s)',
+        (_, schema, preferredContentType) => {
+          const { handler, function: factory } = generateFor(
+            [
+              blobResponse('application/zip', schema, {
+                value: 'FileResponse',
+                isRef: true,
+              }),
+            ],
+            preferredContentType,
+          );
+
+          expect(factory).toContain('(): FileResponse => (new Blob([');
+          expect(handler).toContain('new HttpResponse(binaryBody');
+        },
+      );
+
+      it('keeps a referenced structured binary response on the JSON path', () => {
+        const { handler, function: factory } = generateFor([
+          blobResponse('application/zip', pet, {
+            value: 'FileResponse',
+            isRef: true,
+          }),
+        ]);
+
+        expect(factory).toContain('name: faker.string');
+        expect(handler).toContain('HttpResponse.json');
+        expect(handler).not.toContain('binaryBody');
+      });
+
       it('mocks only the responses that match preferredContentType', () => {
         const success = [
           blobResponse(

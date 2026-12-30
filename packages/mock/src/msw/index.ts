@@ -353,26 +353,26 @@ function generateDefinition(
   // responses (only `default` is declared) it is all there is to go by.
   const responseContentTypes =
     responses.length > 0 ? responses.map((r) => r.contentType) : contentTypes;
-  // When preferredContentType matched, use binary schema metadata or core's
-  // Blob type to decide the binary path — don't let the content-type name
-  // alone force it (issue #2962). A structured schema (e.g. Pet) paired with
-  // application/octet-stream via preference should still be serialized as JSON,
-  // not sent as a raw body. When no preference matched, also check core's
-  // isBinaryContentType so binary types with no schema metadata get the binary
-  // helper, again leaving structured schemas to JSON.
-  const isBinaryResponse = preferredContentTypeMatch
-    ? responsesByPreference.some(
-        (r) => isSchemaBinary(r) || isTypedBlobResponse(r, context),
-      )
-    : responses.length > 0
-      ? responses.some(
-          (r) =>
-            isSchemaBinary(r) ||
-            isTypedBlobResponse(r, context) ||
-            (isBinaryContentType(r.contentType) &&
-              !isStructuredResponse(r, context)),
-        )
+  // Decide the binary path from each response's schema and core's Blob type, not
+  // from the content-type name alone (issue #2962): a structured schema (e.g.
+  // Pet) under application/octet-stream is serialized as JSON, not sent as a raw
+  // body.
+  const isRawBinaryResponse = (r: ResReqTypesValue) =>
+    isSchemaBinary(r) || isTypedBlobResponse(r, context);
+  const isBinaryResponse =
+    responses.length > 0
+      ? responsesByPreference.some((r) => isRawBinaryResponse(r))
       : contentTypes.some((ct) => isBinaryContentType(ct));
+  // A response served as JSON next to a binary one. Either can be the body, so
+  // the handler has to pick the helper at runtime.
+  const jsonResponseBesideBinary = isBinaryResponse
+    ? responsesByPreference.find(
+        (r) =>
+          !isRawBinaryResponse(r) &&
+          (r.contentType.toLowerCase().includes('json') ||
+            isStructuredResponse(r, context)),
+      )
+    : undefined;
   // The media type of a structured schema that only has binary ones, so an
   // error-only JSON or text type must not replace it.
   const structuredBinaryContentType =
@@ -602,16 +602,33 @@ function generateDefinition(
       { status: ${statusCode}
       })`;
   } else if (isBinaryResponse) {
-    const binaryResponse = `new HttpResponse(binaryBody,
+    const rawResponse = `new HttpResponse(binaryBody,
       { status: ${statusCode},
         headers: { 'Content-Type': '${jsStringLiteralEscape(binaryContentType)}' }
       })`;
+    let binaryResponse = rawResponse;
+    if (jsonResponseBesideBinary) {
+      const { contentType } = jsonResponseBesideBinary;
+      const headers =
+        contentType === 'application/json'
+          ? ''
+          : `, headers: { 'Content-Type': '${jsStringLiteralEscape(contentType)}' }`;
+      // A string can also be the body of a text response, which is not encoded.
+      const isRawBody = `binaryBody instanceof ${getGlobalTypeNames(context).blob}${
+        responsesByPreference.some((r) => isTextLikeContentType(r.contentType))
+          ? ` || typeof binaryBody === 'string'`
+          : ''
+      }`;
+      binaryResponse = `${isRawBody}
+      ? ${rawResponse}
+      : HttpResponse.json(binaryBody, { status: ${statusCode}${headers} })`;
+    }
     // A binary success next to a 204 No Content (e.g. `Blob | void`) must
     // branch at runtime: `new HttpResponse()` does not accept void.
     responseBody = isVoidUnionType
       ? `binaryBody === undefined
       ? new HttpResponse(null, { status: ${noContentStatusCode} })
-      : ${binaryResponse}`
+      : ${jsonResponseBesideBinary ? `(${binaryResponse})` : binaryResponse}`
       : binaryResponse;
   } else if (isVoidUnionType) {
     // Runtime branching for void union types (e.g. 200 JSON + 204 No Content).
