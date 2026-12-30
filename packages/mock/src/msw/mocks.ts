@@ -232,6 +232,47 @@ function unwrapExampleValue(example: unknown): unknown {
   return example;
 }
 
+function isStructuredSchema(
+  schema: ReturnType<typeof toObjectSchema>,
+): boolean {
+  const types = [schema.type].flat();
+  return (
+    types.includes('object') ||
+    types.includes('array') ||
+    !!schema.properties ||
+    !!schema.additionalProperties ||
+    !!schema.items ||
+    !!schema.allOf ||
+    !!schema.oneOf ||
+    !!schema.anyOf
+  );
+}
+
+/**
+ * Whether the response body is raw binary data. Core types every inline schema
+ * under a binary media type as `Blob`, structured ones included, but those are
+ * still mocked field by field and served as JSON (#2962).
+ */
+export function isTypedBlobResponse(
+  { isRef, value, originalSchema }: ResReqTypesValue,
+  context: ContextSpec,
+): boolean {
+  if (isRef || value !== getGlobalTypeNames(context).blob) {
+    return false;
+  }
+  if (!originalSchema || typeof originalSchema !== 'object') {
+    return true;
+  }
+  return !isStructuredSchema(
+    toObjectSchema(
+      resolveRef<OpenApiSchemaObject>(
+        originalSchema as OpenApiReferenceObject,
+        context,
+      ).schema,
+    ),
+  );
+}
+
 export function getResponsesMockDefinition({
   operationId,
   tags,
@@ -351,8 +392,7 @@ export function getResponsesMockDefinition({
     const responseImports = imports ? [...imports] : [];
     const importsBefore = responseImports.length;
     const isBinaryMediaBlob =
-      !isRef &&
-      definition === getGlobalTypeNames(context).blob &&
+      isTypedBlobResponse(response, context) &&
       !!response.contentType &&
       isBinaryContentType(response.contentType);
     const mockSchema =

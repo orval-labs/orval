@@ -47,7 +47,11 @@ import {
   mergeStrictMockSchemaKinds,
   mergeStrictMockSchemaTypeNames,
 } from '../mock-types';
-import { getMockDefinition, getMockOptionsDataOverride } from './mocks';
+import {
+  getMockDefinition,
+  getMockOptionsDataOverride,
+  isTypedBlobResponse,
+} from './mocks';
 
 /** The methods of MSW's `http` object. `query` is not one of them. */
 const MSW_HTTP_METHODS: ReadonlySet<string> = new Set([
@@ -341,8 +345,11 @@ function generateDefinition(
         !schema.contentEncoding)
     );
   };
-  const isTypedBlobResponse = (r: ResReqTypesValue) =>
-    !r.isRef && r.value === getGlobalTypeNames(context).blob;
+  // `contentTypes` mixes success and error media types, so an error-only binary
+  // type must not decide how this handler's own responses are served. Without
+  // responses (only `default` is declared) it is all there is to go by.
+  const responseContentTypes =
+    responses.length > 0 ? responses.map((r) => r.contentType) : contentTypes;
   // When preferredContentType matched, use binary schema metadata or core's
   // Blob type to decide the binary path — don't let the content-type name
   // alone force it (issue #2962). A structured schema (e.g. Pet) paired with
@@ -352,11 +359,11 @@ function generateDefinition(
   // helper.
   const isBinaryResponse = preferredContentTypeMatch
     ? responsesByPreference.some(
-        (r) => isSchemaBinary(r) || isTypedBlobResponse(r),
+        (r) => isSchemaBinary(r) || isTypedBlobResponse(r, context),
       )
-    : contentTypesByPreference.some((ct) => isBinaryContentType(ct)) ||
+    : responseContentTypes.some((ct) => isBinaryContentType(ct)) ||
       responsesByPreference.some(
-        (r) => isSchemaBinary(r) || isTypedBlobResponse(r),
+        (r) => isSchemaBinary(r) || isTypedBlobResponse(r, context),
       );
   const isReturnHttpResponse = value && value !== 'undefined';
 
@@ -503,7 +510,7 @@ function generateDefinition(
   const binaryContentType =
     (preferredContentTypeMatch && isBinaryContentType(preferredContentTypeMatch)
       ? preferredContentTypeMatch
-      : contentTypes.find((ct) => isBinaryContentType(ct))) ??
+      : responseContentTypes.find((ct) => isBinaryContentType(ct))) ??
     'application/octet-stream';
 
   // Pick the most specific MSW response helper based on the first

@@ -258,7 +258,7 @@ describe('generateMSW', () => {
           ...mockVerbOptions.response,
           definition: { success: 'Blob' },
           types: {
-            success: [{ key: '200', value: 'Blob' }],
+            success: [{ key: '200', value: 'Blob', contentType: 'image/png' }],
           },
           contentTypes: ['image/png'],
         },
@@ -277,7 +277,7 @@ describe('generateMSW', () => {
           ...mockVerbOptions.response,
           definition: { success: 'Blob' },
           types: {
-            success: [{ key: '200', value: 'Blob' }],
+            success: [{ key: '200', value: 'Blob', contentType: 'font/woff2' }],
           },
           contentTypes: ['font/woff2'],
         },
@@ -398,7 +398,9 @@ describe('generateMSW', () => {
           ...mockVerbOptions.response,
           definition: { success: 'Blob' },
           types: {
-            success: [{ key: '200', value: 'Blob' }],
+            success: [
+              { key: '200', value: 'Blob', contentType: 'application/pdf' },
+            ],
           },
           contentTypes: ['application/pdf'],
         },
@@ -860,6 +862,139 @@ describe('generateMSW', () => {
       );
     });
 
+    it('should keep an inline object under application/octet-stream as JSON when preferredContentType matches (#5115)', () => {
+      const verbOptions = createTestGeneratorVerbOptions({
+        ...mockVerbOptions,
+        response: {
+          imports: [],
+          definition: { success: 'Blob' },
+          types: {
+            success: [
+              {
+                key: '200',
+                value: 'Blob',
+                contentType: 'application/octet-stream',
+                originalSchema: {
+                  type: 'object',
+                  required: ['name'],
+                  properties: { name: { type: 'string' } },
+                },
+                imports: [],
+                schemas: [],
+                type: 'object',
+                isEnum: false,
+                isRef: false,
+                hasReadonlyProps: false,
+              },
+            ],
+          },
+          contentTypes: ['application/octet-stream'],
+        },
+      });
+
+      const result = generateMSW(verbOptions, {
+        ...baseOptions,
+        mock: {
+          type: OutputMockType.MSW,
+          preferredContentType: 'application/octet-stream',
+        },
+      });
+
+      expect(result.implementation.function).toContain('name: faker.string');
+      expect(result.implementation.function).not.toContain('new Blob([');
+      expect(result.implementation.handler).toContain('HttpResponse.json');
+      expect(result.implementation.handler).not.toContain('binaryBody');
+    });
+
+    it('should not let an error-only binary media type make the success handler binary (#5115)', () => {
+      const success = {
+        key: '200',
+        value: 'Pet',
+        contentType: 'application/json',
+        originalSchema: {
+          type: 'object' as const,
+          required: ['name'],
+          properties: { name: { type: 'string' as const } },
+        },
+        imports: [],
+        schemas: [],
+        type: 'object' as const,
+        isEnum: false,
+        isRef: false,
+        hasReadonlyProps: false,
+      };
+      const verbOptions = createTestGeneratorVerbOptions({
+        ...mockVerbOptions,
+        response: {
+          imports: [],
+          definition: { success: 'Pet', errors: 'Blob' },
+          types: {
+            success: [success],
+            errors: [
+              {
+                ...success,
+                key: '400',
+                value: 'Blob',
+                contentType: 'application/zip',
+                originalSchema: undefined,
+              },
+            ],
+          },
+          contentTypes: ['application/json', 'application/zip'],
+        },
+      });
+
+      const result = generateMSW(verbOptions, {
+        ...baseOptions,
+        mock: { type: OutputMockType.MSW, generateEachHttpStatus: true },
+      });
+      const [successHandler, errorHandler] = [
+        result.implementation.handler.split('MockHandler200')[0],
+        result.implementation.handler.split('MockHandler400')[1],
+      ];
+
+      expect(successHandler).toContain('HttpResponse.json');
+      expect(successHandler).not.toContain('application/zip');
+      expect(errorHandler).toContain('new HttpResponse(binaryBody');
+      expect(errorHandler).toContain(
+        "headers: { 'Content-Type': 'application/zip' }",
+      );
+    });
+
+    it('should take the binary header from the success response, not an earlier error media type (#5115)', () => {
+      const success = {
+        key: '200',
+        value: 'Blob',
+        contentType: 'application/pdf',
+        originalSchema: undefined,
+        imports: [],
+        schemas: [],
+        isEnum: false,
+        isRef: false,
+        hasReadonlyProps: false,
+      };
+      const verbOptions = createTestGeneratorVerbOptions({
+        ...mockVerbOptions,
+        response: {
+          imports: [],
+          definition: { success: 'Blob', errors: 'Blob' },
+          types: {
+            success: [success],
+            errors: [
+              { ...success, key: '400', contentType: 'application/zip' },
+            ],
+          },
+          contentTypes: ['application/zip', 'application/pdf'],
+        },
+      });
+
+      const result = generateMSW(verbOptions, baseOptions);
+
+      expect(result.implementation.handler).toContain(
+        "headers: { 'Content-Type': 'application/pdf' }",
+      );
+    });
+
     it('should ignore unmatched preferredContentType and use spec-order content types', () => {
       const mixedVerbOptions = createTestGeneratorVerbOptions({
         ...mockVerbOptions,
@@ -1113,7 +1248,9 @@ describe('generateMSW', () => {
         response: {
           ...mockVerbOptions.response,
           definition: { success: 'Blob' },
-          types: { success: [{ key: '200', value: 'Blob' }] },
+          types: {
+            success: [{ key: '200', value: 'Blob', contentType: 'IMAGE/PNG' }],
+          },
           contentTypes: ['IMAGE/PNG'],
         },
       });

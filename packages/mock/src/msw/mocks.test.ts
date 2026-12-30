@@ -161,6 +161,55 @@ describe('getResponsesMockDefinition', () => {
     expect(result.definitions[0]).not.toContain('faker.string.alpha');
   });
 
+  it.each([
+    {
+      name: 'object',
+      originalSchema: {
+        type: 'object' as const,
+        required: ['name'],
+        properties: { name: { type: 'string' as const } },
+      },
+    },
+    {
+      name: 'composed',
+      originalSchema: {
+        allOf: [
+          {
+            type: 'object' as const,
+            required: ['name'],
+            properties: { name: { type: 'string' as const } },
+          },
+        ],
+      },
+    },
+  ])(
+    'keeps the fields of an inline $name schema under a binary content type (#5115)',
+    ({ originalSchema }) => {
+      const result = getResponsesMockDefinition({
+        operationId: 'getOctetObject',
+        tags: [],
+        returnType: 'Blob',
+        responses: [
+          createTestResReqTypesValue({
+            key: '200',
+            value: 'Blob',
+            contentType: 'application/octet-stream',
+            originalSchema,
+            isRef: false,
+            type: 'object',
+          }),
+        ],
+        mockOptionsWithoutFunc: {},
+        context: createTestContextSpec(),
+        splitMockImplementations: [],
+      });
+
+      expect(result.definitions).toHaveLength(1);
+      expect(result.definitions[0]).toContain('name: faker.string');
+      expect(result.definitions[0]).not.toContain('new Blob([');
+    },
+  );
+
   it('does not mutate the response imports it is given (#3931)', () => {
     // An array of objects whose property is a `const` enum: the array branch
     // resolves its items with the array it was handed, and the item's value
