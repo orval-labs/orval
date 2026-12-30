@@ -1282,14 +1282,14 @@ const getHttpResourceVerbImports = (
   const resource = isRetrieval
     ? getResourceValueTypes(response, output)
     : undefined;
-  const { imports, parsed } = resource
-    ? { imports: response.imports, parsed: undefined }
+  const { imports, parsedSchemas } = resource
+    ? { imports: response.imports, parsedSchemas: [] }
     : getHttpClientResponseSchemas(
         { ...verbOptions, response },
         output,
         getUniqueContentTypes(response).length > 1,
       );
-  const schemas = resource?.schemas ?? (parsed ? [parsed] : []);
+  const schemas = resource?.schemas ?? parsedSchemas;
   const parsedNames = new Set(schemas.flatMap((schema) => schema.importNames));
   // The writer cannot drop an unused `Error` type, because a comment in the
   // file names it. A parsed response only needs its input type for date conversion.

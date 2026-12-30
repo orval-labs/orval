@@ -4,8 +4,10 @@ import {
   getArrayResponseSchema,
   getSchemaOutputTypeRef,
   getSchemaValueRef,
+  getStandardSchemaLibrary,
   hasSchemaImport,
   isBinaryResponseType,
+  isBodylessResponse,
   isStringNextToBodyless,
   isTextContentType,
   type NormalizedOutputOptions,
@@ -124,6 +126,80 @@ export const getJsonSuccessValues = (
   ),
 ];
 
+/**
+ * The JSON branches of a multi-content response that each parse with their
+ * own schema in the `accept` dispatch, one per media type. A bodyless
+ * sibling (a 204 recorded as `void`) is not a branch; the dispatch guards
+ * its empty body instead. Empty when a single JSON value covers every
+ * media type (the shared dispatch parses it), when no branch names a
+ * schema, or when statuses share a media type with different schemas,
+ * which `accept` cannot tell apart (#5053).
+ */
+export const getJsonBranchSchemas = (
+  response: GeneratorVerbOptions['response'],
+  override: GeneratorVerbOptions['override'],
+  output: NormalizedOutputOptions,
+) => {
+  if (
+    !override.angular.runtimeValidation.enabled ||
+    !isZodSchemaOutput(output) ||
+    getJsonSuccessValues(response).length <= 1
+  ) {
+    return [];
+  }
+  const byContentType = new Map<string, ResReqTypesValue>();
+  for (const type of getSuccessTypes(response)) {
+    if (
+      !type.contentType ||
+      !isJsonContentType(type.contentType) ||
+      isBodylessResponse(type)
+    ) {
+      continue;
+    }
+    const seen = byContentType.get(type.contentType);
+    if (seen && seen.value !== type.value) return [];
+    byContentType.set(type.contentType, seen ?? type);
+  }
+  // Media types that only a parameter (or casing) tells apart cannot be
+  // matched reliably once parameters are normalized away, so conflicting
+  // schemas under one base type stay unparsed like a shared media type.
+  const byBaseType = new Map<string, string>();
+  for (const type of byContentType.values()) {
+    const base = (type.contentType.split(';')[0] ?? '').trim().toLowerCase();
+    const seen = byBaseType.get(base);
+    if (seen && seen !== type.value) return [];
+    byBaseType.set(base, type.value);
+  }
+  const branches = [...byContentType.values()].map((type) => ({
+    contentType: type.contentType as string,
+    value: type.value,
+    schema: resolveValidatableSchema(response.imports, type.value, output),
+  }));
+  if (!branches.some(({ schema }) => schema)) return [];
+  // Only a referenced response gets a deserializer that converts each
+  // media type; inline JSON media types keep their date strings, which a
+  // `zod.date()` schema would reject, so those branches stay unparsed
+  // under `useDatesTransform` as they were (#5053).
+  if (
+    override.useDatesTransform &&
+    !getStandardSchemaLibrary(output) &&
+    (byContentType.size > 1 ||
+      getSuccessTypes(response).some(
+        (type) => isBodylessResponse(type) || !type.contentType,
+      ))
+  ) {
+    const bodyBearing = response.types.success.filter(
+      (type) => !isBodylessResponse(type) && !!type.contentType,
+    );
+    const referenced =
+      bodyBearing.length === 1 &&
+      !!bodyBearing[0].representations &&
+      !!bodyBearing[0].additionalRepresentations?.length;
+    if (!referenced) return [];
+  }
+  return branches;
+};
+
 /** Service methods, including mutations in resource files, share these bindings. */
 export const getHttpClientResponseSchemas = (
   { response, override, mutator }: GeneratorVerbOptions,
@@ -131,23 +207,31 @@ export const getHttpClientResponseSchemas = (
   multiContent: boolean,
 ) => {
   const { imports } = response;
-  if (mutator) return { imports };
+  if (mutator) return { imports, parsedSchemas: [] };
   if (
     isStringNextToBodyless(response) &&
     (output.override.useBrandedTypes || multiContent)
   ) {
-    return { imports: omitSuccessImports(response).imports };
+    return {
+      imports: omitSuccessImports(response).imports,
+      parsedSchemas: [],
+    };
   }
   if (
     !override.angular.runtimeValidation.enabled ||
     !isZodSchemaOutput(output)
   ) {
-    return { imports };
+    return { imports, parsedSchemas: [] };
   }
 
   const jsonValues = getJsonSuccessValues(response);
-  // The JSON branch is parsed with the schema it names, not the alias
+  // Each JSON branch is parsed with the schema it names, not the alias
   // union of every media type a referenced response lists (#5053).
+  const branchSchemas = multiContent
+    ? getJsonBranchSchemas(response, override, output).flatMap(
+        ({ schema }) => schema ?? [],
+      )
+    : [];
   const parsed =
     multiContent && jsonValues.length !== 1
       ? undefined
@@ -155,17 +239,27 @@ export const getHttpClientResponseSchemas = (
           ? resolveValidatableSchema(imports, jsonValues[0], output)
           : undefined) ??
         resolveValidatableSchema(imports, response.definition.success, output));
-  if (parsed) {
-    // The JSON branch is typed with the output of the schema it names,
-    // which the alias parse does not import (#5053).
+  const parsedSchemas = branchSchemas.length
+    ? branchSchemas
+    : parsed
+      ? [parsed]
+      : [];
+  if (parsedSchemas.length) {
+    // A JSON branch is typed with the output of the schema it names,
+    // which an alias parse does not import (#5053).
     const branchNames = new Set(
       jsonValues.flatMap(
         (value) =>
           resolveValidatableSchema(imports, value, output)?.importNames ?? [],
       ),
     );
-    for (const name of parsed.importNames) branchNames.delete(name);
-    return { imports: [...imports, ...getOutputImports(branchNames)], parsed };
+    for (const schema of parsedSchemas) {
+      for (const name of schema.importNames) branchNames.delete(name);
+    }
+    return {
+      imports: [...imports, ...getOutputImports(branchNames)],
+      parsedSchemas,
+    };
   }
 
   // A status union has no single parser. ClientResult still references the
@@ -176,7 +270,10 @@ export const getHttpClientResponseSchemas = (
         resolveValidatableSchema(imports, value, output)?.importNames ?? [],
     ),
   );
-  return { imports: [...imports, ...getOutputImports(names)] };
+  return {
+    imports: [...imports, ...getOutputImports(names)],
+    parsedSchemas,
+  };
 };
 
 export const getOutputImports = (

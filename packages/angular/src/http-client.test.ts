@@ -5450,9 +5450,10 @@ describe('useDatesTransform', () => {
       );
     });
 
-    // Two JSON schemas have no single parser; the alias union would strip
-    // the second branch's fields, so neither branch is parsed (#5053).
-    it('does not parse a referenced response with two JSON schemas', async () => {
+    // Each JSON branch is typed with its own schema output, so each is
+    // parsed with that schema; the alias union would strip the other
+    // branch's fields and skip its defaults (#5053).
+    it('parses each JSON branch of a referenced response with two JSON schemas', async () => {
       const output = zodOutput();
       const context = createContextSpec(output);
       context.spec.components = {
@@ -5489,7 +5490,20 @@ describe('useDatesTransform', () => {
 
       const { implementation, imports } = await generate(verb, output);
 
-      expect(implementation).not.toContain('.parse(');
+      expect(implementation).toContain("=== 'application/json'");
+      expect(implementation).toContain('PetSchema.parse(data)');
+      expect(implementation).toContain("=== 'application/vnd.full+json'");
+      expect(implementation).toContain('TagSchema.parse(data)');
+      expect(implementation).not.toContain('ReportResponse.parse');
+      expect(implementation).toContain(
+        'Observable<PetSchemaOutput | TagSchemaOutput | string>',
+      );
+      expect(imports).toContainEqual(
+        expect.objectContaining({ name: 'PetSchema', values: true }),
+      );
+      expect(imports).toContainEqual(
+        expect.objectContaining({ name: 'TagSchema', values: true }),
+      );
       expect(imports).toContainEqual(
         expect.objectContaining({ name: 'PetSchemaOutput' }),
       );
@@ -5499,6 +5513,110 @@ describe('useDatesTransform', () => {
       expect(imports).not.toContainEqual(
         expect.objectContaining({ name: 'ReportResponse', values: true }),
       );
+
+      const separateOutput = datesOutput(
+        {
+          angular: {
+            ...angularOverride('httpClient'),
+            observeMode: 'separate',
+            runtimeValidation: { enabled: true, strategy: 'throw' },
+          },
+        },
+        {
+          schemas: {
+            type: 'zod',
+            path: '/tmp/schemas',
+          } as NormalizedOutputOptions['schemas'],
+        },
+      );
+      const separate = await generate(
+        datedVerb({
+          output: separateOutput,
+          operationId: 'readRef',
+          operationName: 'readRef',
+          typeName: 'readRef',
+          params: [],
+          props: [],
+          response: verb.response,
+        }),
+        separateOutput,
+      );
+
+      expect(separate.implementation).toContain(
+        'PetSchema.parse(response.body)',
+      );
+      expect(separate.implementation).toContain('TagSchema.parse(event.body)');
+      expect(separate.imports).toContainEqual(
+        expect.objectContaining({ name: 'HttpResponse', values: true }),
+      );
+
+      // A bodyless 204 sibling answers with an empty body, which the
+      // branch schema would reject, so it passes through unparsed.
+      const with204 = await generate(
+        datedVerb({
+          output,
+          operationId: 'readRef',
+          operationName: 'readRef',
+          typeName: 'readRef',
+          params: [],
+          props: [],
+          response: getResponse({
+            responses: {
+              '200': { $ref: '#/components/responses/Report' },
+              '204': { description: 'none' },
+            },
+            operationName: 'readRef',
+            context,
+            resolveRepresentations: true,
+          }),
+        }),
+        output,
+      );
+
+      expect(with204.implementation).toContain(
+        'data == null ? data : PetSchema.parse(data)',
+      );
+      expect(with204.implementation).toContain(
+        'data == null ? data : TagSchema.parse(data)',
+      );
+      expect(with204.implementation).toContain(
+        'Observable<PetSchemaOutput | TagSchemaOutput | void | string>',
+      );
+
+      // Inline JSON media types get no per-media-type deserializer, so
+      // their date strings would fail the schema; they stay unparsed
+      // under `useDatesTransform` as they were.
+      const inline = await generate(
+        datedVerb({
+          output,
+          operationId: 'readInline',
+          operationName: 'readInline',
+          typeName: 'readInline',
+          params: [],
+          props: [],
+          response: getResponse({
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Pet' },
+                  },
+                  'application/vnd.full+json': {
+                    schema: { $ref: '#/components/schemas/Tag' },
+                  },
+                },
+              },
+            },
+            operationName: 'readInline',
+            context,
+            resolveRepresentations: true,
+          }),
+        }),
+        output,
+      );
+
+      expect(inline.implementation).not.toContain('.parse(');
     });
 
     it('sends a parsed request body as the schema returns it', async () => {

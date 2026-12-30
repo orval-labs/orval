@@ -17,10 +17,14 @@ import { Injectable, inject } from '@angular/core';
 import { map } from 'rxjs';
 import type { Observable } from 'rxjs';
 
-import { GetItemLabel200One, ImageMetadata, Item } from './model';
+import {
+  GetItemLabel200One,
+  GetItemName200One,
+  ImageMetadata,
+  Item,
+} from './model';
 import type {
   GetItemLabel200OneOutput,
-  GetItemName200One,
   GetItemName200OneOutput,
   ImageMetadataOutput,
   ItemOutput,
@@ -345,33 +349,51 @@ export class AngularMultiContentDispatchTestService {
     id: string,
     accept?: GetItemNameAccept,
     options?: HttpClientOptions,
-  ): Observable<GetItemName200One | Item>;
+  ): Observable<GetItemName200OneOutput | ItemOutput>;
   getItemName(
     id: string,
     accept: GetItemNameAccept = 'application/json',
     options?: HttpClientOptions,
-  ): Observable<GetItemName200One | Item> {
+  ): Observable<GetItemName200OneOutput | ItemOutput> {
     const requestHeaders = (
       options?.headers instanceof HttpHeaders
         ? options.headers
         : new HttpHeaders(options?.headers)
     ).set('Accept', accept);
 
-    if (accept.includes('json') || accept.includes('+json')) {
-      return this.http.get<GetItemName200One | Item>(`/items/${id}/name`, {
+    if (
+      (accept.split(';')[0] ?? '').trim().toLowerCase() === 'application/json'
+    ) {
+      return this.http
+        .get<GetItemName200OneOutput>(`/items/${id}/name`, {
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
+          responseType: 'json',
+          headers: requestHeaders,
+        })
+        .pipe(map((data) => GetItemName200One.parse(data)));
+    } else if (
+      (accept.split(';')[0] ?? '').trim().toLowerCase() ===
+      'application/vnd.api+json'
+    ) {
+      return this.http
+        .get<ItemOutput>(`/items/${id}/name`, {
+          ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+          observe: 'body',
+          responseType: 'json',
+          headers: requestHeaders,
+        })
+        .pipe(map((data) => Item.parse(data)));
+    }
+
+    return this.http
+      .get<GetItemName200OneOutput>(`/items/${id}/name`, {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',
         responseType: 'json',
         headers: requestHeaders,
-      });
-    }
-
-    return this.http.get<GetItemName200One | Item>(`/items/${id}/name`, {
-      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
-      observe: 'body',
-      responseType: 'json',
-      headers: requestHeaders,
-    });
+      })
+      .pipe(map((data) => GetItemName200One.parse(data)));
   }
 
   /**
