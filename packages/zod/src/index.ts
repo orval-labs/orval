@@ -3877,6 +3877,17 @@ export const generateZodValidationSchemaDefinition = (
     }
   }
 
+  // Before the extensions, which expect a `Date`.
+  if (decodesDate) {
+    functions.push([
+      'decode',
+      {
+        type: 'Date',
+        transform: '(value) => new Date(value)',
+      } satisfies DecodeArgs,
+    ]);
+  }
+
   // Each extension matches an OpenAPI type/format pair. An empty `format`
   // matches properties without an explicit OpenAPI format. Preserve the array
   // order and allow multiple extensions targeting the same pair.
@@ -3895,16 +3906,6 @@ export const generateZodValidationSchemaDefinition = (
     if (refinementsArray.length > 0) {
       functions.push(['refine', refinementsArray]);
     }
-  }
-
-  if (decodesDate) {
-    functions.push([
-      'decode',
-      {
-        type: 'Date',
-        transform: '(value) => new Date(value)',
-      } satisfies DecodeArgs,
-    ]);
   }
 
   // After the wire-side checks and refinements, which validate the string.

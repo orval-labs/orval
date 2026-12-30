@@ -9,7 +9,12 @@ import {
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { noopReporter, type OutputOptions, withReporter } from '@orval/core';
+import {
+  defineSchemaExtension,
+  noopReporter,
+  type OutputOptions,
+  withReporter,
+} from '@orval/core';
 import {
   afterAll,
   afterEach,
@@ -776,6 +781,46 @@ describe('mcp inputs that JSON cannot hold (#5111)', () => {
           bodyParams: { file: 'A'.repeat(4_194_304) },
         }).success,
       ).toBe(true);
+    });
+
+    it('run the refinements of `schemaExtension` on the decoded value', async () => {
+      const target = specOf({
+        alone: objectOf({ day: DAY }),
+        composed: {
+          allOf: [objectOf({ day: DAY }), objectOf({ day: DAY })],
+        },
+      });
+      await generateServer(
+        `${name}-extension`,
+        {
+          ...override,
+          zod: {
+            ...override?.zod,
+            schemaExtension: [
+              defineSchemaExtension<'string', Date>({
+                type: 'string',
+                format: 'date',
+                validatorsGenerator: () => ({
+                  callable: (value) => value.getUTCFullYear() === 2024,
+                  bindings: null,
+                }),
+              }),
+            ],
+          } as NonNullable<OutputOptions['override']>['zod'],
+        },
+        { target },
+      );
+      const extended = await loadGenerated(`${name}-extension`);
+
+      for (const schema of ['AloneInput', 'ComposedInput']) {
+        const parse = (day: string) =>
+          extended[schema].safeParse({ bodyParams: { day } });
+        expect(parse('2024-05-06')).toMatchObject({
+          success: true,
+          data: { bodyParams: { day: new Date('2024-05-06') } },
+        });
+        expect(parse('2023-05-06')).toMatchObject({ success: false });
+      }
     });
 
     it('decode a renamed key that several `allOf` parts check', async () => {
