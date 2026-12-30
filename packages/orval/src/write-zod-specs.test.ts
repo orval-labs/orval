@@ -1686,7 +1686,9 @@ describe('writeZodSchemas with generateReusableSchemas', () => {
 
     // The recursive TS type is generated and the const is pinned to it.
     expect(nodeContent).toContain('export type Node = ');
-    expect(nodeContent).toContain('export const Node: zod.ZodType<Node> = ');
+    expect(nodeContent).toContain(
+      'export const Node: zod.ZodType<Node, NodeInput> = ',
+    );
     // Cross-file reference to Edge is imported (so the generated type resolves).
     expect(nodeContent).toMatch(/from '\.\/Edge'/);
     // The acyclic `zod.input<typeof Node>` alias would be circular here.
@@ -1888,7 +1890,9 @@ describe('writeZodSchemas with generateReusableSchemas', () => {
         'utf8',
       );
 
-      expect(nodeContent).toContain('export const Node: zod.ZodType<Node> = ');
+      expect(nodeContent).toContain(
+        'export const Node: zod.ZodType<Node, NodeInput> = ',
+      );
       expect(nodeContent).toMatch(/id\?: number;/);
       expect(nodeContent).not.toContain('bigint');
     } finally {
@@ -1948,7 +1952,7 @@ describe('writeZodSchemas with generateReusableSchemas', () => {
     // The recursive path is taken (so the hand-written body is in play) and
     // references the hoisted sub-model.
     expect(actionContent).toContain(
-      'export const Action: zod.ZodType<Action> = ',
+      'export const Action: zod.ZodType<Action, ActionInput> = ',
     );
     expect(actionContent).toMatch(/meta\??: ActionMeta/);
     // The sub-model is declared locally in the same file — not a dangling

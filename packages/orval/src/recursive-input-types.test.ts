@@ -1,0 +1,286 @@
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import path from 'node:path';
+
+import type { OpenApiDocument, OutputOptions } from '@orval/core';
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
+
+import { typeCheck } from '../../core/src/test-utils/typescript';
+import { generateSpec } from './generate-spec';
+import { normalizeOptions } from './utils';
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+
+const createSpec = (schemas: object) =>
+  ({
+    openapi: '3.1.0',
+    info: { title: 'Recursive', version: '1.0.0' },
+    paths: {
+      '/holder': {
+        get: {
+          operationId: 'getHolder',
+          responses: {
+            200: {
+              description: 'ok',
+              content: { 'application/json': { schema: ref('Holder') } },
+            },
+          },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        Holder: {
+          type: 'object',
+          required: ['node'],
+          properties: { node: ref('Node') },
+        },
+        ...schemas,
+      },
+    },
+  }) as OpenApiDocument;
+
+const nodeWith = (properties: object) => ({
+  Node: {
+    type: 'object',
+    required: Object.keys(properties),
+    properties: { ...properties, next: ref('Node') },
+  },
+});
+
+describe('input types of recursive schemas', () => {
+  // In the package, so that the generated files resolve `zod`.
+  const parent = path.resolve(import.meta.dirname, '../../zod');
+  let workspace: string;
+
+  beforeEach(async () => {
+    workspace = await mkdtemp(path.join(parent, '.orval-recursive-input-'));
+  });
+
+  afterEach(async () => {
+    await rm(workspace, { recursive: true, force: true });
+  });
+
+  /** Generates the schemas and type-checks them together with `usage`. */
+  const check = async (
+    schemas: object,
+    usage: string,
+    {
+      zod = { version: 4 },
+      override,
+      ...output
+    }: Omit<OutputOptions, 'target' | 'override'> & {
+      zod?: NonNullable<OutputOptions['override']>['zod'];
+      override?: OutputOptions['override'];
+    } = {},
+  ) => {
+    await generateSpec(
+      workspace,
+      await normalizeOptions(
+        {
+          input: { target: createSpec(schemas) },
+          output: {
+            target: './out.ts',
+            client: 'zod',
+            ...output,
+            override: {
+              ...override,
+              zod: { ...zod, generateReusableSchemas: true },
+            },
+          },
+        },
+        workspace,
+      ),
+    );
+    const files = readdirSync(workspace, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.ts'))
+      .toSorted();
+    let source = '';
+    for (const file of files) {
+      const filePath = path.join(workspace, file);
+      let content = readFileSync(filePath, 'utf8');
+      if (zod.version === 3) {
+        content = content.replace("from 'zod'", "from 'zod/v3'");
+        writeFileSync(filePath, content);
+      }
+      source += content;
+    }
+    const from = output.schemas ? './schemas' : './out';
+    const errors = typeCheck(
+      {
+        ...Object.fromEntries(files.map((file) => [file, undefined])),
+        'usage.ts': `import type { Holder } from '${from}';\n${usage}\n`,
+      },
+      {
+        cwd: workspace,
+        compilerOptions: {
+          strict: true,
+          skipLibCheck: true,
+          types: [],
+          module: 'ESNext',
+          moduleResolution: 'bundler',
+          target: 'ES2022',
+          verbatimModuleSyntax: true,
+        },
+      },
+    );
+    return { source, errors };
+  };
+
+  it.each([
+    ['Zod 4', {}, 'zod.ZodType<Node, NodeInput>'],
+    [
+      'Zod 3',
+      { zod: { version: 3 as const } },
+      'zod.ZodType<Node, zod.ZodTypeDef, NodeInput>',
+    ],
+    [
+      'Zod Mini',
+      { zod: { version: 4 as const, variant: 'mini' as const } },
+      'zod.ZodMiniType<Node, NodeInput>',
+    ],
+  ])(
+    'keeps the input typed and defaults optional in %s',
+    async (_, options, pin) => {
+      const { source, errors } = await check(
+        nodeWith({
+          name: { type: 'string' },
+          size: { type: 'number', default: 1 },
+        }),
+        `export const holder: Holder = { node: { name: 'a', next: { name: 'b' } } };
+export const name: string = holder.node.name;
+// @ts-expect-error the name is a string
+export const wrong: Holder = { node: { name: 1 } };`,
+        options,
+      );
+
+      expect(errors).toEqual([]);
+      expect(source).toContain(`export const Node: ${pin} = `);
+    },
+  );
+
+  it('imports the input types of schemas in other files', async () => {
+    const { source, errors } = await check(
+      {
+        ...nodeWith({ edges: { type: 'array', items: ref('Edge') } }),
+        Edge: {
+          type: 'object',
+          required: ['to', 'weight'],
+          properties: {
+            to: ref('Node'),
+            weight: { type: 'number', default: 1 },
+          },
+        },
+      },
+      `export const holder: Holder = { node: { edges: [{ to: { edges: [] } }] } };`,
+      { schemas: { path: './schemas', type: 'zod' } },
+    );
+
+    expect(errors).toEqual([]);
+    expect(source).toMatch(/import type \{ EdgeInput \} from '\.\/[Ee]dge/);
+  });
+
+  it('avoids the names of other schemas and of nested models', async () => {
+    const { source, errors } = await check(
+      {
+        ...nodeWith({
+          input: {
+            type: 'object',
+            required: ['depth'],
+            properties: { depth: { type: 'number', default: 1 } },
+          },
+        }),
+        NodeInput2: { type: 'string' },
+      },
+      `export const holder: Holder = { node: { input: {} } };`,
+    );
+
+    expect(errors).toEqual([]);
+    expect(source).toContain('zod.ZodType<Node, NodeInput3>');
+  });
+
+  it('takes a default from another allOf member', async () => {
+    const { errors } = await check(
+      {
+        Base: {
+          type: 'object',
+          properties: { label: { type: 'string', default: 'a' } },
+        },
+        Node: {
+          allOf: [
+            ref('Base'),
+            { type: 'object', properties: { next: ref('Node') } },
+            { type: 'object', required: ['label'] },
+          ],
+        },
+      },
+      `export const holder: Holder = { node: { next: {} } };`,
+    );
+
+    expect(errors).toEqual([]);
+  });
+
+  it('accepts undefined for a schema that has a default itself', async () => {
+    const { errors } = await check(
+      {
+        Node: {
+          type: 'object',
+          default: {},
+          properties: { next: ref('Node') },
+        },
+      },
+      `export const holder: Holder = { node: undefined };`,
+    );
+
+    expect(errors).toEqual([]);
+  });
+
+  it('types a coerced value as unknown', async () => {
+    const { errors } = await check(
+      nodeWith({
+        size: { type: 'number' },
+        kind: { type: 'string', enum: ['a'] },
+      }),
+      `export const holder: Holder = { node: { size: '1', kind: 'a' } };
+// @ts-expect-error an enum is not coerced
+export const wrong: Holder = { node: { size: 1, kind: 'b' } };`,
+      { zod: { version: 4, coerce: { body: ['number'] } } },
+    );
+
+    expect(errors).toEqual([]);
+  });
+
+  it('uses the wire keys and the wire value of a codec', async () => {
+    writeFileSync(
+      path.join(workspace, 'money.ts'),
+      `import * as zod from 'zod';
+export type Money = { cents: number };
+export const moneyCodec = zod.codec(zod.string(), zod.custom<Money>(), {
+  decode: (value) => ({ cents: Number(value) }),
+  encode: (value) => String(value.cents),
+});
+`,
+    );
+    const { errors } = await check(
+      nodeWith({ unit_price: { type: 'string', format: 'money' } }),
+      `export const holder: Holder = { node: { unit_price: '5' } };`,
+      {
+        override: {
+          namingConvention: { properties: 'camelCase' },
+          formatType: {
+            money: {
+              type: 'Money',
+              import: { name: 'Money', importPath: './money' },
+              zod: {
+                codec: 'moneyCodec',
+                codecImport: { name: 'moneyCodec', importPath: './money' },
+              },
+            },
+          },
+        },
+      },
+    );
+
+    expect(errors).toEqual([]);
+  });
+});

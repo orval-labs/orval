@@ -79,8 +79,15 @@ export interface ZodExportBlock {
   companionTypes?: boolean;
   /** Split into an `<name>Item` schema plus a bounded array wrapper. */
   arrayItem?: { rules?: { min?: number; max?: number } };
-  /** Pin a recursive schema to a hand-written TS type instead of inferring it. */
-  recursivePin?: { tsBody: string };
+  /**
+   * Pin a recursive schema to hand-written TS types instead of inferring them.
+   * `input` is the type `parse` takes. Without it Zod 4 falls back to `unknown`
+   * and Zod 3 to the output type.
+   */
+  recursivePin?: {
+    tsBody: string;
+    input?: { name: string; tsBody: string; isZodV4: boolean };
+  };
 }
 
 const renderArrayWithBounds = (
@@ -122,9 +129,17 @@ const renderBrand = (block: ZodExportBlock) =>
 export const renderZodExport = (block: ZodExportBlock): string => {
   if (block.recursivePin) {
     const typeName = getZodTypeName(block.variant);
+    const { tsBody, input } = block.recursivePin;
+    const typeArgs = [
+      block.name,
+      // Zod 3 has the definition between the output and the input.
+      ...(input && !input.isZodV4 ? ['zod.ZodTypeDef'] : []),
+      ...(input ? [input.name] : []),
+    ].join(', ');
     return (
-      `export type ${block.name} = ${block.recursivePin.tsBody};\n\n` +
-      `export const ${block.name}: zod.${typeName}<${block.name}> = ${block.expression};\n\n` +
+      `export type ${block.name} = ${tsBody};\n\n` +
+      (input ? `export type ${input.name} = ${input.tsBody};\n\n` : '') +
+      `export const ${block.name}: zod.${typeName}<${typeArgs}> = ${block.expression};\n\n` +
       `export type ${block.name}Output = zod.output<typeof ${block.name}>;`
     );
   }
