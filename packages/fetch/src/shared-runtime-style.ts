@@ -55,6 +55,7 @@ import {
 } from '@orval/core';
 
 import pkg from '../package.json' with { type: 'json' };
+import { serializeDateHeaders } from './header-parameters';
 import {
   FACTORY_EXECUTE_OPTIONS,
   isFetchFactoryMode,
@@ -607,6 +608,9 @@ export const generateSharedRequestFunction = (
 
   const arrayFormat = override.fetch.arrayFormat;
   const parameters = getOperationParameters({ pathRoute, verb }, context);
+  const dateHeaders = headers
+    ? serializeDateHeaders(parameters, context)
+    : undefined;
   const names = (group: { name: string }[]) =>
     group.map((parameter) => parameter.name);
   const delimited = getDelimitedParameters(parameters, context);
@@ -874,7 +878,7 @@ export const generateSharedRequestFunction = (
         ]
       : []),
     ...(accept ? [`accept: '${jsStringLiteralEscape(accept)}'`] : []),
-    ...(headers ? ['headers'] : []),
+    ...(headers ? [dateHeaders ? `headers: ${dateHeaders}` : 'headers'] : []),
     ...(responseType ? [`responseType: '${responseType}'`] : []),
     ...(encodeBodyName ? [`encodeBody: ${encodeBodyName}`] : []),
     // A client-config mutator issues the request itself, so it only gets the

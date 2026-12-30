@@ -2071,6 +2071,194 @@ describe('generateRequestFunction — getHeaders helper (#4034)', () => {
   });
 });
 
+describe.each([
+  ['inline', generateRequestFunction],
+  ['shared', generateSharedRequestFunction],
+] as const)('%s fetch Date header parameters', (_, generate) => {
+  const headerParameters = [
+    {
+      name: 'X-Request-Date',
+      in: 'header',
+      schema: { type: 'string', format: 'date' },
+    },
+    {
+      name: 'X-Request-At',
+      in: 'header',
+      schema: { type: 'string', format: 'date-time' },
+    },
+    {
+      name: 'X-Request-Id',
+      in: 'header',
+      schema: { type: 'string' },
+    },
+  ];
+  const headersType = 'Record<string, Date | string | undefined>';
+
+  const implementation = (
+    useDates = true,
+    parameters = headerParameters,
+    context = makeContext(parameters as TestParameter[], useDates),
+  ) => {
+    const verbOptions = makeVerbOptions({
+      override: {
+        ...makeVerbOptions().override,
+        requestOptions: true,
+        useDates,
+      },
+    });
+    verbOptions.headers = {
+      schema: { name: headersType, model: '', imports: [] },
+      deps: [],
+      isOptional: true,
+    };
+    verbOptions.props = [
+      {
+        name: 'headers',
+        definition: `headers?: ${headersType}`,
+        implementation: `headers?: ${headersType}`,
+        default: undefined,
+        required: false,
+        type: GetterPropType.HEADER,
+      },
+    ];
+    return generate(verbOptions, makeOptions(context));
+  };
+
+  it('formats Date-only headers as YYYY-MM-DD and date-time headers as ISO', () => {
+    const code = implementation();
+    expect(code).toContain(
+      "'X-Request-Date': ((value: unknown): string => value instanceof globalThis.Date",
+    );
+    expect(code).toContain('value.toISOString().slice(0, 10)');
+    expect(code).toContain(
+      "'X-Request-At': ((value: unknown): string => value instanceof globalThis.Date",
+    );
+    expect(code).toContain('value.toISOString()');
+  });
+
+  it('formats an explicit Date mapping for a date-only header', () => {
+    const context = makeContext(headerParameters as TestParameter[], false);
+    context.output.override.formatType = { date: { type: 'Date' } };
+    const verbOptions = makeVerbOptions({
+      override: {
+        ...makeVerbOptions().override,
+        requestOptions: true,
+        formatType: { date: { type: 'Date' } },
+      },
+    });
+    verbOptions.headers = {
+      schema: { name: headersType, model: '', imports: [] },
+      deps: [],
+      isOptional: true,
+    };
+    verbOptions.props = [
+      {
+        name: 'headers',
+        definition: `headers?: ${headersType}`,
+        implementation: `headers?: ${headersType}`,
+        default: undefined,
+        required: false,
+        type: GetterPropType.HEADER,
+      },
+    ];
+    expect(generate(verbOptions, makeOptions(context))).toContain(
+      "'X-Request-Date': ((value: unknown): string => value instanceof globalThis.Date",
+    );
+  });
+
+  it('leaves header strings untouched when useDates is off', () => {
+    const code = implementation(
+      false,
+      headerParameters,
+      makeContext(headerParameters as TestParameter[], false),
+    );
+    expect(code).not.toContain("'X-Request-Date': ((value");
+    expect(code).not.toContain('headers ? { ...headers');
+  });
+
+  it('formats Date-only headers with the configured encoder', () => {
+    const context = makeContext(headerParameters as TestParameter[], true);
+    context.output.override.formatType = {
+      date: { type: 'Date', encode: 'formatDay' },
+    };
+    expect(implementation(true, headerParameters, context)).toContain(
+      'formatDay(value)',
+    );
+  });
+
+  if (generate === generateRequestFunction) {
+    it('sends formatted Date-only and Date-time headers', async () => {
+      const code = implementation();
+      const fetch = vi.fn((_url: string, _init: RequestInit) =>
+        Promise.resolve(
+          new Response('[]', {
+            headers: { 'content-type': 'application/json' },
+          }),
+        ),
+      );
+      const request = runInNewContext(`${toCommonJsScript(code)}; listPets`, {
+        exports: {},
+        fetch,
+        Headers,
+        Date,
+        Number,
+        Response,
+      }) as (
+        headers: Record<string, Date | string | undefined>,
+        options?: RequestInit,
+      ) => Promise<unknown>;
+
+      const date = new Date('2024-05-06T15:20:30.123Z');
+      await request({
+        'X-Request-Date': date,
+        'X-Request-At': date,
+        'X-Request-Id': 'abc',
+      });
+
+      expect(fetch.mock.calls[0]?.[1].headers).toEqual({
+        'X-Request-Date': '2024-05-06',
+        'X-Request-At': '2024-05-06T15:20:30.123Z',
+        'X-Request-Id': 'abc',
+      });
+    });
+
+    it('sends an invalid Date header as Invalid Date', async () => {
+      const code = implementation();
+      const fetch = vi.fn((_url: string, _init: RequestInit) =>
+        Promise.resolve(
+          new Response('[]', {
+            headers: { 'content-type': 'application/json' },
+          }),
+        ),
+      );
+      const request = runInNewContext(`${toCommonJsScript(code)}; listPets`, {
+        exports: {},
+        fetch,
+        Headers,
+        Date,
+        Number,
+        Response,
+      }) as (
+        headers: Record<string, Date | string | undefined>,
+      ) => Promise<unknown>;
+
+      await request({ 'X-Request-Date': new Date(NaN) });
+      expect(fetch.mock.calls[0]?.[1].headers).toMatchObject({
+        'X-Request-Date': 'Invalid Date',
+      });
+    });
+
+    it('type-checks the generated header serialization', () => {
+      expect(
+        typeCheckFiles(
+          { '/client.ts': `type Pet = { id: number };\n${implementation()}` },
+          ['lib.es2022.d.ts', 'lib.dom.d.ts'],
+        ),
+      ).toEqual([]);
+    });
+  }
+});
+
 describe('useBigInt JSON request bodies', () => {
   // `scope` declares names a generated file can import, such as schemas.
   const sendBody = async (contentType: string, body: unknown, scope = '') => {
