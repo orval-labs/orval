@@ -345,9 +345,24 @@ describe('stripComments with template expressions', () => {
     ['a negation in a spread', '({ ...!/[`]/.test(v) })'],
     ['a negation after for await', 'for await (v of w)!/[`]/.test(v)'],
     ['a negation after of', 'for (v of!/[`]/.test(v)) w()'],
+    ['of in a for head', 'for (const x of /["]/.source) { Foo(); }'],
     ['an arrow', '() => /[`]/.test(v)'],
   ])('reads a slash after %s as a regular expression', (_, expression) => {
     const code = `${expression}; use('encode', Signal);`;
+    const stripped = stripComments(code, { keepTemplateExpressions: true });
+    expect(stripped).toContain('Signal');
+    expect(stripped).not.toContain('encode');
+  });
+
+  // A slash after an identifier named `of` divides, unless `of` is the
+  // keyword of a for head. Read as a regex, it would swallow the comment
+  // opener and leave the comment text visible.
+  it.each([
+    ['an identifier named of', 'const a = of / 2;'],
+    ['a member named of', 'const a = x.of / 2;'],
+    ['of starting a classic for head', 'for (of / 2;;) { break; }'],
+  ])('reads a slash after %s as a division', (_, expression) => {
+    const code = `${expression} /* encode */ use(Signal);`;
     const stripped = stripComments(code, { keepTemplateExpressions: true });
     expect(stripped).toContain('Signal');
     expect(stripped).not.toContain('encode');

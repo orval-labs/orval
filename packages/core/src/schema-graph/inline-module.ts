@@ -163,8 +163,10 @@ export const stripComments = (
   // can follow a block (`if (x) {} /re/.test(y)`).
   const braces: ('object' | 'block')[] = [];
   // Whether each open paren heads a control statement, after which a
-  // regex statement can follow (`if (x) /re/.test(y)`).
-  const parens: boolean[] = [];
+  // regex statement can follow (`if (x) /re/.test(y)`), and whether it
+  // heads a for statement, where `of` is a keyword an expression can
+  // follow (`for (const x of /re/.source)`).
+  const parens: { control: boolean; forHead: boolean }[] = [];
   let regexAllowed = true;
   let afterDot = false;
   let prev: string | undefined;
@@ -274,7 +276,16 @@ export const stripComments = (
       const word = content.slice(i, stop);
       emit(word);
       i = stop - 1;
-      regexAllowed = !afterDot && REGEX_AFTER_KEYWORD.has(word);
+      // The `of` of a for head follows the loop variable or pattern, so
+      // an expression, and a regex literal, can follow it. An identifier
+      // or member named `of` divides instead (`of / 2`, `x.of / 2`), as
+      // does `of` opening a classic for head (`for (of / 2;;)`).
+      const forOf =
+        word === 'of' &&
+        parens.at(-1)?.forHead === true &&
+        prev !== undefined &&
+        (/^[A-Za-z_$][\w$]*$/.test(prev) || prev === ']' || prev === '}');
+      regexAllowed = !afterDot && (REGEX_AFTER_KEYWORD.has(word) || forOf);
       // A method can have the name of a statement (`list.with(0, 1) / 2`).
       if (afterDot && PAREN_KEYWORD.has(word)) prev = 'value';
       // `for await (...)` heads a statement as `for (...)` does.
@@ -313,12 +324,15 @@ export const stripComments = (
       } else if (/\s/.test(c)) {
         // Whitespace changes nothing about what can follow.
       } else if (c === '(') {
-        parens.push(prev !== undefined && PAREN_KEYWORD.has(prev));
+        parens.push({
+          control: prev !== undefined && PAREN_KEYWORD.has(prev),
+          forHead: prev === 'for',
+        });
         regexAllowed = true;
         afterDot = false;
         prev = '(';
       } else if (c === ')') {
-        regexAllowed = parens.pop() ?? false;
+        regexAllowed = parens.pop()?.control ?? false;
         afterDot = false;
         prev = ')';
       } else if (c === '=' && next === '>') {

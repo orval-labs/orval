@@ -411,6 +411,18 @@ export type MyError = Error;
       expect(result).toContain("from './encode'");
     });
 
+    it('imports a name used after a regex literal in a for-of head', () => {
+      const result = generateDependencyImports(
+        'for (const x of /["]/.source) { Foo(); } const re = /"/;',
+        [{ dependency: './foo', exports: [{ name: 'Foo', values: true }] }],
+        undefined,
+        true,
+        true,
+      );
+
+      expect(result).toContain("from './foo'");
+    });
+
     it('binds a default import with an empty alias under its name', () => {
       const result = generateDependencyImports(
         'new Foo();',
