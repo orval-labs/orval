@@ -50,6 +50,26 @@ const isUnknown = (schema: unknown) =>
 const asArray = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : [];
 
+/** The object keywords that a `$ref` and its siblings both contribute to. */
+const mergeObjectKeywords = (
+  target: SchemaNode,
+  siblings: SchemaNode,
+): SchemaNode => ({
+  ...(isObject(target.properties) &&
+    isObject(siblings.properties) && {
+      properties: { ...target.properties, ...siblings.properties },
+    }),
+  ...(target.required !== undefined &&
+    siblings.required !== undefined && {
+      required: [
+        ...new Set([
+          ...asArray(target.required),
+          ...asArray(siblings.required),
+        ]),
+      ],
+    }),
+});
+
 /**
  * Derives a schema for the input side of each recursive schema, so that the
  * model generator can write the type a caller passes to `parse`. It differs
@@ -252,8 +272,17 @@ export const createRecursiveInputs = (
       delete input.format;
     }
     const refTarget = getTarget(schema);
-    if (owner && refTarget && hasRelaxedKey(owner, refTarget)) {
-      return toInput(refTarget, false, owner);
+    if (owner && isObject(refTarget) && hasRelaxedKey(owner, refTarget)) {
+      const { $ref: _ref, ...siblings } = schema;
+      return toInput(
+        {
+          ...refTarget,
+          ...siblings,
+          ...mergeObjectKeywords(refTarget, siblings),
+        },
+        false,
+        owner,
+      );
     }
     if (typeof schema.$ref === 'string' && isComponentRef(schema.$ref)) {
       const target = inputKeys.get(

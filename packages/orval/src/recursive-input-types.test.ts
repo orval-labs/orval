@@ -390,6 +390,33 @@ export const wrong: Holder = { node: {} };`,
     },
   );
 
+  it.each([
+    ['nullable', ['object', 'null'], 'null'],
+    ['non-nullable', 'object', "{ label: 'a' }"],
+  ])('keeps a %s type next to an inlined $ref', async (_, type, node) => {
+    const { errors } = await check(
+      {
+        Labelled: labelled,
+        Node: {
+          allOf: [
+            { ...ref('Labelled'), type },
+            {
+              type,
+              properties: {
+                label: { type: 'string', default: 'a' },
+                next: ref('Node'),
+              },
+            },
+          ],
+        },
+      },
+      `export const holder: Holder = { node: ${node} };`,
+      { zod: { version: 4, strict: { body: true } } },
+    );
+
+    expect(errors).toEqual([]);
+  });
+
   it('compiles defaults with exactOptionalPropertyTypes', async () => {
     const { errors } = await check(
       {
