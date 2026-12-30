@@ -733,6 +733,133 @@ describe('generateMSW', () => {
       );
     });
 
+    it('should keep binary response for schema-less application/octet-stream with preferredContentType (#5115)', () => {
+      const verbOptions = createTestGeneratorVerbOptions({
+        ...mockVerbOptions,
+        response: {
+          imports: [],
+          definition: { success: 'Blob' },
+          types: {
+            success: [
+              {
+                key: '200',
+                value: 'Blob',
+                contentType: 'application/octet-stream',
+                originalSchema: undefined,
+                imports: [],
+                schemas: [],
+                isEnum: false,
+                isRef: false,
+                hasReadonlyProps: false,
+              },
+            ],
+          },
+          contentTypes: ['application/octet-stream'],
+        },
+      });
+
+      const result = generateMSW(verbOptions, {
+        ...baseOptions,
+        mock: {
+          type: OutputMockType.MSW,
+          preferredContentType: 'application/octet-stream',
+        },
+      });
+
+      expect(result.implementation.function).toContain('new Blob([');
+      expect(result.implementation.handler).toContain(
+        'new HttpResponse(binaryBody',
+      );
+      expect(result.implementation.handler).toContain(
+        "headers: { 'Content-Type': 'application/octet-stream' }",
+      );
+      expect(result.implementation.handler).not.toContain('HttpResponse.json');
+    });
+
+    it.each(['application/zip', 'application/octet-stream; charset=binary'])(
+      'should treat %s as binary using core isBinaryContentType (#5115)',
+      (contentType) => {
+        const verbOptions = createTestGeneratorVerbOptions({
+          ...mockVerbOptions,
+          response: {
+            imports: [],
+            definition: { success: 'Blob' },
+            types: {
+              success: [
+                {
+                  key: '200',
+                  value: 'Blob',
+                  contentType,
+                  originalSchema: undefined,
+                  imports: [],
+                  schemas: [],
+                  isEnum: false,
+                  isRef: false,
+                  hasReadonlyProps: false,
+                },
+              ],
+            },
+            contentTypes: [contentType],
+          },
+        });
+
+        const result = generateMSW(verbOptions, baseOptions);
+
+        expect(result.implementation.handler).toContain(
+          'new HttpResponse(binaryBody',
+        );
+        expect(result.implementation.handler).toContain(
+          `headers: { 'Content-Type': '${contentType}' }`,
+        );
+        expect(result.implementation.handler).not.toContain(
+          'HttpResponse.json',
+        );
+      },
+    );
+
+    it('should mock application/octet-stream with string schema as Blob when preferredContentType matches (#5115)', () => {
+      const verbOptions = createTestGeneratorVerbOptions({
+        ...mockVerbOptions,
+        response: {
+          imports: [],
+          definition: { success: 'Blob' },
+          types: {
+            success: [
+              {
+                key: '200',
+                value: 'Blob',
+                contentType: 'application/octet-stream',
+                originalSchema: { type: 'string' },
+                imports: [],
+                schemas: [],
+                type: 'string',
+                isEnum: false,
+                isRef: false,
+                hasReadonlyProps: false,
+              },
+            ],
+          },
+          contentTypes: ['application/octet-stream'],
+        },
+      });
+
+      const result = generateMSW(verbOptions, {
+        ...baseOptions,
+        mock: {
+          type: OutputMockType.MSW,
+          preferredContentType: 'application/octet-stream',
+        },
+      });
+
+      expect(result.implementation.function).toContain('new Blob([');
+      expect(result.implementation.function).not.toContain(
+        'faker.string.alpha',
+      );
+      expect(result.implementation.handler).toContain(
+        'new HttpResponse(binaryBody',
+      );
+    });
+
     it('should ignore unmatched preferredContentType and use spec-order content types', () => {
       const mixedVerbOptions = createTestGeneratorVerbOptions({
         ...mockVerbOptions,

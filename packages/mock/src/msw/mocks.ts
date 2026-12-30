@@ -4,8 +4,10 @@ import {
   type GeneratorImport,
   getGlobalTypeNames,
   type GlobalMockOptions,
+  isBinaryContentType,
   isBrandablePrimitiveSchema,
   isFunction,
+  isOctetStreamContentType,
   type MockOptions,
   type NormalizedOverrideOutput,
   type OpenApiDocument,
@@ -348,9 +350,27 @@ export function getResponsesMockDefinition({
     // oxlint-disable-next-line typescript/no-unnecessary-condition
     const responseImports = imports ? [...imports] : [];
     const importsBefore = responseImports.length;
+    const isBinaryMediaBlob =
+      !isRef &&
+      definition === getGlobalTypeNames(context).blob &&
+      !!response.contentType &&
+      isBinaryContentType(response.contentType);
+    const mockSchema =
+      isBinaryMediaBlob &&
+      resolvedSchema.format !== 'binary' &&
+      !(
+        isOctetStreamContentType(resolvedSchema.contentMediaType) &&
+        !resolvedSchema.contentEncoding
+      )
+        ? {
+            ...(resolvedSchema as Record<string, unknown>),
+            format: 'binary',
+          }
+        : (resolvedSchema as Record<string, unknown>);
+
     const scalar = getMockScalar({
       item: {
-        ...(resolvedSchema as Record<string, unknown>),
+        ...mockSchema,
         name: definition,
         ...(context.output.override.enumGenerationType === 'enum' && isRef
           ? { isRef: true }

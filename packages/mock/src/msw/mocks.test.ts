@@ -136,6 +136,31 @@ describe('getResponsesMockDefinition', () => {
     ]);
   });
 
+  it('generates a Blob mock for a Blob-typed binary content-type response with a string schema (#5115)', () => {
+    const result = getResponsesMockDefinition({
+      operationId: 'getOctetString',
+      tags: [],
+      returnType: 'Blob',
+      responses: [
+        createTestResReqTypesValue({
+          key: '200',
+          value: 'Blob',
+          contentType: 'application/octet-stream',
+          originalSchema: { type: 'string' },
+          isRef: false,
+          type: 'string',
+        }),
+      ],
+      mockOptionsWithoutFunc: {},
+      context: createTestContextSpec(),
+      splitMockImplementations: [],
+    });
+
+    expect(result.definitions).toHaveLength(1);
+    expect(result.definitions[0]).toContain('new Blob([');
+    expect(result.definitions[0]).not.toContain('faker.string.alpha');
+  });
+
   it('does not mutate the response imports it is given (#3931)', () => {
     // An array of objects whose property is a `const` enum: the array branch
     // resolves its items with the array it was handed, and the item's value

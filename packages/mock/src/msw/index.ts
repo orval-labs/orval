@@ -298,17 +298,6 @@ function generateDefinition(
       .split('|')
       .map((part) => part.trim().replaceAll(/^\(+|\)+$/g, ''))
       .includes('string');
-  const isBinaryLikeContentType = (ct: string) => {
-    const lowerCt = ct.toLowerCase();
-    return (
-      lowerCt === 'application/octet-stream' ||
-      lowerCt === 'application/pdf' ||
-      lowerCt.startsWith('image/') ||
-      lowerCt.startsWith('audio/') ||
-      lowerCt.startsWith('video/') ||
-      lowerCt.startsWith('font/')
-    );
-  };
 
   const preferredContentType = isFunction(mock)
     ? undefined
@@ -352,16 +341,23 @@ function generateDefinition(
         !schema.contentEncoding)
     );
   };
-  // When preferredContentType matched, only use schema-binary metadata to decide
-  // the binary path — don't let the content-type name alone force it (issue #2962).
-  // A structured schema (e.g. Pet) paired with application/octet-stream via
-  // preference should still be serialized as JSON, not sent as a raw body.
-  // When no preference matched, keep the content-type heuristic so binary-like
-  // types with no schema metadata still get the correct helper.
+  const isTypedBlobResponse = (r: ResReqTypesValue) =>
+    !r.isRef && r.value === getGlobalTypeNames(context).blob;
+  // When preferredContentType matched, use binary schema metadata or core's
+  // Blob type to decide the binary path — don't let the content-type name
+  // alone force it (issue #2962). A structured schema (e.g. Pet) paired with
+  // application/octet-stream via preference should still be serialized as JSON,
+  // not sent as a raw body. When no preference matched, also check core's
+  // isBinaryContentType so binary types with no schema metadata get the binary
+  // helper.
   const isBinaryResponse = preferredContentTypeMatch
-    ? responsesByPreference.some((r) => isSchemaBinary(r))
-    : contentTypesByPreference.some((ct) => isBinaryLikeContentType(ct)) ||
-      responsesByPreference.some((r) => isSchemaBinary(r));
+    ? responsesByPreference.some(
+        (r) => isSchemaBinary(r) || isTypedBlobResponse(r),
+      )
+    : contentTypesByPreference.some((ct) => isBinaryContentType(ct)) ||
+      responsesByPreference.some(
+        (r) => isSchemaBinary(r) || isTypedBlobResponse(r),
+      );
   const isReturnHttpResponse = value && value !== 'undefined';
 
   const getResponseMockFunctionName = `${getResponseMockFunctionNameBase}${pascal(
@@ -505,10 +501,9 @@ function generateDefinition(
 
   // Determine the preferred non-JSON content type for binary responses
   const binaryContentType =
-    (preferredContentTypeMatch &&
-    isBinaryLikeContentType(preferredContentTypeMatch)
+    (preferredContentTypeMatch && isBinaryContentType(preferredContentTypeMatch)
       ? preferredContentTypeMatch
-      : contentTypes.find((ct) => isBinaryLikeContentType(ct))) ??
+      : contentTypes.find((ct) => isBinaryContentType(ct))) ??
     'application/octet-stream';
 
   // Pick the most specific MSW response helper based on the first
