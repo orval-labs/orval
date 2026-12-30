@@ -822,6 +822,27 @@ describe('dereference', () => {
           });
         });
 
+        it('preserves a __proto__ key inside merged $defs bindings', () => {
+          const protoDefs = JSON.parse(
+            '{"__proto__":{"$dynamicAnchor":"itemType","$ref":"#/components/schemas/Owner"}}',
+          ) as Record<string, unknown>;
+          const protoContext = createContext({
+            Owner: { type: 'string' },
+            Page: {
+              $defs: { itemType: { $dynamicAnchor: 'itemType', not: {} } },
+              type: 'array',
+              items: { $dynamicRef: '#itemType' },
+            },
+            ProtoAlias: {
+              ...ref('Page'),
+              $defs: protoDefs,
+            },
+          });
+          expect(
+            dereference(ref('ProtoAlias'), protoContext, options).items,
+          ).toEqual({ type: 'string' });
+        });
+
         it.each([
           ['named', ref('WrappedPets')],
           ['inline', wrapped],

@@ -189,6 +189,22 @@ export function mergeDynamicDefs(
   targetDefs: Record<string, unknown> | undefined,
   overrideDefs: Record<string, unknown>,
 ): Record<string, unknown> {
+  const setOwnDef = (
+    dest: Record<string, unknown>,
+    key: string,
+    value: unknown,
+  ): void => {
+    if (key === '__proto__') {
+      Object.defineProperty(dest, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    } else {
+      dest[key] = value;
+    }
+  };
   const overriddenAnchors = new Set<string>();
   for (const def of Object.values(overrideDefs)) {
     if (isObject(def) && typeof def.$dynamicAnchor === 'string') {
@@ -208,17 +224,19 @@ export function mergeDynamicDefs(
         preservedCollisions.push([anchor, def]);
         continue;
       }
-      merged[key] = def;
+      setOwnDef(merged, key, def);
     }
   }
-  Object.assign(merged, overrideDefs);
+  for (const [key, def] of Object.entries(overrideDefs)) {
+    setOwnDef(merged, key, def);
+  }
   for (const [anchor, def] of preservedCollisions) {
     let key = anchor;
     let suffix = 1;
     while (Object.hasOwn(merged, key)) {
       key = `${anchor}__inherited_${suffix++}`;
     }
-    merged[key] = def;
+    setOwnDef(merged, key, def);
   }
   return merged;
 }
