@@ -550,6 +550,10 @@ describe('isJsonContentType', () => {
     'application/xml',
     'application/octet-stream',
     'text/plain; profile=json',
+    // Sequential JSON is not one JSON value HttpClient can parse.
+    'application/x-ndjson',
+    'application/jsonl',
+    'application/json-seq',
   ])('does not treat "%s" as JSON', (contentType) => {
     expect(isJsonContentType(contentType)).toBe(false);
   });
@@ -592,6 +596,22 @@ describe('buildAcceptJsonCondition', () => {
     expect(routesToJson('text/plain')).toBe(false);
     expect(routesToJson('text/plain; profile=json')).toBe(false);
     expect(routesToJson('')).toBe(false);
+  });
+
+  it('does not route sequential JSON to the JSON branch', () => {
+    const condition = buildAcceptJsonCondition([
+      'application/json',
+      'application/x-ndjson',
+      'text/plain',
+    ]);
+    const routesToJson = (accept: string): boolean =>
+      // oxlint-disable-next-line typescript/no-implied-eval, eslint/no-new-func, typescript/no-unsafe-call
+      new Function('accept', `return ${condition}`)(accept) as boolean;
+
+    expect(routesToJson('application/json')).toBe(true);
+    expect(routesToJson('application/x-ndjson')).toBe(false);
+    expect(routesToJson('application/jsonl')).toBe(false);
+    expect(routesToJson('application/json-seq')).toBe(false);
   });
 
   // Specs with lowercase media types must keep byte-identical output (#4365).

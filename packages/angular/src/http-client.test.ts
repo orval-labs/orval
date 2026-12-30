@@ -5230,6 +5230,65 @@ describe('useDatesTransform', () => {
     );
   });
 
+  // A branch parses the schema its accept selected, so its dates convert
+  // for that media type even if the server labels the body differently.
+  it('converts branch dates for the parsed media type', async () => {
+    const output = datesOutput(
+      {
+        angular: {
+          ...angularOverride('httpClient'),
+          observeMode: 'separate',
+          runtimeValidation: { enabled: true, strategy: 'throw' },
+        },
+      },
+      {
+        schemas: {
+          type: 'zod',
+          path: '/tmp/schemas',
+        } as NormalizedOutputOptions['schemas'],
+      },
+    );
+    const context = createContextSpec(output);
+    context.spec.components = {
+      schemas,
+      responses: {
+        Report: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Tag' },
+            },
+            'application/vnd.full+json': {
+              schema: { $ref: '#/components/schemas/Pet' },
+            },
+            'text/plain': { schema: { type: 'string' } },
+          },
+        },
+      },
+    };
+    const verb = datedVerb({
+      output,
+      operationId: 'readRef',
+      operationName: 'readRef',
+      typeName: 'readRef',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: { '200': { $ref: '#/components/responses/Report' } },
+        operationName: 'readRef',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { implementation } = await generate(verb, output);
+
+    expect(implementation).toContain(
+      "deserializeReadRefResponse(response.body as unknown as ReportResponse, 'application/vnd.full+json')",
+    );
+    expect(implementation).not.toContain("headers.get('content-type')");
+  });
+
   // A bodyless 204 beside the referenced response does not stop its JSON
   // branch converting dates.
   it('converts a referenced response beside a bodyless 204', async () => {
@@ -6309,9 +6368,10 @@ describe('text responses without parameters (#5099)', () => {
       'text/plain': { schema: { type: 'string' } },
       'application/x-ndjson': {},
     } as const;
-    expect(generate(content, { isRef: true })).toContain(
-      "responseType: 'text'",
-    );
+    const generated = generate(content, { isRef: true });
+    expect(generated).toContain("ReadXAccept = 'text/plain'");
+    expect(generated).toContain("responseType: 'text'");
+    expect(generated).not.toContain("responseType: 'json'");
   });
 
   it('dispatches a $ref response whose other text is an integer by accept', () => {

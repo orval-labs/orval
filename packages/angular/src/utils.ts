@@ -3,6 +3,7 @@ import {
   getAngularFilteredParamsHelperBody,
   getAngularObjectParamStrategies,
   getDefaultContentType,
+  getMediaTypeKind,
   getReferencedIdentifiers,
   getUniqueName,
   type GlobalTypeContext,
@@ -60,10 +61,13 @@ export const isPrimitiveType = (t: string | undefined): t is PrimitiveType =>
  * Whether a content type is JSON, including `+json` suffixes such as
  * `application/problem+json` (`json` is a substring of both). Media type
  * names are case-insensitive (RFC 9110 §8.3.1), so `application/JSON` counts.
- * Parameters do not count: `text/plain; profile=json` is text.
+ * Parameters do not count: `text/plain; profile=json` is text. Sequential
+ * JSON (NDJSON, JSON Lines, JSON sequences) is not one JSON value, so
+ * `HttpClient` cannot parse it as `responseType: 'json'`.
  */
 export const isJsonContentType = (contentType: string): boolean =>
-  contentType.split(';')[0].toLowerCase().includes('json');
+  contentType.split(';')[0].toLowerCase().includes('json') &&
+  getMediaTypeKind(contentType) !== 'ndjson';
 
 /**
  * Whether the emitted `accept` checks lowercase at runtime: only when the
@@ -243,7 +247,23 @@ export const buildAcceptJsonCondition = (
       isJsonContentType(contentType),
   );
   if (misrouted) {
-    return `(${getAcceptExpression(contentTypes, accept)}.split(';')[0] ?? '').includes('json')`;
+    const baseType = `(${getAcceptExpression(contentTypes, accept)}.split(';')[0] ?? '')`;
+    // Sequential JSON contains `json` but is not one JSON value; the
+    // pattern mirrors the core classification, `+json` suffix included.
+    if (
+      contentTypes.some(
+        (contentType) => getMediaTypeKind(contentType) === 'ndjson',
+      )
+    ) {
+      return (
+        `(${baseType}.includes('json') && (${baseType}.endsWith('+json') || ` +
+        `!(/ndjson|(?:^|[^a-z0-9])nd-json/.test(${baseType}) || ` +
+        `${baseType} === 'application/jsonl' || ` +
+        `${baseType} === 'application/json-seq' || ` +
+        `/^[^/\\s]+\\/[^/\\s]+\\+json-seq$/.test(${baseType}))))`
+      );
+    }
+    return `${baseType}.includes('json')`;
   }
   return hasUppercaseMediaType(contentTypes)
     ? `${accept}.toLowerCase().includes('json')`
