@@ -2,6 +2,7 @@ import {
   collectReferencedComponents,
   filterPathsBySchemas,
   type ContextSpec,
+  type GeneratorSchema,
   generateComponentDefinition,
   generateParameterDefinition,
   generateSchemasDefinition,
@@ -12,7 +13,7 @@ import {
   type OpenApiDocument,
   type WriteSpecBuilder,
 } from '@orval/core';
-import { pick } from '@orval/core';
+import { getComponentBaseName, getComponentModelName, pick } from '@orval/core';
 
 import { getApiBuilder } from './api';
 
@@ -99,6 +100,56 @@ export async function importOpenApi({
   };
 }
 
+const COMPONENT_SECTIONS = [
+  'schemas',
+  'responses',
+  'requestBodies',
+  'parameters',
+] as const;
+
+/**
+ * Names are made unique inside each components section, but the suffixes for
+ * responses and request bodies are added later. Two sections can therefore
+ * emit the same export name, which TypeScript rejects. Stop with an error that
+ * names both components and the suffix option to change (#5118).
+ */
+function assertNoComponentNameCollisions(
+  context: ContextSpec,
+  definitions: Record<(typeof COMPONENT_SECTIONS)[number], GeneratorSchema[]>,
+): void {
+  const owners = new Map<string, { section: string; key: string }>();
+  for (const section of COMPONENT_SECTIONS) {
+    const components = context.spec.components?.[section];
+    if (!components) continue;
+    const { prefix, suffix } = context.output.override.components[section];
+    for (const key of Object.keys(components)) {
+      const name = getComponentModelName(
+        getComponentBaseName(components, key),
+        prefix,
+        suffix,
+      );
+      // A response or request body whose type is already the same name is not
+      // emitted again (e.g. a content schema that references that type), so it
+      // does not collide.
+      if (
+        !definitions[section].some((definition) => definition.name === name)
+      ) {
+        continue;
+      }
+      const previous = owners.get(name);
+      if (previous) {
+        const options = [...new Set([previous.section, section])]
+          .map((value) => `override.components.${value}.suffix`)
+          .join(' or ');
+        throw new Error(
+          `[orval] components.${previous.section}.${previous.key} and components.${section}.${key} both resolve to the export name "${name}". Change ${options} to avoid the collision.`,
+        );
+      }
+      owners.set(name, { section, key });
+    }
+  }
+}
+
 function getApiSchemas(context: ContextSpec, filters: InputOptions['filters']) {
   const { spec, output } = context;
   const modelSpec = projectReadonlyRequests(context);
@@ -141,6 +192,13 @@ function getApiSchemas(context: ContextSpec, filters: InputOptions['filters']) {
     output.override.components.parameters.suffix,
     output.override.components.parameters.prefix,
   );
+
+  assertNoComponentNameCollisions(context, {
+    schemas: schemaDefinition,
+    responses: [...responseDefinition, ...swaggerResponseDefinition],
+    requestBodies: bodyDefinition,
+    parameters,
+  });
 
   const schemas = [
     ...schemaDefinition,
