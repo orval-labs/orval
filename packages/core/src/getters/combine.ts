@@ -652,15 +652,18 @@ function getEmittedPropertyNames(
     if (ignoresProperties(schema)) {
       return;
     }
-    const nullableObjectMember = getNullableObjectMember(schema);
-    if (nullableObjectMember) {
-      visit(nullableObjectMember);
-      return;
-    }
     // A type array such as `['string', 'object']` is emitted as a union.
     const types = [schema.type].flat().filter((type) => type !== 'null');
     if (types.length > 1) {
       unionMembers.push({ ...schema, type: 'object' } as OpenApiSchemaObject);
+      return;
+    }
+    const nullableObjectMember = getNullableObjectMember(schema);
+    if (nullableObjectMember) {
+      visit({
+        ...(nullableObjectMember as OpenApiNonBooleanSchemaObject),
+        enum: undefined,
+      });
       return;
     }
     // Read the shape the model is generated from: merged inline members can

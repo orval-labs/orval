@@ -98,6 +98,49 @@ describe('combineSchemas (allOf required handling)', () => {
     properties: { pet_name: { type: 'string' } },
   } satisfies OpenApiSchemaObject;
 
+  it('treats a type array with a nullable anyOf member as a union', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [
+          { $ref: '#/components/schemas/Clash' },
+          {
+            type: ['string', 'object'],
+            anyOf: [{ type: 'null' }, snakeBase],
+          },
+        ],
+        required: ['pet_name'],
+      },
+      {
+        Clash: {
+          type: 'object',
+          properties: {
+            pet_name: { type: 'string' },
+            'pet-name': { type: 'string' },
+          },
+        },
+      },
+    );
+
+    expect(value).toContain("'pet_name'");
+    expect(value).not.toContain("'petName'");
+  });
+
+  it('keeps a required key of a nullable object member that has an enum', () => {
+    const value = combineCamelCase(
+      {
+        allOf: [
+          { $ref: '#/components/schemas/Other' },
+          { anyOf: [{ type: 'null' }, { ...snakeBase, enum: ['a'] }] },
+        ],
+        required: ['pet_name'],
+      },
+      { Other: { type: 'object', properties: { z: { type: 'string' } } } },
+    );
+
+    expect(value).toContain("'petName'");
+    expect(value).not.toContain("'pet_name'");
+  });
+
   it('picks renamed keys under namingConvention.properties', () => {
     const value = combineCamelCase(
       {
