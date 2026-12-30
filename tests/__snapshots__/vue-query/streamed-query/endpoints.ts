@@ -751,23 +751,52 @@ const toNdJsonStream = <T>(
       const reader = body.getReader();
       const decoder = new TextDecoder();
       let pending: string[] = [];
+      let separator = '\n';
+      let depth = 0;
+      let scanned = 0;
       let isDone = false;
       try {
         while (!isDone) {
           const chunk = await reader.read();
           isDone = chunk.done;
-          const lines = (
-            isDone
-              ? decoder.decode()
-              : decoder.decode(chunk.value, { stream: true })
-          ).split('\n');
+          const text = isDone
+            ? decoder.decode()
+            : decoder.decode(chunk.value, { stream: true });
+          // Records of a JSON text sequence (RFC 7464) start with 0x1E and
+          // may contain newlines. JSON itself never contains a raw 0x1E.
+          if (text.includes('\x1e')) separator = '\x1e';
+          const lines = text.split(separator);
           const rest = lines.pop() ?? '';
           for (const end of lines) {
             const line = [...pending, end].join('');
             pending = [];
+            depth = 0;
+            scanned = 0;
             if (line.trim()) yield parseLine(line);
           }
           if (rest) pending.push(rest);
+          // The next 0x1E can be long in coming, so a record that a newline
+          // completes is yielded without waiting for it. A JSON string has no
+          // raw newline, so the brackets of each new part can be counted
+          // apart, which parses a record of many lines only once.
+          if (separator === '\x1e' && rest.endsWith('\n')) {
+            const part = pending.slice(scanned).join('');
+            scanned = pending.length;
+            let isString = false;
+            for (const token of part.match(/\\.|["[\]{}]/g) ?? []) {
+              if (token === '"') isString = !isString;
+              else if (!isString && token.length === 1) {
+                depth += token === '{' || token === '[' ? 1 : -1;
+              }
+            }
+            if (depth <= 0) {
+              const record = pending.join('');
+              pending = [];
+              depth = 0;
+              scanned = 0;
+              if (record.trim()) yield parseLine(record);
+            }
+          }
         }
         const line = pending.join('');
         if (line.trim()) yield parseLine(line);
@@ -873,7 +902,7 @@ export const listLogs = async (
   if (
     !stream.ok &&
     stream.status === 404 &&
-    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       stream.headers.get('content-type') ?? '',
     )
   ) {
@@ -1102,7 +1131,7 @@ export const getArchive = async (
   if (
     !stream.ok &&
     (stream.status === 400 || stream.status === 404 || stream.status === 500) &&
-    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       stream.headers.get('content-type') ?? '',
     )
   ) {
@@ -1754,14 +1783,18 @@ export const getReport = async (
 
   const data: getReportResponse['data'] = body
     ? contentType.includes('json') &&
-      !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+      !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
+        contentType,
+      )
       ? JSON.parse(body)
       : body
     : body !== null &&
         contentType &&
         !(
           contentType.includes('json') &&
-          !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+          !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
+            contentType,
+          )
         )
       ? body
       : {};
@@ -2089,7 +2122,7 @@ export const listContext = async (
   if (
     !stream.ok &&
     stream.status === 500 &&
-    !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       stream.headers.get('content-type') ?? '',
     )
   ) {
@@ -2288,7 +2321,7 @@ export const getMixed = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -2346,7 +2379,7 @@ export const getMixedSame = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -2409,7 +2442,7 @@ export const getMixedRef = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -2474,7 +2507,7 @@ export const getMixedRefJson = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -2550,7 +2583,7 @@ export const getMixedDefault = async (
 
   if (
     res.ok &&
-    /^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(
+    /^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
       res.headers.get('content-type') ?? '',
     )
   ) {
@@ -2565,14 +2598,18 @@ export const getMixedDefault = async (
 
   const data: Extract<getMixedDefaultResponse, { data: unknown }>['data'] = body
     ? contentType.includes('json') &&
-      !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+      !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
+        contentType,
+      )
       ? JSON.parse(body)
       : body
     : (body !== null || !(res.status === 404)) &&
         contentType &&
         !(
           contentType.includes('json') &&
-          !/^application[/](x-ndjson|nd-?json)\s*(;|$)/i.test(contentType)
+          !/^(application[/](x-ndjson|nd-?json|jsonl|json-seq)|[^/;\s]+[/][^/;\s]+\+json-seq)\s*(;|$)/i.test(
+            contentType,
+          )
         )
       ? (body ?? '')
       : {};

@@ -33,6 +33,13 @@ describe('getMediaTypeKind', () => {
     ['ndjson', 'application/vnd.acme.ndjson.v1'],
     ['ndjson', 'application/x-ndjson+gzip'],
     ['ndjson', 'application/x-ndjson; profile=json'],
+    ['ndjson', 'application/jsonl'],
+    ['ndjson', 'Application/JSON-Seq; charset=utf-8'],
+    ['ndjson', 'application/vnd.example+json-seq'],
+    ['ndjson', 'text/vnd.example+json-seq'],
+    ['json', 'application/+json-seq'],
+    ['json', 'application/json; profile="jsonl"'],
+    ['json', 'application/vnd.jsonld+json'],
     ['text', 'text/plain'],
     ['text', 'text/plain; profile=json'],
     ['text', 'text/plain; profile=ndjson'],
@@ -90,6 +97,11 @@ describe('isStreamingContentType', () => {
     expect(isStreamingContentType('text/event-stream')).toBe(true);
     expect(isStreamingContentType('application/x-ndjson')).toBe(true);
     expect(isStreamingContentType('Application/NDJSON')).toBe(true);
+    expect(isStreamingContentType('application/jsonl')).toBe(true);
+    expect(isStreamingContentType('application/json-seq')).toBe(true);
+    expect(isStreamingContentType('application/vnd.example+json-seq')).toBe(
+      true,
+    );
   });
 
   it('rejects snapshot responses', () => {
