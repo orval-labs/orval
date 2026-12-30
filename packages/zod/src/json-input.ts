@@ -21,7 +21,11 @@ import {
 } from '@orval/core';
 
 import type { ZodValidationSchemaDefinition } from '.';
-import type { CircularRef } from './circular-refs';
+import {
+  type CircularRef,
+  getCircularRef,
+  resolveCircularRef,
+} from './circular-refs';
 
 /** The arguments of a `decode` function, which gives a string the type `type`. */
 export interface DecodeArgs {
@@ -72,13 +76,45 @@ const explodesParts = (context: ContextSpec): boolean =>
 
 type Schema = OpenApiSchemaObject | OpenApiReferenceObject;
 
+/**
+ * Puts the component in place of a circular ref, also in a composition. The
+ * code of the client only knows a `$ref`.
+ */
+const inlineCircularRefs = (
+  schema: OpenApiSchemaObject,
+  context: ContextSpec,
+  seen: readonly string[] = [],
+): OpenApiSchemaObject => {
+  if (!isObject(schema)) return schema;
+  const circularRef = getCircularRef(schema);
+  if (circularRef) {
+    const { key } = circularRef;
+    const target = seen.includes(key)
+      ? undefined
+      : resolveCircularRef(circularRef, context);
+    return target
+      ? inlineCircularRefs(target, context, [...seen, key])
+      : schema;
+  }
+  const inlined = { ...schema };
+  for (const key of ['allOf', 'oneOf', 'anyOf'] as const) {
+    if (schema[key]) {
+      inlined[key] = schema[key].map((member: OpenApiSchemaObject) =>
+        inlineCircularRefs(member, context, seen),
+      );
+    }
+  }
+  return inlined;
+};
+
 /** The schema as the form-data code of the client sees it. */
-const resolvePart = (schema: Schema, context: ContextSpec) =>
-  unwrapNullableSchema(
-    resolveRef<OpenApiSchemaObject>(schema as OpenApiReferenceObject, context)
-      .schema,
+const resolvePart = (schema: Schema, context: ContextSpec) => {
+  const { schema: resolved } = resolveRef<OpenApiSchemaObject>(
+    schema as OpenApiReferenceObject,
     context,
   );
+  return unwrapNullableSchema(inlineCircularRefs(resolved, context), context);
+};
 
 /**
  * The context for a property of an object, or for the additional properties if

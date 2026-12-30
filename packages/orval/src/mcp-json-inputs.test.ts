@@ -1689,6 +1689,101 @@ describe('mcp inputs that JSON cannot hold (#5111)', () => {
     },
   );
 
+  it.each<[string, OutputOptions['override']]>([
+    ['classic', {}],
+    ['mini', { zod: { variant: 'mini' } }],
+    ['explode', { formData: { arrayHandling: 'explode' } }],
+  ])(
+    'keeps the base64 of a file in a recursive component sent as JSON with %s',
+    async (name, override) => {
+      const file = { type: 'string', format: 'binary' };
+      const listOf = (items: object) => ({ type: 'array', items });
+      const ref = (id: string) => ({ $ref: `#/components/schemas/${id}` });
+      const node = ref('Node');
+      const note = objectOf({ note: { type: 'string' } });
+      const lists: Record<string, object> = {
+        List: listOf(node),
+        NullableList: listOf({ anyOf: [node, { type: 'null' }] }),
+        ComposedList: listOf({ allOf: [node, note] }),
+        DescribedList: listOf({ allOf: [node, { description: 'A node' }] }),
+        NullableComposedList: listOf({
+          anyOf: [{ allOf: [node, note] }, { type: 'null' }],
+        }),
+      };
+      const encoded: Record<string, object> = {
+        node,
+        choice: { oneOf: [node, note] },
+        composed: { allOf: [node, note] },
+      };
+      const directory = `recursive-json-${name}`;
+      await generateServer(directory, override, {
+        target: specOf(
+          {
+            ...Object.fromEntries(
+              Object.keys(lists).map((id) => [`send${id}`, ref(id)]),
+            ),
+            sendTrees: ref('Trees'),
+            sendEncoded: ref('Encoded'),
+          },
+          {
+            ...lists,
+            Node: objectOf({ file, child: node }),
+            Trees: listOf(ref('Tree')),
+            Tree: listOf({ anyOf: [file, ref('Tree')] }),
+            Encoded: objectOf(encoded),
+          },
+          'multipart/form-data',
+          Object.fromEntries(
+            Object.keys(encoded).map((key) => [
+              key,
+              { contentType: 'application/json' },
+            ]),
+          ),
+        ),
+      });
+      const schemas = (await load(
+        root,
+        directory,
+        'tool-schemas.zod.ts',
+      )) as Schemas;
+      const client = (await load(root, directory, 'http-client.ts')) as Client;
+      const send = async (id: string, input: unknown) => {
+        const { bodyParams } = schemas[`Send${id}Input`].parse({
+          bodyParams: input,
+        });
+        return sendForm(client[`send${id}`], bodyParams);
+      };
+
+      const value = { file: HELLO, child: { file: BYTES } };
+      const sent: Record<string, unknown> = {};
+      for (const id of Object.keys(lists)) {
+        sent[id] = (await send(id, [value])).get('data');
+      }
+      expect(sent).toEqual(
+        Object.fromEntries(
+          Object.keys(lists).map((id) => [id, JSON.stringify(value)]),
+        ),
+      );
+
+      const tree = [HELLO, [BYTES]];
+      expect((await send('Trees', [tree])).get('data')).toBe(
+        JSON.stringify(tree),
+      );
+
+      const form = await send(
+        'Encoded',
+        Object.fromEntries(Object.keys(encoded).map((key) => [key, value])),
+      );
+      const parts: Record<string, unknown> = {};
+      for (const key of Object.keys(encoded)) {
+        parts[key] = JSON.parse(await (form.get(key) as Blob).text());
+      }
+      expect(parts).toEqual(
+        Object.fromEntries(Object.keys(encoded).map((key) => [key, value])),
+      );
+    },
+  );
+
   it('decodes nested parts that `explode` sends on their own', async () => {
     await generateServer('explode', {
       formData: { arrayHandling: 'explode' },
