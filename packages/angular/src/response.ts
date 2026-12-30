@@ -262,18 +262,9 @@ export const getHttpClientResponseSchemas = (
     };
   }
 
-  // A status union has no single parser. ClientResult still references the
-  // output types of its JSON members, including the elements of inline arrays.
-  const names = new Set(
-    jsonValues.flatMap(
-      (value) =>
-        resolveValidatableSchema(imports, value, output)?.importNames ?? [],
-    ),
-  );
-  return {
-    imports: [...imports, ...getOutputImports(names)],
-    parsedSchemas,
-  };
+  // No parser runs for these branches, so nothing references schema
+  // output types; the declared types stay raw (#5053).
+  return { imports, parsedSchemas };
 };
 
 export const getOutputImports = (

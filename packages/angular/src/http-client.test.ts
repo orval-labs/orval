@@ -2918,7 +2918,7 @@ describe('angular HttpClient generator', () => {
       expect(impl).not.toContain('getPetById<TData');
     });
 
-    it('imports every output used by a multi-status result, including array elements', async () => {
+    it('declares raw types for a multi-status result no parser can tell apart', async () => {
       const output = createOutput({
         schemas: {
           type: 'zod',
@@ -2949,12 +2949,14 @@ describe('angular HttpClient generator', () => {
         'angular',
         output,
       );
+      // No single schema parses the union, so the alias cannot promise
+      // schema outputs whose defaults and transforms never ran.
       expect(result.returnType?.()).toContain(
-        'NonNullable<PetOutput | CatOutput[] | void>',
+        'NonNullable<Pet | Cat[] | void>',
       );
       for (const name of ['Pet', 'Cat']) {
         expect(result.imports).toContainEqual({ name });
-        expect(result.imports).toContainEqual({
+        expect(result.imports).not.toContainEqual({
           name: `${name}Output`,
           zodBaseName: name,
         });
@@ -4573,7 +4575,7 @@ describe('useDatesTransform', () => {
       properties: {
         bornAt: { type: 'string', format: 'date-time' },
         visits: {
-          type: 'array',
+          type: 'array' as const,
           items: { $ref: '#/components/schemas/Visit' },
         },
       },
@@ -5744,6 +5746,117 @@ describe('useDatesTransform', () => {
       );
 
       expect(inline.implementation).not.toContain('.parse(');
+      // Unparsed branches declare the raw types, not schema outputs
+      // whose defaults and transforms never ran.
+      expect(inline.implementation).toContain(
+        'Observable<PetSchema | TagSchema>',
+      );
+      expect(inline.implementation).not.toContain('SchemaOutput');
+      expect(inline.returnType?.()).toContain(
+        'NonNullable<PetSchema | TagSchema>',
+      );
+    });
+
+    it('deduplicates whole union members, not nested fragments', async () => {
+      const output = zodOutput();
+      const context = createContextSpec(output);
+      context.spec.components = { schemas };
+      const arrayOf = (...names: string[]) => ({
+        type: 'array' as const,
+        items: {
+          oneOf: names.map((name) => ({
+            $ref: `#/components/schemas/${name}`,
+          })),
+        },
+      });
+      const { implementation } = await generate(
+        datedVerb({
+          output,
+          operationId: 'readInline',
+          operationName: 'readInline',
+          typeName: 'readInline',
+          params: [],
+          props: [],
+          response: getResponse({
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': { schema: arrayOf('Pet', 'Tag') },
+                  'application/vnd.full+json': {
+                    schema: arrayOf('Visit', 'Tag'),
+                  },
+                  'text/plain': { schema: { type: 'string' } },
+                },
+              },
+            },
+            operationName: 'readInline',
+            context,
+            resolveRepresentations: true,
+          }),
+        }),
+        output,
+      );
+
+      expect(implementation).toContain(
+        'Observable<(PetSchema | TagSchema)[] | (VisitSchema | TagSchema)[] | string>',
+      );
+    });
+
+    it('parses an explicit status covered by a bodyless range', async () => {
+      const output = datesOutput(
+        {
+          angular: {
+            ...angularOverride('httpClient'),
+            observeMode: 'separate',
+            runtimeValidation: { enabled: true, strategy: 'throw' },
+          },
+        },
+        {
+          schemas: {
+            type: 'zod',
+            path: '/tmp/schemas',
+          } as NormalizedOutputOptions['schemas'],
+        },
+      );
+      const context = createContextSpec(output);
+      context.spec.components = {
+        schemas,
+        responses: { Empty: { description: 'empty' } },
+      };
+      const { implementation } = await generate(
+        datedVerb({
+          output,
+          operationId: 'readRef',
+          operationName: 'readRef',
+          typeName: 'readRef',
+          params: [],
+          props: [],
+          response: getResponse({
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Pet' },
+                  },
+                  'text/plain': { schema: { type: 'string' } },
+                },
+              },
+              '2XX': { $ref: '#/components/responses/Empty' },
+            },
+            operationName: 'readRef',
+            context,
+            resolveRepresentations: true,
+          }),
+        }),
+        output,
+      );
+
+      expect(implementation).toContain(
+        'response.status >= 200 && response.status < 300 && response.status !== 200)',
+      );
+      expect(implementation).toContain('event.status !== 200');
     });
 
     it('sends a parsed request body as the schema returns it', async () => {
@@ -5933,12 +6046,14 @@ describe('text responses without parameters (#5099)', () => {
     });
   });
 
-  it('still parses a $ref response that can also be JSON', () => {
+  it('dispatches a $ref response that can also be JSON by accept', () => {
     const content = {
       'text/plain': { schema: { type: 'string' } },
       'application/json': { schema: { type: 'object' } },
     } as const;
-    expect(generate(content, { isRef: true })).not.toContain('responseType');
+    const generated = generate(content, { isRef: true });
+    expect(generated).toContain("responseType: 'json'");
+    expect(generated).toContain("responseType: 'text'");
   });
 
   it('still parses text next to JSON without a schema', () => {
@@ -5960,12 +6075,14 @@ describe('text responses without parameters (#5099)', () => {
     );
   });
 
-  it('still parses a $ref response whose other text is an integer', () => {
+  it('dispatches a $ref response whose other text is an integer by accept', () => {
     const content = {
       'application/xml': { schema: { type: 'object' } },
       'text/plain': { schema: { type: 'integer' } },
     } as const;
-    expect(generate(content, { isRef: true })).not.toContain('responseType');
+    const generated = generate(content, { isRef: true });
+    expect(generated).toContain("responseType: 'text'");
+    expect(generated).toContain("responseType: 'json'");
   });
 
   it.each(['*/*', 'application/*'])(
@@ -5985,12 +6102,14 @@ describe('text responses without parameters (#5099)', () => {
     );
   });
 
-  it('sets no responseType for a $ref response that can also be binary', () => {
+  it('dispatches a $ref response that can also be binary by accept', () => {
     const content = {
       'text/plain': { schema: { type: 'string' } },
       'application/pdf': {},
     } as const;
-    expect(generate(content, { isRef: true })).not.toContain('responseType');
+    const generated = generate(content, { isRef: true });
+    expect(generated).toContain("responseType: 'text'");
+    expect(generated).toContain("responseType: 'blob'");
   });
 
   it('casts validated XML through unknown', () => {

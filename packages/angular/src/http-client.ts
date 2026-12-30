@@ -47,6 +47,7 @@ import {
   isBodylessResponse,
   isStringNextToBodyless,
   isTextContentType,
+  dedupeUnionType,
   isObject,
   omitBy,
   GetterPropType,
@@ -167,19 +168,32 @@ const getClientResultType = (
     return schema?.outputTypeRef ?? dataType;
   }
 
+  // Several JSON schemas that no branch parser can tell apart are returned
+  // unparsed, so the alias declares their raw types, not schema outputs.
+  const unparsedJson =
+    getJsonSuccessValues(response).length > 1 &&
+    getJsonBranchSchemas(response, override, output).length === 0 &&
+    (getUniqueContentTypes(response).length > 1 ||
+      !resolveValidatableSchema(response.imports, dataType, output));
   return (
-    [
-      ...new Set(
-        successTypes.map(({ value, contentType }) =>
-          getGeneratedResponseType(
-            { response, override },
-            output,
-            value,
-            contentType,
-          ),
-        ),
-      ),
-    ].join(' | ') || dataType
+    dedupeUnionType(
+      successTypes
+        .map(({ value, contentType }) =>
+          unparsedJson && !!contentType && isJsonContentType(contentType)
+            ? getContentTypeReturnType(
+                contentType,
+                value,
+                response.blobTypeName,
+              )
+            : getGeneratedResponseType(
+                { response, override },
+                output,
+                value,
+                contentType,
+              ),
+        )
+        .join(' | '),
+    ) || dataType
   );
 };
 
@@ -1233,28 +1247,31 @@ export const generateHttpClientImplementation = (
         }),
       )
     : [];
-  // The implementation type matches the per-branch overloads even where
-  // the branches cannot be parsed apart, so the overloads stay compatible
-  // with it (#5053).
+  // Where no branch parser runs (inline responses under
+  // `useDatesTransform`, schemas sharing one media type), the body is
+  // returned unparsed, so the declared type is the raw schema type, not
+  // the output type whose defaults and transforms never ran (#5053).
   const parsedJsonReturnType =
     jsonSuccessValues.length > 1
-      ? [
-          ...new Set(
-            jsonSuccessValues.map((value) =>
-              getGeneratedResponseType(
-                { response, override },
-                context.output,
-                value,
-                successTypes.find(
-                  (type) =>
-                    type.value === value &&
-                    !!type.contentType &&
-                    isJsonContentType(type.contentType),
-                )?.contentType,
-              ),
-            ),
-          ),
-        ].join(' | ')
+      ? jsonBranches.length === 0 && (hasMultipleContentTypes || !schema)
+        ? dedupeUnionType(jsonSuccessValues.join(' | '))
+        : dedupeUnionType(
+            jsonSuccessValues
+              .map((value) =>
+                getGeneratedResponseType(
+                  { response, override },
+                  context.output,
+                  value,
+                  successTypes.find(
+                    (type) =>
+                      type.value === value &&
+                      !!type.contentType &&
+                      isJsonContentType(type.contentType),
+                  )?.contentType,
+                ),
+              )
+              .join(' | '),
+          )
       : (jsonSchema?.outputTypeRef ?? jsonReturnType);
 
   const jsonSchemaRef = !hasMultipleContentTypes
@@ -1299,10 +1316,8 @@ export const generateHttpClientImplementation = (
     ...(blobSuccessTypes.length > 0 ? [blobTypeName] : []),
     ...(hasBodylessSuccess ? ['void'] : []),
   ];
-  const uniqueMultiReturnMembers = [
-    ...new Set(multiReturnMembers.flatMap((member) => member.split(' | '))),
-  ];
-  const refinedMultiImplementationReturnType = `Observable<${uniqueMultiReturnMembers.join(' | ')}>`;
+  const multiReturnType = dedupeUnionType(multiReturnMembers.join(' | '));
+  const refinedMultiImplementationReturnType = `Observable<${multiReturnType}>`;
 
   const observeOptions =
     needsObserveBranching && !fixedObserve
@@ -1370,12 +1385,22 @@ export const generateHttpClientImplementation = (
     const branchOverloads = successTypes
       .filter(({ contentType }) => !!contentType)
       .map(({ contentType, value }) => {
-        const returnType = getGeneratedResponseType(
-          { response, override },
-          context.output,
-          value,
-          contentType,
-        );
+        const returnType =
+          jsonSuccessValues.length > 1 &&
+          jsonBranches.length === 0 &&
+          !!contentType &&
+          isJsonContentType(contentType)
+            ? getContentTypeReturnType(
+                contentType,
+                value,
+                response.blobTypeName,
+              )
+            : getGeneratedResponseType(
+                { response, override },
+                context.output,
+                value,
+                contentType,
+              );
         const overloadParams = [
           requiredNonBodyPart,
           bodyOverloadPart,
@@ -1534,13 +1559,28 @@ export const generateHttpClientImplementation = (
       const bodylessStatus = (value: string) => {
         const conditions = successTypes
           .filter((type) => isBodylessResponse(type) || !type.contentType)
-          .map(({ key }) =>
-            /^\d{3}$/.test(key)
-              ? `${value}.status === ${key}`
-              : /^[1-5]XX$/i.test(key)
-                ? `(${value}.status >= ${key[0]}00 && ${value}.status < ${Number(key[0]) + 1}00)`
-                : undefined,
-          );
+          .map(({ key }) => {
+            if (/^\d{3}$/.test(key)) return `${value}.status === ${key}`;
+            if (!/^[1-5]XX$/i.test(key)) return undefined;
+            // An explicit body-bearing status inside the range still
+            // parses, even when its body is null.
+            const excluded = [
+              ...new Set(
+                successTypes
+                  .filter(
+                    (type) =>
+                      /^\d{3}$/.test(type.key) &&
+                      type.key[0] === key[0] &&
+                      !!type.contentType &&
+                      !isBodylessResponse(type),
+                  )
+                  .map((type) => type.key),
+              ),
+            ]
+              .map((key) => ` && ${value}.status !== ${key}`)
+              .join('');
+            return `(${value}.status >= ${key[0]}00 && ${value}.status < ${Number(key[0]) + 1}00${excluded})`;
+          });
         return conditions.length && conditions.every(Boolean)
           ? `(${conditions.join(' || ')})`
           : undefined;
@@ -1654,7 +1694,7 @@ export const generateHttpClientImplementation = (
         `${allParams}${isRequestOptions ? ', ' : ''}`,
         (
           observe,
-        ) => `: Observable<${wrapObserveType(observe, uniqueMultiReturnMembers.join(' | '))}> {${bodyForm}
+        ) => `: Observable<${wrapObserveType(observe, multiReturnType)}> {${bodyForm}
     ${withBodyValidation(acceptDispatch(observe))}
   }`,
         "HttpClientOptions & { readonly observe?: 'body' }",
