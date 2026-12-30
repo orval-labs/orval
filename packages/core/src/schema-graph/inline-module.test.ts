@@ -4,6 +4,7 @@ import { createTestContextSpec } from '../test-utils';
 import {
   createImportCheck,
   getModuleIdentifiers,
+  stripComments,
   withInlineImports,
 } from './inline-module';
 
@@ -276,5 +277,87 @@ describe('getModuleIdentifiers', () => {
 
   it('finds nothing in empty content', () => {
     expect(getModuleIdentifiers('').size).toBe(0);
+  });
+});
+
+it('reads a declaration below a regular expression after a block', () => {
+  const names = getModuleIdentifiers(
+    'if (v) { v as T } /[`]/.test(v);\nexport const Foo = 1;',
+  );
+  expect([...names]).toEqual(['Foo']);
+});
+
+describe('stripComments with template expressions', () => {
+  const holdsName = (code: string) =>
+    stripComments(code, { keepTemplateExpressions: true }).includes('encode');
+
+  it.each([
+    ['template text', 'const a = `/${id}/encode/${id}`;'],
+    ['an escaped expression', 'const a = `\\${encode(b)}`;'],
+    ['the text of a nested template', 'const a = `/${b ? `encode/${b}` : 1}`;'],
+    ['a comment with an apostrophe', "// don't encode\nconst a = 'encode';"],
+  ])('blanks %s', (_, code) => {
+    expect(holdsName(code)).toBe(false);
+  });
+
+  it.each([
+    ['a nested template', 'const a = `/${b ? `x/${encode(b)}` : 1}`;'],
+    [
+      'code after quotes in a comment and a regular expression',
+      "// don't\nconst a = /['\"`/*]/.test(b) ? encode(b) : 1;",
+    ],
+    ['class methods', 'get(a: Date) { return this.b(`/${encode(a)}`); }'],
+  ])('keeps the expression in %s', (_, code) => {
+    expect(holdsName(code)).toBe(true);
+  });
+
+  // Each slash divides. Read as the start of a regular expression, it would
+  // take the closing brace of the template expression with it.
+  it.each([
+    ['a non-null assertion', 'v! / 2'],
+    ['a non-null assertion on a call', 'f(v)! / 2'],
+    ['two non-null assertions', 'v!! / 2'],
+    ['a non-null assertion on a member', 'v.return! / 2'],
+    ['a parenthesis', '(v) / 2'],
+    ['a method named like a keyword', 'v.with(0, 1) / 2'],
+    ['an increment', 'v++ / 2'],
+    ['a decrement', 'v-- / 2'],
+    ['a type assertion', 'v as number / 2'],
+    ['an array type', 'v as number[] / 2'],
+  ])('reads a slash after %s as a division', (_, expression) => {
+    const code = `const url = \`/a/\${${expression}}/encode/b\`; use(Signal);`;
+    const stripped = stripComments(code, { keepTemplateExpressions: true });
+    expect(stripped).toContain('Signal');
+    expect(stripped).not.toContain('encode');
+  });
+
+  it.each([
+    ['a negation', '!/[`]/.test(v)'],
+    ['a negation on a new line', 'v\n!/[`]/.test(v)'],
+    ['a condition', 'if (v) /[`]/.test(v)'],
+    ['a negation after a condition', 'if (v) !/[`]/.test(v)'],
+    ['an inequality', 'v !== /[`]/'],
+    ['return', '() => { return /[`]/.test(v); }'],
+    ['a type assertion in a block', 'if (v) { v as T } /[`]/.test(v)'],
+    ['a comment with as', '/* as block */ { v } /[`]/.test(v)'],
+    ['a comparison with an assertion', 'v as any > /[`]/.test(v)'],
+    ['a negation below a comment', 'v\n/* c */ !/[`]/.test(v)'],
+    ['a negation in a spread', '({ ...!/[`]/.test(v) })'],
+    ['a negation after for await', 'for await (v of w)!/[`]/.test(v)'],
+    ['a negation after of', 'for (v of!/[`]/.test(v)) w()'],
+    ['an arrow', '() => /[`]/.test(v)'],
+  ])('reads a slash after %s as a regular expression', (_, expression) => {
+    const code = `${expression}; use('encode', Signal);`;
+    const stripped = stripComments(code, { keepTemplateExpressions: true });
+    expect(stripped).toContain('Signal');
+    expect(stripped).not.toContain('encode');
+  });
+
+  it.each([
+    ['template', 'const a = `encode'],
+    ['template expression', 'const a = `${b; encode'],
+    ['string', "const a = 'encode\n;"],
+  ])('keeps all the code when it ends in an open %s', (_, code) => {
+    expect(stripComments(code, { keepTemplateExpressions: true })).toBe(code);
   });
 });

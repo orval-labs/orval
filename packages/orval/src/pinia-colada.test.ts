@@ -541,6 +541,157 @@ export const useApiFetch = () => <T>(url: string, options: RequestInit): Promise
     });
   });
 
+  describe('mutationBodyAsData', () => {
+    const generate = async (
+      override: OverrideOutput,
+      httpClient: 'fetch' | 'axios' = 'fetch',
+    ) => {
+      const workspace = await mkdtemp(
+        path.join(import.meta.dirname, '.orval-colada-body-'),
+      );
+      const operation = (
+        operationId: string,
+        pathParam: string,
+        contentType?: string,
+      ) => ({
+        operationId,
+        tags: ['pets'],
+        parameters: [
+          {
+            name: pathParam,
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        ...(contentType && {
+          requestBody: {
+            content: {
+              [contentType]: {
+                schema: { $ref: '#/components/schemas/PetUpdate' },
+              },
+            },
+          },
+        }),
+        responses: { '204': { description: 'No content' } },
+      });
+      try {
+        await writeFile(
+          path.join(workspace, 'openapi.json'),
+          JSON.stringify({
+            openapi: '3.1.0',
+            info: { title: 'Pets', version: '1.0.0' },
+            paths: {
+              '/pets/{id}': {
+                patch: operation('updatePet', 'id', 'application/json'),
+                put: operation('uploadPet', 'id', 'multipart/form-data'),
+              },
+              '/blobs/{data}': {
+                patch: operation('updateBlob', 'data', 'application/json'),
+                delete: operation('deleteBlob', 'data'),
+              },
+            },
+            components: {
+              schemas: {
+                PetUpdate: {
+                  type: 'object',
+                  properties: { name: { type: 'string' } },
+                },
+              },
+            },
+          }),
+        );
+        const options = await normalizeOptions(
+          {
+            input: path.join(workspace, 'openapi.json'),
+            output: {
+              target: './client.ts',
+              client: 'pinia-colada',
+              httpClient,
+              override,
+            },
+          },
+          workspace,
+        );
+        await generateSpec(workspace, options);
+        const source = await readFile(
+          path.join(workspace, 'client.ts'),
+          'utf8',
+        );
+        const variables = Object.fromEntries(
+          [
+            ...source.matchAll(
+              /export type (\w+)MutationVariables = \{ (.*) \};/g,
+            ),
+          ].map(([, name, type]) => [
+            name,
+            [...type.matchAll(/(\w+\??): /g)].map(([, key]) => key),
+          ]),
+        );
+        return { source, variables };
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    };
+
+    it.each(['fetch', 'axios'] as const)(
+      'takes the body as `data` with %s',
+      async (httpClient) => {
+        const { source, variables } = await generate(
+          { query: { mutationBodyAsData: true } },
+          httpClient,
+        );
+
+        expect(variables).toEqual({
+          UpdatePet: ['id', 'data?'],
+          UploadPet: ['id', 'data?'],
+          // The path parameter gives way, so that the body is always `data`.
+          UpdateBlob: ['data_', 'data?'],
+          // Nothing to give way to without a body.
+          DeleteBlob: ['data'],
+        });
+        expect(source).toContain(
+          'coladaRequest(coladaVariables.id, coladaVariables.data, coladaOptions?.request)',
+        );
+        expect(source).toContain(
+          'coladaRequest(coladaVariables.data_, coladaVariables.data, coladaOptions?.request)',
+        );
+      },
+    );
+
+    it('names the body after its type by default', async () => {
+      const { variables } = await generate({});
+      expect(variables.UpdatePet).toEqual(['id', 'petUpdate?']);
+      expect(variables.UpdateBlob).toEqual(['data', 'petUpdate?']);
+    });
+
+    it('can be set per operation', async () => {
+      const { variables } = await generate({
+        query: { mutationBodyAsData: true },
+        operations: { uploadPet: { query: { mutationBodyAsData: false } } },
+      });
+      expect(variables.UpdatePet).toEqual(['id', 'data?']);
+      expect(variables.UploadPet).toEqual(['id', 'petUpdate?']);
+    });
+
+    it('keeps the tag setting when an operation sets another query option', async () => {
+      const { variables } = await generate({
+        query: { mutationBodyAsData: true },
+        tags: { pets: { query: { mutationBodyAsData: false } } },
+        operations: { updatePet: { query: { useMutation: true } } },
+      });
+      expect(variables.UpdatePet).toEqual(['id', 'petUpdate?']);
+    });
+
+    it('leaves named path parameters unchanged', async () => {
+      const { variables } = await generate({
+        useNamedParameters: true,
+        query: { mutationBodyAsData: true },
+      });
+      expect(variables.UpdateBlob).toEqual(['pathParams', 'data?']);
+    });
+  });
+
   describe('useInfinite', () => {
     const generate = async (
       override: OverrideOutput,

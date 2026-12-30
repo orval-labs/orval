@@ -181,6 +181,17 @@ export default defineConfig({
       formatter: 'prettier',
     },
   },
+  recursiveSchemas: {
+    input: '../specifications/mcp-recursive-schemas.yaml',
+    output: {
+      target: '../generated/mcp/recursive-schemas/handlers.ts',
+      schemas: '../generated/mcp/recursive-schemas/http-schemas',
+      mode: 'single',
+      client: 'mcp',
+      clean: true,
+      formatter: 'prettier',
+    },
+  },
   queryMethod: {
     output: {
       target: '../generated/mcp/query-method/handlers.ts',

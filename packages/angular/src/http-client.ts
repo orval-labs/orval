@@ -21,6 +21,7 @@ import {
   resolveStandardSchema,
   rewriteImportsForResponseValidation,
   getSchemaValueRef,
+  resolveErrorSchemaAlias,
   generateFormDataAndUrlEncodedFunction,
   generateMutatorConfig,
   generateMutatorRequestOptions,
@@ -56,6 +57,7 @@ import {
   type EnumMember,
   EnumGeneration,
   Verbs,
+  stripComments,
 } from '@orval/core';
 
 import {
@@ -74,9 +76,12 @@ import {
   withDefaultSuccess,
 } from './response';
 import { HTTP_CLIENT_BODY_OPTIONS_TEMPLATE } from './types';
+import { dropUnusedExports } from './unused-exports';
 import {
+  type AngularFileHelperNames,
   buildAcceptJsonCondition,
   buildAcceptTextCondition,
+  getAngularFileHelperNames,
   getReservedNames,
   buildServiceClassOpen,
   getRelevantVerbOptionsForTag,
@@ -98,9 +103,11 @@ import {
  */
 export interface HttpClientGeneratorContext {
   route: string;
-  context: GlobalTypeContext;
+  context: GlobalTypeContext & Pick<ContextSpec, 'reservedSchemaNames'>;
   /** The `useDatesTransform` helpers the method calls, see `getDateHelpers`. */
   dateHelpers?: DateHelperNames;
+  /** Collision-free names for file-level helpers (`filterParams`, `paramsToObject`). */
+  fileHelperNames?: AngularFileHelperNames;
 }
 
 /** The `useDatesTransform` helpers generated code calls, by name. */
@@ -211,6 +218,7 @@ export const getRequestBodySchema = (
     override,
   }: Pick<GeneratorVerbOptions, 'body' | 'mutator' | 'override'>,
   output: NormalizedOutputOptions,
+  errorAlias = getSchemaValueRef('Error'),
 ): { importNames: string[]; schemaRef: string } | undefined => {
   const { runtimeValidation } = override.angular;
   if (
@@ -237,7 +245,12 @@ export const getRequestBodySchema = (
   // no readonly markers, so that is structurally `Pet` and parses with it.
   const definition =
     NON_READONLY_PATTERN.exec(body.definition)?.[1] ?? body.definition;
-  const schema = resolveValidatableSchema(body.imports, definition, output);
+  const schema = resolveValidatableSchema(
+    body.imports,
+    definition,
+    output,
+    (name: string) => getSchemaValueRef(name, errorAlias),
+  );
   if (!schema) return undefined;
 
   return {
@@ -334,12 +347,15 @@ export const withValueImports = (
 export const withValueBodyImport = (
   verbOptions: GeneratorVerbOptions,
   importNames: readonly string[],
+  errorAlias = getSchemaValueRef('Error'),
 ): GeneratorVerbOptions => ({
   ...verbOptions,
   body: {
     ...verbOptions.body,
-    imports: withValueImports(verbOptions.body.imports, (name) =>
-      importNames.includes(name),
+    imports: withValueImports(
+      verbOptions.body.imports,
+      (name) => importNames.includes(name),
+      errorAlias,
     ),
   },
 });
@@ -397,9 +413,15 @@ const getContentTypeReturnType = (
  *
  * @returns The Angular `HttpClient` dependency descriptors used during import generation.
  */
-export const getAngularDependencies: ClientDependenciesBuilder = () => [
-  ...ANGULAR_HTTP_CLIENT_DEPENDENCIES,
-];
+export const getAngularDependencies: ClientDependenciesBuilder = (
+  _hasGlobalMutator,
+  _hasParamsSerializerOptions,
+  _packageJson,
+  _httpClient,
+  _hasTagsMutator,
+  _override,
+  implementation,
+) => dropUnusedExports(ANGULAR_HTTP_CLIENT_DEPENDENCIES, implementation);
 
 /**
  * Builds the generated TypeScript helper name used for multi-content-type
@@ -647,6 +669,7 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
     hasGatedObjectQueryParamStrategies,
   );
   const acceptHelpers = buildAcceptHelpers(relevantVerbs, output);
+  const fileHelperNames = getAngularFileHelperNames(output.override);
 
   return buildServiceClassOpen({
     context: { spec, output },
@@ -662,6 +685,8 @@ export const generateAngularHeader: ClientHeaderBuilder = ({
     hasObjectParams,
     useBigInt: output.override.useBigInt,
     ...getHttpClientObserveOptions(relevantVerbs),
+    filterParamsName: fileHelperNames.filterParams,
+    paramsToObjectName: fileHelperNames.paramsToObject,
     acceptHelpers: `${acceptHelpers}\n\n`,
     packageJson: output.packageJson,
   });
@@ -727,8 +752,16 @@ export const generateHttpClientImplementation = (
     paramsFilter,
     params,
   }: GeneratorVerbOptions,
-  { route: _route, context, dateHelpers = {} }: HttpClientGeneratorContext,
+  {
+    route: _route,
+    context,
+    dateHelpers = {},
+    fileHelperNames: providedFileHelperNames,
+  }: HttpClientGeneratorContext,
 ) => {
+  const fileHelperNames =
+    providedFileHelperNames ??
+    getAngularFileHelperNames(context.output.override);
   // Class-local spelling for Angular tag-scoped classes; see
   // GeneratorVerbOptions.methodName.
   const operationName = methodName ?? reservedOperationName;
@@ -770,11 +803,18 @@ export const generateHttpClientImplementation = (
     : body;
 
   const { record: recordTypeName } = getGlobalTypeNames(context);
+  const errorAlias = resolveErrorSchemaAlias(context);
+  const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
   const dataType = getSuccessDataType({ response, mutator }, context.output);
   const isZodOutput = isZodSchemaOutput(context.output);
   const schema =
     override.angular.runtimeValidation.enabled && isZodOutput
-      ? resolveValidatableSchema(response.imports, dataType, context.output)
+      ? resolveValidatableSchema(
+          response.imports,
+          dataType,
+          context.output,
+          toValueRef,
+        )
       : undefined;
   const shouldValidateResponse = !!schema;
   const parsedDataType = schema?.outputTypeRef ?? dataType;
@@ -904,6 +944,7 @@ export const generateHttpClientImplementation = (
       accept: mutatorAcceptTypeName ? acceptName : undefined,
       paramsExpression: paramsEncoding ? 'encodedParams' : undefined,
       responseType: mutatorResponseType,
+      filterParamsName: fileHelperNames.filterParams,
     });
 
     const requestOptions = isRequestOptions
@@ -938,7 +979,9 @@ export const generateHttpClientImplementation = (
           ]
         : []),
       ...(isRequestOptions && mutator.hasThirdArg
-        ? [`options?: ThirdParameter<typeof ${mutator.name}>`]
+        ? [
+            `options?: ThirdParameter<typeof ${mutator.localAlias ?? mutator.name}>`,
+          ]
         : []),
     ];
 
@@ -960,7 +1003,7 @@ export const generateHttpClientImplementation = (
       : '';
 
     return ` ${operationName}<TData = ${dataType}>(\n    ${implementationParams}\n    ) {${bodyForm}${paramsEncoding ? `\n      ${paramsEncoding}` : ''}
-      return ${mutator.name}<TData>(
+      return ${mutator.localAlias ?? mutator.name}<TData>(
       ${mutatorConfig},
       this.http,
       ${requestOptions})${datesPipe};
@@ -988,6 +1031,7 @@ export const generateHttpClientImplementation = (
   const validatedBody = getRequestBodySchema(
     { body, mutator, override },
     context.output,
+    errorAlias,
   );
   // Report a request-body warning once for the operation.
   if (
@@ -1008,7 +1052,9 @@ export const generateHttpClientImplementation = (
     requestHeadersName,
     acceptName,
     filteredParamsName,
-    ...(paramsSerializer ? [paramsSerializer.name] : []),
+    ...(paramsSerializer
+      ? [paramsSerializer.localAlias ?? paramsSerializer.name]
+      : []),
   ]);
   const baseParsedBodyName = `parsed${pascal(body.implementation)}`;
   let parsedBodyName = baseParsedBodyName;
@@ -1124,22 +1170,24 @@ export const generateHttpClientImplementation = (
         : '';
     const filterExpr = buildAngularParamsFilterExpression({
       paramsExpression: isRequestOptions
-        ? `{${staticParams}...${operationParams}, ...paramsToObject(options?.params)}`
+        ? `{${staticParams}...${operationParams}, ...${fileHelperNames.paramsToObject}(options?.params)}`
         : operationParams,
       requiredNullableParamKeys: queryParams.requiredNullableKeys ?? [],
       preserveRequiredNullables: !!paramsSerializer,
       objectParamStrategies,
       paramsFilter,
       useSharedHelper: true,
+      filterParamsName: fileHelperNames.filterParams,
     });
     paramsDeclaration = paramsSerializer
-      ? `const ${angularParamsRef} = ${paramsSerializer.name}(${filterExpr});\n\n    `
+      ? `const ${angularParamsRef} = ${paramsSerializer.localAlias ?? paramsSerializer.name}(${filterExpr});\n\n    `
       : `${paramsEncoding ? `${paramsEncoding}\n    ` : ''}const ${angularParamsRef} = ${filterExpr};\n\n    `;
   }
 
   const optionsInput = {
     ...optionsBase,
     recordTypeName,
+    filterParamsName: fileHelperNames.filterParams,
     ...(angularParamsRef ? { angularParamsRef } : {}),
   } as const;
 
@@ -1166,6 +1214,7 @@ export const generateHttpClientImplementation = (
           response.imports,
           jsonSuccessValues[0],
           context.output,
+          toValueRef,
         )
       : undefined;
   // Several JSON schemas have no single parser, and the alias union would
@@ -1644,7 +1693,15 @@ export const generateHttpClientImplementation = (
             optionsArgument.includes("responseType: 'blob'")))
       )
         return callExpression + pipes;
-      const call = `${callExpression} as Observable<${wrapObserveType(observeKind, observableDataType)}>`;
+      // XML that has an object schema arrives as a string, which does not overlap
+      // the validated type.
+      const cast =
+        shouldValidateResponse &&
+        observableDataType !== 'string' &&
+        optionsArgument.includes("responseType: 'text'")
+          ? 'as unknown as'
+          : 'as';
+      const call = `${callExpression} ${cast} Observable<${wrapObserveType(observeKind, observableDataType)}>`;
       // Parenthesized, the pipes apply to the call rather than to the type.
       return pipes ? `(${call})${pipes}` : call;
     }
@@ -1766,21 +1823,25 @@ export const getAngularHttpResponseImport = (
   );
 
 /**
- * The `@angular/common/http` bindings whose value-or-type status depends on
- * the operation: `HttpHeaders` (the rendered body narrows on it, or builds one
- * for multi-content `Accept` dispatch) and `HttpResponse` (see
- * `narrowsResponseEvents`).
+ * The `@angular/common/http` bindings that the operation uses as a value:
+ * `HttpHeaders` (the rendered body narrows on it, or builds one for
+ * multi-content `Accept` dispatch) and `HttpResponse` (see
+ * `narrowsResponseEvents`). `ANGULAR_HTTP_CLIENT_DEPENDENCIES` has the types.
  */
 export const getAngularHttpImports = (
   implementation: string,
   narrowsEvents: boolean,
-): GeneratorImport[] => [
-  angularHttpImport(
-    { name: 'HttpHeaders' },
-    /\b(?:instanceof|new) HttpHeaders\b/.test(implementation),
-  ),
-  getAngularHttpResponseImport(narrowsEvents),
-];
+): GeneratorImport[] =>
+  [
+    angularHttpImport(
+      { name: 'HttpHeaders' },
+      implementation.includes('HttpHeaders') &&
+        /\b(?:instanceof|new) HttpHeaders\b/.test(
+          stripComments(implementation, { keepTemplateExpressions: true }),
+        ),
+    ),
+    getAngularHttpResponseImport(narrowsEvents),
+  ].filter(({ values }) => values);
 
 /**
  * Orval client builder entry point for Angular `HttpClient` output.
@@ -1792,6 +1853,13 @@ export const getAngularHttpImports = (
  * @returns The generated implementation fragment and imports for one operation.
  */
 export const generateAngular: ClientBuilder = (verbOptions, options) => {
+  const { mutator, operationName } = verbOptions;
+  if (mutator?.rejectsSecondArg) {
+    throw new Error(
+      `${operationName}: the mutator ${mutator.name} from '${mutator.path}' takes one argument, but the HttpClient service calls it with the request config and HttpClient. To change httpResource requests, set it as \`override.angular.httpResource.mutator\`. To send the requests of the service, add an HttpClient parameter to it.`,
+    );
+  }
+
   const validatedBody = getRequestBodySchema(
     verbOptions,
     options.context.output,
@@ -1810,6 +1878,7 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
       options.context.output,
       getUniqueContentTypes(verbOptions.response).length > 1,
     );
+  const errorAlias = resolveErrorSchemaAlias(options.context);
   const importedVerbOptions = {
     ...verbOptions,
     response: {
@@ -1824,8 +1893,13 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
   };
   const verbImports = generateVerbImports(
     validatedBody
-      ? withValueBodyImport(importedVerbOptions, validatedBody.importNames)
+      ? withValueBodyImport(
+          importedVerbOptions,
+          validatedBody.importNames,
+          errorAlias,
+        )
       : importedVerbOptions,
+    errorAlias,
   );
 
   const baseUrl = options.context.output.override.angular.baseUrl;

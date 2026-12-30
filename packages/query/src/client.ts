@@ -34,6 +34,7 @@ import {
   getQueryParamsEncoding,
   getSchemaOutputTypeRef,
   getSchemaValueRef,
+  resolveErrorSchemaAlias,
   getSuccessResponseType,
   getUniqueName,
   hasSchemaImport,
@@ -289,6 +290,8 @@ export const generateAngularHttpRequestFunction = (
     /,\s*$/,
     '',
   );
+  const errorAlias = resolveErrorSchemaAlias(context);
+  const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
   // Detect if Zod runtime validation should be applied
   const responseType = response.definition.success || 'unknown';
   const isZodOutput = getSchemaLibrary(context.output) !== undefined;
@@ -297,7 +300,7 @@ export const generateAngularHttpRequestFunction = (
   const responseArraySchema = getArrayResponseSchema(
     response.imports,
     responseType,
-    getSchemaValueRef,
+    toValueRef,
     context.output,
   );
   const accept = getResponseAccept(verbOptions, context);
@@ -519,8 +522,7 @@ export const generateAngularHttpRequestFunction = (
   // If validation is enabled, pipe through the shared runtime-validation emitter
   if (shouldValidateResponse) {
     httpCall = `${httpCall}${emitResponseValidation({
-      schemaRef:
-        responseArraySchema?.schemaRef ?? getSchemaValueRef(responseType),
+      schemaRef: responseArraySchema?.schemaRef ?? toValueRef(responseType),
       operationName,
       strategy: override.query.runtimeValidation?.strategy ?? 'throw',
       context: 'rxjs-map',

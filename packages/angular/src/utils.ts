@@ -4,6 +4,7 @@ import {
   getAngularObjectParamStrategies,
   getDefaultContentType,
   getReferencedIdentifiers,
+  getUniqueName,
   type GlobalTypeContext,
   isBoolean,
   getSchemaLibrary,
@@ -129,9 +130,92 @@ export const getReservedNames = (
   ];
   return new Set([
     ...props.map((prop) => prop.name),
-    ...functions.flatMap((used) => (used ? [used.name] : [])),
+    ...functions.flatMap((used) =>
+      used
+        ? used.localAlias
+          ? [used.name, used.localAlias]
+          : [used.name]
+        : [],
+    ),
     ...expressions.flatMap((source) => [...getReferencedIdentifiers(source)]),
   ]);
+};
+
+export interface AngularFileHelperNames {
+  readonly filterParams: string;
+  readonly paramsToObject: string;
+}
+
+/**
+ * Collects user-configured mutator/helper identifier names across global,
+ * per-operation, and per-tag overrides so file-level helpers avoid colliding
+ * with their imports (TS2440).
+ */
+export const getOverrideMutatorNames = (
+  override: NormalizedOutputOptions['override'],
+): string[] => {
+  const names: string[] = [];
+  const collect = (entry: {
+    mutator?: unknown;
+    formData?: unknown;
+    formUrlEncoded?: unknown;
+    paramsSerializer?: unknown;
+    paramsFilter?: unknown;
+  }) => {
+    for (const value of [
+      entry.mutator,
+      entry.formData,
+      entry.formUrlEncoded,
+      entry.paramsSerializer,
+      entry.paramsFilter,
+    ]) {
+      if (
+        value &&
+        typeof value === 'object' &&
+        'name' in value &&
+        typeof value.name === 'string'
+      ) {
+        names.push(value.name);
+      }
+      if (
+        value &&
+        typeof value === 'object' &&
+        'mutator' in value &&
+        value.mutator &&
+        typeof value.mutator === 'object' &&
+        'name' in value.mutator &&
+        typeof value.mutator.name === 'string'
+      ) {
+        names.push(value.mutator.name);
+      }
+    }
+  };
+  collect(override);
+  for (const opOverride of Object.values(override.operations)) {
+    if (opOverride) collect(opOverride);
+  }
+  for (const tagOverride of Object.values(override.tags)) {
+    if (tagOverride) collect(tagOverride);
+  }
+  return names;
+};
+
+/**
+ * Chooses collision-free names for file-level Angular service helpers
+ * (`filterParams`, `paramsToObject`).
+ */
+export const getAngularFileHelperNames = (
+  override: NormalizedOutputOptions['override'],
+  extraReservedNames: Iterable<string> = [],
+): AngularFileHelperNames => {
+  const reservedNames = new Set([
+    ...getOverrideMutatorNames(override),
+    ...extraReservedNames,
+  ]);
+  return {
+    filterParams: getUniqueName('filterParams', reservedNames),
+    paramsToObject: getUniqueName('paramsToObject', reservedNames),
+  };
 };
 
 /**
@@ -246,7 +330,9 @@ export const hasGatedObjectQueryParamStrategies = (
  * Spreading an `HttpParams` copies its internal fields, not its values, so
  * `options.params` goes through this before it is merged into the query params.
  */
-const PARAMS_TO_OBJECT_TEMPLATE = `function paramsToObject(params: object | undefined): object {
+const getParamsToObjectTemplate = (
+  name: string,
+) => `function ${name}(params: object | undefined): object {
   if (params === undefined) {
     return {};
   }
@@ -284,6 +370,8 @@ export const buildServiceClassOpen = ({
   hasObserveOverloads = true,
   observeOptionsTemplate,
   hasRequestOptionsQueryParams = false,
+  filterParamsName = 'filterParams',
+  paramsToObjectName = 'paramsToObject',
   acceptHelpers,
   packageJson,
   context,
@@ -319,6 +407,10 @@ export const buildServiceClassOpen = ({
    * which needs the `paramsToObject` helper.
    */
   hasRequestOptionsQueryParams?: boolean;
+  /** Local name of the shared `filterParams` helper. */
+  filterParamsName?: string;
+  /** Local name of the shared `paramsToObject` helper. */
+  paramsToObjectName?: string;
   /** Emitted verbatim before the class; callers add their own trailing blank line. */
   acceptHelpers?: string;
   /** Decides whether `HttpClientOptions` comes from Angular or is written out. */
@@ -333,7 +425,11 @@ export const buildServiceClassOpen = ({
     context ? qualifyTemplate(template, context) : template;
   const filterParamsHelper = hasQueryParams
     ? qualify(
-        getAngularFilteredParamsHelperBody({ hasObjectParams, useBigInt }),
+        getAngularFilteredParamsHelperBody({
+          hasObjectParams,
+          useBigInt,
+          name: filterParamsName,
+        }),
       )
     : '';
 
@@ -348,7 +444,7 @@ ${filterParamsHelper}`
     : filterParamsHelper
 }
 
-${isRequestOptions && hasRequestOptionsQueryParams ? PARAMS_TO_OBJECT_TEMPLATE : ''}
+${isRequestOptions && hasRequestOptionsQueryParams ? getParamsToObjectTemplate(paramsToObjectName) : ''}
 
 ${hasMutatorOptions ? THIRD_PARAMETER_TEMPLATE : ''}
 

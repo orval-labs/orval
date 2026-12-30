@@ -271,7 +271,7 @@ describe('angular httpResource generator', () => {
       );
     });
 
-    it('imports HttpResponse for mutation verbs, which render through the HttpClient generator', async () => {
+    it('leaves the HttpResponse type of a mutation to the dependencies', async () => {
       const postVerb = createVerbOption({
         operationId: 'createPet',
         operationName: 'createPet',
@@ -290,11 +290,15 @@ describe('angular httpResource generator', () => {
         createOutput(),
       );
 
-      expect(imports).toContainEqual(
+      expect(imports.map(({ name }) => name)).not.toContain('HttpResponse');
+      expect(
+        getAngularHttpResourceDependencies(false, false).flatMap((d) => [
+          ...d.exports,
+        ]),
+      ).toContainEqual(
         expect.objectContaining({
           name: 'HttpResponse',
           alias: 'AngularHttpResponse',
-          importPath: '@angular/common/http',
         }),
       );
     });
@@ -441,12 +445,11 @@ describe('angular httpResource generator', () => {
           schema: { type: 'string', format: 'money', default: '100' },
           imported: true,
         },
-        // A named mutation declares the schema default itself.
         {
           verb: 'put',
           useNamedParameters: true,
           schema: { type: 'string', format: 'money', default: '100' },
-          imported: false,
+          imported: true,
         },
         // A plain string that reads like the decoder call.
         {
@@ -3977,7 +3980,132 @@ describe('angular httpResource generator', () => {
       // Every use of the plain name reads the input.
       expect(header.match(/mergeOrvalResourceHeaders\((?!\))/g)).toBeNull();
       expect(generateWithInput({ timeout: 5000 })).toContain(
-        'function mergeOrvalResourceHeaders(',
+        'function mergeOrvalResourceHeaders2(',
+      );
+    });
+
+    it('renames copyOrvalResourceOptions and filterParams on collision (#4966)', () => {
+      const collidingFilter = {
+        name: 'filterParams',
+        path: './helpers.ts',
+        default: false,
+        hasSecondArg: false,
+        hasThirdArg: false,
+        isHook: false,
+      } as GeneratorVerbOptions['paramsFilter'];
+      const collidingParam = {
+        name: 'copyOrvalResourceOptions',
+        definition: 'copyOrvalResourceOptions: string',
+        implementation: 'copyOrvalResourceOptions: string',
+        default: undefined,
+        required: true,
+      };
+      const output = createOutput({
+        packageJson: { dependencies: { '@angular/core': '22.0.0' } },
+        override: {
+          ...createOutput().override,
+          operations: {
+            readX: {
+              paramsFilter: {
+                path: './helpers.ts',
+                name: 'filterParams',
+                default: false,
+              },
+            },
+          },
+          requestOptions: { timeout: 5000 },
+        },
+      });
+      const readX = createVerbOption({
+        operationId: 'readX',
+        operationName: 'readX',
+        typeName: 'ReadX',
+        queryParams: createQueryParams(),
+        paramsFilter: collidingFilter,
+      });
+      const readY = createVerbOption({
+        operationId: 'readY',
+        operationName: 'readY',
+        typeName: 'ReadY',
+        params: [{ ...collidingParam, imports: [] }],
+        props: [{ ...collidingParam, type: GetterPropType.PARAM }],
+        queryParams: createQueryParams(),
+      });
+      routeRegistry.set('readX', '/api/x');
+      routeRegistry.set('readY', '/api/y/${copyOrvalResourceOptions}');
+
+      const header = generateHttpResourceHeader({
+        title: 'PetService',
+        isRequestOptions: true,
+        isMutator: false,
+        isGlobalMutator: false,
+        provideIn: 'root',
+        hasAwaitedType: false,
+        output,
+        verbOptions: { readX, readY },
+        clientImplementation: '',
+      } as never);
+
+      expect(header).toContain('function filterParams2(');
+      expect(header).not.toContain('function filterParams(');
+      expect(header).toContain('filterParams(');
+      expect(header).toContain('filterParams2(');
+      expect(header).toContain('function copyOrvalResourceOptions2<');
+      expect(header).not.toContain('function copyOrvalResourceOptions<');
+      expect(header).toContain('...copyOrvalResourceOptions2(options)');
+    });
+
+    it('aliases a mutator named applyOrvalRequestExtension without renaming the export (#4966)', async () => {
+      const mutator = {
+        name: 'applyOrvalRequestExtension',
+        path: './helpers.ts',
+        default: false,
+        hasSecondArg: false,
+        hasThirdArg: false,
+        hasErrorType: false,
+        errorTypeName: '',
+        isHook: false,
+      };
+      const output = createOutput({
+        override: {
+          ...createOutput().override,
+          mutator,
+        },
+      });
+      const verbOption = createVerbOption({
+        operationId: 'readPet',
+        operationName: 'readPet',
+        typeName: 'ReadPet',
+        mutator,
+      });
+      routeRegistry.set('readPet', '/api/pets/${petId}');
+
+      const clientResult = await generateHttpResourceClient(
+        verbOption,
+        {
+          route: '/api/pets/${petId}',
+          context: { spec: { paths: {} }, output },
+        } as never,
+        'angular',
+      );
+      const header = generateHttpResourceHeader({
+        title: 'PetService',
+        isRequestOptions: true,
+        isMutator: false,
+        isGlobalMutator: true,
+        provideIn: 'root',
+        hasAwaitedType: false,
+        output,
+        verbOptions: { readPet: verbOption },
+        clientImplementation: '',
+      } as never);
+
+      expect(clientResult.mutatorOverrides?.mutator?.localAlias).toBe(
+        'applyOrvalRequestExtension2',
+      );
+      expect(header).toContain('export function applyOrvalRequestExtension(');
+      expect(header).toContain(
+        'applyOrvalRequestExtension(applyOrvalRequestExtension2(request), options)',
       );
     });
 

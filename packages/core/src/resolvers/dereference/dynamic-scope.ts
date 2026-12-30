@@ -1,6 +1,6 @@
 import { getDynamicAnchorName } from '../../getters/ref';
 import type { ContextSpec, OpenApiNonBooleanSchemaObject } from '../../types';
-import { isObject, omitBy } from '../../utils';
+import { isObject, isString, omitBy } from '../../utils';
 import {
   COMPONENT_SCHEMAS_PREFIX,
   buildDynamicScope,
@@ -8,6 +8,7 @@ import {
   encodeJsonPointerSegment,
   resolveDynamicRef,
 } from '../ref';
+import type { DereferenceOptions } from './types';
 
 function extractSchemaNameFromRef($ref: string): string | undefined {
   if (!$ref.startsWith(COMPONENT_SCHEMAS_PREFIX)) return undefined;
@@ -24,6 +25,46 @@ function hasDynamicAnchors(schema: Record<string, unknown>): boolean {
   );
 }
 
+// Asked for each ref under a scope, so walking the `allOf`s each time is slow.
+const basesBySpec = new WeakMap<object, Map<string, ReadonlySet<string>>>();
+
+/** The components that a component refers to through `allOf`, at any depth. */
+function getBases(name: string, context: ContextSpec): ReadonlySet<string> {
+  const known =
+    basesBySpec.get(context.spec) ?? new Map<string, ReadonlySet<string>>();
+  basesBySpec.set(context.spec, known);
+  const cached = known.get(name);
+  if (cached) return cached;
+
+  const bases = new Set<string>();
+  const addBasesOf = (component: string) => {
+    const schema = context.spec.components?.schemas?.[component];
+    const members: unknown = isObject(schema) ? schema.allOf : undefined;
+    if (!Array.isArray(members)) return;
+    for (const member of members) {
+      const base =
+        isObject(member) && isString(member.$ref)
+          ? extractSchemaNameFromRef(member.$ref)
+          : undefined;
+      if (base !== undefined) bases.add(base);
+    }
+  };
+  addBasesOf(name);
+  // Grows while it is read.
+  for (const base of bases) addBasesOf(base);
+  known.set(name, bases);
+  return bases;
+}
+
+/** Whether a component refers to another one through its `allOf`. */
+export function extendsComponent(
+  name: string,
+  baseName: string,
+  context: ContextSpec,
+): boolean {
+  return getBases(name, context).has(baseName);
+}
+
 /**
  * Attaches the dynamic scope a schema declares to the context. Returns the
  * given context itself when the schema declares no anchors.
@@ -32,16 +73,36 @@ export function buildScopedContext(
   childContext: ContextSpec,
   refName: string | undefined,
   resolvedSchema: OpenApiNonBooleanSchemaObject,
+  { keepExtendingAnchor }: DereferenceOptions = {},
 ): ContextSpec {
   if (refName) {
     const schemaName = extractSchemaNameFromRef(refName);
     if (!schemaName) return childContext;
     if (!hasDynamicAnchors(resolvedSchema)) return childContext;
 
-    return {
-      ...childContext,
-      dynamicScope: buildDynamicScope(schemaName, resolvedSchema, childContext),
-    };
+    const dynamicScope = buildDynamicScope(
+      schemaName,
+      resolvedSchema,
+      childContext,
+    );
+    const anchor: unknown = resolvedSchema.$dynamicAnchor;
+    if (keepExtendingAnchor && isString(anchor)) {
+      const outer = childContext.dynamicScope?.[anchor];
+      if (
+        outer &&
+        !outer.isParameter &&
+        !outer.inlineSchema &&
+        extendsComponent(outer.schemaName, schemaName, childContext)
+      ) {
+        // Its other anchors hold too, except for the ones that it leaves open.
+        for (const [name, entry] of Object.entries(
+          childContext.dynamicScope ?? {},
+        )) {
+          if (entry && !entry.isParameter) dynamicScope[name] = entry;
+        }
+      }
+    }
+    return { ...childContext, dynamicScope };
   }
 
   // Anonymous inline subschema (reached via allOf/items/nested props without a
@@ -57,13 +118,17 @@ export function buildScopedContext(
   };
 }
 
-/** What a `$dynamicRef` expands to: an empty schema, or a schema still to be walked. */
+/**
+ * What a `$dynamicRef` expands to: an empty schema, or a schema still to be
+ * walked. `componentRef` is the component it resolves to, if there is one.
+ */
 export type DynamicRefPlan =
-  | { kind: 'empty' }
+  | { kind: 'empty'; componentRef?: string }
   | {
       kind: 'expand';
       schema: OpenApiNonBooleanSchemaObject;
       context: ContextSpec;
+      componentRef?: string;
     };
 
 const EMPTY_PLAN: DynamicRefPlan = { kind: 'empty' };
@@ -71,11 +136,14 @@ const EMPTY_PLAN: DynamicRefPlan = { kind: 'empty' };
 /**
  * Resolves the target of a `$dynamicRef` through the dynamic scope, falling
  * back to a scan of `components.schemas` for a matching `$dynamicAnchor`.
- * Unresolved, external, generic-parameter and circular refs plan to `{}`.
+ * Unresolved, external, generic-parameter and circular refs have an empty
+ * plan. That of a circular ref names its component, so that the caller can put
+ * another schema in its place.
  */
 export function planDynamicRef(
   schema: object & { $dynamicRef: string },
   context: ContextSpec,
+  options?: DereferenceOptions,
 ): DynamicRefPlan {
   const dynamicRef = schema.$dynamicRef;
   const anchorName = getDynamicAnchorName(dynamicRef);
@@ -97,7 +165,12 @@ export function planDynamicRef(
   // an immutable parent context), only this nested-via-`$dynamicRef` shape.
   // Acceptable given how exotic it is. See #3492.
   const dynamicRefPath = `$dynamicRef:${dynamicRef}@${schemaName ?? '?'}`;
-  if (context.parents?.includes(dynamicRefPath)) return EMPTY_PLAN;
+  const componentRef = schemaName
+    ? `${COMPONENT_SCHEMAS_PREFIX}${encodeJsonPointerSegment(schemaName)}`
+    : undefined;
+  if (context.parents?.includes(dynamicRefPath)) {
+    return { kind: 'empty', componentRef };
+  }
 
   if (resolvedTypeName === 'unknown' || !isObject(resolvedSchema)) {
     return EMPTY_PLAN;
@@ -110,10 +183,9 @@ export function planDynamicRef(
 
   const scopedContext = buildScopedContext(
     childContext,
-    schemaName
-      ? `${COMPONENT_SCHEMAS_PREFIX}${encodeJsonPointerSegment(schemaName)}`
-      : undefined,
+    componentRef,
     resolvedSchema,
+    options,
   );
 
   const siblings = omitBy(schema, (_, key) => key === '$dynamicRef');
@@ -122,5 +194,6 @@ export function planDynamicRef(
     kind: 'expand',
     schema: { ...resolvedSchema, ...siblings },
     context: scopedContext,
+    componentRef,
   };
 }

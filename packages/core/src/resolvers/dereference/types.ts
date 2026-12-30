@@ -1,4 +1,4 @@
-import type { OpenApiNonBooleanSchemaObject } from '../../types';
+import type { ContextSpec, OpenApiNonBooleanSchemaObject } from '../../types';
 
 /**
  * Per-consumer behavior of `dereference`. Pass one module-level constant per
@@ -8,6 +8,12 @@ import type { OpenApiNonBooleanSchemaObject } from '../../types';
 export interface DereferenceOptions {
   /** Resolve `$dynamicRef` through the dynamic scope. */
   dynamicRefs?: boolean;
+  /**
+   * Keep the `$dynamicAnchor` of a component inside the components that it
+   * extends through `allOf`, as the generated models do. Otherwise the anchor
+   * of the closest component wins.
+   */
+  keepExtendingAnchor?: boolean;
   /** Keep boolean values under `properties` instead of turning them into object schemas. */
   keepBooleanProperties?: boolean;
   /** Keep siblings of a `$ref` whose target is a boolean schema. */
@@ -22,6 +28,16 @@ export interface DereferenceOptions {
   falseTargetIsUnresolved?: boolean;
   /** Keys whose values are copied without being dereferenced. */
   isVerbatimKey?: (key: string) => boolean;
+  /**
+   * A schema that takes the place of a `$ref`, or of a `$dynamicRef` to a
+   * component. Without one the ref is inlined, or cut to `{}` when it closes a
+   * cycle. `node` holds the keywords next to the ref.
+   */
+  replaceRef?: (
+    ref: string,
+    context: ContextSpec,
+    node: Record<string, unknown>,
+  ) => OpenApiNonBooleanSchemaObject | undefined;
   /** Called when a `$ref` is cut because it is already being expanded. `parents` are the refs being expanded around it. */
   onCircularRef?: (ref: string, parents: readonly string[]) => void;
   /** Called when a `$ref` target cannot be merged: missing, or not an object, boolean or (with `mergeArrayTargets`) array. A `false` target under `falseTargetIsUnresolved` is emptied without this call. */

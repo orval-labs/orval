@@ -19,9 +19,11 @@ import {
   isEmptySchemaObject,
   isInlineSchema,
   isOctetStreamContentType,
+  isXmlContentType,
 } from '../utils';
 import { getReferencedResponseTypes, getResReqTypes } from './res-req-types';
 import { getGlobalTypeNames } from './scalar';
+import { getSchemaKind } from './schema-kind';
 
 interface GetResponseOptions {
   responses: OpenApiResponsesObject;
@@ -76,6 +78,24 @@ function normalizeNoContentResponse(
   }
 }
 
+/**
+ * Whether a body is text that is never JSON. HTML needs a string schema,
+ * because some servers send JSON with their default `text/html`.
+ */
+function isRawText(
+  contentType: string,
+  schema: OpenApiSchemaObject | OpenApiReferenceObject | undefined,
+  context: ContextSpec,
+): boolean {
+  const kind = getMediaTypeKind(contentType);
+  if (kind !== 'text') return kind === 'event-stream' || kind === 'ndjson';
+  const schemaKind = getSchemaKind(schema, context);
+  return (
+    schemaKind === 'string' ||
+    (isXmlContentType(contentType) && schemaKind !== 'binary')
+  );
+}
+
 export function getResponse({
   responses,
   operationName,
@@ -120,19 +140,38 @@ export function getResponse({
       : types;
   });
 
-  const hasUntypedJson = entries.some(([status, response]) => {
-    if (!response || !status.startsWith('2')) return false;
-    const { content } = isInlineSchema(response)
-      ? response
-      : resolveRef<OpenApiResponseObject>(response, context).schema;
-    const untypedJson = Object.entries(content ?? {})
-      .filter(
-        ([contentType, { schema }]) =>
-          getMediaTypeKind(contentType) === 'json' && schema === undefined,
-      )
-      .map(([contentType]) => ({ contentType }));
-    return filterByContentType(untypedJson, contentType).length > 0;
+  const successContents = entries.flatMap(([status, response]) => {
+    if (!response || !status.startsWith('2')) return [];
+    const { content } =
+      normalizeNoContentResponse(status, response, context)?.response ??
+      (isInlineSchema(response)
+        ? response
+        : resolveRef<OpenApiResponseObject>(response, context).schema);
+    return [content ?? {}];
   });
+  // `types` leaves out inline media types without a schema.
+  const successMediaTypes = filterByContentType(
+    successContents.flatMap((content) =>
+      Object.entries(content).map(([contentType, { schema }]) => ({
+        contentType,
+        schema,
+      })),
+    ),
+    contentType,
+  );
+  const hasUntypedJson = successMediaTypes.some(
+    ({ contentType, schema }) =>
+      getMediaTypeKind(contentType) === 'json' && schema === undefined,
+  );
+  const hasBodyless = successContents.some(
+    (content) => Object.keys(content).length === 0,
+  );
+  const hasOnlyRawText =
+    !hasBodyless &&
+    successMediaTypes.length > 0 &&
+    successMediaTypes.every(({ contentType, schema }) =>
+      isRawText(contentType, schema, context),
+    );
 
   const imports = filteredTypes.flatMap(({ imports, representations = [] }) => [
     ...imports,
@@ -179,6 +218,7 @@ export function getResponse({
     types: groupedByStatus,
     contentTypes,
     ...(hasUntypedJson && { hasUntypedJson }),
+    ...(hasOnlyRawText && { hasOnlyRawText }),
     schemas,
     originalSchema: responses,
   };

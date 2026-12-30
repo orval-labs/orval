@@ -7,6 +7,7 @@ import {
   type GetterQueryParam,
 } from '../types';
 import { isNullish, jsDoc, pascal, sortByPriority, stringify } from '../utils';
+import { callFormatTypeFunction } from './scalar';
 
 interface GetPropsOptions {
   body: GetterBody;
@@ -81,11 +82,13 @@ export function getProps({
       params.every((param) => param.default !== undefined);
 
     const implementation = `{ ${params
-      .map(({ name, localName, default: value }) => {
+      .map(({ name, localName, default: value, defaultDecode }) => {
         const binding = localName ? `${name}: ${localName}` : name;
-        return value === undefined
-          ? binding
-          : `${binding} = ${stringify(value)}`;
+        if (value === undefined) return binding;
+        const defaultValue = defaultDecode
+          ? callFormatTypeFunction(defaultDecode, `${stringify(value)}`)
+          : stringify(value);
+        return `${binding} = ${defaultValue}`;
       })
       .join(', ')} }: ${parameterTypeName}${isOptional ? ' = {}' : ''}`;
 

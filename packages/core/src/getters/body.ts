@@ -19,6 +19,8 @@ import type {
 import {
   camel,
   isBinaryContentType,
+  isFormDataContentType,
+  isFormUrlEncodedContentType,
   isInlineSchema,
   isJsonValueContentType,
   isOctetStreamContentType,
@@ -27,7 +29,11 @@ import {
 import { schemaRenamesKeys } from './property-renames';
 import { getResReqTypes } from './res-req-types';
 import { avoidFormLocalName } from './route';
-import { findCustomFormatType, isBinaryScalarSchema } from './scalar';
+import {
+  findCustomFormatType,
+  getGlobalTypeNames,
+  isBinaryScalarSchema,
+} from './scalar';
 
 interface GetBodyOptions {
   requestBody: OpenApiReferenceObject | OpenApiRequestBodyObject;
@@ -72,6 +78,25 @@ const getBodyName = (name: string) =>
       es5IdentifierName: true,
     }),
   );
+
+const isBlobBodyType = (type: ResReqTypesValue) =>
+  (!!type.contentType && isBinaryContentType(type.contentType)) ||
+  (type.originalSchema !== undefined &&
+    !isBooleanJsonSchema(type.originalSchema) &&
+    (type.originalSchema.format === 'binary' ||
+      (isOctetStreamContentType(type.originalSchema.contentMediaType) &&
+        !type.originalSchema.contentEncoding)));
+
+/**
+ * The check in generated code for a value that is sent as it is, in a body that
+ * is binary for only some of its media types
+ */
+export const getRawBodyCheck = (
+  implementation: string,
+  nonBlobBody: NonNullable<GetterBody['nonBlobBody']>,
+  context: ContextSpec,
+) =>
+  `${implementation} instanceof ${getGlobalTypeNames(context).blob}${nonBlobBody.rawString ? ` || typeof ${implementation} === 'string'` : ''}`;
 
 type JsonKind = 'object' | 'scalar';
 
@@ -194,6 +219,7 @@ function buildBody(
   const schemas = filteredBodyTypes.flatMap(({ schemas }) => schemas);
 
   const definition = filteredBodyTypes.map(({ value }) => value).join(' | ');
+  const nonBlobTypes = filteredBodyTypes.filter((t) => !isBlobBodyType(t));
   const hasReadonlyProps = filteredBodyTypes.some((x) => x.hasReadonlyProps);
   const nonReadonlyDefinition =
     hasReadonlyProps &&
@@ -239,15 +265,26 @@ function buildBody(
   return {
     originalSchema: requestBody,
     definition: nonReadonlyDefinition,
-    isBlob: filteredBodyTypes.some(
-      (t) =>
-        (!!t.contentType && isBinaryContentType(t.contentType)) ||
-        (t.originalSchema !== undefined &&
-          !isBooleanJsonSchema(t.originalSchema) &&
-          (t.originalSchema.format === 'binary' ||
-            (isOctetStreamContentType(t.originalSchema.contentMediaType) &&
-              !t.originalSchema.contentEncoding))),
-    ),
+    isBlob: nonBlobTypes.length < filteredBodyTypes.length,
+    ...(nonBlobTypes.length > 0 &&
+      nonBlobTypes.length < filteredBodyTypes.length && {
+        nonBlobBody: {
+          definition: nonBlobTypes.map(({ value }) => value).join(' | '),
+          contentType:
+            nonBlobTypes.length === 1 &&
+            !isFormDataContentType(nonBlobTypes[0].contentType) &&
+            !isFormUrlEncodedContentType(nonBlobTypes[0].contentType)
+              ? nonBlobTypes[0].contentType
+              : '',
+          ...(nonBlobTypes.length > 1 &&
+            nonBlobTypes.some(
+              ({ contentType }) =>
+                !isJsonValueContentType(contentType) &&
+                !isFormDataContentType(contentType) &&
+                !isFormUrlEncodedContentType(contentType),
+            ) && { rawString: true }),
+        },
+      }),
     implementation,
     imports,
     schemas,

@@ -1300,6 +1300,66 @@ describe('generateSolidStart — form bodies', () => {
     },
   );
 
+  it('sends a body that is binary for some media types as a Blob or as JSON', async () => {
+    const body = {
+      contentType: '',
+      definition: 'CreatePetBodyOne | Blob',
+      isBlob: true,
+      nonBlobBody: {
+        contentType: 'application/json',
+        definition: 'CreatePetBodyOne',
+      },
+    };
+    const contentType =
+      "createPetBody instanceof Blob ? {} : { 'Content-Type': 'application/json' }";
+
+    const implementation = await generateCreatePet(body);
+
+    expect(implementation).toContain(
+      'body: createPetBody instanceof Blob ? createPetBody : JSON.stringify(createPetBody)',
+    );
+    expect(implementation).toContain(`headers: ${contentType}`);
+    expect(await generateCreatePet(body, { headers: headerParams })).toContain(
+      `{ ...(${contentType}), ...requestHeaders }`,
+    );
+  });
+
+  it('names the JSON type of a body that is binary for some media types', async () => {
+    const implementation = await generateCreatePet({
+      contentType: '',
+      definition: 'CreatePetBodyOne | Blob',
+      isBlob: true,
+      nonBlobBody: {
+        contentType: 'application/vnd.api+json',
+        definition: 'CreatePetBodyOne',
+      },
+    });
+
+    expect(implementation).toContain(
+      "headers: createPetBody instanceof Blob ? {} : { 'Content-Type': 'application/vnd.api+json' }",
+    );
+  });
+
+  it('sends a text as it is when a body can be text, JSON or binary', async () => {
+    const implementation = await generateCreatePet({
+      contentType: '',
+      definition: 'CreatePetBodyOne | string | Blob',
+      isBlob: true,
+      nonBlobBody: {
+        contentType: '',
+        definition: 'CreatePetBodyOne | string',
+        rawString: true,
+      },
+    });
+
+    expect(implementation).toContain(
+      "body: createPetBody instanceof Blob || typeof createPetBody === 'string' ? createPetBody : JSON.stringify(createPetBody)",
+    );
+    expect(implementation).toContain(
+      "headers: createPetBody instanceof Blob || typeof createPetBody === 'string' ? {} : { 'Content-Type': 'application/json' }",
+    );
+  });
+
   it('defaults to the Content-Type of a raw body when header params are present', async () => {
     const implementation = await generateCreatePet(
       {

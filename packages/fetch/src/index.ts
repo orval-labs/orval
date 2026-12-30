@@ -16,7 +16,6 @@ import {
   generateVerbImports,
   type GeneratorDependency,
   type GeneratorImport,
-  type GetterBody,
   getArrayResponseSchema,
   getArrayFormatParameters,
   getDeepObjectParameters,
@@ -28,6 +27,7 @@ import {
   getJsonParameters,
   getJsonReplacerArgument,
   getQueryParamsEncoding,
+  getRawBodyCheck,
   getExplodeParameters,
   getOperationParameters,
   getQueryDelimiter,
@@ -36,6 +36,7 @@ import {
   getSchemaOutputTypeRef,
   getErrorResponseSchemas,
   getSchemaValueRef,
+  resolveErrorSchemaAlias,
   getStatusCodeType,
   getSchemaLibrary,
   getSchemaNamespaceImport,
@@ -97,6 +98,7 @@ import {
   getEnvelopeContentTypeArgument,
   getEnvelopeDataTarget,
   getResponseDateDeserializer,
+  getStreamEventValidation,
   getSuccessBodyCondition,
   getNdJsonBareType,
   getNdJsonEntryType,
@@ -117,6 +119,7 @@ import {
   passesZodSchemaToMutator,
   resolveIncludeSchemaInArguments,
   validatesSuccessBody,
+  withValidatedEventType,
   wrapSchemaWithDateDeserializer,
 } from './response-helpers';
 import {
@@ -129,6 +132,7 @@ import {
   generateFetchExtraFiles,
   generateSharedClient,
   generateSharedRequestFunction,
+  getRequestBodyEncoding,
   isSharedRuntimeStyle,
 } from './shared-runtime-style';
 
@@ -224,16 +228,6 @@ export const getFetchDependencies: ClientDependenciesBuilder = (
   getFetchZodDependency(override),
 ];
 
-// A JSON body is encoded, a text/plain or string body is sent as it is, and a
-// body of another media type with a named schema (which may be a string, such
-// as an XML payload, or an object) is encoded only when it isn't a string
-const getRequestBodyEncoding = ({ contentType, definition }: GetterBody) => {
-  const mediaType = contentType.split(';')[0].trim().toLowerCase();
-  if (!mediaType || mediaType.includes('json')) return 'json';
-  if (mediaType === 'text/plain' || definition === 'string') return 'raw';
-  return 'stringOrJson';
-};
-
 const getRequestOptionsType = (
   mutator?: GeneratorMutator,
   lockedRequestOptions?: Record<string, unknown>,
@@ -296,7 +290,7 @@ const generateRequestFunctionParts = (
     headers,
     operationName,
     typeName,
-    response,
+    response: declaredResponse,
     mutator,
     body: specBody,
     props: specProps,
@@ -316,6 +310,15 @@ const generateRequestFunctionParts = (
     hoistHeadersHelper = false,
   }: RequestFunctionOptions = {},
 ) => {
+  const streamEventValidation = getStreamEventValidation(
+    { response: declaredResponse, mutator, override },
+    context,
+  );
+  // Validated events are typed as the schema's output.
+  const response = withValidatedEventType(
+    declaredResponse,
+    streamEventValidation,
+  );
   const isEventStream = isStreamingEventStream(
     { response, mutator, override },
     context,
@@ -584,7 +587,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
 
   const isDatesTransformEnabled = getIsDatesTransformEnabled(override, context);
   const dateDeserializer = getResponseDateDeserializer(
-    { operationName, response, mutator, override },
+    { operationName, response: declaredResponse, mutator, override },
     context,
   );
   const successStatusCondition = dateDeserializer
@@ -692,6 +695,8 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
     typeName,
   );
 
+  const errorAlias = resolveErrorSchemaAlias(context);
+  const toValueRef = (name: string) => getSchemaValueRef(name, errorAlias);
   const responseType = response.definition.success;
   const isVoidResponse = responseType === 'void';
 
@@ -703,7 +708,7 @@ ${delimitedParameters.length > 0 ? `  const delimitedParameters = new Map<string
   const responseArraySchema = getArrayResponseSchema(
     response.imports,
     responseType,
-    getSchemaValueRef,
+    toValueRef,
     context.output,
   );
   const hasSchema =
@@ -926,8 +931,15 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
           ]
         : []),
   ];
+  const { nonBlobBody } = body;
   const headerSources = [
     ...(defaultHeaders.length > 0 ? [`{ ${defaultHeaders.join(',')} }`] : []),
+    // A `Blob` brings its own type
+    ...(nonBlobBody?.contentType
+      ? [
+          `${getRawBodyCheck(body.implementation, nonBlobBody, context)} ? {} : { 'Content-Type': '${jsStringLiteralEscape(nonBlobBody.contentType)}' }`,
+        ]
+      : []),
     ...(overrideHeaders.length > 0 ? [`{ ${overrideHeaders.join(',')} }`] : []),
     ...(headers ? ['headers'] : []),
   ];
@@ -1064,17 +1076,23 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     isFormUrlEncoded,
   );
   const bodyEncoding =
-    isFormBody || body.isBlob ? 'raw' : getRequestBodyEncoding(body);
+    isFormBody || (body.isBlob && !nonBlobBody)
+      ? 'raw'
+      : getRequestBodyEncoding(nonBlobBody ?? body);
+  const blobCheck =
+    requestBodyParams && nonBlobBody && bodyEncoding !== 'raw'
+      ? `${getRawBodyCheck(requestBodyParams, nonBlobBody, context)} ? ${requestBodyParams} : `
+      : '';
   const fetchBodyOption =
     requestBodyParams && !isOptionalFormBody
       ? bodyEncoding === 'json'
-        ? `body: JSON.stringify(${requestBodyParams}${jsonReplacer})`
+        ? `body: ${blobCheck}JSON.stringify(${requestBodyParams}${jsonReplacer})`
         : bodyEncoding === 'stringOrJson'
-          ? `body: typeof ${requestBodyParams} === 'string' ? ${requestBodyParams} : JSON.stringify(${requestBodyParams}${jsonReplacer})`
+          ? `body: ${blobCheck}typeof ${requestBodyParams} === 'string' ? ${requestBodyParams} : JSON.stringify(${requestBodyParams}${jsonReplacer})`
           : `body: ${requestBodyParams}`
       : '';
   const schemaValueRef =
-    responseArraySchema?.schemaRef ?? getSchemaValueRef(responseType);
+    responseArraySchema?.schemaRef ?? toValueRef(responseType);
   const responseValidationExpression = emitResponseValidation({
     schemaRef: schemaValueRef,
     operationName,
@@ -1090,7 +1108,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
   const errorValidationBranches = errorResponseSchemas.map(
     ({ status, name }) =>
       `body && res.status === ${status} ? ${emitResponseValidation({
-        schemaRef: getSchemaValueRef(name),
+        schemaRef: toValueRef(name),
         operationName,
         strategy: override.fetch.runtimeValidation.strategy,
         context: 'fetch-assign',
@@ -1435,6 +1453,22 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
     }
   }\n  `
     : '';
+  // Dates are converted before an event is validated, as in a JSON body.
+  const validateStreamEvent = streamEventValidation
+    ? `(event: unknown) => ${emitResponseValidation({
+        schemaRef: streamEventValidation.schemaRef,
+        operationName,
+        strategy: override.fetch.runtimeValidation.strategy,
+        context: 'fetch-assign',
+        inputExpression: dateDeserializer
+          ? `${dateDeserializer.name}(event as ${streamEventValidation.eventType})`
+          : 'event',
+        standardSchema: resolveStandardSchema(
+          context.output,
+          override.fetch.runtimeValidation,
+        ),
+      })}`
+    : undefined;
   // Positional arguments after the SSE options; trailing defaults are dropped.
   const sseExtraArgs = [
     fetchReviver ? fetchReviver.name : 'undefined',
@@ -1443,7 +1477,8 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
       ? 'undefined'
       : formatSseDataParseMode(sseDataParseMode),
     // `useDatesTransform` / `formatType` decode each event's data.
-    isEventStream && dateDeserializer ? dateDeserializer.name : 'undefined',
+    validateStreamEvent ??
+      (isEventStream && dateDeserializer ? dateDeserializer.name : 'undefined'),
   ];
   while (sseExtraArgs.at(-1) === 'undefined') sseExtraArgs.pop();
   const sseExtraArgsStr =
@@ -1485,7 +1520,7 @@ ${override.fetch.forceSuccessResponse && hasSuccess ? '' : `export type ${respon
 `;
   const getNdJsonReturn = (responseVarName: string) => {
     const stream = ndJsonEntryType
-      ? `${ndJsonCall}<${ndJsonEntryType}>(${responseVarName}${reviver})`
+      ? `${ndJsonCall}<${ndJsonEntryType}>(${responseVarName}${reviver || (validateStreamEvent ? ', undefined' : '')}${validateStreamEvent ? `, ${validateStreamEvent}` : ''})`
       : responseVarName;
     return override.fetch.includeHttpResponseReturnType
       ? `return { status: ${responseVarName}.status, stream${stream === 'stream' ? '' : `: ${stream}`}, headers: ${responseHeadersValue(responseVarName)} } as ${fetchResponseType}`
@@ -1766,6 +1801,20 @@ export const getFetchResponseValidationImports = (
     return undefined;
   }
 
+  const streamEventValidation = getStreamEventValidation(
+    { response, mutator, override },
+    context,
+  );
+  if (streamEventValidation) {
+    return {
+      imports: rewriteImportsForResponseValidation(
+        response.imports,
+        streamEventValidation.schemaImportNames,
+      ),
+      composesZod: streamEventValidation.composesZod,
+    };
+  }
+
   const responseType = response.definition.success;
   if (isPrimitiveResponseType(responseType)) return undefined;
 
@@ -1778,9 +1827,9 @@ export const getFetchResponseValidationImports = (
     return undefined;
   }
 
-  // ndjson and SSE streams skip the generated parse entirely, so their schema
-  // import stays type-only and no Output alias is needed. A mutator streaming
-  // SSE is given no schema either.
+  // ndjson and SSE streams without `streamEvents` skip the generated parse
+  // entirely, so their schema import stays type-only and no Output alias is
+  // needed. A mutator streaming SSE is given no schema either.
   if (
     getNdJsonMode(response) === 'stream' ||
     isStreamingEventStream({ response, mutator, override }, context)
@@ -1874,7 +1923,10 @@ const generateFetchOperation = (
     : verbOptions;
 
   const imports = [
-    ...generateVerbImports(normalizedVerbOptions),
+    ...generateVerbImports(
+      normalizedVerbOptions,
+      resolveErrorSchemaAlias(options.context),
+    ),
     // Zod reaches a composed schema through `getFetchDependencies`.
     ...(responseValidationImports?.composesZod &&
     getStandardSchemaLibrary(options.context.output)

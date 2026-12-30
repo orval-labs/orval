@@ -2,15 +2,16 @@ import type { GeneratorDependency } from '@orval/core';
 
 export const ANGULAR_HTTP_CLIENT_DEPENDENCIES = [
   {
-    // `HttpHeaders` and `HttpResponse` are not listed here: whether an
-    // operation needs them as values (`instanceof` narrowing) or only as
-    // types is decided per operation in `generateAngular`.
+    // `HttpHeaders` and `HttpResponse` are types here. An operation that uses
+    // one as a value (`new` or `instanceof`) adds a value import itself.
     exports: [
       { name: 'HttpClient', values: true },
       { name: 'HttpClientCommonOptions' },
       { name: 'HttpParams' },
       { name: 'HttpContext' },
       { name: 'HttpEvent' },
+      { name: 'HttpHeaders' },
+      { name: 'HttpResponse', alias: 'AngularHttpResponse' },
     ],
     dependency: '@angular/common/http',
   },

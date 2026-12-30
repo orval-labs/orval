@@ -107,7 +107,9 @@ export function filterUsedMutators(
 ): GeneratorMutator[] {
   const referencedIdentifiers = getReferencedIdentifiers(implementation);
 
-  return mutators.filter((mutator) => referencedIdentifiers.has(mutator.name));
+  return mutators.filter((mutator) =>
+    referencedIdentifiers.has(mutator.localAlias ?? mutator.name),
+  );
 }
 
 export function generateMutatorImports({
@@ -118,7 +120,10 @@ export function generateMutatorImports({
   let imports = '';
   for (const mutator of uniqueWith(
     implementation ? filterUsedMutators(mutators, implementation) : mutators,
-    (a, b) => a.name === b.name && a.default === b.default,
+    (a, b) =>
+      a.name === b.name &&
+      a.localAlias === b.localAlias &&
+      a.default === b.default,
   )) {
     // Relative mutator paths are written relative to the output root, so in
     // tags-split mode (`oneMore`) they need an extra `../` to reach the file
@@ -128,8 +133,8 @@ export function generateMutatorImports({
     const isRelativeImport = mutator.path.startsWith('.');
     const path = `${oneMore && isRelativeImport ? '../' : ''}${mutator.path}`;
     const importDefault = mutator.default
-      ? mutator.name
-      : `{ ${mutator.name} }`;
+      ? (mutator.localAlias ?? mutator.name)
+      : `{ ${mutator.exportName ? `${mutator.exportName} as ${mutator.localAlias ?? mutator.name}` : `${mutator.name}${mutator.localAlias ? ` as ${mutator.localAlias}` : ''}`} }`;
 
     imports += `import ${importDefault} from '${path}';`;
     imports += '\n';
@@ -508,14 +513,10 @@ export function generateDependencyImports(
   return dependencies ? dependencies + '\n' : '';
 }
 
-export function generateVerbImports({
-  response,
-  body,
-  queryParams,
-  props,
-  headers,
-  params,
-}: GeneratorVerbOptions): GeneratorImport[] {
+export function generateVerbImports(
+  { response, body, queryParams, props, headers, params }: GeneratorVerbOptions,
+  errorAlias = 'ErrorSchema',
+): GeneratorImport[] {
   const imports: GeneratorImport[] = [
     ...response.imports,
     ...body.imports,
@@ -530,8 +531,9 @@ export function generateVerbImports({
   ];
 
   // Zod schema named `Error` is a common collision with the global `Error` value.
-  // If we need it as a runtime value (e.g. `.parse()`), alias the value import to
-  // `ErrorSchema` while keeping the `Error` type available.
+  // If we need it as a runtime value (e.g. `.parse()`), alias the value import
+  // (default `ErrorSchema`, or a collision-free name when `ErrorSchema` exists)
+  // while keeping the `Error` type available.
   return imports.flatMap((imp) => {
     if (imp.name !== 'Error' || !imp.values || imp.alias) {
       return [imp];
@@ -541,7 +543,7 @@ export function generateVerbImports({
       // Type-only import keeps `Error` usable as a type.
       { ...imp, values: undefined },
       // Value import is aliased to avoid shadowing `globalThis.Error`.
-      { ...imp, alias: 'ErrorSchema', values: true },
+      { ...imp, alias: errorAlias, values: true },
     ];
   });
 }
