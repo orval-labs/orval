@@ -176,6 +176,19 @@ describe('constraints', () => {
     expect(consts).toContain(String.raw`new RegExp('^(0|[1-9]\\d*)$')`);
   });
 
+  it.each([
+    [String.raw`^https:\/\/`, String.raw`new RegExp('^https:\\/\\/')`],
+    ['^/', "new RegExp('^/')"],
+    ['/v1', "new RegExp('/v1')"],
+    ['/^[a-z]+$/', "new RegExp('^[a-z]+$')"],
+  ])(
+    'strips only the slashes that delimit the pattern %s',
+    (pattern, regexp) => {
+      const { consts } = gen({ type: 'string', pattern });
+      expect(consts).toContain(`export const testRegExp = ${regexp};`);
+    },
+  );
+
   it('maps minItems/maxItems on array', () => {
     const { effect } = gen({
       type: 'array',
