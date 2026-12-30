@@ -402,11 +402,13 @@ function needsInlineDefault(
   return false;
 }
 
-const isReadOnlySchema = (value: unknown) =>
-  isObject(value) && 'readOnly' in value && value.readOnly === true;
+type DirectionalFlag = 'readOnly' | 'writeOnly';
+
+const hasDirectionalFlag = (value: unknown, flag: DirectionalFlag) =>
+  isObject(value) && value[flag] === true;
 
 // Keys that don't constrain a value, so an `allOf` member made only of them
-// (plus `properties` that were all readOnly) adds nothing to the merge.
+// (plus `properties` that were all removed) adds nothing to the merge.
 const NON_CONSTRAINING_OBJECT_KEYS = new Set([
   'type',
   'properties',
@@ -420,18 +422,23 @@ const NON_CONSTRAINING_OBJECT_KEYS = new Set([
   '$comment',
 ]);
 
-const isEmptiedByReadOnly = (schema: OpenApiSchemaObject) =>
+const isEmptiedBy = (schema: OpenApiSchemaObject, flag: DirectionalFlag) =>
   isObject(schema) &&
   isObject(schema.properties) &&
   Object.keys(schema.properties).length > 0 &&
-  Object.values(schema.properties).every((value) => isReadOnlySchema(value)) &&
+  Object.values(schema.properties).every((value) =>
+    hasDirectionalFlag(value, flag),
+  ) &&
   Object.keys(schema).every((key) => NON_CONSTRAINING_OBJECT_KEYS.has(key));
 
-// readOnly properties must not be sent in a request, so request body schemas
-// drop them at every level: nested properties, array items and composition
-// members (e.g. an `allOf` with a base entity that has a readOnly `id`).
-const removeReadOnlyProperties = (
+// readOnly properties must not be sent in a request and writeOnly properties
+// are not returned in a response, so request body schemas drop readOnly ones
+// and response schemas drop writeOnly ones at every level: nested properties,
+// array items and composition members (e.g. an `allOf` with a base entity that
+// has a readOnly `id`).
+const removeDirectionalProperties = (
   schema: OpenApiSchemaObject,
+  flag: DirectionalFlag,
   isAllOfMember = false,
 ): OpenApiNonBooleanSchemaObject => {
   if (typeof schema !== 'object') {
@@ -444,74 +451,121 @@ const removeReadOnlyProperties = (
 
   if (schema.properties && isObject(schema.properties)) {
     const filteredProperties: Record<string, OpenApiSchemaObject> = {};
-    const readOnlyKeys = new Set<string>();
+    const removedKeys = new Set<string>();
 
     for (const [key, value] of Object.entries(schema.properties)) {
-      if (isReadOnlySchema(value)) {
-        readOnlyKeys.add(key);
+      if (hasDirectionalFlag(value, flag)) {
+        removedKeys.add(key);
         continue;
       }
       filteredProperties[key] = isObject(value)
-        ? removeReadOnlyProperties(value as OpenApiSchemaObject)
+        ? removeDirectionalProperties(value as OpenApiSchemaObject, flag)
         : value;
     }
 
     result.properties = filteredProperties;
-    // An object whose properties were all readOnly is still a known, closed
+    // An object whose properties were all removed is still a known, closed
     // shape, not an open dictionary, so it keeps rejecting unknown keys in
     // strict mode instead of falling back to a loose object.
     if (
       !isAllOfMember &&
-      readOnlyKeys.size > 0 &&
+      removedKeys.size > 0 &&
       Object.keys(filteredProperties).length === 0 &&
       schema.additionalProperties === undefined
     ) {
       result.additionalProperties = false;
     }
-    if (Array.isArray(schema.required) && readOnlyKeys.size > 0) {
+    if (Array.isArray(schema.required) && removedKeys.size > 0) {
       result.required = schema.required.filter(
-        (key: string) => !readOnlyKeys.has(key),
+        (key: string) => !removedKeys.has(key),
       );
     }
   }
 
   if (isObject(schema.items)) {
-    result.items = removeReadOnlyProperties(schema.items);
+    result.items = removeDirectionalProperties(schema.items, flag);
   }
   if (Array.isArray(schema.prefixItems)) {
     result.prefixItems = schema.prefixItems.map((item: OpenApiSchemaObject) =>
-      typeof item === 'boolean' ? item : removeReadOnlyProperties(item),
+      typeof item === 'boolean'
+        ? item
+        : removeDirectionalProperties(item, flag),
     );
   }
   if (isObject(schema.additionalProperties)) {
-    result.additionalProperties = removeReadOnlyProperties(
+    result.additionalProperties = removeDirectionalProperties(
       schema.additionalProperties as OpenApiSchemaObject,
+      flag,
     );
   }
   for (const key of ['allOf', 'oneOf', 'anyOf'] as const) {
     const members = schema[key];
     if (!Array.isArray(members)) continue;
     if (key === 'allOf') {
-      // A member whose properties were all readOnly constrains nothing once
+      // A member whose properties were all removed constrains nothing once
       // they are gone. Rendered, it would be an empty loose object that keeps
-      // the members from merging, so the body would fall back to an
+      // the members from merging, so the schema would fall back to an
       // intersection that accepts unknown keys in strict mode. Drop it, unless
       // nothing else is left: then keep it as a closed empty object.
       const kept = members.filter(
-        (member: OpenApiSchemaObject) => !isEmptiedByReadOnly(member),
+        (member: OpenApiSchemaObject) => !isEmptiedBy(member, flag),
+      );
+      // A dropped member still constrains the value: it can require properties
+      // that another member declares, and its `type` can rule out null.
+      // `required` means the same next to `allOf`, so it is kept here, and null
+      // is taken out of the types of the members that are kept.
+      const dropped =
+        kept.length > 0
+          ? members.filter(
+              (
+                member: OpenApiSchemaObject,
+              ): member is OpenApiNonBooleanSchemaObject =>
+                typeof member !== 'boolean' && isEmptiedBy(member, flag),
+            )
+          : [];
+      const carriedRequired = dropped.flatMap((member) =>
+        (member.required ?? []).filter(
+          (name: string) => !Object.hasOwn(member.properties ?? {}, name),
+        ),
+      );
+      if (carriedRequired.length > 0) {
+        result.required = [
+          ...new Set([
+            ...((result.required as string[] | undefined) ?? []),
+            ...carriedRequired,
+          ]),
+        ];
+      }
+      const excludesNull = dropped.some(
+        ({ type }) =>
+          type !== undefined &&
+          type !== 'null' &&
+          !(Array.isArray(type) && type.includes('null')),
       );
       result[key] =
         kept.length > 0
-          ? kept.map((member: OpenApiSchemaObject) =>
-              typeof member === 'boolean'
-                ? member
-                : removeReadOnlyProperties(member, true),
-            )
-          : [removeReadOnlyProperties(members[0] as OpenApiSchemaObject)];
+          ? kept.map((member: OpenApiSchemaObject) => {
+              if (typeof member === 'boolean') return member;
+              const filtered = removeDirectionalProperties(member, flag, true);
+              const nonNull = Array.isArray(filtered.type)
+                ? filtered.type.filter((type: string) => type !== 'null')
+                : [];
+              return excludesNull && nonNull.length > 0
+                ? { ...filtered, type: nonNull }
+                : filtered;
+            })
+          : [
+              removeDirectionalProperties(
+                members[0] as OpenApiSchemaObject,
+                flag,
+              ),
+            ];
       continue;
     }
     result[key] = members.map((member: OpenApiSchemaObject) =>
-      typeof member === 'boolean' ? member : removeReadOnlyProperties(member),
+      typeof member === 'boolean'
+        ? member
+        : removeDirectionalProperties(member, flag),
     );
   }
 
@@ -664,6 +718,17 @@ const isRequiredBySibling = (
   );
 };
 
+// The properties that a cycle leaves out: readOnly ones in a request body and
+// writeOnly ones in a response.
+const getCircularDirectionalFlag = (
+  context: ContextSpec,
+): DirectionalFlag | undefined =>
+  context.circularRefs?.isBody
+    ? 'readOnly'
+    : context.circularRefs?.isResponse
+      ? 'writeOnly'
+      : undefined;
+
 /** One level of a component that is part of a cycle. */
 const dereferenceCircular = (
   target: CircularRef,
@@ -695,9 +760,8 @@ const dereferenceCircular = (
         { ...context, parents: [], dynamicScope: undefined },
         path,
       );
-  return context.circularRefs?.isBody
-    ? removeReadOnlyProperties(schema)
-    : schema;
+  const flag = getCircularDirectionalFlag(context);
+  return flag ? removeDirectionalProperties(schema, flag) : schema;
 };
 
 // The keys that the `allOf` around a circular ref requires and the component
@@ -709,9 +773,10 @@ const getRequiredByMember = (
 ): string[] => {
   if (additionalRequired.length === 0) return [];
   const schema = resolveCircularRef(circularRef, context);
+  const flag = getCircularDirectionalFlag(context);
   const resolved =
-    schema !== undefined && context.circularRefs?.isBody
-      ? removeReadOnlyProperties(schema)
+    schema !== undefined && flag
+      ? removeDirectionalProperties(schema, flag)
       : schema;
   // A union does not apply its own `required` to its branches.
   const target =
@@ -850,10 +915,9 @@ const inlineCircularMembers = (
 
   if (!inlinesCircularMember(schema)) return schema;
   const result = inline(schema, []);
-  // A member can require a key that is readOnly in an inlined one.
-  return context.circularRefs.isBody
-    ? removeReadOnlyProperties(result)
-    : result;
+  // A member can require a key that is readOnly or writeOnly in an inlined one.
+  const flag = getCircularDirectionalFlag(context);
+  return flag ? removeDirectionalProperties(result, flag) : result;
 };
 
 // Whether a referenced schema has to be inlined one level to merge with strict
@@ -7042,6 +7106,7 @@ const parseBodyAndResponse = ({
         typeof schema === 'boolean' ? schema : resolveShallow(schema, context),
       )
     : dereference(schema, context, name);
+  const directionalFlag = parseType === 'body' ? 'readOnly' : 'writeOnly';
 
   const hasPrefixItems =
     Array.isArray(resolvedJsonSchema.prefixItems) &&
@@ -7107,7 +7172,7 @@ const parseBodyAndResponse = ({
 
     return {
       input: generateZodValidationSchemaDefinition(
-        parseType === 'body' ? removeReadOnlyProperties(rawItems) : rawItems,
+        removeDirectionalProperties(rawItems, directionalFlag),
         context,
         name,
         strict,
@@ -7133,13 +7198,10 @@ const parseBodyAndResponse = ({
   // directly to generateZodValidationSchemaDefinition so that component schema
   // references are emitted as named identifiers instead of being inlined.
   const effectiveSchema: OpenApiSchemaObject | OpenApiReferenceObject =
-    useReusableSchemas
-      ? parseType === 'body'
-        ? removeReadOnlyProperties(schema as OpenApiSchemaObject)
-        : schema
-      : parseType === 'body'
-        ? removeReadOnlyProperties(resolvedJsonSchema)
-        : resolvedJsonSchema;
+    removeDirectionalProperties(
+      useReusableSchemas ? (schema as OpenApiSchemaObject) : resolvedJsonSchema,
+      directionalFlag,
+    );
 
   const isFormData = contentType === 'multipart/form-data';
 
@@ -7222,7 +7284,7 @@ const parseResponseSchema = (
     isZodV4,
     ...parseBodyAndResponse({
       data: getSingleResponse(pathItem?.[verb]?.responses),
-      context: { ...context, circularRefs: {} },
+      context: { ...context, circularRefs: { isResponse: true } },
       name: 'response',
       strict: override.zod.strict.response,
       generate: override.zod.generate.response,
@@ -7294,7 +7356,10 @@ export const hasResponseSchema = (
         const { circularRef } = functions[0][1] as NamedRefArgs;
         if (!circularRef || seenRefs.has(circularRef.key)) return false;
         seenRefs.add(circularRef.key);
-        const circularContext = { ...context, circularRefs: {} };
+        const circularContext = {
+          ...context,
+          circularRefs: { isResponse: true },
+        };
         return containsUnsupported(
           generateZodValidationSchemaDefinition(
             dereferenceCircular(circularRef, circularContext),
@@ -7699,6 +7764,9 @@ const generateZodRoute = async (
   const bodyContext: ContextSpec = getModelType
     ? { ...baseContext, circularRefs: { isBody: true } }
     : baseContext;
+  const responseContext: ContextSpec = getModelType
+    ? { ...baseContext, circularRefs: { isResponse: true } }
+    : baseContext;
   const zodVariant = context.output.override.zod.variant;
   const isZodV4 = resolveIsZodV4(
     context.output.override.zod.version,
@@ -7754,7 +7822,7 @@ const generateZodRoute = async (
   const parsedResponses = responses.map(([code, response]) =>
     parseBodyAndResponse({
       data: response,
-      context,
+      context: responseContext,
       name: camel(`${operationName}-${code}-response`),
       strict: override.zod.strict.response,
       generate: override.zod.generate.response,
@@ -8035,7 +8103,7 @@ const generateZodRoute = async (
   const inputResponses = parsedResponses.map((parsedResponse, index) =>
     parsePart(
       parsedResponse.input,
-      context,
+      responseContext,
       override.zod.coerce.response,
       override.zod.strict.response,
       preprocessResponse,

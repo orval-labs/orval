@@ -2592,6 +2592,8 @@ export interface ContextSpec {
   circularRefs?: {
     /** The schemas belong to a request body, without readOnly properties. */
     isBody?: boolean;
+    /** The schemas belong to a response, without writeOnly properties. */
+    isResponse?: boolean;
     /** The members of a composition around the current schema are inlined. */
     isInlined?: boolean;
     /**
