@@ -2704,3 +2704,43 @@ describe('getMockScalar (global numberMin/numberMax)', () => {
     },
   );
 });
+
+describe('getMockScalar (contentMediaType and contentEncoding)', () => {
+  it('mocks base64-encoded octet-stream strings as strings instead of Blob (#5115)', () => {
+    const result = getScalar({
+      item: {
+        name: 'enc',
+        type: 'string',
+        contentMediaType: 'application/octet-stream',
+        contentEncoding: 'base64',
+      },
+      imports: [],
+      operationId: 'getEncoded',
+      tags: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+      context: scalarContext(),
+    });
+
+    expect(result.value).not.toContain('new Blob([');
+    expect(result.value).toContain('faker.string.');
+  });
+
+  it('still mocks octet-stream without contentEncoding as Blob (#5115)', () => {
+    const result = getScalar({
+      item: {
+        name: 'raw',
+        type: 'string',
+        contentMediaType: 'application/octet-stream',
+      },
+      imports: [],
+      operationId: 'getRaw',
+      tags: [],
+      existingReferencedProperties: [],
+      splitMockImplementations: [],
+      context: scalarContext(),
+    });
+
+    expect(result.value).toContain('new Blob([');
+  });
+});
