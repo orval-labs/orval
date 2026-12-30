@@ -4147,6 +4147,42 @@ export default defineConfig({
 
 For full control over serialization (including custom encoding, nested objects, etc.) use [`override.paramsSerializer`](#paramsserializer) instead.
 
+### useSingleArgument
+
+**Type:** `Boolean`
+**Default:** `false`
+
+Only for `client: 'fetch'`; the other clients ignore it. The generated functions take the path parameters, the body as `data`, the query as `params` and the headers as `headers` in one object, followed by `options`.
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      client: 'fetch',
+      override: {
+        fetch: {
+          useSingleArgument: true,
+        },
+      },
+    },
+  },
+});
+```
+
+```ts
+// Default
+await updatePet('1', { name: 'Rex' }, { notify: true });
+
+// useSingleArgument: true
+await updatePet({ petId: '1', data: { name: 'Rex' }, params: { notify: true } });
+```
+
+- The type of the object is exported, here as `UpdatePetVariables`.
+- The object can be left out when everything in it is optional.
+- [`useNamedParameters`](#usenamedparameters) groups the path parameters under `pathParams`.
+- A path parameter has the key of its separate argument, which is `_params` for one called `params`. One called `data` becomes `data_` when the operation has a body.
+- The `get<Op>Url` helpers keep separate arguments.
+
 ### useRuntimeFetcher
 
 **Type:** `Boolean`

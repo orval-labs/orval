@@ -3117,6 +3117,42 @@ export default defineConfig({
 
 如果你需要完全控制序列化行为（包括自定义编码、嵌套对象等），请改用 [`override.paramsSerializer`](#paramsserializer)。
 
+### useSingleArgument
+
+**类型：** `Boolean`
+**默认值：** `false`
+
+仅适用于 `client: 'fetch'`，其他客户端会忽略该选项。生成的函数将路径参数、请求体（`data`）、query 参数（`params`）和请求头（`headers`）合并为一个对象传入，其后是 `options`。
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      client: 'fetch',
+      override: {
+        fetch: {
+          useSingleArgument: true,
+        },
+      },
+    },
+  },
+});
+```
+
+```ts
+// 默认
+await updatePet('1', { name: 'Rex' }, { notify: true });
+
+// useSingleArgument: true
+await updatePet({ petId: '1', data: { name: 'Rex' }, params: { notify: true } });
+```
+
+- 该对象的类型会被导出，此处为 `UpdatePetVariables`。
+- 当其中所有字段都是可选时，可以省略该对象。
+- [`useNamedParameters`](#usenamedparameters) 会将路径参数归入 `pathParams`。
+- 路径参数的键与其独立参数的名称相同，例如名为 `params` 的路径参数对应 `_params`。当 operation 带有请求体时，名为 `data` 的路径参数会变为 `data_`。
+- `get<Op>Url` 辅助函数仍使用独立参数。
+
 ### useRuntimeFetcher
 
 **类型：** `Boolean`

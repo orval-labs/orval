@@ -1871,6 +1871,19 @@ export default defineConfig({
       target: '../specifications/issue-4855-reserved-param-names.yaml',
     },
   },
+  singleArgument: {
+    output: {
+      target: '../generated/fetch/single-argument/endpoints.ts',
+      client: 'fetch',
+      headers: true,
+      clean: true,
+      formatter: 'prettier',
+      override: { fetch: { useSingleArgument: true } },
+    },
+    input: {
+      target: '../specifications/petstore.yaml',
+    },
+  },
   // Schemas named `Promise`, `Record` and `Blob` next to the built-ins (#5001).
   schemasNamedLikeGlobals: {
     output: {

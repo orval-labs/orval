@@ -2361,6 +2361,7 @@ export interface NormalizedFetchOptions {
   runtimeValidation: NormalizedRuntimeValidation;
   /** Set only when configured, so default normalized values are unchanged. */
   sseEvent?: FetchSseEvent;
+  useSingleArgument?: boolean;
   useRuntimeFetcher: boolean;
   httpClientInjection?: 'factory';
   /**
@@ -2422,6 +2423,14 @@ export interface FetchOptions {
    * @default 'data'
    */
   sseEvent?: FetchSseEvent;
+  /**
+   * Request functions take the path parameters, `data`, `params` and `headers`
+   * as one object before `options`: `updatePet({ petId, data }, options)`.
+   * Applies to `client: 'fetch'` only.
+   *
+   * @default false
+   */
+  useSingleArgument?: boolean;
   useRuntimeFetcher?: boolean;
   /**
    * When `'factory'`, wraps all generated functions inside a factory closure
