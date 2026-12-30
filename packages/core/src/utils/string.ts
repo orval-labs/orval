@@ -340,6 +340,18 @@ export function escapeRegExp(value: string) {
 }
 
 /**
+ * The RegExp source of a schema's `pattern`. A slash belongs to the pattern,
+ * as in `^https?://`, unless an unescaped one at each end delimits it.
+ *
+ * @example
+ * getPatternSource('/^[a-z]+$/') // returns "^[a-z]+$"
+ * getPatternSource('^https?://') // returns "^https?://"
+ */
+export function getPatternSource(pattern: string) {
+  return /^\/((?:[^\\]|\\.)+)\/$/s.exec(pattern)?.[1] ?? pattern;
+}
+
+/**
  * Escape all characters not included in SingleStringCharacters and
  * DoubleStringCharacters on
  * http://www.ecma-international.org/ecma-262/5.1/#sec-7.8.4

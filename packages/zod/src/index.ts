@@ -30,6 +30,7 @@ import {
   getGlobalTypeNames,
   getKey,
   getNumberWord,
+  getPatternSource,
   getPropertyNamingConvention,
   FACTORY_MARKER,
   getReferencedFormatTypeImports,
@@ -282,10 +283,7 @@ const hasUnicodePropertyEscape = (pattern: string) =>
   /(^|[^\\])(?:\\\\)*\\[pP]\{/.test(pattern);
 
 const buildRegExpLiteral = (pattern: string) => {
-  const innerPattern = pattern.slice(
-    pattern.startsWith('/') ? 1 : 0,
-    pattern.endsWith('/') ? -1 : undefined,
-  );
+  const innerPattern = getPatternSource(pattern);
   const unicodeFlag = hasUnicodePropertyEscape(innerPattern) ? ", 'u'" : '';
   return `new RegExp('${jsStringLiteralEscape(innerPattern)}'${unicodeFlag})`;
 };

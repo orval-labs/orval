@@ -7337,6 +7337,29 @@ describe('generateZodValidationSchemaDefinition`', () => {
     expect(regexpConst).toContain(String.raw`new RegExp('^(0|[1-9]\\d*)$')`);
   });
 
+  it.each([
+    [String.raw`^https:\/\/`, String.raw`new RegExp('^https:\\/\\/')`],
+    ['^/', "new RegExp('^/')"],
+    ['/v1', "new RegExp('/v1')"],
+    ['/^[a-z]+$/', "new RegExp('^[a-z]+$')"],
+  ])(
+    'strips only the slashes that delimit the pattern %s',
+    (pattern, regexp) => {
+      for (const format of [undefined, 'link']) {
+        const { consts } = generateZodValidationSchemaDefinition(
+          { type: 'string', pattern, ...(format && { format }) },
+          createTestContextSpec(),
+          'link',
+          false,
+          true,
+          { required: true },
+        );
+
+        expect(consts).toEqual([`export const linkRegExp = ${regexp};\n`]);
+      }
+    },
+  );
+
   it('adds the u flag when a pattern uses a Unicode property escape (#3841)', () => {
     const schema: OpenApiSchemaObject = {
       type: 'string',
