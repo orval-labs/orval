@@ -100,6 +100,48 @@ function getFormatTypeMock(
 // Width of the range used when a number schema only sets one bound.
 const MOCK_BOUND_SPAN = 100;
 
+const MAX_BOUND_FRACTION_DIGITS = 15;
+
+// faker's float bounds are inclusive, so an exclusive bound moves one step
+// inward. The step is the last digit faker rounds to, and the digits grow
+// until the moved bounds still leave a value between them.
+const getBoundsInsideExclusive = ({
+  min,
+  max,
+  isMinExclusive,
+  isMaxExclusive,
+  fractionDigits,
+}: {
+  min: number | undefined;
+  max: number | undefined;
+  isMinExclusive: boolean;
+  isMaxExclusive: boolean;
+  fractionDigits: number;
+}) => {
+  for (
+    let digits = fractionDigits;
+    digits <= MAX_BOUND_FRACTION_DIGITS;
+    digits++
+  ) {
+    const step = 10 ** -digits;
+    const innerMin =
+      isMinExclusive && min !== undefined
+        ? Number((min + step).toFixed(digits))
+        : min;
+    const innerMax =
+      isMaxExclusive && max !== undefined
+        ? Number((max - step).toFixed(digits))
+        : max;
+    if (
+      innerMin === undefined ||
+      innerMax === undefined ||
+      innerMin <= innerMax
+    )
+      return { min: innerMin, max: innerMax, fractionDigits: digits };
+  }
+  return { min, max, fractionDigits };
+};
+
 export function getMockScalar({
   item,
   imports,
@@ -454,22 +496,40 @@ export function getMockScalar({
       );
       if (type === 'number') {
         const floatParts: string[] = [];
+        const hasMultipleOf = isFakerV9 && item.multipleOf !== undefined;
+        const floatDigits = hasMultipleOf
+          ? undefined
+          : safeMockOptions.fractionDigits;
+        // Without `fractionDigits` or `multipleOf`, faker leaves the upper
+        // bound out and does not round, so a bound is not reached in practice.
+        const gridDigits = floatDigits ?? (hasMultipleOf ? 2 : undefined);
+        const insideBounds =
+          gridDigits === undefined
+            ? { min: numMin, max: numMax, fractionDigits: undefined }
+            : getBoundsInsideExclusive({
+                min: numMin,
+                max: numMax,
+                isMinExclusive,
+                isMaxExclusive,
+                fractionDigits: gridDigits,
+              });
+        const [boundMin, boundMax] = [insideBounds.min, insideBounds.max];
         const floatMin =
-          numMin === undefined && numMax !== undefined && numMax <= 0
-            ? numMax - MOCK_BOUND_SPAN
-            : numMin;
+          boundMin === undefined && boundMax !== undefined && boundMax <= 0
+            ? boundMax - MOCK_BOUND_SPAN
+            : boundMin;
         const floatMax =
-          numMax === undefined && numMin !== undefined && numMin >= 1
-            ? numMin + MOCK_BOUND_SPAN
-            : numMax;
+          boundMax === undefined && boundMin !== undefined && boundMin >= 1
+            ? boundMin + MOCK_BOUND_SPAN
+            : boundMax;
         if (floatMin !== undefined) floatParts.push(`min: ${floatMin}`);
         if (floatMax !== undefined) floatParts.push(`max: ${floatMax}`);
-        if (isFakerV9 && item.multipleOf !== undefined) {
+        if (hasMultipleOf) {
           floatParts.push(
             `multipleOf: ${safeNumericConstraint(item.multipleOf, 'multipleOf')}`,
           );
-        } else if (safeMockOptions.fractionDigits !== undefined) {
-          floatParts.push(`fractionDigits: ${safeMockOptions.fractionDigits}`);
+        } else if (floatDigits !== undefined) {
+          floatParts.push(`fractionDigits: ${insideBounds.fractionDigits}`);
         }
         value = getNullable(
           `faker.number.float(${floatParts.length > 0 ? `{${floatParts.join(', ')}}` : ''})`,

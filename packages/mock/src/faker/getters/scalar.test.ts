@@ -350,6 +350,24 @@ describe('getMockScalar (multipleOf handling)', () => {
     );
   });
 
+  it('should keep a multipleOf number inside exclusive bounds with Faker v9', () => {
+    const result = getScalar({
+      ...baseArg,
+      item: {
+        type: 'number' as const,
+        exclusiveMinimum: 0,
+        exclusiveMaximum: 10,
+        multipleOf: 5,
+        name: 'test-item',
+      },
+      context: createContext({ '@faker-js/faker': '^9.0.0' }),
+    });
+
+    expect(result.value).toBe(
+      'faker.number.float({min: 0.01, max: 9.99, multipleOf: 5})',
+    );
+  });
+
   it('should not include multipleOf when undefined for number type with Faker v9', () => {
     const numberType = 'number';
     const result = getScalar({
@@ -1215,6 +1233,40 @@ describe('getMockScalar (exclusiveMinimum/exclusiveMaximum handling)', () => {
 
       expect(result.value).toBe('faker.number.int({min: 1, max: 3})');
     });
+
+    it.each([
+      [
+        { exclusiveMinimum: 0, exclusiveMaximum: 1 },
+        'faker.number.float({min: 0.01, max: 0.99, fractionDigits: 2})',
+      ],
+      [
+        { exclusiveMinimum: 0 },
+        'faker.number.float({min: 0.01, fractionDigits: 2})',
+      ],
+      [
+        { minimum: 0, exclusiveMaximum: 1 },
+        'faker.number.float({min: 0, max: 0.99, fractionDigits: 2})',
+      ],
+      [
+        { exclusiveMinimum: 0.5, exclusiveMaximum: 0.6 },
+        'faker.number.float({min: 0.51, max: 0.59, fractionDigits: 2})',
+      ],
+      [
+        { exclusiveMinimum: 100, exclusiveMaximum: 100.01 },
+        'faker.number.float({min: 100.001, max: 100.009, fractionDigits: 3})',
+      ],
+    ])(
+      'should keep a number inside exclusive bounds when faker rounds to fractionDigits (%j)',
+      (bounds, expected) => {
+        const result = getScalar({
+          ...baseArg,
+          item: { type: 'number' as const, ...bounds, name: 'test-item' },
+          mockOptions: { fractionDigits: 2 },
+        });
+
+        expect(result.value).toBe(expected);
+      },
+    );
 
     it('should use exclusiveMinimum and exclusiveMaximum values directly for number type', () => {
       const result = getScalar({
