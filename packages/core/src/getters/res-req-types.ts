@@ -1182,6 +1182,9 @@ function getSchemaFormDataAndUrlEncoded({
     (schemaType === undefined &&
       (combinedSchemas || (getSchemaProperties(schema) && !hasEnum)))
   ) {
+    // Track keys already emitted across allOf members and own properties so a
+    // field declared in both places is appended once (#5116).
+    const emittedKeys = new Set<string>();
     if (combinedSchemas) {
       const shouldCast = !!getSchemaOneOf(schema) || !!getSchemaAnyOf(schema);
 
@@ -1325,6 +1328,7 @@ function getSchemaFormDataAndUrlEncoded({
               encoding,
               formatTypeIssues,
               fromComponentSchema: isRefSchema || !isInlineSchema(subSchema),
+              emittedKeys,
             });
           })
           .filter(Boolean)
@@ -1350,6 +1354,7 @@ function getSchemaFormDataAndUrlEncoded({
         encoding,
         formatTypeIssues,
         fromComponentSchema: isRefSchema,
+        emittedKeys,
       });
 
       form += formDataValues;
@@ -2094,6 +2099,8 @@ interface ResolveSchemaPropertiesToFormDataOptions {
   // True when properties come from a shared component schema (where binary
   // fields stay typed as Blob rather than being narrowed to string).
   fromComponentSchema?: boolean;
+  // Keys already emitted by an earlier allOf member or sibling pass.
+  emittedKeys?: Set<string>;
 }
 
 function resolveSchemaPropertiesToFormData({
@@ -2108,6 +2115,7 @@ function resolveSchemaPropertiesToFormData({
   ancestors = new Set(),
   formatTypeIssues,
   fromComponentSchema = false,
+  emittedKeys,
 }: ResolveSchemaPropertiesToFormDataOptions): string {
   let formDataValues = '';
   const { array, blob } = getGlobalTypeNames(context);
@@ -2127,6 +2135,9 @@ function resolveSchemaPropertiesToFormData({
       : undefined,
   );
   for (const [key, value] of Object.entries(schemaProps)) {
+    if (emittedKeys?.has(key)) {
+      continue;
+    }
     const { schema: resolvedProperty } = resolveSchemaRef(value, context);
     // `true` allows any value, like `{}`.
     const property =
@@ -2143,6 +2154,7 @@ function resolveSchemaPropertiesToFormData({
     if (property.readOnly) {
       continue;
     }
+    emittedKeys?.add(key);
 
     let formDataValue = '';
 

@@ -4856,3 +4856,158 @@ describe('getResReqTypes ($ref request body with readOnly properties)', () => {
     expect(getFlag({ 'application/json': plain })).toBe(false);
   });
 });
+
+describe.each([
+  ['application/x-www-form-urlencoded', 'formUrlEncoded'],
+  ['multipart/form-data', 'formData'],
+] as const)(
+  'getResReqTypes (deduplicating form fields across allOf and own properties in %s, issue #5116)',
+  (contentType, form) => {
+    const generate = (
+      schema: OpenApiSchemaObject,
+      schemas: Record<string, OpenApiSchemaObject>,
+    ) => {
+      const [result] = getResReqTypes(
+        [
+          [
+            'requestBody',
+            { content: { [contentType]: { schema } }, required: true },
+          ],
+        ],
+        'Body',
+        extendContext({ spec: { components: { schemas } } }),
+      );
+      const code = result[form];
+      if (!code || !isString(code)) {
+        throw new Error(`Expected ${form} to be a defined string`);
+      }
+      return code;
+    };
+
+    const getFields = (code: string, body: unknown) => {
+      const build = runInNewContext(
+        toScript(`(bodyRequestBody) => {\n${code}\nreturn ${form};\n}`),
+        { FormData, URLSearchParams },
+      ) as (body: unknown) => FormData | URLSearchParams;
+      return [...build(body)];
+    };
+
+    it('sends a field declared in an allOf $ref and in own properties once', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            name: { type: 'string' },
+            photo: { type: 'string' },
+          },
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+          },
+        },
+      );
+
+      expect(getFields(code, { name: 'alice', photo: 'pic' })).toEqual([
+        ['name', 'alice'],
+        ['photo', 'pic'],
+      ]);
+    });
+
+    it('keeps the typed allOf member property when the own property has no type', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            count: { description: 'must be positive' },
+          },
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: { count: { type: 'integer' } },
+          },
+        },
+      );
+
+      expect(code).toContain('bodyRequestBody.count.toString()');
+      expect(getFields(code, { count: 3 })).toEqual([['count', '3']]);
+    });
+
+    it('sends the allOf member copy when the own property is readOnly', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            name: { type: 'string', readOnly: true },
+            photo: { type: 'string' },
+          },
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+          },
+        },
+      );
+
+      expect(getFields(code, { name: 'alice', photo: 'pic' })).toEqual([
+        ['name', 'alice'],
+        ['photo', 'pic'],
+      ]);
+    });
+
+    it('sends the own copy when the allOf member property is readOnly', () => {
+      const code = generate(
+        {
+          type: 'object',
+          allOf: [{ $ref: '#/components/schemas/Base' }],
+          properties: {
+            name: { type: 'string' },
+          },
+        },
+        {
+          Base: {
+            type: 'object',
+            properties: { name: { type: 'string', readOnly: true } },
+          },
+        },
+      );
+
+      expect(getFields(code, { name: 'alice' })).toEqual([['name', 'alice']]);
+    });
+
+    it('sends a field declared in multiple allOf members once', () => {
+      const code = generate(
+        {
+          allOf: [
+            { $ref: '#/components/schemas/First' },
+            { $ref: '#/components/schemas/Second' },
+          ],
+        },
+        {
+          First: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+          },
+          Second: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              age: { type: 'integer' },
+            },
+          },
+        },
+      );
+
+      expect(getFields(code, { name: 'alice', age: 30 })).toEqual([
+        ['name', 'alice'],
+        ['age', '30'],
+      ]);
+    });
+  },
+);
