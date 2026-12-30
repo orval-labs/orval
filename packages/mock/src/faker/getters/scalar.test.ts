@@ -2768,7 +2768,11 @@ describe('getMockScalar (exclusive bounds with real faker)', () => {
   };
 
   const generate = (
-    bounds: { exclusiveMinimum: number; exclusiveMaximum: number },
+    bounds: {
+      exclusiveMinimum?: number;
+      exclusiveMaximum?: number;
+      maximum?: number;
+    },
     multipleOf?: number,
   ) => {
     const result = getScalar({
@@ -2813,6 +2817,33 @@ describe('getMockScalar (exclusive bounds with real faker)', () => {
 
     expect(mock()).toBe(0.125);
   });
+
+  it('does not throw when the exclusive range is almost closed', () => {
+    const mock = generate({
+      exclusiveMinimum: 0.12,
+      maximum: 0.12000999999999999,
+    });
+
+    for (let i = 0; i < 200; i++) {
+      const value = mock();
+      expect(value).toBeGreaterThan(0.12);
+      expect(value).toBeLessThanOrEqual(0.12000999999999999);
+    }
+  });
+
+  it.each([
+    [{ exclusiveMinimum: 0 }, 5],
+    [{ exclusiveMaximum: 0 }, 1000],
+  ])(
+    'does not throw for one exclusive bound %j with multipleOf %d',
+    (bounds, multipleOf) => {
+      const mock = generate(bounds, multipleOf);
+
+      for (let i = 0; i < 50; i++) {
+        expect(Number.isFinite(mock())).toBe(true);
+      }
+    },
+  );
 });
 
 describe('getMockScalar (contentMediaType and contentEncoding)', () => {

@@ -141,13 +141,25 @@ const getBoundsInsideExclusive = ({
     const step = 10 ** -digits;
     const innerMin = movesMin ? Number((min + step).toFixed(digits)) : min;
     const innerMax = movesMax ? Number((max - step).toFixed(digits)) : max;
+    // Check the range faker will really get: a missing bound is filled the
+    // same way as the caller does, from faker's own defaults.
+    const fullMin =
+      innerMin ??
+      (innerMax !== undefined && innerMax <= 0
+        ? innerMax - MOCK_BOUND_SPAN
+        : 0);
+    const fullMax =
+      innerMax ??
+      (innerMin !== undefined && innerMin >= 1
+        ? innerMin + MOCK_BOUND_SPAN
+        : 1);
     if (
-      innerMin === undefined ||
-      innerMax === undefined ||
-      hasFakerValueBetween(innerMin, innerMax, multipleOf ?? step)
+      fullMin <= fullMax &&
+      hasFakerValueBetween(fullMin, fullMax, multipleOf ?? step)
     )
       return { min: innerMin, max: innerMax, fractionDigits: digits };
   }
+  // No inner range has a value faker can pick: keep the spec's own bounds.
   return { min, max, fractionDigits };
 };
 
