@@ -8170,6 +8170,52 @@ describe('useDatesTransform', () => {
     );
   });
 
+  // Nullability of the array items does not make the response itself
+  // nullable: a bodyless 204 still answers `undefined`, and a JSON `null`
+  // body is not a valid array, so the guard must swallow both (#5053).
+  it('does not treat nullable array items as a nullable response beside a 204', async () => {
+    const output = datesOutput();
+    const context = datesContext(output);
+    const verb = datedVerb({
+      operationId: 'listPets',
+      operationName: 'listPets',
+      typeName: 'listPets',
+      route: '/pets',
+      params: [],
+      props: [],
+      response: getResponse({
+        responses: {
+          '200': {
+            description: 'ok',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'array',
+                  items: {
+                    anyOf: [
+                      { $ref: '#/components/schemas/Pet' },
+                      { type: 'null' },
+                      { $ref: '#/components/schemas/Tag' },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+          '204': { description: 'empty' },
+        },
+        operationName: 'listPets',
+        context,
+        resolveRepresentations: true,
+      }),
+    });
+
+    const { header } = await generateFile([verb], output);
+
+    expect(header).toContain('raw == null ? undefined');
+    expect(header).not.toContain('raw === undefined');
+  });
+
   // The JSON branch of a referenced multi-media response gets its own
   // deserializer; the alias-wide one would redeclare the same name (#5053).
   it('declares one deserializer for a referenced multi-media response', async () => {

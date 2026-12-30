@@ -4012,13 +4012,20 @@ export const generateResponseDateDeserializer = ({
     const schemas = baseSchemas.get(base);
     return schemas?.size === 1 && schemas.has(schemaKey(type.originalSchema));
   };
+  // A JSON media type without a schema still counts here, unlike in
+  // `isJsonRepresentation`: its body is unconstrained, so `convertsPair`
+  // rejects it instead of the empty list passing every check (#5053).
+  const isJsonMedia = (type: ResReqTypesValue) =>
+    isParsed(type.contentType) &&
+    getMediaTypeKind(type.contentType) !== 'ndjson' &&
+    !isBinaryResponseType(type);
   const siblingsConvert =
     byRepresentation &&
     successTypes.every((type) => {
       if (type === referencedType) return true;
       const jsonTypes = type.representations?.length
-        ? type.representations.filter(isJsonRepresentation)
-        : isJsonRepresentation(type)
+        ? type.representations.filter(isJsonMedia)
+        : isJsonMedia(type)
           ? [type]
           : [];
       return (
@@ -4030,10 +4037,6 @@ export const generateResponseDateDeserializer = ({
   // A non-JSON body of a sibling status reaches the same deserializer, so
   // it passes through by its media type like a non-JSON representation: a
   // root conversion would otherwise turn a text date string into a `Date`.
-  const isJsonMedia = (type: ResReqTypesValue) =>
-    isParsed(type.contentType) &&
-    getMediaTypeKind(type.contentType) !== 'ndjson' &&
-    !isBinaryResponseType(type);
   const siblingOthers = successTypes
     .filter((type) => type !== referencedType)
     .flatMap((type) =>

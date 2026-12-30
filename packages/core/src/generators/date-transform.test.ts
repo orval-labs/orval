@@ -5145,12 +5145,17 @@ describe('generateResponseDateDeserializer — referenced responses with several
       parsesJsonBranch,
       bodyless = false,
       siblings,
+      extraResponses,
     }: {
       alias?: boolean;
       parsesJsonParameters?: boolean;
       parsesJsonBranch?: boolean;
       bodyless?: boolean;
       siblings?: Record<string, OpenApiResponseObject>;
+      extraResponses?: Record<
+        string,
+        OpenApiResponseObject | OpenApiReferenceObject
+      >;
     } = {},
   ) => {
     const mixed = {
@@ -5165,6 +5170,7 @@ describe('generateResponseDateDeserializer — referenced responses with several
     > = {
       Mixed: mixed,
       ...(alias && { Alias: { $ref: '#/components/responses/Mixed' } }),
+      ...extraResponses,
     };
     const context = createTestContextSpec({
       spec: { components: { schemas, responses } },
@@ -5692,6 +5698,37 @@ describe('generateResponseDateDeserializer — referenced responses with several
     );
 
     expect(result).toBeUndefined();
+  });
+
+  // A sibling JSON body without a schema is unconstrained, so it cannot
+  // share the referenced conversion: `{ at: 'hello' }` would come back with
+  // an Invalid Date. An explicit string schema is just as incompatible.
+  it('returns undefined when a sibling JSON body has no schema', () => {
+    const content = { [JSON_TYPE]: dated, ...text };
+    const referenced = build(content, {
+      parsesJsonBranch: true,
+      siblings: {
+        '201': { $ref: '#/components/responses/Created' } as never,
+      },
+      extraResponses: {
+        Created: {
+          description: 'created',
+          content: { [JSON_TYPE]: {} },
+        },
+      },
+    });
+    const stringSchema = build(content, {
+      parsesJsonBranch: true,
+      siblings: {
+        '201': {
+          description: 'created',
+          content: { [JSON_TYPE]: { schema: { type: 'string' } } },
+        },
+      },
+    });
+
+    expect(referenced.result).toBeUndefined();
+    expect(stringSchema.result).toBeUndefined();
   });
 
   // A parameter value no referenced type declares still converts when every

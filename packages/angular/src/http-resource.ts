@@ -1426,6 +1426,36 @@ const getHttpResourceVerbImports = (
   ];
 };
 
+// Only a top-level `null` union member makes the response itself nullable:
+// `(Pet | null | Tag)[]` is a non-nullable array of nullable items, so a
+// bodyless sibling must still answer `undefined` for an empty body (#5053).
+const hasTopLevelNull = (value: string): boolean => {
+  let depth = 0;
+  let start = 0;
+  const isNullMember = (end: number) =>
+    value.slice(start, end).trim() === 'null';
+  for (let index = 0; index < value.length; index++) {
+    const char = value[index];
+    if (char === "'" || char === '"' || char === '`') {
+      index++;
+      while (index < value.length && value[index] !== char) {
+        if (value[index] === '\\') index++;
+        index++;
+      }
+    } else if (char === '=' && value[index + 1] === '>') {
+      index++;
+    } else if ('([{<'.includes(char)) {
+      depth++;
+    } else if (')]}>'.includes(char)) {
+      depth = Math.max(0, depth - 1);
+    } else if (char === '|' && depth === 0) {
+      if (isNullMember(index)) return true;
+      start = index + 1;
+    }
+  }
+  return isNullMember(value.length);
+};
+
 const getParseExpression = (
   response: GeneratorVerbOptions['response'],
   factory: HttpResourceFactoryName,
@@ -1473,10 +1503,9 @@ const getParseExpression = (
         !!type.contentType &&
         (!responseTypeOverride || type.value === responseTypeOverride) &&
         ((type.originalSchema && isSchemaNullable(type.originalSchema)) ||
-          /(^|\|)\s*null\s*($|\|)/.test(type.value)),
+          hasTopLevelNull(type.value)),
     ) ||
-      (!responseTypeOverride &&
-        /(^|\|)\s*null\s*($|\|)/.test(response.definition.success)));
+      (!responseTypeOverride && hasTopLevelNull(response.definition.success)));
   const emptyGuard = nullable ? 'raw === undefined' : 'raw == null';
 
   // Dates are converted before the schema validates, since `zod.date()`
