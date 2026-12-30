@@ -232,44 +232,62 @@ function unwrapExampleValue(example: unknown): unknown {
   return example;
 }
 
+/** Whether a value of the schema, or of any schema it composes, is an object or array. */
 function isStructuredSchema(
-  schema: ReturnType<typeof toObjectSchema>,
+  schema: OpenApiSchemaObject | OpenApiReferenceObject,
+  context: ContextSpec,
+  seenRefs: ReadonlySet<string> = new Set(),
 ): boolean {
-  const types = [schema.type].flat();
+  const ref =
+    typeof schema === 'object' && '$ref' in schema ? schema.$ref : undefined;
+  if (typeof ref === 'string') {
+    if (seenRefs.has(ref)) {
+      return false;
+    }
+    seenRefs = new Set([...seenRefs, ref]);
+  }
+
+  const resolved = toObjectSchema(
+    resolveRef<OpenApiSchemaObject>(schema as OpenApiReferenceObject, context)
+      .schema,
+  );
+  const types = [resolved.type].flat();
   return (
     types.includes('object') ||
     types.includes('array') ||
-    !!schema.properties ||
-    !!schema.additionalProperties ||
-    !!schema.items ||
-    !!schema.allOf ||
-    !!schema.oneOf ||
-    !!schema.anyOf
+    !!resolved.properties ||
+    !!resolved.additionalProperties ||
+    !!resolved.items ||
+    [resolved.allOf, resolved.oneOf, resolved.anyOf].some((members) =>
+      members?.some((member) => isStructuredSchema(member, context, seenRefs)),
+    )
   );
 }
 
 /**
- * Whether the response body is raw binary data. Core types every inline schema
- * under a binary media type as `Blob`, structured ones included, but those are
- * still mocked field by field and served as JSON (#2962).
+ * Whether the response body is structured. Core types every schema under a
+ * binary media type as `Blob`, structured ones included, but those are still
+ * mocked field by field and served as JSON (#2962).
  */
-export function isTypedBlobResponse(
-  { isRef, value, originalSchema }: ResReqTypesValue,
+export function isStructuredResponse(
+  { originalSchema }: ResReqTypesValue,
   context: ContextSpec,
 ): boolean {
-  if (isRef || value !== getGlobalTypeNames(context).blob) {
-    return false;
-  }
-  if (!originalSchema || typeof originalSchema !== 'object') {
-    return true;
-  }
-  return !isStructuredSchema(
-    toObjectSchema(
-      resolveRef<OpenApiSchemaObject>(
-        originalSchema as OpenApiReferenceObject,
-        context,
-      ).schema,
-    ),
+  return (
+    !!originalSchema &&
+    typeof originalSchema === 'object' &&
+    isStructuredSchema(originalSchema, context)
+  );
+}
+
+/** Whether core types the response as `Blob` and its body is raw binary data. */
+export function isTypedBlobResponse(
+  response: ResReqTypesValue,
+  context: ContextSpec,
+): boolean {
+  return (
+    response.value === getGlobalTypeNames(context).blob &&
+    !isStructuredResponse(response, context)
   );
 }
 

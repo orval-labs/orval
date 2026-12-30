@@ -50,6 +50,7 @@ import {
 import {
   getMockDefinition,
   getMockOptionsDataOverride,
+  isStructuredResponse,
   isTypedBlobResponse,
 } from './mocks';
 
@@ -260,12 +261,32 @@ function generateDefinition(
   contentTypes: string[],
   splitMockImplementations: string[],
 ) {
+  const preferredContentType = isFunction(mock)
+    ? undefined
+    : (
+        mock as { preferredContentType?: string } | undefined
+      )?.preferredContentType?.toLowerCase();
+  // match preferredContentType against `responses` (not the wider `contentTypes` which mixes success and error MIMEs).
+  const preferredContentTypeMatch = preferredContentType
+    ? responses.find(
+        (r) => r.contentType.toLowerCase() === preferredContentType,
+      )?.contentType
+    : undefined;
+  const contentTypesByPreference = preferredContentTypeMatch
+    ? [preferredContentTypeMatch]
+    : contentTypes;
+  const responsesByPreference = preferredContentTypeMatch
+    ? responses.filter((r) => r.contentType === preferredContentTypeMatch)
+    : responses;
+
   const oldSplitMockImplementations = [...splitMockImplementations];
   const { definitions, definition, imports } = getMockDefinition({
     operationId,
     tags,
     returnType,
-    responses,
+    // The handler serves the preferred media type, so the factory must not
+    // return the body of another one.
+    responses: responsesByPreference,
     imports: responseImports,
     override,
     context,
@@ -303,24 +324,6 @@ function generateDefinition(
       .map((part) => part.trim().replaceAll(/^\(+|\)+$/g, ''))
       .includes('string');
 
-  const preferredContentType = isFunction(mock)
-    ? undefined
-    : (
-        mock as { preferredContentType?: string } | undefined
-      )?.preferredContentType?.toLowerCase();
-  // match preferredContentType against `responses` (not the wider `contentTypes` which mixes success and error MIMEs).
-  const preferredContentTypeMatch = preferredContentType
-    ? responses.find(
-        (r) => r.contentType.toLowerCase() === preferredContentType,
-      )?.contentType
-    : undefined;
-  const contentTypesByPreference = preferredContentTypeMatch
-    ? [preferredContentTypeMatch]
-    : contentTypes;
-  const responsesByPreference = preferredContentTypeMatch
-    ? responses.filter((r) => r.contentType === preferredContentTypeMatch)
-    : responses;
-
   const hasTextLikeContentType = contentTypes.some((ct) =>
     isTextLikeContentType(ct),
   );
@@ -356,15 +359,28 @@ function generateDefinition(
   // application/octet-stream via preference should still be serialized as JSON,
   // not sent as a raw body. When no preference matched, also check core's
   // isBinaryContentType so binary types with no schema metadata get the binary
-  // helper.
+  // helper, again leaving structured schemas to JSON.
   const isBinaryResponse = preferredContentTypeMatch
     ? responsesByPreference.some(
         (r) => isSchemaBinary(r) || isTypedBlobResponse(r, context),
       )
-    : responseContentTypes.some((ct) => isBinaryContentType(ct)) ||
-      responsesByPreference.some(
-        (r) => isSchemaBinary(r) || isTypedBlobResponse(r, context),
-      );
+    : responses.length > 0
+      ? responses.some(
+          (r) =>
+            isSchemaBinary(r) ||
+            isTypedBlobResponse(r, context) ||
+            (isBinaryContentType(r.contentType) &&
+              !isStructuredResponse(r, context)),
+        )
+      : contentTypes.some((ct) => isBinaryContentType(ct));
+  // The media type of a structured schema that only has binary ones, so an
+  // error-only JSON or text type must not replace it.
+  const structuredBinaryContentType =
+    isBinaryResponse ||
+    preferredContentTypeMatch ||
+    !responseContentTypes.every((ct) => ct === '' || isBinaryContentType(ct))
+      ? undefined
+      : responseContentTypes.find((ct) => isBinaryContentType(ct));
   const isReturnHttpResponse = value && value !== 'undefined';
 
   const getResponseMockFunctionName = `${getResponseMockFunctionNameBase}${pascal(
@@ -409,7 +425,9 @@ function generateDefinition(
   const hasStringReturnType =
     isTypeExactlyString(returnType) || isUnionContainingString(returnType);
   const overrideResponseType = `Partial<Extract<${nonVoidMockReturnType}, object>>`;
-  const shouldPreferJsonResponse = hasJsonContentType && !hasStringReturnType;
+  const shouldPreferJsonResponse =
+    !!structuredBinaryContentType ||
+    (hasJsonContentType && !hasStringReturnType);
 
   // When the return type is a union containing both string and structured types
   // (e.g. `string | Pet`) AND both text-like and JSON content types are available,
@@ -549,18 +567,15 @@ function generateDefinition(
       : textHelper === 'html'
         ? 'text/html'
         : 'text/plain';
+  // When a structured schema under a non-JSON type (e.g. application/octet-stream)
+  // falls through to HttpResponse.json(), emit that media type as the
+  // Content-Type so the contract survives.
+  const jsonCt =
+    structuredBinaryContentType ?? firstJsonCt ?? preferredContentTypeMatch;
   const jsonCtHeaderSuffix =
-    firstJsonCt && firstJsonCt !== 'application/json'
-      ? `, headers: { 'Content-Type': '${jsStringLiteralEscape(firstJsonCt)}' }`
-      : // When preferredContentType matched a non-JSON type (e.g. application/octet-stream)
-        // and the structured schema falls through to HttpResponse.json(), emit the
-        // selected media type as the Content-Type so the contract survives.
-        preferredContentTypeMatch &&
-          !preferredContentTypeMatch.toLowerCase().includes('json')
-        ? `, headers: { 'Content-Type': '${jsStringLiteralEscape(
-            preferredContentTypeMatch,
-          )}' }`
-        : '';
+    jsonCt && jsonCt !== 'application/json'
+      ? `, headers: { 'Content-Type': '${jsStringLiteralEscape(jsonCt)}' }`
+      : '';
   const textCtHeaderSuffix =
     firstTextCt && firstTextCt !== textHelperDefaultContentType
       ? `, headers: { 'Content-Type': '${jsStringLiteralEscape(firstTextCt)}' }`

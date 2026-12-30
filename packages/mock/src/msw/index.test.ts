@@ -2,6 +2,7 @@ import type {
   GeneratorOptions,
   GeneratorVerbOptions,
   OpenApiSchemaObject,
+  ResReqTypesValue,
 } from '@orval/core';
 import { OutputMockType, PropertySortOrder, Verbs } from '@orval/core';
 import { http } from 'msw';
@@ -993,6 +994,181 @@ describe('generateMSW', () => {
       expect(result.implementation.handler).toContain(
         "headers: { 'Content-Type': 'application/pdf' }",
       );
+    });
+
+    describe('binary media types and schema structure (#5115)', () => {
+      const pet = {
+        type: 'object' as const,
+        required: ['name'],
+        properties: { name: { type: 'string' as const } },
+      };
+      const spec = {
+        openapi: '3.1.0',
+        info: { title: 'Test', version: '1.0.0' },
+        paths: {},
+        components: { schemas: { Pet: pet, Raw: { type: 'string' as const } } },
+      };
+      const blobResponse = (
+        contentType: string,
+        originalSchema: ResReqTypesValue['originalSchema'],
+        overrides: Partial<ResReqTypesValue> = {},
+      ) => ({
+        key: '200',
+        value: 'Blob',
+        contentType,
+        originalSchema,
+        imports: [],
+        schemas: [],
+        isEnum: false,
+        isRef: false,
+        hasReadonlyProps: false,
+        ...overrides,
+      });
+      const generateFor = (
+        success: ReturnType<typeof blobResponse>[],
+        preferredContentType?: string,
+        errorContentTypes: string[] = [],
+      ) =>
+        generateMSW(
+          createTestGeneratorVerbOptions({
+            ...mockVerbOptions,
+            response: {
+              imports: [],
+              definition: {
+                success: [...new Set(success.map(({ value }) => value))].join(
+                  ' | ',
+                ),
+              },
+              types: { success },
+              contentTypes: [
+                ...errorContentTypes,
+                ...success.map(({ contentType }) => contentType),
+              ],
+            },
+          }),
+          {
+            ...baseOptions,
+            context: { ...baseOptions.context, spec },
+            mock: { type: OutputMockType.MSW, preferredContentType },
+          },
+        ).implementation;
+
+      it.each([
+        ['an inline object', 'application/zip', pet, false],
+        ['an inline object', 'application/octet-stream', pet, false],
+        [
+          'a $ref to an object',
+          'application/pdf',
+          { $ref: '#/components/schemas/Pet' },
+          true,
+        ],
+        [
+          'a composed object',
+          'application/zip',
+          { allOf: [{ $ref: '#/components/schemas/Pet' }] },
+          false,
+        ],
+      ])(
+        'serves %s under %s as JSON without a preference',
+        (_, contentType, schema, isRef) => {
+          const { handler } = generateFor([
+            blobResponse(contentType, schema, { isRef }),
+          ]);
+
+          expect(handler).toContain('HttpResponse.json');
+          expect(handler).not.toContain('binaryBody');
+          expect(handler).toContain(
+            `headers: { 'Content-Type': '${contentType}' }`,
+          );
+        },
+      );
+
+      it.each(['application/problem+json', 'text/plain'])(
+        'does not serve a structured binary response as an error-only %s',
+        (errorContentType) => {
+          const { handler } = generateFor(
+            [blobResponse('application/zip', pet)],
+            undefined,
+            [errorContentType],
+          );
+
+          expect(handler).toContain('HttpResponse.json');
+          expect(handler).toContain(
+            "headers: { 'Content-Type': 'application/zip' }",
+          );
+          expect(handler).not.toContain(errorContentType);
+        },
+      );
+
+      it('keeps a nullable binary schema on the binary path', () => {
+        const { handler, function: factory } = generateFor([
+          blobResponse('image/png', {
+            anyOf: [{ type: 'string', format: 'binary' }, { type: 'null' }],
+          }),
+        ]);
+
+        expect(factory).toContain('new Blob([');
+        expect(handler).toContain('new HttpResponse(binaryBody');
+      });
+
+      it.each([undefined, 'application/octet-stream'])(
+        'mocks a $ref to a plain string as Blob with preference %s',
+        (preferredContentType) => {
+          const { handler, function: factory } = generateFor(
+            [
+              blobResponse(
+                'application/octet-stream',
+                { $ref: '#/components/schemas/Raw' },
+                { isRef: true },
+              ),
+            ],
+            preferredContentType,
+          );
+
+          expect(factory).toContain('new Blob([');
+          expect(handler).toContain('new HttpResponse(binaryBody');
+        },
+      );
+
+      it('mocks only the responses that match preferredContentType', () => {
+        const success = [
+          blobResponse(
+            'application/json',
+            { type: 'string' },
+            { value: 'string' },
+          ),
+          blobResponse('application/octet-stream', { type: 'string' }),
+        ];
+
+        const json = generateFor(success, 'application/json');
+        expect(json.function).not.toContain('new Blob([');
+        expect(json.handler).toContain('HttpResponse.json');
+
+        const binary = generateFor(success, 'application/octet-stream');
+        expect(binary.function).not.toContain('faker.helpers.arrayElement');
+        expect(binary.function).toContain('new Blob([');
+
+        const unmatched = generateFor(success, 'text/csv');
+        expect(unmatched.function).toContain('faker.helpers.arrayElement');
+      });
+
+      it('keeps the no-content response when filtering by preferredContentType', () => {
+        const { handler, function: factory } = generateFor(
+          [
+            blobResponse(
+              'application/json',
+              { type: 'string' },
+              { value: 'string' },
+            ),
+            blobResponse('application/octet-stream', { type: 'string' }),
+            blobResponse('', undefined, { key: '204', value: 'void' }),
+          ],
+          'application/json',
+        );
+
+        expect(factory).toContain('(faker.word.sample())');
+        expect(handler).toContain('new HttpResponse(null, { status: 204 })');
+      });
     });
 
     it('should ignore unmatched preferredContentType and use spec-order content types', () => {
