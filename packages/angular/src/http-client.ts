@@ -1311,7 +1311,8 @@ export const generateHttpClientImplementation = (
     (type) => isBodylessResponse(type) || !type.contentType,
   );
   const multiReturnMembers = [
-    parsedJsonReturnType,
+    // No JSON branch: `unknown` would swallow the text/Blob members.
+    ...(jsonSuccessValues.length > 0 ? [parsedJsonReturnType] : []),
     ...(textSuccessTypes.length > 0 ? ['string'] : []),
     ...(blobSuccessTypes.length > 0 ? [blobTypeName] : []),
     ...(hasBodylessSuccess ? ['void'] : []),

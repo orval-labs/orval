@@ -296,12 +296,12 @@ export class AngularMultiContentDispatchTestService {
     id: string,
     accept?: GetItemPreviewAccept,
     options?: HttpClientOptions,
-  ): Observable<unknown | string | Blob>;
+  ): Observable<string | Blob>;
   getItemPreview(
     id: string,
     accept: GetItemPreviewAccept = 'text/plain',
     options?: HttpClientOptions,
-  ): Observable<unknown | string | Blob> {
+  ): Observable<string | Blob> {
     const requestHeaders = (
       options?.headers instanceof HttpHeaders
         ? options.headers
