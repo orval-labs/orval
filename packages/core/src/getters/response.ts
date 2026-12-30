@@ -185,8 +185,11 @@ export function getResponse({
       const { content } = isInlineSchema(response)
         ? response
         : resolveRef<OpenApiResponseObject>(response, context).schema;
-      return Object.entries(content ?? {}).every(([contentType, { schema }]) =>
-        isRawText(contentType, schema, context),
+      // One ndjson record is valid JSON, which axios parses.
+      return Object.entries(content ?? {}).every(
+        ([contentType, { schema }]) =>
+          getMediaTypeKind(contentType) !== 'ndjson' &&
+          isRawText(contentType, schema, context),
       );
     });
 

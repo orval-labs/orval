@@ -954,6 +954,14 @@ describe('generateAxiosFunctions with text responses (#4974)', () => {
         'a JSON error without a schema',
         { '200': enumText, '400': body('application/problem+json') },
       ],
+      // One ndjson record is valid JSON.
+      [
+        'an ndjson error',
+        {
+          '200': enumText,
+          '400': body('application/x-ndjson', { type: 'object' }),
+        },
+      ],
       [
         'an error of any media type',
         { '200': enumText, '400': body('*/*', { type: 'object' }) },
