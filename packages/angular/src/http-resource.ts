@@ -1461,8 +1461,8 @@ const getParseExpression = (
   // A bodyless sibling (a 204) answers with a null body, which the JSON
   // branch schema would reject; it passes through as the `void` it is
   // typed as (#5053).
-  const hasBodyless = response.types.success.some((type) =>
-    isBodylessResponse(type),
+  const hasBodyless = response.types.success.some(
+    (type) => isBodylessResponse(type) || !type.contentType,
   );
 
   // Dates are converted before the schema validates, since `zod.date()`
@@ -1473,13 +1473,13 @@ const getParseExpression = (
       ? validate(resolved.schemaRef, 'clone-expression', decoded)
       : decoded;
     return hasBodyless
-      ? `(raw: unknown) => (raw == null ? raw : ${inner})`
+      ? `(raw: unknown) => (raw == null ? undefined : ${inner})`
       : `(raw: unknown) => ${inner}`;
   }
 
   if (!resolved) return undefined;
   return hasBodyless
-    ? `(raw: unknown) => (raw == null ? raw : ${validate(resolved.schemaRef, 'clone-expression', 'raw')})`
+    ? `(raw: unknown) => (raw == null ? undefined : ${validate(resolved.schemaRef, 'clone-expression', 'raw')})`
     : validate(resolved.schemaRef, 'parse-fn');
 };
 

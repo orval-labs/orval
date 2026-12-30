@@ -4935,7 +4935,7 @@ describe('angular httpResource generator', () => {
               createSuccessType('Pet', 'application/json'),
               createSuccessType('string', 'text/plain'),
               {
-                ...createSuccessType('void', ''),
+                ...createSuccessType('EmptyResponseResponse', ''),
                 key: '204',
               },
             ],
@@ -4967,7 +4967,7 @@ describe('angular httpResource generator', () => {
       } as never);
 
       expect(header).toContain(
-        'parse: (raw: unknown) => (raw == null ? raw : Pet.parse(raw))',
+        'parse: (raw: unknown) => (raw == null ? undefined : Pet.parse(raw))',
       );
       expect(header).not.toContain('parse: Pet.parse');
     });

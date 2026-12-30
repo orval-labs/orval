@@ -3956,32 +3956,56 @@ export const generateResponseDateDeserializer = ({
     : isJsonOrNdjsonContentType;
   // A client that parses the JSON branch converts a referenced response by
   // representation below, whatever media type is listed first (#5053).
+  const isJsonRepresentation = (type: ResReqTypesValue) =>
+    isParsed(type.contentType) &&
+    getMediaTypeKind(type.contentType) !== 'ndjson' &&
+    !isBinaryResponseType(type) &&
+    type.originalSchema !== undefined;
   const referencedType =
     !eventStream && parsesJsonBranch
       ? successTypes.find(
           (type) =>
-            type.representations && type.additionalRepresentations?.length,
+            type.additionalRepresentations?.length &&
+            type.representations?.some(isJsonRepresentation),
         )
       : undefined;
   const byRepresentation = !!referencedType;
-  // Another status sharing a JSON schema with the referenced response is
-  // converted by the same representation conversion, so it does not stop
-  // it (#5053). A bodyless sibling (a 204) is filtered out above.
-  const representationSchemas = new Set(
+  // Another status converts by the same representation conversion only when
+  // each JSON media type it answers with carries the schema that media type
+  // converts there; a text or binary sibling never reaches the deserializer
+  // (#5053). A bodyless sibling (a 204) is filtered out above.
+  const schemaKey = (schema: unknown) =>
+    JSON.stringify(schema, (_key, value: unknown) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)),
+          )
+        : value,
+    );
+  const pairKey = (type: ResReqTypesValue) =>
+    `${getBaseMediaType(type.contentType).toLowerCase()}\n${schemaKey(type.originalSchema)}`;
+  const representationPairs = new Set(
     (referencedType?.representations ?? [])
-      .filter((type) => isParsed(type.contentType))
-      .map((type) => JSON.stringify(type.originalSchema)),
+      .filter(isJsonRepresentation)
+      .map(pairKey),
   );
   const siblingsConvert =
     byRepresentation &&
-    successTypes.every(
-      (type) =>
-        type === referencedType ||
-        (!type.additionalRepresentations?.length &&
-          isParsed(type.contentType) &&
-          getMediaTypeKind(type.contentType) !== 'ndjson' &&
-          representationSchemas.has(JSON.stringify(type.originalSchema))),
-    );
+    successTypes.every((type) => {
+      if (type === referencedType) return true;
+      const jsonTypes = type.representations?.length
+        ? type.representations.filter(isJsonRepresentation)
+        : isJsonRepresentation(type)
+          ? [type]
+          : [];
+      return (
+        (type.representations?.length ||
+          getMediaTypeKind(type.contentType) !== 'ndjson') &&
+        jsonTypes.every((jsonType) =>
+          representationPairs.has(pairKey(jsonType)),
+        )
+      );
+    });
   if (
     (!originalSchema && !byRepresentation) ||
     (eventStream && successTypes.length > 1) ||
@@ -4001,22 +4025,13 @@ export const generateResponseDateDeserializer = ({
     return undefined;
   }
 
-  if (!eventStream && referencedType?.representations) {
+  const representations = (referencedType ?? successType).representations;
+  if (!eventStream && representations) {
     return generateRepresentationsDeserializer({
       operationName,
       name,
       response,
-      representations: referencedType.representations,
-      context,
-      isParsed,
-    });
-  }
-  if (!eventStream && successType.representations) {
-    return generateRepresentationsDeserializer({
-      operationName,
-      name,
-      response,
-      representations: successType.representations,
+      representations,
       context,
       isParsed,
     });
