@@ -805,5 +805,5 @@ export type GetItemDocumentClientResult = NonNullable<ItemOutput | Blob>;
 export type GetItemReportClientResult = NonNullable<ItemOutput | Blob>;
 export type GetItemScanClientResult = NonNullable<Blob>;
 export type GetItemSettingsClientResult = NonNullable<Blob>;
-export type GetLatestItemClientResult = NonNullable<ItemOutput | void>;
+export type GetLatestItemClientResult = NonNullable<Item | void>;
 export type GetItemSummaryClientResult = NonNullable<ItemOutput | string>;
