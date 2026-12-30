@@ -4,7 +4,7 @@
  * JSON query parameters
  * OpenAPI spec version: 1.0.0
  */
-import { cache, query, revalidate } from '@solidjs/router';
+import { query } from '@solidjs/router';
 
 import type { ListPetsParams } from './model';
 
