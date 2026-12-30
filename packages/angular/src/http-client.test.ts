@@ -2224,6 +2224,38 @@ describe('angular HttpClient generator', () => {
       );
     });
 
+    // Without a JSON success type there is no JSON branch: it would return
+    // `Observable<unknown>` against the declared `string | Blob` (#5053).
+    it('emits no JSON branch for text and Blob media types', () => {
+      const verbOption = createVerbOption({
+        operationId: 'getPetFile',
+        operationName: 'getPetFile',
+        typeName: 'getPetFile',
+        response: baseResponse({
+          definition: { success: 'string | Blob', errors: 'Error' },
+          types: {
+            success: [
+              createSuccessType('string', 'text/plain'),
+              createSuccessType('Blob', 'image/png'),
+            ],
+            errors: [],
+          },
+          contentTypes: ['text/plain', 'image/png'],
+        }),
+      });
+
+      const impl = generateHttpClientImplementation(
+        verbOption,
+        createGeneratorOptions(),
+      );
+
+      expect(impl).toContain('Observable<string | Blob>');
+      expect(impl).not.toContain('unknown');
+      expect(impl).not.toContain("responseType: 'json'");
+      expect(impl).toContain("responseType: 'text'");
+      expect(impl).toContain("responseType: 'blob'");
+    });
+
     it('escapes single quotes in accept media type keys', () => {
       const verbOption = createVerbOption({
         operationId: 'getPetFile',
@@ -6176,7 +6208,8 @@ describe('text responses without parameters (#5099)', () => {
     } as const;
     const generated = generate(content, { isRef: true });
     expect(generated).toContain("responseType: 'text'");
-    expect(generated).toContain("responseType: 'json'");
+    // Neither media type is JSON, so no JSON branch is emitted (#5053).
+    expect(generated).not.toContain("responseType: 'json'");
   });
 
   it.each(['*/*', 'application/*'])(

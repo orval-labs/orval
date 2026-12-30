@@ -308,14 +308,7 @@ export class AngularMultiContentDispatchTestService {
         : new HttpHeaders(options?.headers)
     ).set('Accept', accept);
 
-    if (accept.includes('json') || accept.includes('+json')) {
-      return this.http.get<unknown>(`/items/${id}/preview`, {
-        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
-        observe: 'body',
-        responseType: 'json',
-        headers: requestHeaders,
-      });
-    } else if (accept.startsWith('text/') || accept.includes('xml')) {
+    if (accept.startsWith('text/') || accept.includes('xml')) {
       return this.http.get(`/items/${id}/preview`, {
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'body',

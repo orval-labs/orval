@@ -1657,6 +1657,24 @@ export const generateHttpClientImplementation = (
         uniqueContentTypes.every((contentType) =>
           jsonBranches.some((branch) => branch.contentType === contentType),
         );
+      // No JSON success type: a JSON branch would return
+      // `Observable<unknown>`, which the declared text/Blob union rejects.
+      if (
+        jsonSuccessValues.length === 0 &&
+        (textSuccessTypes.length > 0 || blobSuccessTypes.length > 0)
+      ) {
+        const textReturn = `return ${buildHttpClientCall('', 'text', observe)}${fixedObserve ? '' : ' as Observable<string>'};`;
+        const blobReturn = `return ${buildHttpClientCall('', 'blob', observe)}${fixedObserve ? '' : ` as Observable<${blobTypeName}>`};`;
+        const dispatch =
+          textSuccessTypes.length > 0 && blobSuccessTypes.length > 0
+            ? `if (${buildAcceptTextCondition(uniqueContentTypes, acceptName)}) {\n      ${textReturn}\n    } else {\n      ${blobReturn}\n    }`
+            : textSuccessTypes.length > 0
+              ? textReturn
+              : blobReturn;
+        return `${paramsDeclaration}const ${requestHeadersName} = ${requestHeaders}.set('Accept', ${acceptName});
+
+    ${dispatch}`;
+      }
       const jsonDispatch = jsonBranches.length
         ? [
             ...jsonBranches.map(
