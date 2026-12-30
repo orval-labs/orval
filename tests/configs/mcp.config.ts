@@ -192,6 +192,20 @@ export default defineConfig({
       formatter: 'prettier',
     },
   },
+  jsonInputs: {
+    input: '../specifications/mcp-json-inputs.yaml',
+    output: {
+      target: '../generated/mcp/json-inputs/handlers.ts',
+      schemas: '../generated/mcp/json-inputs/http-schemas',
+      mode: 'single',
+      client: 'mcp',
+      clean: true,
+      formatter: 'prettier',
+      override: {
+        useDates: true,
+      },
+    },
+  },
   queryMethod: {
     output: {
       target: '../generated/mcp/query-method/handlers.ts',

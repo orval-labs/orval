@@ -47,6 +47,7 @@ import {
   isBodylessResponse,
   isStringNextToBodyless,
   isTextContentType,
+  dedupeUnionType,
   isObject,
   omitBy,
   GetterPropType,
@@ -68,7 +69,10 @@ import { ANGULAR_HTTP_CLIENT_DEPENDENCIES } from './constants';
 import { logger } from './logger';
 import {
   getHttpClientResponseSchemas,
+  getJsonBranchSchemas,
   getJsonSuccessValues,
+  aliasAddsType,
+  getSuccessTypes,
   resolveValidatableSchema,
   withDefaultSuccess,
 } from './response';
@@ -155,7 +159,7 @@ const getClientResultType = (
   const dataType = response.definition.success || 'unknown';
   if (mutator) return dataType;
 
-  const successTypes = response.types.success;
+  const successTypes = getSuccessTypes(response);
   if (successTypes.length <= 1) {
     const schema =
       override.angular.runtimeValidation.enabled && isZodSchemaOutput(output)
@@ -164,19 +168,32 @@ const getClientResultType = (
     return schema?.outputTypeRef ?? dataType;
   }
 
+  // Several JSON schemas that no branch parser can tell apart are returned
+  // unparsed, so the alias declares their raw types, not schema outputs.
+  const unparsedJson =
+    getUniqueContentTypes(response).length > 1
+      ? getJsonSuccessValues(response).length > 1 &&
+        getJsonBranchSchemas(response, override, output).length === 0
+      : !resolveValidatableSchema(response.imports, dataType, output);
   return (
-    [
-      ...new Set(
-        successTypes.map(({ value, contentType }) =>
-          getGeneratedResponseType(
-            { response, override },
-            output,
-            value,
-            contentType,
-          ),
-        ),
-      ),
-    ].join(' | ') || dataType
+    dedupeUnionType(
+      successTypes
+        .map(({ value, contentType }) =>
+          unparsedJson && !!contentType && isJsonContentType(contentType)
+            ? getContentTypeReturnType(
+                contentType,
+                value,
+                response.blobTypeName,
+              )
+            : getGeneratedResponseType(
+                { response, override },
+                output,
+                value,
+                contentType,
+              ),
+        )
+        .join(' | '),
+    ) || dataType
   );
 };
 
@@ -277,7 +294,11 @@ export const getDateHelpers = (
   verbOptions: GeneratorVerbOptions,
   context: ContextSpec,
   { parsesBody }: { parsesBody: boolean },
-): DateHelperNames & { implementation: string } => {
+): DateHelperNames & {
+  implementation: string;
+  deserializer?: GeneratedDateDeserializer;
+  serializer?: GeneratedDateSerializer;
+} => {
   const { operationName, response, body, verb, props, mutator } = verbOptions;
   if (!convertsDates(verbOptions, context.output)) {
     return { implementation: '' };
@@ -288,6 +309,8 @@ export const getDateHelpers = (
     response: withDefaultSuccess(response),
     context,
     props,
+    // The `accept` dispatch parses the JSON branch as JSON, in any order.
+    parsesJsonBranch: true,
   });
   const serializer =
     getIsBodyVerb(verb) && !parsesBody && !mutator?.bodyTypeName
@@ -459,7 +482,7 @@ const isBlobType = (
 export const getUniqueContentTypes = (
   response: GeneratorVerbOptions['response'],
 ) => {
-  const successTypes = response.types.success;
+  const successTypes = getSuccessTypes(response);
   const getContentTypes = (types: typeof successTypes) => [
     ...new Set(types.map((t) => t.contentType).filter(Boolean)),
   ];
@@ -891,12 +914,12 @@ export const generateHttpClientImplementation = (
       : getQueryParamsEncoding(queryParams, 'params');
     let mutatorResponseType: string | undefined;
     if (mutatorAcceptTypeName) {
-      const hasMutatorTextSuccess = response.types.success.some(
+      const hasMutatorTextSuccess = getSuccessTypes(response).some(
         ({ contentType, value }) =>
           !!contentType &&
           (isTextContentType(contentType) || value === 'string'),
       );
-      const hasMutatorBlobSuccess = response.types.success.some(
+      const hasMutatorBlobSuccess = getSuccessTypes(response).some(
         ({ contentType }) =>
           !!contentType &&
           !isJsonContentType((contentType.split(';')[0] ?? '').trim()) &&
@@ -986,7 +1009,11 @@ export const generateHttpClientImplementation = (
 
     // An Angular mutator returns the `Observable` of the body.
     const datesPipe = deserializer
-      ? `.pipe(map((data) => ${deserializer.name}(data as ${dataType}) as TData))`
+      ? `.pipe(map((data) => ${deserializer.name}(data as ${dataType}${
+          deserializer.takesContentType && mutatorAcceptTypeName
+            ? `, ${acceptName}`
+            : ''
+        }) as TData))`
       : '';
 
     return ` ${operationName}<TData = ${dataType}>(\n    ${implementationParams}\n    ) {${bodyForm}${paramsEncoding ? `\n      ${paramsEncoding}` : ''}
@@ -1117,7 +1144,7 @@ export const generateHttpClientImplementation = (
 
   const propsDefinition = toObjectString(props, 'definition');
 
-  const successTypes = response.types.success;
+  const successTypes = getSuccessTypes(response);
   const blobTypeName = response.blobTypeName ?? 'Blob';
   const uniqueContentTypes = getUniqueContentTypes(response);
   const hasMultipleContentTypes = uniqueContentTypes.length > 1;
@@ -1204,26 +1231,69 @@ export const generateHttpClientImplementation = (
           toValueRef,
         )
       : undefined;
-  const parsedJsonReturnType = jsonSchema?.outputTypeRef ?? jsonReturnType;
+  // Several JSON schemas have no single parser, and the alias union would
+  // strip another branch's fields, so the dispatch parses each branch with
+  // its own schema and declares that schema's output type (#5053).
+  const jsonBranches = hasMultipleContentTypes
+    ? getJsonBranchSchemas(response, override, context.output, toValueRef).map(
+        (branch) => ({
+          ...branch,
+          returnType: getGeneratedResponseType(
+            { response, override },
+            context.output,
+            branch.value,
+            branch.contentType,
+          ),
+        }),
+      )
+    : [];
+  // Where no branch parser runs (inline responses under
+  // `useDatesTransform`, schemas sharing one media type), the body is
+  // returned unparsed, so the declared type is the raw schema type, not
+  // the output type whose defaults and transforms never ran (#5053).
+  const parsedJsonReturnType =
+    jsonSuccessValues.length > 1
+      ? jsonBranches.length === 0 && (hasMultipleContentTypes || !schema)
+        ? dedupeUnionType(jsonSuccessValues.join(' | '))
+        : dedupeUnionType(
+            jsonSuccessValues
+              .map((value) =>
+                getGeneratedResponseType(
+                  { response, override },
+                  context.output,
+                  value,
+                  successTypes.find(
+                    (type) =>
+                      type.value === value &&
+                      !!type.contentType &&
+                      isJsonContentType(type.contentType),
+                  )?.contentType,
+                ),
+              )
+              .join(' | '),
+          )
+      : (jsonSchema?.outputTypeRef ?? jsonReturnType);
 
-  let jsonValidationPipe = shouldValidateResponse
-    ? emitResponseValidation({
-        schemaRef: schemaValueRef,
-        operationName,
-        strategy: validationStrategy,
-        context: 'rxjs-map',
-        standardSchema,
-      })
-    : '';
-  if (hasMultipleContentTypes && !shouldValidateResponse && jsonSchema) {
-    jsonValidationPipe = emitResponseValidation({
-      schemaRef: jsonSchema.schemaRef,
-      operationName,
-      strategy: validationStrategy,
-      context: 'rxjs-map',
-      standardSchema,
-    });
-  }
+  const jsonSchemaRef = !hasMultipleContentTypes
+    ? shouldValidateResponse
+      ? schemaValueRef
+      : undefined
+    : jsonSuccessValues.length === 1
+      ? (jsonSchema?.schemaRef ??
+        (shouldValidateResponse && !aliasAddsType(response)
+          ? schemaValueRef
+          : undefined))
+      : undefined;
+  const jsonValidationPipeFor = (schemaRef: string | undefined) =>
+    schemaRef
+      ? emitResponseValidation({
+          schemaRef,
+          operationName,
+          strategy: validationStrategy,
+          context: 'rxjs-map',
+          standardSchema,
+        })
+      : '';
 
   const textSuccessTypes = successTypes.filter(
     ({ contentType, value }) =>
@@ -1235,13 +1305,20 @@ export const generateHttpClientImplementation = (
       !isJsonContentType(contentType) &&
       !isTextContentType(contentType),
   );
+  // A bodyless sibling is an inline `void` or a referenced response with
+  // no content type; either answers with an empty body.
+  const hasBodylessSuccess = successTypes.some(
+    (type) => isBodylessResponse(type) || !type.contentType,
+  );
   const multiReturnMembers = [
-    parsedJsonReturnType,
+    // No JSON branch: `unknown` would swallow the text/Blob members.
+    ...(jsonSuccessValues.length > 0 ? [parsedJsonReturnType] : []),
     ...(textSuccessTypes.length > 0 ? ['string'] : []),
     ...(blobSuccessTypes.length > 0 ? [blobTypeName] : []),
+    ...(hasBodylessSuccess ? ['void'] : []),
   ];
-  const uniqueMultiReturnMembers = [...new Set(multiReturnMembers)];
-  const refinedMultiImplementationReturnType = `Observable<${uniqueMultiReturnMembers.join(' | ')}>`;
+  const multiReturnType = dedupeUnionType(multiReturnMembers.join(' | '));
+  const refinedMultiImplementationReturnType = `Observable<${multiReturnType}>`;
 
   const observeOptions =
     needsObserveBranching && !fixedObserve
@@ -1309,12 +1386,22 @@ export const generateHttpClientImplementation = (
     const branchOverloads = successTypes
       .filter(({ contentType }) => !!contentType)
       .map(({ contentType, value }) => {
-        const returnType = getGeneratedResponseType(
-          { response, override },
-          context.output,
-          value,
-          contentType,
-        );
+        const returnType =
+          jsonSuccessValues.length > 1 &&
+          jsonBranches.length === 0 &&
+          !!contentType &&
+          isJsonContentType(contentType)
+            ? getContentTypeReturnType(
+                contentType,
+                value,
+                response.blobTypeName,
+              )
+            : getGeneratedResponseType(
+                { response, override },
+                context.output,
+                value,
+                contentType,
+              );
         const overloadParams = [
           requiredNonBodyPart,
           bodyOverloadPart,
@@ -1446,13 +1533,97 @@ export const generateHttpClientImplementation = (
       .filter(Boolean)
       .join(',\n    ');
 
-    const jsonSchemaRef = shouldValidateResponse
-      ? schemaValueRef
-      : jsonSchema?.schemaRef;
-    const jsonPipeFor = (observe: Observe) =>
-      observe !== 'body' && jsonSchemaRef
-        ? wrappedValidation(jsonSchemaRef, observe)
-        : jsonValidationPipe;
+    // A bodyless sibling answers with an empty body, which the branch
+    // schema would reject; it passes through as the `void` it is typed as.
+    const jsonPipeFor = (
+      observe: Observe,
+      schemaRef: string | undefined = jsonSchemaRef,
+    ) => {
+      if (!schemaRef) return '';
+      if (!hasBodylessSuccess) {
+        return observe !== 'body'
+          ? wrappedValidation(schemaRef, observe)
+          : jsonValidationPipeFor(schemaRef);
+      }
+      const parse = (input: string) =>
+        emitResponseValidation({
+          schemaRef,
+          operationName,
+          strategy: validationStrategy,
+          context: 'clone-expression',
+          inputExpression: input,
+          standardSchema,
+        });
+      // Where the status is visible, only a bodyless status skips the
+      // parse; a JSON `null` on a body-bearing status still goes through
+      // its schema. Body observe cannot tell the two apart.
+      const bodylessStatus = (value: string) => {
+        const conditions = successTypes
+          .filter((type) => isBodylessResponse(type) || !type.contentType)
+          .map(({ key }) => {
+            if (/^\d{3}$/.test(key)) return `${value}.status === ${key}`;
+            if (!/^[1-5]XX$/i.test(key)) return undefined;
+            // An explicit body-bearing status inside the range still
+            // parses, even when its body is null.
+            const excluded = [
+              ...new Set(
+                successTypes
+                  .filter(
+                    (type) =>
+                      /^\d{3}$/.test(type.key) &&
+                      type.key[0] === key[0] &&
+                      !!type.contentType &&
+                      !isBodylessResponse(type),
+                  )
+                  .map((type) => type.key),
+              ),
+            ]
+              .map((key) => ` && ${value}.status !== ${key}`)
+              .join('');
+            return `(${value}.status >= ${key[0]}00 && ${value}.status < ${Number(key[0]) + 1}00${excluded})`;
+          });
+        return conditions.length && conditions.every(Boolean)
+          ? `(${conditions.join(' || ')})`
+          : undefined;
+      };
+      const eventStatus = bodylessStatus('event');
+      const responseStatus = bodylessStatus('response');
+      // The skipped body is still typed as the schema input the date pipe
+      // produced, so the result is cast to the declared output union.
+      return observe === 'events'
+        ? `.pipe(map(event => (event instanceof AngularHttpResponse && !(event.body == null${eventStatus ? ` && ${eventStatus}` : ''}) ? event.clone({ body: ${parse('event.body')} }) : event) as HttpEvent<${parsedJsonReturnType}>))`
+        : observe === 'response'
+          ? `.pipe(map(response => (response.body == null${responseStatus ? ` && ${responseStatus}` : ''} ? response : response.clone({ body: ${parse('response.body')} })) as AngularHttpResponse<${parsedJsonReturnType}>))`
+          : `.pipe(map(data => (data == null ? data : ${parse('data')}) as ${parsedJsonReturnType}))`;
+    };
+    // The deserializer of a referenced response converts its JSON media
+    // types; `accept` tells it which one arrived.
+    const jsonDatesPipeFor = (
+      observe: Observe,
+      parses: boolean = !!jsonSchemaRef,
+    ) => {
+      if (!deserializer) return '';
+      const decodeBody = (input: string, response?: string) =>
+        `${deserializer.name}(${input} as ${shouldValidateResponse ? 'unknown as ' : ''}${dataType}${
+          deserializer.takesContentType
+            ? `, ${response ? `(${response}.headers.get('content-type')?.trim() || ${acceptName})` : acceptName}`
+            : ''
+        })${parses ? '' : ` as ${parsedJsonReturnType}`}`;
+      return observe === 'events'
+        ? `.pipe(map(event => event instanceof AngularHttpResponse ? event.clone({ body: ${decodeBody('event.body', 'event')} }) : event))`
+        : observe === 'response'
+          ? `.pipe(map(response => response.clone({ body: ${decodeBody('response.body', 'response')} })))`
+          : `.pipe(map(data => ${decodeBody('data')}))`;
+    };
+    const jsonReturnFor = (
+      observe: Observe,
+      branch?: (typeof jsonBranches)[number],
+    ) =>
+      `return ${buildHttpClientCall(
+        `<${branch?.returnType ?? parsedJsonReturnType}>`,
+        'json',
+        observe,
+      )}${jsonDatesPipeFor(observe, branch ? !!branch.schema : undefined)}${jsonPipeFor(observe, branch ? branch.schema?.schemaRef : jsonSchemaRef)};`;
     const requestHeaders = getAngularHttpHeadersExpression({
       recordTypeName,
       jsonBody,
@@ -1469,34 +1640,80 @@ export const generateHttpClientImplementation = (
           : undefined,
       hasOptions: isRequestOptions,
     });
-    const acceptDispatch = (
-      observe: Observe,
-    ) => `${paramsDeclaration}const ${requestHeadersName} = ${requestHeaders}.set('Accept', ${acceptName});
+    const acceptDispatch = (observe: Observe) => {
+      const defaultBranch =
+        jsonBranches.find(
+          ({ contentType }) => contentType === defaultContentType,
+        ) ?? jsonBranches[0];
+      // Media type names are case-insensitive and parameters do not change
+      // the schema, so branches match on the base type. A cast `accept`
+      // that matches no branch falls back to the default branch.
+      const branchCondition = (branch: (typeof jsonBranches)[number]) =>
+        `(${acceptName}.split(';')[0] ?? '').trim().toLowerCase() === '${jsStringLiteralEscape((branch.contentType.split(';')[0] ?? '').trim().toLowerCase())}'`;
+      // When the JSON branches cover every media type, `accept` narrows to
+      // `never` after them, so no further check on it can be emitted.
+      const branchesCoverAll =
+        jsonBranches.length > 0 &&
+        uniqueContentTypes.every((contentType) =>
+          jsonBranches.some((branch) => branch.contentType === contentType),
+        );
+      // No JSON success type: a JSON branch would return
+      // `Observable<unknown>`, which the declared text/Blob union rejects.
+      if (
+        jsonSuccessValues.length === 0 &&
+        (textSuccessTypes.length > 0 || blobSuccessTypes.length > 0)
+      ) {
+        const textReturn = `return ${buildHttpClientCall('', 'text', observe)}${fixedObserve ? '' : ' as Observable<string>'};`;
+        const blobReturn = `return ${buildHttpClientCall('', 'blob', observe)}${fixedObserve ? '' : ` as Observable<${blobTypeName}>`};`;
+        const dispatch =
+          textSuccessTypes.length > 0 && blobSuccessTypes.length > 0
+            ? `if (${buildAcceptTextCondition(uniqueContentTypes, acceptName)}) {\n      ${textReturn}\n    } else {\n      ${blobReturn}\n    }`
+            : textSuccessTypes.length > 0
+              ? textReturn
+              : blobReturn;
+        return `${paramsDeclaration}const ${requestHeadersName} = ${requestHeaders}.set('Accept', ${acceptName});
 
-    if (${buildAcceptJsonCondition(uniqueContentTypes, acceptName)}) {
-      return ${buildHttpClientCall(`<${parsedJsonReturnType}>`, 'json', observe)}${jsonPipeFor(observe)};
-    }${
-      textSuccessTypes.length > 0
-        ? ` else if (${buildAcceptTextCondition(uniqueContentTypes, acceptName)}) {
+    ${dispatch}`;
+      }
+      const jsonDispatch = jsonBranches.length
+        ? [
+            ...jsonBranches.map(
+              (branch) =>
+                `if (${branchCondition(branch)}) {\n      ${jsonReturnFor(observe, branch)}\n    }`,
+            ),
+            ...(branchesCoverAll
+              ? []
+              : [
+                  `if (${buildAcceptJsonCondition(uniqueContentTypes, acceptName)}) {\n      ${jsonReturnFor(observe, defaultBranch)}\n    }`,
+                ]),
+          ].join(' else ')
+        : `if (${buildAcceptJsonCondition(uniqueContentTypes, acceptName)}) {\n      ${jsonReturnFor(observe)}\n    }`;
+      return `${paramsDeclaration}const ${requestHeadersName} = ${requestHeaders}.set('Accept', ${acceptName});
+
+    ${jsonDispatch}${
+      branchesCoverAll
+        ? `\n\n    ${jsonReturnFor(observe, defaultBranch)}`
+        : `${
+            textSuccessTypes.length > 0
+              ? ` else if (${buildAcceptTextCondition(uniqueContentTypes, acceptName)}) {
       return ${buildHttpClientCall('', 'text', observe)}${fixedObserve ? '' : ' as Observable<string>'};
     }`
-        : ''
-    }${
-      blobSuccessTypes.length > 0
-        ? ` else {
+              : ''
+          }${
+            blobSuccessTypes.length > 0
+              ? ` else {
       return ${buildHttpClientCall('', 'blob', observe)}${fixedObserve ? '' : ` as Observable<${blobTypeName}>`};
     }`
-        : `
-
-    return ${buildHttpClientCall(`<${parsedJsonReturnType}>`, 'json', observe)}${jsonPipeFor(observe)};`
+              : `\n\n    ${jsonReturnFor(observe, defaultBranch)}`
+          }`
     }`;
-
+    };
     if (observeMode === 'separate') {
       return renderFixedMethods(
         `${allParams}${isRequestOptions ? ', ' : ''}`,
         (
           observe,
-        ) => `: Observable<${wrapObserveType(observe, uniqueMultiReturnMembers.join(' | '))}> {${bodyForm}
+        ) => `: Observable<${wrapObserveType(observe, multiReturnType)}> {${bodyForm}
     ${withBodyValidation(acceptDispatch(observe))}
   }`,
         "HttpClientOptions & { readonly observe?: 'body' }",
@@ -1605,7 +1822,11 @@ const ANGULAR_HTTP_IMPORT_PATH = '@angular/common/http';
  * which would also register its `ClientResult` alias ahead of the footer.
  */
 export const narrowsResponseEvents = (
-  { response, override }: Pick<GeneratorVerbOptions, 'response' | 'override'>,
+  {
+    response,
+    override,
+    mutator,
+  }: Pick<GeneratorVerbOptions, 'response' | 'override' | 'mutator'>,
   output: NormalizedOutputOptions,
   { deserializer }: DateHelperNames = {},
 ): boolean => {
@@ -1623,11 +1844,16 @@ export const narrowsResponseEvents = (
     );
   }
 
-  if (observeMode !== 'separate' || !validate) return false;
+  if (observeMode !== 'separate') return false;
+  if (deserializer) return true;
+  if (!validate) return false;
+  if (!mutator && getJsonBranchSchemas(response, override, output).length) {
+    return true;
+  }
   const jsonValues = getJsonSuccessValues(response);
   return (
-    validatesResponse ||
-    (jsonValues.length === 1 &&
+    jsonValues.length === 1 &&
+    ((validatesResponse && !aliasAddsType(response)) ||
       !!resolveValidatableSchema(response.imports, jsonValues[0], output))
   );
 };
@@ -1705,20 +1931,21 @@ export const generateAngular: ClientBuilder = (verbOptions, options) => {
     ...options,
     dateHelpers,
   });
-  const { imports: responseImports, parsed } = getHttpClientResponseSchemas(
-    verbOptions,
-    options.context.output,
-    getUniqueContentTypes(verbOptions.response).length > 1,
-  );
+  const { imports: responseImports, parsedSchemas } =
+    getHttpClientResponseSchemas(
+      verbOptions,
+      options.context.output,
+      getUniqueContentTypes(verbOptions.response).length > 1,
+    );
   const errorAlias = resolveErrorSchemaAlias(options.context);
   const importedVerbOptions = {
     ...verbOptions,
     response: {
       ...verbOptions.response,
-      imports: parsed
+      imports: parsedSchemas.length
         ? rewriteImportsForResponseValidation(
             responseImports,
-            parsed.importNames,
+            parsedSchemas.flatMap((schema) => schema.importNames),
           )
         : responseImports,
     },

@@ -222,6 +222,14 @@ export const GetItemReportAccept = {
   application_x_pdf: 'application/x-pdf',
 } as const;
 
+export type GetItemSummaryAccept =
+  (typeof GetItemSummaryAccept)[keyof typeof GetItemSummaryAccept];
+
+export const GetItemSummaryAccept = {
+  application_json: 'application/json',
+  text_plain: 'text/plain',
+} as const;
+
 export function getItemResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/json',
@@ -230,6 +238,11 @@ export function getItemResource(
 export function getItemResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'application/vnd.api+json',
+  options?: OrvalHttpResourceOptions<Item, unknown>,
+): HttpResourceRef<Item | undefined>;
+export function getItemResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
   options?: OrvalHttpResourceOptions<Item, unknown>,
 ): HttpResourceRef<Item | undefined>;
 export function getItemResource(
@@ -271,6 +284,11 @@ export function getItemImageResource(
   accept: 'image/png',
   options?: OrvalHttpResourceOptions<Blob, Blob>,
 ): HttpResourceRef<Blob | undefined>;
+export function getItemImageResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<ImageMetadata, unknown>,
+): HttpResourceRef<ImageMetadata | undefined>;
 export function getItemImageResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemImageAccept = 'application/json',
@@ -321,6 +339,11 @@ export function getItemFileResource(
 ): HttpResourceRef<ArrayBuffer | undefined>;
 export function getItemFileResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Item, unknown>,
+): HttpResourceRef<Item | undefined>;
+export function getItemFileResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemFileAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Item, unknown>
@@ -367,6 +390,11 @@ export function getItemPreviewResource(
   accept: 'image/png',
   options?: OrvalHttpResourceOptions<Blob, Blob>,
 ): HttpResourceRef<Blob | undefined>;
+export function getItemPreviewResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'text/plain',
+  options?: OrvalHttpResourceOptions<string, string>,
+): HttpResourceRef<string | undefined>;
 export function getItemPreviewResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemPreviewAccept = 'text/plain',
@@ -424,6 +452,11 @@ export function getItemNameResource(
 ): HttpResourceRef<Item | undefined>;
 export function getItemNameResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<string, unknown>,
+): HttpResourceRef<string | undefined>;
+export function getItemNameResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemNameAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<string, unknown>
@@ -469,6 +502,11 @@ export function getItemLabelResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: 'text/plain',
   options?: OrvalHttpResourceOptions<string, string>,
+): HttpResourceRef<string | undefined>;
+export function getItemLabelResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<string, unknown>,
 ): HttpResourceRef<string | undefined>;
 export function getItemLabelResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
@@ -520,6 +558,11 @@ export function getItemArchiveResource(
 ): HttpResourceRef<Blob | undefined>;
 export function getItemArchiveResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Item, unknown>,
+): HttpResourceRef<Item | undefined>;
+export function getItemArchiveResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemArchiveAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Item, unknown>
@@ -561,6 +604,11 @@ export function getItemDocumentResource(
 ): HttpResourceRef<Blob | undefined>;
 export function getItemDocumentResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Item, unknown>,
+): HttpResourceRef<Item | undefined>;
+export function getItemDocumentResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemDocumentAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Item, unknown>
@@ -600,6 +648,11 @@ export function getItemReportResource(
   accept: 'application/x-pdf',
   options?: OrvalHttpResourceOptions<ArrayBuffer, ArrayBuffer>,
 ): HttpResourceRef<ArrayBuffer | undefined>;
+export function getItemReportResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Item, unknown>,
+): HttpResourceRef<Item | undefined>;
 export function getItemReportResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemReportAccept = 'application/json',
@@ -716,6 +769,59 @@ export function getLatestItemResource(
   );
 }
 
+export function getItemSummaryResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept: 'application/json',
+  options?: OrvalHttpResourceOptions<Item, unknown>,
+): HttpResourceRef<Item | undefined>;
+export function getItemSummaryResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept: 'text/plain',
+  options?: OrvalHttpResourceOptions<string, string>,
+): HttpResourceRef<string | undefined>;
+export function getItemSummaryResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Item, unknown>,
+): HttpResourceRef<Item | undefined>;
+export function getItemSummaryResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept: GetItemSummaryAccept = 'application/json',
+  options?:
+    | OrvalHttpResourceOptions<Item, unknown>
+    | OrvalHttpResourceOptions<string, string>,
+): HttpResourceRef<Item | string | undefined> {
+  const buildRequest = (
+    ctx: ResourceParamsContext,
+  ): HttpResourceRequest | undefined => {
+    if (id(ctx) === undefined) return undefined;
+    const request = `/items/${id(ctx)}/summary`;
+    return setOrvalAcceptHeader(
+      applyOrvalRequestExtension(request, options),
+      accept,
+    );
+  };
+
+  if (accept.includes('json') || accept.includes('+json')) {
+    return httpResource<Item>(buildRequest, {
+      debugName: 'getItemSummary',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<Item, unknown>);
+  }
+
+  if (accept.startsWith('text/') || accept.includes('xml')) {
+    return httpResource.text<string>(buildRequest, {
+      debugName: 'getItemSummary',
+      ...copyOrvalResourceOptions(options),
+    } as unknown as OrvalHttpResourceOptions<string, string>);
+  }
+
+  return httpResource<Item>(buildRequest, {
+    debugName: 'getItemSummary',
+    ...copyOrvalResourceOptions(options),
+  } as unknown as OrvalHttpResourceOptions<Item, unknown>);
+}
+
 export type GetItemResourceResult = NonNullable<Item>;
 export type GetItemImageResourceResult = NonNullable<ImageMetadata | Blob>;
 export type GetItemFileResourceResult = NonNullable<Item | ArrayBuffer>;
@@ -728,6 +834,7 @@ export type GetItemReportResourceResult = NonNullable<Item | ArrayBuffer>;
 export type GetItemScanResourceResult = NonNullable<Blob>;
 export type GetItemSettingsResourceResult = NonNullable<Item>;
 export type GetLatestItemResourceResult = NonNullable<Item | void>;
+export type GetItemSummaryResourceResult = NonNullable<Item | string>;
 
 /**
  * Utility type for resource results with status tracking.

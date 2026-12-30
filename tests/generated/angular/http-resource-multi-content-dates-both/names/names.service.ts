@@ -74,12 +74,12 @@ export class NamesService {
     id: string,
     accept?: GetNameAccept,
     options?: HttpClientOptions,
-  ): Observable<string | Item | string>;
+  ): Observable<string | Item>;
   getName(
     id: string,
     accept: GetNameAccept = 'application/json',
     options?: HttpClientOptions,
-  ): Observable<string | Item | string> {
+  ): Observable<string | Item> {
     const requestHeaders = (
       options?.headers instanceof HttpHeaders
         ? options.headers

@@ -267,6 +267,11 @@ export function listItemsResource(
 ): HttpResourceRef<string | undefined>;
 export function listItemsResource(
   params: (ctx: ResourceParamsContext) => ListItemsParams | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<Items, unknown>,
+): HttpResourceRef<Items | undefined>;
+export function listItemsResource(
+  params: (ctx: ResourceParamsContext) => ListItemsParams | undefined,
   accept: ListItemsAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<Items, unknown>

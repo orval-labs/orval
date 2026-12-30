@@ -14,6 +14,7 @@ import {
   type GlobalMockOptions,
   hasZodSchemaTypes,
   isBinaryContentType,
+  isBodylessResponse,
   isEmptySchemaObject,
   isFunction,
   isInlineSchema,
@@ -47,7 +48,12 @@ import {
   mergeStrictMockSchemaKinds,
   mergeStrictMockSchemaTypeNames,
 } from '../mock-types';
-import { getMockDefinition, getMockOptionsDataOverride } from './mocks';
+import {
+  getMockDefinition,
+  getMockOptionsDataOverride,
+  isStructuredResponse,
+  isTypedBlobResponse,
+} from './mocks';
 
 /** The methods of MSW's `http` object. `query` is not one of them. */
 const MSW_HTTP_METHODS: ReadonlySet<string> = new Set([
@@ -256,12 +262,32 @@ function generateDefinition(
   contentTypes: string[],
   splitMockImplementations: string[],
 ) {
+  const preferredContentType = isFunction(mock)
+    ? undefined
+    : (
+        mock as { preferredContentType?: string } | undefined
+      )?.preferredContentType?.toLowerCase();
+  // match preferredContentType against `responses` (not the wider `contentTypes` which mixes success and error MIMEs).
+  const preferredContentTypeMatch = preferredContentType
+    ? responses.find(
+        (r) => r.contentType.toLowerCase() === preferredContentType,
+      )?.contentType
+    : undefined;
+  const contentTypesByPreference = preferredContentTypeMatch
+    ? [preferredContentTypeMatch]
+    : contentTypes;
+  const responsesByPreference = preferredContentTypeMatch
+    ? responses.filter((r) => r.contentType === preferredContentTypeMatch)
+    : responses;
+
   const oldSplitMockImplementations = [...splitMockImplementations];
   const { definitions, definition, imports } = getMockDefinition({
     operationId,
     tags,
     returnType,
-    responses,
+    // The handler serves the preferred media type, so the factory must not
+    // return the body of another one.
+    responses: responsesByPreference,
     imports: responseImports,
     override,
     context,
@@ -298,35 +324,6 @@ function generateDefinition(
       .split('|')
       .map((part) => part.trim().replaceAll(/^\(+|\)+$/g, ''))
       .includes('string');
-  const isBinaryLikeContentType = (ct: string) => {
-    const lowerCt = ct.toLowerCase();
-    return (
-      lowerCt === 'application/octet-stream' ||
-      lowerCt === 'application/pdf' ||
-      lowerCt.startsWith('image/') ||
-      lowerCt.startsWith('audio/') ||
-      lowerCt.startsWith('video/') ||
-      lowerCt.startsWith('font/')
-    );
-  };
-
-  const preferredContentType = isFunction(mock)
-    ? undefined
-    : (
-        mock as { preferredContentType?: string } | undefined
-      )?.preferredContentType?.toLowerCase();
-  // match preferredContentType against `responses` (not the wider `contentTypes` which mixes success and error MIMEs).
-  const preferredContentTypeMatch = preferredContentType
-    ? responses.find(
-        (r) => r.contentType.toLowerCase() === preferredContentType,
-      )?.contentType
-    : undefined;
-  const contentTypesByPreference = preferredContentTypeMatch
-    ? [preferredContentTypeMatch]
-    : contentTypes;
-  const responsesByPreference = preferredContentTypeMatch
-    ? responses.filter((r) => r.contentType === preferredContentTypeMatch)
-    : responses;
 
   const hasTextLikeContentType = contentTypes.some((ct) =>
     isTextLikeContentType(ct),
@@ -352,16 +349,48 @@ function generateDefinition(
         !schema.contentEncoding)
     );
   };
-  // When preferredContentType matched, only use schema-binary metadata to decide
-  // the binary path — don't let the content-type name alone force it (issue #2962).
-  // A structured schema (e.g. Pet) paired with application/octet-stream via
-  // preference should still be serialized as JSON, not sent as a raw body.
-  // When no preference matched, keep the content-type heuristic so binary-like
-  // types with no schema metadata still get the correct helper.
-  const isBinaryResponse = preferredContentTypeMatch
-    ? responsesByPreference.some((r) => isSchemaBinary(r))
-    : contentTypesByPreference.some((ct) => isBinaryLikeContentType(ct)) ||
-      responsesByPreference.some((r) => isSchemaBinary(r));
+  // `contentTypes` mixes success and error media types, so an error-only binary
+  // type must not decide how this handler's own responses are served. Without
+  // responses (only `default` is declared) it is all there is to go by.
+  const responseContentTypes =
+    responses.length > 0 ? responses.map((r) => r.contentType) : contentTypes;
+  // Decide the binary path from each response's schema and core's Blob type, not
+  // from the content-type name alone (issue #2962): a structured schema (e.g.
+  // Pet) under application/octet-stream is serialized as JSON, not sent as a raw
+  // body.
+  const isRawBinaryResponse = (r: ResReqTypesValue) =>
+    isSchemaBinary(r) || isTypedBlobResponse(r, context);
+  const isBinaryResponse =
+    responses.length > 0
+      ? responsesByPreference.some((r) => isRawBinaryResponse(r))
+      : contentTypes.some((ct) => isBinaryContentType(ct));
+  // A response served as JSON next to a binary one. Either can be the body, so
+  // the handler has to pick the helper at runtime.
+  const jsonResponseBesideBinary = isBinaryResponse
+    ? responsesByPreference.find(
+        (r) =>
+          !isRawBinaryResponse(r) &&
+          // Core records a bodyless response as `application/json`.
+          !isBodylessResponse(r) &&
+          (r.contentType.toLowerCase().includes('json') ||
+            isStructuredResponse(r, context)),
+      )
+    : undefined;
+  // A string next to a `Blob` is the body of the text response and keeps that
+  // response's media type.
+  const textResponseBesideBinary = isBinaryResponse
+    ? responsesByPreference.find(
+        (r) => !isRawBinaryResponse(r) && isTextLikeContentType(r.contentType),
+      )
+    : undefined;
+  // The media type of a structured schema that only has binary ones, so an
+  // error-only JSON or text type must not replace it.
+  const structuredBinaryContentType =
+    isBinaryResponse ||
+    preferredContentTypeMatch ||
+    !responseContentTypes.every((ct) => ct === '' || isBinaryContentType(ct))
+      ? undefined
+      : responseContentTypes.find((ct) => isBinaryContentType(ct));
   const isReturnHttpResponse = value && value !== 'undefined';
 
   const getResponseMockFunctionName = `${getResponseMockFunctionNameBase}${pascal(
@@ -406,7 +435,9 @@ function generateDefinition(
   const hasStringReturnType =
     isTypeExactlyString(returnType) || isUnionContainingString(returnType);
   const overrideResponseType = `Partial<Extract<${nonVoidMockReturnType}, object>>`;
-  const shouldPreferJsonResponse = hasJsonContentType && !hasStringReturnType;
+  const shouldPreferJsonResponse =
+    !!structuredBinaryContentType ||
+    (hasJsonContentType && !hasStringReturnType);
 
   // When the return type is a union containing both string and structured types
   // (e.g. `string | Pet`) AND both text-like and JSON content types are available,
@@ -505,10 +536,9 @@ function generateDefinition(
 
   // Determine the preferred non-JSON content type for binary responses
   const binaryContentType =
-    (preferredContentTypeMatch &&
-    isBinaryLikeContentType(preferredContentTypeMatch)
+    (preferredContentTypeMatch && isBinaryContentType(preferredContentTypeMatch)
       ? preferredContentTypeMatch
-      : contentTypes.find((ct) => isBinaryLikeContentType(ct))) ??
+      : responseContentTypes.find((ct) => isBinaryContentType(ct))) ??
     'application/octet-stream';
 
   // Pick the most specific MSW response helper based on the first
@@ -547,18 +577,15 @@ function generateDefinition(
       : textHelper === 'html'
         ? 'text/html'
         : 'text/plain';
+  // When a structured schema under a non-JSON type (e.g. application/octet-stream)
+  // falls through to HttpResponse.json(), emit that media type as the
+  // Content-Type so the contract survives.
+  const jsonCt =
+    structuredBinaryContentType ?? firstJsonCt ?? preferredContentTypeMatch;
   const jsonCtHeaderSuffix =
-    firstJsonCt && firstJsonCt !== 'application/json'
-      ? `, headers: { 'Content-Type': '${jsStringLiteralEscape(firstJsonCt)}' }`
-      : // When preferredContentType matched a non-JSON type (e.g. application/octet-stream)
-        // and the structured schema falls through to HttpResponse.json(), emit the
-        // selected media type as the Content-Type so the contract survives.
-        preferredContentTypeMatch &&
-          !preferredContentTypeMatch.toLowerCase().includes('json')
-        ? `, headers: { 'Content-Type': '${jsStringLiteralEscape(
-            preferredContentTypeMatch,
-          )}' }`
-        : '';
+    jsonCt && jsonCt !== 'application/json'
+      ? `, headers: { 'Content-Type': '${jsStringLiteralEscape(jsonCt)}' }`
+      : '';
   const textCtHeaderSuffix =
     firstTextCt && firstTextCt !== textHelperDefaultContentType
       ? `, headers: { 'Content-Type': '${jsStringLiteralEscape(firstTextCt)}' }`
@@ -585,16 +612,35 @@ function generateDefinition(
       { status: ${statusCode}
       })`;
   } else if (isBinaryResponse) {
-    const binaryResponse = `new HttpResponse(binaryBody,
+    const getRawResponse = (
+      contentType: string,
+    ) => `new HttpResponse(binaryBody,
       { status: ${statusCode},
-        headers: { 'Content-Type': '${jsStringLiteralEscape(binaryContentType)}' }
+        headers: { 'Content-Type': '${jsStringLiteralEscape(contentType)}' }
       })`;
+    const rawResponse = getRawResponse(binaryContentType);
+    let binaryResponse = rawResponse;
+    if (jsonResponseBesideBinary) {
+      const { contentType } = jsonResponseBesideBinary;
+      const headers =
+        contentType === 'application/json'
+          ? ''
+          : `, headers: { 'Content-Type': '${jsStringLiteralEscape(contentType)}' }`;
+      binaryResponse = `binaryBody instanceof ${getGlobalTypeNames(context).blob}
+      ? ${rawResponse}
+      : HttpResponse.json(binaryBody, { status: ${statusCode}${headers} })`;
+    }
+    if (textResponseBesideBinary) {
+      binaryResponse = `typeof binaryBody === 'string'
+      ? ${getRawResponse(textResponseBesideBinary.contentType)}
+      : ${binaryResponse}`;
+    }
     // A binary success next to a 204 No Content (e.g. `Blob | void`) must
     // branch at runtime: `new HttpResponse()` does not accept void.
     responseBody = isVoidUnionType
       ? `binaryBody === undefined
       ? new HttpResponse(null, { status: ${noContentStatusCode} })
-      : ${binaryResponse}`
+      : ${binaryResponse === rawResponse ? binaryResponse : `(${binaryResponse})`}`
       : binaryResponse;
   } else if (isVoidUnionType) {
     // Runtime branching for void union types (e.g. 200 JSON + 204 No Content).

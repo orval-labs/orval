@@ -230,6 +230,11 @@ export function getItemReportResource(
 ): HttpResourceRef<string | undefined>;
 export function getItemReportResource(
   itemId: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<GetItemReport200One, unknown>,
+): HttpResourceRef<GetItemReport200One | undefined>;
+export function getItemReportResource(
+  itemId: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetItemReportAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<GetItemReport200One, unknown>

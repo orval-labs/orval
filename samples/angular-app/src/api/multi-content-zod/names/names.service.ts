@@ -181,6 +181,11 @@ export function getNameResource(
 ): HttpResourceRef<ItemOutput | undefined>;
 export function getNameResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<GetName200OneOutput, unknown, true>,
+): HttpResourceRef<GetName200OneOutput | undefined>;
+export function getNameResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetNameAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<GetName200OneOutput, unknown, true>
@@ -234,6 +239,11 @@ export function getNameFaultResource(
   accept: 'application/vnd.api+json',
   options?: OrvalHttpResourceOptions<ErrorOutput[], unknown, true>,
 ): HttpResourceRef<ErrorOutput[] | undefined>;
+export function getNameFaultResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<ErrorOutput, unknown, true>,
+): HttpResourceRef<ErrorOutput | undefined>;
 export function getNameFaultResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetNameFaultAccept = 'application/json',

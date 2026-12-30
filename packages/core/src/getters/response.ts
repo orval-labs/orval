@@ -31,7 +31,7 @@ interface GetResponseOptions {
   context: ContextSpec;
   contentType?: OverrideOutputContentType;
   generatePrimitiveSchemas?: boolean;
-  /** Sets `representations` on the referenced success responses. */
+  /** Sets `representations` on the referenced success and `default` responses. */
   resolveRepresentations?: boolean;
 }
 
@@ -127,9 +127,11 @@ export function getResponse({
       generatePrimitiveSchemas,
       noContent ? undefined : contentType,
     );
+    // A `default` response is read as the success one when there is no 2xx,
+    // so it resolves the same representations (#5053).
     const representations =
       resolveRepresentations &&
-      status.startsWith('2') &&
+      (status.startsWith('2') || status === 'default') &&
       !isInlineSchema(response)
         ? getReferencedResponseTypes(response, context, contentType)
         : undefined;
@@ -170,6 +172,26 @@ export function getResponse({
     successMediaTypes.every(({ contentType, schema }) =>
       isRawText(contentType, schema, context),
     );
+  const hasNoParsedBody =
+    hasOnlyRawText &&
+    successMediaTypes.every(
+      ({ contentType }) =>
+        getMediaTypeKind(contentType) === 'text' &&
+        !isXmlContentType(contentType),
+    ) &&
+    // The media type filter is for typing, so errors are checked without it.
+    entries.every(([status, response]) => {
+      if (!response || status.startsWith('2')) return true;
+      const { content } = isInlineSchema(response)
+        ? response
+        : resolveRef<OpenApiResponseObject>(response, context).schema;
+      // One ndjson record is valid JSON, which axios parses.
+      return Object.entries(content ?? {}).every(
+        ([contentType, { schema }]) =>
+          getMediaTypeKind(contentType) !== 'ndjson' &&
+          isRawText(contentType, schema, context),
+      );
+    });
 
   const imports = filteredTypes.flatMap(({ imports, representations = [] }) => [
     ...imports,
@@ -217,6 +239,7 @@ export function getResponse({
     contentTypes,
     ...(hasUntypedJson && { hasUntypedJson }),
     ...(hasOnlyRawText && { hasOnlyRawText }),
+    ...(hasNoParsedBody && { hasNoParsedBody }),
     schemas,
     originalSchema: responses,
   };

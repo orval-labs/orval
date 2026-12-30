@@ -218,13 +218,8 @@ export const validate = async <T>(url: string, { schema, ...init }: RequestInit 
   it.each([
     // It knows only the media type that it asked for.
     ['angular-query', ['data as MixedResponse']],
-    [
-      'angular',
-      [
-        "event.body as MixedResponse, event.headers.get('content-type')",
-        "response.body as MixedResponse, response.headers.get('content-type')",
-      ],
-    ],
+    // It dispatches on the media type that it asked for.
+    ['angular', ['data as MixedResponse, accept']],
   ] as const)('tells the media type in %s', async (client, calls) => {
     await generate(mixed, { client });
     const source = await readFile(path.join(workspace, 'client.ts'), 'utf8');

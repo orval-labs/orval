@@ -2,6 +2,7 @@ import type {
   GeneratorMutator,
   GeneratorVerbOptions,
   OpenApiResponsesObject,
+  OpenApiSchemaObject,
 } from '@orval/core';
 import {
   GetterPropType,
@@ -913,6 +914,80 @@ describe('generateAxiosFunctions with text responses (#4974)', () => {
     });
 
     expect(implementation).not.toContain('responseType');
+  });
+
+  describe('with a named string type (#5107)', () => {
+    const enumText: OpenApiResponsesObject[string] = {
+      description: 'ok',
+      content: {
+        'text/plain': { schema: { type: 'string', enum: ['123', '456'] } },
+      },
+    };
+    const body = (contentType: string, schema?: OpenApiSchemaObject) => ({
+      description: 'body',
+      content: { [contentType]: schema ? { schema } : {} },
+    });
+
+    it.each<[string, OpenApiResponsesObject]>([
+      ['no declared error', { '200': enumText }],
+      ['a bodyless error', { '200': enumText, '404': { description: 'no' } }],
+      [
+        'a text error',
+        { '200': enumText, '400': body('text/plain', { type: 'string' }) },
+      ],
+    ])('reads the body as text with %s', async (_, responses) => {
+      const { implementation } = await generate(responses);
+
+      expect(implementation).toContain("responseType: 'text'");
+    });
+
+    // These bodies are parsed today, and `responseType` covers errors too.
+    it.each<[string, OpenApiResponsesObject]>([
+      [
+        'a JSON default error',
+        {
+          '200': enumText,
+          default: body('application/json', { type: 'object' }),
+        },
+      ],
+      [
+        'a JSON error without a schema',
+        { '200': enumText, '400': body('application/problem+json') },
+      ],
+      // One ndjson record is valid JSON.
+      [
+        'an ndjson error',
+        {
+          '200': enumText,
+          '400': body('application/x-ndjson', { type: 'object' }),
+        },
+      ],
+      [
+        'an error of any media type',
+        { '200': enumText, '400': body('*/*', { type: 'object' }) },
+      ],
+      [
+        'an integer text error',
+        { '200': enumText, '400': body('text/plain', { type: 'integer' }) },
+      ],
+    ])('sets no responseType with %s', async (_, responses) => {
+      const { implementation } = await generate(responses);
+
+      expect(implementation).not.toContain('responseType');
+    });
+
+    // Axios never parses these, and an instance can ask for `stream` or
+    // `document`.
+    it.each(['text/event-stream', 'application/x-ndjson', 'application/xml'])(
+      'sets no responseType for %s',
+      async (contentType) => {
+        const { implementation } = await generate({
+          '200': body(contentType, { type: 'string', enum: ['a'] }),
+        });
+
+        expect(implementation).not.toContain('responseType');
+      },
+    );
   });
 
   // axios parses the text `42` into the declared number.

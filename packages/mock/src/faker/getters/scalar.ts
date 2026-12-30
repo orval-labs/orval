@@ -317,6 +317,7 @@ export function getMockScalar({
   if (
     !item.format &&
     isOctetStreamContentType(schemaContentMediaType) &&
+    !item.contentEncoding &&
     ALL_FORMAT.binary
   ) {
     return {

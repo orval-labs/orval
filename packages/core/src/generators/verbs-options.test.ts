@@ -19,6 +19,7 @@ const runVerbsOptions = ({
   filters,
   output,
   override,
+  spec,
 }: {
   verbs: OpenApiPathItemObject;
   pathRoute?: string;
@@ -26,8 +27,9 @@ const runVerbsOptions = ({
   filters?: NormalizedInputOptions['filters'];
   output?: CreateTestContextSpecOptions['output'];
   override?: TestOverride;
+  spec?: CreateTestContextSpecOptions['spec'];
 }) => {
-  const context = createTestContextSpec({ output, override });
+  const context = createTestContextSpec({ output, override, spec });
   const input: NormalizedInputOptions = {
     target: '',
     override: {},
@@ -291,5 +293,50 @@ describe('generateVerbsOptions', () => {
     expect(postOp.operationId).toBe('createPet');
     expect(postOp.operationName).toBe('createPet');
     expect(postOp.typeName).toBe('createPet');
+  });
+
+  // The Angular `accept` branches are typed from the representations of a
+  // referenced response, so that client resolves them without
+  // `useDatesTransform` (#5053).
+  it('resolves response representations for the angular client', async () => {
+    const result = await runVerbsOptions({
+      pathRoute: '/ref',
+      verbs: {
+        get: {
+          operationId: 'readRef',
+          responses: {
+            200: { $ref: '#/components/responses/Report' },
+          },
+        },
+      },
+      output: { client: 'angular' },
+      spec: {
+        components: {
+          responses: {
+            Report: {
+              description: 'ok',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: { name: { type: 'string' } },
+                  },
+                },
+                'text/plain': { schema: { type: 'string' } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    expect(result).toHaveLength(1);
+    const representations = result[0].response.types.success[0].representations;
+    expect(representations?.map(({ contentType }) => contentType)).toEqual([
+      'application/json',
+      'text/plain',
+    ]);
+    expect(representations?.[0].value).toContain('name?: string');
+    expect(representations?.[1].value).toBe('string');
   });
 });

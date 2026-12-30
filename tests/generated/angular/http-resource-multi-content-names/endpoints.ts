@@ -192,6 +192,11 @@ export function getFaultResource(
 ): HttpResourceRef<ErrorSchemaOutput | undefined>;
 export function getFaultResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<ErrorOutput, unknown, true>,
+): HttpResourceRef<ErrorOutput | undefined>;
+export function getFaultResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetFaultAccept = 'application/json',
   options?:
     | OrvalHttpResourceOptions<ErrorOutput, unknown, true>
@@ -241,6 +246,11 @@ export function getPetResource(
   accept: 'application/JSON; profile=a',
   options?: OrvalHttpResourceOptions<ItemOutput, unknown, true>,
 ): HttpResourceRef<ItemOutput | undefined>;
+export function getPetResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/JSON; profile=A',
+  options?: OrvalHttpResourceOptions<PetOutput, unknown, true>,
+): HttpResourceRef<PetOutput | undefined>;
 export function getPetResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetPetAccept = 'application/JSON; profile=A',
@@ -293,6 +303,11 @@ export function getPetNoteResource(
   accept: 'text/plain; profile=json',
   options?: OrvalHttpResourceOptions<string, string, false>,
 ): HttpResourceRef<string | undefined>;
+export function getPetNoteResource(
+  id: (ctx: ResourceParamsContext) => string | undefined,
+  accept?: 'application/json',
+  options?: OrvalHttpResourceOptions<PetOutput, unknown, true>,
+): HttpResourceRef<PetOutput | undefined>;
 export function getPetNoteResource(
   id: (ctx: ResourceParamsContext) => string | undefined,
   accept: GetPetNoteAccept = 'application/json',
