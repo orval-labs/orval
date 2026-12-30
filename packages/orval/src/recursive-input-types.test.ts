@@ -509,6 +509,36 @@ export const wrong: Holder = { node: {} };`,
     expect(errors).toEqual([]);
   });
 
+  it('requires the keys of both a $ref and its siblings', async () => {
+    const { errors } = await check(
+      {
+        Labelled: {
+          type: 'object',
+          required: ['label', 'other'],
+          properties: { ...labelled.properties, other: { type: 'string' } },
+        },
+        Node: {
+          allOf: [
+            { ...ref('Labelled'), required: ['label'] },
+            {
+              type: 'object',
+              properties: {
+                label: { type: 'string', default: 'a' },
+                next: ref('Node'),
+              },
+            },
+          ],
+        },
+      },
+      `export const holder: Holder = { node: { other: 'b' } };
+// @ts-expect-error the validator requires the key
+export const wrong: Holder = { node: {} };`,
+      { zod: { version: 4, strict: { body: true } } },
+    );
+
+    expect(errors).toEqual([]);
+  });
+
   it('compiles defaults with exactOptionalPropertyTypes', async () => {
     const { errors } = await check(
       {

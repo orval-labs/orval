@@ -264,9 +264,14 @@ export const createRecursiveInputs = (
       // A base schema can list the subtype that extends it.
       if (inlined.has(refTarget)) return {};
       const { $ref: _ref, ...siblings } = schema;
-      // The siblings replace the keywords of the target, as in the validator.
+      // As in the validator, the siblings replace the keywords of the target,
+      // and the keys of both `required` lists are required.
+      const required = [
+        ...asArray(refTarget.required),
+        ...asArray(siblings.required),
+      ];
       return toInput(
-        { ...refTarget, ...siblings },
+        { ...refTarget, ...siblings, required },
         { owner, inlined: new Set([...inlined, refTarget]) },
       );
     }
