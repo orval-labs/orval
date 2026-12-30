@@ -817,6 +817,62 @@ describe('dereference', () => {
             allOf: [{ items: pet }],
           });
         });
+
+        it('lets a rebound anchor win even when it uses a different $defs key', () => {
+          const reboundContext = createContext({
+            Pet: pet,
+            Owner: { type: 'string' },
+            Page: {
+              $defs: { T: { $dynamicAnchor: 'T', not: {} } },
+              type: 'array',
+              items: { $dynamicRef: '#T' },
+            },
+            Pets: {
+              ...ref('Page'),
+              $defs: { item: { $dynamicAnchor: 'T', ...ref('Pet') } },
+            },
+            Owners: {
+              ...ref('Pets'),
+              $defs: { T: { $dynamicAnchor: 'T', ...ref('Owner') } },
+            },
+          });
+          expect(
+            dereference(ref('Owners'), reboundContext, options).items,
+          ).toEqual({ type: 'string' });
+        });
+
+        it('does not traverse cycles inside unused $defs entries', () => {
+          const circularContext = createContext({
+            Node: {
+              type: 'object',
+              properties: { next: ref('Node') },
+            },
+            Page: {
+              type: 'object',
+              properties: { id: { type: 'integer' } },
+            },
+            Alias: {
+              ...ref('Page'),
+              $defs: {
+                item: { $dynamicAnchor: 'itemType', ...ref('Page') },
+                unused: ref('Node'),
+              },
+            },
+          });
+          const onCircularRef = vi.fn(() => {
+            throw new Error('circular ref');
+          });
+          expect(
+            dereference(ref('Alias'), circularContext, {
+              ...options,
+              onCircularRef,
+            }),
+          ).toMatchObject({
+            type: 'object',
+            properties: { id: { type: 'integer' } },
+          });
+          expect(onCircularRef).not.toHaveBeenCalled();
+        });
       });
     });
   });

@@ -155,10 +155,39 @@ export function resolveRef<
     const target = resolved.schema as OpenApiNonBooleanSchemaObject;
     resolved.schema = {
       ...target,
-      $defs: { ...target.$defs, ...schema.$defs },
+      $defs: mergeDynamicDefs(target.$defs, schema.$defs),
     } as TSchema;
   }
   return resolved;
+}
+
+/**
+ * Merge `$defs` from a target schema and a referencing schema so that an
+ * override binding a `$dynamicAnchor` replaces any inherited entry for the
+ * same anchor, even when they use different `$defs` keys.
+ */
+export function mergeDynamicDefs(
+  targetDefs: Record<string, unknown> | undefined,
+  overrideDefs: Record<string, unknown>,
+): Record<string, unknown> {
+  const overriddenAnchors = new Set<string>();
+  for (const def of Object.values(overrideDefs)) {
+    if (isObject(def) && typeof def.$dynamicAnchor === 'string') {
+      overriddenAnchors.add(def.$dynamicAnchor);
+    }
+  }
+  const merged: Record<string, unknown> = {};
+  if (targetDefs) {
+    for (const [key, def] of Object.entries(targetDefs)) {
+      const anchor =
+        isObject(def) && typeof def.$dynamicAnchor === 'string'
+          ? def.$dynamicAnchor
+          : undefined;
+      if (anchor !== undefined && overriddenAnchors.has(anchor)) continue;
+      merged[key] = def;
+    }
+  }
+  return { ...merged, ...overrideDefs };
 }
 
 /**

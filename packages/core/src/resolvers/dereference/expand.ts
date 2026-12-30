@@ -11,6 +11,7 @@ import {
   omitBy,
 } from '../../utils';
 import { toObjectSchema } from '../../utils/object-schema';
+import { mergeDynamicDefs } from '../ref';
 import {
   createExpansionCache,
   findExpansion,
@@ -25,7 +26,12 @@ import { buildScopedContext, planDynamicRef } from './dynamic-scope';
 import { tryResolveRefSchema } from './resolve-target';
 import type { DereferenceOptions, Expansion, VisitListener } from './types';
 
-const ALWAYS_VERBATIM_KEYS = new Set(['default', 'example', 'examples']);
+const ALWAYS_VERBATIM_KEYS = new Set([
+  'default',
+  'example',
+  'examples',
+  '$defs',
+]);
 
 const leaf = <TValue>(value: TValue): Expansion<TValue> => ({
   value,
@@ -281,7 +287,7 @@ function mergeWithTarget(
     isObject(target) &&
     isObject(target.$defs)
   ) {
-    siblings.$defs = { ...target.$defs, ...siblings.$defs };
+    siblings.$defs = mergeDynamicDefs(target.$defs, siblings.$defs);
   }
   return { ...target, ...siblings };
 }
