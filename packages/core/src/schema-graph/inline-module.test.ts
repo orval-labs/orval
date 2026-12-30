@@ -378,6 +378,34 @@ describe('stripComments with template expressions', () => {
   });
 
   it.each([
+    [
+      'a const loop variable named of',
+      'for (const of of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'a let loop variable named of',
+      'for (let of of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'a var loop variable named of',
+      'for (var of of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'a loop variable named using',
+      'for (using of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+    [
+      'an await using loop variable named of',
+      'for (await using of of /["]/.source) { Signal(); } const quote = /"/;',
+    ],
+  ])('keeps references after %s', (_, expression) => {
+    const code = `${expression} /* encode */`;
+    const stripped = stripComments(code, { keepTemplateExpressions: true });
+    expect(stripped).toContain('Signal');
+    expect(stripped).not.toContain('encode');
+  });
+
+  it.each([
     ['template', 'const a = `encode'],
     ['template expression', 'const a = `${b; encode'],
     ['string', "const a = 'encode\n;"],

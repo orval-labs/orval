@@ -177,6 +177,7 @@ export const stripComments = (
   let regexAllowed = true;
   let afterDot = false;
   let prev: string | undefined;
+  let prevPrev: string | undefined;
   let hasOpenLiteral = false;
   const ternary: number[] = [];
   const classifyBrace = (): 'object' | 'block' => {
@@ -287,10 +288,20 @@ export const stripComments = (
       // an expression, and a regex literal, can follow it. Only the first
       // separator counts: an identifier or member named `of` divides
       // instead (`of / 2`, `x.of / 2`, `for (const x of of / 2)`), as
-      // does `of` opening a classic for head (`for (of / 2;;)`).
+      // does `of` opening a classic for head (`for (of / 2;;)`). A loop
+      // variable named `of` is not the separator either
+      // (`for (const of of /"/.source)`), but `using` alone is the loop
+      // variable (`for (using of /"/.source)`), unlike `await using`,
+      // where `of` can be the variable name.
       const frame = parens.at(-1);
+      const binding =
+        prev === 'const' ||
+        prev === 'let' ||
+        prev === 'var' ||
+        (prev === 'using' && prevPrev === 'await');
       const separator =
         !afterDot &&
+        !binding &&
         frame?.forHead === true &&
         !frame.separatorSeen &&
         frame.braceDepth === braces.length &&
@@ -302,6 +313,7 @@ export const stripComments = (
         frame.separatorSeen = true;
       }
       regexAllowed = !afterDot && (REGEX_AFTER_KEYWORD.has(word) || forOf);
+      prevPrev = prev;
       // A method can have the name of a statement (`list.with(0, 1) / 2`).
       if (afterDot && PAREN_KEYWORD.has(word)) prev = 'value';
       // `for await (...)` heads a statement as `for (...)` does.
