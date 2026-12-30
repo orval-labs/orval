@@ -669,6 +669,9 @@ describe('getGlobalTypeNames and qualifyTemplate', () => {
       file: 'File',
       promise: 'Promise',
       record: 'Record',
+      response: 'Response',
+      array: 'Array',
+      partial: 'Partial',
     });
     expect(qualifyTemplate(template, context)).toBe(template);
   });
@@ -687,6 +690,9 @@ describe('getGlobalTypeNames and qualifyTemplate', () => {
       file: 'File',
       promise: 'globalThis.Promise',
       record: 'globalThis.Record',
+      response: 'Response',
+      array: 'Array',
+      partial: 'Partial',
     });
     expect(getBinaryTypeNames).toBe(getGlobalTypeNames);
     expect(qualifyTemplate(template, shadowed)).toBe(
