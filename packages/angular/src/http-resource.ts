@@ -1171,16 +1171,10 @@ const buildResourceRequest = (
         filterParamsName,
       })
     : undefined;
-  // With `exactOptionalPropertyTypes`, Angular rejects a `params` key that holds
-  // `undefined`. The parameter of a one-argument mutator can require the key.
-  const omitsMissingParams =
-    isExactOptionalPropertyTypes && (!mutator || mutator.hasSecondArg);
   let paramsLine: string | undefined;
-  if (paramsAccess && paramsSerializer) {
-    const serialized = `${paramsSerializer.localAlias ?? paramsSerializer.name}(${filteredParamsValue})`;
-    paramsLine = omitsMissingParams
-      ? `...(${paramsAccess} ? { params: ${serialized} } : {})`
-      : `params: ${paramsAccess} ? ${serialized} : undefined`;
+  if (paramsAccess && paramsSerializer && !mutator) {
+    const serialized = `${paramsSerializer.localAlias ?? paramsSerializer.name}(${filteredParamsValue} as any)`;
+    paramsLine = `...(${paramsAccess} ? { params: ${serialized} } : {})`;
   } else if (paramsAccess) {
     paramsLine = `params: ${filteredParamsValue}`;
   }
@@ -3028,7 +3022,9 @@ const buildHttpResourceExtraFile = (
         resourceMutator,
         aliasedVerbOption.formData,
         aliasedVerbOption.formUrlEncoded,
-        aliasedVerbOption.paramsSerializer,
+        aliasedVerbOption.mutator
+          ? undefined
+          : aliasedVerbOption.paramsSerializer,
         aliasedVerbOption.paramsFilter,
       ].filter(
         (value): value is NonNullable<typeof value> => value !== undefined,

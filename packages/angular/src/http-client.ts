@@ -1167,7 +1167,9 @@ export const generateHttpClientImplementation = (
       filterParamsName: fileHelperNames.filterParams,
     });
     paramsDeclaration = paramsSerializer
-      ? `const ${angularParamsRef} = ${paramsSerializer.localAlias ?? paramsSerializer.name}(${filterExpr});\n\n    `
+      ? `const ${angularParamsRef} = params ? ${paramsSerializer.localAlias ?? paramsSerializer.name}(${filterExpr} as any) : undefined;
+
+    `
       : `${paramsEncoding ? `${paramsEncoding}\n    ` : ''}const ${angularParamsRef} = ${filterExpr};\n\n    `;
   }
 
